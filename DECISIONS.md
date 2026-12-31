@@ -5503,8 +5503,8 @@ of `rust/aitna-core/src/review/clash.rs`.
    kernels take the least count from 12 up that shares no factor with any `c`
    (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
    from 9 pairs to 20, because 12 samples held its spreader still.
-4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
-   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 1 600 000 at
+   `mechanism` (400 000 until 2026-12-31, when the samples went from 16 to 64): about twice the heaviest corpus asset. A clock would give two
    answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
 5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
    none before, at any tier. A worker of its own runs it after the final frame, so

@@ -150,7 +150,7 @@ impl Tier {
         match self {
             Tier::Off | Tier::Standard => 0,
             Tier::Animation => 250_000,
-            Tier::Mechanism => 400_000,
+            Tier::Mechanism => 1_600_000,
         }
     }
 }
