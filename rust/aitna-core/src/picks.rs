@@ -17,6 +17,7 @@
 //! each option. The Python twin is `aitna/picks.py`. The two files keep the same rules, the
 //! same messages and the same order.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -41,6 +42,9 @@ const PRIM_HEADS: &[&str] = &[
 pub(crate) type Names = HashSet<String>;
 /// The option of each pick of a shape, in the order of the picks.
 type Chosen = Vec<Option<usize>>;
+
+/// In a [`Chosen`], `OPEN + k` is the pick `k` of [`Open::picks`]: it has no option.
+const OPEN: usize = 1_000_000;
 
 /// `text` with the name of each variant changed back to the name of its shape.
 pub fn plain(text: &str) -> String {
@@ -534,6 +538,8 @@ struct File {
     rows: Rows,
     wanted: Vec<Wanted>,
     variants: Vec<Stmt>,
+    /// The picks of the entry shape that have no option ([`leave_open`]).
+    open: Rc<Vec<OpenPick>>,
 }
 
 /// What the check of an imported file needs ([`Module::picks`]).
@@ -584,7 +590,7 @@ impl File {
         let said = |w: &Wanted| {
             let each = self.picks(&w.shape).iter().zip(&w.chosen);
             each.filter(|(p, i)| i.is_some() && **i != p.default)
-                .map(|(p, i)| format!("`{}` = `{}`", p.name, p.options[i.unwrap_or(0)].name))
+                .filter_map(|(p, i)| Some(format!("`{}` = `{}`", p.name, p.options.get((*i)?)?.name)))
                 .collect::<Vec<_>>()
                 .join(" and ")
         };
@@ -632,6 +638,11 @@ fn settled(picks: &[Pick], chosen: &Chosen, rows: &mut Rows) -> BTreeMap<String,
     ) {
         let p = &picks[i];
         let Some(k) = chosen[i].filter(|_| !out.contains_key(&p.name)) else { return };
+        if k >= OPEN {
+            let name = open_name(k - OPEN);
+            out.insert(p.name.clone(), (name.clone(), ExprKind::Name(name).spanned(p.span)));
+            return;
+        }
         let opt = &p.options[k];
         for name in free(&opt.expr) {
             if let Some(j) = picks.iter().position(|q| q.name == name).filter(|j| *j != i) {
@@ -702,6 +713,36 @@ impl Variants<'_> {
         self.files[self.file].rows.add(code, msg, span);
     }
 
+    /// The argument `e` reads a pick with no option. The callee then has none either, when the
+    /// callee knows EACH option of that pick, as the same thing. `None` for another argument.
+    fn choose_open(
+        &mut self,
+        f: usize,
+        p: &Pick,
+        e: &Expr,
+        alias: Option<&str>,
+        shape: &str,
+        bound: &Names,
+    ) -> Option<Option<usize>> {
+        let open = self.files[self.file].open.clone();
+        let read: Vec<usize> = (0..open.len()).filter(|k| free(e).contains(&open_name(*k))).collect();
+        let k = *read.first()?;
+        let whole = matches!(&e.kind, ExprKind::Name(_));
+        let known = |(_, x): &(String, Expr)| {
+            // the text of a member has a meaning in the file of the entry shape only
+            let member = alias.zip(text_of(x)).is_some_and(|(a, t)| {
+                t.strip_prefix(a).and_then(|r| r.strip_prefix('.')).is_some_and(|r| p.find(r).is_some())
+            });
+            let plain = matches!(x.kind, ExprKind::Name(_)) || (self.file == 0 && (f == 0 || member));
+            plain && self.choose(f, p, x, alias, shape, bound).is_some()
+        };
+        if whole && open[k].options.iter().all(known) {
+            return Some(Some(OPEN + k));
+        }
+        read.iter().for_each(|k| open[*k].failed.set(true));
+        Some(None)
+    }
+
     /// The argument `e` names an option of the shape that the call builds. An importer can
     /// also write the member: `cab.lever` is the option `lever` of a shape in `cab`.
     fn choose(
@@ -713,6 +754,9 @@ impl Variants<'_> {
         shape: &str,
         bound: &Names,
     ) -> Option<usize> {
+        if let Some(open) = self.choose_open(f, p, e, alias, shape, bound) {
+            return open;
+        }
         let t = text_of(e);
         // a binder has no value that the text shows; a name of the shape or of the file has one
         let own = self.shape.and_then(|s| body_of(&self.files[self.file].nodes, s));
@@ -1541,6 +1585,7 @@ fn graph(program: &[Stmt], base_dir: Option<&Path>, resolver: &Resolver) -> Grap
                 rows: Rows::default(),
                 wanted: Vec::new(),
                 variants: Vec::new(),
+                open: Rc::default(),
             });
             self.order.len() - 1
         }
@@ -1612,19 +1657,118 @@ pub fn prepare(
             }
         }
     }
-    let mut g = graph(&program, base_dir, resolver);
+    let g = graph(&program, base_dir, resolver);
+    Ok(elaborate(program, g, base_dir, resolver, shape, (&picks, &chosen), numbers))
+}
+
+/// The program of `g` with the options `chosen` of `shape`.
+#[inline(never)] // one copy in the bundle of the browser
+fn elaborate(
+    program: Vec<Stmt>,
+    mut g: Graph,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    shape: Option<&str>,
+    (picks, chosen): (&[Pick], &Chosen),
+    numbers: Map<String, Value>,
+) -> Prepared {
     if g.files.iter().all(|f| f.picks.is_empty()) {
         let mut resolver = resolver.clone();
         resolver.prepared.extend(g.raw);
-        return Ok(with_defaults(program, base_dir, resolver, numbers));
+        return with_defaults(program, base_dir, resolver, numbers);
     }
     for i in 0..g.files.len() {
         check_file(&mut g.files, i);
     }
-    let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, &chosen)));
+    let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, chosen)));
     finish(&mut g.files, 0);
     let resolver = g.modules(resolver);
-    Ok(with_defaults(g.files[0].assemble(base), base_dir, resolver, numbers))
+    with_defaults(g.files[0].assemble(base), base_dir, resolver, numbers)
+}
+
+/// A pick of the entry shape that has no option.
+pub(crate) struct OpenPick {
+    pub name: String,
+    /// The name of each option, and its expression in the entry shape.
+    pub options: Vec<(String, Expr)>,
+    /// The option of the build.
+    pub chosen: usize,
+    /// An instance takes this pick, and does not know each option.
+    failed: Cell<bool>,
+}
+
+/// The program of a build in which some picks have no option: a read of the pick `k` is the
+/// name [`open_name`]. No source can write that name, and only a tape gives it a value
+/// ([`crate::link`]). The program is the same one for EACH option, because nothing in the
+/// elaboration reads which option it is.
+pub(crate) struct Open {
+    pub program: Vec<Stmt>,
+    pub resolver: Resolver,
+    pub picks: Vec<OpenPick>,
+}
+
+/// The name in the place of the pick `k` of an [`Open`] program.
+fn open_name(k: usize) -> String {
+    format!("‹{k}›")
+}
+
+/// The `k` of an [`open_name`].
+pub(crate) fn open_index(name: &str) -> Option<usize> {
+    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
+}
+
+/// The program of the build of `shape` with `values`, with each `Vec3` pick left open that
+/// can be: no option of it reads another pick, and each instance that takes it knows all its
+/// options, and `skip` does not name it. `None` when there is no such pick.
+pub(crate) fn leave_open(
+    src: &str,
+    shape: &str,
+    values: &str,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    skip: &[String],
+) -> Option<Open> {
+    let values = values_from_json(values).ok()?;
+    let program = crate::parser::parse(src).ok()?;
+    // the modules as the author wrote them, and not those of the build
+    let resolver = Resolver { prepared: HashMap::new(), ..resolver.clone() };
+    let body = body_of(&program, shape)?;
+    let picks = picks_of(body);
+    let named = |e: &Expr| reach(body, e).iter().any(|n| picks.iter().any(|p| p.name == *n));
+    let chosen: Option<Chosen> = (picks.iter())
+        .map(|p| values.get(&p.name).map_or(Some(p.default), |v| p.value(v).ok().map(Some)))
+        .collect();
+    let chosen = chosen?;
+    let mut left: Vec<usize> = (0..picks.len())
+        .filter(|i| {
+            let p = &picks[*i];
+            p.kind == "Vec3" && !skip.contains(&p.name) && p.options.iter().all(|o| o.usable && !named(&o.expr))
+        })
+        .collect();
+    while !left.is_empty() {
+        let open: Option<Vec<OpenPick>> = (left.iter())
+            .map(|i| {
+                Some(OpenPick {
+                    name: picks[*i].name.clone(),
+                    options: picks[*i].options.iter().map(|o| (o.name.clone(), o.expr.clone())).collect(),
+                    chosen: chosen[*i]?,
+                    failed: Cell::new(false),
+                })
+            })
+            .collect();
+        let open = Rc::new(open?);
+        let mut with = chosen.clone();
+        left.iter().enumerate().for_each(|(k, i)| with[*i] = Some(OPEN + k));
+        let mut g = graph(&program, base_dir, &resolver);
+        g.files.iter_mut().for_each(|f| f.open = open.clone());
+        let p = elaborate(program.clone(), g, base_dir, &resolver, Some(shape), (&picks, &with), Map::new());
+        if open.iter().all(|o| !o.failed.get()) {
+            let picks = Rc::into_inner(open)?;
+            return Some(Open { program: p.program, resolver: p.resolver, picks });
+        }
+        left = (left.iter().zip(open.iter())).filter(|(_, o)| !o.failed.get()).map(|(i, _)| *i).collect();
+    }
+    None
 }
 
 /// The program with the default values of its `fn`s in place ([`crate::fn_defaults`]).

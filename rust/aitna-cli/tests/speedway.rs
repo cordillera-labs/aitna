@@ -100,7 +100,7 @@ fn export(pace: f64) -> Glb {
     let out = std::env::temp_dir().join(format!("aitna_speedway_{}_{pace}.glb", std::process::id()));
     // a small stand, no people and four stalls: the road and the cars do not depend on them
     let params = format!(r#"{{"stand_sections":1,"stand_rows":6,"seats_taken":0,"pit_stalls":4,"pace":{pace}}}"#);
-    let run = Command::new(env!("CARGO_BIN_EXE_aitna")).args(["export", "glb", source, "-o"]).arg(&out).args(["--params", &params]).output().unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_aitna")).args(["export", "glb", "--merge", "none", source, "-o"]).arg(&out).args(["--params", &params]).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let b = std::fs::read(&out).unwrap();
     std::fs::remove_file(&out).unwrap();

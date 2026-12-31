@@ -175,7 +175,7 @@ def build_reference(path):
 def export_glb(binary, path, out):
     """`aitna export glb` of the asset at `path` into `out`: `(why, atlases)`, the CLI's
     stderr on a failure and the atlas rows of its review."""
-    r = subprocess.run([binary, "export", "glb", path, "-o", out, "--json"],
+    r = subprocess.run([binary, "export", "glb", path, "-o", out, "--json", "--merge", "none"],
                        capture_output=True, text=True, timeout=1800)
     if r.returncode != 0 or not os.path.exists(out):
         return r.stderr or r.stdout, []

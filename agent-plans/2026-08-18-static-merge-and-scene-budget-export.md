@@ -1,9 +1,8 @@
 # Static-merge and scene-budget export lowering
 
-**Status: DESIGN STAGE, UNRATIFIED (2026-08-18). Sequenced after Phase 4 of
-ROADMAP.md; design may proceed earlier. Nothing here is implemented. This
-file retires to `completed/` when the merge pass ships behind a target
-consumer profile.**
+**Status: the merge pass is BUILT (2026-12-31), as the option `--merge parts|all|none` of
+`aitna export glb` and not behind a profile: DECISIONS, "An export merges the copies inside
+a named part". The atlas for each bucket and the budgets (Q3) are UNRATIFIED and not built.**
 
 Sibling thread: `2026-08-06-target-consumer-profiles.md` (ratified
 direction: GLB export lowers per target consumer profile). This plan designs
@@ -11,8 +10,8 @@ one profile-gated lowering: the **static-merge / scene-budget pass**.
 
 Draw counts for four assets, and the case for one palette of plain colours, are in
 `2026-12-28-engine-ready-export.md` §2.3 (2026-12-28).
-Q1 and Q2 below are RULED there (§6, Q5): a separate option, off by default, and
-materials with equal values combine.
+Q1 and Q2 below are RULED there (§6, Q5): an option of its own, ON by default (2026-12-31;
+the first ruling was "off"), and materials with equal values combine.
 
 ## The problem
 
@@ -112,10 +111,8 @@ From the production three.js merge pass and its conventions:
 
 ## What the pass is NOT
 
-- **Not the default.** For a single-asset GLB the named-part structure is
-  the point; the merge pass is an explicit profile choice (a `game`/
-  `scene-budget` profile, or a flag on existing profiles), per the ratified
-  per-target-profile direction. The semantic record (`extras.aitna_*`)
+- **Not a loss of the named parts.** The default joins the copies inside one named part and
+  no more (RULED 2026-12-31). The semantic record (`extras.aitna_*`)
   still rides the merged artifact and records what was fused into what.
 - **Not only draw calls.** The same profile seam is where the wider budget
   family eventually lands — LODs, collision proxies, texture atlas limits,

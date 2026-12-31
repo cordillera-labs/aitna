@@ -82,6 +82,7 @@ Each wing hangs on a true linkage: a truss, two crossed tie rods, a ram and a lo
 wings, the intakes, the nozzles and the radiators. The gun looks to each side, and the dish antenna turns. The
 antenna, the gun and the fold of the wing tips are named choices, one slider goes from calm to sharp, and
 another sets the length of the neck. The stripes and the panel lines are geometry, so a new ship has no image file.
+[Try it live](https://cordillera-labs.github.io/aitna/strike_craft/).
 
 ## Inlaid table
 
@@ -89,7 +90,7 @@ another sets the length of the neck. The stripes and the panel lines are geometr
 
 ![The purple spirals, leaves and flowers float above the pockets that they were cut for](images/inlaid-table-lifted.webp)
 
-[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 255 lines. The border is not a picture. Each vine, leaf
+[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 268 lines. The border is not a picture. Each vine, leaf
 and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
 The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
 the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.

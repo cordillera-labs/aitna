@@ -7651,6 +7651,15 @@ node again with `link::node_of(x)`. Two sliders with the same default of 0.5 sta
 round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
 the node is lost, and the second witness refuses the slider.
 
+## A followed param can refuse the sliders beside it (2026-12-31)
+
+A mark on one more param looked harmless: a read that is not known loses only the params below it. But the witness of
+`aitna-wasm/src/realize/link.rs` refuses a MATERIAL, with each slider that reaches it. `paint_style` of
+`night_runner` selects a finish with `max(0, 1 - abs(paint_style - k))`. The tape follows that, and at another option
+the shader has another form, so `paint_hue` and `accent_hue` lost their link too. The search now runs again
+without the pick that did it. After a change to what `Linker` follows, compare the list of the instant
+sliders of each example (`every_example_gives_the_numbers_of_the_full_build` prints the count).
+
 ## A resource with a content key must lose the key when its content changes (2026-12-29)
 
 `DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
@@ -7817,3 +7826,12 @@ changed. Three things decide what that saves.
   that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
 - **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
   `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
+
+## The instance records do not name each copy of a layout (2026-12-31)
+
+`instance_records` has no record for a `mirror` with no binder. So a tool that takes the name of a copy from the records and the text of
+its id gets `border/0/ground` in place of `border/ground` with index 0. The text alone cannot help: `arm__2` is a valid name of a part.
+Read `PartNode::names`, which the compiler fills where it makes the id.
+
+A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
+The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.

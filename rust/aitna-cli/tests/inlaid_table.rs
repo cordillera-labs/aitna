@@ -1,6 +1,6 @@
 //! The pieces of the inlay come from one motif at four sizes, so they must fit at each width of
 //! the border and at each size of the top. The corpus gates hold the defaults; this test
-//! reviews other settings.
+//! reviews other settings, each one through the whole lift.
 //!
 //! RELEASE ONLY, like the mesh gate: one review takes some seconds in release.
 use std::path::Path;
@@ -22,7 +22,7 @@ fn the_inlay_fits_at_every_setting() {
             let path = &path;
             scope.spawn(move || {
                 let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
-                    .args(["review", "--json", "--tier=animation", "--params", params])
+                    .args(["review", "--json", "--tier=mechanism", "--params", params])
                     .arg(path)
                     .output()
                     .expect("launch aitna");
