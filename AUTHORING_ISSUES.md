@@ -8224,3 +8224,21 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+
+## AF-466 — a named pick that goes down through nested shapes makes `check` slow
+
+**Kind:** speed · the Rust checker · found with a large model of nested shapes (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The checker checks a shape one time more for each other option of each pick. Each of these runs
+held the complete program with each variant of each shape. So the cost grew with the square of (shapes × options).
+
+**The repair.** A run holds the shapes that its shape can read (`picks.rs::Reach`). Each other shape keeps its name, with an empty
+body, and an unused variant is not there. A run also makes no rig manifest, because nobody reads it. The rows are the same.
+
+| Program | Before | After |
+|---|---|---|
+| 16 nested shapes, 8 parts each, one pick with 5 options | 0.324 s | 0.044 s |
+| the same with `index in <0, 1, 2, 3, 4>` | 0.006 s | 0.005 s |
+| 30 nested shapes, 3 picks with 5 options each | 8.8 s | 0.45 s |
+
+`picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
