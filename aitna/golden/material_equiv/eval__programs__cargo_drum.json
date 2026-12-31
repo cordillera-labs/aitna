@@ -28,7 +28,7 @@
         {
           "area": 3.98475892,
           "area_fraction": 0.98694599,
-          "name": "aitna_finish",
+          "name": "drum_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0344883744,
           "area_fraction": 0.00854208837,
-          "name": "aitna_finish.001",
+          "name": "signal_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -68,7 +68,7 @@
         {
           "area": 0.0182167194,
           "area_fraction": 0.00451192118,
-          "name": "aitna_finish.002",
+          "name": "slot_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

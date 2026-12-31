@@ -8,7 +8,7 @@
         {
           "area": 6.00799988,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "dark_panel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.757671417,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "sensor_bump",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

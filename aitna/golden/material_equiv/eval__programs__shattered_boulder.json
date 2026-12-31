@@ -8,7 +8,7 @@
         {
           "area": 13.4286069,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "rock_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
