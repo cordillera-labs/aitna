@@ -4,7 +4,7 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use aitna_wasm::{merge_glb_native, realize_glb_native, MergeLevel, MergedGlb};
+use aitna_wasm::{realize_glb_native, MergeLevel, MergedGlb, RealizeOut};
 
 type M4 = [[f64; 4]; 4];
 
@@ -244,22 +244,22 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
     assert_eq!(large, shared, "{what}: the large copies");
 }
 
-fn build(src: &str, path: &str, target: Option<&str>) -> Vec<u8> {
-    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None);
+fn build(src: &str, path: &str, target: Option<&str>) -> RealizeOut {
+    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].is_null(), "{}", review["error"]);
     let lost = list(&review, "parts").iter().filter(|p| !p["error"].is_null()).count();
     assert_eq!(lost, 0, "{review}");
-    out.glb()
+    out
 }
 
 /// Each law, on one program. It gives the results at `parts` and at `all`.
 fn laws(src: &str, path: &str, target: Option<&str>) -> (Glb, [MergedGlb; 2]) {
-    let glb = build(src, path, target);
-    let plain = open(&glb);
+    let out = build(src, path, target);
+    let plain = open(&out.glb());
     let merged = [MergeLevel::Parts, MergeLevel::All].map(|level| {
         let what = format!("{path} {level:?}");
-        let run = || merge_glb_native(&glb, level, src, path, "").unwrap();
+        let run = || out.merged(level).unwrap();
         let m = run();
         assert!(m.glb == run().glb, "{what}: two runs give one file");
         let g = open(&m.glb);
@@ -460,9 +460,9 @@ s = shape {
 #[test]
 fn the_names_come_from_the_compiler() {
     let src = "s = shape {\n  part arm__1 = cube(0.1)\n  part arm__2 = cube(0.1) |> move((1, 0, 0))\n}\n";
-    let glb = build(src, "s.aitna", None);
+    let out = build(src, "s.aitna", None);
     let [parts, all] = [MergeLevel::Parts, MergeLevel::All]
-        .map(|level| merge_glb_native(&glb, level, src, "s.aitna", "").unwrap());
+        .map(|level| out.merged(level).unwrap());
     assert_eq!((parts.draws, all.draws), ([2, 2], [2, 1]), "two names are two parts");
 }
 
@@ -521,4 +521,27 @@ fn the_hexapod_walks_the_same_way() {
 fn the_iris_hatch_opens_the_same_way() {
     let (_, [parts, all]) = corpus("iris_hatch.aitna");
     assert_eq!((parts.draws, all.draws), ([76, 76], [76, 62]));
+}
+
+/// The editor and the command line give one file for one level.
+#[test]
+fn the_editor_merges_as_the_command_does() {
+    let editor = |merge: Option<&str>| {
+        let (size, merge) = (Some(256), merge.map(str::to_string));
+        aitna_wasm::realize_glb_with_overlays(MACHINE, "machine.aitna", "", "{}", None, None, None, size, None, merge)
+    };
+    let plain = editor(None);
+    let review = |out: &RealizeOut| serde_json::from_str::<Value>(&out.review()).unwrap();
+    assert!(review(&plain)["merge"].is_null());
+    for (word, level) in [("parts", MergeLevel::Parts), ("all", MergeLevel::All)] {
+        let (out, want) = (editor(Some(word)), plain.merged(level).unwrap());
+        assert!(out.glb() == want.glb, "{word}");
+        assert_eq!(review(&out)["merge"], want.review(level));
+        assert!(want.draws[1] < want.draws[0]);
+    }
+    let none = editor(Some("none"));
+    assert!(none.glb() == plain.glb());
+    let n = open(&none.glb()).draws().len();
+    assert_eq!(review(&none)["merge"], serde_json::json!({ "level": "none", "draws": [n, n] }));
+    assert!(review(&editor(Some("some")))["error"].as_str().unwrap().contains("parts, all, or none"));
 }

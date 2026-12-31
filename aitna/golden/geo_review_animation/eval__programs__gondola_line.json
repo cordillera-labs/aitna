@@ -74,7 +74,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.14000022700836384,
+      "depth": 0.14,
       "parts": [
         "gondola",
         "pylon_left"
@@ -84,7 +84,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.1400001072670356,
+      "depth": 0.14,
       "parts": [
         "gondola",
         "pylon_right"
@@ -94,7 +94,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.025000000909624592,
+      "depth": 0.025,
       "parts": [
         "gondola",
         "sheave_left"
@@ -104,7 +104,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.02500000088475754,
+      "depth": 0.025,
       "parts": [
         "gondola",
         "sheave_right"
@@ -118,7 +118,7 @@
         [
           "pylon_left",
           "cable",
-          0.0414345113191289
+          0.0414345
         ]
       ],
       "parts": [
@@ -133,7 +133,7 @@
         [
           "pylon_right",
           "cable",
-          0.041432838040098466
+          0.0414328
         ]
       ],
       "parts": [
@@ -148,7 +148,7 @@
         [
           "sheave_left",
           "cable",
-          0.02500000088475643
+          0.025
         ]
       ],
       "parts": [
@@ -163,7 +163,7 @@
         [
           "sheave_right",
           "cable",
-          0.02500000088475643
+          0.025
         ]
       ],
       "parts": [
@@ -178,7 +178,7 @@
         [
           "pylon_left",
           "footing_left",
-          0.07500000149049839
+          0.075
         ]
       ],
       "parts": [
@@ -193,7 +193,7 @@
         [
           "pylon_right",
           "footing_right",
-          0.07500000149049839
+          0.075
         ]
       ],
       "parts": [
@@ -208,7 +208,7 @@
         [
           "pylon_left",
           "sheave_left",
-          0.09000015121354557
+          0.0900002
         ]
       ],
       "parts": [
@@ -223,7 +223,7 @@
         [
           "pylon_right",
           "sheave_right",
-          0.09000015121354557
+          0.0900002
         ]
       ],
       "parts": [

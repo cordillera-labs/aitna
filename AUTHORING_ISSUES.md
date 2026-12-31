@@ -7231,11 +7231,9 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 
 **Kind:** a cut that is narrower than its source says · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
-the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
-review says so (`W-CUT-NARROW`).
-The repair holds for a bar as high as its hub. For a lower bar, 15 of 240 random parts get the whole width; the others still speak. The
-plan for the rest is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`.
+**STATUS — FIXED (2026-12-31), in both kernels.** Where a facet of a curve is in the way, the cut moves the outline of the whole wall
+(DECISIONS, "A cut moves the outline of a face of the shape"). The two pipes below get their whole width. The old repair, a short facet
+whose end goes to the corner, is the fallback only.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -7262,22 +7260,13 @@ Three parts of the corpus stopped at a facet too:
 It does not help the three parts of the table: a cut goes in from both sides, so each needs twice its width, and none had it. Their
 source now has the width that is built.
 
-**What is left.** Two pipes that cross, or a sphere on a cylinder: `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> round(0.01)` is
-built 0.0004 wide. The same join gives the whole width there, but it takes so many points away that both walls become coarse and the cut
-gets folds, so the kernels do not do it. The right form is the offset of the exact curve where the two surfaces meet.
-
-That is the most natural use of `round` on pipes. It needs three things that the kernels do not have:
-
-1. The cut must know the two curved walls (here two cylinders), and not only their facets.
-2. On each wall it needs the curve at the distance of the width from the seam, and it must cut each facet that this curve crosses.
-3. The strip between the two curves must follow the seam. Its points come from the two curves, and not from the corners of the facets.
-
 ## AF-312 — a cut beside a narrow strip of a curved wall folds the wall
 
 **Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
 
-**STATUS — REPORTED since 2026-12-30, not repaired.** The review gives `W-CUT-WIDE` with the place of the corner and the largest width that
-fits. A cut of each solid before the union builds with no fold.
+**STATUS — FIXED (2026-12-31), in both kernels,** by the same change as AF-310. 240 random levers have the whole width on both sides of
+the seam, with no fold and no message. Before, 15 of 240 had it. One limit stays: a cut that ends inside a curved wall, at the end of a
+selection or where a seam gets flatter than 40°, keeps the old rule and its message (AF-482).
 
 **What happens.** The bar is lower than the hub, so its corner ends inside the wall:
 
@@ -7292,13 +7281,11 @@ the limit of the cut does not see it. The cut takes the strip between the corner
 facet then lies on itself, with a part that looks inward: 0.003 of area in Rust, and two black marks in Blender. The mesh is closed, so no
 gate reported it. The release 0.2.0 has the same fold, and its review has no row for it.
 
-**How bad it looks.** In a picture of the mesh of Rust the fold is almost out of sight: it lies just behind the cut. The black marks are
-in Blender only. No program of the corpus has such a face.
+**How bad it looks.** The entry first said that the fold is almost out of sight in Rust. That was wrong. Beside the seam a thin strip stands
+up to 1.1 mm outside the hub for a cut of 20 mm, and it is easy to see. No program of the corpus has such a face.
 
 **What does not work.** The repair of AF-310 cannot be carried over: a point of the smooth edge that goes to the corner of the bar bends
 the next facet out of its plane, and the cut then makes a larger and visible fold. A try in Rust showed this (2026-12-30).
-
-**The repair** is parked with the open part of AF-310: DEFERRED, "The offset of the exact curve".
 
 ## AF-320 — a name can read the value of another scope (Rust)
 
@@ -8643,6 +8630,50 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
+## AF-485 — the record of a copy has no arguments when the copy has a name
+
+**Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
+
+**STATUS — OPEN.** Pinned as `KNOWN` in `rust/aitna-core/tests/instance_records_equiv.rs`.
+
+```aitna
+u = shape {
+  param w: length = 0.1
+  part a = cube(w)
+}
+rec = shape {
+  let one = u(w: 0.2)
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }
+}
+```
+
+The instance records (`spec/aitna_asset_ir.md`) give the callee and the arguments of each copy. For `of { u(w: 0.2) }` both
+kernels write `u` and `w = 0.2` for each copy. For `of { one }` Rust writes the same, and Python writes it for copy 0 alone:
+copy 1 has `callee: null` and no arguments. The geometry and the default wire are equal. Rust is right: a name does not change
+the result. Python evaluates the `let` when copy 0 reads it, and copy 1 takes the kept value, so no call runs while its record
+is open. The fix belongs in `aitna/instance_records.py`.
+
+## AF-486 — only the reference reports the pair of `chain_probe` that crosses at rest
+
+**Kind:** a difference between the kernels in the review, tier `animation` · found by a full bake of the fixed set (2026-12-31)
+
+**STATUS — OPEN.** Pinned as `rest-pose-clash` in `grammar_freeze/geo_review_equiv.py`.
+
+`chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
+AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
+that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs.
+
+**Neither kernel is right.** By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier is 0.0066, so both belong in
+the report. `overlap_depth` reads the corners and the midpoints of the pieces of an edge between its proper crossings. The bars share a base,
+so the diagonal of the end face crosses the other face exactly at an edge or a corner. Rust sees no proper crossing there and has no
+midpoint. Python has float32 noise there, and a midpoint at 0.0097 appears. With one bar moved by 13 mm to the side, Rust reports the pair too.
+A repair can take the true depth from `rest_depth`, which both kernels have. It changes the rule, so it can add reports on other models.
+
+**Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
+`--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
+that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
+daily run ignores the recorded hash of such a row and bakes the program.
+
 ## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
 
 **Kind:** wrong output with no message · both kernels · found with the marks of the strike craft (2026-12-31)
@@ -8675,15 +8706,11 @@ number, and no composed texture, on each channel of a decal.
 
 **Kind:** a gap in the language · found with the marks of the strike craft (2026-12-31)
 
-**STATUS — OPEN, waits for a ruling.**
+**STATUS — FIXED (2026-12-31), by the ruling of the user** (DECISIONS, "A mark wears with the paint below it"). Held by
+`export_glb_cmd.rs::a_mark_wears_where_the_paint_wears` and the render probe `rp_decal_wear`.
 
-`alpha:` takes no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there is `E-ARG`, so no
-channel can read the field of the paint, which reads the part.
-
-**Options.** (A) `alpha:` of a mark takes a Texture, and a leaf with a stated `frame:` reads the part in that frame, on each
-channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
-that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
-others. (C) A word on the `finish` makes the whole mark read the part.
+`alpha:` took no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there was `E-ARG`, so no
+channel could read the field of the paint, which reads the part.
 
 ## AF-478 — a second `animate` of one joint drops the first with no message
 
@@ -8755,3 +8782,151 @@ parts that move. One compile could give those poses at all keys too, because eac
 - **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
   such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
   of the corpus has such a part.
+
+## AF-483 — the paint on the round wall of a turned part goes to the caps
+
+**Kind:** wrong output with no message · both kernels · found with the probe of a worn mark (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `export_glb_cmd.rs::the_wall_of_a_turned_part_has_its_own_axis` and its twin in `test_eval.py`.
+
+`part drum = cyl(0.16, 0.4) |> rotx(0.25◌)` with `finish (cylindrical on drum) with: red` painted the two end caps and a part of the
+wall. A decal on that wall was smeared over the caps. A selector with no `axis:` took +Z in a `finish`, and the chart of a mount took the
+axis of the drum. So one selector had two meanings.
+
+With no `axis:` a `finish` now takes the axis of the host too (`geom::wall_axis`): of the first round operand, through its turns, a
+`bevel`, a `shell` and a boolean. A host with no round operand keeps +Z. `conical` had the same defect. `spherical` reads no axis, and
+`tubular` and `cap` had their planes from the host before.
+
+## AF-476 — a pattern has a cut where two charts of a baked raster meet
+
+**Kind:** a visible artifact · the GLB and the bake of the Blender backend · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `atlas.rs::the_margin_of_a_chart_holds_the_field_past_the_edge`.
+
+The unwrap gives each direction of a surface its own chart, so on a rounded body two charts meet in a line. A viewer reads the
+raster with a filter, and at the edge of a chart the filter mixes in the texels of the margin. The margin held a copy of the last
+texels, and not the pattern. So a patch of rust that crosses the line showed a straight cut, one or two texels wide.
+
+Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
+`Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
+
+**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
+plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
+other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
+(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
+AF-259: the separate pieces of a part as charts of their own.
+
+## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
+
+**Kind:** time · the GLB writer · measured on the worn strike craft (`condition: 3`, one core, 2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `texbake.rs::a_shared_expression_gives_the_same_bits`. No byte of a file changes.
+
+A `let` that a design uses in three layers is three equal subtrees after the design runs. The worn hull had 36 pattern leaves, and
+19 of them were different, but the bake found the value of each of the 36 for each sample. `texbake::Shared` finds each distinct
+subtree once. Where a mask is 0, `mix` reads its first operand only.
+
+The search tries the sizes of a raster from the smallest. For each one it made the charts again, with their fold test, and it sorted
+the triangles again. `atlas::Unwrap` and `raster_budget::Surface` hold both for all the sizes. The points of the search now go to all
+the cores, as the texels of a bake do.
+
+| One core | before | after |
+|---|---|---|
+| the search | 3.5 s | 1.8 s |
+| the whole export | 48.4 s | 37.8 s |
+
+## AF-482 — a cut that ends inside a curved wall keeps the old rule
+
+**Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
+AF-312 (2026-12-31)
+
+**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Four cases are OPEN,
+below.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
+
+Measured on 600 random solids: two or three bodies, turned at random, with a random cut of 1 to 20 mm.
+
+| solids | the review, after the repair of the seams |
+|---|---|
+| 221 | gives no message. Before the repair they were 140, and before AF-312 they were 44 |
+| 207 | gives a message: two parts of the new outline of one wall meet, so there is no room. The largest width that fits is built |
+| 43 | gives a message: a straight edge vanishes, so there is no room |
+| 95 | gives a message, because of the corner rule below |
+| 9 | gives `W-CUT-WIDE`: the cut keeps the whole width and folds a face (OPEN 3) |
+| 25 | gives a message with the width that is built, and the reason is not known (OPEN 4) |
+
+"No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
+In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
+
+**OPEN 1: the corner rule.** The outline of a wall can go all the way round the end of another face, with an angle near 360°. Two round posts
+of different heights that touch have such a point where the lower top meets the higher wall. The new corner of a side and the next one is
+then far away, or nowhere. The rule fails where the angle is 320° or more.
+
+```
+t = shape {
+  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> bevel(0.0046)
+}
+```
+
+**Proposed fix.** A new corner on the arc round the point, at the width from it, as a round join of an offset outline has.
+
+**OPEN 2: a cut of a selection that ends inside a wall.**
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))
+  part p = s |> round(edges(s, direction: (0, 0, 1)), radius: 0.01)
+}
+```
+
+The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner.
+
+**Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
+(`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
+
+**OPEN 3: a cut that folds a face keeps the whole width.** The message names the largest width that fits, and the kernel does not build it.
+In this program the post is 1.8 mm from the edge of the block. The message gives 0.000874, and the round has 0.013 with a fold:
+
+```
+(cube((0.2246, 0.1839, 0.1256)) ∪ (cyl(0.0661, 0.2645) |> move((-0.0001, 0.0241, 0.0205)))) |> round(0.013)
+```
+
+**Proposed fix.** Build the width that the message names, as `W-CUT-NARROW` does. `sheet::widest` finds it already. This changes what
+`W-CUT-WIDE` says, and its page and tests (AF-216) with it.
+
+**OPEN 4: not explained.** Two of the 25. The message says that a face has no room, and no two parts of the outline meet:
+
+```
+(cube((0.2994, 0.1385, 0.0609)) ∪ (sphere(0.0758) |> rotx(1.3351) |> move((-0.0345, -0.0634, -0.028)))) |> round(0.0072)
+(sphere(0.1078) ∪ (cube((0.3461, 0.1487, 0.1174)) |> move((-0.0502, 0.0074, 0.061)))) |> bevel(0.0124)
+```
+
+**Way round it.** Cut each solid before the union. With a selector, cut all edges of the part.
+
+## AF-490 — `edges(s)` with no filter names the lines between the facets of a curved wall
+
+**Kind:** a selector that names the mesh and not the shape · both kernels · found with a lever at `--quality high` (2026-12-31)
+
+**STATUS — OPEN.** It waits for a ruling of the user.
+
+```
+lever = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))
+  part hub = s |> round(edges(s), radius: 0.004)
+}
+```
+
+**What happens.** The round cuts each line between two facets of the hub. The part has 12,528 triangles, and `s |> round(0.004)` has 3,984.
+`edges.rs::raw_segments` drops those lines (`whole_edges`, AF-393) only when the selector has a filter.
+
+At `--quality high` the facets are too narrow for a cut on both sides. The kernel cut 2.181 mm there and folded a face, and its message said
+that 0.454 mm fits. Since AF-482 it builds the 0.454 mm with no fold. `round(0.004)` has its whole width at `high`. The export keeps the mesh
+of `standard` for this part, and says so.
+
+**The question.** `edges(s)` is also a rail of a `sweep` and a target of `map`. With the edges of the shape only, a wire frame of a cylinder
+loses its upright lines and keeps the two rims. The user ruled for paint and for `faces(normal:)` that a facet is the precision of the mesh
+and that the language does not name it.
+
+**Proposed fix.** `whole_edges` for `edges(s)` too, in both kernels. Measure first which programs of the corpus change.
+
+**Way round it.** `round(0.004)` with no selector cuts each edge of the shape.

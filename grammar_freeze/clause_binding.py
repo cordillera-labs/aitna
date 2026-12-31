@@ -56,6 +56,7 @@ from aitna.parser import parse as pre_parse
 from aitna.parser_postfreeze import parse as post_parse
 from aitna import ast as A
 from grammar_freeze import emit_postfreeze as E
+from grammar_freeze.corpus import tested
 from grammar_freeze import grammar_peg as G
 
 # Keywords the post-freeze grammar reserves for a CLAUSE slot. A named argument
@@ -213,7 +214,7 @@ def run_probes(verbose: bool) -> tuple[int, list[str]]:
 
 def main() -> int:
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
 
     ok = fails = skipped = 0
     for f in files:

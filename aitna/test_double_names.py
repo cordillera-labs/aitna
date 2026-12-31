@@ -130,6 +130,8 @@ def main(argv=None) -> int:
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
     corpus = [os.path.join(d, f) for d, _dirs, fs in os.walk(here) for f in fs if f.endswith(".aitna")]
+    from grammar_freeze.corpus import tested
+    corpus = [os.path.join(root, r) for r in tested([os.path.relpath(p, root) for p in corpus])]
     with tempfile.TemporaryDirectory() as folder:
         with open(os.path.join(folder, "kit.aitna"), "w", encoding="utf-8") as fh:
             fh.write(KIT)

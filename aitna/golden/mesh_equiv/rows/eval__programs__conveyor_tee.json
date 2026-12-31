@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:55fc514f95d9176fb6aaf460c2432e528d6ea5108a5f652738fd23caf8a193ff",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "55fc514f95d9176fb6aaf460c2432e528d6ea5108a5f652738fd23caf8a193ff",
+  "rel": "aitna/eval/programs/conveyor_tee.aitna"
+}

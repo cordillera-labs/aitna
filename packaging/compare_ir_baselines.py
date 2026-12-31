@@ -49,15 +49,17 @@ def main():
         sys.exit("usage: compare_ir_baselines.py <main-report.txt> <head-report.txt>")
     base, failures_before = read(sys.argv[1])
     head, failures_after = read(sys.argv[2])
-    # A SHRINKING corpus can hide a mismatch (the shape that held it is gone),
-    # so it needs manual review. A GROWING corpus cannot: a new shape that is
-    # not exact shows below as a NEW mismatch or as a SKIP rise, and both fail.
-    if head["shapes"] < base["shapes"]:
+    # A SHRINKING corpus can hide a mismatch (the shape that held it is gone), so
+    # it needs manual review unless main has none to hide: each shape that left
+    # was exact there. A GROWING corpus cannot: a new shape that is not exact
+    # shows below as a NEW mismatch or as a SKIP rise, and both fail.
+    if head["shapes"] < base["shapes"] and (base["fail"] or base["skip"]):
         raise ValueError(
-            f"corpus shrank: main {base['shapes']}, head {head['shapes']}; "
-            "needs manual review"
+            f"corpus shrank: main {base['shapes']}, head {head['shapes']}, and main "
+            f"has {base['fail']} mismatches and {base['skip']} skips; needs manual review"
         )
-    grew = head["shapes"] - base["shapes"]
+    left = max(0, base["shapes"] - head["shapes"])
+    grew = max(0, head["shapes"] - base["shapes"])
     if grew and head["pass"] + head["provenance"] < base["pass"] + base["provenance"] + grew:
         raise ValueError(
             f"corpus grew by {grew} shapes, but exact or provenance-only results "
@@ -78,7 +80,7 @@ def main():
         print(f"NEW {key}: {failures_after[key]}")
     for key in changed:
         print(f"CHANGED {key}: main {failures_before[key]} ; head {failures_after[key]}")
-    if new or changed or head["pass"] < base["pass"] or head["skip"] > base["skip"]:
+    if new or changed or head["pass"] < base["pass"] - left or head["skip"] > base["skip"]:
         raise ValueError("new or changed IR discrepancies versus same-run main")
     if failures_after:
         print(

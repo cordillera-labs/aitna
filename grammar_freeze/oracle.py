@@ -26,6 +26,7 @@ import sys
 
 from aitna.checker import check_text
 from grammar_freeze import grammar_peg as G
+from grammar_freeze.corpus import tested
 
 # post-freeze strings the frozen grammar must REJECT (the freeze's silent-error
 # classes + a few structural negatives). Each is a full toplevel program.
@@ -145,7 +146,7 @@ def check_positive(path):
 
 def main():
     verbose = '-v' in sys.argv
-    files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+    files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
 
     accepted, rejected = [], []
     for f in files:

@@ -840,6 +840,15 @@ pub(crate) fn resolve(
     kind: &str,
     selector: &Selector,
 ) -> Result<Vec<usize>, String> {
+    crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector))
+}
+
+fn resolve_in(
+    mesh: &Mesh,
+    part: &PartGeo,
+    kind: &str,
+    selector: &Selector,
+) -> Result<Vec<usize>, String> {
     let (part_geo, sel) = (part.wire, selector.wire);
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
@@ -1528,7 +1537,10 @@ pub fn apply_finishes(
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));
                     let mdef = entry.as_ref().unwrap_or(mdef);
-                    let Some(dec) = Decal::read(d, mdef) else { continue };
+                    let Some(mut dec) = Decal::read(d, mdef) else { continue };
+                    if dec.is_framed() {
+                        dec.part = Some(crate::decal::Below::new(p.mesh, idxs[0]));
+                    }
                     // distinct current slots, in first-appearance order — the
                     // reference's dict insertion order over ascending face index.
                     let mut bases: Vec<u32> = Vec::new();
