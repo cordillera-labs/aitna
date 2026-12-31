@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:14dfa520e99a4fa760735e4ae0292486ac96a1c5bc015a6e1ad40d6b862a2e8a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "14dfa520e99a4fa760735e4ae0292486ac96a1c5bc015a6e1ad40d6b862a2e8a",
+  "rel": "aitna/eval/programs/stepped_pylon.aitna"
+}

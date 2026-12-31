@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:07783def2cc98ce8dfe7de74fbb26b81a8d369c1e279f63cfd198bf1bc277fe2",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "07783def2cc98ce8dfe7de74fbb26b81a8d369c1e279f63cfd198bf1bc277fe2",
+  "rel": "aitna/eval/programs/deco_relay_pylon.aitna"
+}

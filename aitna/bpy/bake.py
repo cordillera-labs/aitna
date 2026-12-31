@@ -567,12 +567,11 @@ def _overlaps(a, b, eps):
 
 
 class _Chart:
-    __slots__ = ("k", "polys", "lo", "hi", "cells")
+    __slots__ = ("k", "polys", "lo", "hi")
 
     def __init__(self, k):
         self.k, self.polys = k, []          # texels per metre along the two axes
         self.lo, self.hi = [math.inf, math.inf], [-math.inf, -math.inf]
-        self.cells = {}
 
 
 def _chart_density(k, least):
@@ -606,6 +605,95 @@ def _pack(charts, lam, n, rows):
     return at if y + shelf <= rows else None
 
 
+def _fit(charts, fixed, max_px, max_rows, most=0):
+    """`atlas::Sizing::fit`: `(columns, rows, scale, places)` of a raster that holds `charts`."""
+    by_texel = max_rows is not None
+
+    def fits(lam, n):
+        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
+
+    if fixed:
+        n = fixed
+    elif by_texel:
+        n = MIN_PX
+        while n < max_px and not fits(1.0, n):
+            n *= 2
+    else:
+        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
+                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
+        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
+        n = 1
+        while n < side:
+            n <<= 1
+        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
+        while n < most and not fits(1.0, n):    # a long thin chart needs more than its area
+            n *= 2
+    hi, tries = 1.0, 0
+    while not by_texel and fits(hi, n) and tries < 64:
+        hi *= 2.0
+        tries += 1
+    lo = 0.0
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if fits(mid, n):
+            lo = mid
+        else:
+            hi = mid
+    lam = 1.0 if by_texel and fits(1.0, n) else lo
+    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+    rows = n
+    if by_texel:                    # the raster drops its empty rows
+        used = math.ceil(max(y + MARGIN + (c.hi[1] - c.lo[1]) * (c.k[1] * lam)
+                             for c, (_, y) in zip(charts, at))) + MARGIN
+        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
+    return n, rows, lam, at
+
+
+def _better(a, b, more=1.01):
+    """`atlas::Fit::better_than`."""
+    la, lb = min(a[2], 1.0), min(b[2], 1.0)
+    if la > lb * more or lb > la * more:
+        return la > lb
+    ta, tb = a[0] * a[1], b[0] * b[1]
+    return ta < tb if ta != tb else a[2] > b[2] * more
+
+
+# `atlas::GAPS` and `atlas::MAX_CHARTS`
+GAPS = (0.13, 0.017, 0.0023)
+MAX_CHARTS = 4096
+
+
+def _pieces(chart, flat, part):
+    """`atlas::Chart::pieces`: the chart cut at each empty strip across it that is wider than the
+    share `part` of its longer side."""
+    gap = part * max(chart.hi[0] - chart.lo[0], chart.hi[1] - chart.lo[1])
+    span = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+            for i in chart.polys}
+    done, todo = [], [(chart.polys, 0, 0)]      # polygons, the axis, the axes with no cut
+    while todo:
+        polys, axis, still = todo.pop()
+        if still == 2:
+            c = _Chart(chart.k)
+            c.polys = sorted(polys)
+            for a in (0, 1):
+                c.lo[a] = min(span[i][a][0] for i in polys)
+                c.hi[a] = max(span[i][a][1] for i in polys)
+            done.append(c)
+            continue
+        polys = sorted(polys, key=lambda i: (span[i][axis][0], i))
+        end, cuts = math.inf, [0]
+        for k, i in enumerate(polys):
+            lo, hi = span[i][axis]
+            if lo > end + gap:
+                cuts.append(k)
+            end = max(end, hi) if k else hi
+        cuts.append(len(polys))
+        still = 0 if len(cuts) > 2 else still
+        for a, b in reversed(list(zip(cuts, cuts[1:]))):
+            todo.append((polys[a:b], 1 - axis, still + 1))
+    return done
+
+
 def auto_layout(polys, dens, axes, size=None):
     """The layout of an automatic size. `dens[p]` is the density of part `p` (`density`)
     and `axes[p]` what its patterns need on each axis (`density_axes`). `size` is the number
@@ -626,111 +714,32 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
     density for each axis (`atlas::layout_texel`). Returns a dict: `size` and
     `rows` of the atlas, `corner` (per polygon, the pixel coordinate of each loop), `charts`,
     `folds`, `scale` and `subsamples`."""
-    by_texel = max_rows is not None
     groups = {}
     for i, p in enumerate(polys):
         axis, sign = _group(p["n"])
         groups.setdefault((p["part"], axis, sign), []).append(i)
     flat = [None] * len(polys)
-    charts = []
-    folds = 0
-    poly_chart = [0] * len(polys)
-    for key in sorted(groups):
-        part, axis, _ = key
-        ids = groups[key]
-        glo, ghi = [math.inf, math.inf], [-math.inf, -math.inf]
+    for (_, axis, _), ids in groups.items():
         for i in ids:
-            q = [_proj(v, axis) for v in polys[i]["pos"]]
-            flat[i] = q
-            for c in q:
-                for a in range(2):
-                    glo[a] = min(glo[a], c[a])
-                    ghi[a] = max(ghi[a], c[a])
-        ext = max(ghi[0] - glo[0], ghi[1] - glo[1], 1e-12)
-        eps = 1e-9 * ext
-        g = min(max(math.ceil(math.sqrt(len(ids))), 1), 128)
-        cell = ext / g
-        first = len(charts)
-        for i in ids:
-            q = flat[i]
-            tris = [(q[a], q[b], q[c]) for a, b, c in polys[i]["tris"]]
-            lo = [min(c[0] for c in q), min(c[1] for c in q)]
-            hi = [max(c[0] for c in q), max(c[1] for c in q)]
-            cs = [(cx, cy)
-                  for cx in range(math.floor((lo[0] - glo[0]) / cell),
-                                  math.floor((hi[0] - glo[0]) / cell) + 1)
-                  for cy in range(math.floor((lo[1] - glo[1]) / cell),
-                                  math.floor((hi[1] - glo[1]) / cell) + 1)]
-            live = [t for t in tris if abs(_area2(t)) > 1e-24 * ext * ext]
-            home = None
-            for ci in range(first, len(charts)):
-                ch = charts[ci]
-                clash = False
-                if live:
-                    seen = set()
-                    for cc in cs:
-                        for j in ch.cells.get(cc, ()):
-                            if j in seen:
-                                continue
-                            seen.add(j)
-                            other = [(flat[j][a], flat[j][b], flat[j][c])
-                                     for a, b, c in polys[j]["tris"]]
-                            if any(_overlaps(t, u, eps) for t in live for u in other):
-                                clash = True
-                                break
-                        if clash:
-                            break
-                if not clash:
-                    home = ci
-                    break
-            if home is None:
-                if len(charts) > first:
-                    folds += 1
-                if by_texel:
-                    keep = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-                    k = _chart_density([dens[part][a] for a in keep], 8.0 / ext)
-                else:
-                    k = [dens[part]] * 2
-                charts.append(_Chart(k))
-                home = len(charts) - 1
-            ch = charts[home]
-            ch.polys.append(i)
-            poly_chart[i] = home
-            for a in range(2):
-                ch.lo[a] = min(ch.lo[a], lo[a])
-                ch.hi[a] = max(ch.hi[a], hi[a])
-            for cc in cs:
-                ch.cells.setdefault(cc, []).append(i)
-    def fits(lam, n):
-        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
-
-    if fixed:
-        n = fixed
-    elif by_texel:
-        n = MIN_PX
-        while n < max_px and not fits(1.0, n):
-            n *= 2
-    else:
-        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
-                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
-        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
-        n = 1
-        while n < side:
-            n <<= 1
-        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
-    hi, tries = 1.0, 0
-    while not by_texel and fits(hi, n) and tries < 64:
-        hi *= 2.0
-        tries += 1
-    lo = 0.0
-    for _ in range(48):
-        mid = 0.5 * (lo + hi)
-        if fits(mid, n):
-            lo = mid
-        else:
-            hi = mid
-    lam = 1.0 if by_texel and fits(1.0, n) else lo
-    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+            flat[i] = [_proj(v, axis) for v in polys[i]["pos"]]
+    by_texel = max_rows is not None
+    group = {g: _Group(polys, flat, ids, g[1], [dens[g[0]]] * 3 if not by_texel else dens[g[0]], by_texel)
+             for g, ids in sorted(groups.items())}
+    level0 = [g.open(None) for g in group.values()]
+    charts, folds = [c for cs, _ in level0 for c in cs], sum(f for _, f in level0)
+    fit = _fit(charts, fixed, max_px, max_rows)
+    # the surfaces that lie closer than their margins, at the scale of that raster
+    apart = [c for g, (cs, _) in zip(group.values(), level0)
+             for c in (g.open(g.clear(fit[2])) if any(g.own) else (cs, 0))[0]]
+    if len(charts) < len(apart) <= MAX_CHARTS:
+        charts, fit = apart, _fit(apart, fixed, max_px, max_rows)
+    for part in GAPS:
+        pieces = [p for c in charts for p in _pieces(c, flat, part)]
+        if len(charts) < len(pieces) <= MAX_CHARTS:
+            nxt = _fit(pieces, fixed, max_px, max_rows, fit[0])
+            if _better(nxt, fit):
+                charts, fit = pieces, nxt
+    n, rows, lam, at = fit
     corner = [None] * len(polys)
     for ci, c in enumerate(charts):
         ku, kv = c.k[0] * lam, c.k[1] * lam
@@ -738,12 +747,108 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
         for i in c.polys:
             corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * ku,
                           oy + MARGIN + (q[1] - c.lo[1]) * kv) for q in flat[i]]
-    rows = n
-    if by_texel:                    # the raster drops its empty rows
-        used = math.ceil(max(y for c in corner for _, y in c)) + MARGIN
-        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
     return {"size": n, "rows": rows, "corner": corner, "charts": len(charts), "folds": folds,
             "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
+
+
+def _surfaces(polys, ids):
+    """`atlas::surfaces`: the connected surface of each of the polygons `ids`, by its smallest index in
+    `ids`. Two polygons are connected when they share a corner of the mesh."""
+    up = list(range(len(ids)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    at = {}
+    for k, i in enumerate(ids):
+        for v in polys[i]["pos"]:
+            a, b = root(k), root(at.setdefault(tuple(v), k))
+            up[max(a, b)] = min(a, b)
+    return [root(k) for k in range(len(ids))]
+
+
+# `atlas::CLEAR`: the distances between two surfaces of one chart, as shares of the group
+CLEAR = (1.0 / 256.0, 1.0 / 64.0, 1.0 / 16.0, 0.25, math.inf)
+
+
+class _Group:
+    """`atlas::Group`: the polygons of one part with one dominant axis of the normal, and one sign of it."""
+
+    def __init__(self, polys, flat, ids, axis, dens, by_texel):
+        self.polys, self.flat, self.ids, self.own = polys, flat, ids, _surfaces(polys, ids)
+        self.box = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+                    for i in ids}
+        self.lo = [min(b[a][0] for b in self.box.values()) for a in (0, 1)]
+        self.ext = max(1e-12, *(max(b[a][1] for b in self.box.values()) - self.lo[a] for a in (0, 1)))
+        k = [dens[a] for a in {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]]
+        self.k = _chart_density(k, 8.0 / self.ext) if by_texel else k
+
+    def clear(self, lam):
+        """`atlas::Group::level`: the first distance, in metres, that keeps the margins of two surfaces."""
+        k = min(self.k) * lam
+        return next((c * self.ext for c in CLEAR if c * self.ext * k >= 2 * MARGIN), math.inf)
+
+    def tris(self, i):
+        q = self.flat[i]
+        return [(q[a], q[b], q[c]) for a, b, c in self.polys[i]["tris"]]
+
+    def open(self, clear):
+        """The charts of the group, and the number of folds. A polygon takes the first chart that it does not
+        overlap. A chart holds two surfaces only when more than `clear` metres are between them; at None no
+        distance counts."""
+        ext, box = self.ext, self.box
+        eps = 1e-9 * ext
+        last = int(min(max(math.ceil(math.sqrt(len(self.ids))), 1), 128)) + 1
+        cell = ext / (last - 1)
+        grid = {}                               # cell → [(chart, polygon)]
+        charts, folds = [], 0
+
+        def cells_of(i, grow=0.0):
+            xs, ys = [range(min(max(math.floor((box[i][a][0] - grow - self.lo[a]) / cell), 0), last),
+                            min(max(math.floor((box[i][a][1] + grow - self.lo[a]) / cell), 0), last) + 1)
+                      for a in (0, 1)]
+            return [(x, y) for x in xs for y in ys]
+
+        def hits(i, out, grow, eps):
+            """Add to `out` the charts with a polygon that overlaps the polygon `i`."""
+            mine = [t for t in self.tris(i) if grow or abs(_area2(t)) > 1e-24 * ext * ext]
+            seen = set()
+            for at in cells_of(i, grow) if mine else ():
+                for c, o in grid.get(at, ()):
+                    if c in out or o in seen:
+                        continue
+                    seen.add(o)
+                    if any(_overlaps(t, u, eps) for t in mine for u in self.tris(o)):
+                        out.add(c)
+
+        runs = {}
+        for i, s in zip(self.ids, self.own):
+            runs.setdefault(s if clear is not None else 0, []).append(i)
+        for run in runs.values():
+            # the charts that hold another surface too close to this one
+            near = set(range(len(charts))) if clear == math.inf else set()
+            for i in run if clear else ():
+                if len(near) == len(charts):
+                    break
+                hits(i, near, clear, -clear)
+            for i in run:
+                clash = set(near)
+                hits(i, clash, 0.0, eps)
+                ci = next((c for c in range(len(charts)) if c not in clash), len(charts))
+                if ci == len(charts):
+                    folds += ci > 0
+                    charts.append(_Chart(self.k))
+                ch = charts[ci]
+                ch.polys.append(i)
+                for a in range(2):
+                    ch.lo[a] = min(ch.lo[a], box[i][a][0])
+                    ch.hi[a] = max(ch.hi[a], box[i][a][1])
+                for at in cells_of(i):
+                    grid.setdefault(at, []).append((ci, i))
+        return charts, folds
 
 
 def _skirt(cover, px):

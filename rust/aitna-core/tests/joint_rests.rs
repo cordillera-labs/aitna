@@ -92,7 +92,12 @@ fn inside(param: &serde_json::Value, values: &[Num]) -> Vec<Num> {
 #[test]
 fn the_corpus_has_the_same_rests_bit_for_bit() {
     let mut files = Vec::new();
-    for dir in ["aitna/eval/programs", "aitna/eval/programs/lib", "aitna/gallery", "aitna/assets/lib", "ide/src/examples"] {
+    // the models are for the daily run (`grammar_freeze/corpus.py`)
+    let models: &[&str] = match std::env::var("AITNA_CORPUS") {
+        Ok(v) if v == "daily" => &["aitna/gallery", "ide/src/examples"],
+        _ => &[],
+    };
+    for dir in ["aitna/eval/programs", "aitna/eval/programs/lib", "aitna/assets/lib"].iter().chain(models) {
         let entries = std::fs::read_dir(repo().join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
         files.extend(entries.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "aitna")));
     }
@@ -149,7 +154,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
     }
     eprintln!("{animated} animated files: {reused} params by one compile, {full} by N: {blockers:?}");
     assert!(animated >= 90, "the corpus is there: {animated}");
-    assert!(reused >= 150, "the corpus uses the one compile: {reused}");
+    assert!(reused >= 130, "the corpus uses the one compile: {reused}");
     // Each clock of the corpus needs one compile. A new asset can break this with a
     // clock that moves geometry AND a joint; then say so here.
     assert_eq!(clocks_full, 0, "the clocks that need a compile per key");
