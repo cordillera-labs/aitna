@@ -341,8 +341,8 @@ def run_regressions():
     return bad
 
 
-def main():
-    args = sys.argv[1:]
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
     reg = run_regressions()
     for name, detail in reg:
         print(f'  [REGRESSION FAIL] {name}: {detail}')
