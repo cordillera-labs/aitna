@@ -21,22 +21,27 @@ stone_block = shape {
 
 The export prints how much it used: `textures of solid patterns: 5 of 128 MB of graphics memory, about 0.1 of 16 MB in the file`.
 
-## The choices
+## What do you want?
 
-| option | what it does |
+| you want | option |
 |---|---|
-| none | each material gets the size that keeps its detail, inside a limit for the whole file |
-| `--texture-detail low` | smaller pictures and a smaller file: a game, a web page. A fine mark is softer in a close view |
-| `--texture-detail high` | larger pictures for the materials that lose the most, inside the same limit of the file |
-| `--texel-size 0.2mm` | the size of one point of the picture on the part. Write the unit |
-| `--texture-size 1024` | the largest size of a picture: 256, 512, 1024, 2048 or 4096 |
-| `--target unity` | a lower limit for a game engine: also `unreal` and `godot` |
+| a good picture, and no work | none: each material gets the size that keeps its detail, inside a limit for the whole file |
+| a smaller file: a game, a web page | `--texture-detail low`. A fine mark is softer in a close view |
+| a sharper close view | `--texture-detail high`: larger pictures for the materials that lose the most, inside the same limit of the file |
+| one material very sharp | `--texture-size walnut=4096`, with the name of the material. Give it once for each material |
+| one size for each picture | `--texture-size 1024`: 256, 512, 1024, 2048, 4096 or 8192 |
+| no picture above a size: a phone, a store | `--max-texture-size 1024` |
+| the same sharpness on each part | `--texel-size 0.2mm`: the size of one point of the picture on the part. Write the unit |
+| a file for a game engine | `--target unity`, `unreal` or `godot`: a lower limit |
 
 ## Rules
 
 - **`--texture-detail` is `low`, `standard` or `high`,** as `--geometry-detail` is for the mesh. The two are separate. `standard` is the default.
 - The export names each material that wants a larger picture than the limit of the file gives.
-- With `--texture-size N`, the detail chooses each size up to N. `--texel-size` gives each size itself, so it and `--texture-detail` together are an error.
+- **`--texture-size` is exact.** No limit makes the picture smaller, so 8192 can need gigabytes. The report says when the total is over the limit.
+- A size for one material goes before each other option: `--texture-size walnut=4096 --texture-detail low` makes the rest small.
+- `--texture-size 1024` and `--texel-size` give each size, so `--texture-detail` with one of them is an error.
+- The editor makes pictures up to 4096. Use the command for 8192.
 - The detail changes the patterns that go through a solid. A pattern that repeats along a surface (`uv: chart`) and a picture (`image:`) keep their size.
 - The export panel of the editor has the same choice: **Texture detail**.
 - **A plain colour needs no picture.** Numbers in `base_colour:`, `metallic:` and `roughness:` cost nothing.

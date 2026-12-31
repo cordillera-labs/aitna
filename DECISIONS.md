@@ -6492,10 +6492,21 @@ The question was: switch to the "really touching" rule and fix the two models it
 Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
 the checker accepts the word and the build refuses it, so no working program loses anything.
 
-## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+## `--texture-size N` is exact, for all materials or for one (RULED 2026-12-31)
 
-The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
-texture that size, also a plain one.
+The user: "We might eventually also add a specific texture resolution size. So if somebody wanted 8K for some reason, they could ask for it",
+and then: "Sure, we can have all these export options." This replaces the ruling of 2026-12-29, where `N` was the largest size. WHY: the
+rule for the detail stops the growth and not `N`. On `bombe_chest`, "at most 4096" gave the same 12 sizes as no option, so a person
+who asked for more got nothing.
+
+- **`--texture-size N`** is the width of each picture that the export bakes, up to 8192. A solid material can have half as many rows, when they hold
+  its charts. A plain colour has no picture, a picture with `image:` keeps its size, and a pattern in a 1-D strip keeps the strip.
+- **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
+  material with a pattern has is an error that lists the names.
+- **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
+- **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
+- **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
 
 ### The IDE keeps every version of a design, and one action is one version (2026-12-29)
 
@@ -7087,8 +7098,8 @@ no release, so there is no alias. The design and the measurements are in
 - **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
   be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
-- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
-  the two together are an error.
+- **A size that the author gives goes first.** The detail chooses up to `--max-texture-size N`. With `--texel-size`, or `--texture-size N` for all, there
+  is nothing to choose, so the two together are an error.
 - **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
 - **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.

@@ -39,6 +39,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--output", Value),
             ("--target", Value),
             ("--texture-size", Value),
+            ("--max-texture-size", Value),
             ("--texel-size", Value),
             ("--clip", Value),
             ("--keys-per-second", Value),

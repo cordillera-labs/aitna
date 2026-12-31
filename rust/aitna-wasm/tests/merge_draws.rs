@@ -245,7 +245,7 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
 }
 
 fn build(src: &str, path: &str, target: Option<&str>) -> RealizeOut {
-    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None, Default::default());
+    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), &aitna_core::texture_sizes::TextureSizes { max: Some(256), ..Default::default() }, None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].is_null(), "{}", review["error"]);
     let lost = list(&review, "parts").iter().filter(|p| !p["error"].is_null()).count();
@@ -527,7 +527,7 @@ fn the_iris_hatch_opens_the_same_way() {
 #[test]
 fn the_editor_merges_as_the_command_does() {
     let editor = |merge: Option<&str>| {
-        let (size, merge) = (Some(256), merge.map(str::to_string));
+        let (size, merge) = (Some(r#"{"max": 256}"#.to_string()), merge.map(str::to_string));
         aitna_wasm::realize_glb_with_overlays(MACHINE, "machine.aitna", "", "{}", None, None, None, size, None, None, merge)
     };
     let plain = editor(None);

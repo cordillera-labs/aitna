@@ -187,7 +187,7 @@ fn invalid_texture_size_is_rejected_before_any_output() {
         .arg(asset("beacon_plinth.aitna"))
         .args(["-o"])
         .arg(&out)
-        .args(["--texture-size", "8192"])
+        .args(["--texture-size", "8000"])
         .output()
         .unwrap();
     assert!(!proc.status.success());
@@ -1473,9 +1473,9 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let spent = budget(&lost);
     assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
     assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
-    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // `--max-texture-size` is a limit: the rule still chooses, and a material that
     // needs less keeps less
-    let (ok, small, err) = export(&["--texture-size", "512"]);
+    let (ok, small, err) = export(&["--max-texture-size", "512"]);
     assert!(ok, "{err}");
     assert_eq!(
         (
@@ -1492,7 +1492,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
         ),
     )
     .unwrap();
-    let (ok, plain, err) = export(&["--texture-size", "4096"]);
+    let (ok, plain, err) = export(&["--max-texture-size", "4096"]);
     assert!(
         ok && atlas(&plain)["size"].as_u64() <= Some(1024),
         "{plain} {err}"
@@ -1500,7 +1500,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     std::fs::write(&source, &text).unwrap();
     // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
     // warning (below)
-    let (ok, _, err) = export(&["--texture-size", "512"]);
+    let (ok, _, err) = export(&["--max-texture-size", "512"]);
     assert!(ok, "{err}");
     assert!(
         err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
@@ -1537,6 +1537,137 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     ] {
         let (ok, _, err) = export(bad);
         assert!(!ok && err.contains("--texel-size"), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--texture-size` is exact, for all materials or for one, and the choices that fight it are errors.
+#[test]
+fn a_stated_texture_size_is_the_size_of_the_picture() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-exact", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("two.aitna");
+    let noise =
+        |pitch: &str| format!("material(base_colour: 0.5 * pattern(noise, pitch: {pitch}))");
+    std::fs::write(
+        &source,
+        format!(
+            "let fine: Material = {}
+             let coarse: Material = {}
+             let gold: Material = material(base_colour: (0.9, 0.7, 0.2))
+             two = shape {{
+               part a = cube((0.2, 0.2, 0.02))
+               part b = cube((0.2, 0.2, 0.02)) |> move((0, 0, 0.1))
+               part c = cube((0.2, 0.2, 0.02)) |> move((0, 0, 0.2))
+               finish a with: fine
+               finish b with: coarse
+               finish c with: gold
+             }}",
+            noise("0.01"),
+            noise("0.1")
+        ),
+    )
+    .unwrap();
+    let glb = dir.join("two.glb");
+    let export = |args: &[&str]| {
+        let _ = std::fs::remove_file(&glb);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_aitna"));
+        let out = command
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&glb)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    // the width of the picture of each material that has one
+    let widths = |args: &[&str]| -> Vec<(String, u32)> {
+        let (ok, err) = export(args);
+        assert!(ok, "{args:?}: {err}");
+        let buf = std::fs::read(&glb).unwrap();
+        let (doc, bin) = glb_json(&buf);
+        let picture = |m: &serde_json::Value| {
+            let texture = m["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64()?;
+            let image = doc["textures"][texture as usize]["source"].as_u64()? as usize;
+            let view = doc["images"][image]["bufferView"].as_u64()? as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let width = u32::from_be_bytes(buf[at + 16..at + 20].try_into().unwrap());
+            Some((m["name"].as_str()?.to_string(), width))
+        };
+        doc["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(picture)
+            .collect()
+    };
+    let is =
+        |fine: u32, coarse: u32| vec![("fine".to_string(), fine), ("coarse".to_string(), coarse)];
+    assert_eq!(
+        widths(&["--texture-size", "512", "--merge", "none"]),
+        is(512, 512)
+    );
+    let both = [
+        "--texture-size",
+        "512",
+        "--texture-size",
+        "coarse=2048",
+        "--merge",
+        "none",
+    ];
+    assert_eq!(widths(&both), is(512, 2048));
+    // one size with a detail, a texel length or a limit for the rest
+    for rest in [
+        ["--texture-detail", "high"],
+        ["--texel-size", "2mm"],
+        ["--max-texture-size", "1024"],
+    ] {
+        let made = widths(&[
+            "--texture-size",
+            "coarse=512",
+            rest[0],
+            rest[1],
+            "--merge",
+            "none",
+        ]);
+        assert_eq!(made[1].1, 512, "{rest:?}");
+        assert_ne!(made[0].1, 512, "{rest:?}");
+    }
+    for (args, says) in [
+        (
+            &["--texture-size", "corse=512"][..],
+            "no material `corse`. The materials with a pattern are `coarse`, `fine`",
+        ),
+        (&["--texture-size", "gold=512"], "`gold` has no pattern"),
+        (&["--texture-size", "=512"], "needs the name of a material"),
+        (&["--texture-size", "fine=300"], "8192"),
+        (
+            &["--texture-size", "512", "--texture-detail", "high"],
+            "nothing to choose",
+        ),
+        (
+            &["--texture-size", "512", "--texel-size", "1mm"],
+            "Give one of them",
+        ),
+        (
+            &["--texture-size", "fine=2048", "--max-texture-size", "1024"],
+            "above --max-texture-size 1024",
+        ),
+        (
+            &["--texel-size", "1mm", "--max-texture-size", "1024"],
+            "limits nothing",
+        ),
+    ] {
+        let (ok, err) = export(args);
+        assert!(
+            !ok && err.contains(says) && !glb.exists(),
+            "{args:?}: {err}"
+        );
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

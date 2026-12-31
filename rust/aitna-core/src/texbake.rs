@@ -1039,9 +1039,11 @@ pub enum TexRes {
     /// file ([`crate::raster_budget`]).
     #[default]
     Auto,
-    /// [`TexRes::Auto`] with a largest side that the author gives (`--texture-size`). It
-    /// takes the place of the limit of the target.
+    /// [`TexRes::Auto`] with a largest side that the author gives (`--max-texture-size`).
     AtMost(u32),
+    /// The side of each raster that the export bakes (`--texture-size`). A solid material can have
+    /// half as many rows, when they hold its charts.
+    Exact(u32),
     /// One fixed side for every raster: a quick preview of the IDE.
     Px(u32),
     /// The length of one texel on the surface, in metres. The raster of a solid
@@ -1054,7 +1056,7 @@ impl TexRes {
     /// The largest side of a raster that asks for `px`.
     pub fn limit(self, px: u32) -> u32 {
         match self {
-            TexRes::Px(n) => n,
+            TexRes::Px(n) | TexRes::Exact(n) => n,
             TexRes::AtMost(n) => px.min(n),
             _ => px,
         }
@@ -1063,14 +1065,15 @@ impl TexRes {
     /// The side that the caller gives: a limit, or a fixed side.
     pub fn stated(self) -> Option<u32> {
         match self {
-            TexRes::Px(n) | TexRes::AtMost(n) => Some(n),
+            TexRes::Px(n) | TexRes::AtMost(n) | TexRes::Exact(n) => Some(n),
             _ => None,
         }
     }
 
-    /// True when the exporter chooses the sizes.
+    /// True when the budget of the file knows the sizes: the exporter chooses them, or the author
+    /// gives them for an export.
     pub fn chooses(self) -> bool {
-        matches!(self, TexRes::Auto | TexRes::AtMost(_))
+        matches!(self, TexRes::Auto | TexRes::AtMost(_) | TexRes::Exact(_))
     }
 
     /// The fixed raster side, when there is one.
@@ -1079,13 +1082,6 @@ impl TexRes {
             TexRes::Px(n) => Some(n),
             _ => None,
         }
-    }
-}
-
-impl From<Option<u32>> for TexRes {
-    /// The option of an author: at most this size.
-    fn from(size: Option<u32>) -> Self {
-        size.map_or(TexRes::Auto, TexRes::AtMost)
     }
 }
 
