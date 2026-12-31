@@ -23,7 +23,8 @@ on:
 
 concurrency:
   group: aitna-conformance-daily-${{ github.ref }}
-  cancel-in-progress: false
+  # a new commit of a pull request makes the run of the old one useless
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

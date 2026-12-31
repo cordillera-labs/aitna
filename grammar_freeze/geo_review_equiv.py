@@ -268,7 +268,8 @@ BLENDER = os.environ.get("BLENDER", "blender")
 # the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
 # tier of `strike_craft` is longer than 900 s too.
 _ASSET_STALL = 7200.0 if corpus.daily() else 900.0
-_ASSET_STALL_AT = {"animation": 7200.0, "mechanism": 7200.0}
+# On a hosted runner the mechanism tier of `strike_craft` takes 1 h 51 min.
+_ASSET_STALL_AT = dict.fromkeys(("animation", "mechanism"), 14400.0 if corpus.daily() else 7200.0)
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
