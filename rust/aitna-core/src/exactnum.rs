@@ -1051,7 +1051,7 @@ impl std::ops::Deref for Num {
     }
 }
 
-use crate::link::{self, Op};
+use crate::tape::{self, Op};
 
 impl Num {
     pub fn exact(e: Exact) -> Num {
@@ -1076,13 +1076,13 @@ impl Num {
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     fn read(&self) {
         if self.t != 0 {
-            link::lose(self.t, std::panic::Location::caller());
+            tape::lose(self.t, std::panic::Location::caller());
         }
     }
 
     /// `op` with its f64 result, where an operand has a mark.
     pub(crate) fn follow(op: Op, a: &Num, b: Option<&Num>, v: f64) -> Num {
-        Num::marked(v, link::mark(op, (a.t, a.f), b.map(|b| (b.t, b.f)), v))
+        Num::marked(v, tape::mark(op, (a.t, a.f), b.map(|b| (b.t, b.f)), v))
     }
 
     /// A value-layer number from an integer: exact, else
@@ -1270,7 +1270,7 @@ impl Num {
             None => self.f.round_ties_even() as i64,
         };
         // the caller knows the whole number and not the value, so a tape can hold it
-        if self.t != 0 && !link::rounds(self.t, self.f, n) {
+        if self.t != 0 && !tape::rounds(self.t, self.f, n) {
             self.read();
         }
         n
@@ -1386,7 +1386,7 @@ impl NumVec {
     fn read(&self) {
         for t in self.t.iter().flat_map(|t| t.iter()) {
             if *t != 0 {
-                link::lose(*t, std::panic::Location::caller());
+                tape::lose(*t, std::panic::Location::caller());
             }
         }
     }

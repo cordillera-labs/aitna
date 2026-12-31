@@ -559,9 +559,11 @@ impl<'a> Reader<'a> {
 
     /// The patch that holds the point `x` of a flat region with normal `f` and outline `poly`.
     /// A boolean can leave a region a few µm thin, and the weld of a noise edge then turns its normal
-    /// by some degrees. For that one the patch must hold the whole outline, but less exactly.
+    /// by some degrees. The
+    /// reference can put a vertex 0.02 mm off the wall. For these the patch must hold the whole
+    /// outline, but less exactly.
     fn on_region(&self, x: Vec3, f: Vec3, poly: &[Vec3]) -> Option<(usize, [f64; 3])> {
-        self.find(x, f, &[x]).or_else(|| self.find_within(x, f, poly, 0.034, 10.0 * self.eps))
+        self.find(x, f, &[x]).or_else(|| self.find_within(x, f, poly, 0.034, 30.0 * self.eps))
     }
 
     /// Do two flat regions, each `(normal, outline)`, lie on one smooth surface along their common
