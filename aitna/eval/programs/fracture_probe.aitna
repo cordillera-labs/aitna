@@ -25,6 +25,6 @@ fracture_probe = shape {
   part tie_down = block |> fracture(dist: poisson, count: 6) |> move((0, 1, 0))
   part tie_up = block |> fracture(dist: poisson, count: 8) |> move((1, 1, 0))
   part floored = block |> fracture(dist: grid, nx: 0, ny: floor(-3), nz: 0) |> move((2, 1, 0))
-  # a fractional seed and kerf stay exactly as written
-  part fractional = block |> fracture(dist: voronoi, count: 4, gap: 0.0075, seed: 2.5) |> move((3, 1, 0))
+  # a kerf stays exactly as written
+  part fractional = block |> fracture(dist: voronoi, count: 4, gap: 0.0075, seed: 2) |> move((3, 1, 0))
 }

@@ -188,6 +188,8 @@ is normative.
   *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
 - [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
   *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument.*
+- [Import your own file](controls/import.md): Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.
+  *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.

@@ -73,6 +73,12 @@ export const LANGUAGE_PAGES = [
   "also": "module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument"
  },
  {
+  "name": "controls/import",
+  "title": "Import your own file",
+  "summary": "Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.",
+  "also": "import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace"
+ },
+ {
   "name": "controls/limits-between-knobs",
   "title": "Limits between two knobs",
   "summary": "`where` states what must stay true, and a set of values that breaks it does not build.",

@@ -1580,7 +1580,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                        part=e.part, host_part=e.host_part)
                for e in graph.assembly_edges],
         finishes=canonical_material_ids([f for f in graph.assembly_finishes
-                                         if not isinstance(f, G.Break)]),
+                                         if not isinstance(f, G.Break)], [p.id for p in parts]),
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
         skips=skips,
@@ -1657,7 +1657,7 @@ def _instance_record(raw: dict, src_path) -> InstanceRecord:
     )
 
 
-def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
+def canonical_material_ids(finishes: List["G.Finish"], ids: List[str] = ()) -> List["G.Finish"]:
     """`finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
 
     The evaluator mints a `mid` per MaterialDef it constructs, and that token
@@ -1670,7 +1670,10 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
     before its `cycle` entries. Two producers that partition the finishes the same
     way now emit the same bytes; two that partition them differently still differ.
 
+    `evaluator.label_materials` gives each material its `label`. `ids` are the parts.
+
     See `spec/aitna_asset_ir.md` § "Material identity"."""
+    from .bpy.evaluator import label_materials
     seen: Dict[Any, str] = {}
 
     def canon(m):
@@ -1684,7 +1687,7 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 
     return [dataclasses.replace(f, material=canon(f.material),
                                 cycle=[canon(c) for c in f.cycle])
-            for f in finishes]
+            for f in label_materials(finishes, ids)]
 
 
 # ---------------------------------------------------------------------------

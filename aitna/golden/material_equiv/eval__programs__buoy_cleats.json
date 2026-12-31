@@ -8,7 +8,7 @@
         {
           "area": 0.0336754102,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "beacon_glass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 0.0809831412,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 0.0224726475,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 0.0224726406,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -112,7 +112,7 @@
         {
           "area": 0.022472641,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -137,7 +137,7 @@
         {
           "area": 0.0224726475,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -162,7 +162,7 @@
         {
           "area": 0.0224726409,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -187,7 +187,7 @@
         {
           "area": 0.0224726411,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "cleat_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -212,7 +212,7 @@
         {
           "area": 4.13780353,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

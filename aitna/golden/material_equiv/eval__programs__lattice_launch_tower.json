@@ -8,7 +8,7 @@
         {
           "area": 6.50348054,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 23.3013394,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "deck_grey",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 14.0563222,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "tower_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 3.61304512,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

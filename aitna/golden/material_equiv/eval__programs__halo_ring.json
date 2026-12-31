@@ -8,7 +8,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "gold_ambient",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -32,7 +32,7 @@
         {
           "area": 4.25302804,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "charge_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

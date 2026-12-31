@@ -1,0 +1,11 @@
+s = shape {
+  param k: index in 0..9 = 0
+  param n: count in 1..9 = 5
+  param r: ratio in 0..1 = 0
+  let block: Solid = cube(1)
+  part b = block |> fracture(count: 4, seed: k)
+  part c = block |> fracture(count: 4, seed: 2 * n + 1)
+  part d = block |> fracture(count: 4, seed: floor(9 * r))
+  part e = block |> fracture(count: 4, seed: 7)
+  part g = scatter(count: 4, seed: k + 1) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }
+}

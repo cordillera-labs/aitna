@@ -28,7 +28,7 @@
         {
           "area": 4.46259993,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "worn_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -92,7 +92,7 @@
         {
           "area": 1.22420007,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "worn_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -156,7 +156,7 @@
         {
           "area": 1.22420001,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "worn_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -220,7 +220,7 @@
         {
           "area": 1.22420008,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "worn_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -284,7 +284,7 @@
         {
           "area": 0.170400071,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "worn_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -328,7 +328,7 @@
         {
           "area": 0.0427953419,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "rubber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -353,7 +353,7 @@
         {
           "area": 0.0427953419,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "rubber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -378,7 +378,7 @@
         {
           "area": 0.0427953421,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "rubber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -403,7 +403,7 @@
         {
           "area": 0.0427953421,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "rubber",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

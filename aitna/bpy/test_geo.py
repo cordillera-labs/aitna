@@ -179,26 +179,6 @@ def check_mount(name, src, assertion):
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
 
 
-def check_lift(name, src, part, expect):
-    """Build, then apply the render-time seat lift, and assert how far `part` moved
-    along +Z (the flush-seat anti-z-fight nudge). `expect` is (lo, hi) the Δz must
-    fall in — the exact seat before the lift is what `build()` alone returns."""
-    try:
-        Rnd.clear_scene()
-        nodes = parse(src)
-        objs, _ = Rnd.build(nodes, {})
-        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
-        by = {o.name: o for o in objs}
-        z0 = by[part].matrix_world.translation.z
-        Rnd.lift_seated_parts(sd, objs)
-        dz = by[part].matrix_world.translation.z - z0
-        lo, hi = expect
-        (PASS if lo <= dz <= hi else FAIL).append(
-            name if lo <= dz <= hi else f"{name}: Δz={dz:.6f} not in [{lo},{hi}]")
-    except Exception as exc:
-        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
-
-
 def pieces_for(src):
     Rnd.clear_scene()
     nodes = parse(src)
@@ -2669,7 +2649,7 @@ def test_loft_sheet_and_chart():
             o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
                       f"material(base_colour: (1, 0, 0))\n}}")["p"]
             got = [p for p in o.data.polygons
-                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+                   if o.data.materials[p.material_index].name.startswith("p_finish")]
             (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
              and sum(p.area for p in got) > 0.55 else FAIL).append(
                 f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
@@ -3036,8 +3016,7 @@ lists = shape {
                 m = ob.data.materials[p.material_index].name
                 out[m] = out.get(m, 0.0) + p.area
             return {k: round(v, 5) for k, v in out.items()}
-        # `whole` takes the first two names: a part paints before a region
-        clay, r, g = "aitna_clay", "aitna_finish.002", "aitna_finish.003"
+        clay, r, g = "aitna_clay", "r", "g"
         want = {"plain": {clay: 25.0, r: 3.0, g: 2.0},
                 "bank__0__body": {clay: 4.0, r: 1.0, g: 1.0},
                 "bank__1__body": {clay: 4.0, g: 1.0, r: 1.0},
@@ -6458,7 +6437,7 @@ bad = shape {
 
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
-    # a runtime palette inherits by name; an anonymous finish keeps the default name.
+    # a runtime palette inherits by name; a material with no `name:` has the name of its `let`.
     from aitna.parser_postfreeze import parse as _parse
     src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     try:
@@ -6471,7 +6450,7 @@ def test_material_name_slot():
         anon = by["lamp"].data.materials[0].name
         # Blender may suffix a duplicate name with .001 — match the stem.
         named_ok = named.split(".")[0] == "FrostWhite"
-        anon_ok = anon.split(".")[0] == "aitna_finish"
+        anon_ok = anon.split(".")[0] == "plain"
         if named_ok and anon_ok:
             PASS.append("materials: name: carries onto the bpy/GLB material slot")
         else:
@@ -7492,67 +7471,6 @@ def main():
           SEAM_LARGE_TOUCH, "intensive", absent=["I-SEAM"])
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
           SEAM_WIDER, "intensive", present=["I-SEAM"])
-    # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
-    LIFT_FLUSH = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: flush decal nudged +Z by 5e-4 (host max extent 1.0)",
-               LIFT_FLUSH, "decal", (4.9e-4, 5.1e-4))
-    # scale-invariant: the SAME seat on a ×1000 grid lifts ×1000
-    LIFT_LARGE = """
-t = shape {
-  part plate = cube((1000, 1000, 100))
-  part decal = box((-200, -200, 0), (200, 200, 20))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: scale-invariant — ×1000 grid lifts by 0.5",
-               LIFT_LARGE, "decal", (0.49, 0.51))
-    # a deeply embedded part (not a flush face coincidence) is NOT lifted
-    LIFT_EMBED = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part chip = cube((0.4, 0.4, 0.4))
-  attach chip to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: an embedded/penetrating part is left alone",
-               LIFT_EMBED, "chip", (-1e-9, 1e-9))
-    # PROPAGATION: a flush chain base<-plate<-decal — each rides its ancestors' lift
-    # PLUS its own, so separations stay clean. plate own = 5e-4*2 = 1e-3; decal own =
-    # 5e-4*1 = 5e-4, riding plate's 1e-3 → total 1.5e-3.
-    LIFT_CHAIN = """
-t = shape {
-  part base = cube((2, 2, 0.2))
-  part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
-  attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: chain — plate lifts by its own 1e-3", LIFT_CHAIN, "plate",
-               (0.99e-3, 1.01e-3))
-    check_lift("seat lift: chain — decal rides plate + its own (1.5e-3)", LIFT_CHAIN,
-               "decal", (1.49e-3, 1.51e-3))
-    # a jointed arm on a base that is itself flush-attached to a ground slab inherits
-    # the base's lift (own lift 0 — a pivot mate isn't a flush seat).
-    LIFT_JOINTED = """
-t = shape {
-  part ground = cube((3, 3, 0.2))
-  part base = box((-0.4, -0.4, 0), (0.4, 0.4, 0.3))
-  attach base to:((planar(normal: (0, 0, 1)) on ground) @ (0.5, 0.5))
-  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.3))
-  anchor ax = axis(segment((-0.1, 0, 0.3), (0.1, 0, 0.3)))
-  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
-}
-"""
-    check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
-               "arm", (1.49e-3, 1.51e-3))
-
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
     # grid on a cylinder wall — every mounted bead's vertices hug radius ≈ 1.0

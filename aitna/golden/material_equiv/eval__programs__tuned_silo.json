@@ -28,7 +28,7 @@
         {
           "area": 4.28356627,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 1.14589968,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

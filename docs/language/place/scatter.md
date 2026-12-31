@@ -36,7 +36,7 @@ scattered_parts = shape {
 - `count:` is a target. With `poisson`, you get fewer copies when there is no more room.
 - `yaw: free` turns each copy, and `scale: (0.6, 1.4)` sets the smallest and the largest size.
 - The origin of a copy lands on the face. A ball sinks in by half. To stand a part on the face, build it up from z = 0.
-- Use a new `seed:` until you like the result.
+- Use a new `seed:` until you like the result. It is a whole number. For a slider, declare `param k: index in 0..9 = 0`.
 
 See also: [Each copy different](each-copy-different.md).
 

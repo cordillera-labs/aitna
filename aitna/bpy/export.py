@@ -14,9 +14,9 @@ node-TRS representation"). What ships:
   the asset (--name, default: file stem). A consuming engine clones the root and
   zeroes its transform (the prefab contract), so part transforms are
   baked (realize already does) and the rig empties carry only joint TRS.
-* MATERIALS — finish materials ride by NAME (a named Aitna material exports as a
-  same-named GLB material slot, so a runtime palette table can re-bind by name;
-  anonymous finishes export as "aitna_finish").
+* MATERIALS — finish materials ride by NAME, so a runtime palette table can
+  re-bind by name: the `name:` of the material, or else what the program calls it
+  (`render._settle_names`).
 * ANIMATION (--anim) — every declared `animate` rig channel (direct joint or
   coupled driver) bakes to node-TRS keyframes on the joint pivot empties over
   one seamless loop (the channels' lcm timebase), and exports as glTF animation
@@ -355,7 +355,6 @@ def main():
     # whatever the render mode.
     RD.BK.ALWAYS = True
     objs, rig = RD.build(nodes, {})
-    RD.lift_seated_parts(sd, objs)      # cosmetic anti-z-fight on flush seats (IR stays exact)
 
     loop_secs = None
     labels = []

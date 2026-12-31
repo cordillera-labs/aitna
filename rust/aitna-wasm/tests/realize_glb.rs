@@ -46,6 +46,12 @@ fn parse_glb(bytes: &[u8]) -> Glb {
     assert_eq!(&bytes[bin_hdr + 4..bin_hdr + 8], b"BIN\0", "second chunk type");
     let bin = bytes[bin_hdr + 8..bin_hdr + 8 + bin_len].to_vec();
     assert_eq!(bin_hdr + 8 + bin_len, bytes.len(), "BIN chunk ends the file");
+    let declared = doc["buffers"][0]["byteLength"].as_u64().expect("the length of the buffer") as usize;
+    for view in doc["bufferViews"].as_array().expect("buffer views") {
+        let end = view["byteOffset"].as_u64().unwrap_or(0) + view["byteLength"].as_u64().unwrap();
+        assert!(end as usize <= declared, "a view ends at {end}, and the buffer has {declared} bytes");
+    }
+    assert!(declared <= bin.len(), "the buffer has {declared} bytes, and the chunk {}", bin.len());
     Glb { doc, bin }
 }
 
@@ -932,13 +938,17 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 ///
 /// Re-pinned a ninth time, deliberately, for the plain `weld` (DECISIONS, "`weld` makes one
 /// solid"): four parts of `weld_probe` have no walls inside. The other two assets do not move.
+///
+/// Re-pinned a tenth time, deliberately, for the names of the materials (DECISIONS, "An exported
+/// material has the name that the program gives it"): only the JSON chunk of the two textured
+/// assets moves.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
-        ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x6038_bad5_17c0_e9cd),
+        ("eval__programs__tex_flow_probe.aitna", 5_344, 0x98ae_11a1_1b50_05d0),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
@@ -1150,7 +1160,7 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         assert!((*got as f64 - want).abs() < 1e-6);
     }
     assert_eq!(review["target"]["pointer_channels"], 1);
-    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["aitna_finish"]));
+    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["neon_trace"]));
     // The report states the appearance clip's OWN loop — a consumer plays it
     // alongside the node clip, whose duration is a different number.
     assert_eq!(review["target"]["material_clip"]["channels"], serde_json::json!(["phase"]));

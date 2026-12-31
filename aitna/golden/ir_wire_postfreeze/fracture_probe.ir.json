@@ -869,7 +869,7 @@
           "nx": 2,
           "ny": 1,
           "nz": 1,
-          "seed": 2.5
+          "seed": 2.0
         },
         "mat": {
           "$": "Mat4",
@@ -907,7 +907,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 106,
+        "end_col": 104,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -936,7 +936,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 106,
+        "end_col": 104,
         "end_line": 29,
         "kind": "part",
         "line": 29,
