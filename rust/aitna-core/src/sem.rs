@@ -5959,7 +5959,7 @@ m.span,
                                 Some(toe),
                                 by.as_ref(),
                             ) {
-                                self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
+                                self.lint_seat_tangent(toe, by.as_ref(), subject, roll.as_ref(), false);
                                 self.check_attach_at(at.as_ref(), roll.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
@@ -6037,7 +6037,9 @@ m.span,
                         by.as_ref(),
                     );
                     if !port_hit {
-                        self.lint_by_face_projection(to.as_ref(), by.as_ref(), Some(of));
+                        if let Some(toe) = to {
+                            self.lint_seat_tangent(toe, by.as_ref(), of, None, true);
+                        }
                         // `on <joint>` validation (`check_joint`, checker.py 3406):
                         // the ride-parent must NAME a declared joint (resolved
                         // against every joint in the shape, not just the surviving
@@ -6167,22 +6169,7 @@ m.span,
     /// expression — `Num` / a constant name / unary neg / `+`/`-`/`*`/`/`. `None`
     /// when any leaf isn't compile-time constant.
     fn const_fold(&self, e: &Expr) -> Option<f64> {
-        match &e.kind {
-            ExprKind::Num(s) => const_num(s),
-            ExprKind::Name(id) => const_name_val(id),
-            ExprKind::Unary(op, x) if op == "neg" || op == "-" => self.const_fold(x).map(|v| -v),
-            ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
-                let (a, b) = (self.const_fold(l)?, self.const_fold(r)?);
-                match op.as_str() {
-                    "+" => Some(a + b),
-                    "-" => Some(a - b),
-                    "*" => Some(a * b),
-                    "/" if b != 0.0 => Some(a / b),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        const_expr(e)
     }
 
     /// `_check_along`: the arguments that a row on a path takes, and the rail.
@@ -7191,6 +7178,72 @@ m.span,
             }
         }
         false
+    }
+
+    /// `_lint_seat_tangent` (checker.py): I-SEAT-TANGENT for both sides of a seat. A flat `by:`
+    /// face on a `to:` that `@` took from a curved face. `attach` has the repair `to: <face> at:`.
+    /// A joint takes only a frame, so its inset is always 0, and the repair is a fixed foot.
+    /// `lint_by_face_projection` keeps the other `by:` cases of `attach`.
+    fn lint_seat_tangent(
+        &mut self,
+        to: &Expr,
+        by: Option<&Expr>,
+        subject: &Expr,
+        roll: Option<&Expr>,
+        joint: bool,
+    ) {
+        use crate::seat_tangent::{kind, overhangs, side, Kind};
+        let (Some(by), Some(own)) = (by, self.shape_body.clone()) else { return };
+        let ports = |inst: &str| self.seat_shape_body(inst, subject);
+        let host = side(to, &own, None, &ports);
+        let foot = side(by, &own, Some(subject), &ports);
+        if kind(&host.face, &host.body) == Some(Kind::Curved)
+            && kind(&foot.face, &foot.body) == Some(Kind::Flat)
+        {
+            if overhangs(&host, &foot, roll, &own) {
+                return;
+            }
+            if let Some(at) = &host.place {
+                let mut fix = format!("`to: {} at: {at}`{}", host.text, host.decl);
+                if foot.place.is_some() {
+                    fix.push_str(&format!(", and `by: {}`{}", foot.text, foot.decl));
+                }
+                let msg = if joint {
+                    crate::vocab::seat_tangent_joint(&host.text, at, &host.decl)
+                } else {
+                    crate::vocab::seat_tangent(&fix)
+                };
+                self.err("I-SEAT-TANGENT", msg);
+                return;
+            }
+        }
+        if !joint {
+            self.lint_by_face_projection(Some(to), Some(by), Some(subject));
+        }
+    }
+
+    /// The body of the shape of a local instance, an imported shape included, or of the shape
+    /// that a subject `beacon(…)` calls.
+    fn seat_shape_body(&self, name: &str, subject: &Expr) -> Option<Vec<Stmt>> {
+        if matches!(subject.kind, ExprKind::Call { .. }) && ref_call_head(subject) == Some(name) {
+            return self.shape_defs.get(name).cloned();
+        }
+        self.instance_shape_def(name).or_else(|| {
+            let body = self.shape_body.as_ref()?;
+            let lets = letmap(body);
+            let mut e = body.iter().find_map(|m| match &m.kind {
+                StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+                _ => None,
+            })?;
+            e = follow(e, &lets);
+            while let ExprKind::Pipe(l, _) = &e.kind {
+                e = follow(l, &lets);
+            }
+            let ExprKind::Call { head, .. } = &e.kind else { return None };
+            let ExprKind::Field(alias, member) = &head.kind else { return None };
+            let ExprKind::Name(alias) = &alias.kind else { return None };
+            self.module_shape_def(alias, member).map(<[Stmt]>::to_vec)
+        })
     }
 
     /// I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
@@ -15453,6 +15506,26 @@ pub(crate) fn const_num(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
+/// The body of `Sem::const_fold`, which needs no checker.
+pub(crate) fn const_expr(e: &Expr) -> Option<f64> {
+    match &e.kind {
+        ExprKind::Num(s) => const_num(s),
+        ExprKind::Name(id) => const_name_val(id),
+        ExprKind::Unary(op, x) if op == "neg" || op == "-" => const_expr(x).map(|v| -v),
+        ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+            let (a, b) = (const_expr(l)?, const_expr(r)?);
+            match op.as_str() {
+                "+" => Some(a + b),
+                "-" => Some(a - b),
+                "*" => Some(a * b),
+                "/" if b != 0.0 => Some(a / b),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The constant value of a bare name (`CONSTS` + `BOOLS`), else `None`.
 fn const_name_val(id: &str) -> Option<f64> {
     match id {
@@ -15672,7 +15745,7 @@ const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
 /// FLOATS 1.0/0.0 (via [`const_name_val`]), never to a `bool`, so a bare `where
 /// x` (a number) can never trip W-WHERE-REST (only a `False` comparison can).
 #[derive(Clone, Copy)]
-enum FoldVal {
+pub(crate) enum FoldVal {
     Num(f64),
     Bool(bool),
 }
@@ -15762,7 +15835,7 @@ fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
 /// the scalar math fns. `None` where anything isn't statically readable.
 /// `seen` guards `let` cycles; recursion clones it (Python `seen | {id}`) so
 /// sibling branches stay independent.
-fn scalar_fold(
+pub(crate) fn scalar_fold(
     n: &Expr,
     env: &HashMap<&str, f64>,
     lets: &HashMap<&str, &Expr>,
@@ -16135,7 +16208,7 @@ fn scalar_fold_x(
 /// `_fold_v3` (checker.py 2414) — a literal 3-vector `(x, y, z)` folded to floats,
 /// else `None`. Every component must fold to a genuine NUMBER (a comparison-`Bool`
 /// is rejected, mirroring the reference's `not isinstance(x, bool)` guard).
-fn fold_v3(n: &Expr, env: &HashMap<&str, f64>, lets: &HashMap<&str, &Expr>) -> Option<[f64; 3]> {
+pub(crate) fn fold_v3(n: &Expr, env: &HashMap<&str, f64>, lets: &HashMap<&str, &Expr>) -> Option<[f64; 3]> {
     let ExprKind::Vec(items) = &n.kind else {
         return None;
     };
@@ -16168,7 +16241,7 @@ fn aabb_rot_axis(h: &str) -> Option<usize> {
 /// (conservative-silent: a lint built on this must NEVER guess). Handles the
 /// literal prims, `∪`, and pipe chains of `move` / `rotx|roty|rotz` / `bevel`;
 /// resolves `let`/`part` names against the shape body. Returns `(min, max)`.
-fn static_aabb(
+pub(crate) fn static_aabb(
     body: &[Stmt],
     node: &Expr,
     env: &HashMap<&str, f64>,
@@ -16263,6 +16336,14 @@ fn static_aabb(
                         [lo[0].min(hi[0]), lo[1].min(hi[1]), lo[2].min(hi[2])],
                         [lo[0].max(hi[0]), lo[1].max(hi[1]), lo[2].max(hi[2])],
                     ))
+                }
+                "cube" => {
+                    let size = named.iter().find(|(n, _)| n == "size").map(|(_, e)| e).or(pos.first())?;
+                    let v = match fold_v3(size, env, lets) {
+                        Some(v) => v,
+                        None => [parg(0, "size")?; 3],
+                    };
+                    Some((v.map(|x| -x / 2.0), v.map(|x| x / 2.0)))
                 }
                 "cyl" | "prism" => {
                     let i = if h == "prism" { 1 } else { 0 };

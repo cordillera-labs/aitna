@@ -2247,11 +2247,12 @@ all three hold:
    constructors (`_flat_chart`, `_planar_on_solid`, `_planar_cut_chart`,
    `_cap_chart_from`). A port that names a frame, an axis or a point has no
    face: its `∂F` is the contact itself, where `g` is 0.
-2. **The consumer names the host.** `attach`/`joint` with `to:<Surface>
+2. **The consumer names the host.** `attach` with `to:<Surface>
    at:(u,v)`, and the stamping family `<layout> … on S of { solid }`, both know
    `H`. A `to:(S @ (u,v))` target is a `Frame`, and a `Frame` carries no host,
    so it seats at zero inset; `place(<FrameSet>)` seats at zero inset for the
-   same reason.
+   same reason. A `joint` has no `at:` and refuses a Surface, so it always
+   seats at zero inset.
 3. **The host is a tier-1 analytic primitive** — `plane`, `cylinder`, `cone` or
    `sphere`, carried on `Chart.seat` — or a tier-2 `revolve` host that meets
    §5.4's gate. Every other host falls back to origin-at-frame, silently: an

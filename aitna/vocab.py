@@ -1424,6 +1424,16 @@ COPY_COUNTS = {
 
 # The `at:` of an `attach` that is no `(u, v)` pair (E-ARG). `center` is a word of
 # `@ center` alone (AF-60).
+# I-SEAT-TANGENT: `to:` is a frame that a curved face gave (`checker.py::_lint_seat_tangent`).
+SEAT_TANGENT = (
+    "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not "
+    "sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim "
+    "on the face, write {fix} (--no-improve to silence.)")
+SEAT_TANGENT_JOINT = (
+    "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line "
+    "or one point, and its rim stands off. For a rim on the face, make a fixed foot, "
+    "`attach foot to: {host} at: {at} by: <its flat face>`{host_decl}, and put this joint on a flat "
+    "face of the foot (--no-improve to silence.)")
 ATTACH_AT = "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`"
 
 # The most definitions that one evaluation is inside at one time: a `let`, a `param`, a

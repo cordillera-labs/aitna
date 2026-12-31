@@ -1618,6 +1618,20 @@ BOUNDARY = [
      "  surface wall = cylindrical(axis:(0, 0, 1)) on mast\n"
      "  attach lid to:(wall @ (0, 0.3)) by:(planar(normal:(0, 0, -1)) on lid @ center)\n}\n",
      "I-SEAT-TANGENT"),
+    # AF-480: the same rule for `to:`, for `attach` and for a joint
+    ("attach_to_curved_face_projected",
+     "s = shape {\n  part hub = cyl(0.1, 0.2)\n  part bar = cube((0.05, 0.12, 0.2))\n"
+     "  attach bar to: ((cylindrical(axis: (0, 0, 1)) on hub) @ (0.5, 0.5)) by: (planar(normal: (0, 0, -1)) on bar)\n}\n",
+     "I-SEAT-TANGENT"),
+    ("joint_to_curved_face_projected",
+     "s = shape {\n  part hub = cyl(0.1, 0.2)\n  part bar = cube((0.05, 0.12, 0.2))\n"
+     "  joint out = slide bar to: ((cylindrical(axis: (0, 0, 1)) on hub) @ (0.5, 0.5)) by: (planar(normal: (0, 0, -1)) on bar)"
+     " -> d: distance in 0..0.02 rest: 0\n}\n",
+     "I-SEAT-TANGENT"),
+    ("attach_to_curved_face_at",
+     "s = shape {\n  part hub = cyl(0.1, 0.2)\n  part bar = cube((0.05, 0.12, 0.2))\n"
+     "  attach bar to: (cylindrical(axis: (0, 0, 1)) on hub) at: (0.5, 0.5) by: (planar(normal: (0, 0, -1)) on bar)\n}\n",
+     "CLEAN"),
 ]
 
 
