@@ -8003,3 +8003,26 @@ the same codes.
 
 `finish leg with: mat.brushed_steel` gave the material `aitna_finish.003` in the GLB, and `name: null` on the wire. One more finish gave
 each later material another number, so no script could find a material. Only `name:` helped, and 21 of 228 programs had it.
+
+## AF-455 — one material is two in the GLB, when a list on an array and a finish of a part both use it
+
+**Kind:** a needless copy in the file · both kernels · found with the names of AF-454 (2026-12-31)
+
+**STATUS — OPEN.** The picture is right.
+
+```aitna
+s = shape {
+  let red: Material = material(base_colour: (1, 0, 0))
+  let blue: Material = material(base_colour: (0, 0, 1))
+  part row = linear(count: 2, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  finish row with: [red, blue]
+  finish a with: red
+}
+```
+
+The file has `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
+`apply_finishes` clears the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changes `red` changes
+one of the two.
+
+**Proposed fix.** Clear the cache before the arrays paint, in both backends. The material goldens then move for each such program.
