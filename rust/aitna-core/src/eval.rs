@@ -559,7 +559,7 @@ pub fn mint_material_id(span: crate::token::Span) -> Value {
 pub(crate) fn called(mut v: Val, name: &str, last: bool) -> Val {
     if let Val::Geo(g) = &mut v {
         if let Geo::MaterialDef { label, held: held @ false, .. } = &mut **g {
-            *label = json!(crate::picks::plain(name));
+            *label = json!(crate::vocab::plain(name));
             *held = last;
         }
     }

@@ -418,8 +418,8 @@ pub(crate) fn record_ref(
     name: Option<&str>,
 ) -> RecordRef {
     let src = &file.src;
-    let (line, col) = crate::compile::byte_to_linecol(src, span.start);
-    let (end_line, end_col) = crate::compile::byte_to_linecol(src, span.end);
+    let (line, col) = crate::token::byte_to_linecol(src, span.start);
+    let (end_line, end_col) = crate::token::byte_to_linecol(src, span.end);
     RecordRef {
         path: file.path.as_ref().map(|p| p.replace('\\', "/")),
         line,

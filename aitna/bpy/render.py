@@ -4154,8 +4154,9 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
         return groups.values()
 
-    def measure(ba, bb, eps, rel0, rels, beat):
-        """`(depth, pose, rest)` when the motion creates more than `beat`."""
+    def measure(ba, bb, eps, rel0, rels, beat, true_at=None):
+        """`(depth, pose, rest)` when the motion creates more than `beat`. The pose `true_at`,
+        which is the rest pose, takes the TRUE depth and not the points of `_overlap_depth`."""
         (sa, xa, _, _), (sb, xb, _, _) = solids[ba], solids[bb]
         swap = len(sa[0]) > len(sb[0])  # move the smaller mesh
         mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
@@ -4164,7 +4165,10 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         def deepest(confirm):
             worst, pose, best = beat, None, None
             for s, rel in rels.values():
-                d = _pair_depth(mover, still, box, turn(rel), worst, confirm)
+                rest = s == true_at
+                d = _pair_depth(mover, still, box, turn(rel), worst, confirm or rest)
+                if rest:
+                    d = _true_depth_over(_moved_soup(mover, turn(rel)), still, d, eps / 16.0)
                 if d > worst:
                     worst, pose, best = d, s, rel
             return worst, pose, best
@@ -4172,7 +4176,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         worst, pose, rel = deepest(False)
         if pose is None:
             return None
-        if _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
+        if pose != true_at and _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
             worst, pose, rel = deepest(True)     # a witness was refuted
             if pose is None:
                 return None
@@ -4205,13 +4209,14 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
         return len(seen) > 1
 
     out = []
+    rest_at = next((s for s, p in enumerate(poses) if p[1] == REST_POSE), None)
     names = sorted({n for slot in slots for n in slot})
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             found = None
             for ba, bb, eps, rel0, rels in pair_groups(a, b):
                 beat = max(eps, found[0] - found[2]) if found else eps
-                found = measure(ba, bb, eps, rel0, rels, beat) or found
+                found = measure(ba, bb, eps, rel0, rels, beat, rest_at) or found
             if found is None:
                 continue                # the motion creates no penetration
             worst, pose, base = found
@@ -4375,6 +4380,17 @@ def lean_advisories(model, rails, poses, slot, solids, clashes):
                         f"{0.5 * (free[0] + free[-1]):.0f}° about the direction of "
                         f"motion. Correct the sign or the size of the lean.")})
     return out
+
+
+def _true_depth_over(a, b, floor, slack):
+    """The true depth of a pair that holds still, within `slack`, or `floor` when it is not
+    deeper. Each round of `_rest_depth` asks for a point that is deeper than the last one."""
+    best = floor
+    while True:
+        found = _rest_depth(a, b, best, best + slack, slack)
+        if found < best + slack:
+            return max(best, found)
+        best = found
 
 
 def _clash_solids(models, objs):

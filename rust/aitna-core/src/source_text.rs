@@ -69,7 +69,7 @@ fn lines_of(src: &str) -> Rc<Lines> {
     })
 }
 
-/// The place of [`crate::compile::byte_to_linecol`].
+/// The place of [`crate::token::byte_to_linecol`].
 pub(crate) fn linecol(src: &str, byte: u32) -> (i64, i64) {
     lines_of(src).linecol(byte)
 }

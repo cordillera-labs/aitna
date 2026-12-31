@@ -41,21 +41,7 @@ use crate::ir::{AnchorNode, AssetIR, PartNode, RestLane};
 use crate::token::Span;
 
 
-/// Map a byte offset into `src` to a 1-based `(line, col)` where **`col` counts
-/// CODEPOINTS, not bytes**: a multibyte glyph (`∪`/`∩`/`∖`/`▷`) or a tab is one
-/// column. Only `\n` resets `col` to 1 and bumps `line`; `\r` counts as a
-/// column. This mirrors `aitna/lexer.py`'s position convention exactly.
-///
-/// Because `col` is codepoint-counted and a statement span's `end` is the
-/// EXCLUSIVE byte offset one past the last token's last byte, feeding `span.end`
-/// yields the exclusive end col directly (matches `parser.py::_tok_end`). An
-/// offset at/past EOF clamps to the end position.
-///
-/// A compile asks this for each statement and each argument of each instance, so
-/// [`crate::source_text`] keeps the line starts.
-pub(crate) fn byte_to_linecol(src: &str, byte: u32) -> (i64, i64) {
-    crate::source_text::linecol(src, byte)
-}
+pub(crate) use crate::token::byte_to_linecol;
 
 /// The repo-relative `source` path, mirroring `ir.py::_src_path` for the case the
 /// static compile hits: an already-repo-relative string, returned as-is except
