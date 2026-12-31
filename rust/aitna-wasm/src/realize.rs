@@ -35,16 +35,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use aitna_core::detail::Quality;
-use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::anim::{
     bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
     MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
+use aitna_core::detail::Quality;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::{Mesh, Placed};
+use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::rigmath::{Joint, JointKind};
 use aitna_core::shape_motion::Morph;
 use wasm_bindgen::prelude::*;
@@ -491,21 +491,41 @@ fn realize_envelope(
     };
     // The quality of the mesh and the size of the textures are two options. An automatic size reads
     // the mesh, so `low` and `high` take the sizes that `standard` has.
-    let sized = quality != Quality::Standard && texture_size.chooses() && ir.finishes.iter().any(has_texture);
+    let sized = quality != Quality::Standard
+        && texture_size.chooses()
+        && ir.finishes.iter().any(has_texture);
     // a program does not go to another thread, so that one reads the source again
     let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
     let plain_columns = move || {
         let resolver = aitna_core::modules::Resolver {
             import_root: root.clone(),
             overlays: overlays.clone(),
-            library: library.clone(),
+            library: *library,
             ..Default::default()
         };
-        let build = aitna_core::picks::open(src, path, None, params_json, base_dir, &resolver).ok()?;
+        let build =
+            aitna_core::picks::open(src, path, None, params_json, base_dir, &resolver).ok()?;
         let (name, body) = shape_at(&build.program, entry_index(&build.program, path)?);
-        let ir = compile_entry(name, body, src, path, &build.params, &build.program, base_dir, &build.resolver).ok()?;
+        let ir = compile_entry(
+            name,
+            body,
+            src,
+            path,
+            &build.params,
+            &build.program,
+            base_dir,
+            &build.resolver,
+        )
+        .ok()?;
         mesh_cache::begin_build();
-        let plain = realize_parts(&ir, body, src, base_dir, mesh_cache::realize_part_cached, &Fineness::default());
+        let plain = realize_parts(
+            &ir,
+            body,
+            src,
+            base_dir,
+            mesh_cache::realize_part_cached,
+            &Fineness::default(),
+        );
         Some(solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns())
     };
     let ((anim, real), fixed) = beside(sized, plain_columns, || {
@@ -523,7 +543,12 @@ fn realize_envelope(
             keys,
             prof.morph_targets,
         );
-        let sizes = anim.clips.iter().flat_map(|c| &c.shapes).map(|t| t.morph.part.as_str()).collect();
+        let sizes = anim
+            .clips
+            .iter()
+            .flat_map(|c| &c.shapes)
+            .map(|t| t.morph.part.as_str())
+            .collect();
         let at = Fineness { quality, sizes };
         let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
         (anim, real)
@@ -533,7 +558,11 @@ fn realize_envelope(
     );
     let warm = fixed.flatten().map(|fixed| {
         let plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
-        BakeWarm { plan: SolidPlan { fixed, ..plan }, uv_unit: uv_units(&real.parts), memo: HashMap::new() }
+        BakeWarm {
+            plan: SolidPlan { fixed, ..plan },
+            uv_unit: uv_units(&real.parts),
+            memo: HashMap::new(),
+        }
     });
     assemble(
         &ir.shape,
@@ -553,7 +582,10 @@ fn has_texture(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::Object(m) => {
             let channels = ["base_colour", "metallic", "roughness", "emission", "normal"];
-            channels.iter().any(|k| m.get(*k).is_some_and(serde_json::Value::is_object)) || m.values().any(has_texture)
+            channels
+                .iter()
+                .any(|k| m.get(*k).is_some_and(serde_json::Value::is_object))
+                || m.values().any(has_texture)
         }
         serde_json::Value::Array(a) => a.iter().any(has_texture),
         _ => false,
@@ -561,7 +593,11 @@ fn has_texture(v: &serde_json::Value) -> bool {
 }
 
 /// `main()`, and `side()` when `wanted`, on another core where there is one.
-fn beside<A, B: Send>(wanted: bool, side: impl FnOnce() -> B + Send, main: impl FnOnce() -> A) -> (A, Option<B>) {
+fn beside<A, B: Send>(
+    wanted: bool,
+    side: impl FnOnce() -> B + Send,
+    main: impl FnOnce() -> A,
+) -> (A, Option<B>) {
     if !wanted {
         return (main(), None);
     }
@@ -570,9 +606,15 @@ fn beside<A, B: Send>(wanted: bool, side: impl FnOnce() -> B + Send, main: impl 
         // the realizer goes down one level for each nested value
         const STACK: usize = 256 << 20;
         std::thread::scope(|s| {
-            let side = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, side).expect("a thread starts");
+            let side = std::thread::Builder::new()
+                .stack_size(STACK)
+                .spawn_scoped(s, side)
+                .expect("a thread starts");
             let main = main();
-            (main, Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))))
+            (
+                main,
+                Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
+            )
         })
     }
     #[cfg(target_arch = "wasm32")]
@@ -701,7 +743,9 @@ fn export_meshes(
     body: &[aitna_core::ast::Stmt],
     at: &Fineness<'_>,
 ) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
-    let Some(plain) = Plain::of(ir, at.quality) else { return Default::default() };
+    let Some(plain) = Plain::of(ir, at.quality) else {
+        return Default::default();
+    };
     // Equal shapes are made one time, which pays for a part of the comparison. The narrowest cut of
     // a shape belongs to each copy.
     let mut known: HashMap<Vec<u8>, (aitna_core::realize::Realized, Cut)> = HashMap::new();
@@ -709,12 +753,13 @@ fn export_meshes(
     for p in &ir.parts {
         let mut cut = None;
         let shaded = std::panic::AssertUnwindSafe(|| {
-            let placed = aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
-                let key = key();
-                let kept = known.entry(key).or_insert_with(|| with_cut(make));
-                cut = kept.1;
-                kept.0.clone()
-            })?;
+            let placed =
+                aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
+                    let key = key();
+                    let kept = known.entry(key).or_insert_with(|| with_cut(make));
+                    cut = kept.1;
+                    kept.0.clone()
+                })?;
             Ok(placed.map(shaded))
         });
         let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
@@ -771,18 +816,24 @@ fn realize_parts(
     for (i, p) in ir.parts.iter().enumerate() {
         let name = p.id.replace("::", "__");
         let made = meshes.get_mut(i).and_then(Option::take);
-        let realized = made.map(Ok).unwrap_or_else(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _t =
-                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
-                    p.id.clone()
-                });
-            aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
-        })))
-        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
-        .and_then(|got| match &got {
-            Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
-            _ => Ok(got),
-        });
+        let realized = made
+            .map(Ok)
+            .unwrap_or_else(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _t = aitna_core::timings::span_labelled(
+                        aitna_core::timings::Stage::Realize,
+                        || p.id.clone(),
+                    );
+                    aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
+                }))
+            })
+            .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
+            .and_then(|got| match &got {
+                Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => {
+                    Err(NO_NUMBER.into())
+                }
+                _ => Ok(got),
+            });
         match realized {
             Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
@@ -1234,7 +1285,11 @@ fn assemble(
         "parts": review_parts,
     });
     if let Some(d) = detail.detail {
-        let plain: Vec<_> = detail.plain.iter().map(|(p, why)| serde_json::json!({ "part": p, "reason": why })).collect();
+        let plain: Vec<_> = detail
+            .plain
+            .iter()
+            .map(|(p, why)| serde_json::json!({ "part": p, "reason": why }))
+            .collect();
         review["quality"] = serde_json::json!({ "error": d.eps, "standard_parts": plain });
     }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
@@ -3487,7 +3542,8 @@ impl SolidPlan {
                     .insert(r.name.clone(), (r.layouts[j].size, r.layouts[j].rows));
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
-            out.columns.insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
+            out.columns
+                .insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);
@@ -3497,11 +3553,16 @@ impl SolidPlan {
     /// slot of its group, which pays for the bake.
     fn columns(&mut self) -> HashMap<String, Columns> {
         self.choose();
-        let Some(chosen) = &self.chosen else { return HashMap::new() };
+        let Some(chosen) = &self.chosen else {
+            return HashMap::new();
+        };
         let of = |n: &String| self.group.get(n);
         let payer = |n: &String| self.pending.keys().find(|p| of(p) == of(n));
         let size = |n: &String| chosen.columns.get(payer(n)?).copied();
-        self.pending.keys().filter_map(|n| Some((n.clone(), size(n)?))).collect()
+        self.pending
+            .keys()
+            .filter_map(|n| Some((n.clone(), size(n)?)))
+            .collect()
     }
 
     /// Bake every slot that still waits.

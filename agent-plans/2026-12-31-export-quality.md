@@ -92,7 +92,8 @@ and one more argument. A later step can move `standard` to ε, and then the fixe
 
 - The radius is the one in the world, after a scale. A guard of 1e-9 before the rounding keeps two equal radii equal after different arithmetic.
 - A `cyl`, `disc`, `annulus`, `sphere`, `revolve` and `circle` with one radius now agree. Today a sphere has 32 and a cylinder 48.
-- An `arc` takes its part of the count of the whole circle. So an arc of 90° has the points of its circle, and today it has not.
+- An `arc` takes its part of the count of the whole circle. So an arc of 90° has the points of its circle, and today it has not. R2 comes first: at `low` a circle
+  stops at 48 and an arc of 90° at 24.
 - An `annulus` and a tube take ONE count, from the outer radius. A sweep takes one count for each section.
 
 **R5. Only the mesh of the export reads the quality.** The compile, the charts, the seats, `faces(…)` counts, the poses and the IR run at `standard`.
