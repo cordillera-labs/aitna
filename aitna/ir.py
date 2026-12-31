@@ -102,6 +102,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
 # turned copy wrongly, with no message. The owner of a finish target is the id of the part
 # (AF-431): it had another spelling for a shape inside a shape. `migrate_wire` repairs that.
+# `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy and the finish targets, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
@@ -1718,7 +1719,8 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 def migrate_wire(data: dict) -> dict:
     """A 3.x to 8.x wire `data`, upgraded to the current wire (9.0). A new
     dict; `data` is not changed. The owner of each finish target becomes the id of that part
-    (AF-431). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    (AF-431). The `domain` of a joint that a formula drives stays null, because the wire has no
+    formula (AF-433). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
     added the node `LoftN`, 8.0 only added to the patterns, and an 8.x wire poses under the
     9.0 law as it did before. A 3.x wire takes the 4.0 changes first:

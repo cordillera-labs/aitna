@@ -1427,6 +1427,14 @@ impl<'a> Env<'a> {
         self.fn_file.get(name).map(Rc::clone)
     }
 
+    /// The user `fn` that the name `head` calls in the shape, or in the file alone (`file`).
+    pub(crate) fn fn_named(&self, head: &str, file: bool) -> Option<Rc<FnDecl>> {
+        if file {
+            return self.fn_file.get(head).map(Rc::clone);
+        }
+        self.maybe_fn(head)
+    }
+
     /// Is `e` a fn VALUE — a name of a user `fn`, or of a `let` whose value is
     /// one (transitively)? This evaluator has no `Val::Fn`, so it reads the
     /// syntax (`checker.py::_fn_valued` is the static twin).

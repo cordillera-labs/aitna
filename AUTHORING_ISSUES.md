@@ -7821,7 +7821,7 @@ refuses, and the goldens hold their meshes. So a directory does not ask the chec
 
 **Kind:** two names for one thing · the wire, both kernels · found by a user of the command line (2026-12-30)
 
-**STATUS — FIXED in IR 9.0.** The owner of a finish target is the id of the part that it paints, and `migrate_wire` repairs an older wire.
+**STATUS — FIXED in IR 9.0 (RULED 2026-12-31).** The owner of a finish target is the id of the part that it paints, and `migrate_wire` repairs an older wire.
 
 ```
 lid = shape {
@@ -7852,14 +7852,14 @@ the joint. Only `--tier=mechanism` found it. Below `mechanism`, the review now h
 
 **Kind:** missing information · the wire, both kernels · found by a user of the command line (2026-12-30)
 
-**STATUS — OPEN.** A repair changes the wire and goldens. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+**STATUS — FIXED in IR 9.0 (RULED 2026-12-31).** See DECISIONS, "A joint that a formula drives has its exact range".
 
 With `param open: angle in 0..1.2`, the joint of `… -> a = open` has `domain: [0, 1.2]`, and the joint of `… -> a = open * 1` has
 `null`. The evaluators copy the domain of a param when the expression is its bare name, and nothing else. The joints
 of `fn_probe`, `hinge_walker` and `maintenance_gantry` with a formula hold `null` in their goldens. `W-CLASH` does not need the field: it sweeps
-the param. **Plan.** `domain` holds the exact range when the formula is monotone in each param that it reads: the ends of the domains
-then give it. In each other case it stays `null`, and the spec says what `null` means: "coupled, or no exact range". The field never
-holds a bound that is wider than the true range, which interval arithmetic gives for `a - a`.
+the param. The first plan gave a range to a monotone formula only. A gait is a sine over a full turn, so `yaw = sin(scan) * 0.5`
+of `hinge_walker` and the joint of `fn_probe` kept `null`. The rule now also knows a formula in which each param occurs one time. The
+knees of `hinge_walker` stay `null`, because their param declares no range, and so do the two rams of `maintenance_gantry`.
 
 ## AF-434 — `compile` and `realize` do not take `--params`
 

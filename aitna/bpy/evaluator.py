@@ -18,6 +18,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
+from .. import dof_range as _dof_range
 from .. import param_domain as _param_domain
 from .. import refgraph
 from .. import modules as _modules
@@ -7538,6 +7539,9 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                   and abs((domain[1] - domain[0]) - 2 * math.pi) < 1e-6) \
             or (travel and closed and domain is not None
                 and abs((domain[1] - domain[0]) - 1.0) < 1e-6)
+        if domain is None and dom is None and st.dof_expr is not None:
+            domain = _dof_range.dof_range(sd, env, fns, st.dof_expr, _domain_range)
+            domain = _scaled(domain, dof_scale) if domain is not None else None
         row = {"name": st.name, "dof": st.dof_name, "kind": st.jkind,
                "part": part, "pivot": pivot, "axis": axis,
                "dof_value": dof_value, "drivers": drivers,

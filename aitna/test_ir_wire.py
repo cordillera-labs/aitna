@@ -339,6 +339,14 @@ MIGRATION_FIXTURES = [
 ]
 
 
+def _less_ranges(fresh, migrated):
+    """The wire `fresh` less the ranges that no migration can write: 9.0 has the `domain` of a
+    joint that a formula drives (AF-433), and the wire has no formula."""
+    joints = [dict(j, domain=None) if j["drivers"] and old["domain"] is None else j
+              for j, old in zip(fresh["joints"], migrated["joints"], strict=True)]
+    return dict(fresh, joints=joints)
+
+
 def _lower_6(v, key=None):
     """A fresh 6.0 wire `v` in the f64 form an older wire holds: each `Mat4`
     chain becomes its lowered entries `m`, each exact expression its
@@ -456,7 +464,7 @@ def _test_migration():
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
             fresh, _ = PF._wire(rel, twin)
-        want = _strip_4_only(_lower_6(fresh))
+        want = _strip_4_only(_lower_6(_less_ranges(fresh, got)))
         if _same_lowered(got, want) is None:
             a = json.dumps(got, sort_keys=True, indent=2).splitlines()
             b = json.dumps(want, sort_keys=True, indent=2).splitlines()
@@ -486,7 +494,7 @@ def _test_migration():
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
             fresh, _ = PF._wire(rel, twin)
-        if _same_lowered(got, _lower_6(fresh)) is None or old.get("aitna_ir") != 4:
+        if _same_lowered(got, _lower_6(_less_ranges(fresh, got))) is None or old.get("aitna_ir") != 4:
             print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
                   f"compile (or the input changed)"); fails += 1
             continue
@@ -502,7 +510,7 @@ def _test_migration():
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
             fresh, _ = PF._wire(rel, twin)
-        n = _same_lowered(got, _lower_6(fresh))
+        n = _same_lowered(got, _lower_6(_less_ranges(fresh, got)))
         if n is None or got["aitna_ir"] != ir.IR_MAJOR:
             print(f"  FAIL  migration 5.x {fx}: the migrated wire differs from the fresh "
                   f"compile lowered"); fails += 1
@@ -520,7 +528,8 @@ def _test_migration():
         old = json.load(open(os.path.join(home, fx)))
         twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
         fresh, _ = _wire(rel) if route == "ir_wire" else PF._wire(rel, twin)
-        if old.get("aitna_ir") != major or ir.migrate_wire(old) != fresh:
+        got = ir.migrate_wire(old)
+        if old.get("aitna_ir") != major or got != _less_ranges(fresh, got):
             print(f"  FAIL  migration {major}.x {fx}: the migrated wire differs from the fresh "
                   f"compile"); fails += 1
             continue

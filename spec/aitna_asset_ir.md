@@ -169,6 +169,23 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     `arm::stud::dome` for a shape inside a shape, which no part has. An owner can also be an
     instance or an array: it stands for each part whose id starts with it and then has `::` or
     `__`. A migration writes the ids.
+  - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
+    below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
+    formula.
+- **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
+  - the range that the joint or its param declares, for a free joint and for `-> a = open`;
+  - for a formula, `-> a = open * 0.5`, the exact range of the formula over the declared ranges
+    of the params of the shape that declares the joint. No value is outside, and both ends are
+    reached. The range is known where each two parts of the formula that read one param both
+    move the result in one direction with it. So it is known where each param occurs one time
+    (`sin(scan) * 0.5`), and where the formula is monotone in each param (`a + sin(a)`, `a` in
+    `0..1`).
+
+  `null` means "no declared range, or no exact range". A producer never writes a bound that is
+  wider than the range. The range is not known for a function that jumps (`floor`, `ceil`, `mod`,
+  a comparison), for `atan2`, where a function leaves its domain or a divisor can be 0, for a
+  param that has no declared range, takes choices or whole numbers, or has a range that reads a
+  param, and for a param that a `where` reads.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as

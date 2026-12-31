@@ -5393,6 +5393,12 @@ fn eval_direct_joints<'a>(
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
         let cyclic = cyclic_flag(jkind, dof_kind.as_deref(), domain, travel, closed);
+        let domain = match dof_expr {
+            Some(e) if dom.is_none() => {
+                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+            }
+            _ => domain,
+        };
 
         out.push(JointRow {
             stmt: st,
