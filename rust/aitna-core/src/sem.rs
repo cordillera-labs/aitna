@@ -7547,6 +7547,12 @@ m.span,
                 }
             }
         } else if has_param {
+            if let Some(Dof::Param { domain: Some(Domain::Choice(_)), .. }) = dof {
+                self.err(
+                    "E-SORT",
+                    format!("joint '{name}': DOF domain must be a range (`lo..hi`), got a choice"),
+                );
+            }
             // the DOF domain must be a Range (3480).
             if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
                 let dt = self.infer(e);
@@ -13005,7 +13011,7 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
 /// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
 /// lowercase). Used to decide whether a spelling needs case normalization.
-const PARAM_KIND_WORDS: &[&str] = &[
+pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
 

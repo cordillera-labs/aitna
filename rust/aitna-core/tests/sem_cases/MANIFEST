@@ -100,7 +100,9 @@ disc_two_args.aitna E-ARG
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
 divisor_zero.aitna E-CONSTR
+dof_domain_of_choices.aitna E-SORT
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
+dof_kind_any_case.aitna CLEAN
 dof_name_in_a_size.aitna E-DOF-DRIVER
 dof_name_is_the_joint_name.aitna CLEAN
 dof_name_of_the_joint_in_a_size.aitna E-DOF-DRIVER
@@ -281,6 +283,7 @@ param_count_default_fraction.aitna E-CONSTR
 param_default_circle.aitna E-CONSTR
 param_default_count.aitna E-SORT
 param_default_solid.aitna E-SORT
+param_kind_any_case.aitna W-RANGE
 part_group_of_numbers.aitna E-SORT
 part_list.aitna E-SORT
 part_material.aitna E-SORT

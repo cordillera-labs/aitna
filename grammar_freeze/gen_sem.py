@@ -1155,6 +1155,14 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # the case of a kind has no meaning (AF-457)
+    ("param_kind_any_case", "s = shape {\n  param x: RATIO in 0..2 = 1\n  part b = cube(1 + x)\n}\n", "W-RANGE"),
+    ("dof_kind_any_case", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: Ratio in 0..1\n"
+     "  animate go pingpong period: 2\n}\n", "CLEAN"),
+    ("dof_domain_of_choices", "s = shape {\n  part b = cube(1)\n"
+     "  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: ratio in <0, 1>\n"
+     "  animate go pingpong period: 2\n}\n", "E-SORT"),
     # a part whose value is no geometry (`vocab.part_error`)
     ("part_number", "s = shape {\n  part b = 2\n}\n", "E-SORT"),
     ("part_material", "let steel: Material = material(metallic: 1)\ns = shape {\n  part b = steel\n}\n",

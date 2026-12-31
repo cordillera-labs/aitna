@@ -8183,3 +8183,25 @@ These ways to put a part on such a solid do not reach the difference, on a cylin
 
 **Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
 twin tests that calls the two functions with a filled profile.
+
+## AF-457 — a kind in capital letters is a parse error at a joint, and a wrong motion at a `param`
+
+**Kind:** silent wrong motion · both kernels · found with AF-360 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** GRAMMAR_SPEC §3.3 says that the case of a sort name has no meaning (`kind_name`).
+
+| Written | Before |
+|---|---|
+| `-> s: Ratio in 0..1` | the reference: `E-PARSE`; Rust: accepted, and the slide moved in absolute units |
+| `param x: Ratio in 0..1`, `-> s = x` | the reference: correct only after its checker ran; Rust: absolute units, with `W-DOF-UNITS` |
+| `param x: Count in 1..9` | Rust: no `W-RANGE` |
+
+**The repair.** Each parser gives the kind in lower case (`vocab.kind_name`, `parser.rs::kind_name`), so no later reader sees the
+capital letter. Each kind in three spellings gives the same diagnostics and the same IR in both kernels. No legal program
+changes its meaning, because no kind name differs from another one by its case alone.
+
+Rust now refuses `-> s: ratio in <0, 1>` too, as the reference does.
+
+**Left open.** A DOF with an unknown kind is accepted, although a `param` with one is `E-SORT`. A slide with `velocity` has
+`W-DOF-UNITS`, and a hinge has no message. `loader_arm` and `loader_arm_v2` write `shoulder_angle` as the kind of a hinge. An error
+there refuses programs that are legal today, so it needs a ruling.

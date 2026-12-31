@@ -7,6 +7,9 @@ UNITS (AF-360). A joint reads the kind of its driver. `DRIVERS` holds an express
 The joint `-> s = the expression` has the diagnostics and the motion of `-> s = out` with
 `let out: <kind> = the expression`, where the kind is written in lower case.
 
+CASE (AF-457). A `param` and the DOF of a joint with `Ratio` or `RATIO` have the diagnostics and
+the motion of `ratio`.
+
 UNKNOWN (AF-361). A `fn` with no result sort hides the sort of its value. Each argument of the
 calls of `test_slot_sorts` becomes such a `fn`, in each place of `PLACES`. The program then has
 no error and no warning that the visible value does not have."""
@@ -191,6 +194,34 @@ def units(root: str, rust: bool) -> list:
     return fails
 
 
+def case(root: str, rust: bool) -> list:
+    fails, n = [], 0
+    path = os.path.join(root, "case.aitna")
+
+    def answers(text):
+        out = [(reference(text, root), reference_motion(text, root))]
+        if rust:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            out.append((rust_checks([path])[0], rust_motion(path)))
+        return out
+
+    for kind in ("ratio", "distance", "length", "angle", "count", "index", "scale"):
+        for form in ("param x: {} in 0..1 = 1|-> s = x", "param x: ratio in 0..1 = 1|-> s: {} in 0..1 rest: 1"):
+            line, dof = form.split("|")
+            def text(word):
+                return (f"s = shape {{\n  {line.format(word)}\n  part peg = cube(0.1)\n"
+                        f"  joint go = {JOINTS['slide']} {dof.format(word)}\n}}\n")
+            want = answers(text(kind))
+            for word in (kind.capitalize(), kind.upper()):
+                n += 1
+                got = answers(text(word))
+                if got != want or len({str(x) for x in got}) != 1:
+                    fails.append(f"`{form.replace('|', '  ').format(word)}`: {got}; `{kind}`: {want}")
+    print(f"the case of a kind: {n} programs, {len(fails)} failed")
+    return fails
+
+
 def unknown(root: str, rust: bool) -> list:
     fails, cases = [], hidden()
     texts = sorted({t for a, b, _w in cases for t in (a, b)})
@@ -216,7 +247,7 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory() as root:
         with open(os.path.join(root, "kit.aitna"), "w", encoding="utf-8") as fh:
             fh.write(KIT)
-        fails = units(root, rust) + unknown(root, rust)
+        fails = units(root, rust) + case(root, rust) + unknown(root, rust)
     for f in fails[:40]:
         print("  FAIL", f)
     return 1 if fails else 0

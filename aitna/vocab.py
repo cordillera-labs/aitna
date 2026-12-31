@@ -504,6 +504,16 @@ def sort_noun(sort):
     return "a number" if sort in NUMERIC else f"a {sort}"
 
 
+KIND_NAMES = ("count", "index", "angle", "distance", "scale", "ratio", "length", "bool", "choice")
+
+
+def kind_name(word):
+    """The kind that a `param` and the DOF of a joint write, in lower case: the case of a sort
+    name has no meaning (GRAMMAR_SPEC §3.3). Another word stays as it is written. The parsers
+    call this, so nothing after them sees `Ratio` (Rust twin: `parser.rs::kind_name`)."""
+    return word.lower() if word.lower() in KIND_NAMES else word
+
+
 def part_error(name, ty, is_list):
     """The E-SORT text for a `part` whose value is no geometry, or None (Rust twin:
     `signatures.rs::part_error`). `ty` has a sort and the element of a Group. A Path and a
