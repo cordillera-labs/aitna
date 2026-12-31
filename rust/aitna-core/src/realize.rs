@@ -113,6 +113,8 @@ pub struct Mesh {
     /// The detail of the export that made this mesh. A finish finds the faces of an operand at the
     /// same detail.
     pub(crate) detail: Option<detail::Detail>,
+    /// Was the mesh made inside [`crate::csg::patterned`]? The finish makes the operands in the same way.
+    pub(crate) grain: bool,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -3912,6 +3914,7 @@ pub fn realize_part_in(
         };
         return Ok(mesh.map(|mut mesh| {
             mesh.detail = detail::current();
+            mesh.grain = crate::csg::grain();
             Placed { mesh, shape }
         }));
     };
@@ -3921,6 +3924,7 @@ pub fn realize_part_in(
     Ok(made?.map(|m| {
         let mut placed = put(m, own);
         placed.mesh.detail = detail::current();
+        placed.mesh.grain = crate::csg::grain();
         placed
     }))
 }
@@ -4012,6 +4016,9 @@ pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     detail::key().iter().for_each(|k| key.extend_from_slice(&k.to_le_bytes()));
     if !curves.is_empty() {
         key.extend_from_slice(format!("{curves:?}").as_bytes());
+    }
+    if crate::csg::grain() {
+        key.extend_from_slice(b"grain");
     }
     key
 }

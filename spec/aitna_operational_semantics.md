@@ -1435,7 +1435,9 @@ selects the coordinate that the leaf reads:
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
-joint pose does not move the field across the surface. Every operation of a tree is point
+joint pose does not move the field across the surface. A surface that a cut makes (`a ∖ b`, `a ∩ b`) lies inside `a`, so it reads
+the `M_tex` of `a`, and that of the piece of `a` beside it when `a` holds several copies. In `a ∪ b` each face keeps its own
+`M_tex`, also where two faces lie in one plane. Every operation of a tree is point
 by point, so the leaves of one tree can take different readings: in a `box` finish, an
 image leaf reads the box projection and a procedural leaf in the same tree reads `p`.
 

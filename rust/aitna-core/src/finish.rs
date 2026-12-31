@@ -840,7 +840,7 @@ pub(crate) fn resolve(
     kind: &str,
     selector: &Selector,
 ) -> Result<Vec<usize>, String> {
-    crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector))
+    crate::csg::patterned(mesh.grain, || crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector)))
 }
 
 fn resolve_in(

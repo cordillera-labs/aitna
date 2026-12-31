@@ -7389,7 +7389,41 @@ def test_boolean_texture_space():
         FAIL.append(f"boolean-tex raised {type(exc).__name__}: {exc}")
 
 
+def test_grain_of_a_copy():
+    """A board that a combinator turns keeps its grain and its end grain. The twin and the table are in
+    `rust/aitna-core/tests/grain_of_a_copy.rs`, which says what the test asks of each triangle."""
+    import json as _json
+    lo, hi = (-0.2, -0.03, 0.0), (0.2, 0.03, 0.03)
+    table = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust", "aitna-core", "tests",
+                         "grain_cases.json")
+    for c in _json.load(open(table, encoding="utf-8")):
+        src = ("fn plank(): Solid = box((-0.2, -0.03, 0), (0.2, 0.03, 0.03))\nboard = shape {\n  part b = plank()\n}\n"
+               "t = shape {\n" + (f"  let {c['let']}\n" if "let" in c else "") + f"  part a = {c['solid']}\n}}\n")
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(src)
+            seen = wrong = ends = 0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                me.calc_loop_triangles()
+                for t in me.loop_triangles:
+                    p = [o.matrix_world @ me.vertices[v].co for v in t.vertices]
+                    q = [tex[i].vector.copy() for i in t.loops]
+                    rigid = all(abs((p[k] - p[k - 1]).length - (q[k] - q[k - 1]).length) < 1e-4 for k in range(3))
+                    inside = all(lo[k] - 1e-4 < v[k] < hi[k] + 1e-4 for v in q for k in range(3))
+                    face = next((k for k in range(3) for b in (lo, hi) if all(abs(v[k] - b[k]) < 1e-4 for v in q)), None)
+                    seen += 1
+                    wrong += not (rigid and inside and face is not None)
+                    ends += face == 0
+            ok = wrong > 0 if "open" in c else wrong == 0 and ends > 0
+            (PASS if ok else FAIL).append(f"grain: {c['name']}: {wrong} of {seen} triangles read another place, "
+                                          f"{ends} an end{', open: ' + c['open'] if 'open' in c else ''}")
+        except Exception as exc:
+            FAIL.append(f"grain: {c['name']} raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_grain_of_a_copy()
     test_boolean_texture_space()
     test_scale_lengths()
     test_made_selector()

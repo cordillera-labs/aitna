@@ -777,7 +777,9 @@ fn export_meshes(
                 })?;
             Ok(placed.map(shaded))
         });
-        let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
+        let mesh = aitna_core::csg::patterned(has_pattern(ir, &p.id), || {
+            aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded))
+        });
         made.push((mesh, cut));
     }
     let mut meshes = Vec::with_capacity(made.len());
@@ -793,6 +795,24 @@ fn export_meshes(
         meshes.push(made.ok().filter(|_| detail.of(&p.id).is_some()));
     }
     (detail, meshes)
+}
+
+/// Does a finish that can paint the part `id` hold a pattern? See [`aitna_core::csg::patterned`]. A
+/// target in a form that names no part counts as one that can.
+fn has_pattern(ir: &aitna_core::ir::AssetIR, id: &str) -> bool {
+    fn holds(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.get("pattern").is_some_and(|p| !p.is_null()) || m.values().any(holds)
+            }
+            serde_json::Value::Array(a) => a.iter().any(holds),
+            _ => false,
+        }
+    }
+    ir.finishes.iter().any(|f| {
+        let other = f["target"][0] == "part" && f["target"][1].as_str().is_some_and(|p| p != id);
+        !other && holds(f)
+    })
 }
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
@@ -839,7 +859,11 @@ fn realize_parts(
                         aitna_core::timings::Stage::Realize,
                         || p.id.clone(),
                     );
-                    aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
+                    aitna_core::csg::patterned(has_pattern(ir, &p.id), || {
+                        aitna_core::detail::run(detail.of(&p.id), || {
+                            realize_part(&p.geo, &p.curves)
+                        })
+                    })
                 }))
             })
             .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
