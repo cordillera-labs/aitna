@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.027059,
+      "depth": 0.0294054,
       "parts": [
         "digger_arm__boom",
         "digger_arm__stick"
