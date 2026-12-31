@@ -12,7 +12,8 @@
 # glue) → wasm-opt -O1 (binaryen). Prints the raw / optimized / brotli sizes
 # at the end, then runs the size ratchet (check-wasm-size.py). The ratchet
 # compares the brotli size with wasm-size-baseline.json and fails on growth
-# over its margin. AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline.
+# over its margin. AITNA_WASM_SIZE_UPDATE=1 rewrites the baseline, and
+# AITNA_WASM_SIZE_CHECK=later leaves the ratchet to the caller.
 #
 # Environment: AITNA_WASM_PROFILE names the cargo profile (default
 # `wasm-release`, defined in rust/Cargo.toml). CARGO_TARGET_DIR moves the cargo
@@ -81,13 +82,13 @@ else
 fi
 opt=$(wc -c < "$out/aitna_wasm_bg.wasm")
 
-if command -v brotli >/dev/null 2>&1; then
-    br=$(brotli -c -q 11 "$out/aitna_wasm_bg.wasm" | wc -c)
-else
-    br="(brotli not installed)"
-fi
+echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B"
 
-echo "aitna_wasm_bg.wasm: raw $raw B, wasm-opt $opt B, brotli $br B"
+# CI builds the file in one job, and checks the size in another one, beside the browser tests.
+if [ "${AITNA_WASM_SIZE_CHECK:-now}" = later ]; then
+    echo "wasm size check: later. Run rust/aitna-wasm/check-wasm-size.py on this file."
+    exit 0
+fi
 
 # The ratchet. The script skips with a message when brotli is absent or when
 # wasm-opt did not run. It fails the build on growth over the margin.
