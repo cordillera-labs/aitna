@@ -149,7 +149,9 @@ pub(crate) fn keep_cut((a, b, op): CutKey, cut: &Rc<Cut>) {
 
 /// The mesh of a loft in its own frame, from the store or from `make`.
 pub(crate) fn loft(curves: &[Vec<Piece>], ruled: bool, capped: bool, make: impl FnOnce() -> Mesh) -> Mesh {
-    let key = Key::Loft(loft_key(curves, ruled, capped));
+    let mut key = loft_key(curves, ruled, capped);
+    key.extend(crate::detail::key());
+    let key = Key::Loft(key);
     let kept = get(&key, |v| match v {
         Value::Loft(m) => Some(Mesh::clone(m)),
         _ => None,

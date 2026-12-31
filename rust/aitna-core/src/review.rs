@@ -89,6 +89,7 @@ use crate::synthesize::point_tri_dist2;
 mod clash;
 mod coverage;
 mod detach;
+pub mod export;
 pub mod options;
 mod shapes;
 mod solids;
@@ -1025,11 +1026,11 @@ struct Face {
 
 /// Every face of one world mesh, carrying its EXACT plane. A zero-area triangle
 /// has no plane and is dropped — see the section note.
-fn world_faces(mesh: &Mesh) -> Vec<Face> {
-    let mut out = Vec::with_capacity(mesh.tris.len());
-    for t in &mesh.tris {
+fn world_faces(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Face> {
+    let mut out = Vec::with_capacity(tris.len());
+    for t in tris {
         // What a renderer reads: the GLB holds f32.
-        let at = |i: u32| mesh.pos[i as usize].map(|c| f64::from(c as f32));
+        let at = |i: u32| pos[i as usize].map(|c| f64::from(c as f32));
         let tri = [at(t[0]), at(t[1]), at(t[2])];
         let Some(key) = face_plane(&tri) else { continue };
         let c = [
@@ -1123,8 +1124,8 @@ fn zfight_advisories(
     solids: &[Arc<Solid>],
     advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
 ) -> Vec<Advisory> {
-    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(m)).collect();
-    let mut out = cross_part_zfight(parts, &faces, solids, advice);
+    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(&m.pos, &m.tris)).collect();
+    let mut out = cross_part_zfight(parts, &faces, solids, advice, &|_, _| true);
     out.extend(doubled_face_advisories(parts, &faces, solids));
     out
 }
@@ -1144,6 +1145,7 @@ fn cross_part_zfight(
     faces: &[Vec<Face>],
     solids: &[Arc<Solid>],
     advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
+    asked: &dyn Fn(usize, usize) -> bool,
 ) -> Vec<Advisory> {
     // Grouped by the EXACT plane, then by part. `BTreeMap` rather than a hash
     // map so the walk is deterministic — the verdict is a SET and does not
@@ -1169,7 +1171,7 @@ fn cross_part_zfight(
         let owners: Vec<usize> = by_part.keys().copied().collect();
         for (i, &pa) in owners.iter().enumerate() {
             for &pb in &owners[i + 1..] {
-                if seen.contains(&(pa, pb)) {
+                if seen.contains(&(pa, pb)) || !asked(pa, pb) {
                     continue;
                 }
                 let Some((probes, area)) =

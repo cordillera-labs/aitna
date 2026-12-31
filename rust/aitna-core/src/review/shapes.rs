@@ -74,6 +74,7 @@ pub struct Shapes {
 }
 
 impl Shapes {
+
     /// The shape of `geo`. With `measure` it has the crossing, which takes longer to find.
     pub(super) fn get(&self, geo: &Value, measure: bool) -> Arc<OnceLock<Made>> {
         let mut key = (crate::realize::shape_key(1.0, geo, &[]), true);

@@ -1007,7 +1007,8 @@ impl Soft {
     /// The step of the lattice that samples this field.
     pub fn voxel(&self) -> f64 {
         let size = self.bounds().diag();
-        self.detail().clamp(size / 200.0, size / 60.0)
+        let least = self.detail();
+        crate::detail::lattice(size, least, least.clamp(size / 200.0, size / 60.0))
     }
 }
 

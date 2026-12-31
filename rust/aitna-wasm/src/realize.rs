@@ -35,6 +35,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use aitna_core::detail::Quality;
+use aitna_core::review::export::{realize_at, ExportDetail, Plain};
 use aitna_core::anim::{
     bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
     MAX_KEYS, PREVIEW_KEYS,
@@ -208,6 +210,7 @@ pub fn realize_glb(
             prof,
             aitna_core::texbake::TexRes::Auto,
             keys,
+            Quality::Standard,
         )
     })
 }
@@ -263,6 +266,7 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
+            Quality::Standard,
         )
     })
 }
@@ -308,6 +312,7 @@ pub fn realize_glb_native(
     profile: Option<String>,
     texture_size: impl Into<aitna_core::texbake::TexRes>,
     keys_json: Option<String>,
+    quality: Quality,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -345,6 +350,7 @@ pub fn realize_glb_native(
             prof,
             texture_size,
             keys,
+            quality,
         )
     })
 }
@@ -466,6 +472,7 @@ fn realize_envelope(
     prof: &'static Profile,
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
+    quality: Quality,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
@@ -480,7 +487,6 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, realize_shaded);
     let anim = bake_animation(
         name,
         body,
@@ -495,6 +501,9 @@ fn realize_envelope(
         keys,
         prof.morph_targets,
     );
+    let sizes = anim.clips.iter().flat_map(|c| &c.shapes).map(|t| t.morph.part.as_str()).collect();
+    let at = Fineness { quality, sizes };
+    let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
@@ -586,6 +595,8 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
+    /// The error of `--quality low` or `high`, and the parts that took `standard`.
+    detail: ExportDetail,
     /// The `# aitna-ignore` directives of the source.
     sup: aitna_core::suppress::Suppressions,
 }
@@ -611,6 +622,46 @@ fn realize_shaded(
     }))
 }
 
+/// The quality of an export, and the parts whose size moves in a clip.
+#[derive(Default)]
+struct Fineness<'a> {
+    quality: Quality,
+    sizes: BTreeSet<&'a str>,
+}
+
+/// The meshes of an export at `low` or `high`, one for each part that takes its own. The others
+/// take `standard`, and [`ExportDetail`] has the reason. Empty at `standard`.
+#[allow(clippy::type_complexity)]
+fn export_meshes(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    realize_part: RealizePart,
+    at: &Fineness<'_>,
+) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
+    let Some(plain) = Plain::of(ir, at.quality) else { return Default::default() };
+    let made: Vec<_> = ir
+        .parts
+        .iter()
+        .map(|p| {
+            let make = std::panic::AssertUnwindSafe(|| realize_part(&p.geo, &p.curves));
+            realize_at(Some(plain.detail), || std::panic::catch_unwind(make))
+        })
+        .collect();
+    let mut meshes = Vec::with_capacity(made.len());
+    for (made, cut) in &made {
+        meshes.push(match made {
+            Ok(Ok(Some((placed, _)))) => Some((&placed.mesh, *cut)),
+            _ => None,
+        });
+    }
+    let detail = plain.compare(ir, body, &meshes, &at.sizes);
+    let mut meshes = Vec::with_capacity(made.len());
+    for (p, (made, _)) in ir.parts.iter().zip(made) {
+        meshes.push(made.ok().filter(|_| detail.of(&p.id).is_some()));
+    }
+    (detail, meshes)
+}
+
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
 /// the entry shape's, for the source spans of a dropped finish.
 fn realize_parts(
@@ -619,6 +670,7 @@ fn realize_parts(
     src: &str,
     base_dir: Option<&Path>,
     realize_part: RealizePart,
+    at: &Fineness<'_>,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -639,18 +691,20 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let (detail, mut meshes) = export_meshes(ir, body, realize_part, at);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
-    for p in &ir.parts {
+    for (i, p) in ir.parts.iter().enumerate() {
         let name = p.id.replace("::", "__");
-        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let made = meshes.get_mut(i).and_then(Option::take);
+        let realized = made.map(Ok).unwrap_or_else(|| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _t =
                 aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
                     p.id.clone()
                 });
-            realize_part(&p.geo, &p.curves)
-        }))
+            aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
+        })))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
         .and_then(|got| match &got {
             Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
@@ -776,6 +830,7 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
@@ -1077,6 +1132,7 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup,
     } = real;
     let Animation {
@@ -1104,6 +1160,10 @@ fn assemble(
         "shape": shape,
         "parts": review_parts,
     });
+    if let Some(d) = detail.detail {
+        let plain: Vec<_> = detail.plain.iter().map(|(p, why)| serde_json::json!({ "part": p, "reason": why })).collect();
+        review["quality"] = serde_json::json!({ "error": d.eps, "standard_parts": plain });
+    }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
     // DECISIONS contract). `extensions` is what the file declares in
     // `extensionsUsed`; `pointer_channels` counts the animation channels only a
@@ -5962,7 +6022,7 @@ mini = shape {{
             &resolver,
         )
         .unwrap();
-        let real = realize_parts(&ir, body, src, None, realize_shaded);
+        let real = realize_parts(&ir, body, src, None, realize_shaded, &Fineness::default());
         let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto, budget);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();
