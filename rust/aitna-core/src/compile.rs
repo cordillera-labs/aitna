@@ -9389,7 +9389,7 @@ fn axis_positions(
     periodic: bool,
 ) -> Vec<f64> {
     if count <= 1 {
-        return vec![anchor];
+        return vec![anchor; count.max(0) as usize];
     }
     let fill = |lo: f64, hi: f64| -> Vec<f64> {
         let full = periodic && lo.abs() < 1e-9 && (hi - 1.0).abs() < 1e-9;

@@ -1001,6 +1001,87 @@ fn a_decal_keeps_the_pattern_of_its_face() {
     }
 }
 
+/// The colours of the raster of a decal that `finish` makes, the border first.
+fn decal_tones(name: &str, finish: &str) -> Vec<[u8; 3]> {
+    let (ok, stderr, file) = export_source(name, &finished(finish), &[]);
+    assert!(ok, "{stderr}");
+    let file = file.unwrap();
+    let (doc, bin) = glb_json(&file);
+    let view = doc["images"][0]["bufferView"].as_u64().unwrap() as usize;
+    let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+    let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+    let mut tones: Vec<[u8; 3]> = Vec::new();
+    for p in img.rgb.chunks(3) {
+        if !tones.iter().any(|t| t[..] == *p) {
+            tones.push([p[0], p[1], p[2]]);
+        }
+    }
+    tones
+}
+
+/// `alpha:` says how much of the host a decal covers (AF-460), and a composed colour is the colour
+/// of a decal (AF-461).
+#[test]
+fn a_decal_has_its_own_alpha_and_its_composed_colour() {
+    let with = |args: &str| {
+        let host = "finish a with: material(base_colour: (0, 1, 0), roughness: 0.5)";
+        let name = format!("tones{}", args.len());
+        decal_tones(
+            &name,
+            &format!("{host}\n  finish tag with: material({args}, roughness: 0.5)"),
+        )
+    };
+    assert_eq!(with("base_colour: (1, 0, 0), alpha: 0"), [[0, 255, 0]]);
+    let half = with("base_colour: (1, 0, 0), alpha: 0.5");
+    assert!(
+        half.contains(&[188, 188, 0]) && !half.contains(&[255, 0, 0]),
+        "{half:?}"
+    );
+    let mask = "texture(pattern: checker, scale: 9, range: (0, 1))";
+    let mixed = with(&format!(
+        "base_colour: mix((1, 0, 0), (0, 0, 1), mask: {mask})"
+    ));
+    assert!(
+        mixed.contains(&[255, 0, 0]) && mixed.contains(&[0, 0, 255]),
+        "{mixed:?}"
+    );
+    assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
+}
+
+/// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
+#[test]
+fn a_layout_of_no_copies_makes_nothing_on_a_face() {
+    for (k, layout) in [
+        "linear(count: 0, offset: 0.1)",
+        "ring(count: 0, radius: 0.1)",
+        "radial(count: 0)",
+        "grid(0, 2)",
+        "grid(2, 0)",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (j, uses) in [
+            "surface z = LAYOUT on top of { quad(0.6, 0.6) }\n  finish z with: material(roughness: 0.5)",
+            "surface z = LAYOUT on top of { quad(0.6, 0.6) }\n  emboss z depth: 0.02",
+            "part z = LAYOUT on top of { cube(0.1) }",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let src = finished(&uses.replace("LAYOUT", layout));
+            let (ok, stderr, file) = export_source(&format!("none{k}_{j}"), &src, &[]);
+            assert!(ok, "{layout}: {stderr}");
+            let (doc, _) = glb_json(&file.unwrap());
+            assert!(doc["images"].is_null(), "{layout}: a raster");
+            assert_eq!(doc["meshes"].as_array().unwrap().len(), 1, "{layout}");
+            let max = &doc["accessors"][0]["max"];
+            assert_eq!(max, &serde_json::json!([1.0, 1.0, 1.0]), "{layout}: {max}");
+        }
+    }
+}
+
 /// A host whose composed colour has one value is a plain colour, so a mark on it needs no atlas.
 #[test]
 fn a_constant_host_of_a_decal_stays_small() {
