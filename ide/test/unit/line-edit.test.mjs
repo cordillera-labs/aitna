@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
-import { poseAt, rigOf } from "../../src/clip.js";
+import { poseAt, rigOf } from "../../shared/clip.js";
 import { createLineEdit } from "../../src/history/line-edit.js";
 
 function line({ ms = 0, refuse = () => false } = {}) {

@@ -4,21 +4,24 @@ Each model on this page is one Aitna program with typed parameters. Click a file
 its source. The compiler wrote each GLB, and [one command](../tools/readme/build.py) makes
 the pictures again, except those of the racetrack, which have a scene of their own.
 
+Twelve of the models have a [live page](https://cordillera-labs.github.io/aitna/): turn the model and move its sliders in your
+browser. Click a picture to open its page.
+
 ## Hypercar
 
-[![Four different hypercars from one Aitna file, two on a light background and two on a dark one](images/hypercars.webp)](hypercar-sheet.md)
+[![Four different hypercars from one Aitna file, two on a light background and two on a dark one](images/hypercars.webp)](https://cordillera-labs.github.io/aitna/night_runner/)
 
 [`night_runner.aitna`](../aitna/gallery/night_runner.aitna). A few curves shape
 the body, and every panel, lamp and vent follows them. The four cars are the same file with
-different parameters. See the [sheet of 24 cars](hypercar-sheet.md).
+different parameters. See the [sheet of 24 cars](hypercar-sheet.md). [Try it live](https://cordillera-labs.github.io/aitna/night_runner/).
 
 ## Planetary gearbox
 
-![Animation: a steel sun gear drives four bronze planet gears round the inside of a toothed ring](images/planetary-gearbox.webp)
+[![Animation: a steel sun gear drives four bronze planet gears round the inside of a toothed ring](images/planetary-gearbox.webp)](https://cordillera-labs.github.io/aitna/planetary_gearbox/)
 
 [`planetary_gearbox.aitna`](../aitna/gallery/planetary_gearbox.aitna), 60 lines. Two counts
 set the machine: the number of planets and the number of their teeth. The combinators make
-every tooth, roller and bolt.
+every tooth, roller and bolt. [Try it live](https://cordillera-labs.github.io/aitna/planetary_gearbox/).
 
 ## Crate that breaks
 
@@ -33,6 +36,8 @@ break all with: fracture(count: pieces, seed: pattern_no)
 ```
 
 ![The pieces on the floor, from near. The oak shows its rings on each broken face, and the paint stays on the old ones](images/breakable-crate-edge.webp)
+
+**[Break it in your browser](https://cordillera-labs.github.io/aitna/breakable_crate/)**: pull the pieces apart, and choose how many there are.
 
 The grain goes through the solid wood, so each broken face shows the rings that were there. The
 export writes the pieces beside the model, each one with its mass and its shape for collisions.
@@ -49,22 +54,34 @@ crate falls, and at the first contact the pieces take its place with its speed. 
 
 ## Stewart platform
 
-![Animation: a steel plate on six legs shifts, turns and tilts, and each leg changes its length and its angles](images/stewart-platform.webp)
+[![Animation: a steel plate on six legs shifts, turns and tilts, and each leg changes its length and its angles](images/stewart-platform.webp)](https://cordillera-labs.github.io/aitna/stewart_platform/)
 
 [`stewart_platform.aitna`](../aitna/gallery/stewart_platform.aitna). Six sliders give the pose of
 the plate: three shifts and three turns. Each leg finds its own length and its own angles. The
-review found no collision at the poses that it sampled over all six sliders.
+review found no collision at the poses that it sampled over all six sliders. [Try it live](https://cordillera-labs.github.io/aitna/stewart_platform/).
 
 ## Chest of drawers
 
-![Animation: the three drawers of a dark wooden chest with a red marble top slide open and shut in turn, and show pale sides with dovetails](images/bombe-chest.webp)
+[![Animation: the three drawers of a dark wooden chest with a red marble top slide open and shut in turn, and show pale sides with dovetails](images/bombe-chest.webp)](https://cordillera-labs.github.io/aitna/bombe_chest/)
 
-![A close view of an open drawer: the dark pins of the curved front lock between the pale oak tails of the side](images/bombe-chest-corner.webp)
+[![A close view of an open drawer: the dark pins of the curved front lock between the pale oak tails of the side](images/bombe-chest-corner.webp)](https://cordillera-labs.github.io/aitna/bombe_chest/)
 
 [`bombe_chest.aitna`](../aitna/gallery/bombe_chest.aitna), 161 lines. The body, the drawer fronts and the
 brass are cuts of one bulging block. One tree trunk runs through that block, so the
 growth rings cross from the body to a drawer and back. There is no image file: patterns draw the wood and the
-marble. The dovetails follow the curve, and two parameters set their number and their angle.
+marble. The dovetails follow the curve, and two parameters set their number and their angle. [Try it live](https://cordillera-labs.github.io/aitna/bombe_chest/).
+
+## Inlaid table
+
+![A low walnut table with curved legs and a gilt rim. A border of purple spirals and flowers runs round its top](images/inlaid-table.webp)
+
+![The purple spirals, leaves and flowers float above the pockets that they were cut for](images/inlaid-table-lifted.webp)
+
+[`inlaid_table.aitna`](../aitna/gallery/inlaid_table.aitna), 255 lines. The border is not a picture. Each vine, leaf
+and petal is a solid piece of purpleheart with its own grain, in its own pocket, with a maple line of 0.7 mm round it.
+The file draws half of one cell, mirrors it, and repeats the pair round the circle. A slider sets the width of
+the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
+[Try it live](https://cordillera-labs.github.io/aitna/inlaid_table/).
 
 ## Racetrack
 
@@ -82,49 +99,49 @@ of the browser editor. See [what is tested](../aitna/environments/README.md).
 
 ## Six-legged walker
 
-![Animation: an orange six-legged robot walks on a moving track and turns its head](images/hexapod.webp)
+[![Animation: an orange six-legged robot walks on a moving track and turns its head](images/hexapod.webp)](https://cordillera-labs.github.io/aitna/hexapod/)
 
 [`hexapod.aitna`](../aitna/eval/programs/hexapod.aitna). One `map` makes the six
-legs. Each leg states where its foot goes, and the joint angles and the rams follow.
+legs. Each leg states where its foot goes, and the joint angles and the rams follow. [Try it live](https://cordillera-labs.github.io/aitna/hexapod/).
 
 ## Walking listening station
 
-![Animation: a station with a glass dome turns on eight red and white lattice legs over a dial, and two scanners spin under the glass](images/octopod-strider.webp)
+[![Animation: a station with a glass dome turns on eight red and white lattice legs over a dial, and two scanners spin under the glass](images/octopod-strider.webp)](https://cordillera-labs.github.io/aitna/octopod_strider/)
 
 [`octopod_strider.aitna`](../aitna/eval/programs/octopod_strider.aitna). One
 parameter takes it from a low spider to a tall stilt walker. The station turns on the spot,
-and a foot that stands on the dial never slips.
+and a foot that stands on the dial never slips. [Try it live](https://cordillera-labs.github.io/aitna/octopod_strider/).
 
 ## Iris hatch
 
-![Animation: curved steel blades turn outward and open a round hole over a lit shaft, then they close again](images/iris-hatch.webp)
+[![Animation: curved steel blades turn outward and open a round hole over a lit shaft, then they close again](images/iris-hatch.webp)](https://cordillera-labs.github.io/aitna/iris_hatch/)
 
 [`iris_hatch.aitna`](../aitna/eval/programs/iris_hatch.aitna). One parameter opens
 the hatch. It turns the blades, the slotted ring and the actuator together, and the blades
-never meet.
+never meet. [Try it live](https://cordillera-labs.github.io/aitna/iris_hatch/).
 
 ## Harbor crane
 
-![Animation: a yellow dockside crane moves its grab between a barge and a hopper](images/harbor-crane.webp)
+[![Animation: a yellow dockside crane moves its grab between a barge and a hopper](images/harbor-crane.webp)](https://cordillera-labs.github.io/aitna/portal_harbor_crane/)
 
 [`portal_harbor_crane.aitna`](../aitna/gallery/portal_harbor_crane.aitna). The
 author states the path of the load. The boom, the ropes, the winch and the wheels follow
-from it on one clock.
+from it on one clock. [Try it live](https://cordillera-labs.github.io/aitna/portal_harbor_crane/).
 
 ## Solar plant
 
-![Animation: a field of mirrors round a tall receiver tower turns with the sun](images/solar-plant.webp)
+[![Animation: a field of mirrors round a tall receiver tower turns with the sun](images/solar-plant.webp)](https://cordillera-labs.github.io/aitna/solar_concentrator/)
 
 [`solar_concentrator.aitna`](../aitna/eval/programs/solar_concentrator.aitna). The
 file describes one mirror stand. The combinators stamp the field, and each copy aims itself
-at the receiver.
+at the receiver. [Try it live](https://cordillera-labs.github.io/aitna/solar_concentrator/).
 
 ## Sensor tower
 
-![Animation: a white and orange mast with a platform, a ladder and a turning radar](images/sensor-tower.webp)
+[![Animation: a white and orange mast with a platform, a ladder and a turning radar](images/sensor-tower.webp)](https://cordillera-labs.github.io/aitna/sensor_tower/)
 
 [`sensor_tower.aitna`](../aitna/eval/programs/sensor_tower.aitna). The radar, the
-wind gauge and the camera head move on their own clocks.
+wind gauge and the camera head move on their own clocks. [Try it live](https://cordillera-labs.github.io/aitna/sensor_tower/).
 
 ## Maintenance gantry
 

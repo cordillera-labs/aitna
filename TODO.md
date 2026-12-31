@@ -3161,7 +3161,7 @@ transcendental algorithm"):
   `vecnorm::hypot2` (CPython's correctly-rounded `vector_norm`). Zero
   goldens moved — the latent ≤1-ULP divergence closed before any corpus
   input hit it.
-- **`ide/src/pose.mjs` still computes trig on V8's `Math`** — passes
+- **`ide/shared/pose.mjs` still computes trig on V8's `Math`** — passes
   `rigmath_golden` at its 1e-9 tolerance (worst 5.0e-10), so nothing is
   red, but the JS port is not byte-exact with the other two front ends. A
   JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm

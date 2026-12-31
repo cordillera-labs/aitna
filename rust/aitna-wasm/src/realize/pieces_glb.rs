@@ -43,7 +43,7 @@ pub fn pieces_glb_native(
 }
 
 /// The same file in the browser, with the imports of the workspace (`overlays_json`, as for
-/// [`realize_glb_with_overlays`]). It is empty when no part breaks. `ide/src/view/explosion.js`
+/// [`realize_glb_with_overlays`]). It is empty when no part breaks. `ide/shared/explosion.js`
 /// and the export of the IDE read it.
 #[wasm_bindgen]
 pub fn pieces_glb_with_overlays(

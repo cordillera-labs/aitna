@@ -176,7 +176,8 @@ cd ide && npm install
 npm test      # pose-conformance: the JS port vs the Python reference
 npm run smoke # end-to-end browser smoke (needs chromium)
 rust/aitna-wasm/build-wasm.sh   # builds the wasm bundle, then runs the size ratchet
-                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size)
+                                # (AITNA_WASM_SIZE_UPDATE=1 records a new size).
+                                # `--viewer` builds the smaller bundle of the demo pages
 ```
 
 ## Three rules worth knowing before you send a patch
@@ -198,7 +199,7 @@ did not run must never read as a check that passed — a silent skip is a false
 green, and a false green is how a real divergence ships.
 
 **The golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
-is what any port of the rig math (the JS one in `ide/src/pose.mjs`, the planned
+is what any port of the rig math (the JS one in `ide/shared/pose.mjs`, the planned
 Rust/wasm core) must reproduce to 1e-9. `aitna/golden/ir_wire/*.json` pins the
 `aitna_ir` wire format. `aitna/golden/travel_path_premigration.json` holds the
 travel polylines the wire carried at 2.2, and is NEVER regenerated: it is the
@@ -361,7 +362,7 @@ cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --
 It takes about one minute after the build. A failure names the slider values and the first number that
 differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
 
-`ide/src/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
+`ide/shared/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run
 `REGOLD=1 cargo test -p aitna-core --lib link::tests`, and then `npm run test:unit` in `ide/`.
 
 ## The `mesh_equiv` baseline and its tolerances (the ε tier)
