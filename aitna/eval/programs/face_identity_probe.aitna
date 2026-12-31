@@ -1,0 +1,54 @@
+# Which face belongs to which operand, and to which copy. Each part pins one difference that the two kernels had, and that
+# a large model found first. The parts stand in a row and do not touch.
+let red: Material = material(base_colour: (0.8, 0.02, 0.02))
+let blue: Material = material(base_colour: (0.02, 0.1, 0.8))
+let grey: Material = material(base_colour: (0.3, 0.3, 0.3))
+
+fn tube(r: length): Solid = annulus(0.7 * r, r) |> extrude(0.2)
+
+# a unit with a finish on the faces of an operand, stamped three times: each copy has the slots of its own faces
+knob_unit = shape {
+  let knob: Solid = cyl(0.05, 0.12)
+  part leaf = cube((0.2, 0.2, 0.05)) ∪ knob
+  finish leaf with: red
+  finish (faces from knob) with: blue
+}
+
+face_identity_probe = shape {
+  # a flat region with three round holes
+  part plate = (disc(0.5) ∖ (disc(0.1) |> move((0.35, 0, 0))) ∖ (disc(0.1) |> move((-0.2, 0.3, 0))) ∖ (disc(0.1) |> move((-0.2, -0.3, 0)))) |> extrude(0.2)
+
+  # the faces of a loft through three sections, below a union and a move
+  let nose: Solid = loft([disc(0.2), disc(0.3) |> move((0, 0, 0.3)), disc(0.1) |> move((0, 0, 0.6))])
+  part head = (cube((1, 1, 0.2)) ∪ nose) |> move((2, 0, 0))
+
+  # a bevel after a flat boolean with short edges
+  let plan: Surface = disc(0.489) ∪ weld(radial(count: 8, radius: 0.489) of { disc(0.055) })
+  part cog = plan |> extrude(0.16) |> bevel(0.004) |> move((4, 0, 0))
+
+  # the faces of a bevel belong to its operand
+  let raw: Solid = cyl(0.3, 0.2)
+  part drum = raw |> bevel(0.02) |> move((6, 0, 0))
+
+  # two calls of one `fn`: only the first is blue
+  let inner: Solid = tube(0.2)
+  let outer: Solid = tube(0.4) |> move((0, 0, 0.3))
+  part tubes = group([inner, outer]) |> move((8, 0, 0))
+
+  # a cone inside a cone, and a turn of the result
+  part funnel = (cone(0.4, 0.6, 0.2) ∖ cone(0.3, 0.5, 0.2)) |> rotx(20°) |> move((10, 0, 0))
+
+  part knobs = linear(count: 3, offset: (0.4, 0, 0), at: (12, 0, 0)) of { knob_unit() }
+
+  part cap = cube(0.2) |> move((14, 0, 0))
+  part strip = cube(0.2) |> move((14.5, 0, 0))
+  part screws = linear(count: 2, offset: (0.3, 0, 0), at: (15.5, 0, 0)) of { cyl(0.05, 0.1) }
+
+  finish head with: red
+  finish (faces from nose) with: grey
+  finish drum with: red
+  finish (faces from raw) with: blue
+  finish tubes with: red
+  finish (faces from inner) with: blue
+  finish [cap, strip, screws] with: [grey, blue]
+}

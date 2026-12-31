@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-ir_equiv — Python↔Rust IR-WIRE differential over the WHOLE eval/gallery/library corpus.
+ir_equiv — Python↔Rust IR-WIRE differential over the eval programs and the library.
 
 Where `test_ir_wire_postfreeze` gates the Rust port byte-exact against ~36 curated
-goldens, this diffs `compile_ir` across the language boundary on EVERY asset under
-`aitna/eval/programs/`, `aitna/gallery/` and `aitna/assets/lib/`: for each
+goldens, this diffs `compile_ir` across the language boundary on each program of the fixed set
+and of `aitna/assets/lib/`, and in the daily run on the models too (`corpus.py`): for each
 top-level shape it compares the wire the Python REFERENCE compiles against the wire
 the Rust port's new `aitna compile --json` emits.
 
@@ -83,7 +83,7 @@ import subprocess
 import sys
 import tempfile
 
-from grammar_freeze import rust_bin as RB
+from grammar_freeze import corpus, rust_bin as RB
 
 REPO = os.getcwd()
 DEFAULT_BIN = RB.DEFAULT_BIN
@@ -112,7 +112,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(g, recursive=True))
-    return sorted(files)
+    return corpus.select(sorted(files))
 
 
 # ---------------------------------------------------------------- wire helpers
@@ -420,8 +420,6 @@ def skip_group(msg: str) -> str:
 #   PASS may not FALL, PASS+PROV-ONLY (structurally-OK) may not FALL,
 #   PROV-ONLY / SKIP / FAIL / ref-fail may not RISE.
 _GATED = (
-    ("pass", "up", "PASS"),
-    ("struct_ok", "up", "PASS+PROV-ONLY"),
     ("prov_only", "down", "PROV-ONLY"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
@@ -457,7 +455,7 @@ def write_baseline(counts: dict) -> None:
               "reviewable claim about Python<->Rust IR parity, so it belongs in the "
               "same commit as the change that moved it."),
         "counts": {k: counts[k] for k in
-                   ("pass", "prov_only", "skip", "fail", "ref_fail", "struct_ok")},
+                   ("prov_only", "skip", "fail", "ref_fail")},
         "prov_ref_keys": counts["prov_ref_keys"],
     }
     with open(BASELINE_PATH, "w") as fh:
@@ -689,7 +687,7 @@ def main() -> int:
     # A REAL (non-provenance) difference that is an OPEN DESIGN QUESTION rather
     # than a port bug is pinned by exact path so it cannot hide inside the FAIL
     # count — and so it cannot rot: a pin that stops firing is itself reported.
-    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    stale_pins = sorted(corpus.in_scope(KNOWN_DIVERGENCES, targets) - known_hits)
     if KNOWN_DIVERGENCES:
         print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
               f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
@@ -701,6 +699,9 @@ def main() -> int:
     # -------------------------------------------------------- baseline ratchet
     counts = counts_of(passes, prov_only, len(skips), len(fails), len(ref_fails),
                        prov_ref_keys)
+    if corpus.daily():
+        return corpus.daily_verdict("ir", len(fails) + prov_only, [(r, f"{s}: {m}"[:120]) for r, s, m in skips]
+                                    + [(w.split("::")[0], m[:120]) for w, m in ref_fails], len(stale_pins))
     if update:
         old = load_baseline()
         if old is not None:

@@ -31,10 +31,25 @@ incompatible change joins it until a release closes it.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
+
+BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
+the kernels and not the models"). Open: the first run with an empty store takes the longest, and its times say how many parts the matrix
+needs. The recorded times in `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones. AF-485.
+
+## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
+
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
+Blender names and the export panel of the editor are built.
+
+**Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
+a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
+the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
 BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
-the limit of 32 KiB for a copy; the "export glb" button of the editor, which does not merge; one palette for all plain colours of a moving
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
 group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
 
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
@@ -67,11 +82,23 @@ records leave out the pick (TECH_DEBT); how one GLB carries all the options (the
 crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
 of an option names no line.
 
+## 2026-12-31 — named clips (branch `feat/named-clips`)
+
+BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
+clips that play one after the other, then `poses`, the poses that the review tests.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
 "Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
-the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+the three limits in `TECH_DEBT.md`.
+
+## 2026-12-29 — a size that moves (branch `feat/moving-sizes`)
+
+BUILT, step 1 of `agent-plans/2026-12-29-moving-sizes.md`: a size of a primitive, a flat region, an `extrude` or a
+`loft` moves in a GLB clip as morph targets, with a measured error. Next, in this order: a tube with joints for a
+large bend, the live view, a boolean over a moving size, and the target that renders frame by frame (its plan:
+`agent-plans/2026-12-29-frame-target.md`).
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 

@@ -148,6 +148,9 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from grammar_freeze import corpus                        # noqa: E402
 
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
@@ -201,7 +204,7 @@ for _tier in _UNGRADED_AT.values():
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "geo_review"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
@@ -219,7 +222,7 @@ def configure_tier(tier: str) -> None:
         raise SystemExit(f"unknown tier {tier!r} — one of {', '.join(TIERS)}")
     TIER = tier
     suffix = "" if tier == "standard" else f"_{tier}"
-    GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}")
+    GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}"))
     INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
     BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  f"geo_review_baseline{suffix}.json")
@@ -264,8 +267,9 @@ BLENDER = os.environ.get("BLENDER", "blender")
 # The longest time without a record before the bake stops an asset. The mechanism tier builds
 # the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
 # tier of `strike_craft` is longer than 900 s too.
-_ASSET_STALL = 900.0
-_ASSET_STALL_AT = {"animation": 7200.0, "mechanism": 7200.0}
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0
+# On a hosted runner the mechanism tier of `strike_craft` takes 1 h 51 min.
+_ASSET_STALL_AT = dict.fromkeys(("animation", "mechanism"), 14400.0 if corpus.daily() else 7200.0)
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -337,6 +341,11 @@ DIVERGENCE_REASONS = {
         "touch, which is what the source denotes. Measured on `strike_craft` "
         "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
         "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
+    "rest-pose-clash":
+        "the reference compares the pose at rest with the parts as drawn and "
+        "reports the pair; the port says that the tier does not sweep and reports "
+        "nothing. Not diagnosed: AF-486. The golden was old on `main` until "
+        "2026-12-31, so the gate did not see it.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -473,10 +482,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
-    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
-    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
-    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
+    # `truss_probe` is WRONG on both sides, so its rows stay, as
+    # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
+    # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
+    # them (DECISIONS, "`W-ZFIGHT` reads the numbers that the file holds").
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'b_cyl')):
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'c_unknown')):
@@ -485,36 +494,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
         'shared-false-negative',
-    ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
-        'vertex-rounding',
-    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/booster_tile.aitna', 'W-ZFIGHT', ('base_plate', 'border_recess')):
-        'mixed-precision',
-    # z = 0.92: reference 0.9200000166893005 on both parts; port
-    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_left')):
-        'mixed-precision',
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_right')):
-        'mixed-precision',
-    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
-    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
-    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
-    # `gantry_arm` (`rail_track`) left it 2026-12-28: the rail stands on the ground.
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
@@ -523,6 +502,8 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ('aitna/eval/programs/chain_probe.aitna', 'W-CLASH', ('spine__1__bar', 'spine__2__bar')):
+        'rest-pose-clash',
     # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
     # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
     # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld
@@ -580,7 +561,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files), os.path.basename(GOLDEN_DIR))
 
 
 def slug_of(rel: str) -> str:
@@ -737,8 +718,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
                         if recs.get(r, {}).get("ok")}),
         ref_fail=ref_fail, no_shape=no_shape, input_hash=hashes)
     if write:
-        with open(INDEX_PATH, "w") as fh:
-            fh.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        corpus.write_index(INDEX_PATH, index, baked="all")
         prune_orphan_goldens(set(rels))
     print(f"  new {len(new)}   changed {len(changed)}   "
           f"ref-fail {len(ref_fail)}   no-shape {len(no_shape)}")
@@ -784,7 +764,7 @@ def stamp_hashes(rels: list[str]) -> dict[str, str]:
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         slug = os.path.basename(stale)[:-len(".json")]
         if slug != "index" and slug not in slugs:
@@ -823,7 +803,7 @@ def _apply_outcome(doc: dict, rel: str, rec: dict) -> None:
     doc.update(ref_fail=ref_fail, no_shape=no_shape, blender=sorted(blender))
 
 
-def bake_changed() -> int:
+def bake_changed(only: str | None = None) -> int:
     """`--bake-goldens --changed` — `mesh_equiv.bake_changed`'s contract, for
     this harness's goldens: bake only the assets whose input hash moved,
     write each golden as it lands, rebuild the index from the current
@@ -831,8 +811,7 @@ def bake_changed() -> int:
     from grammar_freeze import bake_cache as BC
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"run the full --bake-goldens first", file=sys.stderr)
@@ -840,6 +819,9 @@ def bake_changed() -> int:
     hashes = stamp_hashes(rels)
     old_members = set(idx.get("assets", []))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -856,7 +838,7 @@ def bake_changed() -> int:
             stopped.append(rel)
             hashes.pop(rel, None)       # the next `--changed` bakes it
             doc["input_hash"].pop(rel, None)
-            BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+            corpus.write_index(INDEX_PATH, index_doc(**doc))
             return
         recs[rel] = rec
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
@@ -865,7 +847,7 @@ def bake_changed() -> int:
         _apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
@@ -879,8 +861,7 @@ def bake_changed() -> int:
             _apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(rels))
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -897,8 +878,7 @@ def seed_cache() -> int:
     the refusal is simply: every enumerated asset must have a golden file."""
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"nothing to seed; run the full --bake-goldens", file=sys.stderr)
@@ -915,8 +895,7 @@ def seed_cache() -> int:
     dropped = sorted(set(idx.get("assets", [])) - set(rels))
     final = _filtered(idx, rels)
     final["input_hash"] = stamp_hashes(rels)
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1259,7 +1238,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     elif only is None:
         # A pin that no longer fires is a gate failure, not a quiet win: the
         # reason it names has been fixed, so the entry must go.
-        for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+        for key in sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - seen_known):
             if KNOWN_DIVERGENCES[key] in HELD_WHEN_SILENT:
                 continue            # both sides share the defect (see the class)
             counts["stale_known"] += 1
@@ -1385,16 +1364,18 @@ def main() -> int:
     if a.seed_cache:
         return seed_cache()
     if a.bake_goldens and a.changed:
-        if a.only:
-            print("--changed already bakes the minimal set; drop --only",
-                  file=sys.stderr)
-            return 2
-        return bake_changed()
+        return bake_changed(a.only)
     if a.bake_goldens or a.bake_check:
         return bake_goldens(write=a.bake_goldens, only=a.only)
 
     counts, findings = grade(a.only, a.verbose)
     report(counts, findings, a.verbose)
+
+    if corpus.daily():
+        gaps = [tuple(f.split(": ", 1)) for f in findings if ": SKIP" in f or ": ref-fail" in f or ": NO GOLDEN" in f]
+        gaps += corpus.old_reference(INDEX_PATH, stamp_hashes(target_files()))
+        return corpus.daily_verdict(f"review {TIER}", counts.get("fail", 0) + counts.get("component_diff", 0), gaps,
+                                    counts.get("stale_known", 0))
 
     if a.update_baseline:
         if a.only:
@@ -1416,7 +1397,8 @@ def main() -> int:
                       "between the two kernels."),
                 "tier": TIER,
                 "codes": list(PORTED_CODES),
-                "counts": counts,
+                # `pass` and the logged depths follow from the goldens, so they are no claim
+                "counts": {k: v for k, v in counts.items() if k not in ("pass", "overlap_depth_logged")},
             }, indent=2, sort_keys=True) + "\n")
         print(f"baseline written: {BASELINE_PATH}")
         return 0

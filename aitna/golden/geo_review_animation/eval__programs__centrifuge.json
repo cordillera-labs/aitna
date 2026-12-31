@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.13156057493427886,
+      "depth": 0.131561,
       "parts": [
         "drum",
         "lid"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.04999999711290438,
+      "depth": 0.05,
       "parts": [
         "lid",
         "pedestal"

@@ -328,6 +328,35 @@ TOPOLOGY_ARGS = frozenset({"count", "sides", "rows", "cols", "density", "seed"})
 COUNT_OPERANDS = {"ring": 1, "radial": 1, "linear": 1, "map": 1, "grid": 2}
 
 
+# These heads keep their triangles while a size of them moves, so a GLB carries the motion as
+# morph targets (DECISIONS, "Bodies that bend and sizes that move"). The export compares the
+# triangles again. `circle` and `rect` are paths, and not flat regions. A head joins the list with a
+# row in the test `each_size_that_the_checker_permits_is_in_the_clip`.
+RESIZES = frozenset(
+    {"cube", "box", "cyl", "cone", "prism", "sphere",
+     "disc", "quad", "square", "ngon", "polygon", "annulus", "sector",
+     "extrude", "loft"})
+
+
+# The heads of `RESIZES` that make a flat region, and the operations that keep the triangles of a
+# FLAT region (`quad(w, w) |> round(0.3 * w)`) and not of a solid.
+RESIZES_FLAT = frozenset(
+    {"disc", "quad", "square", "ngon", "polygon", "annulus", "sector"})
+RESHAPES_FLAT = frozenset({"round", "bevel", "offset"})
+PLACE_HEADS = frozenset({"move", "rotx", "roty", "rotz", "rotate", "scale", "align", "mirror"})
+
+
+def resizes(head, arg):
+    """Can the argument `arg` of the built-in `head`, a name or the index of an operand, move in a
+    clip? Not a count (Rust twin: `signatures.rs::resizes`)."""
+    if head not in RESIZES:
+        return False
+    if not isinstance(arg, str):
+        ops = SIGNATURES[head].operands
+        arg = ops[arg].rstrip("?") if arg < len(ops) else ""
+    return arg not in TOPOLOGY_ARGS
+
+
 def builds_mesh(head, arg):
     """Does the argument `arg` of the built-in `head`, a name or the index of an operand, go into
     the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
@@ -514,6 +543,34 @@ def sort_noun(sort):
     return "a number" if sort in NUMERIC else f"a {sort}"
 
 
+KIND_NAMES = ("count", "index", "angle", "distance", "scale", "ratio", "length", "bool", "choice")
+
+
+def kind_name(word):
+    """The kind that a `param` and the DOF of a joint write, in lower case: the case of a sort
+    name has no meaning (GRAMMAR_SPEC §3.3). Another word stays as it is written. The parsers
+    call this, so nothing after them sees `Ratio` (Rust twin: `parser.rs::kind_name`)."""
+    return word.lower() if word.lower() in KIND_NAMES else word
+
+
+def part_error(name, ty, is_list):
+    """The E-SORT text for a `part` whose value is no geometry, or None (Rust twin:
+    `signatures.rs::part_error`). `ty` has a sort and the element of a Group. A Path and a
+    FrameSet have warnings of their own, and an unknown sort passes."""
+    if is_list:
+        return f"part '{name}' is a list, and a part is geometry: write `group([…])`"
+    group = False
+    while ty.sort == "Group" and ty.elem is not None:
+        group, ty = True, ty.elem
+    if ty.sort in ("Any", "Empty", "Solid", "Surface", "Path", "FrameSet", "Group"):
+        return None
+    noun = {"Vec": "a vector", "Bool": "a truth value", "String": "a text", "Point": "a place",
+            "Frame": "a place", "Axis": "an axis", "Ease": "an easing"}.get(ty.sort) or sort_noun(ty.sort)
+    word = "anchor" if ty.sort in ("Point", "Frame", "Axis") and not group else "let"
+    return (f"part '{name}' is {'a group with ' if group else ''}{noun}, and a part is geometry; "
+            f"write `{word} {name} = …`")
+
+
 def slot_sort_error(head, slot, kind, sort):
     """The E-SORT text for a value of `sort` in the argument `slot` of a head, or None when
     `SLOT_SORTS` accepts it (Rust twin: `signatures.rs::slot_sort_error`)."""
@@ -545,6 +602,60 @@ def at_coord_error(base, coord):
 def piped_shape_error(name):
     """The E-CALL text for `x |> unit` (Rust twin: `signatures.rs::piped_shape_error`)."""
     return f"`|>` makes no instance of a shape: write `{name}(…)` with the value as an argument"
+
+
+# The arguments that take a whole number, a count or a seed: (name, positional slot). Each
+# evaluator refuses a fraction. `signatures.rs::whole_args` holds the same table.
+WHOLE_ARGS = {
+    **{h: (("count", 0),) for h in ("linear", "ring", "radial", "map", "chain")},
+    "scatter": (("count", None), ("seed", None)),
+    "grid": (("rows", 0), ("cols", 1)),
+    "panel": (("rows", None), ("cols", None), ("count", None), ("seed", None)),
+    "fracture": (("count", None), ("nx", None), ("ny", None), ("nz", None), ("seed", None)),
+    "bevel": (("segments", None), ("cuts", None)),
+    "prism": (("sides", 0),), "ngon": (("sides", 0),),
+    "steps": (("", 0),),
+}
+
+
+def whole_slot(head, name):
+    """The first words of the two texts below, for the argument `name` of `head`."""
+    return (f"the `{name}:` of `{head}`" if name else f"`{head}`") + " takes a whole number"
+
+
+def not_whole(said, v):
+    """The E-ARG text for the constant `v` that is no whole number of 0 or more, where `said`
+    expects a count, or None (AF-447). Rust twin: `signatures.rs::not_whole`."""
+    if v <= -1e-9:
+        return f"{said} of 0 or more, and this is {_short(v)}"
+    if v >= 1e15 or abs(v - round(v)) <= 1e-9 * max(v, 1.0):
+        return None
+    low = math.floor(v)
+    return f"{said}, and this is {_short(v)}: write {low} or {low + 1}"
+
+
+def built_fraction(head, name, v):
+    """The E-ARG text of a build for a count of the value `v` that has a fraction, or None. The
+    checker does not see each one: the element of a list has no declared sort. Rust twin:
+    `signatures.rs::built_count`."""
+    v = float(v)
+    if not math.isfinite(v) or abs(v) >= 1e15 or abs(v - round(v)) <= 1e-9 * max(abs(v), 1.0):
+        return None
+    return f"{whole_slot(head, name)}, and its value is {_short(v)}: write `floor(…)` or `ceil(…)`"
+
+
+def maybe_fraction(said, shown, loose):
+    """The E-ARG text for the expression `shown` (None when it has no short text), which can have a
+    fraction, where `said` expects a count. `loose` is `("param" | "fn", name)` when a declaration
+    repairs it, or None (AF-447). Rust twin: `signatures.rs::maybe_fraction`."""
+    short = shown if shown is not None and len(shown) <= 40 else None
+    said = f"{said}, and {f'`{short}`' if short else 'this'} can have a fraction: "
+    x = short or "…"
+    if loose is None:
+        return f"{said}write `floor({x})` or `ceil({x})`"
+    kind, what = loose
+    return (said + (f"declare `{what}: count` or `{what}: index`" if kind == "param" else f"let the fn `{what}` give a `count`")
+            + f", or write `floor({x})`")
 
 
 def _short(x):
@@ -680,7 +791,7 @@ CODES = {
     "animation": """
         I-HIDDEN I-LOOSE I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
-        I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
+        E-ANIM-TARGET I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
         W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
         W-UV-TRIPLANAR""".split(),
 }
@@ -911,6 +1022,16 @@ def twice_msg(kind, name, first, place):
             f"which one a later `{name}` is. Give one of the two another name{one}")
 
 
+def second_animate(name, channel, line):
+    """The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside
+    the clips; the first is on `line` (None: not known). `name` is what the second one writes (AF-478; Rust twin:
+    `signatures.rs::second_animate`)."""
+    dof = "" if name == channel else f" (`{name}` is its DOF)"
+    where = "" if line is None else f", on line {line}"
+    return (f"animate '{name}' — `{channel}`{dof} has an `animate` already{where}. The two "
+            f"would play together: remove one of them, or put each in its own `clip`")
+
+
 def two_sides_error(got):
     """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
     `signatures.rs::two_sides_error`)."""
@@ -1083,6 +1204,47 @@ def arg_sort_error(kind, name, param, ann, sort):
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
 
 
+CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
+               "`clip wave = { animate swing once period: 2 }`")
+
+# The names in a GLB of the motion outside each clip. A clip of the program has none of them.
+CLIP_NAMES = ("loop", "once", "material", "material_once")
+
+
+def clip_name_error(name):
+    return (f"the name `{name}` belongs to the motion outside each clip in the exported file. Give "
+            f"this clip another name")
+
+
+def clip_again(name):
+    return f"two clips have the name `{name}`. Put their lines in one block, or rename one of them"
+
+
+def clip_and_outside(name, clip, other, what):
+    """A line of a clip, and a line outside each clip that moves the same thing."""
+    return (f"animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside "
+            f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
+            f"motions. Put that line in each clip that needs it, or remove it")
+
+
+def clip_twice(name, a, b):
+    """Two clips of the assembly whose names in the file are equal. A path is the instances from
+    the root and the clip."""
+    def of(p):
+        return (f"the clip `{p[-1]}` of the instance `{'.'.join(p[:-1])}`" if len(p) > 1 else
+                f"the clip `{name}` of this shape")
+    return f"E-NAME: two clips get the name `{name}` in the file: {of(a)} and {of(b)}. Rename one of them"
+
+
+def clip_of_two(clock, a, b):
+    """A clip of each of two instances moves one param of their shape."""
+    shape, param = clock.rsplit(".", 2)[-2:]
+    return (f"E-ANIM: the clip `{a[-1]}` of `{'.'.join(a[:-1])}` and the clip `{b[-1]}` of `{'.'.join(b[:-1])}` "
+            f"move `{param}`, a param of the shape `{shape}`. All instances of a shape share such a motion, so a "
+            f"player cannot run one of the two clips alone. Give the param in the call, `{shape}({param}: q)` with a "
+            f"param `q` of this shape, and put `animate q` in a clip here")
+
+
 BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
 BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
               "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
@@ -1117,6 +1279,8 @@ INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A par
                 "write the material that fills it, one with no `inside:`")
 INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
                     "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
+ALPHA_OF_A_MARK = ("a Texture for `alpha:` wears a MARK away, and this target is not a flat mark. Here `alpha:` takes "
+                   "a number")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
                       "Write the weight in the material under it: `inside: material(density: 510)`")
 
@@ -1323,6 +1487,16 @@ COPY_COUNTS = {
 
 # The `at:` of an `attach` that is no `(u, v)` pair (E-ARG). `center` is a word of
 # `@ center` alone (AF-60).
+# I-SEAT-TANGENT: `to:` is a frame that a curved face gave (`checker.py::_lint_seat_tangent`).
+SEAT_TANGENT = (
+    "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not "
+    "sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim "
+    "on the face, write {fix} (--no-improve to silence.)")
+SEAT_TANGENT_JOINT = (
+    "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line "
+    "or one point, and its rim stands off. For a rim on the face, make a fixed foot, "
+    "`attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this "
+    "joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)")
 ATTACH_AT = "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`"
 
 # The most definitions that one evaluation is inside at one time: a `let`, a `param`, a

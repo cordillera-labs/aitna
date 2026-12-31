@@ -162,6 +162,8 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
     period: Node = None            # seconds per cycle (timebase) — excl. with rate
     rate: Node = None              # cycles per second — excl. with period
     ease: Node = None              # Ease value shaping normalized progress (§9)
+    clip: str = ""                 # the `clip NAME = { … }` that holds the line; "" outside
+    clip_at: Optional[Tuple[int, int]] = None   # the line and column of that `clip`
 
 
 @dataclass
@@ -196,6 +198,9 @@ class JointStmt(Node):
     dof_domain: Node = None
     dof_default: Node = None
     dof_expr: Node = None        # derived (coupled) DOF: `-> name = expr` instead of a param
+    # the formula read a pick, so the option in it is one of several values. `picks.py` sets it
+    # on a joint; it is no field, because no source writes it
+    picked = False
 
 
 @dataclass

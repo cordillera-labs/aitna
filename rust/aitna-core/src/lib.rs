@@ -40,7 +40,10 @@ pub mod csg;
 mod csg_store;
 pub mod decal;
 pub mod curve;
+/// The exact range of a joint DOF that a formula gives.
+mod dof_range;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
+pub mod detail;
 pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
@@ -128,12 +131,14 @@ pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
+mod seat_tangent;
 pub mod seeds;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.
 pub mod select;
 pub mod sem;
 pub mod shade;
+pub mod shape_motion;
 pub mod shader;
 mod signature_table;
 mod signcall;

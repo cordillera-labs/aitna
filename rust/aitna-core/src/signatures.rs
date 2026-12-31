@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, RESIZES, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
     SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,6 +69,21 @@ pub(crate) fn builds_mesh_operand(head: &str, i: usize) -> bool {
         && signature(head)
             .and_then(|s| s.operands.get(i))
             .is_some_and(|o| !matches!(*o, "" | "*"))
+}
+
+/// Can the argument `name` of the built-in `head` move in a clip (`vocab.resizes`)?
+pub(crate) fn resizes_named(head: &str, name: &str) -> bool {
+    RESIZES.contains(&head) && !TOPOLOGY_ARGS.contains(&name)
+}
+
+/// Can the operand `i` of the built-in `head` move in a clip (`vocab.resizes`)?
+pub(crate) fn resizes_operand(head: &str, i: usize) -> bool {
+    resizes_named(head, operand_names(head).get(i).copied().unwrap_or_default())
+}
+
+/// Does `head` make other triangles when the size of its shape moves?
+pub(crate) fn rebuilds(head: &str) -> bool {
+    signature(head).is_some() && !KEEPS_THE_MESH.contains(&head) && !RESIZES.contains(&head)
 }
 
 /// A call without its trailing clauses: the head, the arguments, and the clause words.
@@ -416,6 +431,33 @@ pub(crate) fn sort_noun(sort: &str) -> String {
     if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
 }
 
+/// The E-SORT text for a `part` whose value is no geometry (`vocab.part_error`). A Path and a
+/// FrameSet have warnings of their own, and an unknown sort passes.
+pub(crate) fn part_error(name: &str, ty: &crate::types::Type, is_list: bool) -> Option<String> {
+    if is_list {
+        return Some(format!("part '{name}' is a list, and a part is geometry: write `group([…])`"));
+    }
+    let (mut ty, mut group) = (ty, "");
+    while let ("Group", Some(e)) = (ty.sort.as_str(), &ty.elem) {
+        (ty, group) = (e, "a group with ");
+    }
+    let noun = match ty.sort.as_str() {
+        "Any" | "Empty" | "Solid" | "Surface" | "Path" | "FrameSet" | "Group" => return None,
+        "Vec" => "a vector".to_string(),
+        "Bool" => "a truth value".to_string(),
+        "String" => "a text".to_string(),
+        "Point" | "Frame" => "a place".to_string(),
+        "Axis" => "an axis".to_string(),
+        "Ease" => "an easing".to_string(),
+        s => sort_noun(s),
+    };
+    let place = matches!(ty.sort.as_str(), "Point" | "Frame" | "Axis") && group.is_empty();
+    let word = if place { "anchor" } else { "let" };
+    Some(format!(
+        "part '{name}' is {group}{noun}, and a part is geometry; write `{word} {name} = …`"
+    ))
+}
+
 /// The family of a sort for [`slot_sort_error`] (`vocab._FAMILIES`).
 fn sort_family(sort: &str) -> &'static str {
     match sort {
@@ -506,6 +548,72 @@ pub(crate) fn number_for_vector(what: &str) -> String {
     )
 }
 
+/// The arguments that take a whole number, a count or a seed: `(name, positional slot)` (`vocab.WHOLE_ARGS`).
+pub(crate) fn whole_args(head: &str) -> &'static [(&'static str, Option<usize>)] {
+    match head {
+        "linear" | "ring" | "radial" | "map" | "chain" => &[("count", Some(0))],
+        "scatter" => &[("count", None), ("seed", None)],
+        "grid" => &[("rows", Some(0)), ("cols", Some(1))],
+        "panel" => &[("rows", None), ("cols", None), ("count", None), ("seed", None)],
+        "fracture" => &[("count", None), ("nx", None), ("ny", None), ("nz", None), ("seed", None)],
+        "bevel" => &[("segments", None), ("cuts", None)],
+        "prism" | "ngon" => &[("sides", Some(0))],
+        "steps" => &[("", Some(0))],
+        _ => &[],
+    }
+}
+
+/// The first words of the two texts below, for the argument `name` of `head` (`vocab.whole_slot`).
+pub(crate) fn whole_slot(head: &str, name: &str) -> String {
+    let said = if name.is_empty() { format!("`{head}`") } else { format!("the `{name}:` of `{head}`") };
+    format!("{said} takes a whole number")
+}
+
+/// The E-ARG text for the constant `v` that is no whole number of 0 or more, where `said`
+/// expects a count (`vocab.not_whole`).
+pub(crate) fn not_whole(said: &str, v: f64) -> Option<String> {
+    if v <= -1e-9 {
+        return Some(format!("{said} of 0 or more, and this is {}", short(v)));
+    }
+    if v >= 1e15 || (v - v.round_ties_even()).abs() <= 1e-9 * v.max(1.0) {
+        return None;
+    }
+    let low = v.floor() as i64;
+    Some(format!("{said}, and this is {}: write {low} or {}", short(v), low + 1))
+}
+
+/// The whole number of a build for a count of the value `v`, or the E-ARG text when it has a
+/// fraction (`vocab.built_fraction`). The checker does not see each one: the element of a list
+/// has no declared sort.
+pub(crate) fn built_count(head: &str, name: &str, v: f64) -> Result<i64, String> {
+    let near = v.round_ties_even();
+    if v.is_finite() && v.abs() < 1e15 && (v - near).abs() > 1e-9 * v.abs().max(1.0) {
+        let (slot, v) = (whole_slot(head, name), short(v));
+        return Err(format!("E-ARG: {slot}, and its value is {v}: write `floor(…)` or `ceil(…)`"));
+    }
+    Ok(near as i64)
+}
+
+/// A number whose declaration does not say if it is whole.
+pub(crate) enum Loose {
+    Param(String),
+    Fn(String),
+}
+
+/// The E-ARG text for the expression `shown`, which can have a fraction, where `said` expects a
+/// count (`vocab.maybe_fraction`).
+pub(crate) fn maybe_fraction(said: &str, shown: Option<String>, loose: Option<Loose>) -> String {
+    let shown = shown.filter(|s| s.chars().count() <= 40);
+    let this = shown.as_ref().map_or("this".to_string(), |s| format!("`{s}`"));
+    let x = shown.as_deref().unwrap_or("…");
+    let repair = match loose {
+        None => format!("write `floor({x})` or `ceil({x})`"),
+        Some(Loose::Param(p)) => format!("declare `{p}: count` or `{p}: index`, or write `floor({x})`"),
+        Some(Loose::Fn(f)) => format!("let the fn `{f}` give a `count`, or write `floor({x})`"),
+    };
+    format!("{said}, and {this} can have a fraction: {repair}")
+}
+
 fn short(x: f64) -> String {
     let s = format!("{x:.4}");
     s.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -590,6 +698,17 @@ pub(crate) fn twice_msg(kind: &str, name: &str, first: &str, place: &str) -> Str
     format!(
         "{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can \
          say which one a later `{name}` is. Give one of the two another name{one}"
+    )
+}
+
+/// The E-ANIM text for a second `animate` line that moves `channel` in one clip, or outside the
+/// clips; the first is on `line`. `name` is what the second one writes (`vocab.second_animate`).
+pub(crate) fn second_animate(name: &str, channel: &str, line: Option<i64>) -> String {
+    let dof = if name == channel { String::new() } else { format!(" (`{name}` is its DOF)") };
+    let at = line.map_or_else(String::new, |n| format!(", on line {n}"));
+    format!(
+        "animate '{name}' — `{channel}`{dof} has an `animate` already{at}. The two would \
+         play together: remove one of them, or put each in its own `clip`"
     )
 }
 
@@ -905,6 +1024,9 @@ pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `insi
      A part has one body: write the material that fills it, one with no `inside:`";
 pub(crate) const INSIDE_OF_A_FACE: &str = "`inside:` fills a part, and this target is a face, which \
      has no inside. Leave it out here, and write it on the part: `finish crate with: paint inside: pine`";
+/// `vocab.ALPHA_OF_A_MARK`.
+pub(crate) const ALPHA_OF_A_MARK: &str = "a Texture for `alpha:` wears a MARK away, and this target \
+     is not a flat mark. Here `alpha:` takes a number";
 pub(crate) const INSIDE_AND_DENSITY: &str = "a material with an `inside:` covers a part, and a cover \
      has no weight. Write the weight in the material under it: `inside: material(density: 510)`";
 

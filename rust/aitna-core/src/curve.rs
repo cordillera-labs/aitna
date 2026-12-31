@@ -269,8 +269,13 @@ pub const QUADBEZ_SEG: usize = 8;
 /// One `catmull` span.
 pub const CUBIC_SEG: usize = 10;
 
-/// The canonical sample count of ONE piece — a pure function of the piece.
+/// The canonical sample count of ONE piece — a pure function of the piece. The mesh of an export
+/// at `low` or `high` has another one ([`crate::detail`]).
 pub fn canonical_steps(pc: &Piece) -> usize {
+    crate::detail::piece(pc, fixed_steps(pc))
+}
+
+fn fixed_steps(pc: &Piece) -> usize {
     match pc {
         Piece::Line { .. } => 1,
         Piece::Arc { a0, a1, .. } => {

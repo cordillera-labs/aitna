@@ -613,14 +613,14 @@ impl File {
 
     /// `nodes` with the variants. A caller with no name takes the first or the last shape, so
     /// a variant is neither.
-    fn assemble(&self, nodes: Vec<Stmt>) -> Vec<Stmt> {
+    fn assemble<'a>(&self, nodes: Vec<Stmt>, variants: impl Iterator<Item = &'a Stmt>) -> Vec<Stmt> {
         let is_shape = |s: &&Stmt| matches!(s.kind, StmtKind::Shape { .. });
         let first = nodes.iter().position(|s| is_shape(&s));
         let many = nodes.iter().filter(is_shape).count() > 1;
         let split = first.map_or(0, |i| i + usize::from(many));
         let mut out = nodes;
         let tail = out.split_off(split);
-        out.extend(self.variants.iter().cloned());
+        out.extend(variants.cloned());
         out.extend(tail);
         crate::level::mark(&out);
         out
@@ -963,6 +963,22 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
         }
     }
     out
+}
+
+/// Does the formula of the joint `st` read a pick, also through the range of a param? Then no
+/// one option gives the range of the joint (AF-433).
+fn formula_picks(body: &[Stmt], st: &Stmt, picks: &[Pick]) -> bool {
+    let StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } = &st.kind else { return false };
+    let mut names = reach(body, expr);
+    for s in body {
+        match &s.kind {
+            StmtKind::Param { name, domain: Some(Domain::Range(e)), .. } if names.contains(name) => {
+                names.extend(reach(body, e));
+            }
+            _ => {}
+        }
+    }
+    picks.iter().any(|p| names.contains(&p.name))
 }
 
 /// What a name means in a shape, or in its file.
@@ -1521,6 +1537,12 @@ fn build(files: &mut [File], file: usize, shape: &str, chosen: &Chosen, name: Op
     let picks = f.picks(shape).to_vec();
     if !picks.is_empty() {
         let opts = settled(&picks, chosen, &mut f.rows);
+        let read: Vec<bool> = body.iter().map(|st| formula_picks(body, st, &picks)).collect();
+        for (st, read) in body.iter_mut().zip(read) {
+            if let StmtKind::Joint { dof: Some(Dof::Coupled { picked, .. }), .. } = &mut st.kind {
+                *picked = read;
+            }
+        }
         let mut w = Subst { chosen: &opts, rows: &mut f.rows, kept: BTreeSet::new() };
         body.iter_mut().for_each(|st| go_stmt(&mut w, st, &Names::new()));
         body.extend(w.kept.iter().map(|n| {
@@ -1645,7 +1667,7 @@ impl Graph {
         for i in 1..files.len() {
             let base = stmts(files, i, None);
             finish(files, i);
-            built.push(files[i].assemble(base));
+            built.push(files[i].assemble(base, files[i].variants.iter()));
         }
         let mut out = resolver.clone();
         let mut done: HashMap<usize, Rc<Module>> = HashMap::new();
@@ -1689,7 +1711,15 @@ pub fn prepare(
         match picks.iter().position(|p| p.name == *k) {
             Some(i) => chosen[i] = Some(picks[i].value(v)?),
             None => {
-                numbers.insert(k.clone(), v.clone());
+                let body = shape.and_then(|s| body_of(&program, s)).unwrap_or_default();
+                let own = body.iter().find(|st| {
+                    matches!(&st.kind, StmtKind::Param { name, .. } if name == k)
+                });
+                let v = match (own, v) {
+                    (Some(st), Value::String(t)) => named_number(st, t, &program, body, base_dir, resolver)?,
+                    _ => v.clone(),
+                };
+                numbers.insert(k.clone(), v);
             }
         }
     }
@@ -1719,7 +1749,7 @@ fn elaborate(
     let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, chosen)));
     finish(&mut g.files, 0);
     let resolver = g.modules(resolver);
-    with_defaults(g.files[0].assemble(base), base_dir, resolver, numbers)
+    with_defaults(g.files[0].assemble(base, g.files[0].variants.iter()), base_dir, resolver, numbers)
 }
 
 /// A pick of the entry shape that has no option.
@@ -1851,7 +1881,37 @@ pub fn values_from_json(text: &str) -> Result<Map<String, Value>, String> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    serde_json::from_str(text)
+        .map_err(|e| format!("the values are JSON, for example '{{\"size\": 2, \"finish\": \"oak\"}}' ({e})"))
+}
+
+/// The value of a param of numbers that a caller sets with a text: the name of an option
+/// (`size: index in <small, large>`), or a rational number (`"1/10"`), which stays as it is.
+fn named_number(
+    st: &Stmt,
+    text: &str,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+) -> Result<Value, String> {
+    let StmtKind::Param { name, domain, .. } = &st.kind else { return Ok(json!(text)) };
+    let options: &[Expr] = match domain {
+        Some(Domain::Choice(v)) => v,
+        _ => &[],
+    };
+    if let Some(e) = options.iter().find(|e| name_text(e).as_deref() == Some(text)) {
+        return crate::compile::option_value(e, program, body, base_dir, resolver)
+            .map_err(|why| format!("param '{name}': the option `{text}`: {why}"));
+    }
+    if crate::exact::parse_rat(text).is_ok() {
+        return Ok(json!(text));
+    }
+    let names: Vec<String> = options.iter().filter_map(name_text).collect();
+    Err(match names.is_empty() {
+        true => format!("param '{name}' takes a number, and `{text}` is none"),
+        false => format!("param '{name}' has no option `{text}`. Set it to a name: {}", listed(&names)),
+    })
 }
 
 /// Read one source for a build: parse it, find its entry shape
@@ -1976,6 +2036,74 @@ pub struct Plan {
     pub resolver: Resolver,
 }
 
+fn shape_name(st: &Stmt) -> Option<&str> {
+    match &st.kind {
+        StmtKind::Shape { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// Each name that a statement of a file reads. A name of an inner scope counts too, so the
+/// set can be too large, and never too small.
+fn reads(st: &Stmt) -> BTreeSet<String> {
+    struct All(BTreeSet<String>);
+    impl Walk for All {
+        fn expr(&mut self, e: &mut Expr, _bound: &Names) -> bool {
+            if let ExprKind::Name(n) = &e.kind {
+                self.0.insert(n.clone());
+            }
+            false
+        }
+        fn stmt(&mut self, _st: &mut Stmt, _bound: &Names) -> bool {
+            false
+        }
+    }
+    let mut w = All(BTreeSet::new());
+    match st.clone().kind {
+        StmtKind::Shape { mut body, .. } => {
+            body.iter_mut().for_each(|s| go_stmt(&mut w, s, &Names::new()));
+        }
+        _ => go_stmt(&mut w, &mut st.clone(), &Names::new()),
+    }
+    w.0
+}
+
+/// The shapes that the check of ONE shape can read. A [`Run`] holds no other one: with `n`
+/// shapes that pass a pick down, each of the `n` runs would hold each variant of each shape.
+struct Reach<'a> {
+    /// A shape or a variant → the names that it reads.
+    shapes: HashMap<&'a str, BTreeSet<String>>,
+    /// The names that the other statements of the file read. Each run checks these.
+    file: BTreeSet<String>,
+}
+
+impl<'a> Reach<'a> {
+    fn of(base: &'a [Stmt], variants: &'a [Stmt]) -> Reach<'a> {
+        let (mut shapes, mut file) = (HashMap::new(), BTreeSet::new());
+        for st in base.iter().chain(variants) {
+            match shape_name(st) {
+                Some(n) => {
+                    shapes.insert(n, reads(st));
+                }
+                None => file.extend(reads(st)),
+            }
+        }
+        Reach { shapes, file }
+    }
+
+    fn from<'b>(&'b self, names: impl Iterator<Item = &'b String>) -> HashSet<&'b str> {
+        let mut todo: Vec<&'b str> = names.chain(&self.file).map(String::as_str).collect();
+        let mut seen = HashSet::new();
+        while let Some(n) = todo.pop() {
+            let Some(next) = self.shapes.get(n) else { continue };
+            if seen.insert(n) {
+                todo.extend(next.iter().map(String::as_str));
+            }
+        }
+        seen
+    }
+}
+
 /// The [`Plan`] of a program, or the modules that the search for picks loaded when no file has
 /// one.
 pub fn plan(
@@ -2017,18 +2145,27 @@ pub fn plan(
     finish(files, 0);
     let resolver = g.modules(resolver);
     let f = &g.files[0];
+    let reach = Reach::of(&base, &f.variants);
     let runs = raw
         .into_iter()
         .map(|(shape, name, option, node, value)| {
+            let mut from = vec![reads(&node)];
+            from.extend(values.iter().filter(|(k, _)| k.0 == shape).map(|(_, e)| free(e)));
+            from.push(free(&value));
+            let keep = reach.from(from.iter().flatten());
             let nodes = base.iter().map(|n| match &n.kind {
                 StmtKind::Shape { name, .. } if *name == shape => node.clone(),
+                StmtKind::Shape { name, .. } if !keep.contains(name.as_str()) => {
+                    StmtKind::Shape { name: name.clone(), body: Vec::new() }.spanned(n.span)
+                }
                 _ => n.clone(),
             });
-            let nodes = f.assemble(nodes.collect());
+            let variants = f.variants.iter().filter(|v| shape_name(v).is_some_and(|n| keep.contains(n)));
+            let nodes = f.assemble(nodes.collect(), variants);
             Run { shape, name, option, nodes, value }
         })
         .collect();
-    let nodes = f.assemble(base);
+    let nodes = f.assemble(base, f.variants.iter());
     let mut plan = Plan { nodes, runs, values, file: f.picks_info(), resolver };
     let roots: Vec<&[Stmt]> =
         std::iter::once(&plan.nodes).chain(plan.runs.iter().map(|r| &r.nodes)).map(Vec::as_slice).collect();

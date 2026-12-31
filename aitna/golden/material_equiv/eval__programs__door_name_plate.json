@@ -8,7 +8,7 @@
         {
           "area": 0.143200007,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "door_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0247939566,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "brushed_aluminium",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -69,7 +69,7 @@
         {
           "area": 0.000276832399,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "screw_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

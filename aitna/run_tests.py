@@ -2363,20 +2363,61 @@ thing = shape {
 }
 """)
 
-NEG["E-ANIM channel feeds geometry"] = ("E-ANIM", """
+NEG["E-ANIM a size under a boolean"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  let rod = cyl(0.1, h)
+  part p = cube(0.2) ∪ rod
 }
 """)
 
-NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+NEG["E-ANIM a size under a weld, through two names"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
-  part p = cube(size: k)
+  let a = cube(size: k)
+  let b = a |> move((0.1, 0, 0))
+  part p = weld([b, sphere(0.3)])
+}
+""")
+
+NEG["E-ANIM a round of a solid whose size moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = quad(k, 1) |> extrude(1) |> round(0.1)
+}
+""")
+
+NEG["E-ANIM the number of the sides"] = ("E-ANIM", """
+thing = shape {
+  param k: count in 3..9 = 5
+  animate k loop
+  part p = prism(k, 1, 1)
+}
+""")
+
+POS["a size of a primitive, a flat region, an extrude and a loft can move in a clip"] = """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let h: distance = k * 0.4
+  part p = cyl(0.1, h)
+  part c = cube(size: k)
+  part e = quad(k, 1) |> round(0.1 * k) |> extrude(k)
+  part f = loft([disc(0.1 * k), disc(0.2) |> move((0, 0, k))])
+  part u = (cube(1) ∪ sphere(0.7)) |> move((k, 0, 0))
+}
+"""
+
+NEG["E-ANIM one operand of a boolean moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let b = cube(1) |> move((k, 0, 0))
+  part u = cube(1) ∪ b
 }
 """)
 
@@ -2409,6 +2450,14 @@ thing = shape {
   param spin: angle in 0..tau = 0
   part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop ease: 0.5
+}
+""")
+
+NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
+thing = shape {
+  part jib = box(0.02, 0.3, 0.02)
+  joint swing = spin jib to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..tau rest: 0
+  clip turn { animate swing loop period: 2 }
 }
 """)
 
@@ -2504,7 +2553,7 @@ thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop  # aitna-ignore: E-ANIM
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  part p = cyl(0.1, h) ∪ cube(0.1)
 }
 """)
 
@@ -4229,7 +4278,7 @@ sensor_pod = shape {
   anchor mount = (planar(normal:(0,0,-1)) on housing) @ center
 }
 mast = shape {
-  part spar = cyl(0.03, 1.2)
+  part spar = cyl(0.08, 1.2)      # wider than the pod, so that the pod can sink in
   surface wall = cylindrical(axis:(0,0,1)) on spar
   part pod = sensor_pod()
   attach pod to:(wall @ (0, 0.3)) by:mount
@@ -4248,6 +4297,33 @@ radar_turret = shape {
   joint turn = spin dish_unit to:(wall @ (0, 0.5)) by:foot -> az: angle in 0..tau rest: 0
 }
 """)
+
+# AF-480: the `to:` side. A frame that `@` took from a curved face names no host, so the seat
+# inset is 0. `test_seat_tangent_repairs` puts each repair of the message into the program.
+_HUB = "s = shape {\n  part hub = cyl(0.1, 0.4)\n  part bar = cube((0.05, 0.06, 0.1))\n"
+_WALL = "(cylindrical(axis: (0, 0, 1)) on hub)"
+_SOLE = "(planar(normal: (0, 0, -1)) on bar)"
+_POD = ("pod = shape {\n  part body = cube((0.05, 0.06, 0.1))\n"
+        "  anchor foot = planar(normal: (0, 0, -1)) on body\n}\n")
+_MAST = ("mast = shape {\n  part post = cyl(0.1, 0.4)\n"
+         "  anchor side = (cylindrical(axis: (0, 0, 1)) on post) @ (0.5, 0.3)\n}\n")
+for _name, _src in {
+    "an inline selector": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "`@ center`": f"{_HUB}  attach bar to: ({_WALL} @ center) by: {_SOLE}\n}}\n",
+    "a `surface` name": f"{_HUB}  surface wall = {_WALL}\n  attach bar to: (wall @ (50%, 30%)) by: {_SOLE}\n}}\n",
+    "a `let` that holds the frame": f"{_HUB}  let seat: Frame = {_WALL} @ (0.5, 0.3)\n  attach bar to: seat by: {_SOLE}\n}}\n",
+    "an `anchor` that holds the frame": f"{_HUB}  anchor seat = {_WALL} @ (0.5, 0.3)\n  attach bar to: seat by: {_SOLE}\n}}\n",
+    "a port of an instance": f"{_MAST}{_HUB.replace('cyl(0.1, 0.4)', 'mast()')}  attach bar to: hub.side by: {_SOLE}\n}}\n",
+    "a bare port in `by:`": f"{_POD}{_HUB.replace('cube((0.05, 0.06, 0.1))', 'pod()')}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: foot\n}}\n",
+    "a call as the subject": f"{_POD}{_HUB}  attach pod() to: ({_WALL} @ (0.5, 0.3)) by: foot\n}}\n",
+    "a cone": f"{_HUB.replace('cyl(0.1, 0.4)', 'cone(0.1, 0.05, 0.4)')}  attach bar to: ((conical on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a sphere": f"{_HUB.replace('cyl(0.1, 0.4)', 'sphere(0.1)')}  attach bar to: ((spherical on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a convex `revolve`": f"{_HUB}  let skin: Surface = polyline([(0.12, 0, 0), (0.11, 0, 0.2), (0.05, 0, 0.4)]) |> revolve(tau)\n"
+                          f"  attach bar to: (skin @ (0.5, 0.45)) by: {_SOLE}\n}}\n",
+    "both sides projected": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: ({_SOLE} @ center)\n}}\n",
+    "a joint, with the face in `by:`": f"{_HUB}  joint turn = spin bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE} -> a: angle in 0..tau rest: 0\n}}\n",
+}.items():
+    IMPROVE[f"I-SEAT-TANGENT to: {_name} (AF-480)"] = ("I-SEAT-TANGENT", _src)
 
 LINT["binding named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
@@ -4591,6 +4667,23 @@ tank = shape {
   attach lid to:(wall @ (0, 0.3)) by:mount
 }
 """)
+# AF-480: the `to:` side is silent where the repair would change nothing: the repair itself, a
+# flat host, a bore, a `by:` that is a frame or absent, a face whose form the text does not show,
+# and a foot so wide that no corner of it is over the host.
+for _name, _src in {
+    "the repair": f"{_HUB}  attach bar to: {_WALL} at: (0.5, 0.3) by: {_SOLE}\n}}\n",
+    "a flat host": f"{_HUB}  attach bar to: ((planar(normal: (0, 0, 1)) on hub) @ center) by: {_SOLE}\n}}\n",
+    "a bore": f"{_HUB.replace('0.4)', '0.4) |> shell(0.02)')}  attach bar to: ((cylindrical(axis: (0, 0, 1), facing: inward) on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "no `by:`": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3))\n}}\n",
+    "a frame in `by:`": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: frame(origin: (0, 0, -0.05), normal: (0, 0, -1))\n}}\n",
+    "a `revolve` with a waist": f"{_HUB}  let skin: Surface = polyline([(0.12, 0, 0), (0.06, 0, 0.2), (0.12, 0, 0.4)]) |> revolve(tau)\n"
+                                f"  attach bar to: (skin @ (0.5, 0.5)) by: {_SOLE}\n}}\n",
+    "a foot wider than the host": f"{_HUB.replace('cyl(0.1, 0.4)', 'cyl(0.02, 0.4)')}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a joint on a flat face of a fixed foot":
+        f"{_HUB}  part foot = cyl(0.04, 0.02)\n  attach foot to: {_WALL} at: (0.5, 0.3) by: (planar(normal: (0, 0, -1)) on foot)\n"
+        f"  joint turn = spin bar to: ((planar(normal: (0, 0, 1)) on foot) @ center) by: {_SOLE} -> a: angle in 0..tau rest: 0\n}}\n",
+}.items():
+    NO_IMPROVE[f"I-SEAT-TANGENT to: {_name} (AF-480)"] = ("I-SEAT-TANGENT", _src)
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
 NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
 strider = shape {

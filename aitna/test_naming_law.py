@@ -423,6 +423,10 @@ class Program:
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
                     continue
+                if st.ann and "slide:dof_expr" in u.path:
+                    # the same in a formula: `blink * lift` is a distance, and
+                    # `blink * 0.36` is a ratio, a fraction of the rail
+                    continue
                 if st.ann and st.ann.lower() in ("distance", "length") \
                         and names_in(st.expr) & cardinals:
                     # `let wide: distance = n` is a conversion: `cube(n)` is an error
@@ -488,6 +492,7 @@ PROVENANCE = {
     "mount", "mount_kind", "mount_value", "mount_basis_u", "mount_basis_v",
     "choice_labels",
     "ease",             # `ChannelRec.ease` is a label only (opsem §9.2)
+    "label",            # what the program calls a material: a `let` round it is that name
 }
 
 
@@ -550,8 +555,9 @@ def verdict(base, new):
 
 # ------------------------------------------------------------ the kernels
 def corpus():
-    return sorted({os.path.relpath(f, REPO) for g in GLOBS
-                   for f in glob.glob(os.path.join(REPO, g), recursive=True)})
+    from grammar_freeze.corpus import tested
+    return tested(sorted({os.path.relpath(f, REPO) for g in GLOBS
+                          for f in glob.glob(os.path.join(REPO, g), recursive=True)}))
 
 
 class PythonKernel:
@@ -738,6 +744,10 @@ SYNTAX = [
         "no value", BOTH,
         lambda s: s.root == "break:fracture" and len(s.path) == 1,
         *pair("  part b = cube(1)\n", "fracture(count: 5)", "  break b with:%s"), "E-ARG"),
+    Row("break-target", "a `break` takes the NAMES of parts of its shape, in a list of names too", BOTH,
+        lambda s: s.root == "break:target" and len(s.path) == 1,
+        *pair("  part b = cube(1)\n  part c = cube(1) |> move((3, 0, 0))\n", "[b, c]",
+              "  break %s with: fracture(count: 5)"), "E-ARG"),
     Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
         lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
         *pair("  let ball = sphere(0.1)\n", "cube(0.1)",

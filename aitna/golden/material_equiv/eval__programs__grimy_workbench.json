@@ -28,7 +28,7 @@
         {
           "area": 1.23120027,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -87,7 +87,7 @@
         {
           "area": 2.30600001,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -126,7 +126,7 @@
         {
           "area": 3.34799975,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "grimy_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

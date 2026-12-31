@@ -27,12 +27,22 @@ use crate::texbake::{
 /// The kernels in GLSL. One copy goes before the text of each [`Lowered`].
 pub const KERNELS: &str = include_str!("pattern.glsl");
 
-/// The most leaves of one material. A larger material is slower to draw than to
-/// bake, so it takes the bake.
-pub const MAX_LEAVES: usize = 12;
+/// The most work of one material, in quarters of a leaf ([`work`]). A larger material is
+/// slower to draw than to bake, so it takes the bake.
+pub const MAX_WORK: usize = 4 * 12;
 
-/// The most uniform vectors of one material.
-pub const MAX_CONSTANTS: usize = 128;
+/// The most uniform vectors of one material. WebGL 2 promises 224 to a fragment shader, and
+/// the standard material reads some of them.
+pub const MAX_CONSTANTS: usize = 144;
+
+/// The work of one leaf, in quarters of a leaf. A `wave`, a `gradient` and `rings` are one
+/// function of one number. The other kinds read four octaves or a block of cells.
+fn work(kind: Kind) -> usize {
+    match kind {
+        Kind::Wave | Kind::Gradient | Kind::Rings => 1,
+        _ => 4,
+    }
+}
 
 /// The largest kernel coordinate that a float32 holds to 1/256 of a cell. A
 /// leaf with more cells across its part takes the bake.
@@ -91,6 +101,8 @@ struct Writer {
     nodes: Vec<[u32; 4]>,
     inputs: std::collections::BTreeSet<String>,
     leaves: usize,
+    /// The sum of the [`work`] of the leaves.
+    work: usize,
     vars: usize,
     /// The variable of each tree that this function has already written. Two
     /// channels that share a mask evaluate it once.
@@ -187,6 +199,7 @@ impl Writer {
             None => None,
         };
         self.leaves += 1;
+        self.work += work(s.kind);
         let f = kernel(s.kind)?;
         let (lo, hi) = s.range.unwrap_or((0.0, 1.0));
         // With no `colours:` a `noise`, a `gradient` or `rings` gives its own field `f`,
@@ -417,7 +430,11 @@ impl Writer {
                 self.var(&format!("aitnaFade(vec3({v}), {k}.z, {w})"), t.widths)
             }
         };
-        self.memo.insert(key, v.clone());
+        // Two constants that are equal by chance are two uniforms. With one, a slider that moves
+        // one of them would change the text of the shader.
+        if !matches!(n, TexNode::Const(_)) {
+            self.memo.insert(key, v.clone());
+        }
         Some(v)
     }
 }
@@ -493,6 +510,7 @@ fn sampled(n: &TexNode, at: Reading) -> Vec<f64> {
                     lo: [0.0; 3],
                     span: [side; 3],
                     n: [0.0; 3],
+                    mark: false,
                 }),
             };
             luminance(sample_node_at(n, &s))
@@ -539,7 +557,7 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
         // The caller takes the height at five points of the pixel, so one tap serves.
         height = w.function(&format!("  h += aitnaLum({v});\n"), &[]);
     }
-    if w.leaves == 0 || w.leaves > MAX_LEAVES || w.constants.len() > MAX_CONSTANTS {
+    if w.work == 0 || w.work > MAX_WORK || w.constants.len() > MAX_CONSTANTS {
         return None;
     }
     const AT: &str = "vec3 P, vec3 G, vec3 N, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
@@ -731,6 +749,7 @@ mod tests {
                             lo: LO,
                             span: SPAN,
                             n,
+                            mark: false,
                         }),
                     };
                     let _ = g;

@@ -248,8 +248,8 @@ wing_panel = shape {
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
   # the fields of one colour: kind 0 base, 1 block, 2 line
-  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> field(i) } }
-  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> under(i) } }
+  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> field(i) } }
+  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> under(i) } }
   part coat = fields(0, fresh)
   part coat_block = fields(1, fresh)
   part coat_line = fields(2, 1)

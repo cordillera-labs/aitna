@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:4f76a1908bd81dba3145bdb46efd1f47cd2ece7b60cef11a715773f22b5ae914",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4f76a1908bd81dba3145bdb46efd1f47cd2ece7b60cef11a715773f22b5ae914",
+  "rel": "aitna/eval/programs/dihedral_impeller.aitna"
+}

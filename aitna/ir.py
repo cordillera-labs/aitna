@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import exactnum as _XN
-from . import vocab
+from . import clips, vocab
 from .picks import plain
 from .bpy import geo as G
 
@@ -97,19 +97,22 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 # a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 # surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
-# v9 has four changes, and each one is MAJOR because an 8.x reader ignores the new keys, draws
-# the file wrong and gives no message. An 8.x wire IS a 9.0 wire under a new header.
+# v9 is MAJOR because an 8.x reader ignores the new keys, draws the file wrong and gives no message.
+# An 8.x wire IS a 9.0 wire under a new header, but for the owner of a finish target.
 # - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 #   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 #   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 #   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 #   each copy by the direction of the first one.
+# - The owner of a finish target is the id of the part (AF-431): it had another spelling for a
+#   shape inside a shape. `migrate_wire` repairs that.
+# - `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
 # - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
 # - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
 #   reader puts the follower at a wrong place of the curve.
 IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, and a decal of any flat shape, above.
+IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
@@ -406,6 +409,8 @@ class ChannelRec:
     domain: Optional[Tuple[float, float]] = None
     period: Optional[float] = None
     ease: Optional[str] = None           # ease LABEL (wire form; callables don't wire)
+    # the `clip` that holds the line; the key is absent for a line outside each clip
+    clip: Optional[str] = None
 
 
 @dataclass
@@ -1175,12 +1180,19 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             if isinstance(cur, A.Name) and cur.id not in seen:
                 seen.add(cur.id)
                 nxt = _resolve_name_expr_ref(cur.id)[0] if scope.env is env else None
-                if nxt is None and env.outer is not None:       # a file-level `let`
-                    st = env.outer.defs.get(cur.id)
+                top = env.outer if scope.env is env else scope.env
+                if nxt is None and top is not None:       # a file-level `let`
+                    st = top.defs.get(cur.id)
                     if isinstance(st, A.LetStmt):
-                        nxt, scope = st.expr, E.Scope(env.outer, 0)
+                        nxt, scope = st.expr, E.Scope(top, 0)
                 if nxt is not None:
                     cur = nxt
+                    continue
+            if isinstance(cur, A.FieldAcc) and isinstance(cur.base, A.Name):
+                module = scope.env._find_module(cur.base.id)      # a `let` of an imported file
+                st = module.defs.get(cur.name) if module is not None else None
+                if isinstance(st, A.LetStmt):
+                    cur, scope, seen = st.expr, E.Scope(module, 0), set()
                     continue
             return cur, scope
 
@@ -1189,7 +1201,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         if st is None:
             return None
         expr, scope = _resolved_instance_expr(st.expr)
-        resolved = env._resolved_subshape_call(expr) if expr is not None else None
+        resolved = scope.env._resolved_subshape_call(expr) if expr is not None else None
         if resolved is None:
             return None
         (tgt, named, pos) = resolved
@@ -1563,17 +1575,24 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         for d in j.drivers:
             drivers.setdefault(d, []).append(j.id)
 
-    elabel = {st.name: E._ease_label(st.ease)
-              for st in sd.body if isinstance(st, A.AnimateStmt)}
+    refused = clips.one_clip_for_each_name(
+        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip]
+        + [a["clip"] for j in graph.assembly_joints for a in j.get("animate", ()) if a.get("clip")]
+        + [path for _, path in graph.clip_clocks]) or clips.one_home_for_each_clock(graph.clip_clocks)
+    if refused:
+        raise E.EvalError(refused)
+    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
+    for st, a in zip(lines, E.shape_animations(sd, program, base_dir, graph.assembly_joints)):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
-            period=a.get("period"), ease=elabel.get(a["name"]) or None,
+            period=a.get("period"), ease=E._ease_label(st.ease) or None,
+            clip=st.clip or None,
         ))
 
+    part_ids = {flat_name(p.id): p.id for p in parts}
     return AssetIR(
         shape=sd.name, source=source, param_values=params,
         params={n: dict(m) for n, m in E.shape_params(sd, program, base_dir).items()},
@@ -1585,13 +1604,24 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         edges=[EdgeRec(kind=e.kind, child=e.child, parent=e.parent,
                        part=e.part, host_part=e.host_part)
                for e in graph.assembly_edges],
-        finishes=canonical_material_ids([f for f in graph.assembly_finishes
-                                         if not isinstance(f, G.Break)]),
+        finishes=canonical_material_ids(
+            [dataclasses.replace(f, target=_target_on_part(f.target, part_ids))
+             for f in graph.assembly_finishes if not isinstance(f, G.Break)], [p.id for p in parts]),
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
+
+
+def _target_on_part(target, ids: Dict[str, str]):
+    """A finish target with its owner spelled as the id of that part (AF-431). `ids` is
+    `flat_name(id)` to id. A shape inside a shape gives `arm::stud::dome`, and the part is
+    `arm::stud__dome`. An owner that is no part (an instance, an array) keeps its name."""
+    owner = target[1]
+    if isinstance(owner, str):
+        owner = ids.get(flat_name(owner), owner)
+    return type(target)([target[0], owner, *target[2:]])
 
 
 def _breaks(found: List["G.Break"], ids: List[str], owner: Dict[str, str]) -> List[dict]:
@@ -1663,7 +1693,7 @@ def _instance_record(raw: dict, src_path) -> InstanceRecord:
     )
 
 
-def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
+def canonical_material_ids(finishes: List["G.Finish"], ids: List[str] = ()) -> List["G.Finish"]:
     """`finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
 
     The evaluator mints a `mid` per MaterialDef it constructs, and that token
@@ -1676,7 +1706,10 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
     before its `cycle` entries. Two producers that partition the finishes the same
     way now emit the same bytes; two that partition them differently still differ.
 
+    `evaluator.label_materials` gives each material its `label`. `ids` are the parts.
+
     See `spec/aitna_asset_ir.md` § "Material identity"."""
+    from .bpy.evaluator import label_materials
     seen: Dict[Any, str] = {}
 
     def canon(m):
@@ -1690,7 +1723,7 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 
     return [dataclasses.replace(f, material=canon(f.material),
                                 cycle=[canon(c) for c in f.cycle])
-            for f in finishes]
+            for f in label_materials(finishes, ids)]
 
 
 # ---------------------------------------------------------------------------
@@ -1711,8 +1744,9 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 def migrate_wire(data: dict) -> dict:
     """A 3.x to 8.x wire `data`, upgraded to the current wire (9.0). A new
-    dict; `data` is not changed. A 4.x to 8.x wire gets the new header and
-    nothing else: 5.0 only added `TexOp` operations, a 5.x wire is valid
+    dict; `data` is not changed. The owner of each finish target becomes the id of that part
+    (AF-431). The `domain` of a joint that a formula drives stays null, because the wire has no
+    formula (AF-433). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
     added the node `LoftN`, 8.0 only added to the patterns, an 8.x wire poses under the
     9.0 law as it did before, and its finish regions keep their form. A 3.x wire takes the
@@ -1740,10 +1774,16 @@ def migrate_wire(data: dict) -> dict:
     if major not in (3, 4, 5, 6, 7, 8) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
                          f"this migration reads 3.x to 8.x only")
-    if major in (4, 5, 6, 7, 8):
-        out = copy.deepcopy(data)
+
+    def current(out):
+        ids = {flat_name(p["id"]): p["id"] for p in out.get("parts", [])}
+        for f in out.get("finishes", []):
+            f["target"] = _target_on_part(f["target"], ids)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
+
+    if major in (4, 5, 6, 7, 8):
+        return current(copy.deepcopy(data))
 
     def walk(v, chan=None):
         if isinstance(v, list):
@@ -1763,9 +1803,7 @@ def migrate_wire(data: dict) -> dict:
             out["filter"] = "linear"
         return out
 
-    out = walk(data)
-    out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
-    return out
+    return current(walk(data))
 
 
 def asset_to_json(ir: AssetIR) -> dict:
@@ -1780,7 +1818,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
-            if f.name in ("rail_turn", "rail_uneven") and not getattr(x, f.name):
+            if (f.name in ("rail_turn", "rail_uneven")
+                    or f.name == "clip" and isinstance(x, ChannelRec)) and not getattr(x, f.name):
                 continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is

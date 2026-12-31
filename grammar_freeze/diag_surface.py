@@ -31,6 +31,7 @@ import sys
 from collections import Counter
 
 from aitna.checker import check_text
+from grammar_freeze.corpus import tested
 
 RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join("rust", "target", "debug", "aitna"))
 COPIES = ("rust/aitna-core/tests/corpus/", "ide/src/")
@@ -47,7 +48,7 @@ REFUSED = {
 def programs() -> list[str]:
     # In CI another user owns the checkout, and git refuses it without `safe.directory`.
     out = subprocess.run(["git", "-c", "safe.directory=*", "ls-files", "*.aitna"], capture_output=True, text=True, check=True)
-    return [p for p in out.stdout.splitlines() if not p.startswith(COPIES)]
+    return tested([p for p in out.stdout.splitlines() if not p.startswith(COPIES)])
 
 
 def compare(path: str):

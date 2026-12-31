@@ -8,6 +8,7 @@ on:
   pull_request:
     paths:
       - 'aitna/**'
+      - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
       - 'grammar_freeze/**'
       - 'rust/**'
       - '.github/workflows/generative.yml'

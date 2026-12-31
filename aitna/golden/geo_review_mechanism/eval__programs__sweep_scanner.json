@@ -2,12 +2,12 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.05811789724319473,
+      "depth": 0.0581179,
       "parts": [
         "rigid_head",
         "sensor_dish"
       ],
-      "rest": 0.04400002993711292,
+      "rest": 0.044,
       "suppressed": false
     }
   ],
