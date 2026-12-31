@@ -1230,13 +1230,14 @@ class Checker:
         `PARAM_KIND_SORT` is unambiguous. `PARAM_KIND_SORT` also carries "bool"
         (→ BOOL, not NUMERIC, so it just falls through below unminted — Bool
         lets are outside this fix) and "choice" (→ SCALAR, a harmless no-op
-        mint, same as an untagged literal)."""
+        mint, same as an untagged literal). `Scalar` says nothing about a fraction, so a
+        value that is known to be whole stays whole (AF-447)."""
         if st.ann:
             srt = ann_sort(st.ann)
             if srt is None:
                 srt = PARAM_KIND_SORT.get(st.ann)
             if srt in NUMERIC:
-                return T(srt)
+                return T(srt, INTEGRAL) if srt == SCALAR and _units.integral(ty) else T(srt)
         return ty
 
     # --- binding-name shadow lints -------------------------------------------
@@ -2860,21 +2861,23 @@ class Checker:
     def _loose(self, n, depth=0):
         """`("param" | "fn", name)` of the first number in `n` whose sort does not say if it is
         whole, and that a declaration as `count` repairs; else None."""
+        def _open(t):
+            return t.sort in ("Any", SCALAR) and not _units.integral(t)
         if depth > 32:
             return None
         if isinstance(n, A.Name):
             b = self.lookup(n.id)
-            if b is None or b[1].sort != "Any":
+            if b is None or not _open(b[1]):
                 return None
             return ("param", n.id) if b[0] == "arg" else self._loose(self._resolve_let_expr(n.id), depth + 1)
         if isinstance(n, A.Call):
             callee = n.pos[0] if n.head == "@apply" and n.pos else None
             if self._is_member(callee) and callee.name in self.modules[callee.base.id]:
                 form, ty = self._member_binding(callee)[:2]
-                return ("fn", f"{callee.base.id}.{callee.name}") if form == "fn" and ty.sort == "Any" else None
+                return ("fn", f"{callee.base.id}.{callee.name}") if form == "fn" and _open(ty) else None
             b = self.lookup(n.head)
             if b is not None:
-                return ("fn", n.head) if b[0] == "fn" and b[1].sort == "Any" else None
+                return ("fn", n.head) if b[0] == "fn" and _open(b[1]) else None
             if n.head not in ("abs", "min", "max", "mod"):
                 return None
             kids = n.pos

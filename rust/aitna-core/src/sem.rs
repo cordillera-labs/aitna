@@ -5207,6 +5207,8 @@ dom.span,
         let Some(ann) = ann.as_deref() else { return ty };
         let srt = ann_sort(ann).or_else(|| param_kind_sort_opt(ann));
         match srt {
+            // `Scalar` says nothing about a fraction: a whole value stays whole (AF-447)
+            Some(SCALAR) if units::integral(&ty) => t(SCALAR, &[INTEGRAL]),
             Some(s) if is_numeric(s) => Type::new(s),
             _ => ty,
         }
@@ -9365,12 +9367,13 @@ m.span,
     /// `_loose`: the first number in `e` whose sort does not say if it is whole, and that a
     /// declaration as `count` repairs.
     fn loose(&self, e: &Expr, depth: u32) -> Option<Loose> {
+        let open = |t: &Type| (t.sort == ANY || t.sort == SCALAR) && !units::integral(t);
         if depth > 32 {
             return None;
         }
         match &e.kind {
             ExprKind::Name(id) => match self.lookup(id)? {
-                (_, ty) if ty.sort != ANY => None,
+                (_, ty) if !open(&ty) => None,
                 ("arg", _) => Some(Loose::Param(id.clone())),
                 _ => self.loose(&self.resolve_let_expr(id)?, depth + 1),
             },
@@ -9380,13 +9383,13 @@ m.span,
                     ExprKind::Field(base, member) => {
                         let ExprKind::Name(alias) = &base.kind else { return None };
                         let ty = self.modules.get(alias)?.get(member)?;
-                        let open = ty.sort == ANY && self.module_fn(alias, member).is_some();
-                        return open.then(|| Loose::Fn(format!("{alias}.{member}")));
+                        let named = open(ty) && self.module_fn(alias, member).is_some();
+                        return named.then(|| Loose::Fn(format!("{alias}.{member}")));
                     }
                     _ => return None,
                 };
                 match self.lookup(h) {
-                    Some((form, ty)) => (form == "fn" && ty.sort == ANY).then(|| Loose::Fn(h.clone())),
+                    Some((form, ty)) => (form == "fn" && open(&ty)).then(|| Loose::Fn(h.clone())),
                     None if matches!(h.as_str(), "abs" | "min" | "max" | "mod") => {
                         pos.iter().find_map(|x| self.loose(x, depth + 1))
                     }

@@ -1551,7 +1551,8 @@ BOUNDARY = [
      "  part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
      "  part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
      "  part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
-     "  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }\n}\n", "CLEAN"),
+     "  let shown: Scalar = when(style, 2)\n"
+     "  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }\n  part q = map(count: shown * n) of { cube(0.1) }\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),
