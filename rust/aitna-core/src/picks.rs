@@ -1653,7 +1653,15 @@ pub fn prepare(
         match picks.iter().position(|p| p.name == *k) {
             Some(i) => chosen[i] = Some(picks[i].value(v)?),
             None => {
-                numbers.insert(k.clone(), v.clone());
+                let body = shape.and_then(|s| body_of(&program, s)).unwrap_or_default();
+                let own = body.iter().find(|st| {
+                    matches!(&st.kind, StmtKind::Param { name, .. } if name == k)
+                });
+                let v = match (own, v) {
+                    (Some(st), Value::String(t)) => named_number(st, t, &program, body, base_dir, resolver)?,
+                    _ => v.clone(),
+                };
+                numbers.insert(k.clone(), v);
             }
         }
     }
@@ -1815,7 +1823,37 @@ pub fn values_from_json(text: &str) -> Result<Map<String, Value>, String> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    serde_json::from_str(text)
+        .map_err(|e| format!("the values are JSON, for example '{{\"size\": 2, \"finish\": \"oak\"}}' ({e})"))
+}
+
+/// The value of a param of numbers that a caller sets with a text: the name of an option
+/// (`size: index in <small, large>`), or a rational number (`"1/10"`), which stays as it is.
+fn named_number(
+    st: &Stmt,
+    text: &str,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+) -> Result<Value, String> {
+    let StmtKind::Param { name, domain, .. } = &st.kind else { return Ok(json!(text)) };
+    let options: &[Expr] = match domain {
+        Some(Domain::Choice(v)) => v,
+        _ => &[],
+    };
+    if let Some(e) = options.iter().find(|e| name_text(e).as_deref() == Some(text)) {
+        return crate::compile::option_value(e, program, body, base_dir, resolver)
+            .map_err(|why| format!("param '{name}': the option `{text}`: {why}"));
+    }
+    if crate::exact::parse_rat(text).is_ok() {
+        return Ok(json!(text));
+    }
+    let names: Vec<String> = options.iter().filter_map(name_text).collect();
+    Err(match names.is_empty() {
+        true => format!("param '{name}' takes a number, and `{text}` is none"),
+        false => format!("param '{name}' has no option `{text}`. Set it to a name: {}", listed(&names)),
+    })
 }
 
 /// Read one source for a build: parse it, find its entry shape

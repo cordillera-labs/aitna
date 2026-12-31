@@ -50,6 +50,9 @@ steel = material(base_colour: (0.5, 0.5, 0.5), metallic: 1)
 fresh = material(base_colour: (0.9, 0.8, 0.5))
 navy = (0.1, 0.1, 0.4)
 sand = (0.8, 0.7, 0.5)
+let small: index = 0
+let large: index = 1
+let half: ratio = 1 / 2
 knob = sphere(0.1)
 lever = cube((0.3, 0.05, 0.05))
 fn rod(len: distance): Solid = cyl(0.03, len)
@@ -193,6 +196,11 @@ CASES = {
 
 # name -> (body, values, the body of the program in which the param is that value)
 LAWS = {
+    "the name of a number": (
+        "param size: index in <small, large> = small\nparam much: ratio in <0.25, half> = 0.25\n"
+        "part a = cube((1 + size, 1 + much, 1))", {"size": "large", "much": "half"},
+        "part a = cube((1 + large, 1 + half, 1))"),
+    "a rational number": ("param wide: distance in 0..9 = 1\npart a = cube(wide)", {"wide": "1/3"}, "part a = cube(1 / 3)"),
     "a solid": ("param p: Solid in <knob, lever> = knob\npart a = p |> move((1, 0, 0))\npart b = knob ∪ p",
                 {"p": "lever"}, "part a = lever |> move((1, 0, 0))\npart b = knob ∪ lever"),
     "the default": ("param p: Solid in <knob, lever> = lever\npart a = p", {}, "part a = lever"),
@@ -269,9 +277,19 @@ part three = map(count: 2) of { i: index -> unit(handle: lever, size: 1) |> move
 ).replace("spin unit to:", "attach unit() to:")
 
 # a value that a caller sets, and the refusal
+NUMBERS = ("param size: index in <small, large> = small\nparam much: ratio in <0.25, half> = 0.25\n"
+           "param wide: distance in 0..9 = 1\npart a = cube((1 + size, 1 + much, wide))")
 VALUES = [({"p": "pod"}, "param 'p' picks a Solid, and `pod` is not one of its options. Set it to a name: `knob`, `lever`"),
-          ({"p": 2}, "param 'p' picks a Solid, and `2` is not one of its options. Set it to a name: `knob`, `lever`")]
+          ({"p": 2}, "param 'p' picks a Solid, and `2` is not one of its options. Set it to a name: `knob`, `lever`"),
+          # a param of numbers takes the name of an option too (AF-475)
+          ({"size": "largo"}, "param 'size' has no option `largo`. Set it to a name: `small`, `large`"),
+          ({"much": "0.5 m"}, "param 'much' has no option `0.5 m`. Set it to a name: `half`"),
+          ({"wide": "large"}, "param 'wide' takes a number, and `large` is none")]
 VALUE_BODY = "param p: Solid in <knob, lever> = knob\npart a = p"
+
+
+def value_body(values: dict) -> str:
+    return VALUE_BODY if "p" in values else NUMBERS
 
 
 @contextlib.contextmanager
@@ -314,7 +332,7 @@ def table() -> dict:
         "rows": [{"name": n, "src": shape(b), "rows": rows(shape(b))} for n, (b, _w) in CASES.items()],
         "laws": [{"name": n, "src": shape(a), "values": v, "same": shape(b)} for n, (a, v, b) in LAWS.items()],
         "names": names(),
-        "values": [{"src": shape(VALUE_BODY), "values": v, "error": e} for v, e in VALUES],
+        "values": [{"src": shape(value_body(v)), "values": v, "error": e} for v, e in VALUES],
     }
 
 
@@ -340,7 +358,7 @@ def main(argv=None) -> int:
         note(not rows(shape(body)), f"law `{name}`: {rows(shape(body))}")
     for values, want in VALUES:
         try:
-            wire(shape(VALUE_BODY), values)
+            wire(shape(value_body(values)), values)
             got = "a build"
         except picks.PickError as e:
             got = str(e)

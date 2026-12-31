@@ -8612,6 +8612,11 @@ def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
                outer=_file_scope(program, base_dir)).eval_ease(node)
 
 
+def option_value(sd: A.ShapeDef, node, program=None, base_dir=None):
+    """The number of the option `node` of a param of `sd`."""
+    return Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir)).eval(node)
+
+
 def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]:
     """Map param name → {kind, domain:(lo,hi)|list, default} for animation.
 

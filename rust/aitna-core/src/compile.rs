@@ -1046,6 +1046,22 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
     }
 }
 
+/// The number of the option `e` of a param of a shape, as a value of `--params`.
+pub(crate) fn option_value(
+    e: &Expr,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<Value, String> {
+    let imports = Imports::load(program, base_dir, resolver);
+    let mut env = imports.env(body, HashMap::new(), program);
+    match env.eval(e)? {
+        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
+        _ => Err("it is no number".into()),
+    }
+}
+
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
 /// does NOT shift a param's declared meta). A default and a domain read the names

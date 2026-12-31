@@ -8327,3 +8327,14 @@ The width does not matter: 0.003 fails too. **Until the repair,** choose the sec
 
 **Proposed fix.** The right side of `|>` is a boolean whose left operand is a call that lacks its subject. In that case the message says:
 "`∖` binds more tightly than `|>`: write `(a |> bevel(0.02)) ∖ b`". The same for `∪`, `∩`, `+`, `-`, `*` and `/`. The syntax stays.
+
+## AF-475 — `--params` does not take the name of an option when the param is a number
+
+**Kind:** a missing spelling and two bad messages · both kernels · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** With `param size: index in <small, large> = small`, the call `--params '{"size": "large"}'` stopped with
+`bad rat "large"`. A pick of a colour took the name already.
+
+**The repair.** `picks::prepare` puts the number of the option in the place of its name, in both kernels. Each command and the editor come
+through it. A number and a rational text (`"1/3"`) stay legal. A wrong name lists the names, and `--params 'size=large'` says that the
+option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `VALUES`.
