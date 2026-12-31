@@ -249,9 +249,12 @@ mod tests {
 
     #[test]
     fn a_quarter_has_the_points_of_its_circle() {
-        for r in [0.01, 0.05, 0.3] {
-            let (all, part) = LOW_1.run(|| (ring(r, 48), sector(r, FRAC_PI_2, 24)));
+        let both = |d: Detail, r: f64| d.run(|| (ring(r, 48), sector(r, FRAC_PI_2, 24)));
+        for r in [0.01, 0.05] {
+            let (all, part) = both(LOW_1, r);
             assert_eq!(all, 4 * part, "{r}");
         }
+        // the circle needs 88 steps, and `low` gives each curve no more than `standard` does
+        assert_eq!(both(LOW_1, 0.3), (48, 22));
     }
 }

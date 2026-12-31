@@ -1085,11 +1085,10 @@ fn shared_faces(meshes: &[(&[Vec3], Vec<[u32; 3]>)]) -> Vec<Vec<[u32; 3]>> {
         }
         from = to;
     }
-    let pick = |(mut k, (_, tris)): (Vec<usize>, &(&[Vec3], Vec<[u32; 3]>))| {
+    for k in &mut keep {
         k.sort_unstable();
-        k.into_iter().map(|i| tris[i]).collect()
-    };
-    keep.into_iter().zip(meshes).map(pick).collect()
+    }
+    keep.iter().zip(meshes).map(|(k, m)| k.iter().map(|&i| m.1[i]).collect()).collect()
 }
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:

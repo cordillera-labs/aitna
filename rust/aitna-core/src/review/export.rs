@@ -213,9 +213,12 @@ fn size(pos: &[Vec3]) -> f64 {
 /// What the comparison needs of a shape. A `Mesh` holds exact texture maps, which cannot go to
 /// another thread.
 struct Shape {
-    mesh: Result<Option<(Vec<Vec3>, Vec<[u32; 3]>, bool)>, String>,
+    mesh: Result<Option<Bare>, String>,
     cut: Cut,
 }
+
+/// The points and the triangles of a mesh, and whether it is the output of the CSG kernel.
+type Bare = (Vec<Vec3>, Vec<[u32; 3]>, bool);
 
 impl Shape {
     fn of((made, cut): (crate::realize::Realized, Cut)) -> Shape {
@@ -227,7 +230,7 @@ impl Shape {
     }
 
     fn mesh(&self) -> crate::realize::Realized {
-        let whole = |(pos, tris, kernel): (Vec<Vec3>, Vec<[u32; 3]>, bool)| {
+        let whole = |(pos, tris, kernel): Bare| {
             let mut m = Mesh { pos, tris, ..Mesh::default() };
             if kernel {
                 // the place of the shape then rounds as it does in the export
