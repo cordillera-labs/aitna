@@ -3767,25 +3767,7 @@ at,
         let mut out = Vec::new();
         if let Some(h) = head {
             if self.is_stamp_head(h, false) {
-                // bodies = the `of {closure}` body, else each `of [list]` entry.
-                let mut bodies: Vec<&Expr> = Vec::new();
-                for (w, a) in &clauses {
-                    if w == "of" {
-                        match &a.kind {
-                            ExprKind::Closure { body, .. } => bodies.push(body.result.as_ref()),
-                            ExprKind::List(items) => bodies.extend(items.iter()),
-                            _ => {}
-                        }
-                    }
-                }
-                for b in bodies {
-                    if let Some((r, _, _)) =
-                        self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None)
-                    {
-                        out.push(r);
-                    }
-                }
-                return out;
+                return self.stamp_body_refs(&clauses);
             }
         }
         if let Some((r, _, _)) =
@@ -3794,6 +3776,30 @@ at,
             out.push(r);
         }
         out
+    }
+
+    /// `_stamp_body_refs` — the sub-shape of the `of {closure}` body, or of each entry of
+    /// an `of [list]`. An entry that is no shape gives nothing.
+    fn stamp_body_refs(&self, clauses: &[(String, Expr)]) -> Vec<(Option<String>, String)> {
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .filter(|(w, _)| w == "of")
+            .flat_map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        bodies
+            .into_iter()
+            .filter_map(|b| self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None))
+            .map(|(r, _, _)| r)
+            .collect()
+    }
+
+    /// `_stamp_is_rigged` — does a stamp with these clauses copy a rigged sub-shape?
+    fn stamp_is_rigged(&self, clauses: &[(String, Expr)]) -> bool {
+        self.stamp_body_refs(clauses).iter().any(|r| self.ref_rigged(r, &mut HashSet::new()))
     }
 
     /// `instancing.resolve_shape_call` (instancing.py 157) — resolve a direct or
@@ -4045,6 +4051,17 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
+        // two lines for one joint or param: the build keeps one of them (AF-478)
+        let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
+        let mine = channel(st_name);
+        let first = body.iter().take_while(|s| s.span.start < self.cur_span.start).find(
+            |s| matches!(&s.kind, StmtKind::Animate { name, .. } if channel(name) == mine),
+        );
+        if let Some(first) = first {
+            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
+            return;
+        }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
@@ -4175,7 +4192,7 @@ at,
                 StmtKind::Joint { name, dof: Some(d), .. } if surviving.contains(name) => {
                     Some(match d {
                         Dof::Param { name: dn, .. } => (name.as_str(), dn.as_str(), None),
-                        Dof::Coupled { name: dn, expr } => {
+                        Dof::Coupled { name: dn, expr, .. } => {
                             let used = ref_closure_thru_fns(body, expr, &fnmap(body));
                             let follows = body
                                 .iter()
@@ -6219,7 +6236,7 @@ m.span,
 
     fn walk_dof(&mut self, d: &Dof) {
         match d {
-            Dof::Coupled { name, expr } => {
+            Dof::Coupled { name, expr, .. } => {
                 self.in_dof_driver = true;
                 self.infer(expr);
                 self.in_dof_driver = false;
@@ -7688,7 +7705,7 @@ m.span,
             // never binds that name and the joint would freeze at rest. Fires here,
             // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
             // the expression, so the diagnostic order matches.
-            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+            if let Some(Dof::Coupled { name: dof_name, expr, .. }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
                 let mut joints: Vec<&String> = refd
@@ -11288,7 +11305,8 @@ m.span,
                     // un-inferrable body still yields a Solid (checker.py 6357).
                     elem = t(SOLID, &[FACES, EDGES]);
                 }
-                group_of(elem, &[UNIFORM])
+                let rigged = h != "connect" && self.stamp_is_rigged(clauses);
+                group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
             }
             "ring" => {
                 // `by:` is a per-copy port name (§C)
@@ -11299,14 +11317,15 @@ m.span,
                     return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                 }
                 if Self::clause(clauses, "of").is_some() {
-                    group_of(elem, &[UNIFORM])
+                    let rigged = self.stamp_is_rigged(clauses);
+                    group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
                 let elem = self.infer_stamper(h, pos, named, clauses, &[]);
-                group_of(elem, &[])
+                group_of(elem, if self.stamp_is_rigged(clauses) { &[RIGGED] } else { &[] })
             }
             "panel" | "inset" => {
                 let host = Self::clause(clauses, "on").cloned();
@@ -13355,6 +13374,26 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
+
+/// `_channel`: the joint or the param that `animate NAME` moves. The joint comes first, then the
+/// param, then the DOF of one joint (`anim::animated_joint`).
+fn animate_channel(body: &[Stmt], name: &str, params: &HashSet<&str>, surviving: &HashSet<String>) -> String {
+    if surviving.contains(name) || params.contains(name) {
+        return name.to_string();
+    }
+    let mut named = body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Joint {
+            name: joint,
+            dof: Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }),
+            ..
+        } if surviving.contains(joint) && d == name => Some(joint),
+        _ => None,
+    });
+    match (named.next(), named.next()) {
+        (Some(joint), None) => joint.clone(),
+        _ => name.to_string(),
+    }
+}
 
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)

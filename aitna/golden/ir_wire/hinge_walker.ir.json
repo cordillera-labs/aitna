@@ -574,7 +574,10 @@
       "cyclic": false,
       "dof": "yaw",
       "dof_kind": null,
-      "domain": null,
+      "domain": [
+        -0.5,
+        0.5
+      ],
       "drivers": [
         "scan"
       ],

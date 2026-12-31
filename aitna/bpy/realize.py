@@ -2709,8 +2709,8 @@ def _selected_faces(facesel, bm, mat, patches):
         nv = Vector(mat.xform_dir(tuple(nrm), "covector"))
         if nv.length > 1e-9:
             nv = nv.normalized()
-            facet = _shade.curved([[tuple(v.co) for v in f.verts] for f in polys], patches)
-            polys = [f for f, curved in zip(polys, facet) if not curved
+            facet = _shade.pieces([[tuple(v.co) for v in f.verts] for f in polys], patches)
+            polys = [f for f, piece in zip(polys, facet) if piece is None
                      and f.normal.length > 1e-9 and f.normal.normalized().dot(nv) > 0.966]
             if not polys:
                 raise ValueError(NO_FACE)
