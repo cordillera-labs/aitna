@@ -8327,7 +8327,9 @@ clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That change
 
 **Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
 
-**STATUS — OPEN.** It waits for the new cut of AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`), which must cover it.
+**STATUS — FIXED (2026-12-31).** The fill of a corner took its side from the mean normal of the faces round it. Where the corner sticks
+out, that points the wrong way. The walk round the corner gives the side now. Blender's cut was right. A cut that opens a closed solid
+is an error now. No mesh of the corpus moves.
 
 ```aitna
 fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))
