@@ -1,7 +1,8 @@
 # Value-returning `map` — a uniform codomain
 
 **Date:** 2026-08-16
-**Status:** DESIGN, not started. Nothing here is ratified.
+**Status:** DESIGN, not started. Nothing here is ratified, except the `part` gate of §3.3, which is RULED
+and BUILT (2026-12-31; `DECISIONS.md`, "A `part` is geometry").
 **Revision:** rewritten 2026-08-17 across two plan red-teams and a grammar
 red-team on §3.4. Re-scoped 2026-08-18 so §4 step 1 defers to `TECH_DEBT.md`
 instead of restating it, then corrected against a THIRD plan review whose
@@ -218,7 +219,7 @@ So the bound needs TWO gate sets, and the second is the one that does the work.
 
 | Gate | State today | Reaches |
 |---|---|---|
-| `part` | accepts | the IR wire |
+| `part` | FIXED 2026-12-31 (`vocab.part_error`, ruled by the user) | the IR wire |
 | `surface` | accepts | `finish`/`emboss` |
 | `finish`'s target | accepts (tests `.sort`, never `.elem`) | the wire, the materials layer |
 | `attach`'s subject | FIXED 2026-08-17 (AF-29) | the wire, an `attach` edge |

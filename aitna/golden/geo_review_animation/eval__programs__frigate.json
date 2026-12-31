@@ -1,5 +1,16 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.0251003,
+      "parts": [
+        "manipulator_arm__fore",
+        "manipulator_arm__upper"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 9,
   "ok": true,

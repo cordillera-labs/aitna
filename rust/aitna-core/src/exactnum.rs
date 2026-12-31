@@ -205,11 +205,16 @@ impl Exact {
         Exact::P(vec![(1, Coef::Q(qi(2)))])
     }
 
-    /// The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`).
+    /// The exact value of a numeric literal's TEXT (`12.5`, `.5`, `20%`, `1e-05`).
     pub fn literal(text: &str) -> Result<Exact, String> {
         let (body, ratio) = match text.strip_suffix('%') {
             Some(b) => (b, true),
             None => (text, false),
+        };
+        let bad = || format!("bad numeric literal {text:?}");
+        let (body, exp) = match body.split_once(['e', 'E']) {
+            Some((b, e)) => (b, e.parse::<i32>().map_err(|_| bad())?),
+            None => (body, 0),
         };
         let (ip, fp) = match body.split_once('.') {
             Some((a, b)) => (a, b),
@@ -217,8 +222,10 @@ impl Exact {
         };
         let digits = format!("{ip}{fp}");
         let digits = if digits.is_empty() { "0".to_string() } else { digits };
-        let n: BigInt = digits.parse().map_err(|_| format!("bad numeric literal {text:?}"))?;
+        let mut n: BigInt = digits.parse().map_err(|_| bad())?;
         let mut d = BigInt::from(10u32).pow(fp.len() as u32);
+        let power = BigInt::from(10u32).pow(exp.unsigned_abs());
+        *(if exp < 0 { &mut d } else { &mut n }) *= power;
         if ratio {
             d *= 100;
         }
@@ -882,7 +889,7 @@ pub fn tan_exact(x: &Exact) -> Option<Exact> {
 pub fn turns_num(q: &Num) -> Num {
     q.ex()
         .and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.mul(&Exact::int(2))).ok())
-        .map_or_else(|| Num::from(q.f() * std::f64::consts::TAU), Num::exact)
+        .map_or_else(|| q.mul(&Num::from(std::f64::consts::TAU)), Num::exact)
 }
 
 /// `deg(x)`: x degrees in radians, `x pi / 180` (`exactnum.py::deg`). Exact for an
@@ -892,7 +899,13 @@ pub fn turns_num(q: &Num) -> Num {
 pub fn deg_num(x: &Num) -> Num {
     x.ex()
         .and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))).ok())
-        .map_or_else(|| Num::from(x.f().to_radians()), Num::exact)
+        .map_or_else(
+            || match x.mark() {
+                0 => Num::from(x.f().to_radians()),
+                _ => x.mul(&Num::from(1f64.to_radians())),
+            },
+            Num::exact,
+        )
 }
 
 /// `sqrt` of a nonnegative rational, exact in the field; `None` otherwise.
@@ -974,7 +987,7 @@ pub fn hash01_num(args: &[Num]) -> Result<Num, String> {
                 let r = e.mul(&Exact::int(1000)).map_err(|_| "hash: an input leaves the exact scope".to_string())?;
                 low32(&r.round_half_even())
             }
-            _ => quant_f64(a.f)?,
+            _ => quant_f64(a.f())?,
         });
     }
     let h = hash_mix(&xs);
@@ -991,44 +1004,85 @@ pub fn rand_num(lo: &Num, hi: &Num, seed: &[Num]) -> Result<Num, String> {
 
 /// A scalar of the value layer: an exact value with its (correctly rounded)
 /// lowering `f`, or an INEXACT f64 (`x` is `None`). It dereferences to its
-/// f64, so a consumer that computes in floats reads the lowering.
-#[derive(Clone, Debug)]
+/// f64, so a consumer that computes in floats reads the lowering. A read of a marked
+/// number as an f64 tells the tape that nobody follows it from there.
+#[derive(Clone)]
 pub struct Num {
     f: f64,
     x: Option<Rc<Exact>>,
+    /// The mark of the tape that follows this number ([`crate::link`]), or 0. A marked
+    /// number is INEXACT.
+    t: u32,
+}
+
+impl std::fmt::Debug for Num {
+    fn fmt(&self, w: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        w.debug_struct("Num").field("f", &self.f()).field("x", &self.x).finish()
+    }
 }
 
 impl PartialEq for Num {
     /// Two numbers are equal when their lowerings are (the f64 equality every
     /// existing comparison of `Val`s meant).
     fn eq(&self, o: &Num) -> bool {
-        self.f == o.f
+        self.f() == o.f()
     }
 }
 
 impl serde::Serialize for Num {
     /// A number at a position the wire does not carry exact: its lowering.
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.f.serialize(s)
+        self.f().serialize(s)
     }
 }
 
 impl From<f64> for Num {
     fn from(f: f64) -> Num {
-        Num { f, x: None }
+        Num { f, x: None, t: 0 }
     }
 }
 
 impl std::ops::Deref for Num {
     type Target = f64;
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     fn deref(&self) -> &f64 {
+        self.read();
         &self.f
     }
 }
 
+use crate::link::{self, Op};
+
 impl Num {
     pub fn exact(e: Exact) -> Num {
-        Num { f: e.lower(), x: Some(Rc::new(e)) }
+        Num { f: e.lower(), x: Some(Rc::new(e)), t: 0 }
+    }
+
+    /// The number of the mark `t` ([`crate::link`]).
+    pub(crate) fn marked(f: f64, t: u32) -> Num {
+        Num { f, x: None, t }
+    }
+
+    pub(crate) fn mark(&self) -> u32 {
+        self.t
+    }
+
+    /// The f64 for code that keeps the mark, or that decides nothing with it.
+    pub(crate) fn peek(&self) -> f64 {
+        self.f
+    }
+
+    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    fn read(&self) {
+        if self.t != 0 {
+            link::lose(self.t, std::panic::Location::caller());
+        }
+    }
+
+    /// `op` with its f64 result, where an operand has a mark.
+    pub(crate) fn follow(op: Op, a: &Num, b: Option<&Num>, v: f64) -> Num {
+        Num::marked(v, link::mark(op, (a.t, a.f), b.map(|b| (b.t, b.f)), v))
     }
 
     /// A value-layer number from an integer: exact, else
@@ -1042,7 +1096,9 @@ impl Num {
         Num::exact(Exact::Q(v))
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn f(&self) -> f64 {
+        self.read();
         self.f
     }
 
@@ -1057,7 +1113,8 @@ impl Num {
     /// The same f64 bits and the same exact form ([`Exact::same_repr`]), or both
     /// INEXACT. `==` compares the f64 values alone.
     pub(crate) fn same_repr(&self, o: &Num) -> bool {
-        same_float(self.f, o.f)
+        self.t == o.t
+            && same_float(self.f, o.f)
             && match (&self.x, &o.x) {
                 (None, None) => true,
                 (Some(a), Some(b)) => Rc::ptr_eq(a, b) || a.same_repr(b),
@@ -1070,7 +1127,16 @@ impl Num {
         self.x.as_ref().map_or(0, |x| x.heap_bytes())
     }
 
-    fn bin(&self, o: &Num, ex: impl Fn(&Exact, &Exact) -> Result<Exact, Inexact>, fl: impl Fn(f64, f64) -> f64) -> Num {
+    fn bin(
+        &self,
+        o: &Num,
+        op: Op,
+        ex: impl Fn(&Exact, &Exact) -> Result<Exact, Inexact>,
+        fl: impl Fn(f64, f64) -> f64,
+    ) -> Num {
+        if self.t | o.t != 0 {
+            return Num::follow(op, self, Some(o), fl(self.f, o.f));
+        }
         if let (Some(a), Some(b)) = (&self.x, &o.x) {
             if let Ok(e) = ex(a, b) {
                 return Num::exact(e);
@@ -1080,33 +1146,38 @@ impl Num {
     }
 
     pub fn add(&self, o: &Num) -> Num {
-        self.bin(o, |a, b| a.add(b), |a, b| a + b)
+        self.bin(o, Op::Add, |a, b| a.add(b), |a, b| a + b)
     }
 
     pub fn sub(&self, o: &Num) -> Num {
-        self.bin(o, |a, b| a.sub(b), |a, b| a - b)
+        self.bin(o, Op::Sub, |a, b| a.sub(b), |a, b| a - b)
     }
 
     pub fn mul(&self, o: &Num) -> Num {
-        self.bin(o, |a, b| a.mul(b), |a, b| a * b)
+        self.bin(o, Op::Mul, |a, b| a.mul(b), |a, b| a * b)
     }
 
     /// `self / o`; the caller refuses a zero divisor first.
     pub fn div(&self, o: &Num) -> Num {
-        self.bin(o, |a, b| a.div(b), |a, b| a / b)
+        self.bin(o, Op::Div, |a, b| a.div(b), |a, b| a / b)
     }
 
     pub fn neg(&self) -> Num {
+        if self.t != 0 {
+            return Num::follow(Op::Neg, self, None, -self.f);
+        }
         match &self.x {
             // the lowering of `-x` is `-(lowering of x)`, except that the exact
             // zero lowers to +0.0
-            Some(e) => Num { f: if e.is_zero() { 0.0 } else { -self.f }, x: Some(Rc::new(e.neg())) },
+            Some(e) => Num { f: if e.is_zero() { 0.0 } else { -self.f }, x: Some(Rc::new(e.neg())), t: 0 },
             None => Num::from(-self.f),
         }
     }
 
     /// True for a zero value (an exact zero, or `0.0` / `-0.0`).
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn is_zero(&self) -> bool {
+        self.read();
         match &self.x {
             Some(e) => e.is_zero(),
             None => self.f == 0.0,
@@ -1115,7 +1186,10 @@ impl Num {
 
     /// The sign of `self - o` decided on the exact values, or on the f64 when
     /// either is INEXACT (ruling Q9); `None` for a NaN.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn cmp_num(&self, o: &Num) -> Option<std::cmp::Ordering> {
+        self.read();
+        o.read();
         if let (Some(a), Some(b)) = (&self.x, &o.x) {
             if let Some(s) = a.cmp_exact(b) {
                 return Some(s.cmp(&0));
@@ -1124,10 +1198,12 @@ impl Num {
         self.f.partial_cmp(&o.f)
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn lt(&self, o: &Num) -> bool {
         self.cmp_num(o) == Some(std::cmp::Ordering::Less)
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn gt(&self, o: &Num) -> bool {
         self.cmp_num(o) == Some(std::cmp::Ordering::Greater)
     }
@@ -1135,6 +1211,9 @@ impl Num {
     /// `floor`: an exact integer (on an INEXACT operand it
     /// decides on the f64), else the f64 floor.
     pub fn floor(&self) -> Num {
+        if self.t != 0 {
+            return Num::follow(Op::Floor, self, None, self.f.floor());
+        }
         match &self.x {
             Some(e) => Num::exact(Exact::big(e.floor())),
             None if self.f.is_finite() => {
@@ -1145,6 +1224,9 @@ impl Num {
     }
 
     pub fn ceil(&self) -> Num {
+        if self.t != 0 {
+            return Num::follow(Op::Ceil, self, None, self.f.ceil());
+        }
         match &self.x {
             Some(e) => Num::exact(Exact::big(e.ceil())),
             None if self.f.is_finite() => {
@@ -1155,6 +1237,9 @@ impl Num {
     }
 
     pub fn abs(&self) -> Num {
+        if self.t != 0 {
+            return Num::follow(Op::Abs, self, None, self.f.abs());
+        }
         match &self.x {
             Some(e) if e.sign() < 0 => self.neg(),
             Some(_) => self.clone(),
@@ -1162,16 +1247,46 @@ impl Num {
         }
     }
 
-    /// Python `round(x)` (half to even) as an i64.
-    pub fn round_i64(&self) -> i64 {
-        match &self.x {
-            Some(e) => e.round_half_even().to_i64().unwrap_or(i64::MAX),
-            None => self.f.round_ties_even() as i64,
+    /// Python `min(self, o)` or `max(self, o)`, which keeps `self` on a tie.
+    pub fn pick(self, o: Num, max: bool) -> Num {
+        if self.t | o.t != 0 {
+            let first = if max { o.f <= self.f } else { o.f >= self.f };
+            let v = if first { self.f } else { o.f };
+            return Num::follow(if max { Op::Max } else { Op::Min }, &self, Some(&o), v);
+        }
+        let other = if max { o.gt(&self) } else { o.lt(&self) };
+        if other {
+            o
+        } else {
+            self
         }
     }
 
+    /// Python `round(x)` (half to even) as an i64.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    pub fn round_i64(&self) -> i64 {
+        let n = match &self.x {
+            Some(e) => e.round_half_even().to_i64().unwrap_or(i64::MAX),
+            None => self.f.round_ties_even() as i64,
+        };
+        // the caller knows the whole number and not the value, so a tape can hold it
+        if self.t != 0 && !link::rounds(self.t, self.f, n) {
+            self.read();
+        }
+        n
+    }
+
+    /// [`Num::round_i64`] for a count of `head`: a value with a fraction is an error.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    pub(crate) fn count(&self, head: &str, name: &str) -> Result<i64, String> {
+        let n = self.round_i64();
+        crate::signatures::built_count(head, name, self.peek()).map(|_| n)
+    }
+
     /// Python `int(x)` (toward zero) as an i64.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn trunc_i64(&self) -> i64 {
+        self.read();
         match &self.x {
             Some(e) => e.trunc().to_i64().unwrap_or(i64::MAX),
             None => self.f.trunc() as i64,
@@ -1179,7 +1294,9 @@ impl Num {
     }
 
     /// The exact 6.0 wire form, or the f64 of an INEXACT value.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn wire(&self) -> Value {
+        self.read();
         match &self.x {
             Some(e) => e.to_wire(),
             None => json!(self.f),
@@ -1213,10 +1330,27 @@ pub fn param_wire(n: &Num) -> Value {
 
 /// A vector of the value layer: the lowering of each component, and its
 /// exact value where it is exact. It dereferences to the f64 lowerings.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub struct NumVec {
     f: Vec<f64>,
     x: Option<Rc<Vec<Option<Exact>>>>,
+    /// The mark of each component, where one has a mark ([`crate::link`]).
+    t: Option<Rc<Vec<u32>>>,
+}
+
+impl std::fmt::Debug for NumVec {
+    fn fmt(&self, w: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.read();
+        w.debug_struct("NumVec").field("f", &self.f).field("x", &self.x).finish()
+    }
+}
+
+impl PartialEq for NumVec {
+    fn eq(&self, o: &NumVec) -> bool {
+        self.read();
+        o.read();
+        self.f == o.f && self.x == o.x
+    }
 }
 
 impl PartialEq for Exact {
@@ -1227,44 +1361,68 @@ impl PartialEq for Exact {
 
 impl From<Vec<f64>> for NumVec {
     fn from(f: Vec<f64>) -> NumVec {
-        NumVec { f, x: None }
+        NumVec { f, x: None, t: None }
     }
 }
 
 impl std::ops::Deref for NumVec {
     type Target = Vec<f64>;
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     fn deref(&self) -> &Vec<f64> {
+        self.read();
         &self.f
     }
 }
 
 impl serde::Serialize for NumVec {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.read();
         self.f.serialize(s)
     }
 }
 
 impl NumVec {
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    fn read(&self) {
+        for t in self.t.iter().flat_map(|t| t.iter()) {
+            if *t != 0 {
+                link::lose(*t, std::panic::Location::caller());
+            }
+        }
+    }
+
+    /// The f64 values, for code that decides nothing with them.
+    pub(crate) fn peek(&self) -> &[f64] {
+        &self.f
+    }
+
+    /// The number of the components.
+    pub fn count(&self) -> usize {
+        self.f.len()
+    }
+
     pub fn from_nums(v: Vec<Num>) -> NumVec {
         let f: Vec<f64> = v.iter().map(|n| n.f).collect();
+        let t = v.iter().any(|n| n.t != 0).then(|| Rc::new(v.iter().map(|n| n.t).collect()));
         if v.iter().any(|n| n.x.is_some()) {
             let x = v.into_iter().map(|n| n.x.map(|e| (*e).clone())).collect();
-            NumVec { f, x: Some(Rc::new(x)) }
+            NumVec { f, x: Some(Rc::new(x)), t }
         } else {
-            NumVec { f, x: None }
+            NumVec { f, x: None, t }
         }
     }
 
     pub fn num(&self, i: usize) -> Num {
         match self.x.as_ref().and_then(|x| x[i].clone()) {
-            Some(e) => Num { f: self.f[i], x: Some(Rc::new(e)) },
-            None => Num::from(self.f[i]),
+            Some(e) => Num { f: self.f[i], x: Some(Rc::new(e)), t: 0 },
+            None => Num::marked(self.f[i], self.t.as_ref().map_or(0, |t| t[i])),
         }
     }
 
     /// [`Num::same_repr`] of each component.
     pub(crate) fn same_repr(&self, o: &NumVec) -> bool {
-        self.f.len() == o.f.len()
+        self.t == o.t
+            && self.f.len() == o.f.len()
             && self.f.iter().zip(&o.f).all(|(a, b)| same_float(*a, *b))
             && match (&self.x, &o.x) {
                 (None, None) => true,
@@ -1379,6 +1537,11 @@ mod tests {
         assert_eq!(lit("12.5").lower(), 12.5);
         assert_eq!(lit(".5").lower(), 0.5);
         assert_eq!(lit("20%").lower(), 0.2);
+        for (e, d) in [("1e-05", "0.00001"), ("1.5E3", "1500"), (".5e+1", "5"), ("0e9", "0"), ("2.5e1%", "25%")] {
+            assert!(lit(e) == lit(d), "{e} is {d}");
+        }
+        assert_eq!(lit("1e300").lower(), 1e300);
+        assert_eq!(lit("1e-300").lower(), 1e-300);
         let s = lit("0.1").add(&lit("0.2")).unwrap();
         assert_eq!(s.lower(), 0.3);
         assert!(s == lit("0.3"));

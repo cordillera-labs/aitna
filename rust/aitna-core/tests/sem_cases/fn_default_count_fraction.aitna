@@ -1,0 +1,4 @@
+fn row(n: count = 2.5): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }
+s = shape {
+  part a = row(3)
+}

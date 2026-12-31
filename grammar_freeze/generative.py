@@ -42,6 +42,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -135,6 +136,7 @@ def _last_bits(diff) -> bool:
 def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
     glb = path + ".glb"
     try:
+        # no `--merge` option: the random programs test the default merge too
         # the size of a baked texture changes no verdict, and 256 px is the cheapest
         p = subprocess.run([binary, "export", "glb", path, "-o", glb, "--json",
                             "--texture-size", "256"],
@@ -219,6 +221,27 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
     return sorted(set(out))
 
 
+def respell(src: str, seed: int) -> str:
+    """The program with some of its numbers in the form `2.5e-1`. No value changes, and each
+    number is exact, so no result may change (AF-445)."""
+    from aitna.lexer_postfreeze import lex
+    rng, lines = random.Random(seed), src.split("\n")
+    for t in reversed([t for t in lex(src) if t.kind == "NUM"]):
+        if rng.random() > 0.25:
+            continue
+        body, ratio = t.val.rstrip("%"), t.val[len(t.val.rstrip("%")):]
+        whole, _, frac = body.partition(".")
+        g = rng.randrange(4)                        # the digits after the point
+        digits = (whole + frac).rjust(g + 1, "0")
+        e = g - len(frac)
+        shown = digits[:len(digits) - g] + ("." + digits[-g:] if g else "")
+        sign = "-" if e < 0 else rng.choice(["", "+"])
+        text = f"{shown}{rng.choice('eE')}{sign}{abs(e):0{rng.choice([1, 2])}d}{ratio}"
+        at, line = t.col - 1, lines[t.line - 1]
+        lines[t.line - 1] = line[:at] + text + line[at + len(t.val):]
+    return "\n".join(lines)
+
+
 def run_chunk(job: tuple[str, list[int]]) -> list[tuple[int, str, list[tuple[str, str]]]]:
     """`(seed, source, findings)` for each seed of one chunk."""
     from aitna import fuzz as F
@@ -228,6 +251,7 @@ def run_chunk(job: tuple[str, list[int]]) -> list[tuple[int, str, list[tuple[str
         progs = []
         for s in seeds:
             name, src = F.generate(s)
+            src = respell(src, s)
             path = os.path.join(tmp, f"{s:09d}.aitna")
             with open(path, "w") as fh:
                 fh.write(src)

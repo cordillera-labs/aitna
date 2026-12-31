@@ -1,0 +1,196 @@
+# Named clips and modes: which movements belong together
+
+**Status:** UNRATIFIED. The user gave the direction on 2026-12-31 and asked for this plan. The spelling waits for a
+choice of the user and an eval. Nothing is built.
+
+The direction, in the words of the user: "A flexible humanoid has dof such that they could clip through themselves if
+that were physically possible but that doesn't make those dof unphysical."
+
+## 1. The problem
+
+The range of a joint says how far THAT joint goes. The review reads the ranges as a promise about all joints
+together. For a crane this is correct. For a body with two arms it is not: each arm can reach the place of the other,
+and no fault follows from it.
+
+Measured on `main` 97ca13c17 with two arms that can each swing in front of a body:
+
+```aitna
+joint swing_left = hinge left to: (axis(segment((-0.08, 0.08, 0.3), (-0.08, 0.08, 0.2)))) -> a: angle in 0..2.4 rest: 0
+joint swing_right = hinge right to: (axis(segment((0.08, 0.08, 0.2), (0.08, 0.08, 0.3)))) -> b: angle in 0..2.4 rest: 0
+animate swing_left once period: 2
+animate swing_right once period: 2
+```
+
+| tool | what it does today | result |
+|---|---|---|
+| `review --tier=animation` | plays all channels at one time | `W-CLASH` at `swing_left≈2.20, swing_right≈2.20` |
+| `review --tier=mechanism` | moves each axis alone to its two ends, then reads 16 points in the box of ALL axes | the same `W-CLASH` |
+| `export glb` | writes one clip `once` with both arms (all that repeats goes to one clip `loop`) | an engine can not play one arm alone |
+
+The text of the warning says "a real mechanism never sweeps one part through another". For this model that is false.
+
+Three effects follow.
+
+1. **The author writes interlocks for the tool.** The author of a large machine with several clips reported this: the
+   formulas hold factors that switch off the other clips and the sliders while one clip plays. The motion does not need them.
+2. **The program can not say what its clips are.** `--clip lap=pace` is an option of one command. The review, the
+   editor and the viewer do not see it.
+3. **A sample in the box of all axes says little.** 16 points in a box with 20 axes leave most pairs of
+   joints untested. 16 points in a mode with three axes are a real test.
+
+A defect found on the way: two `animate` lines for one joint, `once period: 2` and then `over 2.4..0 once period: 1`,
+pass `check`, and the export drops the first with no message (AF-478). With clips the two lines are legal, one in each
+clip. In one clip they become an error.
+
+## 2. What it means
+
+`Q` is the set of all values of the free axes: the params with a range that drive a joint or a size, and the
+joints with a free DOF (`review/clash.rs::domain_box`). `q₀` is the rest value of each axis.
+
+- A **clip** `c` is a path `γ_c : [0, T_c] → Q`. An axis that the clip does not name stays at `q₀`.
+- A **mode** `M` is a set of axes with a range for each. It states a box `B_M`: the axes of `M` take each value of their
+  ranges in each combination, and the others stay at `q₀`.
+
+The review then asks for no clash on the set
+
+```text
+R = ⋃ γ_c  ∪  ⋃ B_M  ∪  ⋃ᵢ Lᵢ      Lᵢ = axis i over its range, the others at q₀
+```
+
+A pose outside `R` is POSSIBLE and nobody PROMISED it. The two words are the whole idea.
+
+| where two parts meet | today | proposal |
+|---|---|---|
+| in a clip | `W-CLASH` | `W-CLASH`, and it names the clip |
+| in a mode | `W-CLASH` | `W-CLASH`, and it names the mode |
+| one axis alone | `W-CLASH` | `W-CLASH` |
+| only in a combination that no mode states | `W-CLASH` | `I-REACH`: "`left` can reach `right` when `swing_left` and `swing_right` are both above 1.9" |
+
+**A model with no mode keeps the test of today:** the box of all axes, with `W-CLASH`. The report adds one line: "no
+mode is declared, so each combination was tested". So a simple mechanism loses nothing, and no fault gets quieter by
+an omission.
+
+**An axis alone stays a warning.** A knee that goes through its own thigh has a wrong range.
+
+`I-REACH` needs the poses of the full box. The sweep of today gives them; only the grade changes.
+
+## 3. The spellings
+
+`clip`, `mode` and `motion` are no names of anything in the 383 programs of the corpus. `clip x = …` and `mode x = …`
+are parse errors today. Each example says the same: two clips and one mode.
+
+### A. Lists: name the channels that go together
+
+```text
+animate swing_left once period: 2
+animate swing_right once period: 2
+animate breath loop period: 4
+
+clip wave = [swing_left, breath]
+clip point = [swing_right, breath]
+mode carry = [waist, swing_left over 0..1.2, swing_right over 0..1.2]
+```
+
+- Short, and it is the list that `finish [a, b]` and `break [a, b]` have. An older eval of names already gave
+  `clip walk: gait, bob` (DECISIONS, "Naming decisions on the language surface").
+- One joint has one `animate`, so it can not move in two ways in two clips. A door that opens in one clip and
+  closes in another needs two clock params.
+
+### B. Blocks: the motion stands inside its clip
+
+```text
+clip wave = {
+  animate swing_left once period: 2
+  animate breath loop period: 4
+}
+clip point = {
+  animate swing_right once period: 2
+  animate breath loop period: 4
+}
+mode carry = [waist, swing_left over 0..1.2, swing_right over 0..1.2]
+```
+
+- One joint can move in two ways in two clips. This is what a door, a gripper and a walk cycle need.
+- What a clip does is in one place. A motion that two clips share stands there two times.
+- An `animate` outside each block keeps its meaning of today.
+
+### C. A label on each `animate`, and a `where` for the mode
+
+```text
+animate swing_left once period: 2 clip: wave
+animate swing_right once period: 2 clip: point
+animate breath loop period: 4 clip: [wave, point]
+where clear(waist, swing_left, swing_right)
+```
+
+- The smallest change: one more argument, and one more predicate for `where`.
+- A clip has no line of its own, so a wrong name makes a new clip with no message. The mode has no name, so the
+  viewer and a report can not name it.
+
+**Recommendation: B for clips, and the list for modes.** B is the only one in which a joint can open in one clip and
+close in another. A is the second choice.
+
+### A value that a mode holds
+
+A tool comes out of a forearm only when the arm is raised. A mode can hold an axis at a value:
+
+```text
+mode work = [tool_out, waist, arm_raise = 1]
+```
+
+`= 1` holds the axis, `over a..b` gives a smaller range, and a name alone takes the full range. With this the review tests
+the tool with the arm raised, and the program needs no interlock in its formulas. A clip block can take the same line.
+
+## 4. What each tool does with it
+
+- **`export glb`** writes each clip with its name. `--clip` on the command line still works and wins over the program.
+  With no clip in the program, the file is as today: `loop` and `once`.
+- **`review --tier=animation`** plays the clips of the file, one after the other (question 2 of section 8). The review and the export must read ONE
+  list, or they part again.
+- **`review --tier=mechanism`** reads `R` of section 2.
+- **`--only=NAME`** reviews one clip or one mode: fast work on one movement of a large model.
+- **The viewer and the editor** show a button for each clip, and a group of sliders for each mode.
+- **The GLB** carries the modes in `extras`, so a game or a controller can read which movements are safe together.
+- **A shape inside another shape** brings its clips and modes. The host names them through the instance:
+  `mode reach = [waist, gripper.work]`. The channels of an instance that no clip of the host names behave as today.
+
+## 5. What this does not say
+
+- **An engine can blend two clips.** The pose between them is in no clip and in no mode. A mode that holds the axes of
+  both covers it.
+- **Order and conditions** ("first the arm, then the tool") are the state of a game. Operational semantics §9.1
+  keeps state out of the language. A mode states a set of poses and no order.
+- **A clean result is a sample.** A thin part can pass another between two poses (DEFERRED, "Continuous-time animation
+  interference").
+
+## 6. The eval, before any code
+
+Haiku and Sonnet, cold, one shot, as for `break` and named choices.
+
+1. **Guess** (no description of the feature): "this robot has a wave clip and a point clip; its arms may cross". Count which
+   spelling and which word come.
+2. **Use** (one page of docs for A and one for B): a gripper that opens and closes, a machine with two arms, a crane.
+   Measure: does it parse, are the clips correct, does the author see that a crane needs no mode.
+3. **Repair**: give an author an `I-REACH` and a `W-CLASH`, and see whether the first makes them cut a correct range.
+
+The words are part of the test: `mode` against `motion` and `range`, because `loop` and `once` are also called modes in
+the spec.
+
+## 7. The steps
+
+| step | content | needs |
+|---|---|---|
+| 0 | AF-478: a second `animate` of one joint is an error, in both kernels | nothing |
+| 1 | the eval | a choice of the spellings |
+| 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip alone | the ruling |
+| 3 | `mode`, `I-REACH`, `--only` in both kernels | step 2 |
+| 4 | buttons and slider groups in the viewer and the editor; `extras` in the GLB; docs | step 3 |
+
+## 8. Open questions for the user
+
+1. The spelling: B with the list for modes, or another one?
+2. With no clip in the program, the export writes `loop` and `once`. Should the review play these two apart, as the file
+   has them? A beacon that turns while a door opens is then not tested with the door. My recommendation: play the
+   `loop` channels under each `once` clip, because an engine does the same.
+3. Is `I-REACH` a note in each review, or only with an option? My recommendation: one line with the count, and the list
+   with an option, because a humanoid can have many.

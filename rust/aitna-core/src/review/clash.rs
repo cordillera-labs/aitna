@@ -55,6 +55,17 @@
 //! lower bound, so a decided `D(s) − rest` states no more than the motion created.
 //! Only a pair that penetrates in motion AND at rest pays for the search.
 //!
+//! ## The rest pose is a pose too
+//!
+//! `W-OVERLAP` leaves out a part that a joint carries (DECISIONS, "`W-OVERLAP` asks
+//! UNRELATED pairs only"): its seat can prescribe an overlap. But a joint whose `rest:` is
+//! not 0 has MOVED the part from where it is drawn, and the penetration that this creates
+//! is no seat (AF-423). So the plan starts with the rest pose, and its baseline is the
+//! parts as drawn: each DOF at 0. It does not need an animation.
+//!
+//! One case is silent: the poses move the pair, and no pose changes the overlap ([`kept`]).
+//! A wheel that a `rest:` presses into the road and that then turns has no fault to see.
+//!
 //! ## Each witness is confirmed
 //!
 //! The parity walk of [`inside`] merges two crossings that are closer than
@@ -72,7 +83,8 @@
 //! 2. `mechanism` only: the box of DOF domains. Each domained driver param and
 //!    each domained joint with no driver is one axis. Each axis goes to its two
 //!    ends with the others at rest, and then [`ClashSamples::domain`] points of a
-//!    Kronecker sequence with the golden ratio fill the box.
+//!    Kronecker sequence with the golden ratio fill the box. An axis of a `count` or
+//!    an `index` takes the nearest whole number.
 //!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
 //! verdict at ANY count, so a new default is a tuning choice.
@@ -108,12 +120,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::anim::{self, Bucket, Channel};
-use crate::ir::AssetIR;
+use crate::ir::{AssetIR, JointNode};
 use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use crate::rigmath;
 
-use super::coverage::{direct_joint, Motion, NotRun, Reason};
+use super::coverage::{Motion, NotRun, Reason};
 use super::{
     aabb, cross, dist, dot, inside, obj_name, overlap_depth, solid_of, sub, tri_of, Advisory, Bvh,
     BvhNode, Island, Tier,
@@ -148,6 +160,8 @@ pub struct Clash {
     pub rest: f64,
     /// The pose of `depth`, as the channel values the author can type.
     pub at: String,
+    /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
+    pub still: bool,
 }
 
 /// One pose of the plan: the DOF of every joint, and the author's words for it.
@@ -160,6 +174,15 @@ struct Pose {
     /// The DOFs of the same model at rest. The first one whose relative map
     /// differs from the pose is the baseline of a pair.
     rest: Vec<HashMap<String, f64>>,
+    /// The rest pose itself, against the parts as drawn ([`drawn`]).
+    still: bool,
+}
+
+/// The DOF of each joint with the parts AS DRAWN: 0, and for a `travel` joint its rest,
+/// because its part has no other place than the one on the rail.
+fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
+    let at = |j: &JointNode| if j.kind == "travel" { j.rest } else { 0.0 };
+    ir.joints.iter().map(|j| (j.id.clone(), at(j))).collect()
 }
 
 /// The poses, and the models that a param of the sweep builds in another shape.
@@ -171,7 +194,7 @@ pub(super) struct Plan {
 impl Plan {
     /// The poses that keep the meshes of the review, each with its label.
     pub(super) fn same_meshes(&self) -> impl Iterator<Item = (&HashMap<String, f64>, &str)> {
-        self.poses.iter().filter(|p| p.size == 0).map(|p| (&p.dofs, p.label.as_str()))
+        self.poses.iter().filter(|p| p.size == 0 && !p.still).map(|p| (&p.dofs, p.label.as_str()))
     }
 }
 
@@ -186,13 +209,14 @@ struct Mover<'a> {
 }
 
 /// The channels that move a joint, by name, on their shared loop.
-fn movers<'a>(ir: &'a AssetIR, channels: &'a [Channel]) -> Vec<Mover<'a>> {
+fn movers(channels: &[Channel]) -> Vec<Mover<'_>> {
     let mut out: Vec<Mover> = channels
         .iter()
         .filter_map(|c| {
-            let joint = direct_joint(ir, &c.name);
-            (joint.is_some() || c.bucket == Bucket::Coupled)
-                .then_some(Mover { channel: c, joint, cycles: 1 })
+            // `resolve_channels` says which joint a name drives.
+            let keyed = c.bucket == Bucket::JointKeyed;
+            let joint = c.targets.first().filter(|_| keyed).map(String::as_str);
+            (keyed || c.bucket == Bucket::Coupled).then_some(Mover { channel: c, joint, cycles: 1 })
         })
         .collect();
     out.sort_by(|a, b| a.channel.name.cmp(&b.channel.name));
@@ -209,6 +233,16 @@ struct Axis {
     hi: f64,
     /// A driver param. Else the axis is a joint's own DOF.
     driver: bool,
+    /// A param of kind `count` or `index`, which has no value between two whole numbers.
+    whole: bool,
+}
+
+impl Axis {
+    /// The value at the share `u` of the interval.
+    fn at(&self, u: f64) -> f64 {
+        let v = self.lo + (self.hi - self.lo) * u;
+        if self.whole { (v + 0.5).floor() } else { v }
+    }
 }
 
 /// The DOF domain box, by name.
@@ -224,13 +258,15 @@ fn domain_box(ir: &AssetIR) -> BTreeMap<String, Axis> {
         let ends = p.get("domain").and_then(|v| v.as_array()).map(Vec::as_slice);
         if let Some([lo, hi]) = ends {
             if let (Some(lo), Some(hi)) = (lo.as_f64(), hi.as_f64()) {
-                out.insert(d.clone(), Axis { lo, hi, driver: true });
+                let kind = p.get("kind").and_then(|k| k.as_str()).unwrap_or_default();
+                let whole = ["count", "index"].iter().any(|k| kind.eq_ignore_ascii_case(k));
+                out.insert(d.clone(), Axis { lo, hi, driver: true, whole });
             }
         }
     }
     for j in ir.joints.iter().filter(|j| j.drivers.is_empty()) {
         if let Some([lo, hi]) = j.domain.as_deref() {
-            out.insert(j.id.clone(), Axis { lo: *lo, hi: *hi, driver: false });
+            out.insert(j.id.clone(), Axis { lo: *lo, hi: *hi, driver: false, whole: false });
         }
     }
     out
@@ -251,10 +287,14 @@ fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
                 && x.kind == y.kind
                 && x.parent == y.parent
                 && x.path_pieces == y.path_pieces
+                && x.rail_turn == y.rail_turn
                 && (x.path_pieces.is_some() || (x.pivot == y.pivot && x.axis == y.axis))
         })
         && a.parts.iter().zip(&b.parts).all(|(x, y)| x.id == y.id && x.owner == y.owner && x.geo == y.geo)
 }
+
+/// The DOF of every joint, and the model as [`Pose::size`] counts it.
+type Modelled = (HashMap<String, f64>, usize);
 
 /// Builds the plan. A driver param re-enters the compile, which is how a nested or
 /// imported coupled DOF resolves in its own scope. All drivers of one pose bind
@@ -263,21 +303,30 @@ struct Planner<'a> {
     ir: &'a AssetIR,
     motion: &'a Motion<'a>,
     plan: Plan,
+    /// The answers of [`Planner::model`], by the bits of the values: a wave has each value
+    /// two times in a loop.
+    known: HashMap<Vec<(String, u64)>, Modelled>,
 }
 
 impl Planner<'_> {
     /// The compile at `drivers`, and its model.
-    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<(HashMap<String, f64>, usize), String> {
+    fn model(&mut self, drivers: &[(&str, f64)]) -> Result<Modelled, String> {
         if drivers.is_empty() {
             return Ok((rests(self.ir), 0));
+        }
+        let key: Vec<_> = drivers.iter().map(|(d, v)| (d.to_string(), v.to_bits())).collect();
+        if let Some(known) = self.known.get(&key) {
+            return Ok(known.clone());
         }
         let ir = self.motion.compile(drivers)?;
         let dofs = rests(&ir);
         let known = std::iter::once(self.ir).chain(&self.plan.sizes).position(|m| same_model(m, &ir));
-        Ok((dofs, known.unwrap_or_else(|| {
+        let size = known.unwrap_or_else(|| {
             self.plan.sizes.push(ir);
             self.plan.sizes.len()
-        })))
+        });
+        self.known.insert(key, (dofs.clone(), size));
+        Ok((dofs, size))
     }
 
     /// Add one pose. `sizes` holds the drivers that build another model.
@@ -298,7 +347,7 @@ impl Planner<'_> {
             rest.push(rests(&self.motion.compile(&held)?));
         }
         rest.push(rests(self.ir));
-        self.plan.poses.push(Pose { dofs, label, size, rest });
+        self.plan.poses.push(Pose { dofs, label, size, rest, still: false });
         Ok(())
     }
 }
@@ -312,9 +361,21 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let mut out = Planner { ir, motion, plan: Plan { poses: Vec::new(), sizes: Vec::new() } };
+    let plan = Plan { poses: Vec::new(), sizes: Vec::new() };
+    let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
-    let movers = movers(ir, channels);
+    let (now, was) = (rests(ir), drawn(ir));
+    if now != was {
+        out.plan.poses.push(Pose {
+            dofs: now,
+            label: "the rest pose".into(),
+            size: 0,
+            rest: vec![was],
+            still: true,
+        });
+    }
+
+    let movers = movers(channels);
     let n = rigmath::fair_count(samples.path, movers.iter().map(|m| m.cycles));
     let tracks: Vec<Vec<f64>> = movers
         .iter()
@@ -351,7 +412,7 @@ pub(super) fn plan(
     // A periodic size has the model of the rest at both ends.
     for (name, a) in axes.iter().filter(|(_, a)| a.driver) {
         if !sizes.contains(name.as_str())
-            && !same_model(ir, &motion.compile(&[(name, a.lo + (a.hi - a.lo) * GOLDEN)])?)
+            && !same_model(ir, &motion.compile(&[(name, a.at(GOLDEN))])?)
         {
             sizes.insert(name);
         }
@@ -360,13 +421,35 @@ pub(super) fn plan(
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
         for (k, (name, a)) in axes.iter().enumerate() {
             let u = ((i + 1) as f64 * ((k + 1) as f64 * GOLDEN)) % 1.0;
-            let v = a.lo + (a.hi - a.lo) * u;
+            let v = a.at(u);
             if a.driver { &mut drivers } else { &mut joints }.push((name.as_str(), v));
             label.push(format!("{name}≈{v:.2}"));
         }
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
     Ok(out.plan)
+}
+
+/// The DOFs with a range that this review does not sweep, below the `mechanism` tier: each
+/// one that no channel in `channels` moves. The `standard` tier sweeps none, so it gives no
+/// channel here.
+pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
+    let mut still = domain_box(ir);
+    for m in movers(channels) {
+        still.remove(m.joint.unwrap_or(&m.channel.name));
+    }
+    let names: Vec<&str> = still.keys().map(String::as_str).collect();
+    (!names.is_empty() && ir.parts.len() > 1).then(|| NotRun {
+        code: "W-CLASH".into(),
+        reason: Reason::Tier,
+        msg: format!(
+            "{} can move ({}{}), and this tier does not sweep the range. The `mechanism` tier does",
+            if names.len() == 1 { "1 joint or param".into() } else { format!("{} joints or params", names.len()) },
+            names[..names.len().min(4)].join(", "),
+            if names.len() > 4 { ", …" } else { "" }
+        ),
+        pairs: Vec::new(),
+    })
 }
 
 /// The DOFs that declare no domain: the `mechanism` tier asks for their whole
@@ -459,7 +542,7 @@ fn moved(s: &Island, m: &Mat4) -> Island {
     let verts: Vec<Vec3> = s.verts.iter().map(|&v| m.xform_point(v)).collect();
     let (lo, hi) = aabb(&verts);
     let bvh = s.bvh.as_ref().map(|t| t.refit(&verts, &s.tris));
-    Island { verts, tris: s.tris.clone(), lo, hi, owner: 0, bvh }
+    Island { verts, tris: s.tris.clone(), lo, hi, bvh }
 }
 
 /// Is `p` inside the solid by its WINDING NUMBER: the solid angle of the whole
@@ -544,15 +627,24 @@ fn rest_depth(a: &Island, b: &Island, floor: f64, enough: f64, slack: f64) -> f6
         return floor;
     }
     let mut best = floor;
+    // The climb stays in the shared box and takes at most CLIMB_STEPS (AF-435). The ray of
+    // `inside` can be wrong along an edge, and outside the solids the distance grows
+    // without end: on `hangar_lamp` with `tilt = 0` the climb never came back. A climb
+    // that the limit stops gives a lower bound, as each other climb does.
     let climb = |mut p: Vec3, mut v: f64, mut step: f64, best: &mut f64| {
-        while step > 0.25 * slack {
+        for _ in 0..CLIMB_STEPS {
+            if step <= 0.25 * slack {
+                break;
+            }
             let next = (0..6)
                 .map(|k| {
                     let mut q = p;
                     q[k / 2] += if k % 2 == 0 { step } else { -step };
                     (value(q), q)
                 })
-                .filter(|((d, both), _)| *both && *d > v)
+                .filter(|((d, both), q)| {
+                    *both && *d > v && (0..3).all(|k| q[k] >= lo[k] && q[k] <= hi[k])
+                })
                 .max_by(|x, y| x.0 .0.total_cmp(&y.0 .0));
             match next {
                 Some(((d, _), q)) => (p, v) = (q, d),
@@ -605,6 +697,7 @@ fn models<'a>(
     ir: &'a AssetIR,
     sizes: &'a [AssetIR],
     locals: &[(usize, Mesh)],
+    shapes: &super::Shapes,
 ) -> (Vec<Model<'a>>, Vec<Body>, BTreeMap<String, String>) {
     let mut bodies: Vec<Body> = Vec::new();
     let mut known: HashMap<&str, Vec<(&serde_json::Value, Option<usize>)>> = HashMap::new();
@@ -635,22 +728,30 @@ fn models<'a>(
         let name = part.split_once(':').map_or(part, |(_, name)| name);
         failed.entry(name.to_string()).or_insert_with(|| why.to_string());
     }
+    // the shapes that the loop below realizes
+    let mut new: Vec<&serde_json::Value> = Vec::new();
+    for p in std::iter::once(ir).chain(sizes).flat_map(|m| &m.parts) {
+        let here = known.get(p.id.as_str()).is_some_and(|v| v.iter().any(|(g, _)| **g == p.geo));
+        if !here {
+            new.push(&p.geo);
+        }
+    }
+    shapes.fill(&new, false);
     for m in std::iter::once(ir).chain(sizes) {
         let joints = anim::joints_of(m);
         let ids: HashSet<&str> = m.joints.iter().map(|j| j.id.as_str()).collect();
         let mut slots = BTreeMap::new();
         for p in &m.parts {
-            let shapes = known.entry(&p.id).or_default();
-            let body = match shapes.iter().find(|(g, _)| **g == p.geo) {
+            let seen = known.entry(&p.id).or_default();
+            let body = match seen.iter().find(|(g, _)| **g == p.geo) {
                 Some((_, b)) => *b,
                 None => {
                     let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || {
                         format!("W-CLASH {}", p.id)
                     });
-                    let mesh = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        crate::realize::realize_value(&p.geo)
-                    }))
-                    .unwrap_or_else(|_| Err("panic in the realizer".into()));
+                    let made = shapes.get(&p.geo, false);
+                    let mesh = made.get().and_then(|m| m.mesh());
+                    let mesh = mesh.unwrap_or_else(|| Err("panic in the realizer".into()));
                     let b = match mesh {
                         Ok(mesh) => mesh.and_then(|mesh| add(&mesh)),
                         Err(why) => {
@@ -658,7 +759,7 @@ fn models<'a>(
                             None
                         }
                     };
-                    shapes.push((&p.geo, b));
+                    seen.push((&p.geo, b));
                     b
                 }
             };
@@ -688,8 +789,9 @@ pub(super) fn sweep(
     plan: &Plan,
     tier: Tier,
     ceiling: u64,
+    shapes: &super::Shapes,
 ) -> Swept {
-    let (models, bodies, failed) = models(ir, &plan.sizes, locals);
+    let (models, bodies, failed) = models(ir, &plan.sizes, locals, shapes);
     let at: Vec<Placed> = plan
         .poses
         .iter()
@@ -729,7 +831,19 @@ pub(super) fn sweep(
         match found {
             _ if !whole => refused.push(j.parts),
             Some((depth, s, rest)) => {
-                hits.push(Clash { parts: j.parts, depth, rest, at: plan.poses[s].label.clone() });
+                let pose = &plan.poses[s];
+                if pose.still {
+                    match kept(&bodies, &j.parts, &at, s, &mut work, ceiling) {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(Refused) => {
+                            refused.push(j.parts);
+                            continue;
+                        }
+                    }
+                }
+                let (at, still) = (pose.label.clone(), pose.still);
+                hits.push(Clash { parts: j.parts, depth, rest, at, still });
             }
             None => {}
         }
@@ -753,6 +867,55 @@ fn relative(w: &HashMap<String, Mat4>, a: &str, b: &str) -> Mat4 {
     at(b).ortho_inverse().matmul(&at(a))
 }
 
+/// The penetration that a tier grants to two parts.
+fn tolerance(a: &Body, b: &Body, tier: Tier) -> f64 {
+    let small = a.diag.min(b.diag);
+    if tier >= Tier::Mechanism {
+        1e-5_f64.max(5e-4 * small)
+    } else {
+        2e-4_f64.max(0.02 * small)
+    }
+}
+
+/// Do the poses move the pair, and does each one keep the overlap of the rest pose `s`? A
+/// change is a [`measure`] that fires from the rest pose to the other, or back, over the
+/// surface tolerance at each tier: the corners of a bent arm change by 1 to 2 % of the part,
+/// and a round wheel by less than 0.05 %. A pose with another mesh is a change.
+fn kept(
+    bodies: &[Body],
+    parts: &[String; 2],
+    at: &[Placed],
+    s: usize,
+    work: &mut u64,
+    ceiling: u64,
+) -> Result<bool, Refused> {
+    let place = |w: &Placed| {
+        let (a, b) = (w.model.slots.get(&parts[0])?, w.model.slots.get(&parts[1])?);
+        Some((a.body, b.body, relative(&w.now, a.id, b.id)))
+    };
+    let Some((a, b, rest)) = place(&at[s]) else { return Ok(false) };
+    let eps = tolerance(&bodies[a], &bodies[b], Tier::Mechanism);
+    let mut seen = vec![rest.clone()];
+    for (t, w) in at.iter().enumerate() {
+        let Some((x, y, rel)) = place(w) else { return Ok(false) };
+        if (x, y) != (a, b) {
+            return Ok(false);
+        }
+        let same = |m: &Mat4| m.m.iter().zip(&rel.m).all(|(x, y)| (x - y).abs() < 1e-9);
+        if seen.iter().any(same) {
+            continue;
+        }
+        for (rel0, pose) in [(&rel, (s, rest.clone())), (&rest, (t, rel.clone()))] {
+            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose] };
+            if measure(&g, &bodies[a], &bodies[b], eps, work, ceiling)?.is_some() {
+                return Ok(false);
+            }
+        }
+        seen.push(rel);
+    }
+    Ok(seen.len() > 1)
+}
+
 /// The work of one pair, or `None` when no pose can fire.
 fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<Job> {
     let mut groups: Vec<Group> = Vec::new();
@@ -765,12 +928,7 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
             continue;
         }
         let (pa, pb) = (&bodies[sa.body], &bodies[sb.body]);
-        let small = pa.diag.min(pb.diag);
-        let eps = if tier >= Tier::Mechanism {
-            1e-5_f64.max(5e-4 * small)
-        } else {
-            2e-4_f64.max(0.02 * small)
-        };
+        let eps = tolerance(pa, pb, tier);
         let rel = relative(&w.now, sa.id, sb.id);
         // The ball test is cheap, and the box of the moved part is exact.
         if dist(rel.xform_point(pa.centre), pb.centre) > 0.5 * (pa.diag + pb.diag) {
@@ -801,6 +959,9 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
 
 /// The most boxes that [`rest_depth`] splits for one pair.
 const REST_CELLS: usize = 16384;
+
+/// The most steps of one climb of [`rest_depth`]. The corpus needs at most 34.
+const CLIMB_STEPS: usize = 256;
 
 /// The ceiling came before the end of the pair.
 struct Refused;
@@ -856,6 +1017,23 @@ fn measure(
 /// The advisory of one clash.
 pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
     let [a, b] = &c.parts;
+    if c.still {
+        let base = if c.rest >= 5e-4 {
+            format!(", against ~{:.3} as drawn", c.rest)
+        } else {
+            String::new()
+        };
+        return Advisory {
+            code: "W-CLASH".into(),
+            parts: vec![a.clone(), b.clone()],
+            msg: format!(
+                "the rest values of the joints put '{a}' and '{b}' through each other \
+                 (penetrating ~{:.3}{base}) — the still model shows it. Change a `rest:` value \
+                 or the default of its param, move the pivot, or reshape the parts to clear.",
+                c.depth
+            ),
+        };
+    }
     let span = if tier >= Tier::Mechanism {
         "somewhere in their DOF range"
     } else {
@@ -1016,11 +1194,115 @@ mod tests {
         }
     }
 
+    /// AF-435: the arms of `hangar_lamp` touch in the post at rest. A wrong ray took the
+    /// climb of [`rest_depth`] out of the solids, and the review never ended.
+    #[test]
+    fn the_climb_to_the_rest_depth_ends() {
+        let src = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/corpus/eval__programs__hangar_lamp.aitna"
+        ))
+        .unwrap();
+        let flat = src.replace("param tilt: angle in -0.2..0.75 = 0.15", "param tilt: angle in -0.2..0.75 = 0");
+        assert_ne!(flat, src);
+        for tier in [Tier::Animation, Tier::Mechanism] {
+            assert_eq!(reasons(&run(&flat, tier, true)), [], "{tier:?}");
+        }
+    }
+
     #[test]
     fn a_domain_bounded_to_the_clear_range_is_silent() {
         for tier in [Tier::Animation, Tier::Mechanism] {
             assert_eq!(pairs(&run(&swing("0.7"), tier, true)), [], "{tier:?}");
         }
+    }
+
+    /// AF-395: a `ratio` slide reaches the end of its rail, and not 1 m.
+    #[test]
+    fn a_ratio_slide_reaches_what_its_rail_reaches() {
+        let car = |rail: f64, post: f64| {
+            format!(
+                "t = shape {{
+  part car = cube(0.1)
+  part post = cube(0.1) |> move(({post}, 0, 0))
+  joint ride = slide car to:(segment((0, 0, 0), ({rail}, 0, 0))) -> s: ratio in 0..1 rest: 0
+  animate ride pingpong period: 2
+}}"
+            )
+        };
+        for tier in [Tier::Animation, Tier::Mechanism] {
+            assert_eq!(pairs(&run(&car(0.3, 0.8), tier, true)), [], "{tier:?}: beyond the rail");
+            assert_eq!(pairs(&run(&car(2.0, 1.95), tier, true)), [("car", "post")], "{tier:?}");
+        }
+    }
+
+    /// AF-423: the arm rests in the post, and nothing moves. As drawn it is clear, so the
+    /// `rest:` value made the overlap. An overlap as drawn belongs to the seat.
+    #[test]
+    fn a_rest_value_that_puts_a_part_into_another_fires() {
+        let src = |rest: &str, post: &str| {
+            format!(
+                "t = shape {{
+  part post = cube((0.1, 0.1, 0.6)) |> move({post})
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: {rest}
+}}"
+            )
+        };
+        let r = run(&src("pi / 2", "(0, 0.4, 0.3)"), Tier::Animation, true);
+        assert_eq!(pairs(&r), [("arm", "post")]);
+        assert!(r.clashes[0].still && r.clashes[0].rest == 0.0, "{:?}", r.clashes);
+        assert_eq!(pairs(&run(&src("0.5", "(0, 0.4, 0.3)"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("0", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("0.02", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+    }
+
+    /// A wheel that lies in the road and turns: no motion changes the overlap. As drawn, it
+    /// is the seat. From a `rest:` of the slide, it is a warning when nothing turns the wheel,
+    /// and when the slide moves too. A `spin` turns with no `animate`.
+    #[test]
+    fn an_overlap_at_rest_that_no_motion_changes_is_silent() {
+        let src = |turn: &str, z: f64, drop: &str, moves: &str| {
+            format!(
+                "t = shape {{
+  part road = cube((2, 1, 0.1)) |> move((0, 0, -0.05))
+  part wheel = cyl(0.3, 0.1) |> rotx(pi / 2) |> move((0, 0, {z}))
+  joint drop = slide wheel to:(axis(segment((0, 0, {z}), (0, 0, 0)))) -> d: length in 0..0.09 rest: {drop}
+  joint turn = {turn} wheel on drop to:(axis(segment((0, -0.1, {z}), (0, 0.1, {z})))) -> a: angle in 0..tau rest: 1
+  {moves}
+}}"
+            )
+        };
+        let hit = |turn, z, drop, moves, tier| run(&src(turn, z, drop, moves), tier, true).clashes.len();
+        let slides = "animate drop over 0..0.09 pingpong";
+        assert_eq!(hit("hinge", 0.26, "0", "", Tier::Animation), 0);
+        assert_eq!(hit("spin", 0.26, "0", "", Tier::Animation), 0);
+        assert_eq!(hit("hinge", 0.35, "0.09", "", Tier::Animation), 1);
+        assert_eq!(hit("spin", 0.35, "0.09", "", Tier::Animation), 0);
+        assert_eq!(hit("hinge", 0.35, "0.09", "animate turn over 0..tau loop", Tier::Animation), 0);
+        assert_eq!(hit("spin", 0.35, "0.09", slides, Tier::Animation), 1);
+        assert_eq!(hit("spin", 0.35, "0.09", "", Tier::Mechanism), 1);
+    }
+
+    /// AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
+    /// The arm stands still, so the animation tier has no clash. With another name for the
+    /// param, the line drives the joint, and the arm goes through the post.
+    #[test]
+    fn a_param_with_the_name_of_a_dof_does_not_move_the_joint() {
+        let src = |param: &str| {
+            format!(
+                "t = shape {{
+  param {param}: angle in 0..tau = 0
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  part tip = cube(0.02) |> rotz({param}) |> move((0, 0, 0.9))
+  joint sweep = hinge arm to:(axis(segment((0, 0, 0.3), (0, 0, 1)))) -> b: angle in 0..pi rest: 0
+  animate b loop period: 2
+}}"
+            )
+        };
+        assert_eq!(pairs(&run(&src("b"), Tier::Animation, true)), []);
+        assert_eq!(pairs(&run(&src("c"), Tier::Animation, true)), [("arm", "post")]);
     }
 
     #[test]
@@ -1178,6 +1460,19 @@ mod tests {
         assert_eq!(pairs(&run(WAVE, Tier::Mechanism, true)), []);
     }
 
+    /// A `count` has no value of 2.5, so the sweep asks for whole counts alone.
+    #[test]
+    fn a_count_that_drives_a_joint_is_swept_at_whole_numbers() {
+        let src = "t = shape {
+  param n: count in 2..5 = 3
+  part post = cube((0.1, 0.1, 0.1)) |> move((0, 0, 2))
+  part row = linear(count: n, offset: (0.3, 0, 0)) of { cube(0.1) }
+  joint go = slide row to:(segment((0, 0, 0), (1, 0, 0))) -> s = n * 0.1
+}";
+        let r = run(src, Tier::Mechanism, true);
+        assert_eq!(reasons(&r), [], "{:?}", r.not_run);
+    }
+
     #[test]
     fn a_part_that_does_not_build_at_a_size_is_announced() {
         let src = sized("reach").replace("cube(0.1)", "cube(0.1) |> scale(1 / floor(1.5 - reach / 2))");
@@ -1244,10 +1539,53 @@ mod tests {
         assert_eq!(reasons(&run(&src, Tier::Animation, true)), []);
     }
 
+    /// The rows come in steps. Each step holds the rows of the one before, and names the rules
+    /// that are left; the complete review is the same with and without them.
+    #[test]
+    fn the_first_rows_come_before_the_slow_rules() {
+        let src = swing("pi").replace("  animate", "  part stray = cube(0.1) |> move((9, 9, 9))\n  animate");
+        let none = crate::modules::Resolver::default();
+        let shapes = crate::review::Shapes::default();
+        let target = crate::review::options::Target {
+            src: &src, path: "t.aitna", shape: None, values: "", base_dir: None, resolver: &none,
+            tier: Tier::Animation, opts: Default::default(), shapes: &shapes,
+        };
+        let steps = std::cell::RefCell::new(Vec::new());
+        let (_, whole) = target.build(Some(&|shape, r| {
+            assert_eq!(shape, "t");
+            steps.borrow_mut().push(r);
+        })).unwrap();
+        let steps = steps.into_inner();
+        let left = |r: &Review| r.not_run.iter().map(|n| n.code.clone()).collect::<Vec<_>>();
+        assert_eq!(steps.len(), 2);
+        assert_eq!(left(&steps[0]), ["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP", "W-CLASH"]);
+        assert_eq!(left(&steps[1]), ["W-CLASH"]);
+        assert!(steps.iter().flat_map(|r| &r.not_run).all(|n| n.reason == Reason::Unfinished));
+        assert!(steps[0].advisories.iter().any(|a| a.code == "W-FLOAT"));
+        for pair in [&steps[0], &steps[1], &whole].windows(2) {
+            assert!(pair[0].advisories.iter().all(|a| pair[1].advisories.contains(a)));
+        }
+        assert_eq!(pairs(&whole), [("arm", "post")]);
+        assert_eq!(target.build(None).unwrap().1.advisories, whole.advisories);
+    }
+
+    /// Below the `mechanism` tier the review names each range that it does not sweep.
+    #[test]
+    fn a_range_that_the_tier_does_not_sweep_is_announced() {
+        let still = swing("pi").replace("animate", "# animate");
+        assert_ne!(still, swing("pi"));
+        assert_eq!(reasons(&run(&still, Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Animation, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&still, Tier::Mechanism, true)), []);
+        // the declared animation moves the joint, and only that tier reads it
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, true)), [Reason::Tier]);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, true)), []);
+    }
+
     #[test]
     fn a_review_without_the_source_says_so() {
         assert_eq!(reasons(&run(&swing("pi"), Tier::Animation, false)), [Reason::NoSource]);
-        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), []);
+        assert_eq!(reasons(&run(&swing("pi"), Tier::Standard, false)), [Reason::Tier]);
     }
 
     /// The only channel belongs to an instanced sub-shape. The reference returns
@@ -1284,8 +1622,9 @@ t = shape {
                 .collect(),
             ..Default::default()
         };
-        assert_eq!(islands_of(&mesh, 0).len(), 1);
-        solid_of(&mesh)
+        let solid = solid_of(&mesh);
+        assert_eq!(islands_of(&solid).len(), 1);
+        solid
     }
 
     /// A bar through a slab: the deepest shared point lies on the slab's middle

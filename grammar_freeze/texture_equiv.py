@@ -102,6 +102,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from grammar_freeze import gate_timing, rust_bin          # noqa: E402
+from grammar_freeze.forkmap import fork_map               # noqa: E402
 
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "texture_equiv_baseline.json")
@@ -592,12 +593,12 @@ def sample_tree(node, x: float, y: float):
     return TF.sample_at(_S, node, TF.Sample((x, y), (x, y)))
 
 
-def sample_tree3(node, p, lo, span):
+def sample_tree3(node, p, lo, span, n=(0.0, 0.0, 0.0)):
     """`texbake::sample_node_at` with the SOLID reading: each procedural leaf
     reads the texture-space point `p` of a part whose texture-space bounding box
-    is `lo` + `span`. An image leaf reads (p[0], p[1]) as its image coordinate:
+    is `lo` + `span`, on a face with the normal `n`. An image leaf reads (p[0], p[1]) as its image coordinate:
     the solid cases test the leaves, not a projection."""
-    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span)))
+    return TF.sample_at(_S, node, TF.Sample((p[0], p[1]), (p[0], p[1]), (p, lo, span, n)))
 
 
 def bake_tree(node, px: int = PX, color: bool = True) -> bytes:
@@ -819,6 +820,15 @@ def solid_cases() -> list[dict]:
                       "solid": SOLID_BOX})
         cases.append({"name": f"solid_{pat}_flat_axis", "tree": _leaf(pat, 4),
                       "solid": SOLID_FLAT})
+    # A flat face across the cells (AF-382) reads the middle of the cell inside it: up and down
+    # each axis, with the points on the cell borders, and a face just out of true.
+    for pat in ("checker", "grid", "dots", "voronoi"):
+        for k, n in enumerate(([1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0],
+                               [0.0, 0.0, -1.0], [0.0, 0.01, math.sqrt(1 - 1e-4)])):
+            for unit in ({"pitch": 0.1}, {"scale": 3}):
+                cases.append({"name": f"solid_{pat}_face{k}_{next(iter(unit))}",
+                              "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb], **unit},
+                              "solid": {**SOLID_BOX, "n": n}})
     # `frame:` (plan §5.3): a tilted frame, both units, and the default one stated
     s2, s3 = math.sqrt(0.5), math.sqrt(1 / 3)
     tilted = [[0.03, -0.1, 0.2], [s3, s3, s3], [s2, -s2, 0.0]]
@@ -828,6 +838,10 @@ def solid_cases() -> list[dict]:
             cases.append({"name": f"solid_{pat}_framed_{next(iter(unit))}", "solid": SOLID_BOX,
                           "tree": {"$": "TextureDef", "pattern": pat, "colours": [ca, cb],
                                    "frame": tilted, **unit}})
+            if pat in ("checker", "grid", "dots"):
+                cases.append({"name": f"solid_{pat}_framed_face_{next(iter(unit))}",
+                              "solid": {**SOLID_BOX, "n": tilted[1]},
+                              "tree": cases[-1]["tree"]})
     # `stretch:` and `phase:` (plan §5.5)
     warp = _op("mul", 1.6, {**_raw("noise", 3), "pitch": 0.3, "stretch": 4.0, "frame": tilted})
     for pat in ("wave", "rings"):
@@ -1037,7 +1051,7 @@ def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     solid = case.get("solid")
     worst = 0.0
     for pt, got in zip(pts, vals):
-        ref = (sample_tree3(py_node, pt, solid["lo"], solid["span"]) if solid
+        ref = (sample_tree3(py_node, pt, **solid) if solid
                else sample_tree(py_node, pt[0], pt[1]))
         worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
     if worst > VALUE_TOL:
@@ -1105,23 +1119,29 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
     out.append(("bump_relief_m", "PASS" if got == TF.BUMP_RELIEF_M else "FAIL",
                 "" if got == TF.BUMP_RELIEF_M else
                 f"Rust {got!r} metres per unit of height, Python {TF.BUMP_RELIEF_M!r}"))
-    by_name = {}
+    by_name, built = {}, []
     for c in cases:
         py_node = py_err = None
         notes: list[str] = []
         try:
-            py_node = build_tree(c["tree"], FIXTURE_DIR, notes)
+            py_node = TF.folded(build_tree(c["tree"], FIXTURE_DIR, notes))
             if c.get("chart"):
                 py_node = TF.chart_tree(py_node)
             if "notes" in c and len(notes) != c["notes"]:
                 py_err = f"{len(notes)} note(s) from Python, wanted {c['notes']}"
         except ValueError as e:
             py_err = str(e)
-        verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
-        if c.get("strip") and verdict == "PASS":
-            verdict, why = grade_strip(c, recs[c["name"]], py_node)
         by_name[c["name"]] = (py_node, recs.get(c["name"]))
-        out.append((c["name"], verdict, why))
+        built.append((c, py_node, py_err))
+
+    def grade(item):
+        c, py_node, py_err = item
+        rec = recs.get(c["name"])
+        verdict, why = grade_tree_case(c, rec, py_node, py_err)
+        if c.get("strip") and verdict == "PASS":
+            verdict, why = grade_strip(c, rec, py_node)
+        return c["name"], verdict, why
+    out += fork_map(grade, built)
     out += seam_cases()
     # Two laws, each between two cases that must be equal on EACH side, not
     # only across the two. The coherence law (plan §2.7): a two-tone leaf is the
@@ -1317,13 +1337,21 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
         print(f"candidate textures from {from_file} "
               f"(AITNA_TEXTURE_EQUIV_RUST_JSON), not from the Rust CLI")
     else:
-        envs = rust_textures(binary, files)
+        envs = None             # each asset has a Rust process of its own
 
-    if timing is not None:
-        for rel, env in envs.items():
-            ms = env.get("ms") if isinstance(env, dict) else None
-            if isinstance(ms, (int, float)):
-                timing.rust_ms[rel] = float(ms)
+    # The raster of the reference is Python on one core, and no asset needs another one. So
+    # each core takes an asset, and runs the two sides of it.
+    def grade(rel):
+        env = (rust_textures(binary, [rel]) if envs is None else envs).get(rel)
+        env = env or {"error": "no envelope"}
+        t0 = time.perf_counter()
+        pyd, pyerr = python_texture_defs(rel)
+        recs = env.get("textures", [])
+        graded = [] if "error" in env else [
+            (f"{r.get('kind')}[{r.get('channel')}]", *grade_one(r)) for r in recs]
+        return {"error": env.get("error"), "trees": env.get("trees"), "ms": env.get("ms"),
+                "n_py": len(pyd), "py_error": pyerr, "graded": graded,
+                "compare_ms": (time.perf_counter() - t0) * 1000.0}
 
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     asset_errors = 0
@@ -1331,39 +1359,36 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
     trees: dict[str, tuple[int, int]] = {}      # asset -> (texture trees, graded textures)
-    for rel in files:
-        with contextlib.ExitStack() as stack:
-            if timing is not None:
-                stack.enter_context(timing.time_compare(rel))
-            env = envs.get(rel) or {"error": "no envelope"}
-            pyd, pyerr = python_texture_defs(rel)
-            if "error" in env:
-                # A front end that ALSO refuses the asset is not a texture
-                # failure: nothing to rasterize, `ir_equiv` owns the disagreement.
-                if pyerr is None and pyd:
-                    coverage_fail += 1
-                    rows.append((rel, "-", "COVERAGE",
-                                 f"the Rust side refused an asset with {len(pyd)} "
-                                 f"texture(s): {env['error']}", 0.0, 255.0))
-                else:
-                    asset_errors += 1
-                continue
-            recs = env.get("textures", [])
-            if env.get("trees"):
-                trees[rel] = (env["trees"], len(recs))
-            if pyerr is None and len(recs) != len(pyd):
+    for rel, got in zip(files, fork_map(grade, files)):
+        if timing is not None:
+            if isinstance(got["ms"], (int, float)):
+                timing.rust_ms[rel] = float(got["ms"])
+            timing.compare_ms[rel] = got["compare_ms"]
+        n_py, graded = got["n_py"], got["graded"]
+        if got["error"] is not None:
+            # A front end that ALSO refuses the asset is not a texture
+            # failure: nothing to rasterize, `ir_equiv` owns the disagreement.
+            if got["py_error"] is None and n_py:
                 coverage_fail += 1
                 rows.append((rel, "-", "COVERAGE",
-                             f"the Python harvest found {len(pyd)} texture(s), the "
-                             f"Rust envelope carries {len(recs)}", 0.0, 255.0))
-            for rec in recs:
-                verdict, why, s, m = grade_one(rec)
-                counts[verdict] += 1
-                name = f"{rec.get('kind')}[{rec.get('channel')}]"
-                if verdict != "PASS" or verbose:
-                    rows.append((rel, name, verdict, why, s, m))
-                if verdict == "PASS" and s < worst[0]:
-                    worst = (s, rel, name)
+                             f"the Rust side refused an asset with {n_py} "
+                             f"texture(s): {got['error']}", 0.0, 255.0))
+            else:
+                asset_errors += 1
+            continue
+        if got["trees"]:
+            trees[rel] = (got["trees"], len(graded))
+        if got["py_error"] is None and len(graded) != n_py:
+            coverage_fail += 1
+            rows.append((rel, "-", "COVERAGE",
+                         f"the Python harvest found {n_py} texture(s), the "
+                         f"Rust envelope carries {len(graded)}", 0.0, 255.0))
+        for name, verdict, why, s, m in graded:
+            counts[verdict] += 1
+            if verdict != "PASS" or verbose:
+                rows.append((rel, name, verdict, why, s, m))
+            if verdict == "PASS" and s < worst[0]:
+                worst = (s, rel, name)
 
     # The texture trees and the image leaves: one Rust process, one table.
     if only is None or "tree" in only:

@@ -1,0 +1,26 @@
+desk_lamp_two_joints = shape {
+  # Round base, lower arm, upper arm and a cone shade. All sizes in metres.
+  # The base is a disc extruded up from z = 0, so it rests on the ground.
+  part base = disc(0.12) |> extrude(0.03)
+
+  # Lower arm: a rod from the base top up to the elbow, z 0.03 .. 0.39.
+  part lower_arm = disc(0.015) |> extrude(0.36) |> move((0, 0, 0.03))
+
+  # Upper arm: a rod from the elbow up, z 0.39 .. 0.69.
+  part upper_arm = disc(0.012) |> extrude(0.3) |> move((0, 0, 0.39))
+
+  # Rotation lines: the lower arm tilts at the base, the upper arm at the elbow.
+  anchor base_pivot = axis(segment((-0.02, 0, 0.03), (0.02, 0, 0.03)))
+  anchor elbow_pivot = axis(segment((-0.02, 0, 0.39), (0.02, 0, 0.39)))
+
+  # Port at the far end of the upper arm. The shade rides this port.
+  anchor upper_tip = (cap(at:end) on upper_arm) @ center
+
+  # Cone shade: narrow end at the arm tip, wide end away from it.
+  part shade = cone(radius_base: 0.025, height: 0.10, radius_top: 0.07) |> move((0, 0, 0.05))
+
+  joint base_joint = hinge lower_arm to:base_pivot -> base_tilt: angle in -0.5..0.5 rest: 0
+  joint elbow_joint = hinge upper_arm on base_joint to:elbow_pivot -> elbow_tilt: angle in -1.2..1.2 rest: 0
+
+  attach shade to:upper_tip
+}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   cssColour, droppedText, hasPicks, isPick, optionAdvisories, paramLine, radioTarget, splitValues,
-} from "../../src/picks/picks.js";
+} from "../../shared/picks.js";
 import { colourFromIr, createPickPictures, textKey } from "../../src/picks/pictures.js";
 import {
   canRandomizeVariant, describeVariant, pendingVariantValues, sampleVariant,

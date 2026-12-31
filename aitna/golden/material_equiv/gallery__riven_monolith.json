@@ -8,7 +8,7 @@
         {
           "area": 4.70455608,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "lightfil",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 15.5061679,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "stone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

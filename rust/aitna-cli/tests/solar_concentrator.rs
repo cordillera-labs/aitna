@@ -177,7 +177,7 @@ impl Glb {
 fn export(label: &str, params: &Value) -> Glb {
     let out = std::env::temp_dir().join(format!("solar_{label}_{}.glb", std::process::id()));
     let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(source())
         .arg("-o")
         .arg(&out)

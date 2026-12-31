@@ -34,6 +34,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
       - name: Build the CLI
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli

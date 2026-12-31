@@ -3,6 +3,9 @@
     python -m aitna.tests            # all suites
     python -m aitna.tests --no-geo   # skip the Blender geometry suite
     python -m aitna.tests --lib-geo  # also Blender-build the library compat fixtures
+    python -m aitna.tests --no-geo --suites=MODULE,…    # these suites alone
+    python -m aitna.tests --no-geo --suites=-MODULE,…   # each suite but these
+                                     # (for `tools/ci/python-gate.toml`, not for sign-off)
 
 Isolation and order (the shared-state machinery):
 
@@ -44,6 +47,8 @@ Three layers:
   3g. naming law     — aitna.test_naming_law  (a corpus rewrite: an expression
                                                 and its name give one result;
                                                 the Rust half is a cargo test)
+  3h. frozen grammar — grammar_freeze.oracle, .clause_binding, .fuzz_equiv (the corpus and
+                                                5000 generated programs)
   4. geometry review — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
   5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
                                                 against the Rust GLB, ΔE00 per pixel;
@@ -86,6 +91,10 @@ SUITES = (
     ("aitna.test_import_guard", "import choke-point guard", []),
     ("aitna.test_signatures", "arguments of the built-in heads", None),
     ("aitna.test_picks", "named choices", None),
+    ("aitna.test_fn_defaults", "defaults of a fn", None),
+    ("aitna.test_imported_names", "imported names", []),
+    ("aitna.test_double_names", "double names", []),
+    ("aitna.test_declared_sorts", "declared and unknown sorts", []),
     ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
@@ -94,6 +103,11 @@ SUITES = (
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.test_mechanisms", "mechanism library", None),
     ("aitna.test_naming_law", "naming law (metamorphic)", []),
+    # The grammar gates that no other gate ran (5 s together). The fuzz has fixed seeds. It was
+    # red on `main` after a change of the parser until a session ran it by hand.
+    ("grammar_freeze.oracle", "the frozen grammar reads the corpus", None),
+    ("grammar_freeze.clause_binding", "a clause is no argument of a call", None),
+    ("grammar_freeze.fuzz_equiv", "fuzz of the grammar (print, parse, compare)", []),
     ("grammar_freeze.test_bake_report", "the bakes of the goldens (reports, stops)", None),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
@@ -140,6 +154,18 @@ def _permute(names, spec):
                      "default, reverse, shuffle, or shuffle:SEED)")
 
 
+def _chosen(argv):
+    """The rows of `SUITES` that `--suites=` names, or each row but those with `--suites=-`."""
+    raw = next((a.split("=", 1)[1] for a in argv if a.startswith("--suites=")), None)
+    if raw is None:
+        return SUITES
+    names = set(raw.removeprefix("-").split(","))
+    unknown = names - {row[0] for row in SUITES}
+    if unknown:
+        raise SystemExit(f"aitna.tests: no suite {', '.join(sorted(unknown))}")
+    return [row for row in SUITES if (row[0] in names) != raw.startswith("-")]
+
+
 def _run_in_process(module, args):
     mod = importlib.import_module(module)
     return mod.main() if args is None else mod.main(args)
@@ -166,7 +192,7 @@ def main(argv):
     spec = next((a.split("=", 1)[1] for a in argv if a.startswith("--order=")),
                 None)
     isolate = "--isolate" in argv
-    table, header = _permute(SUITES, spec)
+    table, header = _permute(_chosen(argv), spec)
     # `flush=True` throughout: this header goes to a possibly block-buffered
     # pipe, while a suite's own output (an isolated child writes straight to the
     # inherited fd) does not wait for that buffer. Without the flush the header
@@ -243,7 +269,8 @@ def main(argv):
         print("!" * 60)
     if not bad:
         tail = f" (Blender suites SKIPPED: {', '.join(skipped)})" if skipped else ""
-        print("ALL SUITES PASSED" + tail)
+        print(("ALL SUITES PASSED" if len(table) == len(SUITES)
+               else f"{len(table)} OF {len(SUITES)} SUITES RAN, AND PASSED") + tail)
     else:
         print(f"FAILURES: {', '.join(bad)}")
     return 1 if bad else 0

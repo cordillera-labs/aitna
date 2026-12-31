@@ -8,7 +8,7 @@
         {
           "area": 2.32,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "slab_concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 4.21864037,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "stone_surface",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

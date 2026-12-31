@@ -34,8 +34,8 @@ import "../../assets/lib/piston_ram" as pr
 let soft: Scalar = varpi / varpi
 fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
 # 1 when an option equals k, else 0: the copy count of an optional part
-fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
-fn optional(copies: Scalar, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
+fn when_is(option: index, k: index): count = max(0, 1 - abs(option - k))
+fn optional(copies: count, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
 
 # ---- the gait ---------------------------------------------------------------
 let duty: Scalar = 14 / 24 * soft  # the part of a cycle that a foot is on the ground
@@ -183,7 +183,7 @@ leg = shape {
   let ear: Surface = polygon([(0.0, -0.10), (0.09, -0.10), (coxa_out + 0.02, -0.040), (coxa_out + 0.038, -0.014), (coxa_out + 0.038, 0.016), (coxa_out + 0.016, 0.038), (coxa_out - 0.02, 0.038), (0.05, 0.070), (0.0, 0.070)])
   part casting = group([upright(group([
     plate(ear, 0.0425, 0.013), plate(ear, -0.0425, 0.013),
-    plate(polygon([(0.03, shelf - 0.040), (0.21, shelf - 0.040), (0.285, shelf - 0.018), (0.285, shelf - 0.0125), (0.15, shelf - 0.0125), (0.070, -0.10), (0.03, -0.10)]), 0, 0.052) |> bevel(0.004)]))]) |> move(-1 * coxa_seat)
+    plate(polygon([(0.03, shelf - 0.040), (0.21, shelf - 0.040), (0.285, shelf - 0.018), (0.285, shelf - 0.0125), (0.15, shelf - 0.0125), (0.070, -0.10), (0.03, -0.10)]), 0, 0.052) |> bevel(0.00275)]))]) |> move(-1 * coxa_seat)
   attach casting to:on_coxa
   # the seat of the lifting ram, bolted to the end of the casting
   part saddle = slab((0, 0, -0.006), (0.096, 0.13, 0.012))

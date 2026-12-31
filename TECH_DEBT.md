@@ -1506,11 +1506,11 @@ target payload, or by giving `MeshData` stubs their `spans`. That is an IR-wire
 change with a golden, so it belongs to the slice that consumes `ir.finishes`,
 not to the substrate.
 
-## Three realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
+## Two realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
 
 `Mesh.prov` (`rust/aitna-core/src/realize.rs`) is carried by the boolean, the
 join, the bevel, the solidify family, the weld gate, the fracture and the
-bridge. Three paths cannot carry it, and each leaves its triangles UNSET for the
+bridge. Two paths cannot carry it, and each leaves its triangles UNSET for the
 node's own bottom-up stamp:
 
 * the SDF trio (`sdf::extract` — `weld … fillet:`, `smoothmin`, closed `offset`):
@@ -1520,13 +1520,10 @@ node's own bottom-up stamp:
 * the PLANAR leg of the boolean (`csg::planar_boolean`): the 2-D set operation
   re-triangulates the whole region through the kernel's ear-clipper, so no output
   triangle has one input triangle behind it.
-* an operand the kernel repaired: `csg::per_face_ids` refuses the pairing when
-  the import dropped or merged a triangle, and that operand goes to the kernel
-  untagged rather than mistagged.
 
-**Exit:** none planned for the first two — they are the honest answer, and the
-reference gives the same one. The third is a repair the port would rather not
-need; it shrinks as the operand gate improves.
+**Exit:** none planned — it is the honest answer, and the reference gives the same one.
+(A third path, an operand with a dropped triangle, ended on 2026-12-28: such a triangle keeps
+its own id, `csg::kernel_faces`.)
 
 ## RESOLVED — a material's IDENTITY now rides the wire as `mid` (2026-08-06)
 
@@ -3062,6 +3059,13 @@ can move a baked picture.
   a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.
+- **Morph targets.** The tangents of a normal map stay at rest when the shape changes. The targets are chosen
+  for the points, and the normals follow with what is left: up to 1.3° in the tests. The mesh of the file is the
+  one at rest, so a pose with more triangles is refused. **Exit:** a target for the tangents, a measure for the
+  normals, and one mesh for all poses.
+- **The live view** builds the model again for a size, at 8 frames per second. **Exit:** the same targets in the
+  tables of `channel_tracks`.
+- **A `fn` hides a size from the checker.** `leg(w)` with an animated `w` passes, and the export decides.
 
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
@@ -3105,6 +3109,22 @@ with the ground rule as it is, in the Rust core over 353 files at the `animation
 **Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
 that rule removes the limit too.
 
+## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
+
+A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+`clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
+a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
+`livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
+values.
+
+The picture is right to the noise of the sample. But no program can follow the noise, so `livery_scale` is not an
+instant slider, and it waits for its build.
+
+**Exit:** sample in cells: give each `pitch:` leaf the pitch 1, and give two leaves with two pitches two
+different places. The mean is then a property of the kernels alone. This was built and measured on 2026-12-29, and
+`livery_scale` became instant. It changes the constants of the shaders, and with them the fixture
+`ide/test/shader/kernels.json`, so it needs a ruling. It waits for one.
+
 ### The labels of the history read the program line by line (2026-12-29)
 
 `ide/src/history/changes.js` finds the statements with a regular expression, so a label can be
@@ -3117,6 +3137,22 @@ The code that writes the review and mesh goldens rounds its numbers, and the fil
 bake of 2026-12-29 changed `0.05000000177` to `0.05` in models that nobody changed. The gates compare with a
 tolerance, so both forms pass. The files stay as they are. **Exit:** the next full bake shows them all in its
 diff. Commit them alone, after a check that each number is equal within 1e-6.
+
+## The Python `W-ZFIGHT` kernel is slow on two large faces that touch (2026-12-30)
+
+`aitna/coplanar.py` and `exact2d.rs` cut the shared plane at each corner of both faces. Python reads
+each remaining triangle at each cut, in exact fractions. The two kernels give the same probes and the
+same area: `coplanar_cases.json` has 62 random pairs at the tie, and 8,900 more agreed.
+
+The Rust kernel no longer has that cost. It reads only the triangles that reach a cut, and a float with
+a proven bound decides each question that the bound cannot turn. A walnut top with an inlaid border of 14
+ornaments has 40,000 triangles in one plane. Its review had no end in 10 minutes, and it takes 15 s now.
+
+**Exit for Python:** the same sweep and the same filter (`Sweep`, `End::cmp`). The time of the Blender
+review on such a part is not measured. The corpus has no such part.
+
+**Exit for the 15 s:** most of it is the exact area of 204,000 pieces. A sum in fixed point with a bound,
+as `sum_to_f64` has, can also make the terms.
 
 ## An expression and its scope are two values in the Rust kernel (2026-12-30, AF-320)
 
@@ -3144,3 +3180,16 @@ parameters and drivers are in it), `anim`, `materials`, and `review` in its thre
 equal, so the static walks (`relations.rs`, `texdecode.rs`, `dof_reach.rs`, `level.rs`,
 `fn_memo.rs`, `sem.rs`) show no fault. The same programs with each edit of `rewrite.rs` gave
 AF-321.
+
+**Not checked:** the static walks, which hold no `Env`: `letmap` and `defmap` in
+`relations.rs`, the names of a finish in `compile.rs`, `texdecode.rs`, `dof_reach.rs`,
+`level.rs`, `fn_memo.rs`, and the checker (`sem.rs`). A fault there gives a wrong message, or
+a clip or an edge that is absent.
+
+## One case of `ide_envelope_equiv` takes minutes in the Python service (2026-12-30)
+
+`tracks_envelope_matches_the_service` asks `grammar_freeze/ide_envelope_ref.py --tracks` for three assets.
+`gripper` and `hinge_walker` take 1 s. `octopod_strider` takes more than 100 s, and it did so on `main` of
+2026-12-29. The Rust half is fast.
+
+**Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.

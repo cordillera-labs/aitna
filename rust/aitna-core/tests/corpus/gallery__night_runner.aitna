@@ -43,7 +43,7 @@ fn hump(x: Scalar, centre: Scalar, reach: Scalar): Scalar = {
   result (1 - t * t) * (1 - t * t)
 }
 # 1 when a style equals k, else 0: the copy count of an optional assembly
-fn when_is(style_value: Scalar, k: Scalar): Scalar = max(0, 1 - abs(style_value - k))
+fn when_is(style_value: index, k: index): count = max(0, 1 - abs(style_value - k))
 
 # ---- colour -----------------------------------------------------------------
 fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))

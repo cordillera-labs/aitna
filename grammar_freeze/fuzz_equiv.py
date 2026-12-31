@@ -31,6 +31,7 @@ import sys
 import random
 
 from aitna import ast as A
+from aitna.vocab import kind_name     # a parser gives the kind of a `param` in lower case
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
 from grammar_freeze.ast_canon import canon_ast_stmt, canon_peg_stmt, _first_diff
@@ -192,7 +193,7 @@ def gen_domain(rng, depth):
 def gen_shape_stmt(rng, depth, names):
     def nm():
         return pick(rng, names)
-    k = rng.randrange(11)
+    k = rng.randrange(12)
     if k == 0:
         return A.PartStmt(name=nm(), expr=gen_expr(rng, depth))
     if k == 1:
@@ -206,7 +207,7 @@ def gen_shape_stmt(rng, depth, names):
     if k == 5:
         dom = gen_domain(rng, depth) if rng.random() < 0.7 else None
         dflt = gen_expr(rng, depth) if rng.random() < 0.5 else None
-        return A.ParamStmt(name=nm(), kind=pick(rng, SORTS), domain=dom, default=dflt)
+        return A.ParamStmt(name=nm(), kind=kind_name(pick(rng, SORTS)), domain=dom, default=dflt)
     if k == 6:
         dom = A.Range(lo=A.Num(val=0), hi=A.Num(val=pick(rng, NUMS))) if rng.random() < 0.7 else None
         mode = pick(rng, MODE) if rng.random() < 0.6 else ''
@@ -227,7 +228,7 @@ def gen_shape_stmt(rng, depth, names):
         if rr < 0.3:                                  # derived DOF
             j.dof_name = pick(rng, NAMES); j.dof_expr = gen_expr(rng, depth)
         elif rr < 0.6:                                # param DOF
-            j.dof_name = pick(rng, NAMES); j.dof_kind = pick(rng, SORTS)
+            j.dof_name = pick(rng, NAMES); j.dof_kind = kind_name(pick(rng, SORTS))
             if rng.random() < 0.6:
                 j.dof_domain = gen_domain(rng, depth)
             if rng.random() < 0.5:
@@ -247,7 +248,11 @@ def gen_shape_stmt(rng, depth, names):
         return a
     if k == 9:
         uv = pick(rng, UVS) if rng.random() < 0.3 else ''
-        return A.FinishStmt(target=gen_operand(rng, depth), material=gen_operand(rng, depth), uv=uv)
+        inside = gen_operand(rng, depth) if rng.random() < 0.3 else None
+        return A.FinishStmt(target=gen_operand(rng, depth), material=gen_operand(rng, depth), uv=uv,
+                            inside=inside)
+    if k == 10:
+        return A.BreakStmt(target=gen_operand(rng, depth), fracture=gen_operand(rng, depth))
     return A.ReliefStmt(kind=pick(rng, ['emboss', 'engrave']), target=gen_operand(rng, depth),
                         depth=gen_operand(rng, depth),
                         material=gen_operand(rng, depth) if rng.random() < 0.4 else None)
@@ -268,7 +273,9 @@ def gen_program(rng):
                 if p not in seen:
                     seen.add(p); params.append((p, pick(rng, SORTS) if rng.random() < 0.3 else None))
             body = gen_block(rng, depth) if rng.random() < 0.5 else gen_expr(rng, depth)
-            stmts.append(A.FnStmt(name=pick(rng, HEADS), params=params, ret=None, body=body))
+            defaults = {p: gen_expr(rng, 1) for p, _ in params if rng.random() < 0.3}
+            stmts.append(A.FnStmt(name=pick(rng, HEADS), params=params, ret=None, body=body,
+                                  defaults=defaults))
     # one shape def with random body
     body_names = list(NAMES)
     nbody = rng.randrange(1, 6)
@@ -334,8 +341,8 @@ def run_regressions():
     return bad
 
 
-def main():
-    args = sys.argv[1:]
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
     reg = run_regressions()
     for name, detail in reg:
         print(f'  [REGRESSION FAIL] {name}: {detail}')

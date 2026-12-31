@@ -15,9 +15,11 @@
 //! shader. [`lower`] answers `None` for a tree with no shader form, and the
 //! caller then bakes it.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
+use crate::link;
 use crate::texbake::{
     luminance, sample_node_at, Kind, Sample, SolidAt, TexNode, TexSpec, BUMP_RELIEF_M,
 };
@@ -25,12 +27,22 @@ use crate::texbake::{
 /// The kernels in GLSL. One copy goes before the text of each [`Lowered`].
 pub const KERNELS: &str = include_str!("pattern.glsl");
 
-/// The most leaves of one material. A larger material is slower to draw than to
-/// bake, so it takes the bake.
-pub const MAX_LEAVES: usize = 12;
+/// The most work of one material, in quarters of a leaf ([`work`]). A larger material is
+/// slower to draw than to bake, so it takes the bake.
+pub const MAX_WORK: usize = 4 * 12;
 
-/// The most uniform vectors of one material.
-pub const MAX_CONSTANTS: usize = 128;
+/// The most uniform vectors of one material. WebGL 2 promises 224 to a fragment shader, and
+/// the standard material reads some of them.
+pub const MAX_CONSTANTS: usize = 144;
+
+/// The work of one leaf, in quarters of a leaf. A `wave`, a `gradient` and `rings` are one
+/// function of one number. The other kinds read four octaves or a block of cells.
+fn work(kind: Kind) -> usize {
+    match kind {
+        Kind::Wave | Kind::Gradient | Kind::Rings => 1,
+        _ => 4,
+    }
+}
 
 /// The largest kernel coordinate that a float32 holds to 1/256 of a cell. A
 /// leaf with more cells across its part takes the bake.
@@ -61,6 +73,9 @@ pub struct Lowered {
     pub constants: Vec<[f32; 4]>,
     /// The coordinates the text reads: `P`, `G`, and `U0` to `U3`.
     pub inputs: Vec<String>,
+    /// The nodes of `constants` on the tape that ran, 0 for a number that no param
+    /// reaches ([`crate::link`]). Empty when no tape ran.
+    pub nodes: Vec<[u32; 4]>,
 }
 
 /// A value in the shader text: its variable, and the variables that hold the
@@ -83,8 +98,11 @@ struct Writer {
     /// Whether this function takes the mean of its taps.
     taps: bool,
     constants: Vec<[f32; 4]>,
+    nodes: Vec<[u32; 4]>,
     inputs: std::collections::BTreeSet<String>,
     leaves: usize,
+    /// The sum of the [`work`] of the leaves.
+    work: usize,
     vars: usize,
     /// The variable of each tree that this function has already written. Two
     /// channels that share a mask evaluate it once.
@@ -102,7 +120,7 @@ const VORONOI_MEAN: (&str, &str) = ("0.4294", "0.5209");
 const DOTS_MEAN: (&str, &str) = ("0.2853", "0.1118");
 
 fn is_zero(n: &TexNode) -> bool {
-    matches!(n, TexNode::Const(c) if *c == [0.0; 3])
+    matches!(n, TexNode::Const(c) if c.iter().all(|x| !link::above(*x, 0.0) && *x == 0.0))
 }
 
 fn kernel(kind: Kind) -> Option<&'static str> {
@@ -146,6 +164,9 @@ impl Writer {
 
     fn constant(&mut self, v: [f64; 4]) -> String {
         self.constants.push(v.map(|x| x as f32));
+        if link::active() {
+            self.nodes.push(v.map(link::node_of));
+        }
         format!("aitnaK[{}]", self.constants.len() - 1)
     }
 
@@ -178,6 +199,7 @@ impl Writer {
             None => None,
         };
         self.leaves += 1;
+        self.work += work(s.kind);
         let f = kernel(s.kind)?;
         let (lo, hi) = s.range.unwrap_or((0.0, 1.0));
         // With no `colours:` a `noise`, a `gradient` or `rings` gives its own field `f`,
@@ -191,9 +213,9 @@ impl Writer {
         // the cells in one unit of the input: of the axis that a banded kind reads, or the most
         let cells = match s.kind {
             _ if at != Reading::Solid => s.scale,
-            Kind::Wave | Kind::Gradient => s.scale / s.stretch,
+            Kind::Wave | Kind::Gradient => link::div(s.scale, s.stretch),
             Kind::Rings => s.scale,
-            _ => s.scale * (1.0 / s.stretch).max(1.0),
+            _ => link::mul(s.scale, link::max(link::div(1.0, s.stretch), 1.0)),
         };
         let a = self.constant([a[0], a[1], a[2], cells]);
         let b = self.constant([b[0], b[1], b[2], f64::from(s.period)]);
@@ -202,6 +224,7 @@ impl Writer {
         // coordinate with no repeat, because the repeat has a jump.
         // The rows of a frame hold the scale, so the coordinate is ready.
         let mut ready = false;
+        let mut along = String::from("N.yzx");
         let (q, dq, input, flat) = match at {
             Reading::Solid if s.axes().is_some() => {
                 let (c, axes) = s.axes()?;
@@ -210,13 +233,16 @@ impl Writer {
                 if !s.metric && s.frame.is_some() {
                     return None;
                 }
-                let k = [s.scale, s.scale, s.scale / s.stretch];
+                let k = [s.scale, s.scale, link::div(s.scale, s.stretch)];
                 let rows = [0, 1, 2].map(|i| {
-                    let a = axes[i].map(|x| x * k[i]);
-                    let w = -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2]);
+                    let a = axes[i].map(|x| link::mul(x, k[i]));
+                    let [x, y, z] = [0, 1, 2].map(|j| link::mul(a[j], c[j]));
+                    let w = link::neg(link::add(link::add(x, y), z));
                     self.constant([a[0], a[1], a[2], w])
                 });
                 ready = true;
+                let n = rows.iter().map(|r| format!("dot(normalize({r}.xyz), N)")).collect::<Vec<_>>();
+                along = format!("vec3({})", n.join(", "));
                 let i = if s.metric { "P" } else { "G" };
                 let at = |v: String| {
                     let d = rows.iter().map(|r| format!("dot({r}, {v})")).collect::<Vec<_>>();
@@ -240,6 +266,8 @@ impl Writer {
         };
         let n = self.leaves - 1;
         let w = format!("w{n}");
+        // `texbake::on_flat_face`: the rows of a frame hold its axes, times a scale
+        let on_face = at == Reading::Solid && matches!(s.kind, Kind::Checker | Kind::Grid | Kind::Dots);
         let _ = writeln!(
             self.fields,
             "  float {w} = aitnaMax(aitnaW{input}) * {a}.w;"
@@ -248,6 +276,12 @@ impl Writer {
         let (q, dq) = match ready {
             true => (q, dq),
             false => (format!("{q} * {a}.w"), format!("{dq} * {a}.w")),
+        };
+        let q = if on_face {
+            self.inputs.insert("N".into());
+            format!("aitnaFlat({q}, {along})")
+        } else {
+            q
         };
         // the one number that a banded kind reads, with its phase
         let banded = |p: &str| match (s.kind, &phase) {
@@ -379,8 +413,11 @@ impl Writer {
             // `f` of the mean of `t`, so each one fades to its OWN mean when a
             // pixel holds a full cell of its slowest leaf.
             TexNode::Smoothstep(t, lo, hi) | TexNode::Clamp(t, lo, hi) => {
-                let t = self.node(t, at)?;
-                let k = self.constant([*lo, *hi, mean(n, at), 0.0]);
+                let inner = t;
+                let t = self.node(inner, at)?;
+                let step = matches!(n, TexNode::Smoothstep(..));
+                let mean = link::mean(step, *lo, *hi, || luminances(inner, at));
+                let k = self.constant([*lo, *hi, mean.unwrap_or_else(|| mean_of(n, at)), 0.0]);
                 let l = format!("aitnaLum({})", t.name);
                 let v = match n {
                     TexNode::Smoothstep(..) => format!("aitnaStep({l}, {k}.x, {k}.y)"),
@@ -393,14 +430,56 @@ impl Writer {
                 self.var(&format!("aitnaFade(vec3({v}), {k}.z, {w})"), t.widths)
             }
         };
-        self.memo.insert(key, v.clone());
+        // Two constants that are equal by chance are two uniforms. With one, a slider that moves
+        // one of them would change the text of the shader.
+        if !matches!(n, TexNode::Const(_)) {
+            self.memo.insert(key, v.clone());
+        }
         Some(v)
     }
 }
 
 /// The mean luminance of a tree over a domain of many cells: 256 points of a
 /// Halton sequence. A `scale:` leaf reads the whole bounding box.
-fn mean(n: &TexNode, at: Reading) -> f64 {
+fn mean_of(n: &TexNode, at: Reading) -> f64 {
+    let all = luminances(n, at);
+    all.iter().sum::<f64>() / all.len() as f64
+}
+
+thread_local! {
+    /// The luminances of each tree, while [`keep_means`] runs.
+    static MEANS: RefCell<Option<HashMap<String, Vec<f64>>>> = const { RefCell::new(None) };
+}
+
+/// Run `f`, which lowers the same trees many times, and take the samples of each tree once.
+pub fn keep_means<T>(f: impl FnOnce() -> T) -> T {
+    /// Forgets the samples on a panic too.
+    struct Stop;
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            MEANS.with(|m| m.borrow_mut().take());
+        }
+    }
+    let _stop = Stop;
+    MEANS.with(|m| *m.borrow_mut() = Some(HashMap::new()));
+    f()
+}
+
+/// The luminance of the tree at each point of [`mean_of`].
+fn luminances(n: &TexNode, at: Reading) -> Vec<f64> {
+    if MEANS.with(|m| m.borrow().is_none()) {
+        return sampled(n, at);
+    }
+    let key = format!("{at:?}{n:?}");
+    if let Some(v) = MEANS.with(|m| m.borrow().as_ref()?.get(&key).cloned()) {
+        return v;
+    }
+    let v = sampled(n, at);
+    MEANS.with(|m| m.borrow_mut().as_mut().map(|m| m.insert(key, v.clone())));
+    v
+}
+
+fn sampled(n: &TexNode, at: Reading) -> Vec<f64> {
     fn slowest(n: &TexNode) -> f64 {
         let own = match n {
             TexNode::Leaf(s) if s.metric => s.scale,
@@ -420,7 +499,7 @@ fn mean(n: &TexNode, at: Reading) -> f64 {
     let cell = slowest(n);
     let side = if cell.is_finite() { 64.0 / cell } else { 1.0 };
     const N: usize = 256;
-    let sum: f64 = (1..=N)
+    (1..=N)
         .map(|i| {
             let h = [halton(i, 2), halton(i, 3), halton(i, 5)];
             let s = Sample {
@@ -430,12 +509,12 @@ fn mean(n: &TexNode, at: Reading) -> f64 {
                     p: h.map(|v| v * side),
                     lo: [0.0; 3],
                     span: [side; 3],
+                    n: [0.0; 3],
                 }),
             };
             luminance(sample_node_at(n, &s))
         })
-        .sum();
-    sum / N as f64
+        .collect()
 }
 
 /// The shader of a material, from `(channel, tree, reading)`: a channel of
@@ -477,10 +556,10 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
         // The caller takes the height at five points of the pixel, so one tap serves.
         height = w.function(&format!("  h += aitnaLum({v});\n"), &[]);
     }
-    if w.leaves == 0 || w.leaves > MAX_LEAVES || w.constants.len() > MAX_CONSTANTS {
+    if w.work == 0 || w.work > MAX_WORK || w.constants.len() > MAX_CONSTANTS {
         return None;
     }
-    const AT: &str = "vec3 P, vec3 G, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
+    const AT: &str = "vec3 P, vec3 G, vec3 N, vec2 U0, vec2 U1, vec2 U2, vec2 U3";
     let mut glsl = defines;
     let _ = writeln!(glsl, "uniform vec4 aitnaK[{}];", w.constants.len());
     if !outs.is_empty() {
@@ -499,6 +578,7 @@ pub fn lower(channels: &[(&str, &TexNode, Reading)]) -> Option<Lowered> {
     Some(Lowered {
         glsl,
         constants: w.constants,
+        nodes: w.nodes,
         inputs: w.inputs.into_iter().collect(),
     })
 }
@@ -659,7 +739,7 @@ mod tests {
             .map(|(name, node, at)| {
                 let low = lower(&[("base_colour", &node, at), ("normal", &node, at)])
                     .expect("each case has a shader form");
-                let value = |g: [f64; 3], p: [f64; 3], uv: [f64; 2]| {
+                let value = |g: [f64; 3], p: [f64; 3], uv: [f64; 2], n: [f64; 3]| {
                     let s = Sample {
                         uv,
                         puv: [uv[0].rem_euclid(1.0), (1.0 - uv[1]).rem_euclid(1.0)],
@@ -667,6 +747,7 @@ mod tests {
                             p,
                             lo: LO,
                             span: SPAN,
+                            n,
                         }),
                     };
                     let _ = g;
@@ -679,14 +760,21 @@ mod tests {
                     // the normalized position, from the float32 one
                     let g = [0, 1, 2].map(|k| f64::from(((p[k] - LO[k]) / SPAN[k]) as f32));
                     let uv = [3.0 * rand() - 1.0, 3.0 * rand() - 1.0].map(|v| f64::from(v as f32));
-                    let v = value(g, p, uv);
+                    // a face across each axis in turn, up and down, and a face across none
+                    let mut n = [0.0; 3];
+                    match points.len() % 8 {
+                        i @ 0..6 => n[i / 2] = if i % 2 == 0 { 1.0 } else { -1.0 },
+                        _ => n = [0.6, 0.0, -0.8],
+                    }
+                    let n = n.map(|c| f64::from(c as f32));
+                    let v = value(g, p, uv, n);
                     let e = 2e-6;
                     let flat = [-e, e].into_iter().all(|d| {
-                        let near = value(g, p.map(|x| x + d), uv.map(|x| x + d));
+                        let near = value(g, p.map(|x| x + d), uv.map(|x| x + d), n);
                         (0..3).all(|k| (near[k] - v[k]).abs() < 1e-3)
                     });
                     if flat {
-                        points.push(json!([p, g, uv]));
+                        points.push(json!([p, g, uv, n]));
                         values.push(json!(v.map(|x| x as f32)));
                     }
                 }

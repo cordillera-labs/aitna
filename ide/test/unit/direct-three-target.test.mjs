@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { DirectScene } from "../../src/three-target.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const CLAY = { pbr: { name: "clay", pbrMetallicRoughness: {
   baseColorFactor: [0.5, 0.25, 0.1, 1], metallicFactor: 0.1, roughnessFactor: 0.8 } } };
@@ -17,7 +17,7 @@ function snapshot(parts, { materials = { clay: CLAY }, textures = [], known = []
     return at;
   };
   const manifest = {
-    aitna_three: 3, shape: "mini", kernels: "", materials,
+    aitna_three: 4, shape: "mini", kernels: "", materials,
     textures: textures.map((t) => (known.includes(t.key) ? t
       : { ...t, offset: push(new Uint8Array([137, 80, 78, 71])), length: 4 })),
     parts: parts.map(({ id, size = 1, material = "clay", extra = [] }) => {
@@ -156,7 +156,7 @@ test("a malformed snapshot is refused and releases what it made", async () => {
     change(s);
     await assert.rejects(() => scene.build(s), why);
   };
-  await refuse((s) => { s.manifest.aitna_three = 2; }, /unsupported scene manifest/);
+  await refuse((s) => { s.manifest.aitna_three = 3; }, /unsupported scene manifest/);
   await refuse((s) => { s.manifest.parts[1].id = "a"; }, /duplicate/);
   await refuse((s) => { s.manifest.parts[1].geometry.index = 1e6; }, /buffer range/);
   await refuse((s) => { s.manifest.parts[1].geometry.vertices = 2; }, /invalid index/);
@@ -164,4 +164,33 @@ test("a malformed snapshot is refused and releases what it made", async () => {
   await refuse((s) => { s.manifest.parts[1].geometry.groups[0].material = 5; }, /material group/);
   await refuse((s) => { delete s.manifest.parts[1].geometry.attributes; }, /missing geometry of b/);
   assert.deepEqual(scene.known(), []);
+});
+
+test("a snapshot with no raster keeps the raster on screen where the UV fits", async () => {
+  const uv = ["uv", 2, [0, 1, 1, 1, 0, 0]];
+  const textured = { pbr: { name: "painted", pbrMetallicRoughness: {
+    baseColorTexture: { index: 0, texCoord: 0 } } } };
+  const bare = { pbr: { name: "painted", pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } } };
+  let closed = 0;
+  const scene = new DirectScene({ decodeImage: async () => ({ width: 4, height: 4, close: () => { closed++; } }) });
+  const first = await scene.build(snapshot([{ id: "a", material: "painted", extra: [uv] }],
+    { materials: { painted: textured }, textures: [{ key: "t", sampler: 2, mime: "image/png" }] }));
+  scene.commit(first);
+  const old = meshOf(first, "a").material;
+  const parts = [{ id: "a", size: 2, material: "painted", extra: [uv] },
+    { id: "b", size: 2, material: "painted" }];
+  const input = { materials: { painted: bare } };
+  const next = snapshot(parts, input);
+  next.manifest.parts[0].inside = [{ start: 0, count: 3, material: "painted" }];
+  const live = await scene.build(next, { keepRasters: true });
+  assert.equal(meshOf(live, "a").material, old);
+  assert.equal(meshOf(live, "a").userData.inside[0].material, old, "the cut face of the x-ray keeps it too");
+  assert.notEqual(meshOf(live, "b").material, old, "a part with no UV cannot show the raster");
+  scene.commit(live);
+  assert.equal(closed, 0);
+  assert.ok(old.map.image, "the texture and its image stay");
+  const plain = await scene.build(snapshot(parts, input));
+  assert.equal(meshOf(plain, "a").material.map, null);
+  scene.commit(plain);
+  assert.equal(closed, 1);
 });

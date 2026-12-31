@@ -216,7 +216,7 @@ if _REPO_BOOTSTRAP not in sys.path:
 
 # Reused UNMODIFIED from mesh_equiv — pure, generic, no mesh-specific behavior.
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, target_files, slug_of, _write_json,
+    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
 )
 
 from aitna import ast as A                      # noqa: E402
@@ -309,8 +309,11 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     mat_drivers = E.material_drivers(sd, nodes, base_dir)
     joint_keyed, coupled, material, geom = [], [], [], []
     for name, meta in chans:
+        dof_of = E.animated_joint(sd, name)
         if name in rig_names:
             joint_keyed.append((name, meta))
+        elif dof_of in rig_names:
+            joint_keyed.append((name, {**meta, "joint": dof_of}))
         elif name in drivers:
             targets = [jn for jn in drivers[name] if jn in rig_names]
             (coupled if targets else geom).append(
@@ -374,7 +377,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         curve = _channel_curve(meta, cyc)
         channel_curve[name] = curve
-        dof_overrides[name] = curve
+        dof_overrides[meta.get("joint", name)] = curve
     for name, meta, targets in coupled:
         cyc = _channel_cyc(meta, T)
         channel_cyc[name] = cyc
@@ -392,7 +395,7 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         channel_curve[name] = _channel_curve(meta, cyc)
 
-    actuated = sorted({n for n, _ in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
+    actuated = sorted({m.get("joint", n) for n, m in joint_keyed} | {jn for *_, targets in coupled for jn in targets})
     joint_curves: dict = {jn: [] for jn in actuated}
     for i in range(N_PHASES):
         dofs = {jn: dof_overrides[jn][i] for jn in rig_names}
@@ -422,7 +425,7 @@ def _synth_clips(joint_keyed, coupled, joints, rest_map, rest_jw) -> list:
     """Two deterministic synthetic clips (S2 §2b/§2c — no corpus asset declares
     `--clip`; it is an export-time CLI flag, not language surface). Only emitted
     when there are >= 2 joint_keyed/coupled channels to split meaningfully."""
-    members = ([("joint", n, m, [n]) for n, m in joint_keyed]
+    members = ([("joint", n, m, [m.get("joint", n)]) for n, m in joint_keyed]
               + [("coupled", n, m, t) for n, m, t in coupled])
     if len(members) < 2:
         return []
@@ -965,7 +968,8 @@ def main(argv: list) -> int:
         except RB.StaleBinary as ex:
             print(f"anim_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_recs, r_errs, unavailable = rust_anim(binary, REPO)
+        with graded_root() as root:
+            r_recs, r_errs, unavailable = rust_anim(binary, root)
     # `parse_anim_ndjson` keeps every envelope key but `aitna_anim`/`path`, so
     # the `"ms"` field the CLI now stamps rides along inside each record —
     # pull it out here rather than touch that function's contract.

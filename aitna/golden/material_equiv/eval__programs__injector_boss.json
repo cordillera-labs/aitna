@@ -8,7 +8,7 @@
         {
           "area": 2.15923988,
           "area_fraction": 0.945150939,
-          "name": "aitna_finish",
+          "name": "flank_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.125305149,
           "area_fraction": 0.0548490606,
-          "name": "aitna_finish.002",
+          "name": "heat_shield_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -57,7 +57,7 @@
         {
           "area": 0.124155596,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "plug_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

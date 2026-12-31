@@ -17,3 +17,11 @@ repository = "https://github.com/cordillera-labs/aitna"
 inherits = "release"
 lto = "fat"
 codegen-units = 1
+
+# The profile of the slow test jobs of CI: `cargo test --profile ci`. The optimizer makes the
+# corpus sweeps fast. The assertions and the overflow checks of a debug build stay on, so a
+# test sees the same faults as with `cargo test`.
+[profile.ci]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

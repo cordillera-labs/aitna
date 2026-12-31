@@ -2,67 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.017912387791200413,
-      "parts": [
-        "bolt_bottom",
-        "bolt_side"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.019999996109756224,
-      "parts": [
-        "bolt_bottom",
-        "bolt_top"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.04000002132262483,
-      "parts": [
-        "bolt_bottom",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.019999996109399912,
-      "parts": [
-        "bolt_side",
-        "bolt_top"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.04000003587453018,
-      "parts": [
-        "bolt_side",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.04000003587452966,
-      "parts": [
-        "bolt_top",
-        "wheel"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0016109496503228962,
+      "depth": 0.00161095,
       "parts": [
         "bracket_lower",
         "hatch"
@@ -72,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0016109496503228962,
+      "depth": 0.00161095,
       "parts": [
         "bracket_upper",
         "hatch"

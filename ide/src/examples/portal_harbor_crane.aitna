@@ -364,7 +364,7 @@ fn ease(x: Scalar, lo: Scalar, hi: Scalar): Scalar = {
   result t * t * (3 - 2 * t)
 }
 # 1 when an option equals k, else 0: the copy count of an optional part
-fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+fn when_is(option: index, k: index): count = max(0, 1 - abs(option - k))
 
 # ---- steelwork vocabulary ---------------------------------------------------
 # `soft` is 1 as a float. Steelwork does not need the exact tier, and the float tier
@@ -378,12 +378,12 @@ fn taper(foot: Vec, foot_w: Scalar, foot_d: Scalar, head: Vec, head_w: Scalar, h
   quad(foot_w, foot_d) |> move(foot), quad(head_w, head_d) |> move(head))
 # a hand rail, a knee rail and the posts from a to b. The end b has no post, so a
 # loop of railings has one post per corner.
-fn railing(a: Vec, b: Vec, posts: Scalar): Group = group([
+fn railing(a: Vec, b: Vec, posts: count): Group = group([
   map(count: posts) of { k: index -> bar(a + (b - a) * (k / posts), a + (b - a) * (k / posts) + (0, 0, 0.055), 0.0018) },
   bar(a + (0, 0, 0.055), b + (0, 0, 0.055), 0.0022),
   bar(a + (0, 0, 0.029), b + (0, 0, 0.029), 0.0014)])
 # two stiles and the rungs; `across` is half the width as a vector
-fn ladder(a: Vec, b: Vec, across: Vec, rungs: Scalar): Group = group([
+fn ladder(a: Vec, b: Vec, across: Vec, rungs: count): Group = group([
   bar(a - across, b - across, 0.0022), bar(a + across, b + across, 0.0022),
   map(count: rungs) of { k: index -> bar(a + (b - a) * ((k + 0.5) / rungs) - across, a + (b - a) * ((k + 0.5) / rungs) + across, 0.0014) }])
 # a wheel or a drum on an axis along X or Y
@@ -436,7 +436,7 @@ bogie_set = shape {
   part motors = group([
     drum_y(0.013, 0.04) |> move((0.034, 0.043, -axle)), drum_y(0.013, 0.04) |> move((-0.034, 0.043, -axle)),
     slab((0.146, 0, -0.07), (0.014, 0.03, 0.03)), slab((-0.146, 0, -0.07), (0.014, 0.03, 0.03))])
-  fn wheel(x: Scalar): Solid = (revolve(polyline([
+  fn wheel(x: Scalar): Surface = (revolve(polyline([
     (0.004, 0, -0.012), (wheel_radius, 0, -0.012), (wheel_radius, 0, 0.007), (wheel_radius + 0.004, 0, 0.0085),
     (wheel_radius + 0.004, 0, 0.012), (0.4 * wheel_radius, 0, 0.012), (0.4 * wheel_radius, 0, 0.009), (0.004, 0, 0.009), (0.004, 0, -0.012)]))
     |> rotx(pi / 2) |> move((x, 0, -axle)))

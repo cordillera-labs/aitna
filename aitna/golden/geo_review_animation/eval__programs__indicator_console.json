@@ -31,7 +31,17 @@
           "bezel",
           "light_bank",
           0.020096392698645757
-        ],
+        ]
+      ],
+      "parts": [
+        "bezel",
+        "light_bank"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "face_panel",
           "light_bank",
@@ -39,7 +49,6 @@
         ]
       ],
       "parts": [
-        "bezel",
         "face_panel",
         "light_bank"
       ],

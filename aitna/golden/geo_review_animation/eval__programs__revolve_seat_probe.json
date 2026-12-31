@@ -53,29 +53,64 @@
       "pairs": [
         [
           "wall",
-          "bore_pads__1__body",
-          0.009897538226859232
-        ],
-        [
-          "wall",
-          "bore_pads__2__body",
-          0.00987446328216656
-        ],
-        [
-          "wall",
           "bore_pads__0__body",
           0.00981378753970327
-        ],
-        [
-          "wall",
-          "vase_pad",
-          0.0074052271807228355
-        ],
+        ]
+      ],
+      "parts": [
+        "bore_pads__0__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "bore_pads__1__body",
           "bore_pads__2__body",
           0.006065387763261543
-        ],
+        ]
+      ],
+      "parts": [
+        "bore_pads__1__body",
+        "bore_pads__2__body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pads__1__body",
+          0.009897538226859232
+        ]
+      ],
+      "parts": [
+        "bore_pads__1__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pads__2__body",
+          0.00987446328216656
+        ]
+      ],
+      "parts": [
+        "bore_pads__2__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "frustum_wall",
           "cone_pad",
@@ -83,11 +118,21 @@
         ]
       ],
       "parts": [
-        "bore_pads__0__body",
-        "bore_pads__1__body",
-        "bore_pads__2__body",
         "cone_pad",
-        "frustum_wall",
+        "frustum_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "vase_pad",
+          0.0074052271807228355
+        ]
+      ],
+      "parts": [
         "vase_pad",
         "wall"
       ],

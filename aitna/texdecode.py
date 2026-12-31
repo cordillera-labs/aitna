@@ -253,9 +253,12 @@ class _Walk:
                         self.visit(v, COLOUR, scope)
                     elif k in SCALAR_CHANS:
                         self.visit(v, SCALAR, scope)
+                    elif k == "inside":
+                        self.with_value(v, scope)
             # an operation is reached through `visit` from the channel that reads it.
         elif isinstance(n, A.FinishStmt):
             self.with_value(n.material, scope)
+            self.with_value(n.inside, scope)
         elif isinstance(n, A.ReliefStmt):
             self.with_value(n.material, scope)
         # children, with the scope each one sees
@@ -272,6 +275,8 @@ class _Walk:
             return
         if isinstance(n, A.FnStmt):
             inner = _Scope({p[0]: _OPAQUE for p in n.params}, scope)
+            for e in n.defaults.values():
+                self.node(e, inner)
             self.node(n.body, inner)
             return
         if isinstance(n, A.Closure):

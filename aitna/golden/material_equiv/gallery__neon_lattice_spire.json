@@ -8,7 +8,7 @@
         {
           "area": 4.05846654,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "neon",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 9.23180905,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "neon",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

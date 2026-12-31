@@ -17,6 +17,13 @@
     {
       "code": "W-FLOAT",
       "parts": [
+        "cyl_bot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
         "cyl_top"
       ],
       "suppressed": false
@@ -25,6 +32,13 @@
       "code": "W-FLOAT",
       "parts": [
         "ext_bot"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "poly_end"
       ],
       "suppressed": false
     },
@@ -50,6 +64,13 @@
       "suppressed": false
     },
     {
+      "code": "W-FLOAT",
+      "parts": [
+        "tube_end"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-ZFIGHT",
       "parts": [
         "ext_top",
@@ -59,7 +80,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 10,
+  "islands": 14,
   "ok": true,
   "parts": [
     "cyl_band__0__stud",
@@ -69,11 +90,15 @@
     "ext_bot",
     "ext_top",
     "lft_top",
+    "poly_end",
     "rev_end",
+    "rev_end_corner",
     "rev_start",
-    "swp_top"
+    "rev_start_corner",
+    "swp_top",
+    "tube_end"
   ],
-  "pieces": 9,
+  "pieces": 13,
   "rel": "aitna/eval/programs/cap_probe.aitna",
   "shape": "cap_probe",
   "tier": "standard"

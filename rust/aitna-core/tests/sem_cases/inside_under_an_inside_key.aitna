@@ -1,0 +1,6 @@
+s = shape {
+  let pine = material(density: 510)
+  let skin = material(metallic: 1, inside: pine)
+  part a = cube(1)
+  finish a with: material(inside: skin)
+}

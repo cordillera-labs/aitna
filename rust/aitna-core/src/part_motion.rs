@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::geo::Curve;
 use crate::ir::AssetIR;
 use crate::mat4::Mat4;
 use crate::rigmath::{quat_to_mat4, Quat};
@@ -70,11 +71,18 @@ pub struct Snapshot {
     pub moved: BTreeMap<String, Mat4>,
     /// Why a part, or the asset, is more than moved.
     pub lost: BTreeMap<String, &'static str>,
+    /// The geometry and the curves of each part that has another SHAPE, at the place where
+    /// it is at rest. Morph targets can hold it ([`crate::shape_motion`]).
+    pub shaped: BTreeMap<String, (Value, Vec<Curve>)>,
     /// A material changes too.
     pub painted: bool,
 }
 
 pub const SHAPE: &str = "its shape changes, and not only its place, turn or size";
+pub const CUT: &str = "a boolean, a weld or a hull has a part of it, and its triangles change";
+pub const EDGE: &str = "a bevel, a shell or an offset is over it, and its triangles change";
+pub const PIECES: &str = "the number of its pieces changes with it";
+pub const VANISHES: &str = "it has no mesh at a value of it";
 pub const FLAT: &str = "its size is zero at rest, so the file has no mesh to scale";
 pub const SHEAR: &str = "the scale and a turn together shear it, and one node cannot shear";
 pub const PIVOT: &str = "the pivot, the axis or the rail of a joint changes with it";
@@ -85,7 +93,7 @@ pub const PARTS: &str = "the list of the parts changes with it";
 impl Snapshot {
     /// The parts that are not as at rest.
     pub fn parts(&self) -> impl Iterator<Item = &str> {
-        self.moved.keys().chain(self.lost.keys()).map(String::as_str)
+        self.moved.keys().chain(self.shaped.keys()).chain(self.lost.keys()).map(String::as_str)
     }
 
     /// The program has no parts at this value.
@@ -93,6 +101,7 @@ impl Snapshot {
         Snapshot {
             moved: BTreeMap::new(),
             lost: BTreeMap::from([(String::new(), BROKEN)]),
+            shaped: BTreeMap::new(),
             painted: false,
         }
     }
@@ -138,9 +147,66 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
         })
 }
 
-/// Compare the compile `ir` with the compile `rest` of the same shape.
-pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
-    let mut out = Snapshot { moved: BTreeMap::new(), lost: BTreeMap::new(), painted: false };
+/// `geo` with another core below its chain of placements.
+fn with_core(geo: &Value, core: &Value) -> Value {
+    if geo["$"] != "Xf" {
+        return core.clone();
+    }
+    let mut out = geo.clone();
+    out["child"] = with_core(&geo["child"], core);
+    out
+}
+
+fn is_flat(geo: &Value) -> bool {
+    match geo["$"].as_str() {
+        Some("Prim") => geo["kind"].as_str().is_some_and(crate::sem::is_flat_kind),
+        Some("Xf" | "Bevel" | "Offset") => is_flat(&geo["child"]),
+        _ => false,
+    }
+}
+
+/// Why the mesh of `a` can have other triangles than that of `b`, or `None` for two forms
+/// that keep them: the heads of `vocab.RESIZES`, and a group. A step below which nothing
+/// changes keeps its triangles too, so a boolean that only moves is no reason. The fit
+/// compares the triangles again.
+fn remeshes(a: &Value, b: &Value) -> Option<&'static str> {
+    if a == b {
+        return None;
+    }
+    if a["$"] != b["$"] {
+        return Some(SHAPE);
+    }
+    let below = |k: &str| remeshes(&a[k], &b[k]);
+    let all = |k: &str| match (a[k].as_array(), b[k].as_array()) {
+        (Some(x), Some(y)) if x.len() == y.len() => {
+            x.iter().zip(y).find_map(|(x, y)| remeshes(x, y))
+        }
+        _ => Some(PIECES),
+    };
+    match a["$"].as_str() {
+        Some("Prim") => (a["kind"] != b["kind"]).then_some(SHAPE),
+        Some("Xf") => below("child"),
+        Some("Extrude") => below("profile"),
+        Some("Group") => all("items"),
+        Some("Loft") => below("a").or_else(|| below("b")),
+        Some("LoftN") => all("sections"),
+        Some("Op" | "Weld" | "Smin" | "Hull") => Some(CUT),
+        // The corners of a flat region keep their triangles, and the edges of a solid do not.
+        Some("Bevel" | "Offset") if is_flat(&a["child"]) => below("child"),
+        Some("Bevel" | "Shell" | "Offset") => Some(EDGE),
+        _ => Some(SHAPE),
+    }
+}
+
+/// Compare the compile `ir` with the compile `rest` of the same shape. With `shapes`, a
+/// part whose shape changes can be `shaped`; without, it is lost.
+pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
+    let mut out = Snapshot {
+        moved: BTreeMap::new(),
+        lost: BTreeMap::new(),
+        shaped: BTreeMap::new(),
+        painted: false,
+    };
     let same_parts = rest.parts.len() == ir.parts.len()
         && rest.parts.iter().zip(&ir.parts).all(|(a, b)| a.id == b.id && a.owner == b.owner);
     if !same_parts {
@@ -152,8 +218,8 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
             // The pivot and the axis of a `travel` are the place on its rail at the value of
             // its DOF, so they move with each driver. The rail is what must stay.
             let rides = a.kind == "travel";
-            (&a.id, &a.kind, &a.parent, &a.path_pieces)
-                == (&b.id, &b.kind, &b.parent, &b.path_pieces)
+            (&a.id, &a.kind, &a.parent, &a.path_pieces, &a.rail_turn)
+                == (&b.id, &b.kind, &b.parent, &b.path_pieces, &b.rail_turn)
                 && (rides || (&a.pivot, &a.axis) == (&b.pivot, &b.axis))
         });
     if !same_rig {
@@ -167,11 +233,22 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
         let ((ma, ca), (mb, cb)) = (peel(&a.geo), peel(&b.geo));
         // The curves of a part are in the frame of the asset, so they move with it.
         // They give the shading normals of the mesh, and the mesh is the one at rest.
-        if ca != cb {
-            out.lost.insert(a.id.clone(), SHAPE);
-        } else if ma.linear_det().abs() < 1e-15 {
+        let why = (ca != cb).then(|| {
+            if shapes { remeshes(ca, cb) } else { Some(SHAPE) }
+        });
+        if let Some(Some(why)) = why {
+            out.lost.insert(a.id.clone(), why);
+            continue;
+        }
+        if ma.linear_det().abs() < 1e-15 {
             out.lost.insert(a.id.clone(), FLAT);
-        } else if ma != mb {
+            continue;
+        }
+        if ca != cb {
+            // The curves of a sweep are in the frame of the core, below the chain.
+            out.shaped.insert(a.id.clone(), (with_core(&a.geo, cb), b.curves.clone()));
+        }
+        if ma != mb {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
         }
     }
@@ -470,8 +547,18 @@ impl Extent {
     /// The distance between two poses: 1 is a turn of 10°, or 2 % of the whole change of
     /// the place or of the size.
     pub fn apart(&self, a: &Trs, b: &Trs) -> f64 {
-        let share = |d: f64, whole: f64| if whole > 1e-9 { d / (0.02 * whole) } else { 0.0 };
-        (turn(a, b) / 10f64.to_radians())
+        self.parts_of(a, b, 10f64.to_radians(), 0.02)
+    }
+
+    /// The distance between two poses: 1 is half a pixel where the whole motion, or the
+    /// radius of the turn, fills 1000 pixels.
+    pub fn half_pixels(&self, a: &Trs, b: &Trs) -> f64 {
+        self.parts_of(a, b, 5e-4, 5e-4)
+    }
+
+    fn parts_of(&self, a: &Trs, b: &Trs, angle: f64, part: f64) -> f64 {
+        let share = |d: f64, whole: f64| if whole > 1e-9 { d / (part * whole) } else { 0.0 };
+        (turn(a, b) / angle)
             .max(share(apart(&a.t, &b.t), self.t))
             .max(share(apart(&a.s, &b.s), self.s))
     }

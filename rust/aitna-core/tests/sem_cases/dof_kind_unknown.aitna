@@ -1,0 +1,5 @@
+s = shape {
+  part b = cube(1)
+  joint go = slide b to:(segment((0, 0, 0), (1, 0, 0))) -> s: wibble in 0..1
+  animate go pingpong period: 2
+}

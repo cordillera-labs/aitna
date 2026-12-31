@@ -19,7 +19,7 @@ CLAUSE_BLOCK = {"of"}             # `of { … }` = the body closure (the only bl
 CLAUSE_EXPR = {"along", "from", "with"}
 # words that begin a statement (stop expression/arg gathering)
 STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
-           "import", "param", "where", "attach", "animate", "finish",
+           "import", "param", "where", "attach", "animate", "finish", "break",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
@@ -161,8 +161,8 @@ class Parser:
 
     def _desugar_spins(self, body):
         """`spin` joints → `hinge` (downstream sees only hinge/slide).  A spin that
-        nothing animates gets a default `animate <dof> loop` — a bare spin spins on
-        its own; declare your own `animate`/coupled driver to control it.  Coupled
+        nothing animates gets a default `animate <dof> loop` (`ast.own_loop_name`) — a
+        bare spin spins on its own; declare your own `animate`/coupled driver to control it.  Coupled
         spins (`-> name = driver`) are NOT auto-looped (the driver controls them)."""
         animated = {s.name for s in body if isinstance(s, A.AnimateStmt)}
         extra = []
@@ -172,7 +172,8 @@ class Parser:
                 if (st.dof_expr is None and st.dof_name
                         and st.dof_name not in animated and st.name not in animated):
                     extra.append(A.AnimateStmt(st.line, st.col,
-                                               name=st.dof_name, mode="loop"))
+                                               name=A.own_loop_name(body, st),
+                                               mode="loop"))
         return body + extra
 
     # ===================== shape statements =====================
@@ -204,6 +205,8 @@ class Parser:
             return self.parse_attach()
         if self.at_word("finish"):
             return self.parse_finish()
+        if self.at_word("break"):
+            return self.parse_break()
         if self.at_word("emboss", "engrave"):
             return self.parse_relief()
         if self.at_word("emit"):
@@ -214,6 +217,8 @@ class Parser:
             nm = self.next().val; self.expect_sym("=")
             return self._finish(A.ExprStmt(t.line, t.col, expr=A.Bin(t.line, t.col, op="bare=",
                               left=A.Name(t.line, t.col, id=nm), right=self.parse_expr())))
+        if t.val == "breakable":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
     def parse_param(self) -> A.Node:
@@ -563,10 +568,13 @@ class Parser:
         target = self.parse_postfix()
         material = None
         uv = ""
+        inside = None
         while True:
             tk = self.peek()
             if tk.kind == "KEYARG" and tk.val == "with":
                 self.next(); material = self.parse_postfix()
+            elif tk.kind == "KEYARG" and tk.val == "inside":
+                self.next(); inside = self.parse_postfix()
             elif tk.kind == "KEYARG" and tk.val == "uv":
                 self.next(); uv = self.expect_kind("IDENT").val
             else:
@@ -575,7 +583,18 @@ class Parser:
             raise ParseError("finish needs a material — add `with:<material>`: "
                              "`finish <region> with:<material>`",
                              t.line, t.col)
-        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv))
+        return self._finish(A.FinishStmt(t.line, t.col, target=target, material=material, uv=uv,
+                                         inside=inside))
+
+    def parse_break(self) -> A.Node:
+        # break <part | [parts] | all> with:fracture(…): the parts break along one set of cracks
+        t = self.next()  # break
+        target = self.parse_postfix()
+        tk = self.peek()
+        if tk.kind != "KEYARG" or tk.val != "with":
+            raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
+        self.next()
+        return self._finish(A.BreakStmt(t.line, t.col, target=target, fracture=self.parse_postfix()))
 
     def parse_relief(self) -> A.Node:
         # emboss <mark> depth:<d> [with:<m>]  /  engrave <mark> depth:<d> [with:<m>]

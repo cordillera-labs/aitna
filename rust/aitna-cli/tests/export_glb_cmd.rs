@@ -18,7 +18,7 @@ fn glb_export_produces_real_binary_meshes() {
     let out = output("beacon_plinth");
     let _ = std::fs::remove_file(&out);
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(asset("beacon_plinth.aitna"))
         .args(["--output"])
         .arg(&out)
@@ -248,7 +248,7 @@ fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option
     std::fs::write(&file, src).unwrap();
     let out = dir.join("out.glb");
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(&file)
         .arg("-o")
         .arg(&out)
@@ -309,7 +309,7 @@ fn a_program_with_an_error_is_not_exported() {
     std::fs::write(&out, "an older export").unwrap();
     for flags in [&[][..], &["--allow-partial"], &["--json"]] {
         let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb"])
+            .args(["export", "glb", "--merge", "none"])
             .arg(&file)
             .arg("-o")
             .arg(&out)
@@ -479,7 +479,7 @@ fn a_once_channel_gets_a_clip_that_says_so() {
         );
         std::fs::write(&src, format!("{base}{anim}")).unwrap();
         let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb"])
+            .args(["export", "glb", "--merge", "none"])
             .arg(&src)
             .arg("-o")
             .arg(&out)
@@ -537,7 +537,11 @@ fn an_error_names_the_line_and_holds_no_dump() {
             "cube(pivot((0, 0, 1)))",
             "expected a number, got a Frame",
         ),
-        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+        (
+            "chart",
+            "cube(0.1) |> move(cube(1) @ (0.5, 0.5))",
+            "this is a Solid",
+        ),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
@@ -607,7 +611,7 @@ fn exported_keys(period: &str, args: &[&str]) -> (Vec<Vec<f32>>, std::process::O
     let src = out.with_extension("aitna");
     std::fs::write(&src, SWING.replace("PERIOD", period)).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(&src)
         .arg("-o")
         .arg(&out)
@@ -709,7 +713,7 @@ fn export_with(
         std::fs::write(&out, old).unwrap();
     }
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(dir.join("im.aitna"))
         .arg("-o")
         .arg(&out)
@@ -799,7 +803,7 @@ fn each_broken_image_is_in_the_list_and_in_the_json() {
     }
 }
 
-/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// `--force` is for images and motions, `--allow-partial` is for lost parts, and neither permits the
 /// other fault or an error in the source. A program with both faults lists both.
 #[test]
 fn each_option_covers_its_own_fault() {
@@ -877,10 +881,10 @@ fn a_decal_shows_its_picture() {
         let i = ((img.h / 2 * img.w + x) * 3) as usize;
         [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
     };
-    // on a flat face the picture runs against the `u` of the footprint
+    // the picture is not mirrored: its left side is at the left of the footprint
     assert_eq!(
         (texel(img.w / 4), texel(img.w * 3 / 4)),
-        ([0, 0, 200], [200, 0, 0])
+        ([200, 0, 0], [0, 0, 200])
     );
 }
 
@@ -1085,7 +1089,7 @@ fn a_brushed_metal_holds_each_line_in_a_strip() {
         std::fs::write(&source, text).unwrap();
         let out = dir.join("plate.glb");
         let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb", "--json"])
+            .args(["export", "glb", "--json", "--merge", "none"])
             .arg(&source)
             .arg("-o")
             .arg(&out)
@@ -1124,4 +1128,360 @@ fn a_brushed_metal_holds_each_line_in_a_strip() {
         "{bake}"
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A `break` gives a second file: each piece is a node with a body, and the masses add up.
+#[test]
+fn a_break_writes_the_pieces_beside_the_model() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-pieces-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let export = |name: &str, brk: &str| {
+        let src = dir.join(format!("{name}.aitna"));
+        let body =
+            "  let oak = material(density: 500)\n  let red = material(base_colour: (1, 0, 0))\n  \
+                    param skin: Material in <red, oak> = red\n  part a = cube(1) |> move((3, 0, 0))\n  finish a with: skin inside: oak\n";
+        std::fs::write(&src, format!("s = shape {{\n{body}{brk}}}\n")).unwrap();
+        let out = dir.join(format!("{name}.glb"));
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--merge", "none"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        (
+            std::fs::read(&out).unwrap(),
+            std::fs::read(dir.join(format!("{name}.pieces.glb"))).ok(),
+        )
+    };
+    let (plain, none) = export("plain", "");
+    assert!(none.is_none(), "no `break`, no second file");
+    let (whole, pieces) = export("broken", "  break a with: fracture(count: 6, seed: 1)\n");
+    assert_eq!(
+        glb_json(&whole).0["nodes"],
+        glb_json(&plain).0["nodes"],
+        "the whole model stays as it is"
+    );
+    let pieces = pieces.expect("the second file");
+    let (doc, bin) = glb_json(&pieces);
+    let nodes: Vec<&serde_json::Value> = doc["scenes"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| &doc["nodes"][n.as_u64().unwrap() as usize])
+        .collect();
+    assert_eq!(nodes.len(), 6);
+    let (mut total, mut centre) = (0.0, 0.0);
+    for n in &nodes {
+        let motion = &n["extensions"]["OMI_physics_body"]["motion"];
+        let mass = motion["mass"].as_f64().unwrap();
+        assert_eq!(n["extras"]["mass"].as_f64(), Some(mass));
+        assert!(motion["inertiaDiagonal"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.as_f64().unwrap() > 0.0));
+        total += mass;
+        centre += mass * n["translation"][0].as_f64().unwrap();
+        let shape = n["extensions"]["OMI_physics_body"]["collider"]["shape"]
+            .as_u64()
+            .unwrap() as usize;
+        let mesh = doc["extensions"]["OMI_physics_shape"]["shapes"][shape]["convex"]["mesh"]
+            .as_u64()
+            .unwrap() as usize;
+        assert!(doc["meshes"][mesh]["primitives"][0]["attributes"]["POSITION"].is_u64());
+    }
+    assert!((total - 500.0).abs() < 1e-3, "{total} kg");
+    assert!(
+        (centre / total - 3.0).abs() < 1e-5,
+        "the pieces are at their places"
+    );
+    for v in doc["bufferViews"].as_array().unwrap() {
+        let end = v["byteOffset"].as_u64().unwrap() + v["byteLength"].as_u64().unwrap();
+        assert!(
+            bin + end as usize <= pieces.len(),
+            "a view goes past the end of the file"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A param that leaves its domain in motion loses the whole clip. The file would stand still,
+/// so the export names the reason and writes nothing.
+#[test]
+fn a_clip_that_cannot_be_baked_stops_the_export() {
+    let chain = |domain: &str| {
+        format!(
+            "let track: Path = rect(1)
+link = shape {{
+  param u: ratio {domain}= 0
+  part bead = cube(0.05)
+  joint run = travel bead to:track -> t = u
+}}
+belt = shape {{
+  param phase: ratio in 0..1 = 0
+  part links = map(count: 8) of {{ i: index -> link(u: phase + i / 8) }}
+  animate phase loop period: 4
+}}"
+        )
+    };
+    let (ok, err, file) = export_source("lost_clip", &chain("in 0..1 "), &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    assert!(
+        err.contains("E-CONSTR: param `u` of shape `link`") && err.contains("no file is written"),
+        "{err}"
+    );
+    let (ok, err, file) = export_source("kept_clip", &chain(""), &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    let moves = doc["animations"][0]["channels"].as_array().unwrap().len();
+    assert!(ok && moves == 16, "{moves} channels: {err}");
+}
+
+/// `--clip` takes the name of a DOF, and one that two joints have stops the export.
+#[test]
+fn a_clip_of_a_dof_that_two_joints_have_stops_the_export() {
+    let hub = |name: &str| {
+        format!("  part {name} = cube(0.1)\n  joint j_{name} = spin {name} to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> turn: angle in 0..tau\n")
+    };
+    let one = format!("s = shape {{\n{}}}\n", hub("a"));
+    let two = format!("s = shape {{\n{}{}}}\n", hub("a"), hub("b"));
+    let (ok, err, file) = export_source("clip_of_two", &two, &["--clip", "idle=turn"]);
+    assert!(
+        !ok && file.is_none() && err.contains("['j_a', 'j_b']"),
+        "{err}"
+    );
+    for (src, name) in [(&one, "turn"), (&one, "j_a"), (&two, "j_b")] {
+        let (ok, err, file) =
+            export_source("clip_of_one", src, &["--clip", &format!("idle={name}")]);
+        let (doc, _) = glb_json(&file.expect("a file"));
+        assert!(
+            ok && doc["animations"][0]["name"] == "idle",
+            "{name}: {err}"
+        );
+    }
+}
+
+/// The names of the nodes that have the red material.
+fn red_parts(doc: &serde_json::Value) -> Vec<String> {
+    let red = |m: &serde_json::Value| {
+        let c = &doc["materials"][m.as_u64().unwrap() as usize]["pbrMetallicRoughness"];
+        c["baseColorFactor"][0] == 1.0 && c["baseColorFactor"][1] == 0.0
+    };
+    let nodes = doc["nodes"].as_array().unwrap().iter();
+    let painted = nodes.filter(|n| {
+        let mesh = n["mesh"].as_u64().map(|m| &doc["meshes"][m as usize]);
+        mesh.is_some_and(|m| {
+            m["primitives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| red(&p["material"]))
+        })
+    });
+    painted
+        .map(|n| n["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `finish p.top.lid` paints that part and no other. It painted each part of `p` (AF-427), and
+/// `finish q.top` with an array `q` painted nothing.
+#[test]
+fn a_finish_paints_a_part_of_a_part() {
+    let src = |target: &str| {
+        format!(
+            "red = material(base_colour: (1, 0, 0))
+lamp = shape {{
+  part lid = cube(0.1)
+  part base = cube(0.2) |> move((0, 0, 1))
+}}
+unit = shape {{
+  part body = cube(0.3)
+  part top = lamp() |> move((0, 0, 2))
+  part row = linear(count: 2, offset: (0, 0, 3)) of {{ lamp() }} |> move((0, 0, 5))
+}}
+s = shape {{
+  part p = unit()
+  part q = linear(count: 2, offset: (3, 0, 0)) of {{ unit() }} |> move((9, 0, 0))
+  finish {target} with: red
+}}"
+        )
+    };
+    for (i, (target, want)) in [
+        ("p.top.lid", vec!["p__top__lid"]),
+        ("p.top", vec!["p__top__lid", "p__top__base"]),
+        ("p.row.lid", vec!["p__row__0__lid", "p__row__1__lid"]),
+        ("q.top.lid", vec!["q__0__top__lid", "q__1__top__lid"]),
+        (
+            "q.top",
+            vec![
+                "q__0__top__lid",
+                "q__0__top__base",
+                "q__1__top__lid",
+                "q__1__top__base",
+            ],
+        ),
+        ("q.body", vec!["q__0__body", "q__1__body"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ok, err, file) = export_source(&format!("nested_{i}"), &src(target), &["--force"]);
+        assert!(ok, "{target}: {err}");
+        assert_eq!(red_parts(&glb_json(&file.unwrap()).0), want, "{target}");
+    }
+}
+
+/// A file with a value that is no number is never written, whatever made the value. The last case
+/// has no expression that the build refuses: only the guard at the end of the export sees it.
+#[test]
+fn a_value_that_is_no_number_is_never_written() {
+    let big = format!("1{}", "0".repeat(39)); // more than a 32-bit float holds
+    let paint = |n: &str| {
+        format!("part a = cube(1)\n  finish a with: material(base_colour: (0, 0, 0), emission: (1, 1, 1), emission_strength: {n})")
+    };
+    for (i, (body, want)) in [
+        ("part a = cube(acos(x))".to_string(), "math domain error"),
+        (format!("part a = cube({big})"), "too large for a file"),
+        (
+            format!("part a = cube(1) |> move(({big}, 0, 0))"),
+            "too large for a file",
+        ),
+        (
+            paint(&big),
+            "too large for a 32-bit float (file.materials[1]",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!("s = shape {{\n  param x: distance = 2\n  {body}\n}}");
+        for more in [&["--force"][..], &["--force", "--allow-partial"]] {
+            let (ok, err, file) = export_source(&format!("no_number_{i}"), &src, more);
+            assert!(!ok && file.is_none(), "{body}: {err}");
+            assert!(err.contains(want), "{body}: {err}");
+        }
+    }
+    let src = format!("s = shape {{\n  {}\n}}", paint("3"));
+    assert!(export_source("numbers", &src, &["--force"]).0);
+}
+
+/// `--merge` has three levels, and `parts` is the default. The pieces of a `break` never merge.
+#[test]
+fn the_merge_is_on_by_default_and_each_level_says_what_it_did() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-merge-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("fence.aitna");
+    let program = "
+let red: Material = material(base_colour: (1, 0, 0), density: 500)
+slat = shape {
+  part board = cube((0.1, 0.02, 1))
+  finish board with: red
+}
+fence = shape {
+  part row = linear(count: 3, offset: (0.2, 0, 0)) of { slat() }
+  part rail = box((-1, 0.02, 0), (1, 0.05, 0.1))
+  part gate = cube(0.3) |> move((3, 0, 0))
+  finish rail with: material(name: \"Rail\", base_colour: (1, 0, 0), density: 500)
+  finish gate with: red inside: red
+  param q: angle in 0..1 = 0
+  joint open = hinge gate to: (axis(segment((3, 0, 0), (3, 0, 1)))) -> a = q
+  animate q pingpong period: 2
+  break gate with: fracture(count: 4, seed: 1)
+}
+";
+    std::fs::write(&src, program).unwrap();
+    let run = |flags: &[&str]| {
+        let out = dir.join("fence.glb");
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--clip", "swing=q"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .args(flags)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&[r.stdout, r.stderr].concat()).into_owned();
+        assert!(r.status.success(), "{said}");
+        let glb = std::fs::read(&out).unwrap();
+        let pieces = std::fs::read(dir.join("fence.pieces.glb")).unwrap();
+        (glb, pieces, said)
+    };
+    let names = |glb: &[u8]| -> Vec<String> {
+        let doc = glb_json(glb).0;
+        assert_eq!(doc["animations"][0]["name"], "swing");
+        let nodes = doc["nodes"].as_array().unwrap().iter();
+        nodes
+            .map(|n| n["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (none, pieces, said) = run(&["--merge", "none"]);
+    assert_eq!(
+        names(&none),
+        [
+            "open",
+            "row__0__board",
+            "row__1__board",
+            "row__2__board",
+            "rail",
+            "gate"
+        ]
+    );
+    assert!(!said.contains("merged"), "{said}");
+    let (default, also_pieces, said) = run(&[]);
+    assert_eq!(names(&default), ["open", "rail", "gate", "row__board"]);
+    assert!(said.contains("merged 5 draws to 3"), "{said}");
+    assert!(pieces == also_pieces && default == run(&["--merge=parts"]).0);
+    let (all, _, _) = run(&["--merge", "all"]);
+    assert_eq!(names(&all), ["open", "gate", "merged"]);
+
+    let (_, _, json) = run(&["--json"]);
+    let review: serde_json::Value = serde_json::from_str(json.lines().next().unwrap()).unwrap();
+    assert_eq!(review["merge"]["level"], "parts");
+    assert_eq!(review["merge"]["draws"], serde_json::json!([5, 3]));
+
+    let bad = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb", "--merge", "some"])
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("parts, all, or none"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
+#[test]
+fn a_motion_that_a_glb_cannot_show_stops_the_export() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  \
+        part p = cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))\n  animate q pingpong period: 2\n}\n";
+    let (ok, err, file) = export_source("still_motion", src, &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    for part in [
+        "error E-ANIM-TARGET",
+        "part `p`",
+        "motion of `q`",
+        "shear",
+        "Use --force",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    let (ok, err, file) = export_source("still_motion_forced", src, &["--force"]);
+    assert!(
+        ok && file.is_some() && err.contains("WARNING E-ANIM-TARGET"),
+        "{err}"
+    );
+    let (ok, err, _) = export_source("still_motion_partial", src, &["--allow-partial"]);
+    assert!(!ok, "a lost part is another fault: {err}");
+    let size = src.replace(
+        "cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))",
+        "cyl(0.1 + 0.1 * q, 0.2)",
+    );
+    let (ok, err, file) = export_source("a_size_moves", &size, &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    assert!(ok && !err.contains("E-ANIM"), "{err}");
+    assert_eq!(
+        doc["animations"][0]["channels"][0]["target"]["path"],
+        "weights"
+    );
 }

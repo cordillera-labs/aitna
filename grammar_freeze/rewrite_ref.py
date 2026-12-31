@@ -18,6 +18,7 @@ from aitna import rewrite  # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.lexer_postfreeze import LexError  # noqa: E402
 from aitna.parser_postfreeze import ParseError  # noqa: E402
+from grammar_freeze.forkmap import fork_map  # noqa: E402
 
 DELTA = {"x": 0.25, "y": -0.5, "z": 0.75}
 QUAT = {"x": 0.2, "y": -0.1, "z": 0.3, "w": 0.9}
@@ -155,16 +156,17 @@ s = shape {
   part g = linear(count: 2, offset: (9, 0, 0)) of { i: index -> cube(1) |> move((0, 0, d)) }
 }
 fn h(d: length): Solid = cube(1) |> move((0, 0, d))
+fn k(d: length, s: Solid = cube(1) |> move((0, 0, d))): Solid = s
 """
 
 
 def scope_cases():
     """The scope rule: a value reads the names of the place it is written in."""
     want = {"a": CLASH.replace("d = 5", "d = 5.25"), "b": CLASH.replace("d = 0.3", "d = 0.55"),
-            "c": None, "f": None, "g": CLASH.replace("d = 0.3", "d = 0.55"), "h": None}
+            "c": None, "f": None, "g": CLASH.replace("d = 0.3", "d = 0.55"), "h": None, "k": None}
     nodes = parse(CLASH)
     out = []
-    for st in [*next(n for n in nodes if isinstance(n, A.ShapeDef)).body, nodes[-1]]:
+    for st in [*next(n for n in nodes if isinstance(n, A.ShapeDef)).body, *nodes[-2:]]:
         if st.name not in want:
             continue
         body = {"source_ref": ref(st), "axis": "z", "delta": 0.25}
@@ -181,9 +183,8 @@ def scope_cases():
 
 def main():
     root = sys.argv[1]
-    output = {}
-    for name in sorted(name for name in os.listdir(root) if name.endswith(".aitna")):
-        output[name] = one(name, open(os.path.join(root, name)).read())
+    names = sorted(name for name in os.listdir(root) if name.endswith(".aitna"))
+    output = dict(zip(names, fork_map(lambda name: one(name, open(os.path.join(root, name)).read()), names)))
     json.dump({"corpus": output, "positive": positive_cases() + scope_cases()}, sys.stdout, default=lambda value: list(value) if isinstance(value, tuple) else dataclasses.asdict(value))
 
 

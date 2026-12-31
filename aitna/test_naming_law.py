@@ -58,6 +58,7 @@ from . import test_order
 from .checker import check_text
 from .lexer_postfreeze import lex
 from .parser_postfreeze import Parser
+from .rewrite import _walk
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna",
@@ -196,7 +197,8 @@ STMT_SLOTS = {
     A.AnimateStmt: ("domain", "period", "rate", "ease"),
     A.JointStmt: ("of", "on", "to", "by", "dof_domain", "dof_default", "dof_expr"),
     A.AttachStmt: ("shape", "to", "by", "at", "roll"),
-    A.FinishStmt: ("target", "material"),
+    A.FinishStmt: ("target", "material", "inside"),
+    A.BreakStmt: ("target", "fracture"),
     A.ReliefStmt: ("target", "depth", "material"),
     A.EmitStmt: (), A.ImportStmt: (),
 }
@@ -329,6 +331,12 @@ class Program:
     # -- the walk
     def _stmt(self, s, frames, shape):
         if isinstance(s, A.FnStmt):
+            own = {p[0] for p in s.params}
+            sites, uses = len(self.sites), len(self.uses)
+            for e in s.defaults.values():       # a new `let` goes above the `fn`, so its
+                self._expr(e, ("fn:default",), frames, shape)       # text reads no param
+            self.sites[sites:] = [x for x in self.sites[sites:] if not names_in(x.node) & own]
+            del self.uses[uses:]
             return self._body(s.body, {p[0] for p in s.params}, ("fn:body",), frames, shape)
         if isinstance(s, A.LetStmt):
             self.lets.append((s, self.parser.spans.get(id(s)), frames, shape))
@@ -398,6 +406,9 @@ class Program:
         counts = {}
         for st in self.nodes:
             count_names(st, counts)
+        cardinals = {n.name for st in self.nodes for n in _walk(st)
+                     if isinstance(n, A.ParamStmt) and n.kind == "count"
+                     or isinstance(n, A.LetStmt) and (n.ann or "").lower() == "count"}
         out = []
         for st, let, frames, shape in self.lets:
             if counts.get(st.name) != [1, 1]:
@@ -411,6 +422,10 @@ class Program:
                 if st.ann and u.slot.endswith(":dof_expr"):
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
+                    continue
+                if st.ann and st.ann.lower() in ("distance", "length") \
+                        and names_in(st.expr) & cardinals:
+                    # `let wide: distance = n` is a conversion: `cube(n)` is an error
                     continue
                 if u.path[0] in ("param:domain", "param:default") and thing(st.expr):
                     continue        # the name of the `let` is the name of the option
@@ -473,6 +488,7 @@ PROVENANCE = {
     "mount", "mount_kind", "mount_value", "mount_basis_u", "mount_basis_v",
     "choice_labels",
     "ease",             # `ChannelRec.ease` is a label only (opsem §9.2)
+    "label",            # what the program calls a material: a `let` round it is that name
 }
 
 
@@ -544,7 +560,8 @@ class PythonKernel:
 
     def run(self, jobs):
         """[(path, source)] -> [{ERRORS: codes, shape: asset JSON or error text}]"""
-        return [self._one(*j) for j in jobs]
+        from grammar_freeze.forkmap import fork_map
+        return fork_map(lambda j: self._one(*j), jobs, lambda j: len(j[1]))
 
     def _one(self, rel, src):
         home = os.path.join(REPO, os.path.dirname(rel))
@@ -579,12 +596,12 @@ class RustKernel:
             shutil.copy(os.path.join(REPO, f), d)
 
     def _call(self, chunk):
-        def call(verb):
-            p = subprocess.run([self.bin, verb, "--json", *chunk],
+        def call(verb, *paths):
+            p = subprocess.run([self.bin, verb, "--json", *paths],
                                capture_output=True, text=True)
             return [json.loads(x) for x in p.stdout.splitlines()]
         out = {p: {} for p in chunk}
-        checked = call("check")
+        checked = call("check", *chunk)
         assert len(checked) == len(chunk), "`aitna check` gives one line for each file"
         for p, e in zip(chunk, checked):
             if e["parsed"]:
@@ -592,10 +609,22 @@ class RustKernel:
                                         if d["code"].startswith("E-"))
             else:
                 out[p][""] = f"parse: {e['parse_error']}"
-        for e in call("compile"):
+        def add(p, e):
+            out[p][e["shape"]] = strip(json.loads(e["wire"])) if "wire" in e else e["error"]
+
+        refused = set()
+        for e in call("compile", *chunk):
             if "shape" in e:
-                out[e["path"]][e["shape"]] = (strip(json.loads(e["wire"]))
-                                              if "wire" in e else e["error"])
+                add(e["path"], e)
+            elif "errors" in e:
+                refused.add(e["path"])
+        # The command refuses a FILE that the checker refuses. In a directory it compiles each
+        # one, and the law holds there too.
+        for home in sorted({os.path.dirname(p) for p in refused}):
+            for e in call("compile", home):
+                p = os.path.join(home, e["path"])
+                if p in refused and "shape" in e:
+                    add(p, e)
         return [out[p] for p in chunk]
 
     def run(self, jobs):
@@ -706,6 +735,10 @@ SYNTAX = [
         lambda s: s.slot == "faces from",
         *pair(PAINT + "  let c = cube(0.5)\n  part b = cube(1) ∖ (c |> move((0, 0, 0.5)))\n",
               "c(normal: (0, 0, 1))", "  finish (faces from %s) with:red")),
+    Row("break-cracks", "the cracks of a `break` are written there: a `fracture(…)` with no solid is "
+        "no value", BOTH,
+        lambda s: s.root == "break:fracture" and len(s.path) == 1,
+        *pair("  part b = cube(1)\n", "fracture(count: 5)", "  break b with:%s"), "E-ARG"),
     Row("option-name", "the text of an option of a pick is its NAME (opsem §4.2)", BOTH,
         lambda s: s.root in ("param:domain", "param:default") and thing(s.node),
         *pair("  let ball = sphere(0.1)\n", "cube(0.1)",
@@ -724,6 +757,7 @@ PORTED = LEG.replace("  anchor", "  anchor top = planar(normal: (0, 0, 1)) on p\
                      "  anchor fr = frame(origin: (0, 0, 0.1), normal: (0, 1, 0))\n  anchor")
 CUT = "plane(normal: (0, 0, 1), at: (0, 0, %s))"
 CUTTER = "  let v = halfspace(normal: (1, 0, 0), at: (0.1, 0, 0))\n"
+DYE = "  fn dye(c: Vec3 = (1, 0, 0), m: ratio = 0.5): Material = material(base_colour: c, metallic: m)\n"
 MARK = PAINT + BOX + "  surface m = disc(0.1) on top @ (0.3, 0.3)\n"
 ON_CUT = "  part p = grid(rows: 1, cols: 1) on f of { cube(0.1) }"
 TWO = "  part p = map(count: 2) of { i: index -> %s }"
@@ -798,9 +832,9 @@ HOLDS = {
         shape("  let d = 0.3\n  let r = d\n  part p = place(v) of { leg() }",
               LEG + "let d = 5\nlet r = 9\nlet v = ring(count: 3, radius: 0.3) |> move((0, 0, d))\n")),
     "AF-320, a list of colours of the file": (
-        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
-        shape("  let c: Colour = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
-              "let c: Colour = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
+        shape("  let c: Vec3 = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "[(1, 0, 0), (0, 0, 1)]"),
+        shape("  let c: Vec3 = (0, 1, 0)\n  part p = cube(1)\n" + TONES % "v",
+              "let c: Vec3 = (1, 0, 0)\nlet v = [c, (0, 0, 1)]\n")),
     "AF-41, nested layouts": (
         shape("  part p = ring(count: 2, radius: 1) of { i: index -> linear(count: 2, "
               "offset: (0, 0, 1)) of { j: index -> leg(t: i * 0.1 + j * 0.2) } }", LEG),
@@ -870,6 +904,12 @@ HOLDS = {
                   "  anchor a = %s"),
     "AF-46": pair(PAINT + BOX, "(planar(normal: (0, 0, 1)) on b)", "  finish %s with:red"),
     "AF-46, a part": pair(PAINT + BOX, "b", "  finish %s with:red"),
+    "AF-415, a fn by its name": pair(DYE + BOX, "dye", "  finish b with: %s"),
+    "AF-415, a fn with some arguments": pair(DYE + BOX, "dye(m: 0.2)", "  finish b with: %s"),
+    "AF-415, a default": (
+        shape("  fn slab(w: distance = 0.2, h: distance = 2 * w): Solid = cube((w, w, h))\n  part p = slab"),
+        shape("  let v = 0.2\n  fn slab(w: distance = v, h: distance = 2 * w): Solid = cube((w, w, h))\n"
+              "  let one = slab\n  part p = one")),
     "AF-46, a part of an instance": pair(PAINT + "  part a = leg()\n", "a.p",
                                          "  finish %s with:red", LEG),
     "AF-46, the host": pair(PAINT + BOX, "(b |> move((0, 0, 0)))",
@@ -887,7 +927,7 @@ HOLDS = {
                              "  part p = connect(hi, lo) with %s"),
     "AF-48, in a `fn`": (
         shape(RINGS + "  part p = connect(hi, lo) with strut(cyl, 0.06)"),
-        shape(RINGS + "  fn f(t: length): Solid = {\n    let v = t\n"
+        shape(RINGS + "  fn f(t: length): Group = {\n    let v = t\n"
               "    result connect(hi, lo) with strut(cyl, v) }\n  part p = f(0.06)")),
     "AF-50": (shape(D + TWO % "leg(t: d + i * 0.1)", LEG),
               shape(D + "  part p = map(count: 2) of { i: index ->\n    let v = d + i * 0.1\n"
@@ -908,7 +948,7 @@ HOLDS = {
     "AF-53, in a `fn`": (
         shape(BOX + "  part p = grid(rows: 2, cols: 2, spread: (0.1..0.9, 0.2..0.8)) on top of "
               "{ cube(0.1) }"),
-        shape(BOX + "  fn f(n: count): Solid = {\n    let v = 0.1..0.9\n    result grid(rows: n, "
+        shape(BOX + "  fn f(n: count): Group = {\n    let v = 0.1..0.9\n    result grid(rows: n, "
               "cols: 2, spread: (v, 0.2..0.8)) on top of { cube(0.1) } }\n  part p = f(2)")),
     "AF-53, `linear`": pair(BOX, "0.2..0.8",
                             "  part p = linear(count: 2, spread: %s) on top of { cube(0.1) }"),

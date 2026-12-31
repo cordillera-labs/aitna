@@ -171,14 +171,14 @@ fn weld_probe_parts_match_cli() {
     let (glb, review) = realize("eval__programs__weld_probe.aitna");
     assert_eq!(review["shape"], "weld_probe");
     let want: &[(&str, usize, usize)] = &[
-        ("loose", 104, 200),
-        ("grouped", 586, 1160),
+        ("loose", 200, 396),
+        ("grouped", 682, 1356),
         ("ring_fold", 384, 752),
         ("filleted", 5096, 10188),
-        ("fillet_zero", 104, 200),
+        ("fillet_zero", 200, 396),
         ("fused", 490, 972),
         ("piped", 38140, 76272),
-        ("mixed", 682, 1348),
+        ("mixed", 704, 1400),
         ("cut", 200, 396),
     ];
     // The pins count MESH vertices. `mixed` holds two parts that touch, so 96 of its
@@ -315,14 +315,14 @@ fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
     assert!(turned > 0, "no node carries the pose");
 }
 
-/// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
+/// cap_probe, a plain prim/cap asset: 14 parts of 8 verts / 12 tris each, and
 /// the first part's positions are finite, non-empty and inside a sane bound
 /// once mapped back to Z-up.
 #[test]
 fn cap_probe_parts_and_positions() {
     let (glb, review) = realize("eval__programs__cap_probe.aitna");
     let got = glb_parts(&glb);
-    assert_eq!(got.len(), 10);
+    assert_eq!(got.len(), 14);
     assert_eq!(got[0].0, "cyl_band__0__stud");
     for (name, verts, tris) in &got {
         assert_eq!((*verts, *tris), (8, 12), "{name}");
@@ -334,7 +334,7 @@ fn cap_probe_parts_and_positions() {
             assert!(c.is_finite() && c.abs() < 10.0, "coordinate {c}");
         }
     }
-    assert_eq!(review["parts"].as_array().unwrap().len(), 10);
+    assert_eq!(review["parts"].as_array().unwrap().len(), 14);
     // node extras carry both part keys the IDE's mesh walk reads. (The IR id
     // of an instance stamp is `cyl_band::0__stud` — stamping already joins the
     // inner path with `__` — so the flat name is `id.replace("::", "__")`.)
@@ -929,13 +929,20 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// "Equal corners of a textured part are one vertex"): the two textured assets write fewer
 /// vertices, and all three write 16-bit indices. Read through the indices, each corner has
 /// the same bits in each attribute as before.
+///
+/// Re-pinned a ninth time, deliberately, for the plain `weld` (DECISIONS, "`weld` makes one
+/// solid"): four parts of `weld_probe` have no walls inside. The other two assets do not move.
+///
+/// Re-pinned a tenth time, deliberately, for the names of the materials (DECISIONS, "An exported
+/// material has the name that the program gives it"): only the JSON chunk of the two textured
+/// assets moves.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
-        ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
+        ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x6038_bad5_17c0_e9cd),
+        ("eval__programs__tex_flow_probe.aitna", 5_344, 0x98ae_11a1_1b50_05d0),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
@@ -1147,7 +1154,7 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         assert!((*got as f64 - want).abs() < 1e-6);
     }
     assert_eq!(review["target"]["pointer_channels"], 1);
-    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["aitna_finish"]));
+    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["neon_trace"]));
     // The report states the appearance clip's OWN loop — a consumer plays it
     // alongside the node clip, whose duration is a different number.
     assert_eq!(review["target"]["material_clip"]["channels"], serde_json::json!(["phase"]));
@@ -1449,6 +1456,8 @@ fn a_nearest_image_leaf_writes_a_nearest_sampler() {
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    // Blender's importer blends the texels when the minification filter does (AF-386)
+    assert_eq!(sampler_of(&glb, 0)["minFilter"], 9986);
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
@@ -1906,7 +1915,92 @@ fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
     }
 }
 
-/// `uv:chart` on a loft, a sweep or a revolve repeats a `pitch:` pattern in metres:
+/// The parts, faces, sub-parts, arrays and instances that a `finish` list can hold (AF-396).
+const FINISH_LISTS: &str = r#"
+let ma = material(base_colour: (0.8,0.05,0.05))
+let mb = material(base_colour: (0.05,0.7,0.1))
+let mc = material(base_colour: (0.05,0.1,0.8))
+key = shape {
+  part body = cube(0.05)
+  part cap = cyl(0.015, 0.02) |> move((0,0,0.035))
+  finish [cap, body] with: [ma, mc]
+}
+m = shape {
+  let c = cube(0.05)
+  part p0 = c
+  part p1 = c |> move((0.08,0,0))
+  part p2 = c |> move((0.16,0,0))
+  part p3 = c |> move((0.24,0,0))
+  part p4 = c |> move((0.32,0,0))
+  part p5 = c |> move((0.40,0,0))
+  part bank = linear(count: 3, offset: (0.08,0,0)) of { cube(0.05) } |> move((0,0.1,0))
+  part one = cube(0.05) |> move((0.32,0.1,0))
+  part ka = key() |> move((0,0.2,0))
+  part kb = key() |> move((0.08,0.2,0))
+  part keys = linear(count: 3, offset: (0.08,0,0)) of { key() } |> move((0.2,0.2,0))
+  part f0 = cube(0.05) |> move((0,0.3,0))
+  part f1 = cube(0.05) |> move((0.08,0.3,0))
+  part solo = linear(count: 3, offset: (0.08,0,0)) of { cube(0.05) } |> move((0.2,0.3,0))
+  let pair = [f0, f1]
+  finish [p0, p1, p2, p3, p4, p5] with: [ma, mb, mc]
+  finish [bank, one] with: [mb, ma, mc]
+  finish pair with: mc
+  finish [(planar(normal: (0,0,1)) on f0), (planar(normal: (0,-1,0)) on f1), keys.cap] with: [ma, mb]
+  finish [solo] with: [mb, mc]
+}
+"#;
+
+/// `finish [a, b, …] with:` finishes EACH entry, and a list of materials cycles over the
+/// entries: 6 parts with 3 materials give A B C A B C. The test reads the colours of each mesh
+/// in the GLB. `test_geo.py::test_finish_lists` reads the same program in Blender.
+#[test]
+fn a_finish_list_paints_each_entry() {
+    let (glb, _) = realize_src(FINISH_LISTS, "m", None);
+    let of = |part: &str| -> String {
+        let nodes = glb.doc["nodes"].as_array().unwrap();
+        let node = nodes.iter().find(|n| n["name"] == part && n["mesh"].is_u64()).unwrap_or_else(|| panic!("no {part}"));
+        let prims = glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize]["primitives"].as_array().unwrap();
+        let letter = |p: &Value| {
+            let m = &glb.doc["materials"][p["material"].as_u64().unwrap() as usize];
+            let c = m["pbrMetallicRoughness"]["baseColorFactor"].as_array().unwrap();
+            let c: Vec<f64> = c.iter().map(|v| v.as_f64().unwrap()).collect();
+            // a is red, b is green, c is blue, and `-` is the clay of no finish
+            if c[0] == c[1] { '-' } else { ['a', 'b', 'c'][(0..3).max_by(|i, j| c[*i].total_cmp(&c[*j])).unwrap()] }
+        };
+        prims.iter().map(letter).collect()
+    };
+    let row = |parts: &[&str]| parts.iter().map(|p| of(p)).collect::<Vec<_>>().join(" ");
+    assert_eq!(row(&["p0", "p1", "p2", "p3", "p4", "p5"]), "a b c a b c", "6 parts, 3 materials");
+    assert_eq!(row(&["bank", "one"]), "b a", "an array is ONE entry, and the third material is unused");
+    assert_eq!(row(&["solo"]), "b", "a list of one array counts its entry");
+    // `pair` names a list with one material, and then two faces take their own
+    assert_eq!(row(&["f0", "f1"]), "ca cb");
+    // a list in a shape that is instanced two times, and in an array of it
+    assert_eq!(row(&["ka__cap", "ka__body", "kb__cap", "kb__body"]), "a c a c");
+    assert_eq!(row(&["keys__0__cap", "keys__1__cap", "keys__2__cap", "keys__2__body"]), "a a a c");
+}
+
+/// AF-362: an option that is off costs no texture, and the colour and the roughness are factors.
+#[test]
+fn a_pattern_times_zero_costs_no_texture() {
+    let src = |aged: f64| {
+        format!(
+            "probe = shape {{\n  let chips: Texture = {aged} * smoothstep(pattern(noise, pitch: 0.11), 0.56, 0.58)\n  \
+             part a = cube((2, 6, 1.5))\n  finish a with: material(base_colour: mix((0.7, 0.66, 0.56), \
+             (0.2, 0.2, 0.2), mask: chips), roughness: 0.5 + 0.2 * chips)\n}}\n"
+        )
+    };
+    let (glb, review) = realize_src(&src(0.0), "probe", None);
+    assert!(glb.doc.get("images").is_none(), "{:?}", glb.doc["images"]);
+    assert!(!review.to_string().contains("W-TEX"), "{review}");
+    let pbr = &the_material(&glb)["pbrMetallicRoughness"];
+    assert_eq!(pbr["baseColorFactor"], serde_json::json!([0.7, 0.66, 0.56, 1.0]));
+    assert_eq!(pbr["roughnessFactor"], 0.5);
+    let (glb, _) = realize_src(&src(1.0), "probe", None);
+    assert!(!glb.doc["images"].as_array().unwrap().is_empty(), "the option is on");
+}
+
+/// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:
 /// a tile and a metric UV set, and no atlas. The default stays the solid reading.
 #[test]
 fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
@@ -1943,8 +2037,9 @@ fn uv_chart_on_a_surface_with_no_chart_is_a_tile_in_metres() {
     assert!(!tiled(pipe, "lane", noise, ""), "the default is solid");
     let cut = "(sweep(disc(0.1)) along segment((0, 0, 0), (3, 0, 0))) ∖ cube((0.1, 0.1, 0.1))";
     assert!(tiled(cut, "lane", noise, "uv:chart"), "a cut keeps the tile");
-    // a solid with no such surface, and a pitch that has no tile, keep the solid reading
-    assert!(!tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"));
+    assert!(tiled("cube((1, 1, 1))", "lane", noise, "uv:chart"), "a box has no chart of its own");
+    assert!(tiled("cube((1, 1, 1))", "(faces(lane))", noise, "uv:chart"));
+    // a pitch that has no tile keeps the solid reading
     assert!(!tiled(road, "lane", "texture(pattern: gradient, pitch: 0.1)", "uv:chart"));
     assert!(!tiled(road, "lane", "mix((1, 0, 0), (0, 0, 1), mask: pattern(noise, pitch: 0.1))", "uv:chart"));
 }
@@ -2046,7 +2141,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
         },
     )
 }

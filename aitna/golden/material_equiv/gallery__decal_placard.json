@@ -8,7 +8,7 @@
         {
           "area": 4.35161717,
           "area_fraction": 0.631949824,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal",
+          "name": "board_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.001",
+          "name": "danger",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -68,7 +68,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.002",
+          "name": "hazard",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -88,7 +88,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.003",
+          "name": "steel.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -108,7 +108,7 @@
         {
           "area": 2.53439973,
           "area_fraction": 0.368050176,
-          "name": "aitna_decal.004",
+          "name": "dark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

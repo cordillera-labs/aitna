@@ -8,7 +8,7 @@
         {
           "area": 3.15846131,
           "area_fraction": 0.915807243,
-          "name": "GantryGraphite.002",
+          "name": "GantryGraphite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.239739452,
           "area_fraction": 0.0695133183,
-          "name": "GantryYellow.003",
+          "name": "GantryYellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -59,7 +59,7 @@
         {
           "area": 0.0506268526,
           "area_fraction": 0.0146794384,
-          "name": "GantrySteel.002",
+          "name": "GantrySteel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -120,7 +120,7 @@
         {
           "area": 2.15716764,
           "area_fraction": 1.0,
-          "name": "GantryYellow",
+          "name": "GantryYellow.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -181,7 +181,7 @@
         {
           "area": 1.4434839,
           "area_fraction": 0.883085569,
-          "name": "GantryYellow.001",
+          "name": "GantryYellow.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -212,7 +212,7 @@
         {
           "area": 0.171233742,
           "area_fraction": 0.10475631,
-          "name": "GantryGraphite.001",
+          "name": "GantryGraphite.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -306,7 +306,7 @@
         {
           "area": 0.153075793,
           "area_fraction": 0.948832525,
-          "name": "GantryGraphite.001",
+          "name": "GantryGraphite.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -326,7 +326,7 @@
         {
           "area": 0.00825488336,
           "area_fraction": 0.0511674752,
-          "name": "GantrySteel.001",
+          "name": "GantrySteel.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -351,7 +351,7 @@
         {
           "area": 0.252556547,
           "area_fraction": 1.0,
-          "name": "GantryGraphite",
+          "name": "GantryGraphite.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -401,7 +401,7 @@
         {
           "area": 1.67660688,
           "area_fraction": 0.751826416,
-          "name": "GantryGraphite",
+          "name": "GantryGraphite.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -421,7 +421,7 @@
         {
           "area": 0.553438307,
           "area_fraction": 0.248173584,
-          "name": "GantryYellow.002",
+          "name": "GantryYellow.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -457,7 +457,7 @@
         {
           "area": 0.220017191,
           "area_fraction": 1.0,
-          "name": "GantrySteel",
+          "name": "GantrySteel.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
