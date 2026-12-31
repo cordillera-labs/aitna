@@ -53,6 +53,12 @@ CUBIC_PANELS = 24
 # error of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
 ELLIPSE_PANELS = 48
 
+# The error that the arc length of one piece can have, as a part of that length, and the largest
+# number of times that a panel is halved for it. The estimate for a panel is its difference to its
+# two halves. A turn of a curve with the speed 0 needs about 20 splits.
+LENGTH_REL = 1e-12
+LENGTH_SPLITS = 40
+
 # An `Arc` is a circle when `u` and `v` are orthonormal to this tolerance. It is larger than
 # `SIMILARITY_REL`, so an arc under a similarity stays a circle.
 CIRCLE_REL = 1e-8
@@ -454,16 +460,29 @@ def _is_circle(pc):
 
 
 def _speed_integral(pc, t, k):
-    """∫₀ᵗ |p′| for a power-basis cubic or an ellipse, by COMPOSITE Gauss-Legendre:
-    5 nodes on each of `k` equal panels of [0, t]. The terms are summed in
-    panel-major, node order by `sum()` — compensated in Python 3.12+, mirrored
-    by `pathmath::neumaier_sum` in Rust."""
+    """∫₀ᵗ |p′| for a power-basis cubic or an ellipse, by COMPOSITE Gauss-Legendre: 5 nodes on
+    each of `k` equal panels of [0, t]. A panel whose two halves give another value than the panel
+    is split, until the difference is below `LENGTH_REL` of the integral for each of the `k`
+    panels. So a sharp turn, where the speed is almost zero, costs more and stays exact, and a
+    panel that is good keeps its value. The terms are summed in the order of the curve by `sum()`
+    — compensated in Python 3.12+, mirrored by `aitna_measure::sum` in Rust."""
+    def rule(mid, half):
+        return [half * w * _norm3(piece_deriv(pc, mid + half * xi)) for xi, w in zip(GL5_NODES, GL5_WEIGHTS)]
+
     half = t / (2.0 * k)
+    todo = [(t * (2 * j + 1) / (2.0 * k), half) for j in range(k)]
+    todo = [(mid, half, rule(mid, half), 0) for mid, half in todo]
+    most = LENGTH_REL * sum(x for p in todo for x in p[2]) / k
+    todo.reverse()
     terms = []
-    for j in range(k):
-        mid = t * (2 * j + 1) / (2.0 * k)
-        for xi, w in zip(GL5_NODES, GL5_WEIGHTS):
-            terms.append(half * w * _norm3(piece_deriv(pc, mid + half * xi)))
+    while todo:
+        mid, half, own, depth = todo.pop()
+        h = 0.5 * half
+        a, b = rule(mid - h, h), rule(mid + h, h)
+        if depth == LENGTH_SPLITS or abs(sum(a + b) - sum(own)) <= most:
+            terms += own
+        else:
+            todo += [(mid + h, h, b, depth + 1), (mid - h, h, a, depth + 1)]
     return sum(terms)
 
 

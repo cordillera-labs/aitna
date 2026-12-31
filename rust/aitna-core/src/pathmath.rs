@@ -9,7 +9,7 @@
 use crate::mat4::Vec3;
 use crate::vecnorm::dist3;
 
-pub(crate) use crate::vecnorm::neumaier_sum;
+pub(crate) use crate::vecnorm::sum as neumaier_sum;
 
 /// `pathmath.py::_unit` — `math.sqrt(sum(c * c for c in v)) or 1.0`. CPython's
 /// builtin `sum()` is Neumaier-compensated (3.12+), so the norm MUST go through
