@@ -136,25 +136,123 @@ fn call1(head: &str, a: &Node) -> Option<Node> {
     Some(Node { lo: rise(a.lo), hi: rise(a.hi), ways: a.ways.clone() })
 }
 
-struct Walk<'w, 'e, 'a> {
+/// Which names and expressions of a shape read a param: `sem::ref_closure_in` meets a param. Each
+/// answer is kept, because a walk asks it at each node, and each joint of a shape reads the same
+/// names. One value serves all the joints of a shape.
+pub(crate) struct Names<'w> {
     body: &'w [Stmt],
-    env: &'e mut Env<'a>,
     fns: &'w FnMap<'w>,
     dm: HashMap<&'w str, &'w Expr>,
     lets: HashMap<&'w str, &'w Expr>,
+    params: HashSet<&'w str>,
+    kept: HashMap<Key, bool>,
+    exprs: HashMap<*const Expr, bool>,
+    /// The names that each `where` reads.
+    held: Vec<HashSet<String>>,
+    /// The definitions that this value read.
+    #[cfg(test)]
+    read: usize,
+}
+
+/// A name, or with `true` a `fn` of the shape.
+type Key = (String, bool);
+
+impl<'w> Names<'w> {
+    pub(crate) fn of(body: &'w [Stmt], fns: &'w FnMap<'w>) -> Names<'w> {
+        let dm = sem::defmap(body);
+        let held = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Where(e) => Some(sem::ref_closure_in(&dm, e, fns)),
+                _ => None,
+            })
+            .collect();
+        let params = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Param { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        let lets = sem::letmap(body);
+        Names { body, fns, dm, lets, params, kept: HashMap::new(), exprs: HashMap::new(), held,
+            #[cfg(test)]
+            read: 0,
+        }
+    }
+
+    /// The names and the `fn`s that `key` reads.
+    fn next(&self, (name, is_fn): &Key) -> Vec<Key> {
+        let (formals, body) = match (is_fn, self.fns.get(name.as_str()), self.dm.get(name.as_str())) {
+            (true, Some((formals, body)), _) => (*formals, *body),
+            (false, _, Some(def)) => (&[][..], *def),
+            _ => return Vec::new(),
+        };
+        let (mut names, mut calls) = (HashSet::new(), HashSet::new());
+        sem::refd_names(body, &mut names);
+        sem::called_names(body, &mut calls);
+        formals.iter().for_each(|(p, _)| {
+            names.remove(p);
+        });
+        calls.retain(|f| self.fns.contains_key(f.as_str()));
+        names.into_iter().map(|n| (n, false)).chain(calls.into_iter().map(|f| (f, true))).collect()
+    }
+
+    fn moves(&mut self, key: Key) -> bool {
+        if let Some(known) = self.kept.get(&key) {
+            return *known;
+        }
+        let (mut seen, mut todo) = (HashSet::from([key.clone()]), vec![key.clone()]);
+        while let Some(k) = todo.pop() {
+            let known = self.kept.get(&k).copied();
+            if known == Some(true) || !k.1 && self.params.contains(k.0.as_str()) {
+                self.kept.insert(key, true);
+                return true;
+            }
+            if known.is_none() {
+                #[cfg(test)]
+                {
+                    self.read += 1;
+                }
+                todo.extend(self.next(&k).into_iter().filter(|n| seen.insert(n.clone())));
+            }
+        }
+        self.kept.extend(seen.into_iter().map(|k| (k, false)));
+        false
+    }
+
+    /// `e` is an expression of the shape: this value keeps its answer by its address.
+    fn reads_param(&mut self, e: &Expr) -> bool {
+        if let Some(known) = self.exprs.get(&(e as *const Expr)) {
+            return *known;
+        }
+        let reads = if let ExprKind::Name(id) = &e.kind {
+            self.moves((id.clone(), false))
+        } else {
+            let mut calls = HashSet::new();
+            if let ExprKind::Call { head, .. } = &e.kind {
+                match &head.kind {
+                    ExprKind::Name(h) => {
+                        calls.insert(h.clone());
+                    }
+                    _ => sem::called_names(head, &mut calls),
+                }
+            }
+            let mut kids = Vec::new();
+            sem::expr_children(e, &mut kids);
+            calls.into_iter().any(|f| self.fns.contains_key(f.as_str()) && self.moves((f, true)))
+                || kids.into_iter().any(|c| self.reads_param(c))
+        };
+        self.exprs.insert(e, reads);
+        reads
+    }
+}
+
+struct Walk<'n, 'w, 'e, 'a> {
+    names: &'n mut Names<'w>,
+    env: &'e mut Env<'a>,
     depth: usize,
 }
 
-impl Walk<'_, '_, '_> {
-    fn closure(&self, e: &Expr) -> HashSet<String> {
-        sem::ref_closure_in(&self.dm, e, self.fns)
-    }
-
-    fn reads_param(&self, e: &Expr) -> bool {
-        let names = self.closure(e);
-        self.body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name, .. } if names.contains(name)))
-    }
-
+impl Walk<'_, '_, '_, '_> {
     /// The value of `e` in the file (`file`), or in the shape.
     fn constant(&mut self, e: &Expr, file: bool) -> Option<Node> {
         let v = if file {
@@ -168,13 +266,13 @@ impl Walk<'_, '_, '_> {
 
     /// The declared range of the param `id`. The outer `None`: `id` is no param.
     fn param(&mut self, id: &str) -> Option<Option<Node>> {
-        let (kind, domain) = self.body.iter().find_map(|s| match &s.kind {
+        let (kind, domain) = self.names.body.iter().find_map(|s| match &s.kind {
             StmtKind::Param { name, kind, domain, .. } if name == id => Some((kind, domain)),
             _ => None,
         })?;
         let steps = kind.as_deref().is_some_and(|k| STEP_KINDS.iter().any(|s| k.eq_ignore_ascii_case(s)));
         let fixed = match domain {
-            Some(crate::ast::Domain::Range(e)) => !steps && !self.reads_param(e),
+            Some(crate::ast::Domain::Range(e)) => !steps && !self.names.reads_param(e),
             _ => false,
         };
         let pair = if fixed { domain_range(domain, self.env) } else { None };
@@ -195,7 +293,7 @@ impl Walk<'_, '_, '_> {
     }
 
     fn step(&mut self, e: &Expr, bound: Option<&Bound>, file: bool) -> Option<Node> {
-        if bound.is_none() && !self.reads_param(e) {
+        if bound.is_none() && !self.names.reads_param(e) {
             return self.constant(e, file);
         }
         match &e.kind {
@@ -208,7 +306,7 @@ impl Walk<'_, '_, '_> {
                     if let Some(n) = self.param(id) {
                         return n;
                     }
-                    if let Some(def) = self.lets.get(id.as_str()).copied() {
+                    if let Some(def) = self.names.lets.get(id.as_str()).copied() {
                         return self.walk(def, None, false);
                     }
                 }
@@ -284,21 +382,53 @@ impl Walk<'_, '_, '_> {
     }
 }
 
-/// `(lo, hi)` of the formula `expr` of a joint of the shape `body`, or `None`. A formula that
-/// reads no param has one value and no range.
-pub(crate) fn dof_range(body: &[Stmt], env: &mut Env<'_>, fns: &FnMap<'_>, expr: &Expr) -> Option<(f64, f64)> {
-    let (dm, lets) = (sem::defmap(body), sem::letmap(body));
-    let mut w = Walk { body, env, fns, dm, lets, depth: 0 };
-    if !w.reads_param(expr) {
+/// `(lo, hi)` of the formula `expr` of a joint of the shape of `names`, or `None`. A formula
+/// that reads no param has one value and no range.
+pub(crate) fn dof_range(names: &mut Names<'_>, env: &mut Env<'_>, expr: &Expr) -> Option<(f64, f64)> {
+    let mut w = Walk { names, env, depth: 0 };
+    if !w.names.reads_param(expr) {
         return None;
     }
     let n = w.walk(expr, None, false)?;
     if n.ways.is_empty() || !n.lo.is_finite() || !n.hi.is_finite() {
         return None;
     }
-    let held = body.iter().any(|s| match &s.kind {
-        StmtKind::Where(e) => w.closure(e).iter().any(|name| n.ways.contains_key(name)),
-        _ => false,
-    });
+    let held = w.names.held.iter().any(|read| read.iter().any(|name| n.ways.contains_key(name)));
     (!held).then_some((n.lo + 0.0, n.hi + 0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each definition is read one time for all the nodes of all the formulas of a shape. The
+    /// walk built the closure again at each node before, which costs the Python kernel 60 % more
+    /// time on a large rig. The two kernels keep one rule.
+    #[test]
+    fn a_definition_is_read_one_time() {
+        let mut src = "t = shape {\n  param a: ratio in 0..1 = 0\n  let k: Scalar = 2\n  let m0: Scalar = a\n".to_string();
+        for i in 0..20 {
+            src += &format!("  let m{}: Scalar = m{i} * k + k\n", i + 1);
+        }
+        src += "}\n";
+        let program = crate::parser::parse(&src).unwrap();
+        let StmtKind::Shape { body, .. } = &program[0].kind else { unreachable!() };
+        let fns = sem::fnmap(body);
+        let mut names = Names::of(body, &fns);
+        fn each(names: &mut Names<'_>, e: &Expr) {
+            names.reads_param(e);
+            let mut kids = Vec::new();
+            sem::expr_children(e, &mut kids);
+            kids.into_iter().for_each(|c| each(names, c));
+        }
+        for _ in 0..12 {
+            for s in body {
+                if let StmtKind::Let { value, .. } = &s.kind {
+                    each(&mut names, value);
+                }
+            }
+        }
+        // `a`, `k` and 21 values of `m`
+        assert!((1..=23).contains(&names.read), "{} definitions", names.read);
+    }
 }
