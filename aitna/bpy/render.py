@@ -1277,7 +1277,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     else:
         mask, uv, parts = _decal_pixel(nt, marks, axis)
         picture = (parts, {"hw": 1.0, "hh": 1.0})
-    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
+    # `alpha:` belongs to the mask: it says how much of the host the decal covers
+    decal_mdef = G.complete(decal_mdef)
+    _write_bsdf_channels(nt, decal_bsdf, dataclasses.replace(decal_mdef, alpha=1.0), bdir, "decal",
+                         None, uv, fp)
     bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
@@ -1287,6 +1290,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
+    if decal_mdef.alpha < 1.0:
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -2061,7 +2068,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
-                if not marks:
+                if not marks:             # a layout with no copy: there is nothing to paint
+                    painted += len(idxs)
                     continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if _reads_uv(marks, axis):

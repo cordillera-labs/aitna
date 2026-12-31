@@ -1260,6 +1260,9 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**No copies (AF-459).** A count of 0 makes no copy: `linear`, `ring`, `radial` and `grid` on a face
+then make no part and no mark, and a `finish` of such a mark paints nothing.
+
 **The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
 `rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
 the arrays inside a copy count too. The checker refuses a constant count over the limit
@@ -1792,7 +1795,8 @@ Its consumers are:
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
-    bump. Where the mask is 0 the base shows through unchanged. The host is a flat
+    bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the

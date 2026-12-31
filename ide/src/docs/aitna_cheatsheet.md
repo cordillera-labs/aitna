@@ -525,7 +525,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
-One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`. `count: 0` makes none.
 A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
 `floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole, and so is `v.x` of `(2, 0.5, 0)`. A helper `fn` whose result is
 used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
@@ -1057,6 +1057,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(pattern:checker, scale:10, colours:[c1,c2])  # a patterned decal
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
+  `alpha: 0.5` in the material of a decal lets half of the host show through.
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
