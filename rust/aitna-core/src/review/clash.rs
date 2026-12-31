@@ -130,6 +130,7 @@ use crate::ir::{AssetIR, JointNode};
 use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use crate::rigmath;
+use crate::tape;
 
 use super::coverage::{Motion, NotRun, Reason};
 use super::{
@@ -171,6 +172,9 @@ pub struct Clash {
     pub values: Vec<(String, f64)>,
     /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
     pub still: bool,
+    /// The part that holds the other one fully at rest, when the other one comes out through
+    /// its surface ([`escape`]).
+    pub out_of: Option<String>,
 }
 
 /// One pose of the plan: the DOF of every joint, and the author's words for it.
@@ -302,6 +306,11 @@ fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
 /// The DOF of every joint, and the model as [`Pose::size`] counts it.
 type Modelled = (HashMap<String, f64>, usize);
 
+/// The key of [`Planner::known`].
+fn key_of(drivers: &[(&str, f64)]) -> Vec<(String, u64)> {
+    drivers.iter().map(|(d, v)| (d.to_string(), v.to_bits())).collect()
+}
+
 /// Builds the plan. A driver param re-enters the compile, which is how a nested or
 /// imported coupled DOF resolves in its own scope. All drivers of one pose bind
 /// together, because one joint can read two of them.
@@ -314,13 +323,70 @@ struct Planner<'a> {
     known: HashMap<Vec<(String, u64)>, Modelled>,
 }
 
+/// The DOF of every joint as a function of the driver params, from ONE compile
+/// ([`tape::trace_all`]). A pose that builds no other parts then costs no compile.
+struct Dofs {
+    params: Vec<String>,
+    program: tape::Program,
+    /// The joint of each output of `program`.
+    joints: Vec<String>,
+    /// The joints that no param moves.
+    fixed: HashMap<String, f64>,
+}
+
+impl Dofs {
+    /// Trace the program at the values `start` of the drivers. They are points inside the ranges,
+    /// so a joint that stands still does not have the value of a param by accident.
+    fn trace(motion: &Motion<'_>, start: &[(&str, f64)]) -> Option<Dofs> {
+        if start.is_empty() || start.len() > tape::MAX_PARAMS {
+            return None;
+        }
+        let start: Vec<(String, f64)> = start.iter().map(|(n, v)| (n.to_string(), *v)).collect();
+        let names = start.iter().map(|p| p.0.as_str());
+        let compile = |nums: Vec<crate::exactnum::Num>| motion.compile_exact(names.zip(nums));
+        let (traced, tape) = tape::trace_all(&start, compile);
+        let (mut joints, mut nodes, mut fixed) = (Vec::new(), Vec::new(), HashMap::new());
+        for j in &traced.ok()?.joints {
+            match tape.node_of(j.rest) {
+                Some(n) => {
+                    joints.push(j.id.clone());
+                    nodes.push(n);
+                }
+                None => {
+                    fixed.insert(j.id.clone(), j.rest);
+                }
+            }
+        }
+        let program = tape.program(&nodes);
+        Some(Dofs { params: start.into_iter().map(|p| p.0).collect(), program, joints, fixed })
+    }
+
+    fn at(&self, drivers: &[(&str, f64)]) -> Option<HashMap<String, f64>> {
+        let point: Option<Vec<f64>> =
+            self.params.iter().map(|p| drivers.iter().find(|(d, _)| d == p).map(|d| d.1)).collect();
+        let mut out = self.fixed.clone();
+        out.extend(self.joints.iter().cloned().zip(self.program.eval(&point?)?));
+        Some(out)
+    }
+
+    /// Does it give the DOFs of each compile in `known` that has a value for each param? A trace
+    /// can lose a param that some code reads as a plain number, and those compiles have no trace.
+    fn holds(&self, known: &HashMap<Vec<(String, u64)>, Modelled>) -> bool {
+        known.iter().filter(|(key, _)| key.len() == self.params.len()).all(|(key, (dofs, _))| {
+            let at: Vec<_> = key.iter().map(|(n, b)| (n.as_str(), f64::from_bits(*b))).collect();
+            // a guard that fails says that the function does not hold there, and that is no error
+            self.at(&at).is_none_or(|got| dofs.iter().all(|(j, v)| got.get(j).is_some_and(|g| tape::near(*g, *v))))
+        })
+    }
+}
+
 impl Planner<'_> {
     /// The compile at `drivers`, and its model.
     fn model(&mut self, drivers: &[(&str, f64)]) -> Result<Modelled, String> {
         if drivers.is_empty() {
             return Ok((rests(self.ir), 0));
         }
-        let key: Vec<_> = drivers.iter().map(|(d, v)| (d.to_string(), v.to_bits())).collect();
+        let key = key_of(drivers);
         if let Some(known) = self.known.get(&key) {
             return Ok(known.clone());
         }
@@ -350,7 +416,7 @@ impl Planner<'_> {
         let mut rest = Vec::new();
         if size > 0 && !sizes.is_empty() {
             let held: Vec<_> = drivers.iter().filter(|(d, _)| sizes.contains(d)).copied().collect();
-            rest.push(rests(&self.motion.compile(&held)?));
+            rest.push(self.model(&held)?.0);
         }
         rest.push(rests(self.ir));
         let values = drivers.iter().chain(joints).map(|(n, v)| (n.to_string(), *v)).collect();
@@ -436,14 +502,30 @@ pub(super) fn plan(
     let names: Vec<&str> = axes.keys().map(String::as_str).collect();
     let rows = mixed(&names, &sizes, samples.domain);
     out.plan.mixed = if axes.len() < 2 { 0 } else { rows.len() };
-    for (n, u) in rows {
+    // The poses with a compile prove the functions of the DOFs: the ends, and the first MODELS
+    // points. After them only a pose where no function holds costs a compile.
+    let compiled = rigmath::end_rows(axes.len()).len() + MODELS;
+    let (mut quick, mut first): (Option<Dofs>, Vec<(&str, f64)>) = (None, Vec::new());
+    let mut size_of: Vec<usize> = Vec::new();
+    for (i, (n, u)) in rows.into_iter().enumerate() {
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
         for ((name, a), u) in axes.iter().zip(u) {
             let v = a.at(u);
             if a.driver { &mut drivers } else { &mut joints }.push((name.as_str(), v));
             label.push(format!("{name}{n}{v:.2}"));
         }
+        if i + MODELS == compiled {
+            first = drivers.clone();
+        }
+        if i == compiled {
+            quick = Dofs::trace(motion, &first).filter(|q| q.holds(&out.known));
+        }
+        if let Some(dofs) = quick.as_ref().and_then(|q| q.at(&drivers)) {
+            // the sizes have the values of the point MODELS before, so the model is the same
+            out.known.insert(key_of(&drivers), (dofs, size_of[i - MODELS]));
+        }
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
+        size_of.push(out.plan.poses.last().map_or(0, |p| p.size));
     }
     let all = std::mem::replace(&mut out.plan.poses, promised);
     if ir.rangesets.is_empty() {
@@ -637,13 +719,23 @@ struct Model<'a> {
     slots: BTreeMap<String, Slot<'a>>,
 }
 
+/// A map with no exact form, which another thread can read.
+#[derive(Clone, Copy, PartialEq)]
+struct Floats([f64; 16]);
+
+impl Floats {
+    fn mat(&self) -> Mat4 {
+        Mat4::of(self.0)
+    }
+}
+
 /// The poses of a pair that share two meshes and a baseline.
 struct Group {
     a: usize,
     b: usize,
     eps: f64,
-    rel0: Mat4,
-    poses: Vec<(usize, Mat4)>,
+    rel0: Floats,
+    poses: Vec<(usize, Floats)>,
     /// The pose of `poses` that is the rest pose. It takes the TRUE depth ([`rest_depth`]).
     still: Option<usize>,
 }
@@ -928,11 +1020,54 @@ fn models<'a>(
 pub(super) struct Swept {
     pub hits: Vec<Clash>,
     pub refused: Vec<[String; 2]>,
+    /// The pairs that overlap at rest, where no pose goes deeper: each one can be a seat, as a
+    /// pin in its hole, or a fault that the rest pose has already.
+    pub excused: Vec<[String; 2]>,
     /// The parts that do not build in another size, and why.
     pub failed: BTreeMap<String, String>,
 }
 
-/// Measure every pair with motion over the poses that the program promises.
+/// How many pairs one round takes. After each round the ceiling is asked again.
+const PAIRS_AT_ONCE: usize = 256;
+
+/// The answer for one pair.
+enum Answer {
+    Refused,
+    Clear,
+    /// The pair overlaps at rest, and no pose goes deeper ([`Swept::excused`]).
+    Excused,
+    /// `outer` is the index of the part that the other one comes out of ([`escape`]).
+    Hit { depth: f64, rest: f64, pose: usize, outer: Option<usize> },
+}
+
+/// Measure one pair, and count its work.
+fn answer(bodies: &[Body], j: &Job, at: &[Placed], ceiling: u64) -> (Answer, u64) {
+    let mut work = 0u64;
+    let mut ask = || -> Result<Answer, Refused> {
+        let mut found: Option<(f64, usize, f64)> = None;
+        for g in &j.groups {
+            // A deeper pose of another group wins by what its MOTION creates.
+            let beat = found.map_or(g.eps, |(d, _, base)| g.eps.max(d - base));
+            found = measure(g, &bodies[g.a], &bodies[g.b], beat, &mut work, ceiling)?.or(found);
+        }
+        if let Some((depth, pose, rest)) = found {
+            let seat = at[pose].still && kept(bodies, &j.parts, at, pose, &mut work, ceiling)?;
+            return Ok(if seat { Answer::Clear } else { Answer::Hit { depth, rest, pose, outer: None } });
+        }
+        let out = j.groups.iter().filter_map(|g| escape(g, &bodies[g.a], &bodies[g.b]));
+        if let Some((depth, pose, first)) = out.max_by(|x, y| x.0.total_cmp(&y.0)) {
+            return Ok(Answer::Hit { depth, rest: 0.0, pose, outer: Some(usize::from(first)) });
+        }
+        let sunk = |g: &Group| {
+            g.still.is_none() && depth(&bodies[g.a].solid, &bodies[g.b].solid, &g.rel0.mat(), 0.0, true, &mut 0) > g.eps
+        };
+        Ok(if j.groups.iter().any(sunk) { Answer::Excused } else { Answer::Clear })
+    };
+    let answer = ask().unwrap_or(Answer::Refused);
+    (answer, work)
+}
+
+/// Measure every pair with motion over the plan.
 pub(super) fn sweep(
     ir: &AssetIR,
     locals: &[(usize, Mesh)],
@@ -975,7 +1110,9 @@ fn sweep_of(
         .iter()
         .map(|p| {
             let m = &models[p.size];
-            let worlds = |dofs| rigmath::part_worlds(&m.joints, &m.owner, dofs);
+            let worlds = |dofs| -> HashMap<String, Floats> {
+                rigmath::part_worlds(&m.joints, &m.owner, dofs).into_iter().map(|(n, w)| (n, Floats(w.m))).collect()
+            };
             Placed { model: m, now: worlds(&p.dofs), rest: p.rest.iter().map(worlds).collect(), still: p.still }
         })
         .collect();
@@ -991,58 +1128,49 @@ fn sweep_of(
     // Cheapest first. The sort is stable, so equal costs keep the name order.
     jobs.sort_by_key(|j| j.moved);
     let mut work = 0u64;
-    let (mut hits, mut refused) = (Vec::new(), Vec::new());
-    for j in jobs {
-        let mut found: Option<(f64, usize, f64)> = None;
-        let mut whole = true;
-        for g in &j.groups {
-            // A deeper pose of another group wins by what its MOTION creates.
-            let beat = found.map_or(g.eps, |(d, _, base)| g.eps.max(d - base));
-            match measure(g, &bodies[g.a], &bodies[g.b], beat, &mut work, ceiling) {
-                Ok(hit) => found = hit.or(found),
-                Err(Refused) => {
-                    whole = false;
-                    break;
+    let (mut hits, mut refused, mut excused) = (Vec::new(), Vec::new(), Vec::new());
+    // Each pair counts its own work, and the sum goes in the order of the jobs. So the pairs that
+    // the ceiling refuses do not depend on the number of cores.
+    for jobs in jobs.chunks(PAIRS_AT_ONCE) {
+        let left = ceiling.saturating_sub(work);
+        let answers = super::shapes::map_on_all_cores(jobs, |j| match left {
+            0 => (Answer::Refused, 0),
+            _ => answer(&bodies, j, &at, left),
+        });
+        for (j, (answer, cost)) in jobs.iter().zip(answers) {
+            work = work.saturating_add(cost);
+            match answer {
+                Answer::Refused => refused.push(j.parts.clone()),
+                _ if work > ceiling => refused.push(j.parts.clone()),
+                Answer::Clear => {}
+                Answer::Excused => excused.push(j.parts.clone()),
+                Answer::Hit { depth, rest, pose, outer } => {
+                    let pose = &poses[pose];
+                    let out_of = outer.map(|k| j.parts[k].clone());
+                    let (parts, at, still) = (j.parts.clone(), pose.label.clone(), pose.still);
+                    hits.push(Clash { parts, depth, rest, at, values: pose.values.clone(), still, out_of });
                 }
             }
-        }
-        match found {
-            _ if !whole => refused.push(j.parts),
-            Some((depth, s, rest)) => {
-                let pose = &poses[s];
-                if pose.still {
-                    match kept(&bodies, &j.parts, &at, s, &mut work, ceiling) {
-                        Ok(true) => continue,
-                        Ok(false) => {}
-                        Err(Refused) => {
-                            refused.push(j.parts);
-                            continue;
-                        }
-                    }
-                }
-                let (at, values, still) = (pose.label.clone(), pose.values.clone(), pose.still);
-                hits.push(Clash { parts: j.parts, depth, rest, at, values, still });
-            }
-            None => {}
         }
     }
+    excused.sort();
     hits.sort_by(|a, b| a.parts.cmp(&b.parts));
     refused.sort();
-    Swept { hits, refused, failed }
+    Swept { hits, refused, excused, failed }
 }
 
 /// One pose of the plan, as worlds of the parts.
 struct Placed<'a> {
     model: &'a Model<'a>,
-    now: HashMap<String, Mat4>,
-    rest: Vec<HashMap<String, Mat4>>,
+    now: HashMap<String, Floats>,
+    rest: Vec<HashMap<String, Floats>>,
     still: bool,
 }
 
 /// The map from the frame of `a` to the frame of `b`. A part with no joint is
 /// baked at identity.
-fn relative(w: &HashMap<String, Mat4>, a: &str, b: &str) -> Mat4 {
-    let at = |id| w.get(id).cloned().unwrap_or_else(Mat4::ident);
+fn relative(w: &HashMap<String, Floats>, a: &str, b: &str) -> Mat4 {
+    let at = |id| w.get(id).map_or(Mat4::IDENT, Floats::mat);
     at(b).ortho_inverse().matmul(&at(a))
 }
 
@@ -1084,8 +1212,9 @@ fn kept(
         if seen.iter().any(same) {
             continue;
         }
-        for (rel0, pose) in [(&rel, (s, rest.clone())), (&rest, (t, rel.clone()))] {
-            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose], still: None };
+        let (x, y) = (Floats(rel.m), Floats(rest.m));
+        for (rel0, pose) in [(x, (s, y)), (y, (t, x))] {
+            let g = Group { a, b, eps, rel0, poses: vec![pose], still: None };
             if measure(&g, &bodies[a], &bodies[b], eps, work, ceiling)?.is_some() {
                 return Ok(false);
             }
@@ -1122,14 +1251,14 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
         let Some(rel0) = w.rest.iter().map(|r| relative(r, sa.id, sb.id)).find(differs) else {
             continue;
         };
-        let g = groups.iter().position(|g| (g.a, g.b) == (sa.body, sb.body) && g.rel0.m == rel0.m);
+        let g = groups.iter().position(|g| (g.a, g.b) == (sa.body, sb.body) && g.rel0.0 == rel0.m);
         let g = g.unwrap_or_else(|| {
-            groups.push(Group { a: sa.body, b: sb.body, eps, rel0, poses: Vec::new(), still: None });
+            groups.push(Group { a: sa.body, b: sb.body, eps, rel0: Floats(rel0.m), poses: Vec::new(), still: None });
             groups.len() - 1
         });
         // A pose that repeats a relative map repeats its depth.
-        if !groups[g].poses.iter().any(|(_, r)| r.m == rel.m) {
-            groups[g].poses.push((s, rel));
+        if !groups[g].poses.iter().any(|(_, r)| r.0 == rel.m) {
+            groups[g].poses.push((s, Floats(rel.m)));
             if w.still {
                 groups[g].still = Some(s);
             }
@@ -1164,7 +1293,7 @@ fn measure(
     // Move the smaller mesh. The measure is symmetric, so this is cost alone.
     let swap = a.solid.verts.len() > b.solid.verts.len();
     let (still, mover) = if swap { (&a.solid, &b.solid) } else { (&b.solid, &a.solid) };
-    let turn = |rel: &Mat4| if swap { rel.ortho_inverse() } else { rel.clone() };
+    let turn = |rel: &Floats| if swap { rel.mat().ortho_inverse() } else { rel.mat() };
     let mut deepest = |confirm: bool| {
         let mut best = None;
         let mut worst = beat;
@@ -1217,6 +1346,19 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
                  (penetrating ~{:.3}{base}) — the still model shows it. Change a `rest:` value \
                  or the default of its param, move the pivot, or reshape the parts to clear.",
                 c.depth
+            ),
+        };
+    }
+    let when = if tier >= Tier::Mechanism { "somewhere in the DOF range" } else { "during the declared animation" };
+    if let Some(outer) = &c.out_of {
+        let inner = if outer == a { b } else { a };
+        return Advisory {
+            code: "W-CLASH".into(),
+            parts: vec![a.clone(), b.clone()],
+            msg: format!(
+                "'{inner}' is fully inside the solid '{outer}' at rest and comes out through its surface {when} (at {}, \
+                 penetrating ~{:.3}). Cut an opening into '{outer}' with `∖`, or start the motion outside of it.",
+                c.at, c.depth
             ),
         };
     }
@@ -1351,6 +1493,43 @@ pub(super) fn reach_advisories(ir: &AssetIR, plan: &Plan, hits: &[Clash], list: 
             top.at
         ),
     }]
+}
+
+/// The deepest pose where a part that is fully INSIDE the other one at rest comes out through
+/// its surface (AF-498): `(depth, pose, does the second part of the group hold the first)`.
+///
+/// The baseline of a pair is its overlap at rest, because a pin sits in its hole. A part that is
+/// fully inside a solid is no pin: the solid has no opening. With the rest value at the other end
+/// of the range the same motion is a clash, so the default value would decide.
+fn escape(g: &Group, a: &Body, b: &Body) -> Option<(f64, usize, bool)> {
+    let far = |s: &Island, p: Vec3| s.bvh.as_ref().and_then(|t| t.depth_beyond(s, p, -1.0)).unwrap_or(0.0) > g.eps;
+    [(a, b, true), (b, a, false)].into_iter().find_map(|(inner, outer, first)| {
+        let turn = |rel: &Floats| if first { rel.mat() } else { rel.mat().ortho_inverse() };
+        let (inner, outer) = (&inner.solid, &outer.solid);
+        let rest = turn(&g.rel0);
+        let (lo, hi) = moved_box(inner, &rest);
+        let boxed = (0..3).all(|k| lo[k] > outer.lo[k] && hi[k] < outer.hi[k]);
+        let held = |p: Vec3| inside(outer, p) && far(outer, p);
+        if g.still.is_some() || !boxed || !inner.verts.iter().all(|v| held(rest.xform_point(*v))) {
+            return None;
+        }
+        let mut best: Option<(f64, usize, bool)> = None;
+        for (s, rel) in &g.poses {
+            let rel = turn(rel);
+            let out = |v: &Vec3| {
+                let p = rel.xform_point(*v);
+                !inside(outer, p) && far(outer, p)
+            };
+            if inner.verts.iter().any(out) {
+                let least = best.map_or(g.eps, |b| b.0);
+                let d = depth(inner, outer, &rel, least, true, &mut 0);
+                if d > least {
+                    best = Some((d, *s, first));
+                }
+            }
+        }
+        best
+    })
 }
 
 /// The `not_run` row of the pairs that the ceiling refused.
@@ -1489,6 +1668,39 @@ mod tests {
   {lines}
 }}"
         )
+    }
+
+    /// AF-498: a part that is fully inside a SOLID and comes out is a clash from each rest value.
+    /// The same part in a bored tube, and a rod that always stands in its solid gland, are none.
+    #[test]
+    fn a_part_that_comes_out_of_a_solid_is_a_clash() {
+        let nest = |rest: &str, tube: &str| {
+            format!(
+                "t = shape {{
+  param out: distance in 0..2 = {rest}
+  part tube = {tube}
+  part inside = box((-0.3, -0.3, 0.1), (0.3, 0.3, 0.9))
+  joint j = slide inside to: (segment((0, 0, 0), (0, 0, 1))) -> s = out
+}}"
+            )
+        };
+        let solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))";
+        for rest in ["0", "2"] {
+            let r = run(&nest(rest, solid), Tier::Mechanism, true);
+            assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![("inside", "tube")], 0), "{rest}");
+        }
+        let msg = &run(&nest("0", solid), Tier::Mechanism, true).advisories;
+        assert!(msg.iter().any(|a| a.msg.starts_with("'inside' is fully inside the solid 'tube'")), "{msg:?}");
+        let bored = "box((-0.5, -0.5, 0), (0.5, 0.5, 1)) ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))";
+        let r = run(&nest("0", bored), Tier::Mechanism, true);
+        assert_eq!((pairs(&r), r.overlap_at_rest.len()), (vec![], 0));
+        let rod = "t = shape {
+  part gland = box((-0.5, -0.5, 0), (0.5, 0.5, 1))
+  part rod = box((-0.1, -0.1, -2), (0.1, 0.1, 3))
+  joint j = slide rod to: (segment((0, 0, 0), (0, 0, 1))) -> s: distance in 0..1 rest: 0
+}";
+        let r = run(rod, Tier::Mechanism, true);
+        assert_eq!((pairs(&r), &r.overlap_at_rest), (vec![], &vec![["gland".to_string(), "rod".to_string()]]));
     }
 
     /// Two arms that meet when BOTH turn inward, in 13 % of the box. No end of one joint shows

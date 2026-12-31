@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "boards",
+    "rims"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/together_a_crate_that_breaks.aitna",
+  "shape": "crate",
+  "tier": "mechanism"
+}

@@ -80,6 +80,7 @@ eval__programs__archive_drawers.aitna ACCEPT
 eval__programs__asteroid_cluster.aitna ACCEPT
 eval__programs__attach_chain_probe.aitna ACCEPT
 eval__programs__attach_probe.aitna ACCEPT
+eval__programs__baked_paint_probe.aitna ACCEPT
 eval__programs__banked_curve.aitna ACCEPT
 eval__programs__banked_racetrack.aitna ACCEPT
 eval__programs__bare_at_probe.aitna ACCEPT
@@ -146,6 +147,7 @@ eval__programs__cracked_hull_plate.aitna ACCEPT
 eval__programs__crane_cab_pillar.aitna ACCEPT
 eval__programs__crane_trolley.aitna ACCEPT
 eval__programs__crate_double_label.aitna ACCEPT
+eval__programs__cut_past_facets_probe.aitna ACCEPT
 eval__programs__cyl_band_probe.aitna ACCEPT
 eval__programs__damper_valve.aitna ACCEPT
 eval__programs__debris_field.aitna ACCEPT
@@ -164,6 +166,7 @@ eval__programs__door_name_plate.aitna ACCEPT
 eval__programs__draped_cable.aitna ACCEPT
 eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT
+eval__programs__edges_beside_bore_probe.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
 eval__programs__emit_probe.aitna ACCEPT
 eval__programs__escape_pod_hatch.aitna ACCEPT
@@ -174,6 +177,7 @@ eval__programs__fastener_rail.aitna ACCEPT
 eval__programs__festival_banner.aitna ACCEPT
 eval__programs__filleted_drum.aitna ACCEPT
 eval__programs__finish_probe.aitna ACCEPT
+eval__programs__flat_faces_only_probe.aitna ACCEPT
 eval__programs__fn_probe.aitna ACCEPT
 eval__programs__footprint_trail.aitna ACCEPT
 eval__programs__foundry_flagstones.aitna ACCEPT
@@ -250,6 +254,7 @@ eval__programs__lib__turret.aitna ACCEPT
 eval__programs__lift_call_plate.aitna ACCEPT
 eval__programs__linear_probe.aitna ACCEPT
 eval__programs__link_plate_set.aitna ACCEPT
+eval__programs__list_on_row_face_probe.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
@@ -259,6 +264,8 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_place_probe.aitna ACCEPT
+eval__programs__mark_row_probe.aitna ACCEPT
 eval__programs__mark_shapes.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT
@@ -276,6 +283,7 @@ eval__programs__nested_finish_probe.aitna ACCEPT
 eval__programs__nested_frames_probe.aitna ACCEPT
 eval__programs__nested_mirror_probe.aitna ACCEPT
 eval__programs__nested_motion_probe.aitna ACCEPT
+eval__programs__no_copies_on_face_probe.aitna ACCEPT
 eval__programs__oblique_mirror_probe.aitna ACCEPT
 eval__programs__octopod_strider.aitna ACCEPT
 eval__programs__offset_probe.aitna ACCEPT
@@ -329,6 +337,7 @@ eval__programs__river_kayak.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__rocker_link.aitna ACCEPT
+eval__programs__rod_between_arms_probe.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__rusty_water_tank.aitna ACCEPT
 eval__programs__rusty_water_tank_v2.aitna ACCEPT
@@ -355,8 +364,13 @@ eval__programs__shattered_boulder.aitna ACCEPT
 eval__programs__sheared_monolith.aitna ACCEPT
 eval__programs__signal_board.aitna ACCEPT
 eval__programs__signal_stalk.aitna ACCEPT
+eval__programs__slide_out_of_solid.aitna ACCEPT
 eval__programs__slide_probe.aitna ACCEPT
 eval__programs__smoothmin_probe.aitna ACCEPT
+eval__programs__soft_chain_probe.aitna ACCEPT
+eval__programs__soft_offset_probe.aitna ACCEPT
+eval__programs__soft_shrink_probe.aitna ACCEPT
+eval__programs__soft_weld_probe.aitna ACCEPT
 eval__programs__softened_console.aitna ACCEPT
 eval__programs__solar_concentrator.aitna ACCEPT
 eval__programs__solar_tracker.aitna ACCEPT
@@ -395,12 +409,22 @@ eval__programs__tex_uv_probe.aitna ACCEPT
 eval__programs__tex_wood_probe.aitna ACCEPT
 eval__programs__tilted_mount.aitna ACCEPT
 eval__programs__timber_trestle.aitna ACCEPT
+eval__programs__together_a_crate_that_breaks.aitna ACCEPT
+eval__programs__together_boards_with_one_look.aitna ACCEPT
+eval__programs__together_border_round_an_edge.aitna ACCEPT
+eval__programs__together_dovetail_in_one_wood.aitna ACCEPT
+eval__programs__together_flower_that_opens.aitna ACCEPT
+eval__programs__together_inlay_that_breaks.aitna ACCEPT
+eval__programs__together_legs_that_walk.aitna ACCEPT
+eval__programs__together_line_that_never_ends.aitna ACCEPT
+eval__programs__together_turrets_on_one_port.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT
 eval__programs__traction_plate.aitna ACCEPT
 eval__programs__travel_probe.aitna ACCEPT
 eval__programs__truss_probe.aitna ACCEPT
 eval__programs__tuned_silo.aitna ACCEPT
 eval__programs__turbine_intake.aitna ACCEPT
+eval__programs__turned_drum_paint_probe.aitna ACCEPT
 eval__programs__turned_vase.aitna ACCEPT
 eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT

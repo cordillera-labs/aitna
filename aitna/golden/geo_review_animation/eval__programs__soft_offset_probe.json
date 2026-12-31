@@ -1,0 +1,22 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "zero"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "nested",
+    "zero"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/soft_offset_probe.aitna",
+  "shape": "soft_offset_probe",
+  "tier": "animation"
+}

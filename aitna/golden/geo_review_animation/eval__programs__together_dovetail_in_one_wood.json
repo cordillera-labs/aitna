@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "flat_board",
+        "side_board"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "flat_board",
+    "side_board"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/together_dovetail_in_one_wood.aitna",
+  "shape": "box_corner",
+  "tier": "animation"
+}

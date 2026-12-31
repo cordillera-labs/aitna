@@ -1,0 +1,5 @@
+# A bevel on the edges beside a curved wall goes past the first facet of the curve and keeps its width (AF-310).
+cut_past_facets_probe = shape {
+  let s: Solid = cyl(0.1, 0.2) ∖ box((0.06, -0.2, -0.2), (0.2, 0.2, 0.2))
+  part p = s |> bevel(edges(s, direction: (0, 0, 1)), radius: 0.015)
+}

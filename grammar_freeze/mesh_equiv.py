@@ -483,6 +483,13 @@ for _p, _r in _SLIVER.items():
     for _m in ("closed", "euler"):
         KNOWN_DIVERGENCES[('aitna/gallery/strike_craft.aitna', _p, _m)] = _r
 
+# A cutter of many small leaves that ends flush with the top of a plate (2026-12-31).
+_FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush with the plate, and says nothing (RESEARCH, "
+              "\"Blender's exact solver drops faces on some placements\"). The volume of the port is that of the plate less the "
+              "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
+for _m in ("volume", "components", "closed", "euler"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
+
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")

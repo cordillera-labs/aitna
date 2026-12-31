@@ -23,7 +23,7 @@
 # takes the phase as its argument keeps the two apart.
 #
 # SIZES. Every value inside a declared domain works with every other one.
-# `rust/aitna-cli/tests/hexapod.rs` measures the slip of the feet, the clearance and
+# `rust/aitna-cli/tests/models/hexapod.rs` measures the slip of the feet, the clearance and
 # the rams on the meshes.
 # ---- from clevis_hinge.aitna ----
 # clevis_hinge — a reusable, mechanically PLAUSIBLE pin hinge.

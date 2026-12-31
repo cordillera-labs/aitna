@@ -7206,6 +7206,12 @@ d = shape {
   finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
 }
 """)
+NEG["E-ARG annulus with the radii in the wrong order (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
+""")
+NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {
   part b = cube(1)

@@ -1,0 +1,4 @@
+# A negative `offset` shrinks a solid, and a bevel after it cuts the edges of the result.
+soft_shrink_probe = shape {
+  part shrunk = cyl(0.12, 0.4) |> offset(-0.03) |> bevel(0.01)
+}

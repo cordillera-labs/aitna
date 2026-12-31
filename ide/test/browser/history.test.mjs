@@ -612,17 +612,17 @@ test("a history file opens as a new design, and a damaged one changes nothing", 
 
 test("an example keeps its versions when an edit makes it the user's own", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "iris_hatch.aitna", "iris_hatch");
+  await openExample(page, "hazard_bollard.aitna", "hazard_bollard");
   await waitCount(page, 1);
-  await ide(page, () => window.__ideTest.setParamTest("blades", 11));
+  await ide(page, () => window.__ideTest.setParamTest("body_h", 1));
   await waitCount(page, 2);
   await type(page, `${await source(page)}\n# mine\n`);
   await waitCount(page, 3);
   const own = await history(page);
-  assert.equal(own.path, "iris_hatch.aitna");
-  assert.equal(own.versions[1].label, "blades 8 → 11");
-  await ide(page, () => window.__ideTest.openFile("example:iris_hatch.aitna"));
-  await ready(page, "example:iris_hatch.aitna");
+  assert.equal(own.path, "hazard_bollard.aitna");
+  assert.equal(own.versions[1].label, "body h 0.9 → 1");
+  await ide(page, () => window.__ideTest.openFile("example:hazard_bollard.aitna"));
+  await ready(page, "example:hazard_bollard.aitna");
   assert.equal((await history(page)).versions.length, 1);
   assert.doesNotMatch(await source(page), /# mine/);
 });
