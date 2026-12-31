@@ -8,7 +8,7 @@
         {
           "area": 0.173197366,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -44,7 +44,7 @@
         {
           "area": 0.248000006,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "oak",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

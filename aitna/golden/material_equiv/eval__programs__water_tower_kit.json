@@ -8,7 +8,7 @@
         {
           "area": 2.24056851,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "trestle_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 11.4621787,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "trestle_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 7.12370693,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "tank_shell",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

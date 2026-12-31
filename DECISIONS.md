@@ -6332,6 +6332,54 @@ it's a best practice." The seating-depth law leaves a flat face on a flat host e
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
 
+**The measurement (2026-12-29).** GLBs of the Rust core in three.js, 24-bit depth, near plane 0.1 m, a
+model 1 m wide that fills 900 × 650 pixels, the worst of 6 views and 2 drawing orders. The number is the
+count of pixels that show the wrong part.
+
+| guest | placed | 3 m | 10 m | 30 m |
+|---|---|---|---|---|
+| block on a face | flush | 0 | 2 | 17 |
+| | 1 mm in | 1 | 8 | 57 |
+| plate level with the rim of its recess | flush | 424 | 1744 | 1047 |
+| | 1 mm in | 0 | 5 | 292 |
+| disc on a face | flush | 8157 | 9600 | 6284 |
+
+- **A seat puts two faces against each other, and no viewer sees either of them.** So a flush seat does not
+  flicker, and an inset makes its edge slightly worse. The lift left the Blender path, and both kernels now
+  export the same place.
+- **What flickers is a pair of faces that look the same way.** In 361 corpus programs `W-ZFIGHT` has 143
+  such pairs of two parts. None of them is a guest and its host: 125 have no relation and 18 are two guests of one host.
+- **See-through parts:** the GLB does not set `doubleSided`, and glTF then draws the front side alone.
+
+## `W-ZFIGHT` reads the numbers that the file holds (2026-12-29)
+
+**Status: built.** The Rust review rounds each world vertex to float32 before it asks for the exact plane of
+a face. A renderer reads float32, and so does the reference in Blender.
+
+- **Before,** a part that met the boolean kernel was in float32 and its neighbour in float64. One plane then
+  had two values, and the review missed a pair that flickers, such as a plate level with the rim of a recess.
+  A sum of two rounded numbers did the same.
+- **The result:** the 12 pinned rows where the two kernels differed are gone from the `standard` and the
+  `animation` tier. Five of the six wrong verdicts of `grammar_freeze/zfight_probes.py` are now the truth. The
+  sixth, `sealed_cavity`, fires as the reference does; one ulp hid it before, and Part 0.2 owns it.
+- **What stays for Part 3** (plane provenance): a plane that float32 itself cannot hold, as in `strut_caps`.
+
+## A flat sheet on a face gets the lines of a decal (2026-12-29)
+
+**Status: built.** Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and
+"Other flat shapes on a surface should get the same treatment, not just circles."
+
+- **No export changes the sheet.** A part keeps its name, its selectors and its joint, so a silent change into
+  paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
+  replaces the `part` line, and the `finish` that stays or the one to add.
+- **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
+  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+- **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
+  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+- **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
+- The Blender review gives the same pair with the common text. The differential grades the pair.
+
 ## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, accept all four field sort recommendations". The page is
@@ -6374,6 +6422,8 @@ flicker".
 - Each other part keeps its exact place. The lift of each flush guest in the Blender backend
   (`realize.apply_seat_lift`) goes.
 - The author gets a row that names the pair. The export does not move a part in silence.
+- **Not built yet.** No corpus program has such a guest and host (DEFERRED, "An export that sinks a solid").
+  The lift of the Blender backend is gone, and `W-ZFIGHT` now finds a plate that is level with its recess.
 
 ## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
 
@@ -6731,6 +6781,24 @@ holds, or no file is written. `--allow-partial` does not change that.
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
 
+## An exported material has the name that the program gives it (RULED by the user, 2026-12-31)
+
+"Materials should always be getting their actual names." A material with no `name:` was `aitna_finish.004` in the GLB (AF-454), also
+one of the standard library. It now has the name of the `let` or the `fn` that makes it: `brushed_steel`, `oak`, `file_red`.
+`spec/aitna_asset_ir.md`, "Material identity", has the rule.
+
+- **The outermost name wins.** `brushed_steel` calls `brushed`, which calls `material`. The author wrote `brushed_steel`.
+- **A second name changes nothing.** `let b = a` is one material with two names, and one material has one slot. So the slot has the name
+  that makes the material. A material of the library that is a `fn`, such as `mat.walnut`, is new at each use, so `let top = mat.walnut`
+  is `top`.
+- **A material in a finish has the name of its part,** `lid_finish`. It has no name of its own.
+- **`label` is a field beside `name`.** `name` is what the author states, and the naming law compares it. The label is the one place where
+  a `let` round an expression changes a file, so the law leaves it out.
+- **The plain name goes to a material that has a face.** Before, a finish that another one covers took `aitna_finish`, and the file
+  began at `.001`.
+
+**What it costs.** A script that looks for `aitna_finish.004` finds nothing. That number changed with each new finish.
+
 ## A number can have an exponent (RULED 2026-12-30)
 
 `1e-05` is a number (AF-445). Before, it was a parse error.
@@ -6760,7 +6828,7 @@ ruling of 2026-12-28, where the merge was off by default.
 
 | level | the key of one draw |
 |---|---|
-| `parts` | the nearest moving node, the names from the root to the part, the material by value |
+| `parts` | the nearest moving node, the names from the root to the part, the material by value and by the name that the program gives |
 | `all` | the nearest moving node, the material by value |
 | `none` | the part itself: the file of the writer, byte for byte |
 
@@ -6775,9 +6843,15 @@ names. The copies of a layout have one name, and nobody named them apart.
   So no pose changes. Joint nodes keep their names and transforms.
 - **What stays alone:** a transparent material (`BLEND`, transmission), because a viewer sorts those draws; and each form that
   the pass does not know (a morph target, a skin, a node with an extension).
-- **The value of a material** is all that a viewer reads, with the bytes of its pictures. A name is no value. The record
+- **The value of a material** is all that a viewer reads, with the bytes of its pictures. The record
   `aitna_texture` is none either, so two copies of one wood in two frames combine when their pictures are equal. `aitna_flow` is a value,
   and a material that a clip drives combines with no other.
+- **A name that the program gives does not go at `parts`.** Two such names with one value stay two materials, because a game looks for
+  a material by its name and recolours one without the other ("An exported material has the name that the program gives it"). `steel`
+  and `steel.001` are one name. A name from a part, `lid_finish`, and `aitna_clay` are no given names: such a material goes into the
+  first given one with its value. At `all` each equal value becomes one, and a given name stays before a made one.
+  `AssetIR::material_names` holds the given names, and it is not on the wire. The rule costs no draw in the seven models that I measured
+  (2026-12-31), and two materials: `hexapod` has 18 at `parts` and 16 at `all`.
 - **Nothing goes silently.** `extras.aitna_merged_parts` lists the parts of a node with the triangles of each one.
   `extras.aitna_merged_materials` lists the names that went, with each texture record that differs. A part that keeps some of its triangles
   names the other node in `extras.aitna_merged_into`.
@@ -6794,12 +6868,12 @@ Draws and size, measured 2026-12-31:
 
 | model | none | parts | all | materials |
 |---|---|---|---|---|
-| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 125, 11.30 MB | 217 → 17 |
+| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 126, 11.30 MB | 217 → 17 |
 | `night_runner` | 58, 10.14 MB | 58, 10.13 MB | 22, 10.24 MB | 38 → 20 |
 | `bombe_chest` | 31, 9.89 MB | 31, 9.89 MB | 16, 9.88 MB | 17 → 14 |
 | `stewart_platform` | 70, 6.18 MB | 65, 6.29 MB | 46, 6.29 MB | 53 → 8 |
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
-| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
+| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
 
 ## A count is never rounded (RULED 2026-12-30)
@@ -6817,3 +6891,13 @@ The user: "an error for a fractional count instead of a silent [rounding] is muc
 - **The build refuses too,** where the checker has no sort to read: the element of a list.
 - **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
   copies at the step angle of 14.541, a model that no user can build.
+
+## A seed is a whole number (RULED 2026-12-31)
+
+The ruling: a fraction in `seed:` is a static error, "the same way it does for counts" (AF-456).
+
+- **A seed picks one of a list of arrangements,** so no value lies between two of them. With `param r: ratio in 0..1` and `seed: r`, each
+  small move of the slider gave an unrelated pattern, and no message said that the param had the wrong sort.
+- **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
+- **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
+- `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.

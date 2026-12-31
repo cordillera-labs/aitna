@@ -565,6 +565,22 @@ pub fn mint_material_id(span: crate::token::Span) -> Value {
     json!(format!("{scope}{l}:{c}:{el}:{ec}#{k}"))
 }
 
+/// `v` as the value of the `let` or the `fn` `name`: a NEW material takes the
+/// name as its `label`.
+///
+/// The OUTERMOST name wins, so a block and a `fn` label a material again. A `let` of a file or
+/// of a shape is the last one (`last`): `let b = a` is a second name of one material, which
+/// keeps the label `a` (`evaluator.py::_called`).
+pub(crate) fn called(mut v: Val, name: &str, last: bool) -> Val {
+    if let Val::Geo(g) = &mut v {
+        if let Geo::MaterialDef { label, held: held @ false, .. } = &mut **g {
+            *label = json!(crate::picks::plain(name));
+            *held = last;
+        }
+    }
+    v
+}
+
 /// A user `fn` declaration — the reference's `FnVal` (`evaluator.py:92`), which
 /// pairs the AST with the **defining** `Env` (a closure). The port keeps ONE flat
 /// `Env` per shape, so the closure environment is recorded as a flag instead: a
@@ -581,6 +597,29 @@ pub(crate) struct FnDecl {
     /// environment. `None` for a block-local one: each evaluation of the block
     /// makes a new declaration.
     pub(crate) id: Option<usize>,
+}
+
+/// The `fn` declarations of one file. Each instance of a shape makes an environment with
+/// such a table, and most of the `fn`s of a file are not called there. So the table holds
+/// the statements, and it copies a body at the first call alone (AF-467).
+#[derive(Default)]
+struct FileFns<'a>(HashMap<&'a str, FileFn<'a>>);
+
+struct FileFn<'a> {
+    params: &'a [(String, Option<String>)],
+    body: &'a Expr,
+    id: usize,
+    decl: std::cell::OnceCell<Rc<FnDecl>>,
+}
+
+impl FileFns<'_> {
+    fn get(&self, name: &str) -> Option<Rc<FnDecl>> {
+        let f = self.0.get(name)?;
+        let decl = f.decl.get_or_init(|| {
+            Rc::new(FnDecl { params: f.params.to_vec(), body: f.body.clone(), file: true, id: Some(f.id) })
+        });
+        Some(decl.clone())
+    }
 }
 
 impl FnDecl {
@@ -730,7 +769,7 @@ pub struct Env<'a> {
     fn_scopes: Vec<HashMap<String, Rc<FnDecl>>>,
     /// Top-level `fn` declarations — the file scope's own (`_file_scope`,
     /// `evaluator.py:3383`), reached by `_maybe_fn`'s `outer` fallthrough.
-    fn_file: HashMap<String, Rc<FnDecl>>,
+    fn_file: FileFns<'a>,
     /// Top-level `let`/`def` bindings kept UNMERGED (they are ALSO folded into
     /// `defs` with body priority). A file-level fn body must read the FILE
     /// binding even when the calling shape shadows the name.
@@ -832,7 +871,7 @@ enum LitUnit {
 /// top-level `let`/`def` bindings, and that scope's own memo table.
 #[derive(Default)]
 struct ModScope<'a> {
-    fns: HashMap<String, Rc<FnDecl>>,
+    fns: FileFns<'a>,
     defs: HashMap<String, &'a Expr>,
     cache: HashMap<String, Val>,
     /// The module's OWN source text and path — the authoring file of every
@@ -901,7 +940,7 @@ impl<'a> Env<'a> {
             locals: Locals::default(),
             skips: Vec::new(),
             fn_scopes: vec![fns],
-            fn_file: HashMap::new(),
+            fn_file: FileFns::default(),
             defs_file: HashMap::new(),
             cache_file: HashMap::new(),
             file_depth: 0,
@@ -966,9 +1005,9 @@ impl<'a> Env<'a> {
     }
 
     /// A file-level `fn` declaration with its identity.
-    fn file_fn(&mut self, params: &[(String, Option<String>)], body: &Expr) -> Rc<FnDecl> {
+    fn file_fn(&mut self, params: &'a [(String, Option<String>)], body: &'a Expr) -> FileFn<'a> {
         self.fn_ids += 1;
-        Rc::new(FnDecl { params: params.to_vec(), body: body.clone(), file: true, id: Some(self.fn_ids - 1) })
+        FileFn { params, body, id: self.fn_ids - 1, decl: Default::default() }
     }
 
     /// Register one imported module's top-level bindings under its alias, so
@@ -1004,7 +1043,7 @@ impl<'a> Env<'a> {
                     sc.defs.insert(name.clone(), value);
                 }
                 StmtKind::Fn { name, params, body, .. } => {
-                    sc.fns.insert(name.clone(), self.file_fn(params, body));
+                    sc.fns.0.insert(name, self.file_fn(params, body));
                 }
                 _ => {}
             }
@@ -1059,7 +1098,7 @@ impl<'a> Env<'a> {
                 // in a separate table rather than shadowing `fn_scopes[0]`.
                 StmtKind::Fn { name, params, body, .. } => {
                     let d = self.file_fn(params, body);
-                    self.fn_file.insert(name.clone(), d);
+                    self.fn_file.0.insert(name, d);
                 }
                 _ => {}
             }
@@ -1433,7 +1472,7 @@ impl<'a> Env<'a> {
                 return Some(Rc::clone(d));
             }
         }
-        self.fn_file.get(name).map(Rc::clone)
+        self.fn_file.get(name)
     }
 
     /// Is `e` a fn VALUE — a name of a user `fn`, or of a `let` whose value is
@@ -1544,12 +1583,12 @@ impl<'a> Env<'a> {
             if let Some(v) = fn_memo::naive::get(name, &args) {
                 return Ok(v);
             }
-            let v = self.call_body(decl, args.clone())?;
+            let v = self.call_body(name, decl, args.clone())?;
             fn_memo::naive::put(name, &args, &v);
             return Ok(v);
         }
         let Some((facts, key)) = self.memo_key(decl, &args) else {
-            return self.call_body(decl, args);
+            return self.call_body(name, decl, args);
         };
         if let Some(v) = self.memo.get(&facts, &key) {
             if self.memo.mode == fn_memo::Mode::Verify {
@@ -1558,13 +1597,13 @@ impl<'a> Env<'a> {
             self.replay_reads(&facts);
             return Ok(v);
         }
-        let v = self.call_body(decl, args)?;
+        let v = self.call_body(name, decl, args)?;
         self.memo.put(&facts, key, &v);
         Ok(v)
     }
 
     /// The body half of [`Env::call_user_fn`]: `args` in declaration order.
-    fn call_body(&mut self, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
+    fn call_body(&mut self, name: &str, decl: &FnDecl, args: Vec<Val>) -> Result<Val, String> {
         let _in = nested()?;
         let saved = decl.file.then(|| {
             self.file_depth += 1;
@@ -1583,7 +1622,7 @@ impl<'a> Env<'a> {
             self.local_fns = n;
             self.file_depth -= 1;
         }
-        out
+        out.map(|v| called(v, name, false))
     }
 
     /// What the memo reads in the body of `decl`. No block declares a `fn` here, so
@@ -1593,7 +1632,7 @@ impl<'a> Env<'a> {
         let (scopes, file_fns) = (&self.fn_scopes, &self.fn_file);
         self.memo.facts.get(decl, &|h, file| {
             let own = if file { None } else { scopes.first().and_then(|s| s.get(h)) };
-            own.or_else(|| file_fns.get(h)).map(Rc::clone)
+            own.map(Rc::clone).or_else(|| file_fns.get(h))
         })
     }
 
@@ -1652,7 +1691,7 @@ impl<'a> Env<'a> {
         self.replay_reads(facts);
         let replayed = self.dep_stack.pop();
         self.dep_stack.push(HashSet::new());
-        let out = self.call_body(decl, args);
+        let out = self.call_body(name, decl, args);
         let read = self.dep_stack.pop();
         let v = out.unwrap_or_else(|e| panic!("fn memo: '{name}' has a kept result and now fails: {e}"));
         assert!(FnMemo::same(&v, &kept), "fn memo: '{name}' kept {kept:?} and now gives {v:?}");
@@ -1791,7 +1830,7 @@ impl<'a> Env<'a> {
                     }
                     let v = match &value.kind {
                         ExprKind::List(_) => Val::List,
-                        _ => self.eval(value)?,
+                        _ => called(self.eval(value)?, name, false),
                     };
                     self.locals.bind_let(name, v, value);
                 }
@@ -1831,7 +1870,7 @@ impl<'a> Env<'a> {
         self.resolving.push(key);
         let out = self.eval_in(Scope::Locals(0), expr);
         self.resolving.pop();
-        let v = out?;
+        let v = called(out?, name, true);
         self.cache_file.insert(name.to_string(), v.clone());
         Ok(v)
     }
@@ -1865,7 +1904,7 @@ impl<'a> Env<'a> {
         let held = (scope == Scope::File).then(|| self.cache_file.get(name).cloned()).flatten();
         let out = match held {
             Some(v) => Ok(v),
-            None => self.eval_in(scope, expr),
+            None => self.eval_in(scope, expr).map(|v| called(v, name, true)),
         };
         if let (Scope::File, Ok(v)) = (scope, &out) {
             self.cache_file.insert(name.to_string(), v.clone());
@@ -1981,7 +2020,7 @@ impl<'a> Env<'a> {
                 if let ExprKind::Field(base, member) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
                         if let Some(decl) =
-                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member)).cloned()
+                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member))
                         {
                             return self.call_module_fn(alias, member, &decl, None, pos, named);
                         }
@@ -3187,7 +3226,7 @@ impl<'a> Env<'a> {
         }
         let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("panel", named)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
         let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
@@ -3736,7 +3775,7 @@ impl<'a> Env<'a> {
         let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("scatter", named)?;
         let yaw = enum_word(named, "yaw", "quarter");
         let dist = enum_word(named, "dist", "jittered");
         // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
@@ -3873,6 +3912,12 @@ impl<'a> Env<'a> {
     /// A named arg of `head` that counts things.
     fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
         built_count(head, key, self.named_num(named, key, default)?)
+    }
+
+    /// `_seed_of`: the number of the `seed:` of `head`. A value with a fraction is an error.
+    fn named_seed(&mut self, head: &str, named: &[(String, Expr)]) -> Result<f64, String> {
+        let v = self.named_num(named, "seed", 0.0)?;
+        built_count(head, "seed", v).map(|_| v)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -5524,6 +5569,8 @@ impl<'a> Env<'a> {
                     mid: mint_material_id(span),
                     density,
                     inside,
+                    label: Value::Null,
+                    held: false,
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
@@ -5738,7 +5785,7 @@ impl<'a> Env<'a> {
             ny,
             nz,
             gap: self.named_num(named, "gap", 0.0)?,
-            seed: self.named_num(named, "seed", 0.0)?,
+            seed: self.named_seed("fracture", named)?,
         })
     }
 
@@ -7418,6 +7465,25 @@ mod literal_tests {
     //! value, its exact form and the refusal of a bad text are those of a parse
     //! at each use.
     use super::*;
+
+    /// An instance does not pay for the `fn`s of its file that it does not call (AF-467).
+    #[test]
+    fn a_fn_of_the_file_is_copied_at_its_first_call_alone() {
+        let program = crate::parse(
+            "fn used(a: Scalar) = cube(a)\nfn other(a: Scalar) = cube(a)\ns = shape {\n  part p = used(1)\n}\n",
+        )
+        .unwrap();
+        let body = program.iter().find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body.as_slice()),
+            _ => None,
+        });
+        let mut env = Env::from_body(body.unwrap());
+        env.add_file_lets(&program);
+        env.lookup("p").unwrap();
+        let copied = |n: &str| env.fn_file.0[n].decl.get().is_some();
+        assert!(copied("used") && !copied("other"));
+    }
+
 
     fn num(text: &str) -> Expr {
         ExprKind::Num(text.into()).bare()
