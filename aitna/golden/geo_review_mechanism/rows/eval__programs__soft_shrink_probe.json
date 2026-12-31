@@ -1,0 +1,8 @@
+{
+  "baked": "fb7e9cb27b1c5156:74b99d48434c52d4d8950db13f196d91718aa01912afec3dae38751679b31d9b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "fb7e9cb27b1c5156:74b99d48434c52d4d8950db13f196d91718aa01912afec3dae38751679b31d9b",
+  "rel": "aitna/eval/programs/soft_shrink_probe.aitna"
+}

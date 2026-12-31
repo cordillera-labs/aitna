@@ -10564,6 +10564,14 @@ m.span,
                 if h == "polygon" {
                     self.lint_polygon_flat(pos);
                 }
+                if h == "annulus" {
+                    let radius = |i: usize, k: &str| {
+                        self.const_fold(named_get(named, k).or_else(|| pos.get(i))?)
+                    };
+                    if radius(0, "inner").zip(radius(1, "outer")).is_some_and(|(a, b)| a >= b) {
+                        self.err("E-ARG", crate::signatures::RING_RADII.into());
+                    }
+                }
                 for p in pos {
                     self.infer(p);
                 }

@@ -1,8 +1,0 @@
-{
-  "baked": "cadecca39341b445:86bdd86fb434b674cc7ad00bad797cc020c0b8c61e79bca0b15434bb67d7923c",
-  "in": [
-    "assets"
-  ],
-  "input_hash": "86bdd86fb434b674cc7ad00bad797cc020c0b8c61e79bca0b15434bb67d7923c",
-  "rel": "aitna/eval/programs/hazard_bollard.aitna"
-}

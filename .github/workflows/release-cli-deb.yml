@@ -12,6 +12,8 @@ on:
       # The package holds no model. `models.yml` checks them, and the daily run compares the two
       # kernels on them. The models that a unit test reads have a copy in `rust/`.
       - 'aitna/gallery/**'
+      - 'aitna/environments/**'
+      - 'rust/aitna-cli/tests/models/**'
       - 'ide/src/examples/**'
       - 'ide/site/models.json'
   push:
@@ -78,7 +80,8 @@ jobs:
           dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
       # Fast tests include executable GLB export, checking, and wasm tests. The profile `ci`
       # is optimized and keeps the assertions of a debug build. The parity gates are left out
-      # here because the other suites run them.
+      # here because the other suites run them. `models` tests single models: `models.yml` and the
+      # daily run run it.
       # nextest starts the next test when one ends, over all the test files, so no core waits.
       - name: Test language, WASM and GLB CLI
         if: ${{ matrix.suite == 'CLI and wasm tests' }}
@@ -86,7 +89,7 @@ jobs:
           bash tools/ci/install-nextest.sh
           cd rust
           cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-cli -p aitna-wasm \
-            -E 'not (binary(ir_equiv_gate) | binary(geo_review_equiv_gate) | binary(mesh_equiv_gate))'
+            -E 'not (binary(ir_equiv_gate) | binary(geo_review_equiv_gate) | binary(mesh_equiv_gate) | binary(models))'
           cargo test --profile ci --locked --doc -p aitna-wasm
       # The full IR differential runs on both main and head in the SAME runner
       # and fails on any new or changed discrepancy.

@@ -40,7 +40,9 @@ beacon = shape {
   # Mounting stalk
   part stalk = cyl(0.07, 0.3)
   # Domed housing (sits atop the stalk)
-  part housing = sphere(0.2) |> move((0, 0, 0.3))
+  # with a shaft for the lens, open at the top
+  let shaft: Solid = (sphere(0.155) |> move((0, 0, 0.3))) ∪ (cyl(0.155, 0.3) |> move((0, 0, 0.45)))
+  part housing = (sphere(0.2) |> move((0, 0, 0.3))) ∖ shaft
   # Emissive lens: starts seated inside the housing at z=0.30, slides upward to
   # 0.66 during the ON stroke (rising clear of the housing rim = "blink on").
   part lens = sphere(0.15) |> move((0, 0, 0.3))

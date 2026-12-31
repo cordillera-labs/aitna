@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "p"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/no_copies_on_face_probe.aitna",
+  "shape": "no_copies_on_face_probe",
+  "tier": "standard"
+}
