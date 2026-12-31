@@ -2731,12 +2731,15 @@ class Checker:
         rel = relation_resolution.analyze_shape_relations(sd)
         part_sig = {st.name: self._shape_sig(st.expr)
                     for st in sd.body if isinstance(st, A.PartStmt)}
+        stated = {a.name for st in sd.body if isinstance(st, A.RangesetStmt) for a in st.axes}
         groups: Dict[tuple, list] = {}
         for st in sd.body:
             if not isinstance(st, A.JointStmt) or st.name not in rel.surviving_joint_names:
                 continue
             if st.dof_expr is not None or st.dof_domain is None:
                 continue   # already coupled, or no independent param to couple
+            if stated & {st.name, st.dof_name}:
+                continue   # a `rangeset` says with which joints it moves
             of_name = st.of.id if isinstance(st.of, A.Name) else None
             psig = part_sig.get(of_name)
             if psig is None:
