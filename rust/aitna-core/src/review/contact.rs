@@ -137,13 +137,13 @@ fn bodies_of(mesh: &Mesh, chords: &[f64], owner: usize, out: &mut Vec<Body>) {
     let mut slot: HashMap<usize, usize> = HashMap::new();
     let mut local = vec![0usize; n];
     let mut verts: Vec<Vec<Vec3>> = Vec::new();
-    for i in 0..n {
+    for (i, (at, p)) in local.iter_mut().zip(&mesh.pos).enumerate() {
         let s = *slot.entry(uf.find(i)).or_insert_with(|| {
             verts.push(Vec::new());
             verts.len() - 1
         });
-        local[i] = verts[s].len();
-        verts[s].push(mesh.pos[i]);
+        *at = verts[s].len();
+        verts[s].push(*p);
     }
     let mut tris: Vec<Vec<[usize; 3]>> = vec![Vec::new(); verts.len()];
     let mut sags: Vec<Vec<f64>> = vec![Vec::new(); verts.len()];
