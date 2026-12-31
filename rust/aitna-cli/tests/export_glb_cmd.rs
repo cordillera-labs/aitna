@@ -1032,7 +1032,16 @@ fn a_decal_has_its_own_alpha_and_its_composed_colour() {
             &format!("{host}\n  finish tag with: material({args}, roughness: 0.5)"),
         )
     };
-    assert_eq!(with("base_colour: (1, 0, 0), alpha: 0"), [[0, 255, 0]]);
+    let (ok, stderr, file) = export_source(
+        "clear",
+        &finished("finish a with: material(roughness: 0.5)\n  finish tag with: material(alpha: 0)"),
+        &[],
+    );
+    assert!(ok, "{stderr}");
+    assert!(
+        glb_json(&file.unwrap()).0["images"].is_null(),
+        "a clear decal has a raster"
+    );
     let half = with("base_colour: (1, 0, 0), alpha: 0.5");
     assert!(
         half.contains(&[188, 188, 0]) && !half.contains(&[255, 0, 0]),
