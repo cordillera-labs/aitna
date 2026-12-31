@@ -8,7 +8,7 @@
         {
           "area": 15.4559936,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "plate_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 10.4384153,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "groove_dark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

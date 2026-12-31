@@ -8,7 +8,7 @@
         {
           "area": 0.434625934,
           "area_fraction": 0.499999993,
-          "name": "aitna_finish",
+          "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.434625947,
           "area_fraction": 0.500000007,
-          "name": "aitna_finish.001",
+          "name": "hazard_black",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 0.113186851,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "hazard_black.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -78,7 +78,7 @@
         {
           "area": 0.554128362,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

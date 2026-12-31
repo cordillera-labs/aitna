@@ -8,7 +8,7 @@
         {
           "area": 0.977310165,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "hub_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -37,7 +37,7 @@
         {
           "area": 4.43023725,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "energy",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

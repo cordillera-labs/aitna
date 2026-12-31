@@ -55,6 +55,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "worn_plate",
         "metallic": {
           "$": "TexOp",
           "args": [
@@ -197,6 +198,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "banded",
         "metallic": {
           "$": "TexOp",
           "args": [

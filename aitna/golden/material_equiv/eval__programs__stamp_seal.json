@@ -8,7 +8,7 @@
         {
           "area": 2.2749106,
           "area_fraction": 0.830865837,
-          "name": "aitna_finish",
+          "name": "dark_matte",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.329592291,
           "area_fraction": 0.120377027,
-          "name": "aitna_finish.001",
+          "name": "brass_plate",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.133497034,
           "area_fraction": 0.0487571359,
-          "name": "aitna_finish.002",
+          "name": "bright_boss",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

@@ -10,7 +10,7 @@
         {
           "area": 11.7225495,
           "area_fraction": 1.0,
-          "name": "aitna_finish.027",
+          "name": "mat_kerb_body",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -35,7 +35,7 @@
         {
           "area": 0.777391146,
           "area_fraction": 0.500009611,
-          "name": "aitna_finish",
+          "name": "mat_kerb_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -55,7 +55,7 @@
         {
           "area": 0.777361261,
           "area_fraction": 0.499990389,
-          "name": "aitna_finish.001",
+          "name": "mat_kerb_white",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -80,7 +80,7 @@
         {
           "area": 0.0376238195,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "mat_housing",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -105,7 +105,7 @@
         {
           "area": 0.0117363071,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "mat_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -134,7 +134,7 @@
         {
           "area": 0.0501629628,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "mat_housing",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -159,7 +159,7 @@
         {
           "area": 0.0376229021,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "mat_housing.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -184,7 +184,7 @@
         {
           "area": 0.0117359797,
           "area_fraction": 1.0,
-          "name": "aitna_finish.023",
+          "name": "mat_glow.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -213,7 +213,7 @@
         {
           "area": 0.0501623404,
           "area_fraction": 1.0,
-          "name": "aitna_finish.022",
+          "name": "mat_housing.010",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -238,7 +238,7 @@
         {
           "area": 0.037623819,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "mat_housing.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -263,7 +263,7 @@
         {
           "area": 0.0117363071,
           "area_fraction": 1.0,
-          "name": "aitna_finish.025",
+          "name": "mat_glow.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -292,7 +292,7 @@
         {
           "area": 0.0501629631,
           "area_fraction": 1.0,
-          "name": "aitna_finish.024",
+          "name": "mat_housing.011",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -317,7 +317,7 @@
         {
           "area": 0.0376238195,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "mat_housing.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -342,7 +342,7 @@
         {
           "area": 0.0117363071,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "mat_glow.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -371,7 +371,7 @@
         {
           "area": 0.0501629628,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "mat_housing.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -396,7 +396,7 @@
         {
           "area": 0.0376229012,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "mat_housing.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -421,7 +421,7 @@
         {
           "area": 0.0117359797,
           "area_fraction": 1.0,
-          "name": "aitna_finish.007",
+          "name": "mat_glow.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -450,7 +450,7 @@
         {
           "area": 0.0501623407,
           "area_fraction": 1.0,
-          "name": "aitna_finish.006",
+          "name": "mat_housing.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -475,7 +475,7 @@
         {
           "area": 0.0376154153,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "mat_housing.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -500,7 +500,7 @@
         {
           "area": 0.0117333608,
           "area_fraction": 1.0,
-          "name": "aitna_finish.009",
+          "name": "mat_glow.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -529,7 +529,7 @@
         {
           "area": 0.050157056,
           "area_fraction": 1.0,
-          "name": "aitna_finish.008",
+          "name": "mat_housing.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -554,7 +554,7 @@
         {
           "area": 0.0376154777,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "mat_housing.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -579,7 +579,7 @@
         {
           "area": 0.0117333792,
           "area_fraction": 1.0,
-          "name": "aitna_finish.011",
+          "name": "mat_glow.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -608,7 +608,7 @@
         {
           "area": 0.0501570193,
           "area_fraction": 1.0,
-          "name": "aitna_finish.010",
+          "name": "mat_housing.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -633,7 +633,7 @@
         {
           "area": 0.037622905,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "mat_housing.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -658,7 +658,7 @@
         {
           "area": 0.0117360044,
           "area_fraction": 1.0,
-          "name": "aitna_finish.013",
+          "name": "mat_glow.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -687,7 +687,7 @@
         {
           "area": 0.0501623765,
           "area_fraction": 1.0,
-          "name": "aitna_finish.012",
+          "name": "mat_housing.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -712,7 +712,7 @@
         {
           "area": 0.037600647,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "mat_housing.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -737,7 +737,7 @@
         {
           "area": 0.0117281653,
           "area_fraction": 1.0,
-          "name": "aitna_finish.015",
+          "name": "mat_glow.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -766,7 +766,7 @@
         {
           "area": 0.0501464428,
           "area_fraction": 1.0,
-          "name": "aitna_finish.014",
+          "name": "mat_housing.006",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -791,7 +791,7 @@
         {
           "area": 0.0376229049,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "mat_housing.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -816,7 +816,7 @@
         {
           "area": 0.0117360044,
           "area_fraction": 1.0,
-          "name": "aitna_finish.017",
+          "name": "mat_glow.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -845,7 +845,7 @@
         {
           "area": 0.0501623768,
           "area_fraction": 1.0,
-          "name": "aitna_finish.016",
+          "name": "mat_housing.007",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -870,7 +870,7 @@
         {
           "area": 0.037615477,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "mat_housing.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -895,7 +895,7 @@
         {
           "area": 0.0117333792,
           "area_fraction": 1.0,
-          "name": "aitna_finish.019",
+          "name": "mat_glow.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -924,7 +924,7 @@
         {
           "area": 0.0501570196,
           "area_fraction": 1.0,
-          "name": "aitna_finish.018",
+          "name": "mat_housing.008",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -949,7 +949,7 @@
         {
           "area": 0.0376154154,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "mat_housing.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -974,7 +974,7 @@
         {
           "area": 0.0117333608,
           "area_fraction": 1.0,
-          "name": "aitna_finish.021",
+          "name": "mat_glow.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1003,7 +1003,7 @@
         {
           "area": 0.050157056,
           "area_fraction": 1.0,
-          "name": "aitna_finish.020",
+          "name": "mat_housing.009",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -1028,7 +1028,7 @@
         {
           "area": 75.3055526,
           "area_fraction": 1.0,
-          "name": "aitna_finish.026",
+          "name": "mat_track",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

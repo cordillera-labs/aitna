@@ -8,7 +8,7 @@
         {
           "area": 0.194515705,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "housing",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0311874377,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "port_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.0204800007,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "tab_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
