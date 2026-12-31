@@ -1237,7 +1237,10 @@ fn assemble(
             let has = |m: &&MaterialClip| m.clip.as_deref() == Some(a);
             report.pointer_channels > 0 && mat_clips.iter().any(|m| has(&m))
         };
-        let told = c.advisories.iter().filter(|a| a.code != "W-ANIM-CLIP" || !painted(&a.channel));
+        let told = c
+            .advisories
+            .iter()
+            .filter(|a| a.code != "W-ANIM-CLIP" || !painted(&a.channel));
         notes.extend(told.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
@@ -5339,7 +5342,10 @@ fn write_material_animation(
     report.pointer_channels += channels.len();
     // The lines of one `clip` are one animation, whatever they move.
     let all = doc["animations"].as_array_mut().into_iter().flatten();
-    let same = mc.clip.as_ref().and_then(|c| all.into_iter().find(|a| a["name"] == **c));
+    let same = mc
+        .clip
+        .as_ref()
+        .and_then(|c| all.into_iter().find(|a| a["name"] == **c));
     if let Some(anim) = same {
         let first = anim["samplers"].as_array().map_or(0, Vec::len);
         for c in &mut channels {
