@@ -126,6 +126,8 @@ is normative.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
   *Also: module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to.*
+- [A size that moves](motion/moving-size.md): A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.
+  *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
@@ -186,6 +188,8 @@ is normative.
   *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
 - [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
   *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument.*
+- [Import your own file](controls/import.md): Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.
+  *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
@@ -199,7 +203,7 @@ is normative.
 
 ### export/
 
-- [Clips](export/clips.md): Put the motion into one clip or into several with their own names, and set how many keys they get.
+- [Clips](export/clips.md): `clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*

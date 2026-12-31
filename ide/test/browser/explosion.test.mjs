@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openCup, type } from "./design.mjs";
-import { startBrowserHarness } from "./harness.mjs";
+import { openExample, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -79,6 +79,38 @@ test("an edit makes the pieces again, and no break has no slider", async (t) => 
   await type(page, SOURCE(6, ""));
   await page.waitForFunction(() => !window.__ideTest.explosionTest().shown, null, TIMEOUT);
   assert.equal(await shown(page, "box"), true);
+});
+
+test("another paint is on the pieces at once, and the exact build breaks nothing again", async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "breakable_crate.aitna", "breakable_crate");
+  const ready = () => page.waitForFunction(() => {
+    const t = window.__ideTest;
+    return t.instantTest().sliders.includes("paint") && !t.instantTest().shown && !t.isBuilding()
+      && t.renderState().renderedFinal && !t.renderState().stale && t.explosionTest().pieces.length > 1;
+  }, null, TIMEOUT);
+  await ready();
+  const green = await pull(page, 0.4);
+  const pick = (option) => page.evaluate(async (o) => {
+    const t = window.__ideTest;
+    t.holdVariantBuildTest(true);
+    document.querySelector(`.pick-option[data-param="paint"][data-option="${o}"]`).click();
+    for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+    return { ...t.explosionTest(), instant: t.instantTest().shown };
+  }, option);
+  const same = (a, b) => near(a.flat(), b.flat(), "a colour");
+  const [boards] = Object.keys(green.looks).filter((n) => green.looks[n].join() === "0.02,0.085,0.06");
+  const red = await pick("red_lead");
+  assert.equal(red.instant, true);
+  same([red.looks[boards], red.looks["walls_finish.001"]], [[0.24, 0.028, 0.014], [0.24, 0.028, 0.014]]);
+  same(red.looks.oak, green.looks.oak);
+  await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
+  await ready();
+  await page.waitForTimeout(1000);
+  const built = await state(page);
+  assert.equal(built.made, green.made, "no new pieces");
+  assert.deepEqual(built.looks, red.looks);
+  assert.equal(built.value, 0.4);
 });
 
 test("a click on a piece selects the part that it comes from", async (t) => {

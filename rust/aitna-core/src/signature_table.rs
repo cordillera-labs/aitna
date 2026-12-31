@@ -133,6 +133,7 @@ pub(crate) static RENAMED_ARGS: &[(&str, &str, &str)] = &[
 /// `vocab.ARG_HINTS`: (head, wrong word -> what to write).
 #[rustfmt::skip]
 pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
+    ("align", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("bevel", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("bevel", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("box", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
@@ -144,6 +145,9 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("material", "breakable", "a part breaks, and not its material: write `break a with: fracture(count: 8)`"),
     ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("mirror", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("move", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("offset", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("pattern", "colours", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("pattern", "decode", "it applies to an image: `texture(image: …)`"),
     ("pattern", "filter", "it applies to an image: `texture(image: …)`"),
@@ -156,10 +160,16 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("ring", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("ring", "gap", "it spaces the copies by `radius:` and `count:`"),
     ("ring", "spread", "it spaces the copies by `radius:` and `count:`"),
+    ("rotate", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("rotx", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("roty", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
+    ("rotz", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("round", "corner", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
     ("round", "cuts", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
+    ("round", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("round", "segments", "it is an exact arc. For flat faces write `bevel(r, segments: n)`"),
     ("round", "taper", "nothing ever read it: a bevel has ONE corner form, and it has no taper"),
+    ("scale", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("scatter", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("sphere", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
 ];
@@ -499,6 +509,22 @@ pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
 #[rustfmt::skip]
 pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
+/// `vocab.RESIZES`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESIZES: &[&str] = &["annulus", "box", "cone", "cube", "cyl", "disc", "extrude", "loft", "ngon", "polygon", "prism", "quad", "sector", "sphere", "square"];
+
+/// `vocab.RESIZES_FLAT`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESIZES_FLAT: &[&str] = &["annulus", "disc", "ngon", "polygon", "quad", "sector", "square"];
+
+/// `vocab.RESHAPES_FLAT`, sorted.
+#[rustfmt::skip]
+pub(crate) static RESHAPES_FLAT: &[&str] = &["bevel", "offset", "round"];
+
+/// `vocab.PLACE_HEADS`, sorted.
+#[rustfmt::skip]
+pub(crate) static PLACE_HEADS: &[&str] = &["align", "mirror", "move", "rotate", "rotx", "roty", "rotz", "scale"];
+
 /// `vocab.TOPOLOGY_ARGS`, sorted.
 #[rustfmt::skip]
 pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows", "seed", "sides"];
@@ -507,6 +533,7 @@ pub(crate) static TOPOLOGY_ARGS: &[&str] = &["cols", "count", "density", "rows",
 #[rustfmt::skip]
 pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("E-ANIM", &["check"]),
+    ("E-ANIM-TARGET", &["build"]),
     ("E-ARG", &["check"]),
     ("E-BIND", &["check"]),
     ("E-CALL", &["check"]),
@@ -599,7 +626,6 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("W-CUT-MISS", &["standard"]),
     ("W-CUT-NARROW", &["standard"]),
     ("W-CUT-WIDE", &["standard"]),
-    ("W-DECAL-DIST-CYL", &["standard"]),
     ("W-DETACH", &["check", "animation"]),
     ("W-DOF-UNITS", &["check"]),
     ("W-EASE", &["check"]),

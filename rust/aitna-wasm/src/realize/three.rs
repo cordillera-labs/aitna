@@ -10,6 +10,12 @@
 //! 2. Every resource has a KEY, a digest of its content. The caller names the keys
 //!    that it already shows, and the snapshot sends the bytes of the others only.
 //!
+//! `marks` of a material says that its `baseColorTexture` holds the decals ALONE, as
+//! [`aitna_core::decal::Sheet::png`] writes them, and that `baseColorFactor` is the colour of the
+//! host below them. The GLB has one raster of the two together. So the colour of the host is a
+//! number here, and a slider can write it ([`super::link`]). The other channels that a decal
+//! covers are the rasters of the GLB, with the host in them. A host with a texture takes the raster of the GLB.
+//!
 //! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
 //! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
 //! entry when no finish fills the part. `ide/shared/three-target.js` is its one reader. Before
@@ -25,7 +31,7 @@ use super::pack::{is_textured, pack_part, triangles_by_slot, PackSpec, PackedPar
 use super::*;
 
 /// The version of the manifest. `ide/shared/three-target.js` refuses another one.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The most UV sets of one part: `uv` to `uv3` of a Three.js material.
 const MAX_UV_SETS: usize = 4;
@@ -222,6 +228,24 @@ pub(super) fn boxes_of(parts: &[PartOut], name: &str) -> Vec<TextureBox> {
         .collect()
 }
 
+/// [`boxes_of`] for each slot name. It reads the vertices of a part one time.
+pub(super) fn boxes_by_slot(parts: &[PartOut]) -> HashMap<String, Vec<TextureBox>> {
+    let mut out: HashMap<String, Vec<TextureBox>> = HashMap::new();
+    for p in parts {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        let space = mesh.texture_space();
+        let own = texture_box(space.as_ref().map_or(&mesh.pos, |(p, _)| p));
+        for (i, slot) in pm.slots.iter().enumerate() {
+            if !pm.slots[..i].iter().any(|s| s.name == slot.name) {
+                out.entry(slot.name.clone()).or_default().push(own);
+            }
+        }
+    }
+    out
+}
+
 /// Whether each part that shows `slot` is small enough for a float32 kernel coordinate
 /// ([`shader::fits`]). A tile reads one unit cell, so it always is.
 fn fits_every_part(
@@ -314,6 +338,8 @@ pub(super) fn shaders_of<'s>(
 struct Materials {
     /// The record and, for a shader slot, its shader.
     by_name: HashMap<String, (serde_json::Value, Option<ShaderSlot>)>,
+    /// The materials whose raster holds the decals alone.
+    marks: HashSet<String>,
     bank: TexBank,
     images: Vec<u8>,
     views: Vec<serde_json::Value>,
@@ -321,6 +347,12 @@ struct Materials {
     solid: HashMap<String, SolidBake>,
     /// The slots that this snapshot shows with no raster.
     bare: usize,
+}
+
+/// Do the decals of `slot` lie on a plain colour? Its picture then needs no new raster when
+/// the colour changes.
+pub(super) fn on_a_number(slot: &aitna_core::finish::Slot) -> bool {
+    !slot.decal.is_empty() && slot.tex.is_empty() && slot.flow.is_none()
 }
 
 fn materials_of(
@@ -361,7 +393,11 @@ fn materials_of(
     let unit = uv_units(parts);
     let mut out = Materials {
         by_name: HashMap::new(),
-        bank: TexBank::default(),
+        marks: HashSet::new(),
+        bank: TexBank {
+            marks_alone: true,
+            ..TexBank::default()
+        },
         images: Vec::new(),
         views: Vec::new(),
         sets,
@@ -390,6 +426,9 @@ fn materials_of(
                 slot.name.clone()
             })
         });
+        if on_a_number(&slot) {
+            out.marks.insert(slot.name.clone());
+        }
         let mut mat = gltf_material(
             &slot,
             &mut out.bank,
@@ -457,6 +496,9 @@ pub(super) fn build_three_scene(
     for name in names {
         let (mat, shader) = &mats.by_name[name];
         let mut rec = serde_json::json!({ "pbr": mat });
+        if mats.marks.contains(name) {
+            rec["marks"] = true.into();
+        }
         if let Some(s) = shader {
             rec["shader"] = serde_json::json!({
                 "glsl": s.low.glsl,
@@ -535,6 +577,7 @@ pub(super) fn build_three_scene(
                 solid: &mats.solid,
                 shape: None,
                 first: None,
+                morph: None,
             },
         );
         triplanar.append(&mut packed.triplanar);
@@ -833,6 +876,7 @@ mod tests {
 
     fn realized(parts: Vec<PartOut>) -> Realized {
         Realized {
+            detail: Default::default(),
             joints: Vec::new(),
             parts,
             finish_notes: Vec::new(),
@@ -851,6 +895,7 @@ mod tests {
             tex: Vec::new(),
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         };
         let mut p = part("row", 1.0);
         let mats = aitna_core::finish::PartMaterials {
@@ -913,6 +958,7 @@ mod tests {
             )],
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         };
         for (mode, sets) in [("tile", 1), ("box", 0)] {
             let mut metric = MetricSets::default();

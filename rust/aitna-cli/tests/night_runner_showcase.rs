@@ -168,7 +168,7 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
     let output = std::env::temp_dir().join(filename);
     let _ = std::fs::remove_file(&output);
     let mut command = Command::new(env!("CARGO_BIN_EXE_aitna"));
-    command.args(["export", "glb"])
+    command.args(["export", "glb", "--merge", "none"])
         .arg(source())
         .arg("--output")
         .arg(&output)

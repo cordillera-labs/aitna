@@ -8,7 +8,7 @@
         {
           "area": 0.0152704714,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "beacon_lamp",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

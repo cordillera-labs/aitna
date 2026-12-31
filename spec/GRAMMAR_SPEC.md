@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -559,6 +559,17 @@ bare_dom_un    ::= PREFIX_MINUS unary | '√' unary | NUM postfix_op*
                                                (Category-C, 2026-07-13). *)
 postfix_or_block ::= closure | operand
 ```
+
+```
+clip_stmt      ::= 'clip' IDENT '=' '{' NEWLINE*
+                   animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`clip` is not a reserved word** (§1.4): it starts a statement only at the start of a line of a shape
+body, before an IDENT. `part clip = …` stays legal. The block holds `animate` statements only, and at
+least one. In the AST the body of a shape stays FLAT: each line of the block is an `animate_stmt` of the
+body that also has the name of its clip. `clip NAME {`, an empty block and any other statement in the
+block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a
@@ -838,7 +849,9 @@ Whitespace notes (the *only* two that remain, both at the token level):
   combinations are parse errors, because no evaluator can build one: an argument
   list on anything that is no name, member or subscript (`cube(1)(2)`,
   `(a / b)(1)`); a field of a number (`0.y`); and a clause on anything that is no
-  call, name or member (`1 of { … }`, `cube(1) + 1 on b`).
+  call, name or member (`1 of { … }`, `cube(1) + 1 on b`). One case has a
+  meaning: `on` after a `∪`, a `∩`, a `∖` or a pipe in parentheses, as in
+  `(disc(2) ∖ disc(1)) on face`, which is a mark (op-sem §3.9).
 - A call's `(` and a subscript's `[` are **glued** to their base — the lexer
   emits them as `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (§1.3), distinct from
   the spaced `LPAREN`/`LBRACK`, so `call_args`/`subscript` vs

@@ -62,14 +62,18 @@ use serde_json::Value;
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 // surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
-// v9 has three changes, and each one is MAJOR because an 8.x reader ignores the new keys, draws
-// the file wrong and gives no message. An 8.x wire IS a 9.0 wire under a new header.
+// v9 is MAJOR because an 8.x reader ignores the new keys, draws the file wrong and gives no message.
+// An 8.x wire IS a 9.0 wire under a new header, but for the owner of a finish target.
 // - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 //   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 //   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 //   each copy by the direction of the first one.
+// - The owner of a finish target is the id of the part (AF-431): it had another spelling for a
+//   shape inside a shape. `AssetIR::migrate` repairs that.
+// - `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
+// - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
 // - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
 //   reader puts the follower at a wrong place of the curve.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
@@ -82,7 +86,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
-/// 9.0: BREAKING — the travel rail and the faces of a copy, above.
+/// 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
@@ -183,6 +187,19 @@ fn migrate_node(v: &Value, chan: Option<&str>) -> Value {
     }
 }
 
+/// The owner of each finish target becomes the id of that part (AF-431). A shape inside a
+/// shape gives `arm::stud::dome`, and the part is `arm::stud__dome`. An owner that is no part
+/// (an instance, an array) keeps its name. `ir.py::_target_on_part`.
+pub(crate) fn finishes_on_part_ids<'a>(finishes: &mut [Value], parts: impl Iterator<Item = &'a str>) {
+    let ids: std::collections::HashMap<String, &str> = parts.map(|p| (p.replace("::", "__"), p)).collect();
+    for f in finishes {
+        let Some(owner) = f.get_mut("target").and_then(|t| t.get_mut(1)) else { continue };
+        if let Some(id) = owner.as_str().and_then(|o| ids.get(&o.replace("::", "__"))) {
+            *owner = Value::from(*id);
+        }
+    }
+}
+
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SourceRef {
@@ -219,6 +236,12 @@ pub struct PartNode {
     /// (`realize::realize_part`).
     #[serde(skip)]
     pub curves: Vec<crate::geo::Curve>,
+    /// The names from the root to this part, each with the indices of its copy:
+    /// `legs::0__post` is `[("legs", [0]), ("post", [])]`. The compiler writes it when it
+    /// makes the id, because the text of an id cannot say it: a part can have the name
+    /// `arm__2` with no array. It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub names: Vec<(String, Vec<usize>)>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]
@@ -289,10 +312,14 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
-    /// Not wire data. The `animate` line that the shape of this joint has for it. An
-    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    /// Not wire data. The `animate` lines that the shape of this joint has for it: one, or
+    /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
-    pub(crate) animate: Option<Stamp>,
+    pub(crate) animate: Vec<Stamp>,
+    /// Not wire data. The clocks of instances ([`crate::anim::Clock`]) that move the DOF.
+    /// `drivers` has the params of the outermost shape only.
+    #[serde(skip)]
+    pub(crate) clocks: std::collections::BTreeSet<String>,
     /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
     /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
     #[serde(skip)]
@@ -306,8 +333,17 @@ pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
 
 impl PartialEq for Stamp {
     fn eq(&self, other: &Stamp) -> bool {
-        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period, s.0.clip.clone());
         of(self) == of(other)
+    }
+}
+
+impl Stamp {
+    /// The line in the host of the instance `name`: its clip has the name of the instance too.
+    pub(crate) fn of_instance(&self, name: &str) -> Stamp {
+        let Some(clip) = &self.0.clip else { return self.clone() };
+        let clip = std::iter::once(name.to_string()).chain(clip.iter().cloned()).collect();
+        Stamp(std::rc::Rc::new(crate::anim::RawAnim { clip: Some(clip), ..(*self.0).clone() }))
     }
 }
 
@@ -533,6 +569,9 @@ pub struct ChannelRec {
     pub period: Option<f64>,
     #[serde(default)]
     pub ease: Option<String>,
+    /// The `clip` that holds the line. The key is absent for a line outside each clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
 
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
@@ -573,6 +612,11 @@ pub struct AssetIR {
     pub edges: Vec<EdgeRec>,
     #[serde(default)]
     pub finishes: Vec<Value>,
+    /// The names of materials that the program gives: a `name:`, or the name of a `let`, of a `fn` or
+    /// of a texture. A name that the compiler makes from a part, `lid_finish`, is not here.
+    /// It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub material_names: std::collections::BTreeSet<String>,
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<BreakRec>,
@@ -588,6 +632,9 @@ pub struct AssetIR {
     /// that a parent instances (AF-235). It is no part of the wire.
     #[serde(skip)]
     pub(crate) copy_frames: Unwired<Vec<(String, crate::mat4::Mat4)>>,
+    /// Not wire data. The params that an instance animates itself.
+    #[serde(skip)]
+    pub(crate) clocks: Vec<crate::anim::Clock>,
 }
 
 /// A value beside the wire: two assets with one wire are equal, whatever it holds.
@@ -695,6 +742,12 @@ impl AssetIR {
         } else {
             migrate_node(v, None)
         };
+        let parts: Vec<String> = (out["parts"].as_array().into_iter().flatten())
+            .filter_map(|p| p["id"].as_str().map(str::to_string))
+            .collect();
+        if let Some(finishes) = out.get_mut("finishes").and_then(Value::as_array_mut) {
+            finishes_on_part_ids(finishes, parts.iter().map(String::as_str));
+        }
         out["aitna_ir"] = Value::from(IR_MAJOR);
         out["aitna_ir_minor"] = Value::from(IR_MINOR);
         Ok(out)

@@ -36,7 +36,7 @@ pub enum NoVolume {
 
 /// Is each directed edge of the mesh met by its reverse, the same number of times? The corners
 /// are compared by place: a mesh can hold one point twice.
-fn is_closed(m: &Mesh) -> bool {
+pub(crate) fn is_closed(m: &Mesh) -> bool {
     let mut count = std::collections::HashMap::<([u64; 3], [u64; 3]), i64>::new();
     let key = |i: u32| m.pos[i as usize].map(|x| (x + 0.0).to_bits());
     for t in &m.tris {

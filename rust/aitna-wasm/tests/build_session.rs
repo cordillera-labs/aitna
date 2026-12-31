@@ -54,7 +54,7 @@ fn same(label: &str, src: &str, path: &str, params: &str, overlays: &str, profil
     let old_tracks = aitna_wasm::channel_tracks(src, path, params, overlays, 24)
         .unwrap_or_else(|_| panic!("{label}: channel_tracks threw"));
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()), None);
+        aitna_wasm::realize_glb_with_overlays(src, path, params, overlays, None, prof.clone(), Some(r#"{"preview": true}"#.into()), None, None, None);
 
     let mut s = aitna_wasm::BuildSession::new(src, path, params, overlays);
     let ir = s
@@ -148,7 +148,7 @@ fn same_after_steps(label: &str, src: &str, path: &str, overlays: &str) {
         let of = |s: &&Value| s["stage"] == "evaluate";
         stages.expect("stages").iter().find(of).expect("evaluate")["calls"].as_u64().unwrap()
     };
-    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()), None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, path, "", overlays, None, None, Some(r#"{"preview": true}"#.into()), None, None, None);
     let old_tracks = aitna_wasm::channel_tracks(src, path, "", overlays, 24).unwrap();
     let mut s = aitna_wasm::BuildSession::new(src, path, "", overlays);
     s.ir_wire().unwrap();
@@ -248,11 +248,24 @@ fn a_clock_that_moves_a_mesh_takes_one_step_per_value() {
                joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t = p\n  animate p pingpong period: 1\n}\n";
     same_after_steps("mesh and joint", src, "x.aitna", "{}");
     let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", "", "{}");
+    s.ir_wire().unwrap();
     let mut steps = 0;
-    while !s.motion_step().is_empty() {
+    loop {
+        let reply = s.motion_step();
+        if reply.is_empty() {
+            break;
+        }
         steps += 1;
+        // The page can stop between two steps only, so a step has at most one compile.
+        let t: Value = serde_json::from_str(&reply).unwrap();
+        let evaluate = t["stages"].as_array().unwrap().iter().find(|s| s["stage"] == "evaluate").unwrap();
+        let compiles = evaluate["calls"].as_u64().unwrap();
+        assert!(compiles <= 1, "step {steps} runs {compiles} compiles");
     }
-    assert!((24..=49).contains(&steps), "{steps} steps");
+    // The joint takes a few steps: the shape without the box gives all its values. The box
+    // takes one for each key of the clip, one between each two keys, and at most nine for the
+    // trial of the shape without the arm.
+    assert!((25..=64).contains(&steps), "{steps} steps");
     // the same clock without the mesh takes one step for all of them, and one step for the
     // functions of the joints
     let mut s = aitna_wasm::BuildSession::new(&src.replace("0.1 + p)", "0.1)"), "x.aitna", "", "{}");
@@ -291,7 +304,7 @@ fn a_texture_bake_matches() {
 fn a_staged_bake_is_the_one_call_bake() {
     let name = "eval__programs__tex_patterns_probe.aitna";
     let src = corpus(name);
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None, None, None);
 
     // Stages in order, one of them twice.
     let mut s = aitna_wasm::BuildSession::new(&src, name, "", "{}");
@@ -326,7 +339,7 @@ fn a_staged_bake_is_the_one_call_bake() {
         "",
         "{}",
         None,
-        Some("three".to_string()), Some(r#"{"preview": true}"#.into()), None);
+        Some("three".to_string()), Some(r#"{"preview": true}"#.into()), None, None, None);
     let three = s.bake_finish(Some("three".to_string()));
     assert_eq!(three.glb(), other.glb(), "a plan for another profile");
 }
@@ -336,7 +349,7 @@ fn a_staged_bake_is_the_one_call_bake() {
 fn a_staged_bake_reports_a_refusal() {
     let mut s = aitna_wasm::BuildSession::new("shape {", "x.aitna", "", "{}");
     assert_eq!(s.bake_begin(None), 0);
-    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
+    let old = aitna_wasm::realize_glb_with_overlays("shape {", "x.aitna", "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None, None, None);
     assert_eq!(s.bake_finish(None).review(), old.review());
 }
 
@@ -376,7 +389,7 @@ fn an_untextured_asset_is_final_at_the_mesh_stage() {
         mesh.is_final(),
         "no slot needs a raster, so the mesh stage is the full GLB"
     );
-    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
+    let old = aitna_wasm::realize_glb_with_overlays(&src, name, "", "{}", None, None, Some(r#"{"preview": true}"#.into()), None, None, None);
     assert_eq!(mesh.glb(), old.glb());
 }
 
@@ -461,11 +474,11 @@ fn refusals_match() {
     // test cannot make: `JsError::new` calls into JavaScript.)
     let src = "s = shape {\n  part body = cube(0.1)\n}\n";
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "not json", "{}");
-    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()), None);
+    let old = aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "not json", "{}", None, None, Some(r#"{"preview": true}"#.into()), None, None, None);
     assert_eq!(s.realize_full(None).review(), old.review());
     // An unknown profile.
     let old =
-        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()), None);
+        aitna_wasm::realize_glb_with_overlays(src, "s.aitna", "", "{}", None, Some("nope".into()), Some(r#"{"preview": true}"#.into()), None, None, None);
     let mut s = aitna_wasm::BuildSession::new(src, "s.aitna", "", "{}");
     assert_eq!(s.realize_full(Some("nope".into())).review(), old.review());
 }
@@ -652,4 +665,40 @@ fn every_slider_there_and_back_changes_no_byte() {
         paths.len()
     );
     assert!(built > 0);
+}
+
+#[test]
+fn zz_sliders_with_moving_sizes() {
+    let one = "((cube((w, 0.1, 0.1)) ∖ cyl(0.02, 1)) |> bevel(0.004))";
+    let row = format!("map(count: n) of {{ k: index -> {one} |> rotz(k * 0.2) |> move((k * 0.4, 0, 0)) }}");
+    let full = |src: &str, params: &str| {
+        let mut s = aitna_wasm::BuildSession::new(src, "x.aitna", params, "{}");
+        s.ir_wire().unwrap();
+        s.realize_rest(None);
+        while !s.motion_step().is_empty() {}
+        let tracks = untimed(&s.channel_tracks(24).unwrap());
+        let three = s.realize_three("rest", 0, "[]", true).ok().map(|o| (o.manifest(), o.data()));
+        let out = s.realize_full(None);
+        (out.glb().to_vec(), out.review(), tracks, three)
+    };
+    let mut moving = 0;
+    for body in [
+        format!("part p = {row} |> scale(1 + q)"),
+        format!("part p = {row} |> scale((1, 1 + q, 1)) |> rotx(0.3) |> move((h, 0, 0))"),
+        format!("part p = {row} |> scale(q + 0.001) |> move((0, h, 0))"),
+        format!("part p = {row} |> scale(1 + q)\n  part r = {row} |> move((2 + h, 0, 0))\n  joint j = hinge r to:(axis(segment((2, 0, 0), (2, 0, 1)))) -> a = q"),
+    ] {
+        let src = format!("x = shape {{\n  param q: ratio in 0..1 = 0\n  param w: distance in 0.1..0.3 = 0.2\n  param h: distance in 0..1 = 0.1\n  param n: count in 2..6 = 3\n  {body}\n  animate q pingpong period: 2\n}}\n");
+        for (a, b) in [("{\"w\": 0.1}", "{\"w\": 0.3}"), ("{\"h\": 0}", "{\"h\": 1}"), ("{\"n\": 2}", "{\"n\": 6}")] {
+            for params in [a, b, a, b] {
+                let warm = full(&src, params);
+                let (s, p) = (src.clone(), params.to_string());
+                let clean = std::thread::scope(|t| t.spawn(|| full(&s, &p)).join().unwrap());
+                assert!(warm == clean, "{params}\n{src}");
+                assert!(!warm.0.is_empty());
+                moving += usize::from(warm.0.windows(8).any(|w| w == b"__motion"));
+            }
+        }
+    }
+    eprintln!("{moving} of 48 builds hold a motion node");
 }

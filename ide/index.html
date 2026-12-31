@@ -38,6 +38,20 @@
           <option value="godot">Godot</option>
           <option value="blender">Blender</option>
         </select>
+        <label for="quality-select">Mesh quality</label>
+        <!-- The CLI's `--quality`. -->
+        <select id="quality-select" title="how near the mesh is to the exact curves; low has fewer triangles, high has more; the textures do not change">
+          <option value="low">low</option>
+          <option value="standard" selected>standard</option>
+          <option value="high">high</option>
+        </select>
+        <label for="merge-select">Merge</label>
+        <!-- The CLI's `--merge`. -->
+        <select id="merge-select" title="which parts share one mesh, so that an engine has few draws; no part merges across a joint">
+          <option value="parts" selected>inside a named part</option>
+          <option value="all">all that moves together</option>
+          <option value="none">nothing</option>
+        </select>
         <label for="texture-size-select">Texture size</label>
         <!-- The CLI's `--texture-size`. Automatic follows the detail, up to a limit of the target. -->
         <select id="texture-size-select" title="size of the baked pattern textures in the exported GLB; automatic has a lower limit for a game engine">
@@ -46,6 +60,7 @@
           <option value="512">at most 512 px</option>
           <option value="1024">at most 1024 px</option>
           <option value="2048">at most 2048 px</option>
+          <option value="4096">at most 4096 px</option>
         </select>
         <label for="keys-value">Animation keys</label>
         <span class="keys-control">
@@ -132,6 +147,20 @@
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
     </label>
+    <label class="mobile-target-label">Mesh quality
+      <select id="mobile-quality-select" title="how near the mesh is to the exact curves; low has fewer triangles, high has more; the textures do not change">
+        <option value="low">low</option>
+        <option value="standard" selected>standard</option>
+        <option value="high">high</option>
+      </select>
+    </label>
+    <label class="mobile-target-label">Merge
+      <select id="mobile-merge-select" title="which parts share one mesh, so that an engine has few draws; no part merges across a joint">
+        <option value="parts" selected>inside a named part</option>
+        <option value="all">all that moves together</option>
+        <option value="none">nothing</option>
+      </select>
+    </label>
     <label class="mobile-target-label">Texture size
       <select id="mobile-texture-size-select" title="size of the baked pattern textures in the exported GLB">
         <option value="" selected>automatic, by target</option>
@@ -139,6 +168,7 @@
         <option value="512">at most 512 px</option>
         <option value="1024">at most 1024 px</option>
         <option value="2048">at most 2048 px</option>
+        <option value="4096">at most 4096 px</option>
       </select>
     </label>
     <label class="mobile-target-label">Animation keys

@@ -8,7 +8,7 @@
         {
           "area": 0.447384869,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_iron",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.292096259,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_iron",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.0602701528,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.124538311,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "abrasive",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

@@ -134,7 +134,7 @@ WHEELS = (8, 14, 24)  # the settings of `cabins` in the first picture
 
 
 def export(cli, source, glb, *flags):
-    run = subprocess.run([cli, "export", "glb", source, "-o", glb, *flags],
+    run = subprocess.run([cli, "export", "glb", source, "-o", glb, "--merge", "none", *flags],
                          capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{glb.name}: {run.stdout}{run.stderr}")

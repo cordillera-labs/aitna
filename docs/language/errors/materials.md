@@ -50,13 +50,6 @@ part ball = sphere(0.05) |> move((0.3, 0, 0))
 finish (spherical on ball) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart   # use `scale:`, or leave `uv:chart` out
 ```
 
-A row of decals does not go on a round wall:
-
-```aitna wrong W-DECAL-DIST-CYL
-surface marks = ring(count: 4, radius: 0.03) on (cylindrical on body) of { disc(0.01) }
-finish marks with: steel                                              # use `emboss`, or place each mark by itself
-```
-
 - **`W-TEX-DENSITY`**: the marks are too fine for the picture in the GLB. Make `pitch:` larger, or export with `--texel-size 0.2mm`.
 - **`W-TEX-SPACE`**: `roughness:` and `metallic:` have patterns of different size or different projection. A GLB keeps both in one picture, so give them
   the same `pitch:`.

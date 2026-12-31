@@ -299,8 +299,8 @@ changes and the CSG kernel is chosen.
 
 ## Phase 5 — budget-aware export lowering (static-merge pass)  ·  ε + render-golden  ·  post-payoff
 
-**Status: DESIGN STAGE (2026-08-18) — sequenced after Phase 4; design work may
-proceed earlier. Plan: `agent-plans/2026-08-18-static-merge-and-scene-budget-export.md`.**
+**Status: the merge is BUILT and on by default (2026-12-31, `--merge parts|all|none`;
+DECISIONS, "An export merges the copies inside a named part"). Atlases and budgets are open. Plan: `agent-plans/2026-08-18-static-merge-and-scene-budget-export.md`.**
 
 **Goal:** a profile-gated export pass that makes compiled assets scene-budget
 viable for real-time consumers, without touching the authored representation.

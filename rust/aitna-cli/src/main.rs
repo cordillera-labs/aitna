@@ -97,7 +97,7 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
                                written; --allow-partial writes the other parts)\n  \
@@ -980,6 +980,7 @@ fn cmd_texture_trees(file: &Path) -> ExitCode {
                                 lo,
                                 span,
                                 n,
+                                mark: false,
                             }),
                         },
                     ),
@@ -2298,7 +2299,7 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let args = match Args::read("export glb", &args[1..]) {
@@ -2306,13 +2307,29 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     if args.help {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--quality low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
              The export stops when an image that the model uses does not load, when a\n\
              part cannot be written, and when the source has an error.\n  \
-             --force          export without the images: the missing-texture marker shows\n                   \
-             in their place. It covers images only.\n  \
+             --force          export without the images (the missing-texture marker shows), or\n                   \
+             without the exact motion that a GLB cannot show\n  \
              --allow-partial  export the other parts. It covers lost parts only.\n\
-             No option permits an error in the source.");
+             No option permits an error in the source.\n\n\
+             --quality says how near the mesh is to the exact curves. `standard` is the default. `low`\n\
+             lets a facet be 0.02 % of the size of the model away from its curve, and `high`\n\
+             0.005 %. The size is the diagonal of the box around the WHOLE model, so a part that\n\
+             you export alone has another mesh than the same part in a large scene. A part keeps\n\
+             `standard`, and the report names it, when the quality would open or split it, press it\n\
+             into another part by more than that error, or make it flicker against another part.\n\
+             The quality does not change the textures: their size is the separate option\n\
+             --texture-size. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a decal\n\
+             have the same points at each quality.\n\n\
+             --merge says which parts of the model share one mesh, so that an engine gets few\n\
+             draws. A part never merges across a joint, and equal materials become one.\n  \
+             parts  the copies inside one named part (the default). A large copy stays apart,\n         \
+             because the copies share their vertices.\n  \
+             all    also the named parts that move together.\n  \
+             none   a node for each part and each copy.\n\
+             A merged node lists its parts in `extras.aitna_merged_parts`.");
         return ExitCode::SUCCESS;
     }
     let refuse = |why: String| {
@@ -2330,6 +2347,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
     let json = args.has("--json");
     let force = args.has("--force");
     let allow_partial = args.has("--allow-partial");
+    let quality = args.value("--quality").unwrap_or("standard");
+    let Some(quality) = aitna_core::detail::Quality::of(quality) else {
+        return refuse(format!("--quality must be low, standard, or high, not {quality:?}"));
+    };
+    let merge = args.value("--merge").unwrap_or("parts");
+    let Some(merge) = aitna_wasm::MergeLevel::of(merge) else {
+        return refuse(format!("--merge must be parts, all, or none, not {merge:?}"));
+    };
     let timings = args.all("--timings").next_back().map(TimingsSink::new);
     if args.has("--keys-per-second") && args.has("--keys") {
         return refuse("give one of --keys-per-second and --keys".into());
@@ -2456,6 +2481,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         target,
                         texture_size,
                         keys_json,
+                        quality,
                     )
                 },
             )
@@ -2469,6 +2495,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             target,
             texture_size,
             keys_json,
+            quality,
         ),
     };
     // The stage record goes out first, so a refused build is measured too. It
@@ -2482,7 +2509,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             let _ = std::fs::remove_file(r);
         }
     }
-    let report_text = built.review();
+    let mut report_text = built.review();
     let report: serde_json::Value = match serde_json::from_str(&report_text) {
         Ok(r) => r,
         Err(e) => {
@@ -2540,6 +2567,16 @@ fn cmd_export(args: &[String]) -> ExitCode {
         })
         .collect();
     let no_image = !failed.is_empty() && !force;
+    // The motion that no GLB clip shows. An author must not ship a still part by accident.
+    let still: Vec<String> = report
+        .get("advisories")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| a["code"] == "E-ANIM-TARGET")
+        .map(|a| format!("  {}", text(a, "message")))
+        .collect();
+    let no_motion = !still.is_empty() && !force;
     let no_part = parts.is_empty() || !(lost.is_empty() || partial);
     if !failed.is_empty() && (no_part || no_image) {
         let grade = if force { "warning" } else { "error" };
@@ -2554,9 +2591,14 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    if !still.is_empty() {
+        let grade = if force { "WARNING" } else { "error" };
+        eprintln!("aitna export glb: {grade} E-ANIM-TARGET: a GLB cannot show a motion of this program:");
+        eprintln!("{}", still.join("\n"));
+    }
     // Fail CLOSED: do not write a successful-looking but incomplete GLB. Each fault names
     // its own option, and one option does not permit the other fault.
-    if no_part || no_image {
+    if no_part || no_image || no_motion {
         if no_part && !lost.is_empty() && lost.len() < parts.len() {
             eprintln!(
                 "aitna export glb: no file is written. Repair the part, or write the rest \
@@ -2568,12 +2610,15 @@ fn cmd_export(args: &[String]) -> ExitCode {
         if no_image {
             eprintln!("aitna export glb: no file is written. Use --force to export without these images");
         }
+        if no_motion {
+            eprintln!("aitna export glb: no file is written. Use --force to export without the exact motion");
+        }
         if json {
             println!("{report_text}");
         }
         return ExitCode::FAILURE;
     }
-    let glb = built.glb();
+    let mut glb = built.glb();
     let valid = glb.len() >= 28
         && &glb[0..4] == b"glTF"
         && u32::from_le_bytes(glb[4..8].try_into().unwrap()) == 2
@@ -2581,6 +2626,27 @@ fn cmd_export(args: &[String]) -> ExitCode {
     if !valid {
         eprintln!("aitna export glb: exporter returned an empty or malformed GLB");
         return ExitCode::FAILURE;
+    }
+    let mut saved = String::new();
+    if let Some(level) = merge {
+        let m = match built.merged(level) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("aitna export glb: the merge failed: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let ([was, draws], [had, materials]) = (m.draws, m.materials);
+        let mut with_merge = report.clone();
+        with_merge["merge"] = m.review(level);
+        report_text = with_merge.to_string();
+        if was != draws || had != materials {
+            saved = format!("merged {was} draws to {draws}, and {had} materials to {materials}");
+            if m.shared > 0 {
+                saved += &format!("; {} large copies share their vertices and stay apart", m.shared);
+            }
+        }
+        glb = m.glb;
     }
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
     let pieces = match aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size) {
@@ -2606,6 +2672,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
         .flatten()
     {
         let text = |k: &str| a.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
+        if text("code") == "E-ANIM-TARGET" {
+            continue; // the list above names it
+        }
         let at: Vec<String> = a
             .get("spans")
             .and_then(serde_json::Value::as_array)
@@ -2670,6 +2739,17 @@ fn cmd_export(args: &[String]) -> ExitCode {
             clip,
             glb.len()
         );
+        if let Some(q) = report.get("quality") {
+            let error = q["error"].as_f64().unwrap_or(0.0) * 1e3;
+            println!("the mesh is within {error:.2} mm of the curves (--quality {})", args.value("--quality").unwrap_or("standard"));
+            for row in q["standard_parts"].as_array().into_iter().flatten() {
+                let text = |k: &str| row[k].as_str().unwrap_or("").to_string();
+                println!("  {} has the mesh of `standard`: {}", text("part"), text("reason"));
+            }
+        }
+        if !saved.is_empty() {
+            println!("{saved} (--merge none keeps a node for each part)");
+        }
         if let Some(p) = &pieces {
             println!("exported {beside} (the pieces of each `break`, {} bytes)", p.len());
         }

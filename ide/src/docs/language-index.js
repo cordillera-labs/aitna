@@ -73,6 +73,12 @@ export const LANGUAGE_PAGES = [
   "also": "module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument"
  },
  {
+  "name": "controls/import",
+  "title": "Import your own file",
+  "summary": "Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.",
+  "also": "import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace"
+ },
+ {
   "name": "controls/limits-between-knobs",
   "title": "Limits between two knobs",
   "summary": "`where` states what must stay true, and a set of values that breaks it does not build.",
@@ -159,7 +165,7 @@ export const LANGUAGE_PAGES = [
  {
   "name": "export/clips",
   "title": "Clips",
-  "summary": "Put the motion into one clip or into several with their own names, and set how many keys they get.",
+  "summary": "`clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.",
   "also": "animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation"
  },
  {
@@ -341,6 +347,12 @@ export const LANGUAGE_PAGES = [
   "title": "A machine that you use again",
   "summary": "A `shape` with a joint, a foot to stand on and a pad that carries the next thing.",
   "also": "module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to"
+ },
+ {
+  "name": "motion/moving-size",
+  "title": "A size that moves",
+  "summary": "A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.",
+  "also": "morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize"
  },
  {
   "name": "motion/one-param-many-joints",

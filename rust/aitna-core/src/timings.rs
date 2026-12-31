@@ -183,6 +183,8 @@ pub struct JointRests {
     pub shared: u32,
     /// The values that cost a compile.
     pub alone: u32,
+    /// The compiles of `alone` that had a shape without the parts that no joint needs.
+    pub reduced: u32,
 }
 
 impl Timings {
@@ -208,7 +210,7 @@ impl Timings {
     /// { "aitna_timings": 1, "total_ms": 12.3, "unstaged_ms": 0.4,
     ///   "stages": [ { "stage": "parse", "ms": 0.2, "calls": 1 }, … ],
     ///   "spans": [ { "stage": "realize", "label": "body", "ms": 3.1, "self_ms": 3.1 }, … ],
-    ///   "joint_rests": { "shared": 47, "alone": 1 },
+    ///   "joint_rests": { "shared": 47, "alone": 1, "reduced": 0 },
     ///   "mesh_cache": { "hits": 34, "misses": 1 } }
     /// ```
     ///
@@ -231,7 +233,7 @@ impl Timings {
                 "ms": r(l.ms),
                 "self_ms": r(l.self_ms),
             })).collect::<Vec<_>>(),
-            "joint_rests": { "shared": self.joint_rests.shared, "alone": self.joint_rests.alone },
+            "joint_rests": { "shared": self.joint_rests.shared, "alone": self.joint_rests.alone, "reduced": self.joint_rests.reduced },
             "mesh_cache": { "hits": self.mesh_cache.hits, "misses": self.mesh_cache.misses },
         })
     }
@@ -321,6 +323,15 @@ fn collect_inner<R>(
 /// True when a recorder is open on this thread.
 pub fn active() -> bool {
     REC.with(|r| r.borrow().is_some())
+}
+
+/// The compile that [`note_joint_rests`] counted had a reduced shape.
+pub(crate) fn note_reduced() {
+    REC.with(|r| {
+        if let Some(rec) = r.borrow_mut().as_mut() {
+            rec.out.joint_rests.reduced += 1;
+        }
+    });
 }
 
 /// Count one compile of [`crate::compile::joint_rests`] that served `values`

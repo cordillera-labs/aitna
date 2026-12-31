@@ -79,8 +79,13 @@ part pins = grid(rows: 1, cols: 2, at: (0.5, 0.3)) on front of { cube(0.01) }   
 
 ```aitna wrong I-SEAT-TANGENT
 part knob = cyl(0.01, 0.01) |> move((0, 0, 0.4))
-attach knob to: ((cylindrical on post) @ (0%, 80%)) by: ((planar(normal: (0, 0, -1)) on knob) @ center)   # leave out `@ center` after `by:`
+attach knob to: ((cylindrical on post) @ (0%, 80%)) by: (planar(normal: (0, 0, -1)) on knob)
+# attach knob to: (cylindrical on post) at: (0%, 80%) by: (planar(normal: (0, 0, -1)) on knob)
 ```
+
+A flat foot on a curved face touches it at one line or one point. It sinks in until its rim is on the face when `attach` gets the two
+faces, `to: <face> at: (u, v)` and `by: <face>`. A face with `@` after it is only a place, and then the rim stands off. A `joint` takes
+only a place: `attach` a fixed foot first, and put the joint on the flat top of the foot.
 
 ## Style
 

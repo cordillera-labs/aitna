@@ -58,12 +58,15 @@ SHOTS = {
 LOOPS = {
     "start/first-shape.md": 3, "motion/tail.md": 3, "motion/animate.md": 2, "motion/blink-and-pulse.md": 1.6, "motion/check-the-motion.md": 2, "motion/crank.md": 2.4,
     "motion/easing.md": 3, "motion/gears.md": 6, "motion/hinge.md": 3, "motion/joint-on-a-joint.md": 6,
-    "motion/machine-with-ports.md": 3, "motion/one-param-many-joints.md": 3, "motion/slide.md": 3, "motion/spin.md": 1.2,
+    "motion/machine-with-ports.md": 3, "motion/moving-size.md": 2.5, "motion/one-param-many-joints.md": 3, "motion/slide.md": 3, "motion/spin.md": 1.2,
     "motion/travel.md": 6, "together/flower-that-opens.md": 5, "together/line-that-never-ends.md": 0.8,
     "together/turrets-on-one-port.md": 4,
 }
 SHOTS |= {page: {"size": [640, 400], "samples": 12, "frames": min(48, round(12 * seconds)), "seconds": seconds}
           for page, seconds in LOOPS.items()}
+# The file holds the differences between the frames. A form that grows leaves lines there, so this
+# page keeps each frame whole.
+SHOTS["motion/moving-size.md"]["whole"] = True
 
 
 def shot(page):
@@ -92,8 +95,8 @@ def make(pages, work):
     cli, jobs = P.ROOT / "rust/target/release/aitna", []
     for p in pages:
         name, job = p.picture.stem, shot(p)
-        (work / f"{name}.aitna").write_text(p.program)
-        export(cli, work / f"{name}.aitna", work / f"{name}.glb", "--texture-size", "2048")
+        program = P.write(work / name, "program.aitna", p.program, p.files)
+        export(cli, program, work / f"{name}.glb", "--texture-size", "2048")
         # the pieces of a `break` are in the file beside the model
         job = {**job, "glb": str(work / f"{name}{'.pieces' if 'apart' in job else ''}.glb")}
         if "frames" in job:      # one half of the frames for each of the two Blender processes
@@ -107,7 +110,7 @@ def make(pages, work):
         if "frames" in job:
             shots = [Image.open(work / f"{name}-{i:03d}.png").convert("RGB") for i in range(job["frames"])]
             shots[0].save(p.picture, save_all=True, append_images=shots[1:], loop=0, quality=60, method=6,
-                          minimize_size=True, duration=round(1000 * job["seconds"] / len(shots)))
+                          **({"kmin": 0, "kmax": 1} if job.get("whole") else {"minimize_size": True}), duration=round(1000 * job["seconds"] / len(shots)))
         else:
             Image.open(work / f"{name}.png").convert("RGB").save(p.picture, quality=86, method=6)
         lock[p.name] = P.digest(p, job)

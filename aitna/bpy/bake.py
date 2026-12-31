@@ -13,7 +13,7 @@ holds a procedural leaf is baked to an image and read through an Image node:
     repeated through the `aitna_chart` UV map, as the GLB's tile
     (`texbake::bake_node_tile`).
   * a single flush decal (the 2-D reading). The footprint rectangle is baked
-    once, as the GLB's decal composite reads it (`texbake::bake_decal_stack`).
+    once, as the GLB's decal composite reads it (`decal.rs::Stack::bake`).
 
 A tree that holds image leaves only keeps the native image nodes
 (`render.py::_tex_tree_color_socket`): an image is not a field this module owns.
@@ -50,7 +50,7 @@ FINE_MAX_ROWS = 2048            # `texbake::FINE_MAX_ROWS`, and the largest tile
 LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
 FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
-DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
+DECAL_MARGIN = 1.25             # `decal.rs::MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
 
 O = TF.numpy_ops(np)
@@ -240,7 +240,7 @@ def density_axes(node, span):
     return out
 
 
-def _eval(node, uv, puv, solid=None):
+def _eval(node, uv, puv, solid=None, mark=False):
     """The tree at arrays of samples, in chunks: an (n, 3) linear array."""
     n = len(uv[0])
     out = np.empty((n, 3))
@@ -252,7 +252,7 @@ def _eval(node, uv, puv, solid=None):
                       ([solid[0][k][sl] for k in range(3)],
                        [solid[1][k][sl] for k in range(3)],
                        [solid[2][k][sl] for k in range(3)],
-                       [solid[3][k][sl] for k in range(3)]))
+                       [solid[3][k][sl] for k in range(3)]), mark)
         c = TF.sample_at(O, node, s)
         for k in range(3):
             out[sl, k] = c[k]
@@ -265,8 +265,8 @@ def _lum(c):
 
 # ====================================================== the image nodes ==
 
-def _new_image(name, n, colour):
-    img = bpy.data.images.new(name, n, n, alpha=False, float_buffer=True)
+def _new_image(name, n, colour, rows=None):
+    img = bpy.data.images.new(name, n, rows or n, alpha=False, float_buffer=True)
     try:
         img.colorspace_settings.name = "Linear Rec.709" if colour else "Non-Color"
     except TypeError:
@@ -308,16 +308,20 @@ def _bake_kind(kind):
     return kind
 
 
-def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel=""):
+def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel="", decal=None):
     """A SOLID channel: an image node over the `aitna_bake` UV map, and a pending
     bake (`bake_pending`). `channel` names the material channel, which the strip
-    rule groups by (`_split_strips`). Returns the image's colour socket."""
+    rule groups by (`_split_strips`). `decal` is the footprint of a mark, whose leaves with
+    a `frame:` read the part. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
+    # the polygons of a mark have ONE unwrap, which the paint of the host can have too
+    here = {n.image.as_pointer() for n in nt.nodes if n.type == "TEX_IMAGE" and n.image}
+    group = next((j["group"] for j in _JOBS if j["image"].as_pointer() in here), nt.as_pointer())
     img = _new_image(f"aitna_bake_{kind}", 4, kind == "colour")
     node = _image_node(nt, img, BAKE_UV, "EXTEND", record)
     _JOBS.append({"image": img, "tree": node_tree, "kind": kind, "uv_mode": uv_mode,
-                  "group": nt.as_pointer(), "channel": channel, "node": node})
+                  "group": group, "channel": channel, "node": node, "decal": decal})
     return node.outputs["Color"]
 
 
@@ -431,33 +435,86 @@ def _newell(ring):
     return np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)
 
 
+def footprint_uv(nt, uv):
+    """The footprint coordinate of a decal, in metres: `uv` is the name of a baked UV layer, or
+    a socket that computes the coordinate at each pixel (`render.py::_decal_pixel`)."""
+    if not isinstance(uv, str):
+        return uv
+    node = nt.nodes.new("ShaderNodeUVMap")
+    node.uv_map = uv
+    return node.outputs["UV"]
+
+
+def is_framed(value, bdir, load_image):
+    """Does a pattern of the texture `value` state a `frame:` (`texbake::is_framed`)?"""
+    return any(n[0] == "leaf" and n[1].get("frame") is not None
+               for n in _walk(tree_of(value, bdir, load_image)))
+
+
+def _footprint_at(decal, p):
+    """`(uv, puv)` of a mark at the points `p` of its host: the coordinate of an image, and the
+    metres of the footprint (`render.py::_decal_pixel`). Where two marks overlap, the later one
+    gives the coordinate."""
+    axis = decal["axis"]
+    dot = lambda q, v: sum(q[k] * v[k] for k in range(3))                     # noqa: E731
+    x = y = u = v = None
+    for m in decal["marks"]:
+        o, n, tu, tv = (np.array([float(c) for c in m[k]]) for k in ("o", "n", "tu", "tv"))
+        hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
+        if axis is None:
+            q = [p[k] - o[k] for k in range(3)]
+            mx, my = dot(q, tu), dot(q, tv)
+        else:
+            a = np.array([float(c) for c in axis])
+            a = a / np.linalg.norm(a)
+            c = o - n * float(m["radius"])
+            out = (o - c) / np.linalg.norm(o - c)
+            turn = np.cross(a, out)
+            q = [p[k] - c[k] for k in range(3)]
+            s = np.arctan2(dot(q, turn), dot(q, out)) * abs(float(m["radius"]))
+            h = dot([p[k] - o[k] for k in range(3)], a)
+            mx, my = (s * t.dot(turn) + h * t.dot(a) for t in (tu, tv))
+        mu, mv = 0.5 + 0.5 * mx / (hw * DECAL_MARGIN), 0.5 - 0.5 * my / (hh * DECAL_MARGIN)
+        if x is None:
+            x, y, u, v = mx, my, mu, mv
+            continue
+        inside = (np.abs(mx) <= hw) & (np.abs(my) <= hh)
+        x, y, u, v = (np.where(inside, a, b) for a, b in ((mx, x), (my, y), (mu, u), (mv, v)))
+    return (u, v), (x, y)
+
+
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
-    """A single flush decal's channel: the 2-D reading over the footprint
+    """A flush decal's channel: the 2-D reading over the footprint
     rectangle `[−hw·M, hw·M] × [−hh·M, hh·M]` (M = `DECAL_MARGIN`) of the
-    footprint UV map `uv_name`, in model units, as `texbake::bake_decal_stack`
-    reads it. Returns the image's colour socket."""
+    footprint coordinate `uv_name` ([`footprint_uv`]), in model units, as
+    `decal.rs::Stack::bake` reads it. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
     hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
     hh = max(float(decal["hh"]), 1e-6) * DECAL_MARGIN
-    px = tile_px(node_tree)
-    idx = (np.arange(px) + 0.5) / px
-    xx, yy = np.meshgrid(idx, idx)
+    # `tile_px` is the size for ONE unit of the coordinate, and a footprint can be longer. The
+    # texels are square: a GPU picks one mip level from the finer axis, and blurs the other.
+    unit = tile_px(node_tree)
+    if any(n[0] == "image" for n in _walk(node_tree)):
+        w = h = unit
+    else:
+        px = min(4096, unit * 2 ** max(0, math.ceil(math.log2(2.0 * max(hw, hh)))))
+        short = max(4, round(px * 2.0 ** round(math.log2(min(hw, hh) / max(hw, hh)))))
+        w, h = (px, short) if hw >= hh else (short, px)
+    xx, yy = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
     lu = -hw + xx.ravel() * 2.0 * hw
     lv = hh - yy.ravel() * 2.0 * hh                      # row 0 is the top
-    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(px, px, 3)
+    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(h, w, 3)
     if kind != "colour":
-        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        lum = _lum(c.reshape(-1, 3)).reshape(h, w)
         c = np.repeat(lum[:, :, None], 3, axis=2)
-    img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
+    img = _new_image(f"aitna_decal_{kind}", w, kind == "colour", h)
     _write_image(img, c)
-    uvn = nt.nodes.new("ShaderNodeUVMap")
-    uvn.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping")
     mapping.vector_type = "POINT"
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvn.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     node.interpolation = "Linear"
@@ -689,8 +746,41 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
             "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
 
 
+def _skirt(cover, px):
+    """`Atlas::skirt`: give the MARGIN texels round each chart the triangle beside them, so
+    the bake reads the field past the edge of the chart. `px` holds the corners of each
+    triangle in texels."""
+    rows, n = cover.shape
+    a = ((px[:, 1, 0] - px[:, 0, 0]) * (px[:, 2, 1] - px[:, 0, 1])
+         - (px[:, 2, 0] - px[:, 0, 0]) * (px[:, 1, 1] - px[:, 0, 1]))
+    side = np.stack([np.sqrt(((px[:, p] - px[:, q]) ** 2).sum(axis=1))
+                     for p, q in ((1, 2), (2, 0), (0, 1))])
+    high = np.abs(a) / np.maximum(side, 1e-9)       # the three heights
+    for _ in range(MARGIN):
+        ring = np.pad(cover, 1, constant_values=-1)
+        near = np.zeros(cover.shape, dtype=bool)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                near |= ring[dj:dj + rows, di:di + n] >= 0
+        jj, ii = np.nonzero(near & (cover < 0))
+        if not len(jj):
+            break
+        best = np.full(len(jj), -np.inf)
+        pick = np.full(len(jj), -1, dtype=np.int64)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                t = ring[jj + dj, ii + di]
+                at = np.nonzero((t >= 0) & (t != pick))[0]
+                tt = t[at]
+                l = _bary_v(px[tt], a[tt], ii[at] + 0.5, jj[at] + 0.5)
+                out = np.min([l[k] * high[k][tt] for k in range(3)], axis=0)
+                win = out > best[at]
+                best[at[win]], pick[at[win]] = out[win], tt[win]
+        cover[jj, ii] = pick
+
+
 def _dilate(v, ok):
-    """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
+    """`atlas::dilate`, for a texel that no triangle reaches: MARGIN rings of the mean of set 8-neighbours, then the
     mean of every set texel."""
     h, n = v.shape[:2]
     for _ in range(MARGIN):
@@ -852,7 +942,7 @@ def _split_strips(gjobs, parts):
     strips = []
     for _group, keys in STRIP_GROUPS:
         jobs = [j for j in gjobs if j.get("channel") in keys]
-        if not jobs:
+        if not jobs or any(j["decal"] for j in jobs):       # a strip has no place on a mark
             continue
         scales = [TF.strip_scale(j["tree"]) for j in jobs]
         if scales[0] is None or any(sc != scales[0] for sc in scales):
@@ -966,6 +1056,7 @@ def _bake_group(gjobs, recs, parts, lay):
         free = cover[j0:j1 + 1, i0:i1 + 1] == -1
         sel = inside & free
         cover[j0:j1 + 1, i0:i1 + 1][sel] = ti
+    _skirt(cover, px)
     jj, ii = np.nonzero(cover >= 0)
     tid = cover[jj, ii]
     # the corner attributes of each covered texel's triangle
@@ -983,6 +1074,9 @@ def _bake_group(gjobs, recs, parts, lay):
         normal[ti] = _face_normal(tex[ti], pr, r["verts"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
+    marked = any(j["decal"] for j in gjobs)
+    pos = np.array([[recs[pi]["pos"][k] for k in t] for pi, t in zip(tri_poly, tri_k)]) \
+        if marked else None
     for sj in range(sv):
         for si in range(su):
             x = ii + (si + 0.5) / su
@@ -995,8 +1089,11 @@ def _bake_group(gjobs, recs, parts, lay):
             u = [sum(l[k] * uvv[tid, k, c] for k in range(3)) for c in range(2)]
             sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)],
                    [normal[tid, c] for c in range(3)])
+            at = [sum(l[k] * pos[tid, k, c] for k in range(3)) for c in range(3)] \
+                if marked else None
             for j in gjobs:
-                acc[id(j)] += _eval(j["tree"], u, u, sol)
+                own = _footprint_at(j["decal"], at) if j["decal"] else (u, u)
+                acc[id(j)] += _eval(j["tree"], *own, sol, bool(j["decal"]))
     for j in gjobs:
         v = np.zeros((rows, n, 3))
         c = acc[id(j)] / (su * sv)

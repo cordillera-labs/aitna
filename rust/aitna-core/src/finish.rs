@@ -12,11 +12,11 @@
 //! * **Slot ORDER is `material_index` order.** The glTF writer turns one slot
 //!   into one primitive, so the order is the primitive order.
 //! * **Slot NAMES are the reference's datablock names.** `export.py` states the
-//!   contract: a consuming engine re-binds a material by GLB slot NAME. A named
-//!   Aitna material takes its own name; an anonymous one takes `aitna_finish`;
-//!   the unfinished default takes `aitna_clay`. Blender keeps datablock names
-//!   unique by appending `.001`, `.002`, … and the reference inherits that, so
-//!   [`Names`] reproduces the same counter over the same creation order.
+//!   contract: a consuming engine re-binds a material by GLB slot NAME. A
+//!   material takes its `name:`, or else its `label`, the name that the program
+//!   gives it (`compile::label_materials`); the unfinished default takes
+//!   `aitna_clay`. Blender keeps datablock names unique by appending `.001`,
+//!   `.002`, …, and [`Names`] is the same counter. `Table::settle_names` has the order.
 //! * **The material CACHE key is (material identity, uv mode).** The identity is
 //!   the `mid` token the evaluator mints and the IR wire carries
 //!   (`spec/aitna_asset_ir.md` § "Material identity"); the reference derives its
@@ -37,6 +37,7 @@ use serde_json::{json, Value};
 
 use crate::geo::Geo;
 use crate::realize::Mesh;
+use crate::decal::Decal;
 use crate::select;
 
 /// The projection a non-chart finish's `uv:` word selects — the reference's
@@ -136,6 +137,8 @@ pub struct Slot {
     /// every layer instead of only the newest one (TECH_DEBT.md, "A STACKED
     /// flush decal keeps only the top layer's raster").
     pub decal: Vec<Decal>,
+    /// The identities of the decals with `alpha: 0`. They paint nothing.
+    pub clear: Vec<String>,
 }
 
 /// One part's resolved materials, or the reason this port declines to answer.
@@ -228,7 +231,7 @@ fn f64_at(v: &Value, k: &str, dflt: f64) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(dflt)
 }
 
-fn vec3(v: &Value) -> Option<[f64; 3]> {
+pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
     let a = v.as_array()?;
     if a.len() < 3 {
         return None;
@@ -236,7 +239,7 @@ fn vec3(v: &Value) -> Option<[f64; 3]> {
     Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
 }
 
-fn is_texture(v: &Value) -> bool {
+pub fn is_texture(v: &Value) -> bool {
     v.get("$").and_then(Value::as_str) == Some("TextureDef")
 }
 
@@ -395,7 +398,7 @@ fn channel(v: &Value, base_dir: Option<&Path>, as_color: bool) -> Value {
 
 /// One `MaterialDef` → the PBR record `material_equiv` bakes off the Principled
 /// BSDF the reference builds for it.
-fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
+pub fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     let em = m.get("emission").cloned().unwrap_or(Value::Null);
     let flow = m.get("flow").cloned().unwrap_or(Value::Null);
     let strength = f64_at(m, "emission_strength", 0.0);
@@ -463,7 +466,8 @@ impl Slot {
 
 /// The material table one asset builds, keyed the way the reference keys it.
 struct Table {
-    names: Names,
+    /// The name that each material asks for (`settle_names`).
+    asked: Vec<String>,
     mats: Vec<Slot>,
     /// (material identity token, uv mode) → index into `mats`.
     cache: HashMap<(String, &'static str), usize>,
@@ -484,6 +488,12 @@ pub fn mat_identity(mdef: &Value) -> String {
     }
 }
 
+/// The name of a material in an exported file: its `name:`, or else its `label`.
+fn name_of(mdef: &Value) -> Option<&str> {
+    let text = |k: &str| mdef.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
+    text("name").or_else(|| text("label"))
+}
+
 impl Table {
     fn get(&mut self, mdef: &Value, uv_mode: &'static str) -> usize {
         // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
@@ -492,25 +502,41 @@ impl Table {
         if let Some(&i) = self.cache.get(&key) {
             return i;
         }
-        let base = mdef
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("aitna_finish");
-        let name = self.names.claim(base);
+        self.asked.push(name_of(mdef).unwrap_or("aitna_finish").to_string());
         let (pbr, tex, flow) = paint(mdef, self.base_dir.as_deref());
         self.mats.push(Slot {
-            name,
+            name: String::new(), // `settle_names`
             mid: key.0.clone(),
             pbr,
             uv_mode,
             tex,
             flow,
             decal: Vec::new(),
+            clear: Vec::new(),
         });
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
         i
+    }
+
+    /// Give each material its final name. A material that has a face goes first, in the order of
+    /// the parts, and then what fills a part. So `oak.001` is in a file only with an `oak`: a
+    /// material that painted nothing does not take the plain name (`render.py::_settle_names`).
+    fn settle_names(&mut self, clay: usize, state: &[PartState]) {
+        let mut order = vec![clay];
+        for s in state {
+            let faces: HashSet<u32> = s.tri.iter().copied().collect();
+            order.extend(s.slots.iter().enumerate().filter(|(i, _)| faces.contains(&(*i as u32))).map(|(_, m)| *m));
+        }
+        order.extend(state.iter().flat_map(|s| s.slots.iter().copied()));
+        order.extend(state.iter().flat_map(|s| s.body.iter().copied()));
+        order.extend(0..self.mats.len());
+        let mut names = Names::default();
+        for m in order {
+            if self.mats[m].name.is_empty() {
+                self.mats[m].name = names.claim(&self.asked[m]);
+            }
+        }
     }
 
     /// One flush-decal COMPOSITE slot over one host slot.
@@ -527,15 +553,14 @@ impl Table {
     /// onto it accumulates every layer in application order — the fix for
     /// "A STACKED flush decal keeps only the top layer's raster" (TECH_DEBT.md).
     fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
-        let base = mdef
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("aitna_decal");
-        let name = self.names.claim(base);
+        self.asked.push(name_of(mdef).unwrap_or("aitna_decal").to_string());
         let mut slot = self.mats[host].clone();
-        slot.name = name;
-        slot.decal.push(dec.clone());
+        // a decal with `alpha: 0` paints nothing, so it has no say in the size of the raster
+        if dec.alpha > 0.0 {
+            slot.decal.push(dec.clone());
+        } else {
+            slot.clear.push(dec.mid.clone());
+        }
         self.mats.push(slot);
         self.mats.len() - 1
     }
@@ -730,243 +755,6 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
     out
 }
 
-// ---------------------------------------------------------------------------
-// the flush decal
-// ---------------------------------------------------------------------------
-
-/// How much bigger than the footprint the baked composite raster is. The margin
-/// carries the HOST material out to the image border, and the sampler clamps to
-/// that border, so every face outside the footprint reads the host and the
-/// decal is genuinely zero-geometry.
-pub const DECAL_MARGIN: f64 = 1.25;
-
-/// One mark's DEVELOPED frame on a cylinder wall: the mark origin, the wall
-/// radius under it, the two wall tangents, and the mark's height on the axis.
-type CylMark<'a> = (&'a Mark, f64, [f64; 3], [f64; 3], f64);
-
-#[derive(Clone, Debug, PartialEq)]
-struct Mark {
-    o: [f64; 3],
-    n: [f64; 3],
-    tu: [f64; 3],
-    tv: [f64; 3],
-}
-
-/// A flush decal: the footprint the mask carves, and the material that paints
-/// inside it.
-///
-/// `render.py::build_decal_material` COPIES the host material and splices a Mix
-/// Shader in front of its output, so the composite keeps every host channel and
-/// overrides only where the mask is 1. This port keeps the same split: the
-/// slot's PBR record stays the HOST's — which is what `material_equiv`'s golden
-/// reads back off the copied node tree — and the decal's own appearance rides
-/// here, for the raster the GLB writer bakes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Decal {
-    /// `"disc"` or `"quad"` — the footprint `_fp_side` carves.
-    pub kind: String,
-    pub hw: f64,
-    pub hh: f64,
-    /// The decal material's own base colour.
-    pub color: [f64; 3],
-    /// The decal material's own base-colour texture, when it has one.
-    pub tex: Option<Value>,
-    /// The identity of the decal material ([`mat_identity`]).
-    pub mid: String,
-    marks: Vec<Mark>,
-    axis: Option<[f64; 3]>,
-}
-
-fn v3(v: Option<&Value>) -> [f64; 3] {
-    v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
-}
-fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn norm3(a: [f64; 3]) -> f64 {
-    dot3(a, a).sqrt()
-}
-
-impl Decal {
-    /// The `(origin, tangent-u, tangent-v)` of this decal's REPRESENTATIVE
-    /// mark, in MODEL units — the frame a stacked composite bake projects a
-    /// texel through (`texbake::bake_decal_stack`). A distributed decal's many
-    /// marks are translates of the same local frame (`footprint_uv` reads every
-    /// mark by nearest-centre in that shared frame), so the FIRST mark stands
-    /// for the whole decal here; the raster itself never depends on which mark
-    /// a given mesh corner nearest-matched.
-    pub fn frame(&self) -> ([f64; 3], [f64; 3], [f64; 3]) {
-        match self.marks.first() {
-            Some(m) => (m.o, m.tu, m.tv),
-            None => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
-        }
-    }
-
-    fn read(d: &Value, mdef: &Value) -> Option<Decal> {
-        let marks: Vec<Mark> = d
-            .get("marks")?
-            .as_array()?
-            .iter()
-            .map(|m| Mark {
-                o: v3(m.get("o")),
-                n: v3(m.get("n")),
-                tu: v3(m.get("tu")),
-                tv: v3(m.get("tv")),
-            })
-            .collect();
-        let rep = d.get("marks")?.as_array()?.first()?;
-        let bc = mdef.get("base_colour");
-        Some(Decal {
-            mid: mat_identity(mdef),
-            kind: rep
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("quad")
-                .to_string(),
-            hw: rep.get("hw").and_then(Value::as_f64).unwrap_or(0.1),
-            hh: rep.get("hh").and_then(Value::as_f64).unwrap_or(0.1),
-            color: bc.and_then(vec3).unwrap_or([0.8, 0.8, 0.8]),
-            tex: bc.filter(|v| is_texture(v)).cloned(),
-            marks,
-            axis: d.get("axis").and_then(vec3).filter(|a| norm3(*a) > 1e-9),
-        })
-    }
-
-    /// The footprint UV, per triangle CORNER of the whole mesh — RAW, in MODEL
-    /// UNITS, not yet normalized to `[0, 1]`.
-    ///
-    /// This is `render.py::_bake_mark_uv`: every corner stores its offset to the
-    /// NEAREST mark's centre, in that mark's tangent frame. Normalization used
-    /// to happen HERE, sized to this one Decal's own footprint — but a STACKED
-    /// decal's surviving slot carries every layer's frame (`Slot::decal`), and
-    /// those frames sit at DIFFERENT centres on the same face (`gallery/
-    /// decal_placard`: `band`, `hot`, `ring`, `plate` each mark their own spot).
-    /// Normalizing to one layer's margin here would crop every OTHER layer's
-    /// corner out of `[0, 1]` before the composite bake ever sees it. So this
-    /// returns the raw offset, and the WRITER normalizes once, after every
-    /// layer's frame is known — see `texbake::decal_stack_frame` and its call
-    /// site in `aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass.
-    ///
-    /// `OFF` (`crate::texbake::DECAL_UV_OFF`) marks a corner banished off-chart:
-    /// a face whose normal points away from its mark, or (below) past a
-    /// cylinder wall's back seam. It is far outside any reasonable model
-    /// extent, so it survives raw-offset arithmetic and still clamps to the
-    /// sampler's edge after normalization.
-    fn footprint_uv(&self, m: &Mesh, idxs: &[usize]) -> Vec<[f64; 2]> {
-        use crate::texbake::DECAL_UV_OFF as OFF;
-        let mut uv = vec![OFF; m.tris.len() * 3];
-        let put = |uv: &mut Vec<[f64; 2]>, at: usize, c: [f64; 2]| {
-            uv[at] = c;
-        };
-        match self.axis {
-            // ---- cylinder wall: developed coordinates around the axis.
-            Some(a) => {
-                let a = [a[0] / norm3(a), a[1] / norm3(a), a[2] / norm3(a)];
-                let mut c = [0.0; 3];
-                let mut n = 0.0;
-                for &t in idxs {
-                    for v in m.tris[t] {
-                        let p = m.pos[v as usize];
-                        for k in 0..3 {
-                            c[k] += p[k];
-                        }
-                        n += 1.0;
-                    }
-                }
-                if n == 0.0 {
-                    return uv;
-                }
-                let c = [c[0] / n, c[1] / n, c[2] / n];
-                // per mark: origin, radius, the two wall tangents, the height
-                let cyl: Vec<CylMark> = self
-                    .marks
-                    .iter()
-                    .map(|mk| {
-                        let d = sub3(mk.o, c);
-                        let ad = dot3(d, a);
-                        let r0 = [d[0] - a[0] * ad, d[1] - a[1] * ad, d[2] - a[2] * ad];
-                        let r = norm3(r0).max(1e-6);
-                        let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
-                        (mk, r, e1, cross3(a, e1), ad)
-                    })
-                    .collect();
-                for &t in idxs {
-                    for (k, v) in m.tris[t].iter().enumerate() {
-                        let p = m.pos[*v as usize];
-                        let (mk, r, e1, e2, h0) = cyl
-                            .iter()
-                            .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.0.o));
-                                let dy = norm3(sub3(p, y.0.o));
-                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
-                            })
-                            .copied()
-                            .unwrap();
-                        let w = sub3(p, c);
-                        let aw = dot3(w, a);
-                        let wr = [w[0] - a[0] * aw, w[1] - a[1] * aw, w[2] - a[2] * aw];
-                        let ang = libm::atan2(dot3(wr, e2), dot3(wr, e1));
-                        let c2 = if ang.abs() > std::f64::consts::FRAC_PI_2 {
-                            OFF
-                        } else {
-                            // the wall unrolls on the tangent plane of the mark
-                            let q = [0, 1, 2].map(|k| ang * r * e2[k] + (aw - h0) * a[k]);
-                            [dot3(q, mk.tu), dot3(q, mk.tv)]
-                        };
-                        put(&mut uv, t * 3 + k, c2);
-                    }
-                }
-            }
-            // ---- flat face: project on the mark's tangent frame.
-            None => {
-                let Some(m0) = self.marks.first() else {
-                    return uv;
-                };
-                for &t in idxs {
-                    let tri = m.tris[t];
-                    let (pa, pb, pc) = (
-                        m.pos[tri[0] as usize],
-                        m.pos[tri[1] as usize],
-                        m.pos[tri[2] as usize],
-                    );
-                    let fn_ = cross3(sub3(pb, pa), sub3(pc, pa));
-                    let near = norm3(fn_) > 1e-12 && dot3(fn_, m0.n) > 0.0;
-                    for (k, v) in tri.iter().enumerate() {
-                        if !near {
-                            put(&mut uv, t * 3 + k, OFF);
-                            continue;
-                        }
-                        let p = m.pos[*v as usize];
-                        let o = self
-                            .marks
-                            .iter()
-                            .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.o));
-                                let dy = norm3(sub3(p, y.o));
-                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
-                            })
-                            .map(|mk| mk.o)
-                            .unwrap();
-                        let d = sub3(p, o);
-                        put(&mut uv, t * 3 + k, [dot3(d, m0.tu), dot3(d, m0.tv)]);
-                    }
-                }
-            }
-        }
-        uv
-    }
-}
-
 /// Which copy of the array `owner` a part of the assembly shows.
 pub(crate) enum CopyOf {
     /// The part is in one copy of a rigged array: `bank__2__cap` is in copy 2.
@@ -1040,6 +828,15 @@ pub(crate) fn resolve(
     kind: &str,
     selector: &Selector,
 ) -> Result<Vec<usize>, String> {
+    crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector))
+}
+
+fn resolve_in(
+    mesh: &Mesh,
+    part: &PartGeo,
+    kind: &str,
+    selector: &Selector,
+) -> Result<Vec<usize>, String> {
     let (part_geo, sel) = (part.wire, selector.wire);
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
@@ -1055,7 +852,7 @@ pub(crate) fn resolve(
             let family = sel["family"] == true;
             Ok(select::each_copy(mesh, &dirs, items.as_deref(), family, select::NORMAL_TOL_DEG))
         }
-        "normal" => Ok(select::by_normal(
+        "normal" => Ok(select::faces_by_normal(
             mesh,
             as_vec3(sel.get("normal")),
             select::NORMAL_TOL_DEG,
@@ -1098,7 +895,7 @@ pub(crate) fn resolve(
                 let Some(n) = sel.get("normal").and_then(vec3) else {
                     return hit;
                 };
-                let keep: HashSet<usize> = select::by_normal(mesh, n, select::NORMAL_TOL_DEG)
+                let keep: HashSet<usize> = select::faces_by_normal(mesh, n, select::NORMAL_TOL_DEG)
                     .into_iter()
                     .collect();
                 hit.into_iter().filter(|i| keep.contains(i)).collect()
@@ -1474,7 +1271,7 @@ pub fn apply_finishes(
 ) -> Vec<PartMaterials> {
     let _t = crate::timings::span(crate::timings::Stage::Finish);
     let mut table = Table {
-        names: Names::default(),
+        asked: Vec::new(),
         mats: Vec::new(),
         cache: HashMap::new(),
         base_dir: base_dir.map(Path::to_path_buf),
@@ -1521,22 +1318,18 @@ pub fn apply_finishes(
         }
     }
 
-    // `apply_finishes` CLEARS `_FINISH_MAT_CACHE` before it paints, so a material
-    // the pre-join path already built is built AGAIN as a second datablock. The
-    // names stay claimed; only the cache resets.
-    table.cache.clear();
-
     let clay = {
         let i = table.mats.len();
-        let name = table.names.claim("aitna_clay");
+        table.asked.push("aitna_clay".to_string());
         table.mats.push(Slot {
-            name,
+            name: String::new(),
             mid: String::new(),
             pbr: clay_pbr(),
             uv_mode: "box",
             tex: Vec::new(),
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         });
         i
     };
@@ -1757,23 +1550,14 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
-                let Some(dec) = Decal::read(d, mdef) else {
-                    continue;
-                };
-                // The reference REFUSES a DISTRIBUTED decal on a cylinder wall
-                // (`W-DECAL-DIST-CYL`) and paints nothing, so the port must
-                // paint nothing too. A single mark on a wall is supported; many
-                // marks need the per-pixel object-space union, which the flat
-                // host has and the wall does not.
-                if dec.marks.len() > 1 && dec.axis.is_some() {
-                    continue;
-                }
-                let uv = dec.footprint_uv(parts[i].mesh, &idxs);
                 let was = state[i].tri.clone();
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));
                     let mdef = entry.as_ref().unwrap_or(mdef);
-                    let Some(dec) = Decal::read(d, mdef) else { continue };
+                    let Some(mut dec) = Decal::read(d, mdef) else { continue };
+                    if dec.is_framed() {
+                        dec.part = Some(crate::decal::Below::new(p.mesh, idxs[0]));
+                    }
                     // distinct current slots, in first-appearance order — the
                     // reference's dict insertion order over ascending face index.
                     let mut bases: Vec<u32> = Vec::new();
@@ -1789,7 +1573,12 @@ pub fn apply_finishes(
                         for &t in idxs.iter().filter(|&&t| was[t] == b) {
                             state[i].tri[t] = si;
                         }
-                        state[i].slot_uv.insert(si as usize, uv.clone());
+                        // the layers of this slot are complete: a later decal mints its own slot
+                        let layers = &table.mats[dm].decal;
+                        if !layers.is_empty() {
+                            let uv = crate::decal::Stack::new(layers).corner_uv(parts[i].mesh, &idxs);
+                            state[i].slot_uv.insert(si as usize, uv);
+                        }
                     }
                 }
                 continue;
@@ -1833,6 +1622,7 @@ pub fn apply_finishes(
         };
     }
 
+    table.settle_names(clay, &state);
     state
         .into_iter()
         .map(|s| PartMaterials {
@@ -1987,18 +1777,35 @@ mod tests {
     }
 
     #[test]
-    fn two_anonymous_finishes_take_the_blender_suffixes() {
-        // The by-name contract, on the case `material_equiv` measures most: two
-        // ANONYMOUS materials on one asset are `aitna_finish` and
-        // `aitna_finish.001`, in creation order.
+    fn a_material_written_in_place_has_the_name_of_its_part() {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
                    finish a with:material(base_colour: (1, 0, 0))\n  \
                    finish b with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
-        assert_eq!(got[1].1, vec!["aitna_finish.001".to_string()]);
+        assert_eq!(got[0].1, vec!["a_finish".to_string()]);
+        assert_eq!(got[1].1, vec!["b_finish".to_string()]);
+    }
+
+    /// Two materials with one name stay two. The plain name goes to one that has a face: here
+    /// the finish of `b` paints over a whole-part finish of the same `fn`.
+    #[test]
+    fn two_materials_with_one_name_stay_two_and_no_plain_name_is_lost() {
+        let src = "fn steel(r: Ratio): Material = material(metallic: 1, roughness: r)\n\
+                   probe = shape {\n  \
+                   let red = material(base_colour: (1, 0, 0))\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
+                   part c = cube((1, 1, 1)) |> move((4, 0, 0))\n  \
+                   finish b with:steel(0.9)\n  \
+                   finish a with:steel(0.3)\n  \
+                   finish b with:red\n  \
+                   finish c with:steel(0.6)\n}\n";
+        let got = resolve_source(src, "probe");
+        assert_eq!(got[0].1, ["steel"]);
+        assert_eq!(got[1].1, ["red"]);
+        assert_eq!(got[2].1, ["steel.001"]);
     }
 
     #[test]
@@ -2012,10 +1819,10 @@ mod tests {
                    finish a with:material(base_colour: (1, 0, 0))\n  \
                    finish b with:material(base_colour: (1, 0, 0))\n}\n";
         let got = resolve_source(two, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(got[0].1, vec!["a_finish".to_string()]);
         assert_eq!(
             got[1].1,
-            vec!["aitna_finish.001".to_string()],
+            vec!["b_finish".to_string()],
             "identical arguments, two calls, two materials"
         );
 
@@ -2026,10 +1833,10 @@ mod tests {
                    finish a with:paint\n  \
                    finish b with:paint\n}\n";
         let got = resolve_source(one, "probe");
-        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(got[0].1, vec!["paint".to_string()]);
         assert_eq!(
             got[1].1,
-            vec!["aitna_finish".to_string()],
+            vec!["paint".to_string()],
             "one binding, one material, one slot name"
         );
     }
@@ -2051,8 +1858,8 @@ mod tests {
             got[0].1,
             vec![
                 "aitna_clay".to_string(),
-                "aitna_finish".to_string(),
-                "aitna_finish.001".to_string()
+                "a_finish".to_string(),
+                "a_finish.001".to_string()
             ]
         );
         let total: f64 = got[0].2.iter().sum();
@@ -2217,9 +2024,24 @@ mod tests {
             "p",
         );
         let bank = got.iter().find(|g| g.0 == "bank").expect("the bank");
-        assert_eq!(bank.1, ["aitna_finish", "aitna_finish.001"]);
+        assert_eq!(bank.1, ["bank_finish", "bank_finish.001"]);
         assert!((bank.2[0] - 18.0).abs() < 1e-9, "copies 0, 2, 4: {:?}", bank.2);
         assert!((bank.2[1] - 12.0).abs() < 1e-9, "copies 1, 3: {:?}", bank.2);
+    }
+
+    /// AF-455: a list on a plain array and a finish of a part use one material, so it is one slot.
+    #[test]
+    fn a_material_of_a_list_is_the_same_on_another_part() {
+        let got = resolve_source(
+            "p = shape {\n\
+             \x20 let red = material(base_colour: (1, 0, 0))\n  let blue = material(base_colour: (0, 0, 1))\n\
+             \x20 part row = linear(count: 2, offset: (2, 0, 0)) of { cube(1) }\n\
+             \x20 part a = cube(1) |> move((0, 9, 0))\n\
+             \x20 finish row with:[red, blue]\n  finish a with:red\n}\n",
+            "p",
+        );
+        assert_eq!(got[0].1, ["red", "blue"]);
+        assert_eq!(got[1].1, ["red"]);
     }
 
     /// REGRESSION (AF-384). A list on a FACE of an array used its first entry only. A plain
@@ -2244,7 +2066,7 @@ mod tests {
             g.1.iter().cloned().zip(g.2.iter().map(|a| (a * 1e6).round() / 1e6)).collect::<Vec<_>>()
         };
         let slot = |n: &str, a: f64| (n.to_string(), a);
-        let (clay, r, g) = ("aitna_clay", "aitna_finish", "aitna_finish.001");
+        let (clay, r, g) = ("aitna_clay", "r", "g");
         assert_eq!(areas("plain"), [slot(clay, 25.0), slot(r, 3.0), slot(g, 2.0)]);
         assert_eq!(areas("bank__0__body"), [slot(clay, 4.0), slot(r, 1.0), slot(g, 1.0)]);
         assert_eq!(areas("bank__1__body"), [slot(clay, 4.0), slot(g, 1.0), slot(r, 1.0)]);
@@ -2281,6 +2103,8 @@ mod tests {
              \x20 finish (faces(family.body, normal: (0, 1, 0))) with: r\n\
              \x20 finish (planar(normal: (0, 0, 1)) on glued) with: r\n\
              \x20 finish (planar(normal: (1, 0, 0)) on rails.cart) with: r\n\
+             \x20 part halves = radial(count: 5, radius: 9) of { difference(cyl(1, 2), cube(4) |> move((-2, 0, 0))) }\n\
+             \x20 finish (faces(halves, normal: (1, 0, 0))) with: r\n\
              }\n",
             "p",
         );
@@ -2305,6 +2129,9 @@ mod tests {
             assert_eq!(painted(&format!("rails__{i}__cart")), 6.0, "a part on a rail");
         }
         assert_eq!(painted("glued"), 1.0, "a `group` is one part, and `planar` names one face");
+        let walls = 5.0 * 2.0 * std::f64::consts::PI;
+        let got = painted("halves");
+        assert!((got / walls - 1.0).abs() < 0.01, "the whole curved wall of each copy: {got} of {walls}");
     }
 
     #[test]

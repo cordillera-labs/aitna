@@ -7,12 +7,28 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## Two instances of a shape cannot each have a clip that moves a `param` of it
+
+`left = gripper()` and `right = gripper()`, where `clip grab = { animate close … }` moves a param: `E-ANIM`. A clock is a value that a
+compile takes by the name of the SHAPE, `gripper.close`, so it has one value for both. The author gives each gripper a param of the host.
+**Exit:** a clock with the path of its instance, `left::gripper.close`. The Rust compile knows the name of the instance at the call. The
+Python evaluator does not: it evaluates a part to a value, and gives it the name later. A `let` can also hold one value for two parts.
+
 ## Named choices: the instance records leave out the pick
 
 An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
 For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
 (`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
 **Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
+## A copy of a named instance has no call in the Python instance records
+
+`let one = flap()` and `radial(3, 1.2) of { one }`: the record of copy 0 names `flap`, and copies 1 and 2 name no
+shape. When a part above reads `one` too, no copy names it. The Python evaluator keeps the value of a `let` after the
+first read (`Env.cache`), so a later read makes no call and `instance_records.note_call` does not run. The Rust core
+names the shape in each record, and that is the answer an author needs. The two agree on the geometry. The
+corpus has no such program, because `instance_records_equiv.rs` would fail.
+**Exit:** keep the call beside the value in `Env.cache`, and write it to the record on each later read.
 
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
@@ -1327,7 +1343,7 @@ convergence story at all.
 **Narrowed 2026-08-02, phase D5.** D5 gave `realize.py` a resolution profile
 (`Quality`, `set_quality`, `agent-plans/2026-08-01-resolution-invariant-denotation.md`)
 that scales the MESH the realizer builds — a swept tube or a revolve shell now
-has more or fewer facets at `--quality fine` / `preview`. The chart's INTERIOR
+has more or fewer facets at `--quality high` / `low`. The chart's INTERIOR
 SAMPLER (`rail_at`, `sec_at`, `mer_at` in `chart.py`, and `_HOST_SEG`'s sagitta
 sink for mark seating) did NOT move: it stays a DENOTATION read — a mounted
 part's pose — and the hard rule this phase drew a line around is that nothing
@@ -1734,8 +1750,8 @@ Two mappings still read the PLACED mesh:
   (Blender) fit the chart to the placed positions, and the chart span `E`
   comes from the placed mesh. So a stamped or scaled copy of a charted part
   shows the chart grain of its placed size, not of its object space.
-- Decals. The footprint UVs (`finish::Decal::footprint_uv`,
-  `render.py::_decal_flat_multimask`) are measured in the placed mesh.
+- Decals. The footprint UVs (`decal::Stack::corner_uv`,
+  `render.py::_decal_pixel`) are measured in the placed mesh.
 
 Exit: the chart fit reads `Mesh::texture_space` positions (one corner array
 per triangle, as the box path does), and `E` comes from `Chart.E_u`/`E_v` on
@@ -1747,44 +1763,6 @@ SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
 triangle the identity at its own level in both realizers, so stamped copies
 inside a filleted weld lose their own maps.
 
-## A DISTRIBUTED decal on a cylinder wall paints nothing
-
-The reference refuses it (`W-DECAL-DIST-CYL`) and the port reproduces the
-refusal, because reproducing the refusal is what keeps `material_equiv` honest
-about `dist_mark_probe::swatch`. The flat host has a per-pixel object-space
-union for the same case; the wall does not.
-
-Exit: the reference's own exit — either the per-pixel union generalized to
-developed wall coordinates, or `emboss` on the distributed mark, which already
-works on a curved wall.
-
-## Nested material-channel animation is DISCOVERED but not DRIVEN
-
-`evaluator.assembly_material_animations` (added investigating a "GIF never
-animates" report — RESEARCH.md, "'The GIF never animates' had THREE different
-causes") finds a sub-shape's own `animate` on a param that feeds ONLY a material
-(no joint DOF), at any nesting depth — e.g. `part head = glow_pod |> move(…)`
-where `glow_pod` declares `animate blink loop` and `finish dome with:material(…,
-blink*k)` and nothing else in `glow_pod` references `blink`. `resolve_channels`
-now NAMES this channel (`head::blink`) in an explicit note instead of silently
-producing a static GIF, but it still does not animate: `render.py`'s native
-material path (`drive_materials`) re-evaluates `E.eval_materials(sd, pv, …)` at
-the TOP shape's OWN params — `pv = {"head::blink": v}` binds nothing, since
-`head::blink` is not a param `sd` has. Driving it needs the material equivalent
-of `dof_values` (which already solves this for a coupled JOINT DOF, evaluating
-the DRIVEN sub-shape directly rather than routing a namespaced key through the
-top shape's own param dict) — a `material_values(sd, name, val, …)` that
-re-evaluates the OWNING sub-shape's `eval_materials` at `{leaf_param: val}` and
-re-namespaces the result's targets by the instance prefix, merged into the
-per-frame manifest the same way `dof_values`' targets merge into `drive_rig`.
-
-Exit: build `material_values`, wire it into `drive_materials`'s per-frame loop
-for a channel `assembly_material_animations` finds, and drop the "not supported
-yet" note. Confirmed absent from the shipped corpus today (a sweep of all
-`aitna/eval/programs/*.aitna` finds none), so this is not blocking a real asset
-— filed so the note in `resolve_channels` has a tracked exit rather than being
-the permanent answer.
-
 ## No gate reads DEFAULT_PERIOD — clip durations are ungraded
 
 Found 2026-08-06 while ratifying `DEFAULT_PERIOD = 1.6`: the rebake produced
@@ -1794,6 +1772,9 @@ rigmath golden pins pose math, not durations. The constant reaches real
 seconds only in the two export bakers (`aitna/bpy/export.py`,
 `anim.rs::build_glb`), whose emitted glTF durations no committed golden
 grades. A wrong periodless duration ships silently.
+
+**Half closed 2026-12-31:** `rust/aitna-wasm/tests/named_clips.rs` reads the key times and the duration of each animation from the GLB of
+the Rust writer, for `clip_probe`. The Blender writer (`aitna/bpy/export.py`) stays without a check.
 
 **Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
 the P-anim-inst report and again at the named-clip landing) grades emitted
@@ -2548,17 +2529,6 @@ constant tilt, not a bump. The corpus case (`brushed_steel_panel`) is exact on t
 and wrong on its 20 mm edge faces. **Exit:** none in core glTF; a profile with
 `KHR_texture_transform` or a vertex-tangent attribute can carry the factor.
 
-## A DISTRIBUTED decal's own procedural pattern reads the SOLID field in Blender (2026-10-21)
-
-A decal with several marks writes its BSDF with `uv_mode="box"`
-(`render.py::build_decal_material`, the per-pixel object-space union), so a
-procedural leaf on the decal material takes the SOLID bake. The GLB's composite
-(`texbake::bake_decal_stack`) reads the leaf in the 2-D footprint coordinate of
-each mark. No corpus asset puts a procedural pattern on a distributed decal.
-
-**The exit:** bake the distributed decal's pattern over each footprint, as
-`bake.py::footprint_socket` does for one mark.
-
 ## A textured `emission:` reaches the GLB and not the Blender render (2026-10-21)
 
 `render.py::_write_bsdf_channels` wires an emission COLOUR only; a texture on
@@ -2735,7 +2705,7 @@ by rows).
 A stage runs `gltf_material` on a scratch document, and `bake_finish` runs it
 again on the real one. `TexBank::baked` memoises the tile, SOLID,
 metallic-roughness and normal bakes, so those run once. The decal stack
-(`texbake::bake_decal_stack`), the flow trace (`texbake::bake_flow`) and the
+(`decal::Stack::bake`), the flow trace (`texbake::bake_flow`) and the
 decode of an author image have no memo, so they run in the stage and again in
 the finish. The corpus report cannot tell this cost from its noise (the bake
 after the first frame: 97.7 s before, 104.3 s and 74.5 s after). **Exit:**
@@ -2938,13 +2908,18 @@ port has one area for each of these. No gate compares an area.
 **Exit:** find which input of the solver differs between the two copies. `hull([box, cyl])` in
 place of the union has no tangent, and no error.
 
-## A decal in the GLB keeps the metal and the roughness of its host (2026-12-29)
+## A decal in the GLB: soft edges, `flow:`, `alpha:` and `transmission:` (2026-12-29)
 
-`texbake::bake_decal_stack` bakes the colour of a decal. The reference mixes two complete
-materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
-the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
+On a texel that a decal covers in part, the GLB mixes the metal, the roughness and the colour one by
+one, and the reference mixes the two lit results. This has no exit in glTF. The picture of
+`warning_placard` is a small file with a soft edge: ΔE00 is 1.08 in the mean and 7.0 at p95 in its
+close view, all on that edge, so it is not in the render gate.
 
-**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+A host with a texture takes the atlas, but a host with a `flow:` trace does not: the trace needs its
+own UV. So a pattern of such a host is absent on a face that holds a decal. No asset has this.
+
+**Exit:** give the trace a second UV set. `alpha:` and `transmission:` of a decal need a raster each,
+because the slot has one value for each.
 
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
@@ -3059,6 +3034,13 @@ can move a baked picture.
   a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.
+- **Morph targets.** The tangents of a normal map stay at rest when the shape changes. The targets are chosen
+  for the points, and the normals follow with what is left: up to 1.3° in the tests. The mesh of the file is the
+  one at rest, so a pose with more triangles is refused. **Exit:** a target for the tangents, a measure for the
+  normals, and one mesh for all poses.
+- **The live view** builds the model again for a size, at 8 frames per second. **Exit:** the same targets in the
+  tables of `channel_tracks`.
+- **A `fn` hides a size from the checker.** `leg(w)` with an animated `w` passes, and the export decides.
 
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
@@ -3124,6 +3106,7 @@ different places. The mean is then a property of the kernels alone. This was bui
 vague ("changed body") or name a helper shape without its shape. The label is only text, and
 the comparison shows the exact lines. Exit: the core answers a list of changed statements.
 
+
 ## About 80 goldens hold more digits than a bake writes now (2026-12-29)
 
 The code that writes the review and mesh goldens rounds its numbers, and the files were baked before that. A
@@ -3186,3 +3169,22 @@ a clip or an edge that is absent.
 2026-12-29. The Rust half is fast.
 
 **Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.
+
+## Marks, decals and the pieces of a `break` have one detail at each `--quality` (2026-12-31)
+
+`aitna export glb --quality low` or `high` gives the curves of a part other points. Three things keep the fixed counts:
+
+- a mark of `emboss` or `engrave`, and a decal: the compile makes their points (`relief.rs`, `eval.rs`, 48 on a circle), and the IR
+  holds them as a mesh. The export gets no curve to sample;
+- the second file with the pieces of a `break` (`pieces.rs` realizes at `standard`).
+
+**Exit:** the IR holds the outline of a mark and its host, and the realizer makes the mesh. That is a change of the wire. For the
+pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDetail`.
+
+## Blender's `--quality` is a factor, and the export's is an error (2026-12-31)
+
+`low` and `high` have the same names in `render.py` and in `aitna export glb`. In Blender they multiply each fixed count by 0.5 and 2
+(`realize.py::PROFILES`). The export reads the radius of each curve (`detail.rs`). So the two kernels agree at `standard` only,
+and the mesh gate runs there.
+
+**Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each quality.

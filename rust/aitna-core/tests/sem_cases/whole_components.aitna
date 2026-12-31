@@ -1,0 +1,19 @@
+let a: Vec3 = (2, 0, 0)
+let b: Vec3 = (3, 2.5, 0)
+fn row(n: count): Group = map(count: n) of { i: index -> cube(0.1 + i) }
+inner = shape {
+  param kind: index in 0..5 = 0
+  part p = cube(0.1 + 0.01 * kind)
+}
+s = shape {
+  param pick: Vec3 in <a, b> = a
+  param w: distance in 1..2 = 1
+  let c = (w, 2, 0)
+  let h = 2.5
+  part p1 = inner(kind: pick.y)
+  part p2 = row(b.y)
+  part p3 = row((2.5, 0, 0).x)
+  part p4 = row(c.x)
+  part p5 = row((a + 0.5 * a).x + 0.5)
+  part p6 = inner(kind: h)
+}

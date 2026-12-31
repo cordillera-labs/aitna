@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:aa1b842d6eaab707a58b32e47b9e3fdac755ed41c5c88c6ee7d14628967dd14f",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "aa1b842d6eaab707a58b32e47b9e3fdac755ed41c5c88c6ee7d14628967dd14f",
+  "rel": "aitna/eval/programs/loft_probe.aitna"
+}

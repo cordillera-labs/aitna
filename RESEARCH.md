@@ -827,7 +827,7 @@ swap-storming), not in-process — a stuck C call can't be interrupted from Pyth
 - **Charts read the ORIGINAL analytic host** (pre-relief, from `env.cache`) so
   multi-mark order is irrelevant; **seats RIDE the relief** (sampled after the
   relief pass, offset onto the relieved surface). Single-source epsilon
-  `geo.COINCIDENCE_EPS_FRAC` feeds BOTH the seat lift and the relief sink floor.
+  `geo.COINCIDENCE_EPS_FRAC` feeds the relief sink floor.
 
 ### Charts are HOST-LOCAL — never pre-rotate a charted host
 
@@ -889,19 +889,38 @@ endpoint-INCLUSIVE step `1/(n-1)` lands item n on top of item 0 — a silent dou
 copy. Full `0..1` on a periodic axis must step `1/n`. A bounded axis or a proper
 sub-arc keeps posts at both ends (`1/(n-1)`).
 
-### Image-decal handedness is per-host; a decal on a rotated part tracks the part
+### A chart is right-handed, so a decal needs no flip
 
-The flat-vs-cylinder-wall host charts have OPPOSITE handedness viewed from
-outside, so a single global u-flip mirrors one — the flip must be PER-HOST
-(`u_sign = +1 if axis else -1`). Also: a finish/decal on a rotated part paints the
-OWN-FRAME face (it tracks rotation), so a valid asset can look "unpainted" from one
-camera angle — not a bug.
+`t_u × t_v = n̂` holds on each host, so a shape with x along `t_u` and y along `t_v` reads the
+right way round from outside. An older note here asked for a flip on a flat face. The flip was the
+defect: it mirrored each picture on a flat face in both kernels (AF-333). No test saw it, because
+the corpus pictures are symmetric. Test a picture with the letter F.
 
-### Distributed decals are FLAT-ONLY
+A finish or a decal on a rotated part paints the face of the part's OWN frame, so it turns with the
+part. An asset can look unpainted from one camera and be correct.
 
-Per-pixel object-space multimask needs per-vertex UVs a coarse cylinder face can't
-carry for N footprints (cyl → `W-DECAL-DIST-CYL`; the nearest-centre per-vertex UV
-smears on coarse faces). Relief is immune — it builds its own fine mesh.
+### A decal is a function of the face, not of its triangles
+
+A flat face can be two triangles, and a wall facet can be wider than a mark. So a mask or a UV that
+a corner decides is wrong as soon as a face holds more than one mark, or a mark smaller than a
+triangle: the layouts of AF-330 smeared, and a lone wall mark drew a stripe on the far side
+(AF-332). The UV of a corner is its place in the DEVELOPMENT of the host, and the mask is a
+function of that place for each pixel (`decal.rs`, `render.py::_decal_pixel`). Three traps came with it:
+
+- **A mip level tints the face around a decal.** Each level averages the mark with its border, and
+  the clamped border then paints the rest of the face. The composite uses a sampler with no mips.
+- **Blender divides the colour of an image by its alpha.** An outline image with the distance in the
+  colour and alpha 0 outside read as 1 everywhere. Give a data image alpha 1.
+- **`bpy` image names outlive a scene clear, the datablocks do not.** A cache must hold the name and
+  look it up again.
+
+### A relief across a wall needs strips of its own
+
+A flat triangle between two points of an outline cuts through a wall. The group path cuts the
+regions on strips of constant angle (`R·τ/96`), then lifts them. Strips that start at a round angle
+run through the corners of common shapes, and the arrangement then holds slivers of zero width: 1.6 %
+of random programs failed. A start at the irrational-looking phase 0.381966 of a strip, with events
+that merge within `6.4e-6` of the size, builds 1,000 of 1,000.
 
 ### A fuzzer only finds holes in what it EMITS
 
@@ -3337,6 +3356,9 @@ triangle CORNERS and is a strictly stronger assertion.
 
 ## A stacked decal's composite image must frame the UNION of every layer, not the last one
 
+(The names below are of the first build. `decal::Stack::new` frames the union now, and
+`Stack::corner_uv` gives the UV. The lesson holds.)
+
 Measured 2026-08-06 fixing the "keeps only the top layer's raster" gap (was
 `TECH_DEBT.md`, now closed). `finish::Slot::decal` becoming a `Vec<Decal>` and
 `texbake::bake_decal_stack` compositing bottom-up looked like the whole fix —
@@ -3517,27 +3539,27 @@ disproved) surfaced two REAL, narrower gaps in the same neighbourhood:
   tries a bare-leaf match first (accepted only if it names exactly one channel;
   an ambiguous or absent match prints a note and refuses, rather than guessing).
 
-* **A material-only `animate` declared entirely INSIDE a nested sub-shape is
-  invisible to channel discovery.** `assembly_animations` (`aitna/bpy/
-  evaluator.py`) finds a per-copy channel by reading the STAMP a JOINT carries
-  (`j["animate"]`); a channel that drives only a `finish … with:material(…)` never
-  touches a joint, so it never gets a stamp and never enters `chans`. The render
-  falls all the way to "no animatable channel found" — correct in outcome, but for
-  the wrong reason (nobody ever looked for it) rather than because it genuinely
-  isn't there. `evaluator.assembly_material_animations` now walks the SAME
-  `part NAME = sub(…)` instance tree, at any nesting depth, checking each
-  sub-shape's own `material_drivers` instead of its joints, so `resolve_channels`
-  can NAME the channel in its silent-drop note instead of staying quiet. Driving
-  it natively (a namespaced param has no top-level binding `eval_materials` can
-  consume) is not implemented — TECH_DEBT.md, "nested material-channel animation".
+* **An `animate` of a param inside a unit was invisible to channel discovery.** A joint of a
+  copy carries its line on the joint, and a param has no joint to carry it. The first repair
+  named such a channel in a note, for a material only, and the Rust kernel said nothing at
+  all (AF-448, 2026-12-30). See the next entry.
 
-The corpus's existing nested/coupled cases (`cooling_towers`' `beacon.blink`,
-`maintenance_gantry`'s 3-level `boom`/`arm`/`service_cage`) all resolve correctly
-today, joint-keyed and coupled alike, at any depth — the gap is specifically
-"nested, declared, and material-only, with no joint anywhere in the chain",
-which nothing in the shipped corpus currently exercises (confirmed by running
-`assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
-zero matches, zero exceptions).
+## A param that a unit animates is ONE channel of the assembly, and a compile takes it by a name with a dot
+
+`gun = shape { param flex … animate flex … }`, and a design with ten copies of `gun`. The line belongs to the shape, so
+all copies that leave `flex` out show one motion: the clock `gun.flex` (`anim.rs::Clock`, `evaluator.assembly_clocks`).
+A compile with `gun.flex` in its param values gives the value to each such copy, at each depth. So the clips, the tables,
+the morph targets and the review need no path of their own for a copy.
+
+* The name has the file for a shape of a module, `arms.gun.flex`: two files can have a shape of one name. Two modules with
+  one file name in different folders, one shape name and one param name share a clock.
+* The call owns a param that it gives. `gun(flex: 0.5)` stands still.
+* The clocks are not on the wire. `drivers` and `channels` of the IR hold the params and the lines of the outermost shape,
+  as before.
+* No static read of the outermost body shows what a clock moves, so `dof_reach` refuses it and each value costs a full
+  compile.
+* The live view of the editor reads the `channels` of the IR, so no copy moves there, by a joint or by a clock. The GLB
+  has the motion.
 
 ## Build a gear as a flat PROFILE and raise it once — a `weld` of extruded leaves leaves the Blender reference NON-WATERTIGHT
 
@@ -6355,8 +6377,10 @@ colour, so the border took the default.
 
 **Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
 The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
-one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
-the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+one bake over black and one over white give a sheet (`decal::Sheet`). The atlas mixes
+the sheet over the tree of the host at each texel, for each channel: colour, metallic,
+roughness and light. A height does not mix, because its slope at the edge of the mark is a
+cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keeps the small
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
 
@@ -7651,6 +7675,15 @@ node again with `link::node_of(x)`. Two sliders with the same default of 0.5 sta
 round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
 the node is lost, and the second witness refuses the slider.
 
+## A followed param can refuse the sliders beside it (2026-12-31)
+
+A mark on one more param looked harmless: a read that is not known loses only the params below it. But the witness of
+`aitna-wasm/src/realize/link.rs` refuses a MATERIAL, with each slider that reaches it. `paint_style` of
+`night_runner` selects a finish with `max(0, 1 - abs(paint_style - k))`. The tape follows that, and at another option
+the shader has another form, so `paint_hue` and `accent_hue` lost their link too. The search now runs again
+without the pick that did it. After a change to what `Linker` follows, compare the list of the instant
+sliders of each example (`every_example_gives_the_numbers_of_the_full_build` prints the count).
+
 ## A resource with a content key must lose the key when its content changes (2026-12-29)
 
 `DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
@@ -7783,6 +7816,28 @@ The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `po
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
 
+## A test that is not in the table of its suite never runs, and nothing said so (2026-12-31)
+
+`aitna/bpy/test_eval.py` and `aitna/test_ir.py` run the tests that a table names. Seven functions `test_…` were in no table. Three of
+them had the text of an older law, and one had a name that does not exist, so they failed at their first run. The others passed. The
+commit messages said that these laws had a test. `main` of `test_eval` now fails when a function `test_…` is not in `CASES`. **After you add
+a test to a suite with a table, look for its text in the output of the suite.**
+
+## A loft has fewer rings when its sections lie on one line (2026-12-29)
+
+The mesh of a loft follows the curve of its path, so a body that is exactly straight has fewer triangles than the
+same body with a small bend. A clip that passes through the straight pose then changes its triangles, and the
+export refuses it. Start the bend at a small angle (0.02), or keep the straight pose out of the range. A loft
+from a `quad` to a `disc` whose radius moves has the same effect.
+
+## Four morph targets hold a size and not a bend (2026-12-29)
+
+A morph target moves a vertex on a straight line. A growing radius is one target with no error. A loft whose rings
+also move along its length needs two or three. A bend of 3.8 radians over 0.4 m is 0.56 mm off with four targets
+and inside its limit of 0.05 mm with five. More keys do not help there, but they help a size that is not a straight
+function of the param: a player mixes two keys on a straight line. `shape_motion::fit` separates the two causes. It
+adds keys only when the targets hold each pose and the way between two keys is wrong.
+
 ## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
 
 `mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the
@@ -7817,3 +7872,72 @@ changed. Three things decide what that saves.
   that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
 - **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
   `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
+
+## The instance records do not name each copy of a layout (2026-12-31)
+
+`instance_records` has no record for a `mirror` with no binder. So a tool that takes the name of a copy from the records and the text of
+its id gets `border/0/ground` in place of `border/ground` with index 0. The text alone cannot help: `arm__2` is a valid name of a part.
+Read `PartNode::names`, which the compiler fills where it makes the id.
+
+A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
+The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
+
+## The harvest follows a `let` into the file that holds it (2026-12-31)
+
+An instance is read from the SYNTAX of a part: which shape, which arguments, which pipes. The walk from a name to its
+expression can leave the shape body, then the file (`Scope::File`), and since AF-451 it can enter an imported file
+(`Scope::Module`). Each argument and each pipe keeps the scope that it is written in, and `Env::in_scope` opens that
+scope. A walk that returns only the expression is wrong: `let g = gun(len: size)` in a module would read the `size` of
+the reader, with no error when the reader has that name too.
+
+A module has no name of its own, because two files can give it two aliases. `Module::id` is the address of its
+statements, and `eval::module_path` finds the aliases that lead to it.
+
+## A patch of the normal field can be a guess (2026-12-31)
+
+A facet with a recorded patch looks like proof that the surface is curved there. It is no proof after `shade::crease`. A hull of two
+round posts has a flat side that touches the round ends, and `crease` blends its corner normals with theirs. So the flat side has a
+patch too, and a filter that skips "curved" facets loses the one face that the author wants. `Patch::guess` marks what `crease` made,
+and `shade::curved` reads only the exact patches (AF-311).
+
+## The length of the buffer was the length before the clips (2026-12-31)
+
+`build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
+a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
+shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
+
+## Each GLB export runs under a recorder of the stage times (2026-12-31)
+
+`aitna_wasm` opens a recorder (`timings::collect`) in each export, also with no `--timings`. `shapes::on_all_cores` stays on one thread under
+a recorder, because a recorder sees one thread. So work that it spreads in a review ran on one core in an export, and nothing said so. The sign was a CPU
+time equal to the wall time. Work with ONE span round it can use `shapes::map_in_one_span`: the span gets the time of all threads.
+
+## A wall of facets lies flat without a map of the whole wall (2026-12-31)
+
+The offset of an outline on a curved wall sounds like a job for an unrolled chart: one plane, periodic for a closed cylinder, with a cut
+line somewhere. `bevel/sheet.rs` has no chart. Each edge of the outline has the frame of the facet beside it, and a rigid motion carries a
+point over the line to the next facet. Two facets that share a line always lie flat together, so each step is exact, and a cylinder needs
+no special case. Two traps:
+
+- **A point that lies ON a line between two facets is the normal case,** and not a rare one: each line of a cylinder starts at a point of
+  its rim. A walk must know which line it came in over, or it goes back over the same line.
+- **A facet can fall into two pieces.** Blender's `tessellate_polygon` takes each outline after the first for a hole, so the second piece
+  must be a face of its own.
+
+A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
+if the point lies on a FACET of the wall.
+
+## A needle triangle has a random normal, and its edges look sharp (2026-12-31)
+
+A boolean can leave a triangle whose third point lies on its longest edge, to the rounding. Its normal is noise, so each of its edges can
+turn by 100° to 170° in the middle of a smooth wall. `bevel` took them as sharp edges, and the cut came out 1e-9 wide. `region::merge`
+does not help, because the normal does not agree with either neighbour. `bevel.rs::flip_needles` gives the third point to the neighbour over the
+longest edge. A test that reads angles from a boolean result needs the same care: `whole_seams.rs` skips thin regions.
+
+## The frames round a point of a ball do not agree (2026-12-31)
+
+`bevel/sheet.rs` carries the frame of a facet over a line into the next facet. On a cylinder each way gives the same frame. Round a mesh
+point of a ball or at the tip of a cone the facets do not lie flat, so two ways round the point give two frames that differ by the
+missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
+hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
+count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.

@@ -8,7 +8,7 @@
         {
           "area": 0.421154327,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "painted_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0682724682,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "bright_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.164189449,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "beech",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.144095315,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "painted_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

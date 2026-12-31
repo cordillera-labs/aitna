@@ -31,6 +31,27 @@ incompatible change joins it until a release closes it.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
+
+BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
+the kernels and not the models"). Open: the first run with an empty store takes the longest, and its times say how many parts the matrix
+needs. The recorded times in `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones. AF-485.
+
+## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
+
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
+Blender names and the export panel of the editor are built.
+
+**Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
+a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
+the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
+
+BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
+group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
+
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
 
 `ide/README.md`, "The history", has the table of the actions. Named checkpoints hold the small edits
@@ -61,11 +82,23 @@ records leave out the pick (TECH_DEBT); how one GLB carries all the options (the
 crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
 of an option names no line.
 
+## 2026-12-31 — named clips (branch `feat/named-clips`)
+
+BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
+clips that play one after the other, then `poses`, the poses that the review tests.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
 "Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
-the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+the three limits in `TECH_DEBT.md`.
+
+## 2026-12-29 — a size that moves (branch `feat/moving-sizes`)
+
+BUILT, step 1 of `agent-plans/2026-12-29-moving-sizes.md`: a size of a primitive, a flat region, an `extrude` or a
+`loft` moves in a GLB clip as morph targets, with a measured error. Next, in this order: a tube with joints for a
+large bend, the live view, a boolean over a moving size, and the target that renders frame by frame (its plan:
+`agent-plans/2026-12-29-frame-target.md`).
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
@@ -1161,7 +1194,7 @@ Landed this run, newest first (each with its gates):
    `gun::traverse`, which turns on an f32 TIE the two realizers do not
    share (RESEARCH, "`I-CARRY`'s host exemption turns on an f32 TIE") —
    a precision class, not a rule class. Remaining unported:
-   `W-DECAL-DIST-CYL` (waits on the Rust decal bake), `W-CLASH`,
+   `W-CLASH`,
    `W-DETACH`.
 
 8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
@@ -1276,8 +1309,7 @@ both candidates share).
 `W-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
 `overlap_depth`, the exact order-free measure, NOT a probe depth — the state of
 play at the top of this file has the ruling), then `W-DETACH`;
-`W-DECAL-DIST-CYL` waits on the Rust
-decal bake; the REVISED ruling B that gates
+the REVISED ruling B that gates
 the animation baseline (the evidence is measured and filed);
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
@@ -2771,7 +2803,7 @@ Four separate gaps hide behind those columns:
    Expect this to FIND port gaps; each one is the point of the exercise, not a
    setback. Port what it finds to `sem.rs` as it comes up.
 4. **Complete the inline suite.** Add the three codes with no fixture anywhere
-   (`W-DECAL-DIST-CYL`, `W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
+   (`W-DETACH`, `W-SEAT` — Blender suites, not `run_tests`), then
    pair every code with a must-not-fire case, closing the 59 fires-only gap.
 5. **Make it a gate, or it decays.** A small script that enumerates emitted codes and
    fails when one lacks an inline case, or lacks a `regressions/` fixture and is not
@@ -2925,7 +2957,7 @@ Route all three through the miss channel. The mechanism already exists.
 Do this as part of the `W-SELECT-EMPTY` work (ratified 2026-07-31, see
 `DECISIONS.md`), not before it. All three sites are selector misses, so they emit
 the general code rather than a renamed `W-FINISH-EMPTY`. The channel itself wants a
-new name at the same time: `FINISH_MISS` already carries `W-DECAL-DIST-CYL`, which
+new name at the same time: `FINISH_MISS` already carried `W-DECAL-DIST-CYL`, which
 is not a selector miss.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
@@ -2987,15 +3019,6 @@ was never run. `ide/test/interactive-smoke.mjs` contains no paint content. The
 feature therefore has no end-to-end coverage through the path an author uses.
 
 From `agent-plans/completed/2026-07-07-face-selection-and-paint.md`.
-
-## render: distributed image decals stay blocked on a cylinder (`W-DECAL-DIST-CYL`)
-
-The restriction is still gated at `aitna/bpy/render.py:1281-1287`. It blocks the
-sponsor-ring-on-a-barrier case from shipping as an image decal, which was the
-showcase the mounting-uniformity plan wanted. Lifting it needs the developable-chart
-path to carry a distributed decal, not a new selector.
-
-From `agent-plans/completed/2026-07-10-mounting-uniformity.md`.
 
 ## perf: no cap or log on a pathological distributed-mark decal
 

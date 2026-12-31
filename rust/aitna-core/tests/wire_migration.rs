@@ -30,6 +30,32 @@ fn load(rel: &str) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+/// The current golden `rel`, less what no migration can write, because an old wire does not hold
+/// it: the `label` of a material (AF-454), and the `domain` of a joint that a formula drives
+/// (AF-433).
+fn fresh(rel: &str, migrated: &Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            Value::Object(m) => {
+                if m.get("$").and_then(Value::as_str) == Some("MaterialDef") {
+                    m.remove("label");
+                }
+                m.values_mut().for_each(walk);
+            }
+            _ => {}
+        }
+    }
+    let mut v = load(rel);
+    walk(&mut v);
+    for (j, old) in v["joints"].as_array_mut().unwrap().iter_mut().zip(migrated["joints"].as_array().unwrap()) {
+        if old["domain"].is_null() && j["drivers"] != serde_json::json!([]) {
+            j["domain"] = Value::Null;
+        }
+    }
+    v
+}
+
 /// The node names of an exact expression on the 6.0 wire (opsem §7.1).
 const NODES: &[&str] = &["rat", "turns", "pi", "sqrt", "cospi", "sinpi", "add", "mul", "neg", "inv"];
 
@@ -152,7 +178,7 @@ fn a_3x_wire_migrates_to_the_current_wire_less_place_marks_and_nulls() {
         let v3 = load(old);
         assert_eq!(v3["aitna_ir"], 3, "{old} is a 3.x fixture");
         let got = AssetIR::migrate(&v3).expect("migrates");
-        assert!(same_lowered(&got, &strip_4_only(&lower_6(&load(new)))).is_some(), "{old}");
+        assert!(same_lowered(&got, &strip_4_only(&lower_6(&fresh(new, &got)))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
     }
 }
@@ -177,7 +203,7 @@ fn a_4x_wire_migrates_to_the_current_wire_by_its_header() {
         let v4 = load(old);
         assert_eq!(v4["aitna_ir"], 4, "{old} is a 4.x fixture");
         let got = AssetIR::migrate(&v4).expect("migrates");
-        assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
+        assert!(same_lowered(&got, &lower_6(&fresh(new, &got))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
     }
 }
@@ -208,7 +234,7 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
         header_only["aitna_ir"] = serde_json::json!(9);
         header_only["aitna_ir_minor"] = serde_json::json!(aitna_core::ir::IR_MINOR);
         assert_eq!(got, header_only, "{old}: only the header changes");
-        assert!(same_lowered(&got, &lower_6(&load(new))).is_some(), "{old}");
+        assert!(same_lowered(&got, &lower_6(&fresh(new, &got))).is_some(), "{old}");
         AssetIR::from_wire(&got.to_string()).expect("the reader reads the result");
     }
 }
@@ -222,9 +248,26 @@ fn a_6x_to_an_8x_wire_migrates_to_the_current_wire_by_the_header() {
         for major in [6, 7, 8] {
             let v = load(&old.replace("5x", &format!("{major}x")));
             assert_eq!(v["aitna_ir"], major, "{old}");
-            assert_eq!(AssetIR::migrate(&v).expect("migrates"), load(new), "{old}");
+            let got = AssetIR::migrate(&v).expect("migrates");
+            assert_eq!(got, fresh(new, &got), "{old}");
         }
     }
+}
+
+/// AF-431: an 8.x wire has `arm::stud::dome` where the part is `arm::stud__dome`.
+#[test]
+fn a_finish_target_of_an_older_wire_becomes_the_id_of_its_part() {
+    let new = load("aitna/golden/ir_wire_postfreeze/nested_finish_probe.ir.json");
+    let mut old = new.clone();
+    old["aitna_ir"] = serde_json::json!(8);
+    let mut moved = 0;
+    for f in old["finishes"].as_array_mut().unwrap() {
+        let id = f["target"][1].as_str().unwrap().to_string();
+        f["target"][1] = id.replace("__dome", "::dome").replace("__shaft", "::shaft").into();
+        moved += usize::from(f["target"][1] != id.as_str());
+    }
+    assert_eq!(moved, 6);
+    assert_eq!(AssetIR::migrate(&old).expect("migrates"), new);
 }
 
 #[test]

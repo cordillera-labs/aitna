@@ -8,7 +8,7 @@
         {
           "area": 0.250171076,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "brass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0293041467,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "paint_mark",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.733022728,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "concrete",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

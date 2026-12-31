@@ -1,0 +1,54 @@
+# A mark takes any flat shape (§3.9): what an author writes before `on`. Each plate pins one
+# spelling and one consumer:
+#   plate  — an `annulus`, a difference in parentheses and a `fill` as reliefs, alone;
+#   dial   — a `ring` of a shape with a hole and a turn: the layout turns the whole shape;
+#   cross  — two turned `quad`s that overlap: ONE arrangement, and each keeps its own turn;
+#   drum   — a wall: an engraved union, a raised `sector`, and a layout of decals around it;
+#   sign   — decals of a flat face: a layout, a rounded plate under it, a turned `quad`.
+mark_shapes = shape {
+  let red: Material = material(base_colour: (0.80, 0.10, 0.08), roughness: 0.4)
+  let cream: Material = material(base_colour: (0.90, 0.86, 0.74), roughness: 0.6)
+  let steel: Material = material(base_colour: (0.45, 0.48, 0.52), metallic: 0.8, roughness: 0.35)
+  let gasket: Surface = disc(0.03) ∖ (disc(0.012) ∪ (quad(0.02, 0.06) |> move((0.03, 0, 0))))
+  let blade: Surface = (disc(0.06) |> move((0, 0.045, 0))) ∩ (disc(0.06) |> move((0, -0.045, 0)))
+  fn badge(r: length) = ngon(6, r) ∖ disc(0.5 * r)
+
+  part plate = box((-0.3, -0.12, 0), (0.3, 0.12, 0.02))
+  surface plate_top = planar(normal: (0, 0, 1)) on plate
+  surface washer = annulus(0.03, 0.05) on plate_top @ (20%, 50%)
+  surface tee = (quad(0.10, 0.03) ∪ (quad(0.03, 0.10) |> move((0, -0.035, 0)))) on plate_top @ (50%, 60%)
+  surface leaf = fill(catmull([(-0.05, 0, 0), (0, 0.03, 0), (0.05, 0, 0), (0, -0.03, 0), (-0.05, 0, 0)])) on plate_top @ (80%, 50%)
+  emboss washer depth: 0.008
+  engrave tee depth: 0.008
+  emboss leaf depth: 0.006 with: red
+
+  part dial = disc(0.25) |> extrude(0.03) |> move((0, 0, 0.3))
+  surface dial_top = planar(normal: (0, 0, 1)) on dial
+  surface vents = ring(count: 3, radius: 0.16) on dial_top of { gasket |> rotz(20°) }
+  engrave vents depth: 0.01
+
+  part cross = box((-0.12, -0.12, 0.6), (0.12, 0.12, 0.62))
+  surface cross_top = planar(normal: (0, 0, 1)) on cross
+  surface bars = ring(count: 3, radius: 0.01) on cross_top of { quad(0.16, 0.03) |> rotz(30°) }
+  emboss bars depth: 0.006
+
+  part drum = cyl(0.2, 0.4) |> move((0, 0, 1))
+  surface drum_wall = cylindrical(axis: (0, 0, 1)) on drum
+  surface key = (disc(0.03) ∪ (quad(0.02, 0.10) |> move((0, -0.05, 0)))) on drum_wall @ (25%, 65%)
+  surface wedge = sector(0.06, 0, 2.2) on drum_wall @ (75%, 30%)
+  surface band = linear(count: 4, spread: 0%..75%) on drum_wall of { i: index -> badge(0.025 + 0.008 * i) }
+  engrave key depth: 0.01
+  emboss wedge depth: 0.01 with: steel
+  finish drum with: cream
+  finish band with: red
+
+  part sign = box((-0.3, -0.15, 1.5), (0.3, 0.15, 1.51))
+  surface sign_top = planar(normal: (0, 0, 1)) on sign
+  surface board = (quad(0.5, 0.2) |> round(0.04)) on sign_top @ center
+  surface fan = ring(count: 5, radius: 0.05) on sign_top of { blade }
+  surface strip = (quad(0.2, 0.02) |> rotz(-25°)) on sign_top @ (80%, 50%)
+  finish sign with: steel
+  finish board with: cream
+  finish fan with: red
+  finish strip with: material(base_colour: texture(pattern: checker, scale: 100, colours: [(0.02, 0.02, 0.02), (0.95, 0.75, 0.05)]))
+}

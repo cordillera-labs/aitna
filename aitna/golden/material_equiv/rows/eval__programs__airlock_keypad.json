@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:ad43a097aad565476c84e6cc963ff8358ecb4b309ebd2797ada3f30d32062786",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ad43a097aad565476c84e6cc963ff8358ecb4b309ebd2797ada3f30d32062786",
+  "rel": "aitna/eval/programs/airlock_keypad.aitna"
+}

@@ -5,7 +5,8 @@ builds. The checker and the build both refuse an unknown name, a surplus operand
 clause, in the call form and in the piped form. The checker refuses an unknown word in each named
 argument, a count is E-SORT in each place that `Signature.distances` lists and in no other
 place, and for a row of `vocab.WORD_ARGS` the build does too. An animated number is E-ANIM
-in each place that goes into the mesh (`vocab.builds_mesh`), by name and by position. An argument that a row lists changes the result.
+in each place that changes the triangles (`vocab.builds_mesh` and not `vocab.resizes`), by name and by
+position. An argument that a row lists changes the result.
 The Rust test `rust/aitna-core/tests/signatures.rs` reads the same cases.
 
     python3 -m aitna.test_signatures

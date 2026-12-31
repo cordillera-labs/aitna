@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-zfight_probes — the `W-ZFIGHT` verdicts of twelve reduced probes, graded against
+zfight_probes — the `W-ZFIGHT` verdicts of thirteen reduced probes, graded against
 the EXACT TRUTH of each probe instead of against the other kernel.
 
 WHY THIS EXISTS. `geo_review_equiv` grades the Rust review against the Blender
@@ -63,46 +63,15 @@ BLENDER = os.environ.get("AITNA_BLENDER", "blender")
 # where one fits. The `exit` field names the Part of the plan that retires the
 # entry. `FN` is a false negative (the review is silent on a real z-fight); `FP`
 # is a false positive (the review fires on faces that do not overlap).
-VERTEX_ROUNDING = (
-    "the realizer applies the lowered matrix to f64 local vertices, so a vertex "
-    "is TWO roundings (f64(0.1525) + f64(-0.0125)), not the one rounding of the "
-    "exact sum. The review reads a plane exactly from those floats and sees the "
-    "last-place noise as geometry."
-)
 PART3 = ("Part 3 (plane provenance) with the exact vertex lowering of section "
          "J.7; the review then compares the generating plane, not the float "
          "stream")
-MIXED_PRECISION = (
-    "a part that meets the boolean kernel is stored in float32 and a plain part in "
-    "float64, so one exact plane (z = 3/100) holds the two float values 0.03 and "
-    "0.029999999329447746. The Rust review keys two planes. The reference stores "
-    "every part in float32 and keys one."
-)
-PART3_BOOL = ("Part 3: a boolean result face inherits the plane of its input face, "
-              "and the review compares exact plane VALUES, not stored floats")
-PART3_FACET = ("Part 3 with a widened scope (section J.7): the facet of a "
-               "tessellated curved prim needs an exact plane in the cyclotomic "
-               "field of its segment count, and a turn composes with it")
-CHART_NOISE = (
-    "the layout frames of `grid ... on surface` come from a chart, which the exact "
-    "value layer lowers to floats (Q12). The four studs of a pole are one solid "
-    "four times, but their frames differ in the last place, and the -z pole keeps "
-    "only 1 of its 6 coincident pairs."
-)
-PART3_CHART = ("an exact charted frame (DEFERRED, \"An exact frame for `@ (u, v)` "
-               "on a prim face\"), then Part 3; Part 3 alone does not reach it")
 THIRD_PART = (
     "the two bottoms lie on a slab, a THIRD part, which covers them. The "
     "exposure test reads the two parts only, so the point below the faces counts "
     "as air."
 )
 PART02 = "Part 0.2 / Q11: the exposure test (plan section J.7, input 2)"
-FRAGILE = (
-    "Rust is silent here by the vertex rounding of section J.7 row 9: the pin cap "
-    "is z = -0.10999999999999999 and the floor z = -0.11. An exact vertex lowering "
-    "would make Rust fire as well, and then its entry belongs in the false "
-    "positive list."
-)
 
 
 def _pairs(*groups):
@@ -111,19 +80,13 @@ def _pairs(*groups):
 
 
 POLE_PAIRS = _pairs((0, 1, 2, 3), (8, 9, 10, 11))
-POLE_RUST = sorted(_pairs((0, 1, 2, 3)) + _pairs((9, 11)))
 
 # probe -> {"truth": pairs, "ref"/"on": None | {class, observed, cause, exit}}
 EXPECT: dict[str, dict] = {
     "flush_spindle_wheel": {
         "truth": [["spindle", "wheel"]],
         "ref": None,
-        "on": {
-            "class": "FN", "observed": [],
-            "cause": VERTEX_ROUNDING + " The wheel face is x = 0.215 + 0.015 = "
-                     "0.22999999999999998 in f64; the shaft cap is x = 0.23.",
-            "exit": PART3,
-        },
+        "on": None,
     },
     "shared_edge_rails": {"truth": [], "ref": None, "on": None},
     "cleat_flush_rail": {
@@ -159,26 +122,17 @@ EXPECT: dict[str, dict] = {
     "mixed_precision_tops": {
         "truth": [["plate", "ring"]],
         "ref": None,
-        "on": {"class": "FN", "observed": [], "cause": MIXED_PRECISION,
-               "exit": PART3_BOOL},
+        "on": None,
     },
     "quarter_turn_studs": {
         "truth": [["turned", "upright"]],
         "ref": None,
-        "on": {
-            "class": "FN", "observed": [],
-            "cause": "the facet vertices of a 32-gon are float `cos` and `sin`; a "
-                     "quarter turn maps vertex k to vertex k - 8 only up to the "
-                     "last place, so the facet planes of the two cylinders differ "
-                     "by 7e-18. The 5.x path fires on this probe by chance.",
-            "exit": PART3_FACET,
-        },
+        "on": None,
     },
     "pole_studs": {
         "truth": POLE_PAIRS,
         "ref": None,
-        "on": {"class": "FN", "observed": POLE_RUST, "cause": CHART_NOISE,
-               "exit": PART3_CHART},
+        "on": None,
     },
     "covered_bottoms": {
         "truth": [],
@@ -193,11 +147,17 @@ EXPECT: dict[str, dict] = {
             "class": "FP", "observed": [["box_shell", "pin"]],
             "cause": "the cap lies on the floor of a SEALED cavity, which no "
                      "viewer sees. The exposure test treats the cavity air as air "
-                     "for the two parts, so the reference fires. " + FRAGILE,
+                     "for the two parts, so the reference fires.",
             "exit": PART02,
         },
-        "on": None,
+        "on": {
+            "class": "FP", "observed": [["box_shell", "pin"]],
+            "cause": "the same as the reference, since the review reads float32 "
+                     "(2026-12-29). Before, one ulp between the two planes hid it.",
+            "exit": PART02,
+        },
     },
+    "recess_plate": {"truth": [["base", "plate"]], "ref": None, "on": None},
     # FIXED 2026-10-22: the Rust 2-D boolean left a noise edge that clamped the
     # bevel of one leaf (RESEARCH, "A noise edge in a 2-D boolean"). Truth, the
     # reference and Rust all give no pair.

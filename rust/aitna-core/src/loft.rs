@@ -339,6 +339,25 @@ impl Walk {
 
 /// Mesh steps between two sections: `catmull`'s own count.
 const STEPS: usize = 10;
+
+/// The steps from one section to the next one. At `low` and `high` they come from the second
+/// differences of the samples at [`STEPS`].
+fn across(curves: &[Vec<Piece>]) -> usize {
+    if !crate::detail::on() {
+        return STEPS;
+    }
+    let (verts, ids) = grid(curves, false, STEPS);
+    let mut bend = 0.0f64;
+    for span in ids.windows(STEPS + 1).step_by(STEPS) {
+        for w in span.windows(3) {
+            for k in 0..w[1].len() {
+                let [a, b, c] = [0, 1, 2].map(|i| verts[w[i][k] as usize]);
+                bend = bend.max(len(std::array::from_fn(|i| a[i] - 2.0 * b[i] + c[i])));
+            }
+        }
+    }
+    crate::detail::curve(bend * (STEPS * STEPS) as f64, STEPS)
+}
 /// The sin² of the angle below which two tangents give no normal.
 const SINGULAR: f64 = 1e-18;
 /// How far, toward the middle of its cell, a normal then reads.
@@ -475,8 +494,6 @@ const BOOLEAN: &str = "E-CAP: `round` of this boolean of regions has no exact ou
 pub(crate) const NO_ROUND: &str = "E-CAP: `round` of this region has no exact outline. It \
      takes a `quad`, `ngon`, `polygon` or `fill` of a closed Path, moved, turned or scaled \
      (§3.4)";
-pub(crate) const ROUND_MARK: &str = "E-CAP: a distributed charted mark takes a plain `disc` \
-     or `quad`. A rounded region is a planned extension (§3.9)";
 /// `segments` of a `round` node; a region does not read it.
 const ROUND_SEGMENTS: i64 = 4;
 
@@ -1204,7 +1221,7 @@ pub struct Skin {
 
 /// The mesh of `loft([a, b, c, …])`, from its matched curves.
 pub fn skin(curves: &[Vec<Piece>], ruled: bool, capped: bool) -> Skin {
-    let na = if ruled { 1 } else { STEPS };
+    let na = if ruled { 1 } else { across(curves) };
     let (verts, ids) = grid(curves, ruled, na);
     let cells = cells(curves);
     let nodes: Vec<[Node; 2]> =
@@ -1285,7 +1302,7 @@ pub fn capped(sections: &[Geo]) -> bool {
 
 /// The box of the canonical mesh, as a `Path` is measured by its samples.
 pub fn bounds(curves: &[Vec<Piece>], ruled: bool) -> (Vec3, Vec3) {
-    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { STEPS });
+    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { across(curves) });
     let (mut lo, mut hi) = (verts[0], verts[0]);
     for p in &verts {
         for k in 0..3 {

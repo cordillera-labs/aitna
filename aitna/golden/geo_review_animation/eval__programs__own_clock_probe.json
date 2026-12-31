@@ -1,0 +1,75 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__0__plate",
+        "row__0__weapon__base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "row__1__plate",
+        "row__1__weapon__base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "fixed__barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "fixed__base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "light__bulb"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "row__0__weapon__barrel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "row__1__weapon__barrel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "door__frame",
+    "door__lid",
+    "fixed__barrel",
+    "fixed__base",
+    "light__bulb",
+    "row__0__plate",
+    "row__0__weapon__barrel",
+    "row__0__weapon__base",
+    "row__1__plate",
+    "row__1__weapon__barrel",
+    "row__1__weapon__base"
+  ],
+  "pieces": 8,
+  "rel": "aitna/eval/programs/own_clock_probe.aitna",
+  "shape": "own_clock_probe",
+  "tier": "animation"
+}

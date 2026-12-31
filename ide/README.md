@@ -493,6 +493,9 @@ clip. The line under it states the count for the open design, from the core that
 writes the file. The browser remembers the choice. The live view does not read it.
 The export runs on a worker of its own, so the view stays usable during a long one.
 
+The button does not merge: its file has a node for each copy, as `aitna export glb --merge none`. The merge
+is in the command only (`rust/aitna-wasm/src/realize/draws.rs`).
+
 A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
 once if the page can save more than one file.
 
@@ -616,8 +619,9 @@ their times. It fails when the model covers fewer than 1000 pixels of a view. `t
   rebuilds the controls and pose data, plus a **geometry hash**.
 - Hash changed → wasm `realize_glb_with_overlays` rebuilds the meshes in the
   browser. Hash unchanged (param defaults, `animate` lines, joint exprs,
-  comments) → **nothing rebuilds** — E-ANIM guarantees animated params never
-  change meshes, so posing is entirely client-side.
+  comments) → **nothing rebuilds**: joints and moving parts pose in the
+  client. A channel that changes the shape of a part (`tracks.rebuild`) builds
+  the model again at 8 Hz.
 - With a service present, a build the wasm realizer refuses falls back to
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.

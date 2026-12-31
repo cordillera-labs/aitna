@@ -18,7 +18,7 @@ fn glb_export_produces_real_binary_meshes() {
     let out = output("beacon_plinth");
     let _ = std::fs::remove_file(&out);
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(asset("beacon_plinth.aitna"))
         .args(["--output"])
         .arg(&out)
@@ -248,7 +248,7 @@ fn export_source(name: &str, src: &str, flags: &[&str]) -> (bool, String, Option
     std::fs::write(&file, src).unwrap();
     let out = dir.join("out.glb");
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(&file)
         .arg("-o")
         .arg(&out)
@@ -295,6 +295,25 @@ fn a_lost_part_fails_the_export() {
     }
 }
 
+/// The word of a selector shows a cone to the checker, and only the build sees a sheet that is no
+/// face of a solid. Each one refuses the decal: a finish that paints nothing is an error.
+#[test]
+fn a_decal_that_has_no_flat_host_fails_the_export() {
+    let hosts = [
+        ("cone", "cone(0.4, 0.8)", "conical(axis: (0, 0, 1)) on h"),
+        ("sheet", "quad(1)", "h"),
+    ];
+    for (name, host, face) in hosts {
+        let src = format!(
+            "{name} = shape {{\n  part h = {host}\n  surface f = {face}\n  surface m = disc(0.1) on f \
+             @ center\n  finish m with: material(base_colour: (0.8, 0.1, 0.1))\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(!ok && file.is_none(), "{name}: {stderr}");
+        assert!(stderr.contains("E-CAP"), "{name}: {stderr}");
+    }
+}
+
 /// The checker refuses the program, so the export does too, with each error at its place. An
 /// ignored argument gives a model that is wrong and looks finished. `--allow-partial` is for
 /// a lost part, not for an error. The file that is there already stays.
@@ -309,7 +328,7 @@ fn a_program_with_an_error_is_not_exported() {
     std::fs::write(&out, "an older export").unwrap();
     for flags in [&[][..], &["--allow-partial"], &["--json"]] {
         let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb"])
+            .args(["export", "glb", "--merge", "none"])
             .arg(&file)
             .arg("-o")
             .arg(&out)
@@ -479,7 +498,7 @@ fn a_once_channel_gets_a_clip_that_says_so() {
         );
         std::fs::write(&src, format!("{base}{anim}")).unwrap();
         let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb"])
+            .args(["export", "glb", "--merge", "none"])
             .arg(&src)
             .arg("-o")
             .arg(&out)
@@ -537,7 +556,11 @@ fn an_error_names_the_line_and_holds_no_dump() {
             "cube(pivot((0, 0, 1)))",
             "expected a number, got a Frame",
         ),
-        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+        (
+            "chart",
+            "cube(0.1) |> move(cube(1) @ (0.5, 0.5))",
+            "this is a Solid",
+        ),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
@@ -607,7 +630,7 @@ fn exported_keys(period: &str, args: &[&str]) -> (Vec<Vec<f32>>, std::process::O
     let src = out.with_extension("aitna");
     std::fs::write(&src, SWING.replace("PERIOD", period)).unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(&src)
         .arg("-o")
         .arg(&out)
@@ -709,7 +732,7 @@ fn export_with(
         std::fs::write(&out, old).unwrap();
     }
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(dir.join("im.aitna"))
         .arg("-o")
         .arg(&out)
@@ -799,7 +822,7 @@ fn each_broken_image_is_in_the_list_and_in_the_json() {
     }
 }
 
-/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// `--force` is for images and motions, `--allow-partial` is for lost parts, and neither permits the
 /// other fault or an error in the source. A program with both faults lists both.
 #[test]
 fn each_option_covers_its_own_fault() {
@@ -877,11 +900,64 @@ fn a_decal_shows_its_picture() {
         let i = ((img.h / 2 * img.w + x) * 3) as usize;
         [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
     };
-    // the picture is not mirrored: its left side is at the left of the footprint
+    // `u` runs to the right seen from outside, so the picture is not mirrored
     assert_eq!(
         (texel(img.w / 4), texel(img.w * 3 / 4)),
         ([200, 0, 0], [0, 0, 200])
     );
+}
+
+/// A decal covers each channel of its host: the metal, the roughness, the light and the bump.
+/// A channel that is one value on both writes no texture.
+#[test]
+fn a_decal_has_its_own_metal_light_and_bump() {
+    let material = |finish: &str| {
+        let src = finished(finish);
+        let (ok, stderr, file) = export_source("im", &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mats = doc["materials"].as_array().unwrap();
+        let m = mats
+            .iter()
+            .find(|m| m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+        let m = m.expect("the decal slot").clone();
+        let middle = |t: &serde_json::Value| {
+            let img = doc["textures"][t["index"].as_u64().unwrap() as usize]["source"].as_u64();
+            let view = doc["images"][img.unwrap() as usize]["bufferView"]
+                .as_u64()
+                .unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let px = |x: u32, y: u32| {
+                let i = ((y * img.w + x) * 3) as usize;
+                [img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]
+            };
+            (px(0, 0), px(img.w / 2, img.h / 2))
+        };
+        let pbr = &m["pbrMetallicRoughness"]["metallicRoughnessTexture"];
+        let read = |t: &serde_json::Value| t.is_object().then(|| middle(t));
+        (
+            read(pbr),
+            read(&m["emissiveTexture"]),
+            read(&m["normalTexture"]),
+            m,
+        )
+    };
+    let host = "finish a with: material(metallic: 1, roughness: 0.2)\n  finish tag with: material";
+    let (mr, light, bump, m) = material(&format!(
+        "{host}(metallic: 0, roughness: 0.6, emission: (1, 0, 0), emission_strength: 4, \
+         normal: texture(pattern: checker, scale: 9, colours: [(0, 0, 0), (1, 1, 1)]))"
+    ));
+    // roughness in G and metal in B: the host at the border, the decal in the middle
+    assert_eq!(mr, Some(([0, 51, 255], [0, 153, 0])));
+    assert_eq!(light, Some(([0, 0, 0], [255, 0, 0])));
+    let strength = &m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"];
+    assert_eq!(strength, 4.0);
+    assert_eq!(bump.expect("a bump").0, [128, 128, 255]);
+    let (mr, light, bump, _) = material(&format!("{host}(metallic: 1, roughness: 0.2)"));
+    assert_eq!((mr, light, bump), (None, None, None));
 }
 
 /// A face whose colour is a texture keeps it round a decal (AF-391). The raster of the footprint
@@ -927,6 +1003,388 @@ fn a_decal_keeps_the_pattern_of_its_face() {
         }
         assert!(label > 1000, "{name}: {label} texels of the decal");
     }
+}
+
+/// The colours of the raster of a decal that `finish` makes, the border first.
+fn decal_tones(name: &str, finish: &str) -> Vec<[u8; 3]> {
+    let (ok, stderr, file) = export_source(name, &finished(finish), &[]);
+    assert!(ok, "{stderr}");
+    let file = file.unwrap();
+    let (doc, bin) = glb_json(&file);
+    let view = doc["images"][0]["bufferView"].as_u64().unwrap() as usize;
+    let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+    let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+    let mut tones: Vec<[u8; 3]> = Vec::new();
+    for p in img.rgb.chunks(3) {
+        if !tones.iter().any(|t| t[..] == *p) {
+            tones.push([p[0], p[1], p[2]]);
+        }
+    }
+    tones
+}
+
+/// `alpha:` says how much of the host a decal covers (AF-460), and a composed colour is the colour
+/// of a decal (AF-461).
+#[test]
+fn a_decal_has_its_own_alpha_and_its_composed_colour() {
+    let with = |args: &str| {
+        let host = "finish a with: material(base_colour: (0, 1, 0), roughness: 0.5)";
+        let name = format!("tones{}", args.len());
+        decal_tones(
+            &name,
+            &format!("{host}\n  finish tag with: material({args}, roughness: 0.5)"),
+        )
+    };
+    let (ok, stderr, file) = export_source(
+        "clear",
+        &finished("finish a with: material(roughness: 0.5)\n  finish tag with: material(alpha: 0)"),
+        &[],
+    );
+    assert!(ok, "{stderr}");
+    assert!(
+        glb_json(&file.unwrap()).0["images"].is_null(),
+        "a clear decal has a raster"
+    );
+    let half = with("base_colour: (1, 0, 0), alpha: 0.5");
+    assert!(
+        half.contains(&[188, 188, 0]) && !half.contains(&[255, 0, 0]),
+        "{half:?}"
+    );
+    let mask = "texture(pattern: checker, scale: 9, range: (0, 1))";
+    let mixed = with(&format!(
+        "base_colour: mix((1, 0, 0), (0, 0, 1), mask: {mask})"
+    ));
+    assert!(
+        mixed.contains(&[255, 0, 0]) && mixed.contains(&[0, 0, 255]),
+        "{mixed:?}"
+    );
+    assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
+}
+
+/// One texture with a `frame:` is the mask of the paint and the `alpha:` of the mark, on a part that is
+/// moved and turned (AF-462). The mark covers the whole top. Where the paint wears to red the mark is
+/// gone, so no blue paint shows on the top.
+#[test]
+fn a_mark_wears_where_the_paint_wears() {
+    let tones = |name: &str, frame: &str| {
+        let src = format!(
+            "wear = shape {{\n  let grain = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))\n  \
+             let worn: Texture = smoothstep(pattern(noise, pitch: 0.2{frame}), 0.5, 0.501)\n  \
+             part a = box((-1, -0.7, 0), (1, 0.7, 0.001)) |> rotz(0.05◌) |> move((0.5, 0.2, 0.1))\n  \
+             surface tag = quad(2, 1.4) on (planar(normal: (0, 0, 1)) on a) @ center\n  \
+             finish a with: material(base_colour: mix((0, 0, 1), (1, 0, 0), \
+             mask: smoothstep(pattern(noise, pitch: 0.2, frame: grain), 0.5, 0.501)), roughness: 0.5)\n  \
+             finish tag with: material(base_colour: (0, 1, 0), alpha: 1 - worn, roughness: 0.5)\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut n = [0usize; 3];
+        // the raster of the slot with the mark is the one with green in it
+        for image in doc["images"].as_array().unwrap() {
+            let view = image["bufferView"].as_u64().unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let count = |c: [u8; 3]| img.rgb.chunks(3).filter(|p| **p == c).count();
+            let own = [count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255])];
+            if own[1] > n[1] {
+                n = own;
+            }
+        }
+        n
+    };
+    let [red, green, blue] = tones("wears", ", frame: grain");
+    assert!(red > 1000 && green > 1000, "{red} {green} {blue}");
+    assert!(
+        blue * 50 < red.min(green),
+        "the paint shows below the mark: {red} {green} {blue}"
+    );
+    // a pattern with no frame reads the mark, and then the two do not agree
+    let [red, green, blue] = tones("apart", "");
+    assert!(blue * 10 > red.min(green), "{red} {green} {blue}");
+}
+
+/// A Texture for `alpha:` is for a mark, and a part refuses it.
+#[test]
+fn a_part_takes_no_texture_for_alpha() {
+    let src = "a = shape {\n  part p = cube(1)\n  \
+               finish p with: material(alpha: pattern(noise, scale: 4))\n}\n";
+    let (ok, stderr, _) = export_source("alpha", src, &[]);
+    assert!(!ok && stderr.contains("wears a MARK away"), "{stderr}");
+}
+
+/// Are two documents equal, but for the last digits of their numbers?
+fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::{Array, Object};
+    match (a, b) {
+        (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b)),
+        (Object(a), Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| near(v, w)))
+        }
+        _ => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 1e-5,
+            _ => a == b,
+        },
+    }
+}
+
+/// A selector of a round wall with no `axis:` has the axis of its host, also when the host is turned
+/// in its part (AF-483). So the file is the one of the selector that states the axis.
+#[test]
+fn the_wall_of_a_turned_part_has_its_own_axis() {
+    let export = |name: &str, part: &str, wall: &str, mark: bool| {
+        let paint = "material(base_colour: (0.8, 0.1, 0.1), roughness: 0.4)";
+        let paints = if mark {
+            format!("surface m = quad(0.2, 0.1) on ({wall} on p) @ (75%, 50%)\n  finish m with: {paint}")
+        } else {
+            format!("finish ({wall} on p) with: {paint}")
+        };
+        let src = format!(
+            "a = shape {{\n  part p = {part}\n  finish p with: material(roughness: 0.7)\n  {paints}\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{part}: {stderr}");
+        file.unwrap()
+    };
+    let y = "axis: (0, -1, 0)"; // where the turn puts +Z
+    for (k, (part, head, args, marks)) in [
+        (
+            "cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))",
+            "cylindrical",
+            "",
+            true,
+        ),
+        (
+            "cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)",
+            "cylindrical",
+            "",
+            false,
+        ),
+        ("cone(0.2, 0.4) |> rotx(0.25◌)", "conical", "", false),
+        (
+            "cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))",
+            "cylindrical",
+            "facing: inward",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for mark in [false, true].into_iter().filter(|m| !m || marks) {
+            let own = export(
+                &format!("own{k}{mark}"),
+                part,
+                &format!("{head}({args})"),
+                mark,
+            );
+            let sep = if args.is_empty() { "" } else { ", " };
+            let said = format!("{head}({args}{sep}{y})");
+            let want = export(&format!("said{k}{mark}"), part, &said, mark);
+            // the turn leaves 6e-17 on the axis, and the UV of a mark reads the axis
+            let (a, b) = (glb_json(&own).0, glb_json(&want).0);
+            assert!(
+                if mark { near(&a, &b) } else { own == want },
+                "{part}, a mark: {mark}"
+            );
+            // the wall has another material than the caps
+            assert_eq!(
+                a["meshes"][0]["primitives"].as_array().unwrap().len(),
+                2,
+                "{part}"
+            );
+        }
+    }
+}
+
+/// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
+#[test]
+fn a_layout_of_no_copies_makes_nothing_on_a_face() {
+    for (k, layout) in [
+        "linear(count: 0, offset: 0.1)",
+        "ring(count: 0, radius: 0.1)",
+        "radial(count: 0)",
+        "grid(0, 2)",
+        "grid(2, 0)",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (j, uses) in [
+            "surface z = LAYOUT on top of { quad(0.6, 0.6) }\n  finish z with: material(roughness: 0.5)",
+            "surface z = LAYOUT on top of { quad(0.6, 0.6) }\n  emboss z depth: 0.02",
+            "part z = LAYOUT on top of { cube(0.1) }",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let src = finished(&uses.replace("LAYOUT", layout));
+            let (ok, stderr, file) = export_source(&format!("none{k}_{j}"), &src, &[]);
+            assert!(ok, "{layout}: {stderr}");
+            let (doc, _) = glb_json(&file.unwrap());
+            assert!(doc["images"].is_null(), "{layout}: a raster");
+            assert_eq!(doc["meshes"].as_array().unwrap().len(), 1, "{layout}");
+            let max = &doc["accessors"][0]["max"];
+            assert_eq!(max, &serde_json::json!([1.0, 1.0, 1.0]), "{layout}: {max}");
+        }
+    }
+}
+
+/// A decal rides a part whose size moves, and no material moves with it.
+#[test]
+fn a_decal_on_a_part_that_grows_is_no_moving_material() {
+    let grows = |mark: &str| {
+        let src = format!(
+            "im = shape {{\n  param t: ratio in 0..1 = 0\n  \
+             part a = box((-0.2, -0.2, 0), (0.2 + 0.4 * t, 0.2, 0.1))\n  \
+             surface m = {mark} on (planar(normal: (0, 0, 1)) on a) @ (50%, 50%)\n  \
+             finish m with: material(base_colour: (0.8, 0.02, 0.02))\n  animate t loop period: 2\n}}\n"
+        );
+        let (ok, stderr, file) = export_source("grows", &src, &[]);
+        assert!(ok, "{stderr}");
+        (stderr, glb_json(&file.unwrap()).0)
+    };
+    let (stderr, doc) = grows("(disc(0.08) ∖ disc(0.04))");
+    assert!(!stderr.contains("W-ANIM-MATERIAL"), "{stderr}");
+    let part = &doc["meshes"][0]["primitives"];
+    let all = part.as_array().unwrap();
+    assert!(
+        all.iter()
+            .all(|p| p["targets"].as_array().is_some_and(|t| t.len() == 1)),
+        "{part}"
+    );
+    // a mark with its own moving size is another picture
+    assert!(grows("disc(0.08 + 0.05 * t)").0.contains("W-ANIM-MATERIAL"));
+}
+
+/// A host whose composed colour has one value is a plain colour, so a mark on it needs no atlas.
+#[test]
+fn a_constant_host_of_a_decal_stays_small() {
+    let glb = |colour: &str| {
+        let src = finished(&format!(
+            "finish a with: material(base_colour: {colour}, roughness: 0.4)\n  \
+             finish tag with: material(base_colour: (0.8, 0.5, 0.01))"
+        ));
+        let (ok, stderr, file) = export_source("constant_host", &src, &[]);
+        assert!(ok, "{stderr}");
+        file.unwrap()
+    };
+    let plain = glb("(0.2, 0.4, 0.2)");
+    let tree = glb("mix((0.2, 0.4, 0.2), (1, 0, 0), mask: 0 * pattern(noise, pitch: 0.01))");
+    let images = |file: &[u8]| {
+        let (doc, bin) = glb_json(file);
+        let views = doc["images"].as_array().unwrap().iter();
+        let at = |i: &serde_json::Value| {
+            let v = &doc["bufferViews"][i["bufferView"].as_u64().unwrap() as usize];
+            let from = bin + v["byteOffset"].as_u64().unwrap_or(0) as usize;
+            file[from..from + v["byteLength"].as_u64().unwrap() as usize].to_vec()
+        };
+        views.map(at).collect::<Vec<_>>()
+    };
+    assert!(images(&plain) == images(&tree), "the same rasters");
+}
+
+/// The label of a drum is on the front of its wall alone. A UV that jumped at a quarter turn gave
+/// a stripe of the label down each side.
+#[test]
+fn a_label_on_a_drum_leaves_no_stripe() {
+    let glb = output("drum-label");
+    let source = asset("reactor_drum_label.aitna");
+    let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb"])
+        .args([&source, Path::new("-o"), &glb])
+        .output()
+        .unwrap();
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let file = std::fs::read(&glb).unwrap();
+    let (doc, bin) = glb_json(&file);
+    let num = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+    let read = |accessor: &serde_json::Value, wide: usize, i: usize| -> Vec<f64> {
+        let a = &doc["accessors"][num(accessor)];
+        let view = &doc["bufferViews"][num(&a["bufferView"])];
+        let step = view.get("byteStride").map_or(4 * wide, num);
+        let at = bin + num(&view["byteOffset"]) + num(&a["byteOffset"]) + i * step;
+        let word = |k: usize| file[at + 4 * k..at + 4 * k + 4].try_into().unwrap();
+        (0..wide)
+            .map(|k| f64::from(f32::from_le_bytes(word(k))))
+            .collect()
+    };
+    let index = |accessor: &serde_json::Value, i: usize| {
+        let a = &doc["accessors"][num(accessor)];
+        let at = bin + num(&doc["bufferViews"][num(&a["bufferView"])]["byteOffset"]);
+        let at = at + num(&a["byteOffset"]);
+        match num(&a["componentType"]) {
+            5123 => {
+                u16::from_le_bytes(file[at + 2 * i..at + 2 * i + 2].try_into().unwrap()) as usize
+            }
+            _ => u32::from_le_bytes(file[at + 4 * i..at + 4 * i + 4].try_into().unwrap()) as usize,
+        }
+    };
+    let (mut on, mut off) = (0, 0);
+    for p in doc["meshes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|m| m["primitives"].as_array().unwrap())
+    {
+        let base =
+            &doc["materials"][num(&p["material"])]["pbrMetallicRoughness"]["baseColorTexture"];
+        if base.is_null() {
+            continue;
+        }
+        let image = &doc["images"][num(&doc["textures"][num(&base["index"])]["source"])];
+        let view = &doc["bufferViews"][num(&image["bufferView"])];
+        let at = bin + num(&view["byteOffset"]);
+        let img = aitna_core::png::decode_rgb8(&file[at..at + num(&view["byteLength"])]).unwrap();
+        for t in 0..num(&doc["accessors"][num(&p["indices"])]["count"]) / 3 {
+            let c = [0, 1, 2].map(|k| {
+                let i = index(&p["indices"], 3 * t + k);
+                let uv = read(&p["attributes"]["TEXCOORD_0"], 2, i);
+                (read(&p["attributes"]["POSITION"], 3, i), uv)
+            });
+            for (a, b) in [
+                (0.33, 0.33),
+                (0.1, 0.1),
+                (0.8, 0.1),
+                (0.1, 0.8),
+                (0.45, 0.45),
+            ] {
+                let w = [a, b, 1.0 - a - b];
+                let mix = |f: &dyn Fn(usize) -> f64| (0..3).map(|k| w[k] * f(k)).sum::<f64>();
+                let pos = [0, 1, 2].map(|n| mix(&|k| c[k].0[n]));
+                if pos[0].hypot(pos[2]) < 0.4 {
+                    continue; // a cap
+                }
+                // a facet with a jump in it shows a small mip, which is the mean of the label
+                let spread = |n: usize| {
+                    let of = |k: usize| c[k].1[n];
+                    of(0).max(of(1)).max(of(2)) - of(0).min(of(1)).min(of(2))
+                };
+                assert!(spread(0) < 0.3, "a facet has {} of the raster", spread(0));
+                let uv = [0, 1].map(|n| mix(&|k| c[k].1[n]).clamp(0.0, 0.999_999));
+                let (x, y) = (
+                    (uv[0] * f64::from(img.w)) as u32,
+                    (uv[1] * f64::from(img.h)) as u32,
+                );
+                let red = img.rgb[((y * img.w + x) * 3) as usize];
+                // the label is at angle 0, 0.8 rad to each side
+                let far = pos[2].atan2(pos[0]).abs();
+                if red > 230 {
+                    on += 1;
+                    assert!(far < 0.82, "the label at {far} rad from its centre");
+                } else {
+                    off += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        on > 5 && off > 5,
+        "{on} samples of the label, {off} of the drum"
+    );
 }
 
 /// The default raster grows for a fine pattern, up to a limit, and a raster that is too
@@ -1085,7 +1543,7 @@ fn a_brushed_metal_holds_each_line_in_a_strip() {
         std::fs::write(&source, text).unwrap();
         let out = dir.join("plate.glb");
         let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb", "--json"])
+            .args(["export", "glb", "--json", "--merge", "none"])
             .arg(&source)
             .arg("-o")
             .arg(&out)
@@ -1139,7 +1597,7 @@ fn a_break_writes_the_pieces_beside_the_model() {
         std::fs::write(&src, format!("s = shape {{\n{body}{brk}}}\n")).unwrap();
         let out = dir.join(format!("{name}.glb"));
         let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
-            .args(["export", "glb"])
+            .args(["export", "glb", "--merge", "none"])
             .arg(&src)
             .arg("-o")
             .arg(&out)
@@ -1360,4 +1818,124 @@ fn a_value_that_is_no_number_is_never_written() {
     }
     let src = format!("s = shape {{\n  {}\n}}", paint("3"));
     assert!(export_source("numbers", &src, &["--force"]).0);
+}
+
+/// `--merge` has three levels, and `parts` is the default. The pieces of a `break` never merge.
+#[test]
+fn the_merge_is_on_by_default_and_each_level_says_what_it_did() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-merge-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("fence.aitna");
+    let program = "
+let red: Material = material(base_colour: (1, 0, 0), density: 500)
+slat = shape {
+  part board = cube((0.1, 0.02, 1))
+  finish board with: red
+}
+fence = shape {
+  part row = linear(count: 3, offset: (0.2, 0, 0)) of { slat() }
+  part rail = box((-1, 0.02, 0), (1, 0.05, 0.1))
+  part gate = cube(0.3) |> move((3, 0, 0))
+  finish rail with: material(name: \"Rail\", base_colour: (1, 0, 0), density: 500)
+  finish gate with: red inside: red
+  param q: angle in 0..1 = 0
+  joint open = hinge gate to: (axis(segment((3, 0, 0), (3, 0, 1)))) -> a = q
+  animate q pingpong period: 2
+  break gate with: fracture(count: 4, seed: 1)
+}
+";
+    std::fs::write(&src, program).unwrap();
+    let run = |flags: &[&str]| {
+        let out = dir.join("fence.glb");
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb", "--clip", "swing=q"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .args(flags)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&[r.stdout, r.stderr].concat()).into_owned();
+        assert!(r.status.success(), "{said}");
+        let glb = std::fs::read(&out).unwrap();
+        let pieces = std::fs::read(dir.join("fence.pieces.glb")).unwrap();
+        (glb, pieces, said)
+    };
+    let names = |glb: &[u8]| -> Vec<String> {
+        let doc = glb_json(glb).0;
+        assert_eq!(doc["animations"][0]["name"], "swing");
+        let nodes = doc["nodes"].as_array().unwrap().iter();
+        nodes
+            .map(|n| n["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (none, pieces, said) = run(&["--merge", "none"]);
+    assert_eq!(
+        names(&none),
+        [
+            "open",
+            "row__0__board",
+            "row__1__board",
+            "row__2__board",
+            "rail",
+            "gate"
+        ]
+    );
+    assert!(!said.contains("merged"), "{said}");
+    let (default, also_pieces, said) = run(&[]);
+    assert_eq!(names(&default), ["open", "rail", "gate", "row__board"]);
+    assert!(said.contains("merged 5 draws to 3"), "{said}");
+    assert!(pieces == also_pieces && default == run(&["--merge=parts"]).0);
+    let (all, _, _) = run(&["--merge", "all"]);
+    assert_eq!(names(&all), ["open", "gate", "merged"]);
+
+    let (_, _, json) = run(&["--json"]);
+    let review: serde_json::Value = serde_json::from_str(json.lines().next().unwrap()).unwrap();
+    assert_eq!(review["merge"]["level"], "parts");
+    assert_eq!(review["merge"]["draws"], serde_json::json!([5, 3]));
+
+    let bad = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["export", "glb", "--merge", "some"])
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("parts, all, or none"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
+#[test]
+fn a_motion_that_a_glb_cannot_show_stops_the_export() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  \
+        part p = cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))\n  animate q pingpong period: 2\n}\n";
+    let (ok, err, file) = export_source("still_motion", src, &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    for part in [
+        "error E-ANIM-TARGET",
+        "part `p`",
+        "motion of `q`",
+        "shear",
+        "Use --force",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    let (ok, err, file) = export_source("still_motion_forced", src, &["--force"]);
+    assert!(
+        ok && file.is_some() && err.contains("WARNING E-ANIM-TARGET"),
+        "{err}"
+    );
+    let (ok, err, _) = export_source("still_motion_partial", src, &["--allow-partial"]);
+    assert!(!ok, "a lost part is another fault: {err}");
+    let size = src.replace(
+        "cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))",
+        "cyl(0.1 + 0.1 * q, 0.2)",
+    );
+    let (ok, err, file) = export_source("a_size_moves", &size, &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    assert!(ok && !err.contains("E-ANIM"), "{err}");
+    assert_eq!(
+        doc["animations"][0]["channels"][0]["target"]["path"],
+        "weights"
+    );
 }

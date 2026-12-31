@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:9662897d95fae37cd179bc6a41de5276ca6867422511e15517359a43bd55d68a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9662897d95fae37cd179bc6a41de5276ca6867422511e15517359a43bd55d68a",
+  "rel": "aitna/eval/programs/nested_mirror_probe.aitna"
+}

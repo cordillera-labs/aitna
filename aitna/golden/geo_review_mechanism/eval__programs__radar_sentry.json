@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.015724241357490287,
+      "depth": 0.0157242,
       "parts": [
         "arm",
         "dish"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.039437841385731254,
+      "depth": 0.0394378,
       "parts": [
         "dish",
         "turntable"

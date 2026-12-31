@@ -1,0 +1,19 @@
+let half = 2.5
+s = shape {
+  let b = cube(1)
+  part a = ring(count: 5 / 2, radius: 1) of { cube(0.1) }
+  part c = map(half) of { i -> cube(0.1) }
+  part d = grid(1.5, cols: 2.4, gap: 1) of { cube(0.1) }
+  part e = prism(6.5, 1, 1)
+  part f = b |> bevel(0.1, segments: 1.5)
+  part g = ngon(sides: 5.5, radius: 1)
+  part h = b
+  break h with: fracture(count: 7.5)
+  part i = b |> fracture(nx: 1.5, ny: 2)
+  part j = b |> panel(rows: 1.5, cols: 2) on (planar(normal: (0, 0, 1)) on b)
+  part k = scatter(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }
+  part l = linear(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }
+  part m = chain(count: 2.5) of { cube(0.1) }
+  joint t = spin c to: axis((0, 0, 1)) -> q: angle in 0..1 rest: 0
+  animate q loop over 0..1 period: 2 ease: steps(4.5)
+}

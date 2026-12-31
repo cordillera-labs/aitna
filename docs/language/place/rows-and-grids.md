@@ -43,6 +43,8 @@ repeated_parts = shape {
 - `on face` puts the copies on a face, and each one points out of it.
 - On a face, `spread: (8%..60%, 15%..85%)` says which part of the face to fill. `face @ (0.65..1, 0..1)` is a part of the face too.
 - `linear(count: 12) along route of { … }` follows a path, with both ends.
+- **The number of copies is a whole number, and nothing rounds it.** For copies at a fixed distance, write
+  `count: floor(length / step) + 1`. A function that gives a count says so: `fn slots(l: distance): count = floor(l / 0.1)`.
 - A list makes the copies take turns: `of [a, b]`.
 - All the copies together are one part, so one `finish` paints all of them.
 
@@ -52,6 +54,7 @@ See also: [Rings](rings.md), [Each copy different](each-copy-different.md).
 
 ```aitna wrong
 part bad = linear(count: 4, spacing: 0.1) of { cyl(0.01, 0.05) }   # E-ARG: in free space, `offset: (0.1, 0, 0)`
+part bad = linear(count: 0.5 / 0.2, offset: (0.2, 0, 0)) of { cube(0.05) }   # E-ARG: 2.5 copies; `count: floor(0.5 / 0.2)`
 part bad = grid(rows: 2, cols: 2, gap: (0.1, 0.1, 0.1)) of { sphere(0.01) }   # E-ARG: a grid has two directions
 part bad = linear(4, (0.1, 0, 0), cyl(0.01, 0.05))     # E-ARG: the body goes in `of { … }`
 ```
