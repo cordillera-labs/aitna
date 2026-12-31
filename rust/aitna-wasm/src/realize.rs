@@ -259,6 +259,9 @@ pub fn realize_glb_with_overlays(
                 "the quality must be low, standard, or high, not {quality:?}"
             ));
         };
+        if cfg!(not(feature = "editor")) && quality != Quality::Standard {
+            return fail("this bundle makes the quality standard only".into());
+        }
         let (base_dir, resolver) = match workspace(path, overlays_json) {
             Ok(w) => w,
             Err(e) => return fail(e),
@@ -750,6 +753,11 @@ fn export_meshes(
     body: &[aitna_core::ast::Stmt],
     at: &Fineness<'_>,
 ) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
+    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
+    // 70 kB of that bundle (brotli).
+    if cfg!(not(feature = "editor")) {
+        return Default::default();
+    }
     let Some(plain) = Plain::of(ir, at.quality) else {
         return Default::default();
     };
