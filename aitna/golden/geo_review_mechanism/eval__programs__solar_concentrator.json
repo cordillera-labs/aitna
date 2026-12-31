@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 1741,
+  "islands": 1668,
   "ok": true,
   "parts": [
     "beacon",
@@ -118,7 +118,7 @@
     "truck_trim",
     "turbine_hall"
   ],
-  "pieces": null,
+  "pieces": 522,
   "rel": "aitna/eval/programs/solar_concentrator.aitna",
   "shape": "solar_concentrator",
   "tier": "mechanism"

@@ -14,7 +14,7 @@
     "cleats__5__hardware",
     "float"
   ],
-  "pieces": 7,
+  "pieces": 1,
   "rel": "aitna/eval/programs/buoy_cleats.aitna",
   "shape": "buoy_cleats",
   "tier": "mechanism"

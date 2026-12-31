@@ -36,7 +36,7 @@
     "upper__right",
     "upper__shield"
   ],
-  "pieces": 1,
+  "pieces": 8,
   "rel": "aitna/gallery/bombe_chest.aitna",
   "shape": "bombe_chest",
   "tier": "mechanism"

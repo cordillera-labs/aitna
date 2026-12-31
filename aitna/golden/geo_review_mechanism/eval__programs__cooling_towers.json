@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 65,
+  "islands": 35,
   "ok": true,
   "parts": [
     "plinth",
@@ -32,7 +32,7 @@
     "tower_b__walkway_low",
     "tower_b__walkway_mid"
   ],
-  "pieces": 3,
+  "pieces": 9,
   "rel": "aitna/eval/programs/cooling_towers.aitna",
   "shape": "cooling_towers",
   "tier": "mechanism"

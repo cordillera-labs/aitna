@@ -21,7 +21,7 @@
     "train__3__rollers",
     "train__3__wheel"
   ],
-  "pieces": 1,
+  "pieces": 75,
   "rel": "aitna/gallery/planetary_gearbox.aitna",
   "shape": "planetary_gearbox",
   "tier": "mechanism"

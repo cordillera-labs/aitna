@@ -40,7 +40,7 @@
     "top__tube_bolts",
     "top__warning_lamps"
   ],
-  "pieces": 1,
+  "pieces": 3,
   "rel": "aitna/eval/programs/sensor_tower.aitna",
   "shape": "sensor_tower",
   "tier": "mechanism"

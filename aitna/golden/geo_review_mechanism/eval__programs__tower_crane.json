@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.2349380802315857,
+      "depth": 0.234938,
       "parts": [
         "cab_glass",
         "hook"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.23448132646285533,
+      "depth": 0.234481,
       "parts": [
         "cab_glass",
         "hook_cables"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.3754008316922588,
+      "depth": 0.375401,
       "parts": [
         "cab_shell",
         "hook_cables"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0799999233209457,
+      "depth": 0.0799999,
       "parts": [
         "cab_shell",
         "trolley"
@@ -42,27 +42,27 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.24583097082470176,
+      "depth": 0.245831,
       "parts": [
         "cab_shell",
         "yellow_super"
       ],
-      "rest": 0.1049999884267684,
+      "rest": 0.105,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.4000005729492598,
+      "depth": 0.400001,
       "parts": [
         "dark_super",
         "yellow_super"
       ],
-      "rest": 0.25000000000005174,
+      "rest": 0.25,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0662288680877348,
+      "depth": 0.0662289,
       "parts": [
         "hook",
         "pendants"
@@ -72,7 +72,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.11910247973786284,
+      "depth": 0.119102,
       "parts": [
         "hook",
         "trolley"
@@ -82,7 +82,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.028238653820879315,
+      "depth": 0.0282387,
       "parts": [
         "hook_cables",
         "pendants"
@@ -92,7 +92,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.04993685292291713,
+      "depth": 0.0499369,
       "parts": [
         "hook_cables",
         "yellow_super"
@@ -102,7 +102,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.10239791692478326,
+      "depth": 0.102398,
       "parts": [
         "pendants",
         "trolley"
@@ -112,12 +112,12 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.11000060929326341,
+      "depth": 0.110001,
       "parts": [
         "trolley",
         "yellow_super"
       ],
-      "rest": 0.05000001108273741,
+      "rest": 0.05,
       "suppressed": false
     }
   ],
@@ -138,7 +138,7 @@
     "trolley",
     "yellow_super"
   ],
-  "pieces": 6,
+  "pieces": 7,
   "rel": "aitna/eval/programs/tower_crane.aitna",
   "shape": "tower_crane",
   "tier": "mechanism"

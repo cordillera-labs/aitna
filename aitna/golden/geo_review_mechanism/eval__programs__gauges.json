@@ -30,7 +30,7 @@
     "ticks_alt_minor",
     "ticks_horizon"
   ],
-  "pieces": 7,
+  "pieces": 20,
   "rel": "aitna/eval/programs/gauges.aitna",
   "shape": "gauges",
   "tier": "mechanism"

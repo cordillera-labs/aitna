@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 141,
+  "islands": 140,
   "ok": true,
   "parts": [
     "beacon_left__foot_ring",
@@ -43,7 +43,7 @@
     "supply__tank",
     "supply__tray"
   ],
-  "pieces": 7,
+  "pieces": 33,
   "rel": "aitna/eval/programs/iris_hatch.aitna",
   "shape": "iris_hatch",
   "tier": "mechanism"

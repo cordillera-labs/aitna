@@ -27,7 +27,7 @@
     "legs__1__9__limb",
     "spine"
   ],
-  "pieces": 10,
+  "pieces": 30,
   "rel": "aitna/eval/programs/millipede_declared.aitna",
   "shape": "millipede_declared",
   "tier": "mechanism"
