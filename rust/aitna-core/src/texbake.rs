@@ -1555,6 +1555,19 @@ impl TexNode {
         }
     }
 
+    /// The operand `k` of a node, in the order of [`TexNode::children`], with no allocation.
+    fn child(&self, k: usize) -> &TexNode {
+        match (self, k) {
+            (TexNode::Mix(a, ..), 0) | (TexNode::Mix(_, a, _), 1) | (TexNode::Mix(_, _, a), 2) => a,
+            (
+                TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) | TexNode::Phase(a, b),
+                _,
+            ) => [a, b][k],
+            (TexNode::Smoothstep(t, ..) | TexNode::Clamp(t, ..) | TexNode::Remap(t, ..), _) => t,
+            _ => unreachable!("a leaf has no operand"),
+        }
+    }
+
     /// The inputs that the value depends on: the union over the leaves (ruling S2).
     /// `solid` selects the reading of a procedural leaf, as [`Sample::solid`] does.
     pub fn reads(&self, solid: bool) -> Reads {
@@ -2005,42 +2018,144 @@ fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
 /// RGB. A procedural leaf takes the SOLID reading when `s.solid` is set, else
 /// the 2-D reading at `s.puv`; an image leaf reads `s.uv`.
 pub fn sample_node_at(n: &TexNode, s: &Sample) -> [f64; 3] {
-    let zip = |a: &TexNode, b: &TexNode, f: fn(f64, f64) -> f64| {
-        let (a, b) = (sample_node_at(a, s), sample_node_at(b, s));
-        [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
-    };
+    node_at(n, s, &mut |k| sample_node_at(n.child(k), s))
+}
+
+/// The value of the node `n`, with `get(k)` the value of [`TexNode::child`] `k`.
+#[inline]
+fn node_at(n: &TexNode, s: &Sample, get: &mut dyn FnMut(usize) -> [f64; 3]) -> [f64; 3] {
     match n {
         TexNode::Const(c) => *c,
         TexNode::Leaf(spec) => leaf_at(spec, s, 0.0),
-        TexNode::Phase(leaf, by) => match &**leaf {
-            TexNode::Leaf(spec) => leaf_at(spec, s, luminance(sample_node_at(by, s))),
-            other => sample_node_at(other, s),
+        TexNode::Phase(leaf, _) => match &**leaf {
+            TexNode::Leaf(spec) => leaf_at(spec, s, luminance(get(1))),
+            _ => get(0),
         },
         TexNode::Image(grid, filter) => grid.sample(*filter, s.uv[0], s.uv[1]),
-        TexNode::Mix(a, b, m) => {
-            let (a, b) = (sample_node_at(a, s), sample_node_at(b, s));
-            let l = luminance(sample_node_at(m, s));
-            mix3(a, b, l)
+        // A mask is 0 over most of a worn surface. The value there is the first child, to the
+        // bit, and the second one costs nothing.
+        TexNode::Mix(..) => {
+            let l = luminance(get(2));
+            let a = get(0);
+            if l == 0.0 {
+                return a;
+            }
+            mix3(a, get(1), l)
         }
-        TexNode::Mul(a, b) => zip(a, b, |p, q| p * q),
-        TexNode::Add(a, b) => zip(a, b, |p, q| p + q),
-        TexNode::Sub(a, b) => zip(a, b, |p, q| p - q),
-        TexNode::Smoothstep(t, lo, hi) => {
-            let u = ((luminance(sample_node_at(t, s)) - lo) / (hi - lo)).clamp(0.0, 1.0);
+        TexNode::Mul(..) => {
+            let a = get(0);
+            if a == [0.0; 3] {
+                return a;
+            }
+            let b = get(1);
+            [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+        }
+        TexNode::Add(..) => {
+            let (a, b) = (get(0), get(1));
+            [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+        }
+        TexNode::Sub(..) => {
+            let (a, b) = (get(0), get(1));
+            [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+        }
+        TexNode::Smoothstep(_, lo, hi) => {
+            let u = ((luminance(get(0)) - lo) / (hi - lo)).clamp(0.0, 1.0);
             [u * u * (3.0 - 2.0 * u); 3]
         }
         // `min(max(v, lo), hi)`, Blender's Clamp MINMAX: defined for `lo > hi`
         // (it gives `hi`), where `f64::clamp` would panic.
         #[allow(clippy::manual_clamp)]
-        TexNode::Clamp(t, lo, hi) => [luminance(sample_node_at(t, s)).max(*lo).min(*hi); 3],
-        TexNode::Remap(t, lo, hi) => {
-            let c = sample_node_at(t, s);
-            [
-                lo + (hi - lo) * c[0],
-                lo + (hi - lo) * c[1],
-                lo + (hi - lo) * c[2],
-            ]
+        TexNode::Clamp(_, lo, hi) => [luminance(get(0)).max(*lo).min(*hi); 3],
+        TexNode::Remap(_, lo, hi) => get(0).map(|c| lo + (hi - lo) * c),
+    }
+}
+
+/// A texture expression that finds each distinct part of its tree ONCE for each sample. A `let`
+/// that a design uses in three layers is three equal subtrees, and a worn hull of
+/// `strike_craft` had 36 leaves of which 19 were different.
+///
+/// [`Shared::at`] gives the value of [`sample_node_at`], to the bit.
+pub struct Shared<'a> {
+    /// The distinct nodes, children first, so the root is the last one.
+    nodes: Vec<SharedNode<'a>>,
+}
+
+struct SharedNode<'a> {
+    node: &'a TexNode,
+    below: [usize; 3],
+    /// Its place in the values that one sample keeps, when more than one node reads it.
+    keep: Option<usize>,
+}
+
+/// The most values that one sample keeps. A node past them is found again for each reader.
+const KEPT: usize = 32;
+
+impl<'a> Shared<'a> {
+    pub fn new(root: &'a TexNode) -> Shared<'a> {
+        fn add<'a>(
+            n: &'a TexNode,
+            seen: &mut HashMap<String, usize>,
+            out: &mut Vec<SharedNode<'a>>,
+            readers: &mut Vec<usize>,
+        ) -> usize {
+            let mut below = [usize::MAX; 3];
+            for (slot, c) in below.iter_mut().zip(n.children()) {
+                *slot = add(c, seen, out, readers);
+            }
+            // The text of an `f64` in Rust reads back to the same bits.
+            let key = match n {
+                TexNode::Const(c) => format!("c{c:?}"),
+                TexNode::Leaf(spec) => format!("l{spec:?}"),
+                TexNode::Image(grid, f) => format!("i{:p}{f:?}", Arc::as_ptr(grid)),
+                TexNode::Phase(..) => format!("p{below:?}"),
+                TexNode::Mix(..) => format!("m{below:?}"),
+                TexNode::Mul(..) => format!("*{below:?}"),
+                TexNode::Add(..) => format!("+{below:?}"),
+                TexNode::Sub(..) => format!("-{below:?}"),
+                TexNode::Smoothstep(_, lo, hi) => format!("s{below:?}{lo:?},{hi:?}"),
+                TexNode::Clamp(_, lo, hi) => format!("k{below:?}{lo:?},{hi:?}"),
+                TexNode::Remap(_, lo, hi) => format!("r{below:?}{lo:?},{hi:?}"),
+            };
+            if let Some(&i) = seen.get(&key) {
+                return i;
+            }
+            for &c in below.iter().filter(|&&c| c != usize::MAX) {
+                readers[c] += 1;
+            }
+            out.push(SharedNode {
+                node: n,
+                below,
+                keep: None,
+            });
+            readers.push(0);
+            seen.insert(key, out.len() - 1);
+            out.len() - 1
         }
+        let (mut nodes, mut readers) = (Vec::new(), Vec::new());
+        add(root, &mut HashMap::new(), &mut nodes, &mut readers);
+        let twice = (0..nodes.len())
+            .filter(|&i| readers[i] > 1 && !matches!(nodes[i].node, TexNode::Const(_)));
+        for (place, i) in twice.take(KEPT).collect::<Vec<_>>().into_iter().enumerate() {
+            nodes[i].keep = Some(place);
+        }
+        Shared { nodes }
+    }
+
+    /// [`sample_node_at`] of the whole expression.
+    pub fn at(&self, s: &Sample) -> [f64; 3] {
+        self.value(self.nodes.len() - 1, s, &mut [None; KEPT])
+    }
+
+    fn value(&self, i: usize, s: &Sample, kept: &mut [Option<[f64; 3]>; KEPT]) -> [f64; 3] {
+        let n = &self.nodes[i];
+        if let Some(v) = n.keep.and_then(|k| kept[k]) {
+            return v;
+        }
+        let v = node_at(n.node, s, &mut |k| self.value(n.below[k], s, kept));
+        if let Some(k) = n.keep {
+            kept[k] = Some(v);
+        }
+        v
     }
 }
 
@@ -2979,6 +3094,75 @@ mod tests {
     #[test]
     fn an_image_that_loads_is_not_this_module_s_business() {
         assert!(spec_from_def(&json!({"image": "ok.png", "scale": 1.0}), true).is_none());
+    }
+
+    #[test]
+    fn a_shared_expression_gives_the_same_bits() {
+        let leaf = |kind: &str, scale: f64| TexNode::Leaf(spec(kind, scale));
+        let b = Box::new;
+        let mask = || {
+            let sum = TexNode::Add(
+                b(leaf("noise", 5.0)),
+                b(TexNode::Mul(
+                    b(TexNode::Const([0.6; 3])),
+                    b(leaf("noise", 0.8)),
+                )),
+            );
+            TexNode::Smoothstep(b(sum), 0.8, 0.9)
+        };
+        let worn = TexNode::Mix(
+            b(leaf("dots", 7.0)),
+            b(TexNode::Phase(b(leaf("wave", 3.0)), b(mask()))),
+            b(mask()),
+        );
+        let tree = TexNode::Sub(
+            b(TexNode::Mix(
+                b(worn.clone()),
+                b(TexNode::Remap(b(worn), 0.2, 0.7)),
+                b(mask()),
+            )),
+            b(TexNode::Mul(
+                b(TexNode::Clamp(b(mask()), 0.0, 0.5)),
+                b(leaf("checker", 4.0)),
+            )),
+        );
+        let shared = Shared::new(&tree);
+        assert!(
+            shared.nodes.iter().any(|n| n.keep.is_some()),
+            "nothing is shared"
+        );
+        let (mut zero, mut part) = (0, 0);
+        for i in 0..4000 {
+            let k = f64::from(i);
+            let p = [
+                k * 0.754_877 % 1.0,
+                k * 0.569_840 % 1.0,
+                k * 0.618_034 % 1.0,
+            ];
+            let solid = (i % 2 == 0).then_some(SolidAt {
+                p,
+                lo: [0.0; 3],
+                span: [1.0; 3],
+                n: [0.0, 0.0, 1.0],
+            });
+            let s = Sample {
+                uv: [p[0], p[1]],
+                puv: [p[0], p[1]],
+                solid,
+            };
+            assert_eq!(
+                shared.at(&s).map(f64::to_bits),
+                sample_node_at(&tree, &s).map(f64::to_bits)
+            );
+            // the value of a mix where its mask is 0, and where it is not
+            let m = sample_node_at(&mask(), &s)[0];
+            if m == 0.0 {
+                zero += 1
+            } else {
+                part += 1
+            }
+        }
+        assert!(zero > 100 && part > 100, "{zero} and {part}");
     }
 
     #[test]
