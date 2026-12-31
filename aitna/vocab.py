@@ -1184,6 +1184,19 @@ def arg_sort_error(kind, name, param, ann, sort):
     return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
 
 
+CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
+               "`clip wave = { animate swing once period: 2 }`")
+
+
+def clip_twice(name, a, b):
+    """Two clips of the assembly whose names in the file are equal. A path is the instances from
+    the root and the clip."""
+    def of(p):
+        return (f"the clip `{p[-1]}` of the instance `{'.'.join(p[:-1])}`" if len(p) > 1 else
+                f"the clip `{name}` of this shape")
+    return f"E-NAME: two clips get the name `{name}` in the file: {of(a)} and {of(b)}. Rename one of them"
+
+
 BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
 BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
               "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")

@@ -140,6 +140,17 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 }
 
 /// The texts of the errors of `break` (`vocab.py`).
+pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
+     `clip wave = { animate swing once period: 2 }`";
+/// Two clips of the assembly whose names in the file are equal. A path is the instances from the
+/// root and the clip.
+pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] if !inst.is_empty() => format!("the clip `{clip}` of the instance `{}`", inst.join(".")),
+        _ => format!("the clip `{name}` of this shape"),
+    };
+    format!("E-NAME: two clips get the name `{name}` in the file: {} and {}. Rename one of them", of(a), of(b))
+}
 pub(crate) const BREAK_SYNTAX: &str =
     "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
 pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \

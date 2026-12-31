@@ -162,6 +162,8 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
     period: Node = None            # seconds per cycle (timebase) — excl. with rate
     rate: Node = None              # cycles per second — excl. with period
     ease: Node = None              # Ease value shaping normalized progress (§9)
+    clip: str = ""                 # the `clip NAME = { … }` that holds the line; "" outside
+    clip_at: Optional[Tuple[int, int]] = None   # the line and column of that `clip`
 
 
 @dataclass

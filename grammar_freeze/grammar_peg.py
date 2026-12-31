@@ -883,7 +883,23 @@ def p_animate(toks, i):
             domain = r[0]; j = r[1]
         else:
             break
-    return (('animate', name, domain, mode, period, rate, ease), j)
+    return (('animate', name, domain, mode, period, rate, ease, None), j)
+
+
+def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
+    """The `animate` statements of the block, each with the name of the clip."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '{'):
+        return None
+    out, j = [], _skip_nl(toks, i + 4)
+    while not is_op(toks[j], '}'):
+        r = p_animate(toks, j) if is_word(toks[j], 'animate') else None
+        if not r:
+            return None
+        out.append(r[0][:-1] + (toks[i + 1].val,))
+        j = _skip_nl(toks, r[1])
+        if j == r[1] and not is_op(toks[j], '}'):
+            return None
+    return (out, j + 1) if out else None
 
 
 def _starts_bare_domain(t):
@@ -960,10 +976,11 @@ def p_shape_def(toks, i):
     j = _skip_nl(toks, j)
     stmts = []
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
-        r = p_shape_stmt(toks, j)
+        clip = is_word(toks[j], 'clip')                  # no reserved word: a statement only here
+        r = p_clip(toks, j) if clip else p_shape_stmt(toks, j)
         if not r:
             return None
-        stmts.append(r[0]); j = r[1]
+        stmts += r[0] if clip else [r[0]]; j = r[1]
         nj = _skip_nl(toks, j)
         if nj == j and not is_op(toks[j], '}'):
             return None                                  # stmts must be NEWLINE-separated

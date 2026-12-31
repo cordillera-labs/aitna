@@ -376,7 +376,10 @@ class Parser:
         while not self.at_sym("}"):
             if self.peek().kind == "EOF":
                 raise ParseError("unterminated shape body", t.line, t.col)
-            body.append(self.parse_shape_stmt())
+            if self._at_clip():
+                body += self.parse_clip()
+            else:
+                body.append(self.parse_shape_stmt())
             self._end_stmt()
         self.expect_sym("}")
         body = self._desugar_spins(body)
@@ -444,6 +447,37 @@ class Parser:
         if t.val == "breakable":
             raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
+
+    def _at_clip(self) -> bool:
+        """`clip` is no reserved word: it starts a statement only before a name or a `{`."""
+        return self.at_word("clip") and (self.peek(1).kind == "IDENT" or
+                                         self.peek(1).kind == "SYM" and self.peek(1).val == "{")
+
+    def parse_clip(self) -> List[A.Node]:
+        """`clip NAME = { animate … }`: the `animate` lines, each with the name of the clip. The
+        body of a shape stays flat, so each reader of its `animate` lines sees them."""
+        t = self.next()  # clip
+        bad = ParseError(vocab.CLIP_SYNTAX, t.line, t.col)
+        if self.peek().kind != "IDENT":
+            raise bad
+        name = self.next().val
+        for sym in "={":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        out = []
+        self._skip_newlines()
+        while not self.at_sym("}"):
+            if not self.at_word("animate"):
+                raise bad
+            st = self.parse_animate()
+            st.clip, st.clip_at = name, (t.line, t.col)
+            out.append(st)
+            self._end_stmt()
+        self.expect_sym("}")
+        if not out:
+            raise bad
+        return out
 
     def kind_name(self) -> str:
         kt = self.peek()

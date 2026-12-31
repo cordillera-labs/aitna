@@ -6088,7 +6088,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
-            StmtKind::Animate { name, mode, domain, period, rate, ease } => {
+            StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
                 }

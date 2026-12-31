@@ -2153,6 +2153,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    crate::anim::one_clip_for_each_name(body, &joints)?;
 
     // ---- the ATTACH SKIP DOUBLING (`evaluator.py:5173–5179`) ----
     // A shape whose body carries an `attach` gets EVERY skip row recorded TWICE.
@@ -5050,7 +5051,7 @@ fn shape_channels(
     for a in crate::anim::shape_animations(body, &mut env) {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
-            j.animate = Some(crate::ir::Stamp(std::rc::Rc::new(a)));
+            j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
         }
     }
     let mut out = Vec::new();
@@ -5062,6 +5063,7 @@ fn shape_channels(
             period,
             rate,
             ease,
+            clip,
         } = &st.kind
         else {
             continue;
@@ -5095,6 +5097,7 @@ fn shape_channels(
             domain: dom.map(|(lo, hi)| vec![lo, hi]),
             period: period_v,
             ease: ease_v,
+            clip: clip.as_ref().map(|c| c.name.clone()),
         });
     }
     Ok(out)
@@ -6114,7 +6117,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         extra,
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
-        animate: None,
+        animate: Vec::new(),
         place: j.place,
     }
 }
@@ -8232,8 +8235,8 @@ fn harvest_copy(
         let _ = outer_extra; // still read by the PART branch above (doubly nested part)
         // The unit that has the joint decides, one time: a joint that a param of this shape
         // drives has the motion of that param.
-        let animate =
-            sj.animate.clone().filter(|_| sj.id.contains("::") || drivers.is_empty());
+        let kept = sj.id.contains("::") || drivers.is_empty();
+        let animate = (sj.animate.iter().filter(|_| kept)).map(|s| s.of_instance(instance_id)).collect();
         joints.push(JointNode {
             id: local_name,
             part: local_part,
