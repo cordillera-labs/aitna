@@ -8403,3 +8403,26 @@ check of the domain, and that check does not follow a `let`. It now leaves only 
 **The repair.** `picks::prepare` puts the number of the option in the place of its name, in both kernels. Each command and the editor come
 through it. A number and a rational text (`"1/3"`) stay legal. A wrong name lists the names, and `--params 'size=large'` says that the
 option takes JSON, with an example. `aitna/test_picks.py` holds it: `LAWS` and `VALUES`.
+
+## AF-481 — a clip compiles the model for each key when a `fn` of the shape reads its clock, or when an instance is a mirror image
+
+**Kind:** speed · the Rust exporter and the live view · found with a large model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** One compile gives the joints at all keys where the channel reaches DOFs and arguments of instances alone
+(`dof_reach::dof_only`). Three things that change no more than this refused it:
+
+- **A `fn` inside the shape that reads the clock.** `fn side_at(x: Scalar): Scalar = x + 0.3 * a`, where `a` is a `let` of the clock, was a
+  refusal as such. Now a CALL of it is a read of the clock, and the place of the call decides, as for a `let` (`dof_reach::Reads`).
+- **A rigid pose that the channel changes**, `cube(0.1) |> rotx(tilt)`. No joint rest reads the place of a part, so the joints need one
+  compile, unless something reads that place: a `to:`, a `by:`, an `attach`, a surface on the part (`dof_reach::place_unread`).
+- **`arm(bend: b) |> scale((-1, 1, 1))`**, the other side of a machine, and an instance that a `let` holds. The compile for the joints alone
+  kept each part of such a shape. A `scale` is a matrix that no geometry decides, so the shape loses its parts now. `align` and
+  `rotate(…, about: center)` measure the instance, and it stays complete there.
+
+| `aitna export glb --keys 192`, a machine with two arms | Compiles before | After |
+|---|---|---|
+| joints alone, a mirrored arm, a `fn` that reads the clock | 197 | 2 |
+| and a mount that the clock turns with `rotx` | 588 | 394 |
+
+**Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
+parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.

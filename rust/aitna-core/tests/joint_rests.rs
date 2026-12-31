@@ -181,6 +181,42 @@ fn the_bake_of_tower_crane_runs_one_compile_per_coupled_channel() {
     assert_eq!(t.stage_calls(Stage::Evaluate), 2);
 }
 
+/// A machine with two arms, one a mirror image, and a `fn` that reads the clock (AF-481).
+/// One compile gives the joints at all keys, also with a mount that the clock turns.
+#[test]
+fn the_clip_of_a_machine_with_two_sides_runs_one_compile_for_the_joints() {
+    let hinge = "to:(axis(segment((0, 0, 0), (0, 1, 0))))";
+    let file = |tilt: &str, right: &str| {
+        format!(
+            "arm = shape {{\n  param bend: angle = 0\n  param tilt: angle = 0\n  part base = cube(0.1){tilt}\n  \
+             part fore = cyl(0.05, 0.4)\n  part plate = cube(0.05)\n  joint swing = hinge base {hinge} -> t = bend / 2\n  \
+             joint elbow = hinge fore {hinge} -> t = bend\n}}\n\
+             machine = shape {{\n  param t: ratio in 0..1 = 0\n  let a: Scalar = min(max(t / 0.4, 0), 1)\n  \
+             fn side_at(x: Scalar): Scalar = x + 0.3 * a\n  part body = cube(1)\n  \
+             part right = arm(bend: side_at(0.2){right}) |> move((0.6, 0, 0.5))\n  \
+             part left = arm(bend: side_at(0.1)) |> scale((-1, 1, 1)) |> move((-0.6, 0, 0.5))\n  \
+             part lid = cube(0.1)\n  joint turn = hinge lid {hinge} -> r = side_at(0.2)\n  \
+             animate t loop period: 4\n}}\n"
+        )
+    };
+    let r = Resolver::default();
+    let clip = |src: &str| {
+        let prog = prog_of(src);
+        let (body, base) = (shape_of(&prog, "machine"), Params::new());
+        let ir = compile_static_with_params("machine", body, src, None, &base, &prog, None, &r).unwrap();
+        let (clip, t) = collect(native_clock, || {
+            aitna_core::anim::bake_clip("machine", body, src, None, &base, &prog, None, &r, &ir, aitna_core::anim::KeyRate::Count(192))
+        });
+        assert!(clip.unwrap().animates());
+        (t.stage_calls(Stage::Evaluate), t.joint_rests.alone)
+    };
+    assert_eq!(clip(&file("", "")), (1, 1));
+    // The joints take two: their own and one more full compile to compare. The mount is a
+    // part that moves, so it needs the others.
+    let (_, joints) = clip(&file(" |> rotx(tilt)", ", tilt: a"));
+    assert!(joints <= 3, "{joints} compiles for the joints");
+}
+
 /// A shape with one driven slide. `{…}` marks the places a case fills in.
 fn program(file: &str, body: &str, dof: &str) -> String {
     format!(
@@ -233,6 +269,12 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
         // `fn`s: of the shape, with a block, with the name of the param as a parameter
         ("fn f(x: Scalar): Scalar = x * q\n  fn g(p: Scalar): Scalar = { let m = f(p)  result m * m }", "g(p) + f(x: p)", &[]),
         ("let k = { let m = p  result m * 2 }", "k", &["k"]),
+        // `fn`s that read the param, or a `let` of it, or another such `fn`
+        ("fn f(x: Scalar): Scalar = x * p\n  let k = f(2)", "p + k", &["k"]),
+        ("let k = p * p\n  fn f(x: Scalar): Scalar = { let m = x + 0.3 * k  result m }\n  \
+          fn g(x: Scalar): Scalar = f(x) + q", "g(0.2)", &["k"]),
+        ("fn f(x: Scalar): Scalar = 3 + x * p\n  \
+          finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: f(1))", "p", &[]),
         // materials: in the `finish`, through `let`s, in a cycle, from a scalar `let`
         ("finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + p * p)", "p", &[]),
         ("let g = p * p\n  let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + g)\n  let n = m\n  \
@@ -315,7 +357,6 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Geometry, "", "anchor a = p.f(1)".into(), "p"),
         // beside the argument of an instance: its pose, the frames of its copies, a
         // local that hides a name
-        (Geometry, sub, "part g = sub(x: p) |> move((p, 0, 0))".into(), "p"),
         (Geometry, sub, "part g = ring(count: 2, radius: 1 + p) of { i -> sub(x: p * i) }".into(), "p"),
         (Geometry, sub, "part g = ring(count: 2, radius: 1) of { i -> let q = p\n  let q = i\n  result sub(x: q) }".into(), "p"),
         (Relief, "", format!("surface m = disc(0.1) on {face}\n  emboss m depth:(0.01 + p * 0.001)"), "p"),
@@ -331,7 +372,12 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Finish, "", "finish (planar(normal: (p, 0, 1)) on cart) with:material(name: \"m\", base_colour: (1, 0, 0))".into(), "p"),
         // a material that something else than a `finish` reads
         (Arithmetic, "", "let m = material(name: \"m\", base_colour: (p, 0, 0))".into(), "m"),
-        (Fn, "", "fn f(x: Scalar): Scalar = x * p\n  let k = f(2)".into(), "p + k"),
+        // a `fn` that reads the param, where its call is no DOF and no argument
+        (Geometry, "", "fn f(x: Scalar): Scalar = x * p\n  part g = cube((f(2) + 1, 1, 1))".into(), "p"),
+        (Attach, "", on(&format!("fn f(x: Scalar): Scalar = x * p\n  attach arm to:{face} at:(f(1), 0.5)")), "p"),
+        (FreeDof, "", on("fn f(x: Scalar): Scalar = x * p\n  joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t: angle in 0..1 rest: f(1)"), "p"),
+        (Arithmetic, "", "fn f(x: Scalar): Scalar = if(p < 0.5, x, 2)\n  let k = f(2)".into(), "p + k"),
+        (Declaration, "", "fn f(x: Scalar): Scalar = x * p\n  fn f(x: Scalar): Scalar = x".into(), "f(1)"),
         (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
         (Arithmetic, "", "fn f(x: Scalar): Scalar = (x < 0.5) * 2".into(), "f(p)"),
         (Arithmetic, "fn f(x: Scalar): Scalar = clamp(x, 0, 1)", String::new(), "f(p)"),
@@ -411,6 +457,14 @@ arm = shape {
   joint out = slide leaf to:(segment((0, 0, 0), (0.6, 0, 0))) -> d = wave(half)
   joint run = travel rider to:(arc((0, 0, 0), 0.5, 0, 1)) -> s = x
 }
+tilt = shape {
+  param z: distance = 0
+  part foot = cube(0.1)
+  part mount = cube(0.1) |> rotx(z) |> move((0, z, 0))
+  part end = tip(y: 0.5) |> rotx(z)
+  joint spin = hinge mount to:(segment((0, 0, 0), (1, 0, 0))) -> t = z
+  finish mount with:material(base_colour: (1, 0, 0))
+}
 ";
 
 /// The joints of an instance, through each form that the harvest takes.
@@ -421,6 +475,10 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
         ("part g = arm(x: p)".to_string(), 8),
         ("part g = arm(p)".into(), 8),
         ("let k = p * 2\n  part g = arm(x: k + q)".into(), 8),
+        // a `fn` that reads the param, in an argument and in a block
+        ("fn at(y: Scalar): Scalar = y + p\n  part g = arm(x: at(q))".into(), 8),
+        ("fn at(y: Scalar): Scalar = y + p\n  \
+          part g = map(count: 2) of { i -> let a = at(i)  result arm(x: a * a) }".into(), 16),
         // a pose, a mirror, and a scale that stretches each slide
         ("part g = arm(x: p) |> rotz(0.3) |> move((1, q, 0))".into(), 8),
         ("part g = arm(x: p) |> scale(2)".into(), 8),
@@ -437,6 +495,11 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
         ("part g = map(count: 2) of { i -> let a = p + i\n  let b = a * a\n  result arm(x: b) }".into(), 16),
         ("part g = map(count: 2) of { i -> let a = p * i  result ring(count: 2, radius: 1) of { j -> \
           let b = a + j  result arm(x: a + b) } }".into(), 32),
+        // the param moves the instance as one body, and a part inside it
+        ("part g = arm(x: p) |> rotz(p) |> move((p, 0, q))".into(), 8),
+        ("let far = (0, p, 0)\n  part g = arm(x: q) |> scale(2) |> move(far)".into(), 8),
+        ("part g = tilt(z: p)".into(), 3),
+        ("part g = ring(count: 2, radius: 1) of { i -> tilt(z: p * i) }".into(), 6),
         // a subject that an `attach` or a `by:` seats
         (format!("attach arm(x: p) to:({face} @ center) by:foot"), 8),
         (format!("joint j = spin arm(x: p) to:({face} @ center) by:foot -> t = p"), 9),
@@ -462,6 +525,18 @@ fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
                  joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
     for body in [
         "part g = arm(x: 0, size: 0.1 + p * p)",
+        // a size that the param changes stretches the slides, under a turn too
+        "part g = arm(x: 0.1) |> scale(1 + p * p)",
+        "part g = arm(x: 0.1) |> rotz(p) |> scale((1, 2, 3))",
+        // the place of the posed part is read: by a segment, by a seat, through the instance
+        "part g = cube(0.1) |> move((0, p, 0))\n  surface face = planar(normal: (0, 0, 1)) on g\n  \
+         part hat = cube(0.1)\n  attach hat to:(face @ center)",
+        "part g = tilt(z: p)\n  surface face = planar(normal: (0, 0, 1)) on g\n  \
+         part hat = cube(0.1)\n  attach hat to:(face @ center)",
+        "part g = arm(x: 0.1) |> rotate(p, (0, 0, 1), about: center)",
+        // a pose that fails at one value: the part and its joint are not there
+        "part g = cube(0.1) |> move((1 / p, 0, 0))\n  \
+         joint j = hinge g to:(segment((0, 0, 0), (0, 0, 1))) -> t = q",
         "part g = mid(z: p)",
         "part g = ring(count: 2, radius: 1) of { i -> mid(z: p * i) }",
         // the default of the sub-shape reads the param that the call moves
@@ -576,6 +651,19 @@ fn a_nested_shape_keeps_what_the_compile_is_read_for() {
     let read = "  part one = leg(q: a)\n  anchor top = planar(normal: (0, 0, 1)) on one\n  part hat = cube(0.1)\n  \
                 joint turn = hinge hat to:(top @ center) -> t = a";
     assert_eq!(slim(read, true), all);
+    // a pose is a matrix, and a size that no param reaches is one too: both sides of a machine
+    for pose in ["scale((-1, 1, 1)) |> move((1, 0, 0))", "scale(size) |> rotz(1)", "scale(wide(2))"] {
+        let sides = format!(
+            "  let size = 2\n  fn wide(x: Scalar): Vec3 = (x, 1, 1)\n  part one = leg(q: a)\n  \
+             part two = leg(q: a) |> {pose}\n  let made = leg(q: a) |> {pose}\n  part three = made"
+        );
+        assert_eq!(slim(&sides, true), ["shin"], "{pose}");
+        assert_eq!(slim(&sides, false), ["shin", "grow"], "{pose}");
+    }
+    // these measure the instance
+    for pose in ["rotate(1, (0, 0, 1), about: center)", "align(z: min)"] {
+        assert_eq!(slim(&format!("  part one = leg(q: a) |> {pose}"), true), all, "{pose}");
+    }
     // the channel moves the instance as one body, so each part of it moves
     let moved = "  part one = leg(q: a) |> move((a, 0, 0))";
     assert_eq!(slim(moved, false), all);
