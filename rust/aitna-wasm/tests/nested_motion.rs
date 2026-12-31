@@ -300,3 +300,24 @@ fn a_ready_made_instance_of_a_module_keeps_its_rig_and_its_names() {
     };
     assert_eq!(place("kit.one"), place("kit.u() |> move((0.5, 0, 0))"));
 }
+
+/// The editor builds a design with the value that a clock has on screen. The clock stays a
+/// channel of that build and of its export (AF-450).
+#[test]
+fn a_clock_with_a_value_is_still_a_channel() {
+    let src = "u = shape {\n  param q: ratio in 0..1 = 0.25\n  part a = cube(0.1) |> move((0, 0, q))\n  animate q pingpong period: 2\n}\n\
+               s = shape {\n  part c = u()\n}\n";
+    let copies = |params: &str| {
+        let wire = aitna_wasm::ir_wire(src, "s.aitna", params, "{}").expect("a compile");
+        serde_json::from_str::<Value>(&wire).unwrap()["copies"].clone()
+    };
+    let rest = copies("{}");
+    assert_eq!(rest["channels"][0]["name"], "u.q");
+    assert_eq!(rest["params"]["u.q"]["default"], 0.25);
+    assert_eq!(copies(r#"{"u.q": 0.7}"#), rest);
+
+    let joint = format!("{UNIT}s = shape {{\n  part c = u()\n}}\n");
+    let wire = aitna_wasm::ir_wire(&joint, "s.aitna", "", "{}").expect("a compile");
+    let row = &serde_json::from_str::<Value>(&wire).unwrap()["copies"]["channels"][0];
+    assert_eq!((&row["name"], &row["period"]), (&"c::j".into(), &2.0.into()));
+}

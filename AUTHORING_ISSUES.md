@@ -7473,6 +7473,23 @@ drives a joint (`-> a = flex`) and for one in a material. AF-416 repaired the li
 
 **Still open:** the live view of the editor plays no channel of a copy, by a joint or by a param.
 
+## AF-450 — the live view of the editor plays no motion of a copy
+
+**Kind:** a view that differs from the export, with no message · editor and viewer · found with AF-448 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31).** `ide/test/browser/part-motion.test.mjs`, "each motion of a copy plays".
+
+A shape that moves by itself stood still in the editor when another shape held a copy of it. It was the same for a joint,
+a place, a size and a colour. The export had the motion (AF-416, AF-448).
+
+The editor made its channels from the `channels` of the wire, which has those of the outermost shape alone. The
+tables of the core had the copies already. The envelope of a compile now has `copies` beside the asset, with their
+`channels` and `params`, and `withCopies` in `ide/shared/session-worker.js` puts them on the asset. The wire format does
+not change.
+
+A clock with a value was no clock before: a compile with `gun.flex = 0.7` gave no channel for it, so an export
+that follows a paused view would lose the motion. The compile now lists each clock always.
+
 ## AF-451 — a ready-made instance of a module stops the export
 
 **Kind:** `aitna check` accepts it and the build refuses it · Rust; the Blender reference built it · found with the test of

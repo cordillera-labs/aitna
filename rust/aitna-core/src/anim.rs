@@ -661,6 +661,8 @@ pub(crate) struct Clock {
     domain: Option<(f64, f64)>,
     paints: bool,
     reach: PartReach,
+    /// The meta of the param, as the wire has it for a param of the outermost shape.
+    param: serde_json::Value,
 }
 
 impl Clock {
@@ -710,6 +712,7 @@ pub(crate) fn clocks_of(
     }
     let params = param_metas(body, &mut env);
     let mats = material_drivers(body);
+    let rows = crate::compile::shape_params(body, program, imports).unwrap_or_default();
     let clock = |a: RawAnim| {
         let name = names.get(&a.name)?.clone();
         let (kind, domain) = params.get(&a.name).cloned().unwrap_or((None, None));
@@ -719,10 +722,28 @@ pub(crate) fn clocks_of(
             domain: a.domain.or(domain),
             paints: mats.contains(&a.name),
             reach: part_reach(body, program, imports.all(), &a.name),
+            param: rows[&a.name].clone(),
             line: crate::ir::Stamp(std::rc::Rc::new(a)),
         })
     };
     shape_animations(body, &mut env).into_iter().filter_map(clock).collect()
+}
+
+/// The channels that the copies in `ir` have, for a client that plays the model: the rows of
+/// `channels` and of `params` that the wire has for the outermost shape alone. `None` when no
+/// copy moves by itself.
+pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
+    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>| {
+        serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period })
+    };
+    let joints = ir.joints.iter().filter(|j| j.id.contains("::")).filter_map(|j| {
+        let line = &j.animate.as_ref()?.0;
+        Some(row(&j.id, line, j.sweep(line.domain)))
+    });
+    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain));
+    let channels: Vec<_> = joints.chain(clocks).collect();
+    let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
+    (!channels.is_empty()).then(|| serde_json::json!({ "channels": channels, "params": params }))
 }
 
 /// The channels of the clocks of `ir`. A clock that turns a joint and paints is two

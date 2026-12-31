@@ -1050,7 +1050,7 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
 /// does NOT shift a param's declared meta). A default and a domain read the names
 /// of the file and of its imports.
-fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Value, String> {
+pub(crate) fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Value, String> {
     let mut env = imports.env(body, HashMap::new(), program);
     let mut out = Map::new();
     for st in body {
@@ -8066,12 +8066,15 @@ fn harvest_copy(
 
     // the imports of the SUB-SHAPE's own file, for its ports and its finishes
     let imports = Imports::load(program, home.base_dir, home.resolver);
-    if at.is_empty() {
-        let own = crate::anim::clocks_of(sub_body, program, &imports, &clock_of);
-        for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
-            if !parent_env.clocks.contains(&c) {
-                parent_env.clocks.push(c);
-            }
+    let new: HashMap<String, String> = clock_of
+        .iter()
+        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock))
+        .map(|(p, clock)| (p.clone(), clock.clone()))
+        .collect();
+    let own = crate::anim::clocks_of(sub_body, program, &imports, &new);
+    for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
+        if parent_env.clocks.iter().all(|k| k.name != c.name) {
+            parent_env.clocks.push(c);
         }
     }
 
