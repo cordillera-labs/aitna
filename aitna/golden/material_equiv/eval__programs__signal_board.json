@@ -8,7 +8,7 @@
         {
           "area": 0.00466941783,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.230399963,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "board_face",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 0.157959763,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.203424518,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

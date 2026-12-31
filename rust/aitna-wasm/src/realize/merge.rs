@@ -49,6 +49,8 @@ impl Merge {
         let mut streams: Vec<&dyn Stream> = vec![&p.pos, &p.normals];
         streams.extend(p.uvs.iter().map(|u| u as &dyn Stream));
         streams.extend(p.tangents.iter().map(|t| t as &dyn Stream));
+        // two corners that are equal at rest can part when the shape changes
+        streams.extend(p.targets.iter().flatten().map(|t| t as &dyn Stream));
         Merge::new(p.pos.len(), &streams)
     }
 

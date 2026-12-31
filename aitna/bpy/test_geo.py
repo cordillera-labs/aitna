@@ -2649,7 +2649,7 @@ def test_loft_sheet_and_chart():
             o = build(f"t = shape {{\n  part p = {e}\n  finish p.{side} with: "
                       f"material(base_colour: (1, 0, 0))\n}}")["p"]
             got = [p for p in o.data.polygons
-                   if o.data.materials[p.material_index].name.startswith("aitna_finish")]
+                   if o.data.materials[p.material_index].name.startswith("p_finish")]
             (PASS if got and all(p.normal.dot(want) * sign > 0.999 for p in got)
              and sum(p.area for p in got) > 0.55 else FAIL).append(
                 f"slab side: .{side}, {nm} — {[tuple(p.normal) for p in got][:2]}")
@@ -3016,8 +3016,7 @@ lists = shape {
                 m = ob.data.materials[p.material_index].name
                 out[m] = out.get(m, 0.0) + p.area
             return {k: round(v, 5) for k, v in out.items()}
-        # `whole` takes the first two names: a part paints before a region
-        clay, r, g = "aitna_clay", "aitna_finish.002", "aitna_finish.003"
+        clay, r, g = "aitna_clay", "r", "g"
         want = {"plain": {clay: 25.0, r: 3.0, g: 2.0},
                 "bank__0__body": {clay: 4.0, r: 1.0, g: 1.0},
                 "bank__1__body": {clay: 4.0, g: 1.0, r: 1.0},
@@ -6438,7 +6437,7 @@ bad = shape {
 
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
-    # a runtime palette inherits by name; an anonymous finish keeps the default name.
+    # a runtime palette inherits by name; a material with no `name:` has the name of its `let`.
     from aitna.parser_postfreeze import parse as _parse
     src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     try:
@@ -6451,7 +6450,7 @@ def test_material_name_slot():
         anon = by["lamp"].data.materials[0].name
         # Blender may suffix a duplicate name with .001 — match the stem.
         named_ok = named.split(".")[0] == "FrostWhite"
-        anon_ok = anon.split(".")[0] == "aitna_finish"
+        anon_ok = anon.split(".")[0] == "plain"
         if named_ok and anon_ok:
             PASS.append("materials: name: carries onto the bpy/GLB material slot")
         else:

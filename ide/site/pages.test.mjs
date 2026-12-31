@@ -121,8 +121,8 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   });
   const red = [0.24, 0.028, 0.014];
   assert.deepEqual(now.looks[painted[0]], red);
-  assert.deepEqual(now.looks.aitna_decal, red, "the paint below the stencil");
-  assert.deepEqual(now.looks.aitna_finish, before.looks.aitna_finish, "the oak inside stays");
+  assert.deepEqual(now.looks["walls_finish.001"], red, "the paint below the stencil");
+  assert.deepEqual(now.looks.oak, before.looks.oak, "the oak inside stays");
   await page.waitForTimeout(1500);
   assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
   assert.equal((await looks(page)).made, before.made, "no new pieces");
