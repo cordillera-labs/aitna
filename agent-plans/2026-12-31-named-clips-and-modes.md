@@ -240,6 +240,25 @@ the GLB (AF-66), so two authors moved the lamp instead; the docs must say that j
 
 Step 3 of the eval (repair) did not run. It needs the messages, so it runs with step 3 of section 7.
 
+### 6.2 The set of joints, with the word `joint_group` (round r60, 2026-12-31)
+
+Five separate cloud sessions, cold, one shot, with one page of docs in the prompt. Nothing was checked or played.
+
+| author | brief | result |
+|---|---|---|
+| Sonnet, Haiku | robot with two arms, two ways of use | the right joints 2 of 2. Haiku cut the waist to ±0.4 in both sets, and the brief says that it moves freely |
+| Sonnet, Haiku | workshop arm: one way with the blade in, one with the boom held upright and a quarter turn | 2 of 2, with `boom_lift = 0.25◌` and `base_turn over 0..0.25◌` |
+| Haiku | crane, all joints together | no set written, which is right |
+
+**A fault of the design.** Both authors of the workshop arm saw that section 2 tests each joint alone, with the others at
+rest. The blade alone, with the boom level at rest, hits the rack. The brief calls that normal, and no set can say so.
+Sonnet changed the rest pose of the model to pass the review. Proposal: a joint that stands in a set is tested in its
+sets and in the clips, and not alone. A joint that no set names is tested alone. The knee through its own thigh is still
+found, because its set takes its full range.
+
+The docs must say: `clip` and the set stand in the shape body; an entry is the name of a joint or a param; a held value
+can be an expression; `pingpong` is legal in a clip; what a rest pose does to the test.
+
 ## 7. The steps
 
 | step | content | needs |
@@ -254,5 +273,9 @@ Step 3 of the eval (repair) did not run. It needs the messages, so it runs with 
 ## 8. Open questions for the user
 
 1. RULED 2026-12-31: a clip is a block, `clip NAME = { animate … }`. `clip NAME {` is an error whose text gives the repair.
-2. OPEN: the word for the set of joints. The user finds `mode` vague. Candidates: `motion` (the word of both clean
-   authors), `control`, `together`. The form `WORD NAME = [ … ]` is recommended and waits with the word.
+2. OPEN: the word for the set of joints. The user chose `joint_group` and then disliked the underscore: no statement word
+   has one. Candidates: `joint group` (recommended; `import std` has two words too), `joints`, `motion`.
+3. OPEN: a joint that stands in a set is not tested alone (6.2).
+4. OPEN: four choices of the build of `clip`: a joint that a clip does not name stays at rest; a clip with a `once` line plays
+   one time and its loops run until it ends; one joint in a clip and outside the clips is an error; the clip of an instance
+   is `INSTANCE__CLIP`, and copies play together.
