@@ -1305,3 +1305,12 @@ Whole export in headless Chromium on 4 cores, with the peak memory of the page:
 and writes. The software drawing of the page took about one of the four cores, so a machine with a graphics card can gain more; nobody measured one.
 
 **Trigger:** the bake on one core is as fast as it gets, and a long bake still takes over 15 s.
+
+## A texture detail that knows what the eye can see (2026-12-31)
+
+`--texture-detail high` gives `glass_paperweight` a file of 9.4 MB, and 2.3 MB at `standard`. The picture is the same: the pattern is black felt
+under glass. The loss of `raster_budget.rs` compares the values of the pattern, and it does not know the light, the glass or how dark a colour is.
+
+**Why not now.** One model shows it, and only at `high`. A rule for dark colours could take detail from a dark wood that a viewer looks at.
+
+**Trigger.** A second model whose file grows two times or more for a picture with no visible change.

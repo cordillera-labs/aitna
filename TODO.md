@@ -36,7 +36,7 @@ BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` an
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-## 2026-12-31 — the detail of an export (branch `feat/two-details`)
+## 2026-12-31 — the detail of an export (MERGED)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
@@ -44,6 +44,11 @@ Blender names and the export panel of the editor are built.
 **Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
 a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
 the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+QUEUED, after the two branches that make a bake faster: **`--texture-size 8192`**. The user: "if somebody wanted 8K for some reason, they could ask
+for it." The option ends at 4096 today. `N` stays the LARGEST size. The report names each material that got less than `N`, with the reason, and the
+budget of the file does not cut a size that the author gives. The browser refuses 8192 with a message when its memory cannot hold it, and
+never takes a smaller size in silence. Measure it on `bombe_chest`: the time, the memory of the process, the file and the graphics memory.
 
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
