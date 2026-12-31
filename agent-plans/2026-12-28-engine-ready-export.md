@@ -171,8 +171,49 @@ is the fastest to draw. `layers` is off by default. `--variants` is a proposal a
 The pictures of the marks and their cover are those that the live view makes for an instant
 pick, so the live view comes first.
 
-Open: Q6, the distance of the thin mesh. It must hold the rule of `W-ZFIGHT` at the view distance of the target.
-Q7, a mark over a seam of a moving group: cut at the seam, or refuse.
+#### Design of `--decals layers`, from a measured prototype (2026-12-31, UNRATIFIED)
+
+The prototype is a script that writes the GLB; no code of the export exists. "Lost" is the part of the mark that the host hides:
+the worst of up to 10 views, from 0° to 84° off the normal, with a near plane of 0.1 m.
+
+1. **The mesh is the faces of the host, cut to the box of the mark in the development of the host** (`decal.rs`: the plane of a flat face, the
+   unrolled wall of a cylinder). A flat rectangle covers a hole, spans the grooves between the boards of
+   `breakable_crate`, and leaves the wall of `reactor_drum_label`. The cut costs 12 triangles on the crate, 52 on the drum and 111 on a plate with two holes.
+2. **The mesh stands in front of the host.** The same vertices with no distance work in three.js (0 % lost at 1 m to 50 m), but not in Godot 4.4.1.
+   Its import rounds the positions of each mesh to 16 bits in the box of that mesh, so equal corners are no longer equal: 9 % to 59 % lost. With that
+   compression off, nothing is lost. An export cannot rely on it.
+
+   | distance, 24-bit depth, three.js | 1 m | 3 m | 10 m | 20 m | 50 m |
+   |---|---|---|---|---|---|
+   | 0 | 79 % | 72 % | 75 % | 67 % | 52 % |
+   | 0.2 mm | 2.8 % | 0.9 % | 3.5 % | 4.8 % | 43 % |
+   | 0.5 mm | 0 | 0 | 0 | 0.01 % | 41 % |
+   | 1 mm | 0 | 0 | 0 | 0 | 14 % |
+   | 2 mm | 0 | 0 | 0 | 0 | 0.4 % |
+
+   The model of `W-ZFIGHT`, `z² / (n · 2²⁴)`, gives 0.24 mm at 20 m and 1.5 mm at 50 m, so two times the model is enough. Proposal:
+   `h = max(2 z² / (n · 2²⁴), 2 · size / 65535)`, with `z` = 20 m, `n` = 0.1 m and `size` the largest side of the host. That is 0.5 mm for a host up to 16 m.
+   A camera of 50° and 1080 rows sees 0.5 mm as less than one pixel from 0.6 m on, at each angle. A mark on a mark stands `h` higher again.
+3. **`alphaMode` depends on the mark.** A plain rectangle needs no picture and is `OPAQUE`. A mark with a mark above it is `MASK`. Each other
+   mark with a picture is `BLEND`. Two `BLEND` meshes on one face are wrong: three.js and Godot sort them by their centres, and the upper mark was
+   gone in 3 of 8 views. With the rule it is there in all 8, in both. `MASK` for all is safe also, but thin lines break when the mark is 20 pixels wide,
+   and the mark is almost gone at 8.
+4. **The node of a mark is a child of the node of its host,** so it moves with it. Tested on 8 flaps with a hinge each. The merge pass joins marks as it joins
+   parts, with one change: marks with `BLEND` may merge, because the host hides each mark that a nearer one could cover.
+5. **Names.** The wire does not carry the name of the `surface`. The compiler must keep it beside the region, as `PartNode::names` does.
+
+| model | draws baked / layers | file, kB | texture memory with mipmaps, MiB |
+|---|---|---|---|
+| `warning_placard` | 2 / 2 | 25.7 / 8.2 | 0.33 / 0.01 |
+| `breakable_crate` | 9 / 9 | 3730 / 3715 | 22.7 / 21.5 |
+| `decal_placard`, 5 marks | 2 / 6 | 63.5 / 14.5 | 5.3 / 1.7 |
+| 8 flaps with a hinge | 16 / 16 | 15.2 / 19.7 | 0.33 / 0.33 |
+| a wall of 4 m with a repeating pattern and one mark | 2 / 2 | 324 / 156 | 42.7 / 21.7 |
+
+No merge ran for this table. A baked mark costs a draw also: its faces have a material of their own.
+
+Open: Q6, the view distance of 20 m, which a user could set. Q7, a mark over a seam of a moving group: a mark has ONE host part today, so
+the case does not exist until a mark can span parts.
 
 ## 4. Where a user sets this
 

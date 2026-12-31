@@ -2944,7 +2944,9 @@ place of the union has no tangent, and no error.
 materials, so a decal has its own `metallic`, `roughness` and `normal` there. On a metal host
 the decal is darker in the GLB: `warning_placard` differs by ΔE00 3.2 in the mean.
 
-**Exit:** bake the stack into the metallic-roughness raster and the normal raster too.
+**Exit:** bake the stack into the metallic-roughness raster and the normal raster too. `--decals layers`
+(RULED 2026-12-31, not built: `agent-plans/2026-12-28-engine-ready-export.md`, Part 6) gives each mark its own
+metal and roughness, but it is off by default, so the baked file still needs this exit.
 
 ## The Blender mesh folds a flat face when an operand has faces on one plane (2026-12-29)
 
