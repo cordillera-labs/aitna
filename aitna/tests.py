@@ -47,6 +47,8 @@ Three layers:
   3g. naming law     — aitna.test_naming_law  (a corpus rewrite: an expression
                                                 and its name give one result;
                                                 the Rust half is a cargo test)
+  3h. frozen grammar — grammar_freeze.oracle, .clause_binding, .fuzz_equiv (the corpus and
+                                                5000 generated programs)
   4. geometry review — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
   5. render parity   — aitna.bpy.test_render_parity (RUNS IN BLENDER: the reference
                                                 against the Rust GLB, ΔE00 per pixel;
@@ -101,6 +103,11 @@ SUITES = (
     ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.test_mechanisms", "mechanism library", None),
     ("aitna.test_naming_law", "naming law (metamorphic)", []),
+    # The grammar gates that no other gate ran (5 s together). The fuzz has fixed seeds. It was
+    # red on `main` after a change of the parser until a session ran it by hand.
+    ("grammar_freeze.oracle", "the frozen grammar reads the corpus", None),
+    ("grammar_freeze.clause_binding", "a clause is no argument of a call", None),
+    ("grammar_freeze.fuzz_equiv", "fuzz of the grammar (print, parse, compare)", []),
     ("grammar_freeze.test_bake_report", "the bakes of the goldens (reports, stops)", None),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
