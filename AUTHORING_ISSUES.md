@@ -6700,8 +6700,11 @@ in `anim.rs`, in one commit, because `grammar_freeze/anim_equiv.py` compares the
 **Kind:** wrong motion, silent · both kernels and the IDE (one shared pose law) · found while a clip was
 compared with still exports (2026-12-29)
 
-**STATUS — RULED on 2026-12-29: a motion follows the exact curve.** The repair changes the pose law of opsem §5 and
-its golden vectors, so it has a pull request of its own.
+**STATUS — FIXED 2026-12-30** (DECISIONS, "Motion follows the exact curve, and only an export setting
+approximates"). The pose law, the Blender keys and the browser read the exact curve (`PathRead`, `railAt`). In
+the example the largest error BETWEEN two keys is now 0.013 rad and 1.3 mm at the default of 24 keys for each
+second, 0.0015 rad and 0.15 mm at 60, and 0.0005 rad and 0.04 mm at 120. At a key there is no error. The text
+below is the report.
 
 ```aitna
 s = shape {
@@ -6726,10 +6729,61 @@ with 120.
 reads `sample_polyline(sample_pieces(path_pieces), dof)` (`rigmath.py`, `rigmath.rs`, `ide/src/pose.mjs`), and
 the tangent of a polyline is constant along each segment. The wire already holds the exact pieces.
 
-**Proposed fix.** Let the pose law read the exact point and tangent from `path_pieces`, with the function that
-`@ t` uses. Then the still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
-`travel` vectors of `rigmath_golden.json` move, and each must move towards the exact curve. After that, the error
-between two keys falls with the number of keys, and a clip needs a message only when that error is large.
+**The fix.** The pose law reads the exact point and tangent from `path_pieces`, with the function that
+`@ t` uses. The still export, the clip and the live view agree at each key, in the two kernels and in the IDE. The
+`travel` vectors of `rigmath_golden.json` moved by at most 0.053, and new `rail` vectors pin each kind of piece.
+
+**Found on the way.** The length of a PART of a straight `QuadBez` with a changing speed was `s₀ + s₁`, in the spec
+and in both kernels. It is `(s₀ + s₁)·t`. The whole length was right, so `@ t` inside such a piece was wrong. No
+corpus file has one.
+
+## AF-306 — a curve under an uneven scale becomes straight pieces, and nothing says so
+
+**Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.**
+
+```aitna
+s = shape {
+  param q: ratio in 0..1 = 0
+  part car = cube(0.1)
+  joint ride = travel car to:(circle(1) |> scale((1, 2, 1))) -> s = q
+}
+```
+
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece holds an ellipse, so
+`baked_pieces` writes 48 `Line`s, and `@ t` reads the same polyline. The car is up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin is up to 4.3 mm away on a rail of 2 m by 4 m. More keys do not help, and no message says so.
+`W-RAIL-SCALE` covers only a scale of the whole instance.
+
+**Proposed fix.** `QuadBez` and `Cubic` are closed under every affine map, so bake them exactly: their control
+points take the matrix. Only the `Arc` needs a new form. Let an `Arc` hold a `u` and a `v` that are not
+orthonormal. That is an ellipse, `piece_point` already evaluates it, and only its length needs the quadrature of `Cubic`.
+The wire keeps its shape and gets a wider meaning, so it needs a ruling.
+
+## AF-307 — the end face of a swept tube leans by half of one segment
+
+**Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
+
+**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
+0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
+tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
+
+**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
+each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
+EXTENT is exact; its interior sampler still walks the polyline").
+
+## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
+
+**Kind:** approximate motion, silent · IDE · found with AF-305 (2026-12-30)
+
+**STATUS — FIXED 2026-12-30** by the live view that evaluates each joint at the time of the frame (`anim.rs::Curves`, `slider-link.mjs::followed`): a DOF is
+a function of the clocks, and the table proves the function. A joint with no function, such as a DOF with a `hash` of a clock, keeps its
+table of 24 samples. The text below is the report. A joint whose DOF is an expression (`-> a = 0.8 * sin(q * tau)`) needs a compile for each
+value, so the live view gets a table of 24 samples (`session_tracks`) and draws straight lines between them. For a sine that is
+an error of up to 0.86 % of the amplitude (computed from the step of 15°, not measured). The ruling of AF-305 permits an
+approximation only as a setting of the export.
 
 ---
 
@@ -7998,3 +8052,29 @@ needs `roughness`. The same call of a local `fn` is `E-ARG`.
 the imported ones: the kind of the thing, the missing, unknown and double arguments, the sorts, the count and vector
 rules and the result of the `fn`. A generated test writes each case one time local and one time imported, and wants
 the same codes.
+
+## AF-441 — an argument of a wrong sort passes the checker and stops the export
+
+**Kind:** a check that is not made · both checkers · found 2026-12-30 with the cases of AF-436
+
+**STATUS — FIXED (2026-12-30) for the arguments, OPEN for the value of a `part`.** I put a value of each of eight
+sorts in each argument of 70 legal calls. The checker accepted 596 of 1,321 programs, and the export refused 342 of
+them, for example `cube(1) |> move(lump)`, `ring(count: step, …)`, `s |> scale(steel)`. No table had the sort of each
+argument. `vocab.SLOT_SORTS` has it now, and one check in each checker reads it when the special checks of the head
+find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refuse an accepted call for a sort.
+
+| Written | Wanted | Now |
+|---|---|---|
+| `cube(1) \|> move(lump)`, `segment(line, …)`, `normal: steel` | a vector | `E-SORT` |
+| `ring(count: step, …)`, `fillet: lump`, `seed: line` | a number | `E-SORT` |
+| `s \|> scale(sheet)` | a number or a vector | `E-SORT` |
+| `sweep(p) along lump`, `fill(lump)` | a path, or a surface for its rim | `E-SORT` |
+| `group([2, s])`, `of { steel }`, `steel \|> move(…)` | a shape | `E-SORT` |
+| `polygon([(0, 0), 2, …])` | a list of points | `E-SORT` |
+| `2 @ (0.5, 0.5)`, `line @ step`, `sheet @ 2` | a Surface with a pair, a Path with a number | `E-SORT` |
+| `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
+| `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
+
+**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
+geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
+too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
