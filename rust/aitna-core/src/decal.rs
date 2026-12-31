@@ -20,6 +20,8 @@ use serde_json::Value;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
+pub mod layer;
+
 /// How much bigger than its marks the raster is. The margin carries the HOST material out to
 /// the border of the image, and the sampler clamps to that border, so each face outside the
 /// marks shows the host.
@@ -45,6 +47,8 @@ pub struct Decal {
     pub tex: Option<Value>,
     /// The whole `MaterialDef`: a decal covers each channel of its host.
     pub mat: Value,
+    /// The name of the `surface` that the finish names, when it names one.
+    pub name: Option<String>,
     /// The identity of the decal material (`finish::mat_identity`).
     pub mid: String,
     marks: Vec<Mark>,
@@ -125,6 +129,7 @@ impl Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
             tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
             mat: mdef.clone(),
+            name: rec.get(crate::ir::MARK_NAME).and_then(Value::as_str).map(str::to_string),
             mid: crate::finish::mat_identity(mdef),
             marks,
             axis,

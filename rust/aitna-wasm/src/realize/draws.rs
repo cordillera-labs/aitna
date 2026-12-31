@@ -160,7 +160,7 @@ fn first_equal<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> Vec<usize> {
 ///
 /// The first material stays. Its `extras.aitna_merged_materials` lists the name of each other
 /// one, with the record of that one where it differs. So nothing goes silently.
-fn material_values(doc: &mut Value, bin: &[u8]) -> Vec<usize> {
+fn material_values(doc: &mut Value, bin: &[u8], level: MergeLevel) -> Vec<usize> {
     let image_of = first_equal(list(doc, "images").iter().enumerate().map(|(i, im)| {
         let bytes = index(&im["bufferView"]).and_then(|v| view_bytes(doc, bin, v));
         // an image with no bytes in the file is equal to no other
@@ -188,7 +188,12 @@ fn material_values(doc: &mut Value, bin: &[u8]) -> Vec<usize> {
             true => i.into(),
             false => Value::Null,
         };
-        m["extras"] = m["extras"]["aitna_texture"]["aitna_flow"].take();
+        // a game changes a mark by its name, so two marks keep two materials
+        let mark = match level {
+            MergeLevel::Parts => m["extras"]["aitna_mark"].take(),
+            MergeLevel::All => Value::Null,
+        };
+        m["extras"] = json!([m["extras"]["aitna_texture"]["aitna_flow"].take(), mark]);
         m.to_string()
     }));
     let mut out: Vec<Value> = Vec::new();
@@ -630,7 +635,7 @@ fn merge_draws(
 ) -> Result<MergedGlb, String> {
     let (mut doc, bin) = pieces_glb::open(glb)?;
     let before = [count_draws(&doc), list(&doc, "materials").len()];
-    material_values(&mut doc, &bin);
+    material_values(&mut doc, &bin, level);
     let doc = doc; // from here the source: `out` is the new document
     let nodes = list(&doc, "nodes");
 
@@ -657,7 +662,35 @@ fn merge_draws(
     };
 
     let part_id = |i: usize| nodes[i]["extras"]["aitna_part_id"].as_str().unwrap_or("");
-    let path = |i: usize| names.get(part_id(i));
+    let mark = |i: usize| nodes[i]["extras"]["aitna_mark"].as_str();
+    // a mark is a name below the part that it lies on, with the indices of the part
+    let paths: Vec<Option<NamePath>> = (0..nodes.len())
+        .map(|i| match mark(i) {
+            Some(own) => {
+                let mut path = names
+                    .get(nodes[i]["extras"]["aitna_host"].as_str()?)?
+                    .clone();
+                path.push((own.to_string(), Vec::new()));
+                Some(path)
+            }
+            None => names.get(part_id(i)).cloned(),
+        })
+        .collect();
+    let path = |i: usize| paths[i].as_ref();
+    // The host is opaque, so it hides each mark that a nearer mark could cover. Then the order of
+    // the draws does not matter, and marks that blend can merge.
+    let on_opaque = |i: usize| {
+        let below = parent[i].and_then(|p| index(&nodes[p]["mesh"]));
+        mark(i).is_some()
+            && below.is_some_and(|m| {
+                let looks = list(&doc["meshes"][m], "primitives")
+                    .iter()
+                    .filter_map(|p| index(&p["material"]));
+                looks
+                    .into_iter()
+                    .all(|m| !transparent(&doc["materials"][m]))
+            })
+    };
     let only = [
         "name",
         "mesh",
@@ -673,9 +706,13 @@ fn merge_draws(
         let Some(mesh) = index(&n["mesh"]) else {
             continue;
         };
-        let known = n
-            .as_object()
-            .is_some_and(|n| n.keys().all(|k| only.contains(&k.as_str())));
+        let known = n.as_object().is_some_and(|n| {
+            n.keys()
+                .all(|k| only.contains(&k.as_str()) || k == "children")
+        }) && list(n, "children")
+            .iter()
+            .filter_map(index)
+            .all(|c| mark(c).is_some());
         if moves(i) || !known || !doc["meshes"][mesh]["weights"].is_null() {
             continue;
         }
@@ -697,7 +734,7 @@ fn merge_draws(
                 continue;
             };
             let value = &doc["materials"][material];
-            if transparent(value) || !plain(&doc, &bin, p, value) {
+            if transparent(value) && !on_opaque(i) || !plain(&doc, &bin, p, value) {
                 continue;
             }
             let item = Item {
@@ -782,12 +819,21 @@ fn merge_draws(
         .iter()
         .flat_map(|u| u.buckets.iter().flat_map(|b| &b.items));
     let leaves: BTreeSet<(usize, usize)> = items.map(|i| (i.node, i.prim)).collect();
-    let stays: Vec<bool> = (nodes.iter().enumerate())
+    let mut stays: Vec<bool> = (nodes.iter().enumerate())
         .map(|(i, n)| {
             let count = |m| list(&doc["meshes"][m], "primitives").len();
             index(&n["mesh"]).is_none_or(|m| (0..count(m)).any(|p| !leaves.contains(&(i, p))))
         })
         .collect();
+    // a mark that stays needs the place of its host
+    for i in (0..nodes.len())
+        .filter(|&i| mark(i).is_some() && stays[i])
+        .collect::<Vec<_>>()
+    {
+        if let Some(p) = parent[i] {
+            stays[p] = true;
+        }
+    }
 
     // ---- the merged nodes
     let kept = nodes.iter().zip(&stays).filter(|(_, stays)| **stays);
@@ -848,9 +894,19 @@ fn merge_draws(
             unique = format!("{name}_{n}");
         }
         merged_into.extend(parts.keys().map(|&i| (i, unique.clone())));
-        let row = |(&i, at): (&usize, &Vec<[usize; 3]>)| json!({ "id": part_id(i), "flat": nodes[i]["name"], "triangles": at });
+        let row = |(&i, at): (&usize, &Vec<[usize; 3]>)| match mark(i) {
+            Some(own) => {
+                json!({ "mark": own, "host": nodes[i]["extras"]["aitna_host"], "flat": nodes[i]["name"], "triangles": at })
+            }
+            None => json!({ "id": part_id(i), "flat": nodes[i]["name"], "triangles": at }),
+        };
         node["name"] = unique.into();
         node["extras"] = json!({ "aitna_merged_parts": parts.iter().map(row).collect::<Vec<_>>() });
+        // all of it is one mark on the copies of a part
+        let own: BTreeSet<Option<&str>> = parts.keys().map(|&i| mark(i)).collect();
+        if let (1, Some(Some(own))) = (own.len(), own.first()) {
+            node["extras"]["aitna_mark"] = json!(own);
+        }
         if let Some(p) = &one {
             node["extras"]["aitna_name_path"] = spelled(p[0]).into();
         }
@@ -873,7 +929,12 @@ fn merge_draws(
                     None => primitives.push(out.copy_primitive(prim)),
                 }
             }
-            n["mesh"] = add_mesh(old.clone(), primitives).into();
+            if primitives.is_empty() {
+                // only its marks stay in this node
+                n.as_object_mut().map(|n| n.remove("mesh"));
+            } else {
+                n["mesh"] = add_mesh(old.clone(), primitives).into();
+            }
             // the other triangles of this part are there
             if let Some(name) = merged_into.get(&i) {
                 n["extras"]["aitna_merged_into"] = name.clone().into();

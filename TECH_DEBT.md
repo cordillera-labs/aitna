@@ -2926,6 +2926,10 @@ close view, all on that edge, so it is not in the render gate.
 A host with a texture takes the atlas, but a host with a `flow:` trace does not: the trace needs its
 own UV. So a pattern of such a host is absent on a face that holds a decal. No asset has this.
 
+`aitna export glb --decals layers` has none of these limits but two: it gives each decal a mesh, so an edge mixes the lit results, a
+host keeps its trace and its pattern, and a decal has its own `alpha:`. A decal with a `flow:` trace gives no light there, and
+the export ignores `transmission:` of a decal.
+
 **Exit:** give the trace a second UV set. `alpha:` and `transmission:` of a decal need a raster each,
 because the slot has one value for each.
 

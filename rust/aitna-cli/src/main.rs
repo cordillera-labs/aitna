@@ -97,7 +97,7 @@ fn usage() -> ExitCode {
          aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--decals baked|layers] [--force] [--allow-partial] [--timings[=PATH]]\n  \
                                export glTF 2.0 with geometry, materials, and animation\n  \
                                (a part that cannot be written is an error and no file is\n  \
                                written; --allow-partial writes the other parts)\n  \
@@ -2298,7 +2298,7 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--decals baked|layers] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
         return ExitCode::from(2);
     }
     let args = match Args::read("export glb", &args[1..]) {
@@ -2306,7 +2306,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     if args.help {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--merge parts|all|none] [--decals baked|layers] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
              The export stops when an image that the model uses does not load, when a\n\
              part cannot be written, and when the source has an error.\n  \
              --force          export without the images: the missing-texture marker shows\n                   \
@@ -2319,7 +2319,11 @@ fn cmd_export(args: &[String]) -> ExitCode {
              because the copies share their vertices.\n  \
              all    also the named parts that move together.\n  \
              none   a node for each part and each copy.\n\
-             A merged node lists its parts in `extras.aitna_merged_parts`.");
+             A merged node lists its parts in `extras.aitna_merged_parts`.\n\n\
+             --decals says where a finish of a flat shape on a face is.\n  \
+             baked   in the picture of the part below it (the default). It is the fastest to draw.\n  \
+             layers  a thin mesh of its own, 0.5 mm in front of the part. The mesh and its material\n          \
+             carry the name of the `surface`, so a game changes the mark alone.");
         return ExitCode::SUCCESS;
     }
     let refuse = |why: String| {
@@ -2342,6 +2346,11 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Some("all") => Some(aitna_wasm::MergeLevel::All),
         Some("none") => None,
         Some(value) => return refuse(format!("--merge must be parts, all, or none, not {value:?}")),
+    };
+    let decals = match args.value("--decals") {
+        None | Some("baked") => aitna_wasm::Decals::Baked,
+        Some("layers") => aitna_wasm::Decals::Layers,
+        Some(value) => return refuse(format!("--decals must be baked or layers, not {value:?}")),
     };
     let timings = args.all("--timings").next_back().map(TimingsSink::new);
     if args.has("--keys-per-second") && args.has("--keys") {
@@ -2461,7 +2470,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                 aitna_core::timings::native_clock,
                 note_reached,
                 || {
-                    aitna_wasm::realize_glb_native(
+                    aitna_wasm::realize_glb_decals(
                         &text,
                         source,
                         params,
@@ -2469,12 +2478,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         target,
                         texture_size,
                         keys_json,
+                        decals,
                     )
                 },
             )
             .0
         }
-        None => aitna_wasm::realize_glb_native(
+        None => aitna_wasm::realize_glb_decals(
             &text,
             source,
             params,
@@ -2482,6 +2492,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             target,
             texture_size,
             keys_json,
+            decals,
         ),
     };
     // The stage record goes out first, so a refused build is measured too. It
@@ -2620,7 +2631,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         glb = m.glb;
     }
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
-    let pieces = match aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size) {
+    let pieces = match aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size, decals) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("aitna export glb: {e}");

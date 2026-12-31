@@ -494,7 +494,8 @@ writes the file. The browser remembers the choice. The live view does not read i
 The export runs on a worker of its own, so the view stays usable during a long one.
 
 The button does not merge: its file has a node for each copy, as `aitna export glb --merge none`. The merge
-is in the command only (`rust/aitna-wasm/src/realize/draws.rs`).
+is in the command only (`rust/aitna-wasm/src/realize/draws.rs`). `--decals layers` is in the command only also: the button bakes
+the decals into the pictures of their parts.
 
 A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
 once if the page can save more than one file.

@@ -573,7 +573,8 @@ pub struct AssetIR {
     pub instances: Vec<InstanceNode>,
     #[serde(default)]
     pub edges: Vec<EdgeRec>,
-    #[serde(default)]
+    /// The `decal` record of a mark also holds [`MARK_NAME`], which is not wire data.
+    #[serde(default, serialize_with = "ser_finishes")]
     pub finishes: Vec<Value>,
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -586,6 +587,24 @@ pub struct AssetIR {
     /// emitted before the overlay existed, and the overlay takes NO wire minor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_records: Vec<InstanceRecord>,
+}
+
+/// The key of a `decal` record that holds the name of its `surface`. The wire does not carry it.
+pub const MARK_NAME: &str = "surface";
+
+/// The finishes as the wire holds them: without the names of the marks.
+pub fn wire_finishes(finishes: &[Value]) -> Vec<Value> {
+    let mut out = finishes.to_vec();
+    for f in &mut out {
+        if let Some(d) = f.pointer_mut("/target/2/decal").and_then(Value::as_object_mut) {
+            d.remove(MARK_NAME);
+        }
+    }
+    out
+}
+
+fn ser_finishes<S: serde::Serializer>(v: &[Value], s: S) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&wire_finishes(v), s)
 }
 
 /// `param_values` on the wire (`exactnum::param_wire`).

@@ -64,6 +64,27 @@ A graphics card draws one mesh in one material at a time, and a game wants few o
 - A merged node lists its parts, and the triangles of each one, in `extras.aitna_merged_parts`.
 - The pieces of a `break` never merge. The "export glb" button of the editor does not merge.
 
+## Decals that a game changes
+
+A [decal](../materials/decals.md) is a flat shape that a `finish` paints on a face. **`--decals`** says where it is in the file:
+
+| option | where a decal is | use it for |
+|---|---|---|
+| `--decals baked`, the default | in the picture of the part below it | almost all models: it is the fastest to draw |
+| `--decals layers` | in a thin mesh of its own, 0.5 mm in front of the part | a team colour, a number or an emblem that a game changes |
+
+With `layers`, `surface badge = …` on `part door` is the node `door__badge`, below the node `door`. Its material has the name `badge`. A script changes the
+colour with one number, `baseColorFactor`, and the emblem with one picture.
+
+- A decal has its own `metallic:`, `roughness:`, light and bumps, and the part below keeps its own material. So a pattern on the part can repeat.
+- A rectangle, a disc and each other convex outline is cut into the mesh, so a plain colour needs no picture. Each other outline is in the
+  transparency of a picture.
+- A decal that lies on another one is 0.5 mm higher. All decals stay clear of the part up to a view distance of 20 m.
+- Each decal is one draw or more. The copies of one decal on the copies of a part merge into one draw, as the parts do.
+- The "export glb" button of the editor bakes the decals.
+
+## Who reads the file
+
 **`--target`** says who reads the file: `generic`, `three`, `babylon`, `unity`, `unreal`, `godot` or `blender`. The export then leaves out what that program cannot read, and
 the three game engines get smaller textures. With no `--target`, the file works in all of them.
 

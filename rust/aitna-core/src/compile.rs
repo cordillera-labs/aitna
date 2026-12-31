@@ -6299,7 +6299,7 @@ fn finish_target(
                 Some(sel) if !matches!(sel.kind, ExprKind::Name(_)) => match mark_host_of(sel, dm, env) {
                     Some(host_on) => match mark_relief_region(id, reliefs, dm, src) {
                         Some(t) => t,
-                        None => mark_decal_region(sel, host_on, names, env, reliefs, src)?,
+                        None => named_mark(id, mark_decal_region(sel, host_on, names, env, reliefs, src)?),
                     },
                     None => {
                         let got = finish_target(sel, names, env, reliefs, src)?;
@@ -6498,6 +6498,13 @@ fn mark_decal_region(
         json!({ "marks": mark_recs, "axis": axis }),
     );
     Ok((json!(["region", host_owner, Value::Object(host_sel)]), 3))
+}
+
+/// Keep the name of the `surface` beside its decal. It is not wire data (`ir::wire_finishes`): an
+/// export that gives each mark its own mesh calls the mesh and its material by it.
+fn named_mark(id: &str, (mut target, spec): (Value, i64)) -> (Value, i64) {
+    target[2]["decal"][crate::ir::MARK_NAME] = json!(id);
+    (target, spec)
 }
 
 /// True if `head` is the `faces` selector word (bare `Name` or a `Call` head).

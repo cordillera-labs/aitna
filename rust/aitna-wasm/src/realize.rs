@@ -49,6 +49,7 @@ use wasm_bindgen::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod draws;
 mod link;
+mod marks;
 mod merge;
 mod mesh_cache;
 mod pack;
@@ -79,6 +80,8 @@ struct PartOut {
     /// the finish pass declined to answer for this part, which makes the writer
     /// fall back to the one neutral material.
     mats: Option<PartMaterials>,
+    /// The decals that are meshes of their own ([`marks::lift`]); none in a baked file.
+    marks: Vec<aitna_core::decal::layer::Layer>,
     error: Option<String>,
 }
 
@@ -207,6 +210,7 @@ pub fn realize_glb(
             prof,
             aitna_core::texbake::TexRes::Auto,
             keys,
+            Decals::Baked,
         )
     })
 }
@@ -262,6 +266,7 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
+            Decals::Baked,
         )
     })
 }
@@ -308,6 +313,31 @@ pub fn realize_glb_native(
     texture_size: impl Into<aitna_core::texbake::TexRes>,
     keys_json: Option<String>,
 ) -> RealizeOut {
+    realize_glb_decals(
+        src,
+        path,
+        params_json,
+        clips_json,
+        profile,
+        texture_size,
+        keys_json,
+        Decals::Baked,
+    )
+}
+
+/// [`realize_glb_native`] with the place of the marks.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
+pub fn realize_glb_decals(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    clips_json: Option<String>,
+    profile: Option<String>,
+    texture_size: impl Into<aitna_core::texbake::TexRes>,
+    keys_json: Option<String>,
+    decals: Decals,
+) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
         if let Some(e) = bad_texture_size(texture_size) {
@@ -344,9 +374,12 @@ pub fn realize_glb_native(
             prof,
             texture_size,
             keys,
+            decals,
         )
     })
 }
+
+pub use marks::Decals;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use draws::{merge_glb_native, MergeLevel, MergedGlb};
@@ -465,6 +498,7 @@ fn realize_envelope(
     prof: &'static Profile,
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
+    decals: Decals,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
@@ -479,7 +513,10 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, realize_shaded);
+    let mut real = realize_parts(&ir, body, src, base_dir, realize_shaded);
+    if decals == Decals::Layers {
+        marks::lift(&mut real.parts, &ir);
+    }
     let anim = bake_animation(
         name, body, src, path, params, &prog, base_dir, resolver, &ir, clip_specs, keys,
     );
@@ -654,6 +691,7 @@ fn realize_parts(
                 shape: Some(placed.shape),
                 first: None,
                 mats: None,
+                marks: Vec::new(),
                 error: None,
             }),
             // ∅ is the author's choice: a part that a parameter turns off
@@ -667,6 +705,7 @@ fn realize_parts(
                 first: None,
                 normals: Vec::new(),
                 mats: None,
+                marks: Vec::new(),
                 error: Some(no_mesh_reason(&p.geo).into()),
             }),
             Err(msg) => parts.push(PartOut {
@@ -678,6 +717,7 @@ fn realize_parts(
                 first: None,
                 normals: Vec::new(),
                 mats: None,
+                marks: Vec::new(),
                 error: Some(msg),
             }),
         }
@@ -1097,6 +1137,10 @@ fn assemble(
         "requested_size": texture_size.stated(),
         "auto_max": aitna_core::texbake::AUTO_MAX_PX,
     });
+    let marks: usize = parts.iter().map(|p| p.marks.len()).sum();
+    if marks > 0 {
+        review["decals"] = serde_json::json!({ "mode": "layers", "marks": marks });
+    }
     if !report.atlases.is_empty() {
         review["texture_bake"]["atlases"] = serde_json::json!(report.atlases);
     }
@@ -4539,6 +4583,7 @@ fn build_glb(
     let mut motion_node: HashMap<&str, (usize, [f64; 3])> = HashMap::new();
     let mut written: HashMap<usize, share::Written> = HashMap::new();
     let mut shared_meshes: HashMap<String, usize> = HashMap::new();
+    let mut made = marks::Made::new(parts);
     for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
         // One primitive per material slot, in `material_index` order. A part the
@@ -4841,7 +4886,33 @@ fn build_glb(
                 node["rotation"] = serde_json::json!(turn);
             }
         }
+        let kids = marks::write(
+            p,
+            place,
+            base_dir,
+            texture_size,
+            &mut made,
+            &mut marks::Doc {
+                bin: &mut bin,
+                views: &mut buffer_views,
+                accessors: &mut accessors,
+                materials: &mut materials,
+                meshes: &mut meshes,
+                bank: &mut bank,
+                sets: &mut metric_sets,
+                users: &mut users,
+            },
+            &mut mat_mid,
+        );
+        if !kids.is_empty() {
+            let first = nodes.len() + 1;
+            node["children"] = (first..first + kids.len()).collect();
+            emissive_strength_used |= materials
+                .iter()
+                .any(|m| !m["extensions"]["KHR_materials_emissive_strength"].is_null());
+        }
         nodes.push(node);
+        nodes.extend(kids);
         let top = motion.unwrap_or(node_idx);
         match owner {
             Some((_, jn)) => children.entry(jn).or_default().push(top),

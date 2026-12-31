@@ -23,6 +23,10 @@ The copies inside one named part become one mesh, and materials with equal value
 become one (`--merge parts`, the default). `--merge all` also joins the named
 parts that move together, and `--merge none` keeps a node for each copy.
 
+A decal is in the picture of its part (`--decals baked`, the default).
+`--decals layers` gives each decal a thin mesh and a material of its own, with
+the name of its `surface`, so that a game can change it.
+
 Output defaults to the source name with a .glb extension. The export checks the
 program first: with an `E-` code it prints each error with its line, writes no
 file and returns a nonzero status. An export that would

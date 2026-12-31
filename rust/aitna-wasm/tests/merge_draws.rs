@@ -4,7 +4,7 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use aitna_wasm::{merge_glb_native, realize_glb_native, MergeLevel, MergedGlb};
+use aitna_wasm::{merge_glb_native, realize_glb_decals, Decals, MergeLevel, MergedGlb};
 
 type M4 = [[f64; 4]; 4];
 
@@ -161,12 +161,16 @@ impl Glb {
                 };
                 let tris: Vec<Vec<f64>> =
                     self.rows(&p["indices"]).chunks(3).map(|t| t.iter().flat_map(corner).collect()).collect();
-                let mut put = |part: &Value, tris: &[Vec<f64>]| {
-                    let part = part.as_str().unwrap().to_string();
+                // a mark is a thing of its own on its host
+                let mut put = |row: &Value, id: &str, mark: &str, host: &str, tris: &[Vec<f64>]| {
+                    let part = match row[mark].as_str() {
+                        Some(mark) => format!("{} {mark}", row[host].as_str().unwrap()),
+                        None => row[id].as_str().unwrap().to_string(),
+                    };
                     out.entry((part, look.clone())).or_default().extend_from_slice(tris);
                 };
                 let Some(parts) = n["extras"]["aitna_merged_parts"].as_array() else {
-                    put(&n["extras"]["aitna_part_id"], &tris);
+                    put(&n["extras"], "aitna_part_id", "aitna_mark", "aitna_host", &tris);
                     continue;
                 };
                 let mut next = 0;
@@ -174,7 +178,7 @@ impl Glb {
                     for r in list(part, "triangles").iter().filter(|r| at(&r[0]) == k) {
                         assert_eq!(at(&r[1]), next, "the rows of a primitive have no gap and no overlap");
                         next += at(&r[2]);
-                        put(&part["id"], &tris[at(&r[1])..next]);
+                        put(part, "id", "mark", "host", &tris[at(&r[1])..next]);
                     }
                 }
                 assert_eq!(next, tris.len(), "each triangle belongs to a part");
@@ -215,7 +219,7 @@ fn same_soup(a: &Glb, b: &Glb, pose: Option<(usize, usize)>, what: &str) {
 }
 
 /// Two draws that move together, have one look and, at `parts`, one name are the copies of a
-/// large mesh, or they are transparent.
+/// large mesh, or they are transparent. The marks of an opaque part merge when they blend also.
 fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
     let mut parent: Vec<Option<usize>> = vec![None; list(&g.doc, "nodes").len()];
     for (i, n) in list(&g.doc, "nodes").iter().enumerate() {
@@ -224,11 +228,13 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
     let mut groups: BTreeMap<_, Vec<String>> = BTreeMap::new();
     for (i, p) in g.draws() {
         let look = g.look(&p["material"]);
-        if look.contains("BLEND") || look.contains("transmission") {
+        let node = &g.doc["nodes"][i];
+        let mark = !node["extras"]["aitna_mark"].is_null();
+        if look.contains("BLEND") && !mark || look.contains("transmission") {
             continue;
         }
         // no name of these programs is a number
-        let name = g.doc["nodes"][i]["name"].as_str().unwrap();
+        let name = node["name"].as_str().unwrap();
         let name: Vec<&str> = name.split("__").filter(|w| w.parse::<u32>().is_err()).collect();
         let name = if level == MergeLevel::All { String::new() } else { name.join("/") };
         let mesh = format!("{} {}", p["attributes"]["POSITION"], p["indices"]);
@@ -245,7 +251,12 @@ fn nothing_left(g: &Glb, level: MergeLevel, shared: usize, what: &str) {
 }
 
 fn build(src: &str, path: &str, target: Option<&str>) -> Vec<u8> {
-    let out = realize_glb_native(src, path, "", None, target.map(str::to_string), Some(256), None);
+    build_with(src, path, target, Decals::Baked)
+}
+
+fn build_with(src: &str, path: &str, target: Option<&str>, decals: Decals) -> Vec<u8> {
+    let target = target.map(str::to_string);
+    let out = realize_glb_decals(src, path, "", None, target, Some(256), None, decals);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].is_null(), "{}", review["error"]);
     let lost = list(&review, "parts").iter().filter(|p| !p["error"].is_null()).count();
@@ -255,7 +266,10 @@ fn build(src: &str, path: &str, target: Option<&str>) -> Vec<u8> {
 
 /// Each law, on one program. It gives the results at `parts` and at `all`.
 fn laws(src: &str, path: &str, target: Option<&str>) -> (Glb, [MergedGlb; 2]) {
-    let glb = build(src, path, target);
+    laws_of(build(src, path, target), src, path)
+}
+
+fn laws_of(glb: Vec<u8>, src: &str, path: &str) -> (Glb, [MergedGlb; 2]) {
     let plain = open(&glb);
     let merged = [MergeLevel::Parts, MergeLevel::All].map(|level| {
         let what = format!("{path} {level:?}");
@@ -419,4 +433,134 @@ fn the_hexapod_walks_the_same_way() {
 fn the_iris_hatch_opens_the_same_way() {
     let (_, [parts, all]) = corpus("iris_hatch.aitna");
     assert_eq!((parts.draws, all.draws), ([76, 76], [76, 62]));
+}
+
+/// Six posts with two marks each, a flag with a hinge, and a pane of glass. `high` lies on `low`.
+const SIGNS: &str = "
+let grey: Material = material(name: \"Grey\", base_colour: (0.4, 0.4, 0.42))
+let red: Material = material(name: \"Red\", base_colour: (0.8, 0.02, 0.02), metallic: 1, roughness: 0.2)
+
+post = shape {
+  part body = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
+  surface front = planar(normal: (0, 1, 0)) on body
+  surface low = (quad(0.08, 0.2) ∖ disc(0.01)) on front @ (50%, 50%)
+  surface high = (quad(0.04, 0.1) ∖ disc(0.01)) on front @ (50%, 50%)
+  surface edge = quad(0.08, 0.02) on front @ (50%, 90%)
+  finish body with: grey
+  finish low with: red
+  finish high with: material(base_colour: (0.9, 0.9, 0.9), alpha: 1)
+  finish edge with: red
+}
+signs = shape {
+  param sway: angle in -0.5..0.5 = 0.2
+  part posts = place(ring(count: 6, radius: 0.5)) of { post() }
+  part flag = box((0, 0, 0.5), (0.3, 0.01, 0.7))
+  part pane = box((2, 0, 0), (2.6, 0.01, 0.6))
+  surface cloth = planar(normal: (0, -1, 0)) on flag
+  surface sheet = planar(normal: (0, -1, 0)) on pane
+  surface emblem = disc(0.05) on cloth @ center
+  surface dots = linear(count: 3, gap: 0.1) on sheet of { quad(0.05, 0.05) ∖ disc(0.01) }
+  joint pole = hinge flag to: (axis(segment((0, 0, 0.5), (0, 0, 0.7)))) -> a = sway
+  finish flag with: grey
+  finish emblem with: red
+  finish pane with: material(base_colour: (0.8, 0.9, 1), transmission: 0.9)
+  finish dots with: red
+  animate sway pingpong period: 2
+}
+";
+
+#[test]
+fn a_mark_is_a_mesh_and_a_material_with_its_own_name() {
+    let baked = build(SIGNS, "signs.aitna", None);
+    let glb = build_with(SIGNS, "signs.aitna", None, Decals::Layers);
+    let (plain, [parts, all]) = laws_of(glb, SIGNS, "signs.aitna");
+    let baked = open(&baked);
+    // the host has the triangles that it has with no mark, and one material
+    let body = |g: &Glb| -> usize {
+        let mesh = at(&node(g, "posts__0__body")["mesh"]);
+        list(&g.doc["meshes"][mesh], "primitives").len()
+    };
+    assert_eq!((body(&baked), body(&plain)), (2, 1));
+
+    let g = open(&parts.glb);
+    let look = |name: &str| {
+        let n = node(&g, name);
+        let p = &g.doc["meshes"][at(&n["mesh"])]["primitives"][0];
+        (n.clone(), g.doc["materials"][at(&p["material"])].clone())
+    };
+    for (name, mark, mode) in [
+        ("posts__body__low", "low", "MASK"),
+        ("posts__body__high", "high", "BLEND"),
+        ("posts__body__edge", "edge", ""),
+        ("flag__emblem", "emblem", ""),
+        ("pane__dots", "dots", "BLEND"),
+    ] {
+        let (n, m) = look(name);
+        assert_eq!((&n["extras"]["aitna_mark"], &m["extras"]["aitna_mark"]), (&mark.into(), &mark.into()));
+        assert!(m["name"].as_str().unwrap().starts_with(mark), "{m}");
+        assert_eq!(m["alphaMode"].as_str().unwrap_or(""), mode, "{name}");
+        // the outline of a rectangle and of a disc is in the mesh, so they need no picture
+        assert_eq!(m["pbrMetallicRoughness"]["baseColorTexture"].is_null(), mode.is_empty(), "{name}");
+        let pbr = &m["pbrMetallicRoughness"];
+        if mark != "high" {
+            assert_eq!(pbr["baseColorFactor"], serde_json::json!([0.8, 0.02, 0.02, 1.0]));
+            assert_eq!((pbr["metallicFactor"].as_f64(), pbr["roughnessFactor"].as_f64()), (Some(1.0), Some(0.2)));
+        }
+    }
+    let (posts, _) = look("posts__body__high");
+    assert_eq!(posts["extras"]["aitna_name_path"], "posts/body/high");
+    assert_eq!(list(&posts["extras"], "aitna_merged_parts").len(), 6);
+    assert_eq!(posts["extras"]["aitna_merged_parts"][0]["host"], "posts::0__body");
+    // four draws for the posts, two for the flag and two for the pane
+    assert_eq!((parts.draws, all.draws), ([28, 8], [28, 8]));
+    // the mark on the flag moves with the joint (the law above plays the clip)
+    let pole = list(node(&g, "pole"), "children");
+    assert!(pole.iter().any(|c| list(&g.doc["nodes"][at(c)], "children").len() == 1));
+}
+
+/// A viewer hides a mark behind an opaque part. It shows one behind glass, so there the order of
+/// the draws matters.
+#[test]
+fn marks_that_blend_merge_on_opaque_parts_only() {
+    let draws = |extra: &str| {
+        let src = format!(
+            "let ink: Material = material(base_colour: (0.1, 0.1, 0.1))
+tile = shape {{
+  part body = cube(0.1)
+  surface top = planar(normal: (0, 0, 1)) on body
+  surface mark = (quad(0.05, 0.05) ∖ disc(0.01)) on top @ center
+  finish body with: material(base_colour: (0.5, 0.5, 0.5){extra})
+  finish mark with: ink
+}}
+row = shape {{ part tiles = linear(count: 4, offset: (0.2, 0, 0)) of {{ tile() }} }}
+"
+        );
+        let glb = build_with(&src, "row.aitna", None, Decals::Layers);
+        let m = merge_glb_native(&glb, MergeLevel::Parts, &src, "row.aitna", "").unwrap();
+        let g = open(&m.glb);
+        assert_eq!(list(&g.doc, "nodes").iter().filter(|n| !n["extras"]["aitna_mark"].is_null()).count(), m.draws[1] / 2);
+        m.draws
+    };
+    assert_eq!(draws(""), [8, 2]);
+    assert_eq!(draws(", transmission: 0.9"), [8, 8]);
+}
+
+/// A clip that changes the light of the material changes the mark.
+#[test]
+fn a_mark_that_blinks_has_a_channel() {
+    let src = "
+lamp = shape {
+  param t: ratio in 0..1 = 0
+  part body = cube(0.1)
+  surface top = planar(normal: (0, 0, 1)) on body
+  surface light = disc(0.02) on top @ center
+  finish body with: material(base_colour: (0.5, 0.5, 0.5))
+  finish light with: material(emission: (0, 1, 1), emission_strength: 1 + 3 * t)
+  animate t loop period: 1
+}
+";
+    let g = open(&build_with(src, "lamp.aitna", Some("babylon"), Decals::Layers));
+    let light = list(&g.doc, "materials").iter().position(|m| m["name"] == "light").unwrap();
+    let to = list(&g.doc["animations"][0], "channels")[0]["target"].to_string();
+    assert!(to.contains(&format!("/materials/{light}/")), "{to}");
 }

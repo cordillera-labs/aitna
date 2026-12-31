@@ -56,6 +56,8 @@ finish ticks with: material(base_colour: black, roughness: 0.5)
 - The shape is any flat shape: `disc`, `quad`, `ngon`, `polygon`, a `∪` or `∖` of them, also moved or turned. Put a shape
   that is not one call in parentheses: `(quad(0.05, 0.3) |> rotz(30°)) on front`.
 - The face is flat or the wall of a cylinder.
+- In a GLB the decal is in the picture of its part. `aitna export glb --decals layers` gives it a mesh and a material of its own,
+  so that a game can change it: see [The GLB file](../export/glb.md).
 - `emboss label depth: 0.002` raises the same shape, and `engrave` cuts it. Then `finish label`
   paints the raised faces.
 

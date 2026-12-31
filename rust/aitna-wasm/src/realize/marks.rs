@@ -1,0 +1,482 @@
+//! `--decals layers`: each decal is a mesh of its own, with its own material (DECISIONS,
+//! "`--decals layers` gives each mark its own mesh and material").
+//!
+//! [`lift`] takes the decals off a part before the textures are planned, so the host is what it
+//! is with no mark. [`write`] puts them into the document as children of the node of the host.
+
+use super::merge::{Merge, Stream};
+use super::{
+    decal_image, decal_layers, image_problem, push_vertex_attr, share, tangents, tree_px, yup,
+    DecalPaint, MatRec, MetricSets, PartOut, TanVert, TexBank,
+};
+use aitna_core::decal::layer::{Layer, Texels};
+use aitna_core::finish::Slot;
+use aitna_core::mat4::Mat4;
+use aitna_core::texbake;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+/// Where the marks of a part are in the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Decals {
+    /// In the pictures of the host. A host with a mark has a picture of its own.
+    #[default]
+    Baked,
+    /// Each decal is a thin mesh in front of its host, with a material of its own.
+    Layers,
+}
+
+/// The browser has no choice of decals, so the compiler leaves this code out of its module.
+const IN_BROWSER: bool = cfg!(target_arch = "wasm32");
+
+/// The view distance at which a mark still stands clear of its host, in metres.
+const VIEW: f64 = 20.0;
+
+/// The near plane of the camera, in metres.
+const NEAR: f64 = 0.1;
+
+/// The distance of a mark from its host, and from the mark below it. The first term is twice the
+/// depth step of a 24-bit depth buffer at [`VIEW`], the model of `W-ZFIGHT`. The second is twice
+/// the step of an importer that rounds the positions of a mesh to 16 bits, as Godot does.
+fn clearance(size: f64) -> f64 {
+    let depth = VIEW * VIEW / (NEAR * f64::from(1u32 << 24));
+    2.0 * depth.max(size / 65535.0)
+}
+
+/// Take the decals off each part.
+pub(super) fn lift(parts: &mut [PartOut], ir: &aitna_core::ir::AssetIR) {
+    if IN_BROWSER {
+        return;
+    }
+    for p in parts.iter_mut() {
+        p.marks = p.mats.as_mut().map(|m| m.lift_decals()).unwrap_or_default();
+        p.first = None;
+    }
+    // the marks cut the faces of some copies apart, and now they do not
+    share::mark(parts, ir);
+}
+
+/// The document that [`write`] adds to.
+pub(super) struct Doc<'a> {
+    pub bin: &'a mut Vec<u8>,
+    pub views: &'a mut Vec<Value>,
+    pub accessors: &'a mut Vec<Value>,
+    pub materials: &'a mut Vec<Value>,
+    pub meshes: &'a mut Vec<Value>,
+    pub bank: &'a mut TexBank,
+    pub sets: &'a mut MetricSets,
+    /// The parts that show each material.
+    pub users: &'a mut HashMap<String, Vec<String>>,
+}
+
+/// The numbers of all corners of a mark, and the primitive that holds them.
+type Written = (Vec<f32>, Value);
+
+/// The materials of the marks that are in the document.
+#[derive(Default)]
+pub(super) struct Made {
+    /// The names that no new material can take.
+    names: HashSet<String>,
+    /// The names that no new node can take.
+    nodes: HashSet<String>,
+    /// By what the material is made from.
+    known: HashMap<String, usize>,
+    /// The buffers of the marks on parts that have a copy, by the first copy, and whether the
+    /// material reads a picture and tangents.
+    copies: HashMap<(usize, bool, bool), Vec<Written>>,
+}
+
+/// Two copies are not at one place to the last bit, so their marks differ by the rounding.
+const SAME: f32 = 1e-6;
+
+impl Made {
+    pub fn new(parts: &[PartOut]) -> Made {
+        let slots = parts
+            .iter()
+            .filter_map(|p| p.mats.as_ref())
+            .flat_map(|m| &m.slots);
+        let names = slots
+            .map(|s| s.name.clone())
+            .chain(["aitna_default".into()])
+            .collect();
+        let nodes = parts.iter().map(|p| p.name.clone()).collect();
+        Made {
+            names,
+            nodes,
+            ..Made::default()
+        }
+    }
+}
+
+/// A name with no equal in the file: `badge`, `badge.001`, …
+fn claim(used: &mut HashSet<String>, base: String) -> String {
+    let mut name = base.clone();
+    for i in 1.. {
+        if used.insert(name.clone()) {
+            break;
+        }
+        name = format!("{base}.{i:03}");
+    }
+    name
+}
+
+/// The name of a mark: that of its `surface`, or that of its material when it has none.
+fn name_of(l: &Layer) -> String {
+    let own = l.decal.name.as_deref();
+    let of_mat = l.decal.mat["name"].as_str().filter(|s| !s.is_empty());
+    own.or(of_mat).unwrap_or("mark").to_string()
+}
+
+/// Write the marks of `p` and give the nodes, in the frame of the node of the part. `place` is
+/// the place of the shape that the vertices of the part are written in.
+pub(super) fn write(
+    p: &PartOut,
+    place: Option<&Mat4>,
+    base_dir: Option<&Path>,
+    texture_size: texbake::TexRes,
+    made: &mut Made,
+    doc: &mut Doc<'_>,
+    new: &mut Vec<MatRec>,
+) -> Vec<Value> {
+    let Some(mesh) = p.mesh.as_ref().filter(|_| !IN_BROWSER) else {
+        return Vec::new();
+    };
+    let long = |k: usize| {
+        let of = mesh.pos.iter().map(|v| v[k]);
+        of.clone().fold(f64::MIN, f64::max) - of.fold(f64::MAX, f64::min)
+    };
+    let gap = clearance(long(0).max(long(1)).max(long(2)));
+    let mut out = Vec::new();
+    for l in &p.marks {
+        let faces = l.faces(mesh);
+        if faces.is_empty() {
+            continue;
+        }
+        let name = name_of(l);
+        let mi = material(l, &name, base_dir, texture_size, made, doc, new);
+        let shown = &doc.materials[mi];
+        doc.users
+            .entry(shown["name"].as_str().unwrap_or("").into())
+            .or_default()
+            .push(p.part_id.clone());
+        let bump = shown.get("normalTexture").is_some();
+        let pbr = &shown["pbrMetallicRoughness"];
+        let textured = bump
+            || shown.get("emissiveTexture").is_some()
+            || pbr.get("baseColorTexture").is_some()
+            || pbr.get("metallicRoughnessTexture").is_some();
+
+        let mut pos: Vec<[f32; 3]> = Vec::with_capacity(3 * faces.len());
+        let (mut normals, mut uvs) = (pos.clone(), Vec::<[f32; 2]>::new());
+        for f in &faces {
+            let corners = mesh.tris[f.tri].map(|v| mesh.pos[v as usize]);
+            let rise = gap * f64::from(f.level);
+            for (w, uv) in f.at.iter().zip(f.uv) {
+                let mix = |v: &[[f64; 3]; 3]| {
+                    [0, 1, 2].map(|c| (0..3).map(|k| w[k] * v[k][c]).sum::<f64>())
+                };
+                let n = mix(&p.normals[f.tri]);
+                let len = n.iter().map(|x| x * x).sum::<f64>().sqrt().max(1e-12);
+                let mut n = n.map(|x| x / len);
+                let at = mix(&corners);
+                let mut at = [0, 1, 2].map(|k| at[k] + rise * n[k]);
+                if let Some(m) = place {
+                    at = share::unturn(m, [at[0] - m.m[3], at[1] - m.m[7], at[2] - m.m[11]]);
+                    n = share::unturn(m, n);
+                }
+                pos.push(yup(at).map(|x| x as f32));
+                normals.push(yup(n).map(|x| x as f32));
+                uvs.push([uv.0 as f32, uv.1 as f32]);
+            }
+        }
+        let tangent = bump.then(|| {
+            let verts = (0..pos.len()).map(|i| TanVert {
+                p: pos[i],
+                n: normals[i],
+                uv: Some(uvs[i]),
+            });
+            tangents(&verts.collect::<Vec<_>>())
+        });
+        let mut streams: Vec<&dyn Stream> = vec![&pos, &normals];
+        if textured {
+            streams.push(&uvs);
+        }
+        streams.extend(tangent.iter().map(|t| t as &dyn Stream));
+        out.push(json!({
+            "name": claim(&mut made.nodes, format!("{}__{name}", p.name)),
+            "mesh": doc.meshes.len(),
+            "extras": { "aitna_mark": name, "aitna_host": p.part_id },
+        }));
+        let copies = p
+            .first
+            .map(|f| made.copies.entry((f, textured, bump)).or_default());
+        let numbers: Vec<f32> = match copies {
+            Some(_) => pos
+                .iter()
+                .chain(&normals)
+                .flatten()
+                .chain(uvs.iter().flatten())
+                .copied()
+                .collect(),
+            None => Vec::new(),
+        };
+        let same = |(v, _): &&(Vec<f32>, Value)| {
+            v.len() == numbers.len() && v.iter().zip(&numbers).all(|(a, b)| (a - b).abs() <= SAME)
+        };
+        if let Some((_, shared)) = copies.iter().flat_map(|c| c.iter()).find(same) {
+            let mut shared = shared.clone();
+            shared["material"] = mi.into();
+            doc.meshes.push(json!({ "primitives": [shared] }));
+            continue;
+        }
+        let m = Merge::new(pos.len(), &streams);
+
+        while !doc.bin.len().is_multiple_of(4) {
+            doc.bin.push(0);
+        }
+        let points = m.pick(&pos);
+        let mut attrs = json!({ "POSITION": push_vertex_attr(doc.bin, doc.views, doc.accessors, &points, "VEC3") });
+        let bound = |pick: fn(f32, f32) -> f32| -> [f32; 3] {
+            std::array::from_fn(|k| points.iter().map(|p| p[k]).reduce(pick).unwrap_or(0.0))
+        };
+        if let Some(a) = doc.accessors.last_mut() {
+            (a["min"], a["max"]) = (json!(bound(f32::min)), json!(bound(f32::max)));
+        }
+        attrs["NORMAL"] =
+            push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(&normals), "VEC3").into();
+        if textured {
+            attrs["TEXCOORD_0"] =
+                push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(&uvs), "VEC2").into();
+        }
+        if let Some(t) = &tangent {
+            attrs["TANGENT"] =
+                push_vertex_attr(doc.bin, doc.views, doc.accessors, &m.pick(t), "VEC4").into();
+        }
+        let short = m.first.len() <= usize::from(u16::MAX);
+        let at = doc.bin.len();
+        for &i in &m.of {
+            match short {
+                true => doc.bin.extend_from_slice(&(i as u16).to_le_bytes()),
+                false => doc.bin.extend_from_slice(&i.to_le_bytes()),
+            }
+        }
+        doc.views.push(json!({ "buffer": 0, "byteOffset": at, "byteLength": doc.bin.len() - at, "target": 34963 }));
+        doc.accessors.push(json!({
+            "bufferView": doc.views.len() - 1, "componentType": if short { 5123 } else { 5125 },
+            "type": "SCALAR", "count": m.of.len(),
+        }));
+        let drawn =
+            json!({ "attributes": attrs, "indices": doc.accessors.len() - 1, "material": mi });
+        if let Some(c) = copies {
+            c.push((numbers, drawn.clone()));
+        }
+        doc.meshes.push(json!({ "primitives": [drawn] }));
+    }
+    out
+}
+
+/// The number of the material of `l`. Two marks with one name and equal values have one material.
+fn material(
+    l: &Layer,
+    name: &str,
+    base_dir: Option<&Path>,
+    texture_size: texbake::TexRes,
+    made: &mut Made,
+    doc: &mut Doc<'_>,
+    new: &mut Vec<MatRec>,
+) -> usize {
+    let key = format!("{name}|{}|{}|{}", l.decal.mat, l.covered, l.raster_key());
+    if let Some(&at) = made.known.get(&key) {
+        return at;
+    }
+    let mut mat = values(l, name, base_dir, texture_size, doc);
+    // sizes that differ need no material of their own when no picture shows them
+    let value = format!("{name}|{}|{mat}", l.decal.mid);
+    let at = match made.known.get(&value) {
+        Some(&at) => at,
+        None => {
+            let unique = claim(&mut made.names, name.to_string());
+            mat["name"] = unique.clone().into();
+            doc.materials.push(mat);
+            // a clip that changes the material of the mark changes this one
+            new.push(MatRec {
+                mid: l.decal.mid.clone(),
+                name: unique,
+                flow_tex: false,
+            });
+            doc.materials.len() - 1
+        }
+    };
+    made.known.insert(value, at);
+    made.known.insert(key, at);
+    at
+}
+
+/// The glTF material of `l`, with no name. A picture is written only for what one number cannot say.
+fn values(
+    l: &Layer,
+    name: &str,
+    base_dir: Option<&Path>,
+    texture_size: texbake::TexRes,
+    doc: &mut Doc<'_>,
+) -> Value {
+    let d = &l.decal;
+    let slot = Slot {
+        name: name.to_string(),
+        mid: d.mid.clone(),
+        pbr: Value::Null,
+        uv_mode: "tile",
+        tex: Vec::new(),
+        flow: None,
+        decal: vec![d.clone()],
+    };
+    if let Some(why) = d.tex.as_ref().and_then(|t| image_problem(t, base_dir)) {
+        let at = format!("{name}.decal");
+        doc.sets.image_notes.push((
+            at.clone(),
+            format!("{why}; the decal shows its plain colour"),
+        ));
+        doc.sets.failed_images.push((at, why));
+    }
+    let paint = decal_layers(&slot, base_dir, doc.sets).remove(0);
+    let picture = decal_image(d, base_dir);
+    let size = match texture_size {
+        texbake::TexRes::Px(px) => (px, px),
+        _ => {
+            let detail = paint
+                .nodes()
+                .filter_map(|n| tree_px(n, texbake::TexRes::Auto));
+            let side = picture.iter().map(|p| {
+                p.w.max(p.h)
+                    .min(texbake::AUTO_MAX_PX)
+                    .next_power_of_two()
+                    .max(texbake::PX)
+            });
+            let (w, h) = l.size(detail.chain(side).max().unwrap_or(texbake::PX));
+            (texture_size.limit(w), texture_size.limit(h))
+        }
+    };
+    let pbr = aitna_core::finish::material_pbr(&d.mat, base_dir);
+    let mut add =
+        |png: Vec<u8>| json!({ "index": doc.bank.add(png, "image/png", true, doc.bin, doc.views) });
+
+    let flat = |p: &DecalPaint| match p {
+        DecalPaint::Flat(c) => Some(*c),
+        DecalPaint::Tex(_) => None,
+    };
+    let mut out = json!({ "pbrMetallicRoughness": {} });
+    let look = &mut out["pbrMetallicRoughness"];
+    // the coverage of the whole mark, as on every other material
+    let through = pbr["alpha"].as_f64().unwrap_or(1.0).clamp(0.0, 1.0);
+    let one = flat(&paint.color).filter(|_| picture.is_none());
+    let (mut color, mut holes) = (one.unwrap_or([1.0; 3]), false);
+    if one.is_none() || !l.is_cut() {
+        let px = l.texels(size, |at, part| match &picture {
+            Some(p) => p.at(part.0, part.1),
+            None => (paint.color.at(at, part), 1.0),
+        });
+        holes = px.alpha.iter().any(|a| *a < 1.0 - 0.5 / 255.0);
+        let same = one.or_else(|| one_colour(&px));
+        color = same.unwrap_or([1.0; 3]);
+        if holes || same.is_none() {
+            look["baseColorTexture"] = add(png(&px, same.is_some(), holes));
+        }
+    }
+    look["baseColorFactor"] = json!([color[0], color[1], color[2], through]);
+    match (flat(&paint.metallic), flat(&paint.roughness)) {
+        (Some(m), Some(r)) => {
+            look["metallicFactor"] = json!(m[0]);
+            look["roughnessFactor"] = json!(r[0]);
+        }
+        _ => {
+            let px = l.texels(size, |at, part| {
+                (
+                    [
+                        0.0,
+                        paint.roughness.scalar(at, part),
+                        paint.metallic.scalar(at, part),
+                    ],
+                    1.0,
+                )
+            });
+            look["metallicRoughnessTexture"] =
+                add(aitna_core::decal::data_image(size, &px.values).png());
+        }
+    }
+    let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
+    match flat(&paint.emission) {
+        Some(c) if peak(c) > 0.0 => {
+            let strength = peak(c).max(1.0);
+            out["emissiveFactor"] = json!(c.map(|c| c / strength));
+            if strength > 1.0 {
+                out["extensions"]["KHR_materials_emissive_strength"] =
+                    json!({ "emissiveStrength": strength });
+            }
+        }
+        Some(_) => {}
+        None => {
+            let px = l.texels(size, |at, part| (paint.emission.at(at, part), 1.0));
+            out["emissiveTexture"] = add(aitna_core::decal::color_image(size, &px.values).png());
+            out["emissiveFactor"] = json!([1.0, 1.0, 1.0]);
+        }
+    }
+    if let Some(n) = &paint.normal {
+        out["normalTexture"] = add(l.normals(size, |at, part| n.scalar(at, part)).png());
+    }
+    // A viewer sorts `BLEND` draws by their centres, so one mark over another can come first and
+    // hide. `MASK` writes the depth, and needs no order.
+    if through < 1.0 || holes && !l.covered {
+        out["alphaMode"] = "BLEND".into();
+    } else if holes {
+        out["alphaMode"] = "MASK".into();
+    }
+    out["extras"] = json!({ "aitna_mark": name });
+    let mut record = serde_json::Map::new();
+    for key in ["base_color", "metallic", "roughness"] {
+        if let Some(t) = pbr[key].get("texture") {
+            record.insert(key.into(), t.clone());
+        }
+    }
+    if !record.is_empty() {
+        out["extras"]["aitna_texture"] = record.into();
+    }
+    out
+}
+
+/// The colour of a picture that has only one: the number then says it, and the picture is white.
+fn one_colour(px: &Texels) -> Option<[f64; 3]> {
+    let bytes = px.values.iter().map(|v| v.map(texbake::srgb));
+    let (mut lo, mut hi) = ([255u8; 3], [0u8; 3]);
+    for b in bytes {
+        for k in 0..3 {
+            (lo[k], hi[k]) = (lo[k].min(b[k]), hi[k].max(b[k]));
+        }
+    }
+    let n = px.values.len() as f64;
+    let mean = [0, 1, 2].map(|k| px.values.iter().map(|v| v[k]).sum::<f64>() / n);
+    (0..3)
+        .all(|k| hi[k].saturating_sub(lo[k]) <= 2)
+        .then_some(mean)
+}
+
+fn png(px: &Texels, white: bool, holes: bool) -> Vec<u8> {
+    let (w, h) = px.size;
+    let color = |v: &[f64; 3]| {
+        if white {
+            [255; 3]
+        } else {
+            v.map(texbake::srgb)
+        }
+    };
+    let rgb = px.values.iter().map(color);
+    if !holes {
+        return aitna_core::png::encode_rgb8(w, h, &rgb.flatten().collect::<Vec<u8>>());
+    }
+    let alpha = px
+        .alpha
+        .iter()
+        .map(|a| (a * 255.0).round().clamp(0.0, 255.0) as u8);
+    let texel = |([r, g, b], a): ([u8; 3], u8)| [r, g, b, a];
+    aitna_core::png::encode_rgba8(w, h, &rgb.zip(alpha).flat_map(texel).collect::<Vec<u8>>())
+}
