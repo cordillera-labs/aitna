@@ -489,22 +489,6 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let anim = bake_animation(
-        name,
-        body,
-        src,
-        path,
-        params,
-        &prog,
-        base_dir,
-        resolver,
-        &ir,
-        clip_specs,
-        keys,
-        prof.morph_targets,
-    );
-    let sizes = anim.clips.iter().flat_map(|c| &c.shapes).map(|t| t.morph.part.as_str()).collect();
-    let at = Fineness { quality, sizes };
     // The quality of the mesh and the size of the textures are two options. An automatic size reads
     // the mesh, so `low` and `high` take the sizes that `standard` has.
     let sized = quality != Quality::Standard && texture_size.chooses() && ir.finishes.iter().any(has_texture);
@@ -524,8 +508,25 @@ fn realize_envelope(
         let plain = realize_parts(&ir, body, src, base_dir, mesh_cache::realize_part_cached, &Fineness::default());
         Some(solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns())
     };
-    let (real, fixed) = beside(sized, plain_columns, || {
-        realize_parts(&ir, body, src, base_dir, realize_shaded, &at)
+    let ((anim, real), fixed) = beside(sized, plain_columns, || {
+        let anim = bake_animation(
+            name,
+            body,
+            src,
+            path,
+            params,
+            &prog,
+            base_dir,
+            resolver,
+            &ir,
+            clip_specs,
+            keys,
+            prof.morph_targets,
+        );
+        let sizes = anim.clips.iter().flat_map(|c| &c.shapes).map(|t| t.morph.part.as_str()).collect();
+        let at = Fineness { quality, sizes };
+        let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
+        (anim, real)
     });
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,

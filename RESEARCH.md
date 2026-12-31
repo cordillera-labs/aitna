@@ -7905,3 +7905,9 @@ and `shade::curved` reads only the exact patches (AF-311).
 `build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
 a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
 shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
+
+## Each GLB export runs under a recorder of the stage times (2026-12-31)
+
+`aitna_wasm` opens a recorder (`timings::collect`) in each export, also with no `--timings`. `shapes::on_all_cores` stays on one thread under
+a recorder, because a recorder sees one thread. So work that it spreads in a review ran on one core in an export, and nothing said so. The sign was a CPU
+time equal to the wall time. Work with ONE span round it can use `shapes::map_in_one_span`: the span gets the time of all threads.

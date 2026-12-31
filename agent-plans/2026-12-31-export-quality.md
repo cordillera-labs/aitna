@@ -154,13 +154,27 @@ All 378 programs that make a mesh, exported at each quality with textures of 256
 |---|---|---|---|
 | the file against the one of the CLI before this branch | 378 of 378 byte-identical | — | — |
 | programs with no file | 0 | 0 | 0 |
-| triangles | 6.75 M | 4.03 M | 8.88 M |
-| programs with a part that keeps `standard` | — | 4 | 2 |
-| parts that keep it | — | 225 | 3 |
-| time of all exports | 150 s | 296 s | 296 s |
-| extra time of one export, p50 / p95 / max | — | 0.00 / 0.19 / 120 s | 0.01 / 0.63 / 73 s |
+| triangles | 6.75 M | 3.94 M | 8.88 M |
+| programs with a part that keeps `standard` | — | 5 | 3 |
+| parts that keep it | — | 18 | 5 |
+| time of all exports | 153 s | 166 s | 184 s |
 
-- 209 of the 225 parts are pieces of `inlaid_table`: small petals next to a round heart of 2 mm, and lines of 0.7 mm. At `low` their polygons press into each other,
-  by less than ε. So the table goes from 487,630 to 300,454 triangles, and not to 182,912.
-- `speedway` has the largest extra time, 120 s on 47 s: it has many parts that touch, and the pairs that differ are all measured.
-- The time is for three things: the mesh at `standard` to compare with, on all cores; the look at each part; and the pairs that differ from `standard`.
+- 22 of the 23 parts would flicker: a circle gets the facets of a neighbour, in the same planes. One, in `spaceship_patrol`, would get a narrower round.
+  No contact of the corpus gets deeper than ε. The first build counted each new contact, and 225 parts kept `standard`, 209 of them in `inlaid_table`.
+
+The whole export of one program on a quiet machine with 4 cores, with the DEFAULT size of the textures:
+
+| | `standard` | `low` | `high` |
+|---|---|---|---|
+| `speedway` | 42.1 s | 48.6 s | 51.8 s |
+| `inlaid_table` | 15.6 s | 16.6 s | 16.8 s |
+| `bombe_chest` | 12.9 s | 14.3 s | 19.3 s |
+| `night_runner` | 4.8 s | 5.1 s | 6.6 s |
+| `strike_craft` | 3.9 s | 4.5 s | 6.2 s |
+
+- `standard` takes the time of the CLI before this branch. `high` of the chest has two times the triangles.
+- `low` and `high` make each part at `standard` one more time, to compare with. That is on all cores, and equal shapes of the model are made one time.
+- The size of an automatic texture reads the mesh of `standard`. So a model with textures is read and compiled a second time, on another core, beside the
+  export. In the browser there is one core, so the second pass adds its whole time there.
+- The test for flicker needs the exact plane of a triangle, which is slow. `review.rs::shared_faces` first drops each triangle whose plane no other part can
+  share, with an interval round a number of the plane. On `speedway` this took the test from 21 s to 1 s.

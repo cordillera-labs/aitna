@@ -14,9 +14,9 @@ use super::{
     aabb, boxes_meet, cross_part_zfight, dist, logical_relations, obj_name, overlap, rest_worlds, world_faces, Shapes,
     Solid, OVERLAP_EPS_FLOOR, OVERLAP_EPS_REL,
 };
-use crate::exact2d::PlaneKey;
 use crate::ast::Stmt;
 use crate::detail::{Detail, Quality};
+use crate::exact2d::PlaneKey;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::Mesh;
