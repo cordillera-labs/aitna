@@ -334,8 +334,18 @@ So the pose at `t` is a function of `t` and of the program. No clip reads the en
 5. A `loop` outside all clips runs under a sequence on its own clock, as under each clip.
 6. The animation review plays each sequence as it plays a clip.
 
-**Open.** A sequence in a sequence (a cycle is an error if it is legal). The steps `close` and `lift` are in the export as
-animations of their own; an author can want that or not. Two clips that overlap ("lift starts before the jaws are shut")
+7. **A step can have no name** (RULED by the user, 2026-12-31). A block `{ animate … }` can stand in the list in place of the
+   name of a clip, and one list can hold both. The block has the meaning of a clip. It exists only in its sequence: no
+   export writes it as an animation, and no selector shows it. **A named clip is always exported**, also when a sequence uses it.
+
+```
+sequence extend = [
+  { animate door over 0..1 once period: 1 },
+  { animate leg over 0..1 once period: 2 },
+]
+```
+
+**Open.** A sequence in a sequence (a cycle is an error if it is legal). Two clips that overlap ("lift starts before the jaws are shut")
 have no spelling, and none is planned until a model needs it.
 
 ### 10.1 Results (round r62, 2026-12-31)
@@ -359,4 +369,4 @@ Ten authors in clean sessions (Haiku and Sonnet), with one question for each. Fo
    `once`); `over` can be absent, and the motion then takes the full range; the rule "a joint that a clip does not name is at
    rest" is for a clip that plays alone.
 4. **`then` between lines was the guess of both free authors.** The ruling is `sequence`. `then(e1, e2)` is an ease
-   already, so a second `then` has two meanings. Blocks with no name in a sequence are nearest to that guess (a question to the user).
+   already, so a second `then` has two meanings. Blocks with no name in a sequence are nearest to that guess (RULED, point 7 of section 10).
