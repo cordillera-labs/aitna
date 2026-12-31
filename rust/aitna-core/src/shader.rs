@@ -15,6 +15,7 @@
 //! shader. [`lower`] answers `None` for a tree with no shader form, and the
 //! caller then bakes it.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -428,8 +429,40 @@ fn mean_of(n: &TexNode, at: Reading) -> f64 {
     all.iter().sum::<f64>() / all.len() as f64
 }
 
+thread_local! {
+    /// The luminances of each tree, while [`keep_means`] runs.
+    static MEANS: RefCell<Option<HashMap<String, Vec<f64>>>> = const { RefCell::new(None) };
+}
+
+/// Run `f`, which lowers the same trees many times, and take the samples of each tree once.
+pub fn keep_means<T>(f: impl FnOnce() -> T) -> T {
+    /// Forgets the samples on a panic too.
+    struct Stop;
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            MEANS.with(|m| m.borrow_mut().take());
+        }
+    }
+    let _stop = Stop;
+    MEANS.with(|m| *m.borrow_mut() = Some(HashMap::new()));
+    f()
+}
+
 /// The luminance of the tree at each point of [`mean_of`].
 fn luminances(n: &TexNode, at: Reading) -> Vec<f64> {
+    if MEANS.with(|m| m.borrow().is_none()) {
+        return sampled(n, at);
+    }
+    let key = format!("{at:?}{n:?}");
+    if let Some(v) = MEANS.with(|m| m.borrow().as_ref()?.get(&key).cloned()) {
+        return v;
+    }
+    let v = sampled(n, at);
+    MEANS.with(|m| m.borrow_mut().as_mut().map(|m| m.insert(key, v.clone())));
+    v
+}
+
+fn sampled(n: &TexNode, at: Reading) -> Vec<f64> {
     fn slowest(n: &TexNode) -> f64 {
         let own = match n {
             TexNode::Leaf(s) if s.metric => s.scale,

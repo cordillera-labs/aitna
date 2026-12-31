@@ -119,8 +119,11 @@ export class LiveModel {
   /** Do the newest values wait for the link that the steps make now? */
   get waits() { return !this.instant.shown && unlike(this.base, this.values).length > 0; }
 
-  // Before the first link a hue is a guess. `link` builds the model when the guess is wrong.
-  #soon(name) { return this.soon ? this.soon.has(name) : isHue({ name, kind: this.asset?.params[name]?.kind }); }
+  // Before the first link a hue and a pick of a colour are a guess. `link` builds the model when the guess is wrong.
+  #soon(name) {
+    const { kind } = this.asset?.params[name] ?? {};
+    return this.soon ? this.soon.has(name) : isHue({ name, kind }) || String(kind).toLowerCase() === "vec3";
+  }
 
   /** Show these values. Only the newest request counts. Answers true when they are on screen now. */
   change(values, hand = this.hand) {
@@ -278,13 +281,16 @@ const run = {
     const current = still(model);
     const asset = await open(model, model.base, current);
     if (!asset || !await motion(current)) return;
-    for (let more = true; more;) {
-      const step = await call("session_link_step");
+    let reply;
+    do {
+      for (let more = true; more;) {
+        const step = await call("session_link_step");
+        if (!current()) return;
+        more = step.ok && step.value.more;
+      }
+      reply = await call("session_link");
       if (!current()) return;
-      more = step.ok && step.value.more;
-    }
-    const reply = await call("session_link");
-    if (!current()) return;
+    } while (reply.ok && reply.value.again);
     model.needs = model.unbaked ? "bake" : null;
     model.unbaked = false;
     let link = reply.ok ? reply.value.link : null;

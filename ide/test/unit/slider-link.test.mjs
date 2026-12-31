@@ -7,7 +7,7 @@ import { followed, program, SliderLink } from "../../shared/slider-link.mjs";
 import { DirectScene } from "../../shared/three-target.js";
 
 const link = (over = {}) => ({
-  version: 1, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
+  version: 2, picks: {}, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
   program: { params: ["p", "t"], tables: [], guards: [], outputs: [3, 4],
     steps: [["param", 0], ["param", 1], ["const", 2], ["mul", 0, 2], ["add", 1, 3]] },
   materials: { paint: { pbr: [[["pbrMetallicRoughness", "baseColorFactor", 1], 0]],
@@ -37,7 +37,7 @@ test("an unknown program is refused", () => {
   const p = link().program;
   assert.throws(() => program({ ...p, steps: [["warp", 0, 0]] }));
   assert.throws(() => program({ ...p, steps: [["add", 0, 1]] }), "a step reads a later step");
-  assert.throws(() => new SliderLink(link({ version: 2 })));
+  assert.throws(() => new SliderLink(link({ version: 1 })));
 });
 
 test("a guard and a number that is not finite give no value", () => {
@@ -81,6 +81,19 @@ test("the exact motion of a build follows the clock, and then the sliders of the
   assert.equal(second.own, own.follow);
   assert.equal(second.follow(() => 0.25)["m::j"], 8.25);
   assert.equal(first.follow(() => 0.25)["m::j"], 6.25, "the older pose stays");
+});
+
+const tint = { ...link().program, params: ["p", "t", "tint.0", "tint.2"],
+  steps: [["param", 0], ["param", 2], ["param", 3], ["mul", 0, 1], ["mul", 0, 2]], outputs: [3, 4] };
+const picks = { tint: { dusk: [0.25, 7, 0.5], "lib.sand": [0.5, 7, 0.125] } };
+
+test("a pick gives the numbers of its option, and an unknown option gives none", () => {
+  const l = new SliderLink(link({ sliders: ["p", "tint"], channels: [], joints: [], program: tint, picks,
+    materials: { paint: { pbr: [], constants: [[0, 0, 0], [0, 2, 1]] } } }));
+  const at = (option) => l.at((n) => ({ p: 2, t: 0, tint: option })[n])?.materials[0].constants;
+  assert.deepEqual(at("dusk"), [[0, 0, 0.5], [0, 2, 1]]);
+  assert.deepEqual(at("lib.sand"), [[0, 0, 1], [0, 2, 0.25]]);
+  for (const unknown of ["mud", "constructor", undefined, 1]) assert.equal(at(unknown), undefined);
 });
 
 // ---- the controller ------------------------------------------------------------
@@ -135,6 +148,26 @@ test("another slider, a pick, and an edit end the link", () => {
     assert.equal(state.shows.length, 0, "the viewport shows no half of a change");
     assert.ok(state.marks > marks, "the marks of the sliders go");
   }
+});
+
+test("a pick that the link follows keeps the link, and shows its option", () => {
+  const { state, sliders } = ide({ sliders: ["p", "style"], joints: [], picks: { style: { plain: [1, 0, 0], wide: [4, 0, 0] } },
+    program: { ...tint, params: ["p", "t", "style.0"], steps: [["param", 0], ["param", 2], ["mul", 0, 1]], outputs: [2] },
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+  state.overrides = { style: "wide" };
+  sliders.change();
+  sliders.frame();
+  assert.ok(sliders.shown);
+  assert.deepEqual(state.shows.at(-1).materials[0].constants, [[0, 0, 4]]);
+  sliders.built({});
+  assert.ok(sliders.shown, "the build of the other option does not take the picture back");
+  sliders.built({ style: "wide" });
+  assert.equal(sliders.shown, false);
+  assert.ok(sliders.holds);
+  state.overrides = { style: "mud" };
+  sliders.change();
+  sliders.frame();
+  assert.equal(sliders.shown, false, "an option that the link does not know waits for the build");
 });
 
 test("a link that ends while the screen is ahead says so one time", () => {
