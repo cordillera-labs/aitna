@@ -8243,6 +8243,9 @@ body, and an unused variant is not there. A run also makes no rig manifest, beca
 
 `picks.rs::a_run_of_a_pick_holds_only_the_shapes_that_it_reads` counts the bodies. The Python checker keeps the complete program.
 
+**Not reproduced.** The report said that four `animate` lines made the check of the large model take more than 60 s. Such lines cost
+nothing in the models here, and the author has replaced the picks since then.
+
 ## AF-467 — each instance of a shape copies each `fn` of its file
 
 **Kind:** speed · the Rust evaluator · found with a large model of nested shapes (2026-12-31)
@@ -8278,14 +8281,17 @@ of the corpus are the same byte for byte.
 | joints, and a cube that grows in the innermost shape | 5.9 s, 331 compiles | 1.6 s, 258 compiles |
 | joints, and a cylinder with `scale((1, 1, 1 + drive))` there | 4.6 s, 251 compiles | 1.3 s, 178 compiles |
 
-**Left.** A shape of an imported file stays complete. A corner of the motion (`min`, `max`) in a part with no joint still makes the
+A shape of an imported file loses its parts in the same way: the compile gets the shorter files through its resolver, and no file on the
+disk changes. The same model in two files: 6.0 s, now 1.6 s.
+
+**Left.** A corner of the motion (`min`, `max`) in a part with no joint still makes the
 clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
 
 ## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
 
 **Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
 
-**STATUS — OPEN.** It waits for the new cut of AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`), which must cover it.
+**STATUS — OPEN, in work on its own branch.** The plan for AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`) does not cover it.
 
 ```aitna
 fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))

@@ -14,10 +14,13 @@
 //! `match`es of [`mentions`] name every node kind, so a new kind does not compile
 //! until somebody decides what it reads.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_memo::is_pure_call;
+use crate::modules::{alias_of, Module, Resolver};
 
 /// Why one compile cannot serve every value of a param.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -413,10 +416,12 @@ impl Follow {
     }
 }
 
-/// A shape and its file without the statements that no joint needs.
+/// A shape and its files without some of the statements.
 pub struct Slim {
     pub body: Vec<Stmt>,
     pub program: Vec<Stmt>,
+    /// The resolver of the caller, with the imported files that lost statements.
+    pub resolver: Resolver,
     /// A param can change more than DOFs in the full shape, so it needs more than one
     /// comparison with a full compile.
     pub touches: bool,
@@ -514,45 +519,37 @@ fn cut(body: &[Stmt], keep: &[bool]) -> Vec<Stmt> {
     body.iter().zip(keep).filter(|(st, k)| **k || lazy(st)).map(|(st, _)| st.clone()).collect()
 }
 
-/// A shape and its file without the statements that no joint needs, for a compile that is
-/// read for its joint rests alone. `None` when no part goes: then the full shape is the one
-/// to compile.
-///
-/// The other shapes of the file lose their statements too, because an instance is read for
-/// its joints and its ports. A shape stays complete where a statement that stays reads the
-/// geometry of an instance ([`Whole`]).
-///
-/// This reads names and does not resolve them, so the caller must compare some rests with
-/// those of a full compile.
-pub fn joints_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<Slim> {
-    let cx = Decls { body, program };
-    let params: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
-    if params.iter().any(|p| body.iter().filter(|st| declares(st, p)).count() != 1) {
-        return None;
+/// A declaration at the top of a file: the file, and the name.
+type Decl<'a> = (usize, &'a str);
+
+/// A program and each file that it imports, directly or not.
+struct Files<'a> {
+    /// The program is the first one.
+    nodes: Vec<&'a [Stmt]>,
+    /// Alias -> the file, for the imports of each file.
+    imports: Vec<HashMap<&'a str, usize>>,
+    modules: Vec<Option<Rc<Module>>>,
+    shapes: HashMap<Decl<'a>, &'a [Stmt]>,
+    /// `shapes` for each file, by a name of any lifetime.
+    by_file: Vec<HashMap<&'a str, &'a [Stmt]>>,
+}
+
+/// The modules of `program`, each one after the modules that it imports.
+fn modules_of(
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+) -> (BTreeMap<String, Rc<Module>>, Vec<Rc<Module>>) {
+    fn add(m: &Rc<Module>, out: &mut Vec<Rc<Module>>) {
+        if !out.iter().any(|x| x.path == m.path) {
+            m.imports.values().for_each(|c| add(c, out));
+            out.push(m.clone());
+        }
     }
-    let shapes = shapes_of(program);
-    let taint = tainted_params(body, &shapes, &params);
-    let mut ports = HashSet::new();
-    body.iter().chain(program).for_each(|st| port_names(st, &mut ports));
-    let none = HashSet::new();
-    let keep = kept(body, &cx, &carried(body, &params), &none);
-    let inner: HashMap<&str, Vec<bool>> = shapes
-        .iter()
-        .map(|(name, b)| {
-            let cx = Decls { body: b, program };
-            (*name, kept(b, &cx, &carried(b, taint.get(name).unwrap_or(&none)), &ports))
-        })
-        .collect();
-    let mut whole = Whole { shapes: &shapes, program, names: HashSet::new() };
-    whole.body(body, &keep);
-    inner.iter().for_each(|(name, k)| whole.body(shapes[name], k));
-    let ps: Vec<&str> = params.iter().map(String::as_str).collect();
-    let touches = dof_only(body, program, &ps).is_err()
-        || taint.iter().filter(|(_, p)| !p.is_empty()).any(|(name, p)| {
-            let p: Vec<&str> = p.iter().map(String::as_str).collect();
-            dof_only(shapes[name], program, &p).is_err()
-        });
-    slim(body, &keep, program, &whole, &inner, touches)
+    let top = crate::compile::Imports::load(program, base_dir, resolver).all().clone();
+    let mut all = Vec::new();
+    top.values().for_each(|m| add(m, &mut all));
+    (top, all)
 }
 
 /// The shapes of a file by name.
@@ -566,32 +563,155 @@ fn shapes_of(program: &[Stmt]) -> HashMap<&str, &[Stmt]> {
     program.iter().filter_map(shape).collect()
 }
 
-/// The shape and its file with the statements that stay, `None` when no part goes.
-fn slim(
+impl<'a> Files<'a> {
+    fn of(program: &'a [Stmt], top: &'a BTreeMap<String, Rc<Module>>, all: &'a [Rc<Module>]) -> Files<'a> {
+        let at = |m: &Rc<Module>| all.iter().position(|x| x.path == m.path).map(|i| i + 1);
+        let aliases = |by: &'a BTreeMap<String, Rc<Module>>| -> HashMap<&'a str, usize> {
+            by.iter().filter_map(|(a, m)| Some((a.as_str(), at(m)?))).collect()
+        };
+        let nodes: Vec<&[Stmt]> = std::iter::once(program).chain(all.iter().map(|m| m.nodes.as_slice())).collect();
+        let by_file: Vec<HashMap<&str, &[Stmt]>> = nodes.iter().map(|file| shapes_of(file)).collect();
+        let each = |(i, by): (usize, &HashMap<&'a str, &'a [Stmt]>)| -> Vec<_> {
+            by.iter().map(|(n, b)| ((i, *n), *b)).collect()
+        };
+        let shapes = by_file.iter().enumerate().flat_map(each).collect();
+        Files {
+            nodes,
+            imports: std::iter::once(aliases(top)).chain(all.iter().map(|m| aliases(&m.imports))).collect(),
+            modules: std::iter::once(None).chain(all.iter().map(|m| Some(m.clone()))).collect(),
+            shapes,
+            by_file,
+        }
+    }
+
+    /// What `e` names from the file `file`: `leg`, or `alias.leg`.
+    fn named<'e>(&self, file: usize, e: &'e Expr) -> Option<Decl<'e>> {
+        match &e.kind {
+            ExprKind::Name(n) => Some((file, n)),
+            ExprKind::Field(b, n) => match &b.kind {
+                ExprKind::Name(a) => Some((*self.imports[file].get(a.as_str())?, n)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The key and the body of the shape that `e` names.
+    fn shape(&self, file: usize, e: &Expr) -> Option<(Decl<'a>, &'a [Stmt])> {
+        let (f, n) = self.named(file, e)?;
+        self.find(f, n)
+    }
+
+    fn find(&self, file: usize, name: &str) -> Option<(Decl<'a>, &'a [Stmt])> {
+        let (name, body) = self.by_file[file].get_key_value(name)?;
+        Some(((file, *name), *body))
+    }
+
+    fn cx<'b>(&self, file: usize, body: &'b [Stmt]) -> Decls<'b>
+    where
+        'a: 'b,
+    {
+        Decls { body, program: self.nodes[file] }
+    }
+
+    fn ports(&self, body: &[Stmt]) -> HashSet<String> {
+        let mut out = HashSet::new();
+        body.iter().for_each(|st| port_names(st, &mut out));
+        self.nodes.iter().flat_map(|n| n.iter()).for_each(|st| port_names(st, &mut out));
+        out
+    }
+
+    /// The shape and its files with the statements that stay, `None` when no part goes.
+    fn slim(
+        &self,
+        body: &[Stmt],
+        keep: &[bool],
+        whole: &HashSet<Decl<'a>>,
+        inner: &HashMap<Decl<'a>, Vec<bool>>,
+        touches: bool,
+        resolver: &Resolver,
+    ) -> Option<Slim> {
+        let goes = |b: &[Stmt], k: &[bool]| b.iter().zip(k).any(|(st, k)| !k && is_part(st));
+        let slim: HashMap<Decl, Vec<Stmt>> = inner
+            .iter()
+            .filter(|(key, k)| !whole.contains(*key) && goes(self.shapes[*key], k))
+            .map(|(key, k)| (*key, with_a_part(self.shapes[key], cut(self.shapes[key], k))))
+            .collect();
+        if slim.is_empty() && !goes(body, keep) {
+            return None;
+        }
+        let file = |i: usize| -> Vec<Stmt> {
+            let each = self.nodes[i].iter().map(|st| match &st.kind {
+                StmtKind::Shape { name, .. } if slim.contains_key(&(i, name.as_str())) => {
+                    let body = slim[&(i, name.as_str())].clone();
+                    StmtKind::Shape { name: name.clone(), body }.spanned(st.span)
+                }
+                _ => st.clone(),
+            });
+            each.collect()
+        };
+        let mut resolver = resolver.clone();
+        if slim.keys().any(|k| k.0 > 0) {
+            // each module stands after the ones that it imports
+            let mut new: HashMap<PathBuf, Rc<Module>> = HashMap::new();
+            for (i, m) in self.modules.iter().enumerate().filter_map(|(i, m)| Some((i, m.as_ref()?))) {
+                let child = |(a, c): (&String, &Rc<Module>)| (a.clone(), new[&c.path].clone());
+                let module = Module {
+                    path: m.path.clone(),
+                    nodes: file(i),
+                    src: m.src.clone(),
+                    imports: m.imports.iter().map(child).collect(),
+                    picks: m.picks.clone(),
+                };
+                new.insert(m.path.clone(), Rc::new(module));
+            }
+            resolver.prepared.extend(new);
+        }
+        Some(Slim { body: cut(body, keep), program: file(0), resolver, touches })
+    }
+}
+
+/// A shape and its files without the statements that no joint needs, for a compile that is
+/// read for its joint rests alone. `None` when no part goes: then the full shape is the one
+/// to compile.
+///
+/// The other shapes lose their statements too, also those of an import, because an instance
+/// is read for its joints and its ports. A shape stays complete where a statement that stays
+/// reads the geometry of an instance ([`Whole`]).
+///
+/// This reads names and does not resolve them, so the caller must compare some rests with
+/// those of a full compile.
+pub fn joints_only(
     body: &[Stmt],
-    keep: &[bool],
     program: &[Stmt],
-    whole: &Whole<'_>,
-    inner: &HashMap<&str, Vec<bool>>,
-    touches: bool,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    params: &[&str],
 ) -> Option<Slim> {
-    let shapes = whole.shapes;
-    let goes = |b: &[Stmt], k: &[bool]| b.iter().zip(k).any(|(st, k)| !k && is_part(st));
-    let slim: HashMap<&str, Vec<Stmt>> = inner
-        .iter()
-        .filter(|(name, k)| !whole.names.contains(**name) && goes(shapes[*name], k))
-        .map(|(name, k)| (*name, with_a_part(shapes[name], cut(shapes[name], k))))
-        .collect();
-    if slim.is_empty() && !goes(body, keep) {
+    let set: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
+    if params.iter().any(|p| body.iter().filter(|st| declares(st, p)).count() != 1) {
         return None;
     }
-    let program = program.iter().map(|st| match &st.kind {
-        StmtKind::Shape { name, .. } if slim.contains_key(name.as_str()) => {
-            StmtKind::Shape { name: name.clone(), body: slim[name.as_str()].clone() }.spanned(st.span)
-        }
-        _ => st.clone(),
-    });
-    Some(Slim { body: cut(body, keep), program: program.collect(), touches })
+    let (top, all) = modules_of(program, base_dir, resolver);
+    let files = Files::of(program, &top, &all);
+    let taint = tainted_params(body, &files, &set);
+    let ports = files.ports(body);
+    let none = HashSet::new();
+    let keep = kept(body, &files.cx(0, body), &carried(body, &set), &none);
+    let mut whole = Whole { files: &files, names: HashSet::new() };
+    whole.body(0, body, &keep);
+    let mut inner = HashMap::new();
+    for (key, b) in &files.shapes {
+        let k = kept(b, &files.cx(key.0, b), &carried(b, taint.get(key).unwrap_or(&none)), &ports);
+        whole.body(key.0, b, &k);
+        inner.insert(*key, k);
+    }
+    let touches = dof_only(body, program, params).is_err()
+        || taint.iter().filter(|(_, p)| !p.is_empty()).any(|(key, p)| {
+            let p: Vec<&str> = p.iter().map(String::as_str).collect();
+            dof_only(files.shapes[key], files.nodes[key.0], &p).is_err()
+        });
+    files.slim(body, &keep, &whole.names, &inner, touches, resolver)
 }
 
 /// `cut` with a small cube in place of the first part, where no part stays: an instance
@@ -619,12 +739,12 @@ fn with_a_part(body: &[Stmt], mut cut: Vec<Stmt>) -> Vec<Stmt> {
 /// the instances.
 fn tainted_params<'p>(
     body: &[Stmt],
-    shapes: &HashMap<&'p str, &'p [Stmt]>,
+    files: &Files<'p>,
     params: &HashSet<String>,
-) -> HashMap<&'p str, HashSet<String>> {
-    let mut out: HashMap<&'p str, HashSet<String>> = HashMap::new();
-    let mut todo: Vec<(&[Stmt], HashSet<String>)> = vec![(body, params.clone())];
-    while let Some((body, params)) = todo.pop() {
+) -> HashMap<Decl<'p>, HashSet<String>> {
+    let mut out: HashMap<Decl<'p>, HashSet<String>> = HashMap::new();
+    let mut todo: Vec<(usize, &[Stmt], HashSet<String>)> = vec![(0, body, params.clone())];
+    while let Some((file, body, params)) = todo.pop() {
         // each name that a statement binds from one of them, whatever it is
         let mut names = carried(body, &params);
         loop {
@@ -656,8 +776,7 @@ fn tainted_params<'p>(
         }
         let mut each = |e: &Expr| {
             let ExprKind::Call { head, pos, named } = &e.kind else { return };
-            let ExprKind::Name(h) = &head.kind else { return };
-            let Some((name, inner)) = shapes.get_key_value(h.as_str()) else { return };
+            let Some((key, inner)) = files.shape(file, head) else { return };
             let own: Vec<&String> = inner
                 .iter()
                 .filter_map(|st| match &st.kind {
@@ -665,7 +784,7 @@ fn tainted_params<'p>(
                     _ => None,
                 })
                 .collect();
-            let set = out.entry(name).or_default();
+            let set = out.entry(key).or_default();
             let before = set.len();
             let args = pos.iter().enumerate().map(|(i, x)| (own.get(i).copied(), x));
             let args = args.chain(named.iter().map(|(k, x)| (Some(k), x)));
@@ -681,7 +800,7 @@ fn tainted_params<'p>(
                 }
             }
             if set.len() > before {
-                todo.push((inner, set.clone()));
+                todo.push((key.0, inner, set.clone()));
             }
         };
         for st in body {
@@ -710,45 +829,57 @@ fn port_names(st: &Stmt, out: &mut HashSet<String>) {
 
 /// The shapes whose geometry a statement can read: all but an instance that a part places,
 /// a joint moves, or a `by:` seats.
-struct Whole<'a> {
-    shapes: &'a HashMap<&'a str, &'a [Stmt]>,
-    program: &'a [Stmt],
-    names: HashSet<String>,
+struct Whole<'f, 'a> {
+    files: &'f Files<'a>,
+    names: HashSet<Decl<'a>>,
 }
 
-impl Whole<'_> {
-    fn body(&mut self, body: &[Stmt], keep: &[bool]) {
-        let cx = Decls { body, program: self.program };
-        let through = holders(body, &cx, true);
+/// A body, its file, and the names in it that hold an instance.
+struct At<'b> {
+    file: usize,
+    cx: Decls<'b>,
+    through: HashSet<String>,
+}
+
+impl<'a> Whole<'_, 'a> {
+    fn at<'b>(&self, file: usize, body: &'b [Stmt]) -> At<'b>
+    where
+        'a: 'b,
+    {
+        let cx = self.files.cx(file, body);
+        At { file, through: holders(body, &cx, true), cx }
+    }
+
+    fn body(&mut self, file: usize, body: &[Stmt], keep: &[bool]) {
+        let at = self.at(file, body);
         for (st, _) in body.iter().zip(keep).filter(|(_, k)| **k) {
             match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, value, .. } => self.placed(value, &cx, &through),
-                StmtKind::Attach { subject, by: Some(by), to, at, roll, .. } => {
-                    self.seated(subject, &cx, &through);
-                    std::iter::once(by).chain(to).chain(at).chain(roll).for_each(|e| self.read(e, &cx, &through));
+                StmtKind::Named { tag: NamedTag::Part, value, .. } => self.placed(value, &at),
+                StmtKind::Attach { subject, by: Some(by), to, at: place, roll, .. } => {
+                    self.seated(subject, &at);
+                    std::iter::once(by).chain(to).chain(place).chain(roll).for_each(|e| self.read(e, &at));
                 }
                 StmtKind::Joint { of, on, to, by, dof, .. } => {
-                    self.seated(of, &cx, &through);
+                    self.seated(of, &at);
                     // `on` names a joint or the part that it moves
                     let _ = on;
-                    to.iter().chain(by).for_each(|e| self.read(e, &cx, &through));
+                    to.iter().chain(by).for_each(|e| self.read(e, &at));
                     if let Some(Dof::Coupled { expr, .. }) = dof {
-                        self.read(expr, &cx, &through);
+                        self.read(expr, &at);
                     }
                 }
                 StmtKind::Finish { material, inside, .. } => {
-                    material.iter().chain(inside).for_each(|e| self.read(e, &cx, &through));
+                    material.iter().chain(inside).for_each(|e| self.read(e, &at));
                 }
-                _ => stmt_exprs(st, &mut |e| self.read(e, &cx, &through)),
+                _ => stmt_exprs(st, &mut |e| self.read(e, &at)),
             }
         }
     }
 
     /// The instances that a statement moves as one body stay complete. `moves` holds the
     /// names whose value a param can change. An argument alone moves no instance.
-    fn moved(&mut self, body: &[Stmt], keep: &[bool], moves: &HashSet<String>) {
-        let cx = Decls { body, program: self.program };
-        let through = holders(body, &cx, true);
+    fn moved(&mut self, file: usize, body: &[Stmt], keep: &[bool], moves: &HashSet<String>) {
+        let at = self.at(file, body);
         let own = |e: &Expr| match &e.kind {
             ExprKind::Name(n) => body.iter().find_map(|st| match &st.kind {
                 StmtKind::Named { name, value, .. } if name == n => Some(value.clone()),
@@ -759,142 +890,164 @@ impl Whole<'_> {
         for (st, _) in body.iter().zip(keep).filter(|(_, k)| **k) {
             let (subject, rest) = match &st.kind {
                 StmtKind::Named { tag: NamedTag::Part, value, .. } => (value, Vec::new()),
-                StmtKind::Attach { subject, to, by, at, roll, .. } => {
-                    (subject, to.iter().chain(by).chain(at).chain(roll).collect())
+                StmtKind::Attach { subject, to, by, at: place, roll, .. } => {
+                    (subject, to.iter().chain(by).chain(place).chain(roll).collect())
                 }
                 StmtKind::Joint { of, to, by, .. } => (of, to.iter().chain(by).collect()),
                 _ => continue,
             };
             let value = own(subject);
             let value = value.as_ref().unwrap_or(subject);
-            let still = cx.instance_args(value, moves) && !rest.into_iter().any(|e: &Expr| reads(e, moves));
-            if cx.has_instance(value, &through) && !still {
-                self.read(subject, &cx, &through);
+            let still = at.cx.instance_args(value, moves) && !rest.into_iter().any(|e: &Expr| reads(e, moves));
+            if at.cx.has_instance(value, &at.through) && !still {
+                self.read(subject, &at);
                 each_expr(value, &mut |x| {
-                    if matches!(&x.kind, ExprKind::Name(n) if cx.names_shape(x) || through.contains(n)) {
-                        self.read(x, &cx, &through);
+                    if matches!(&x.kind, ExprKind::Name(n) if at.cx.names_shape(x) || at.through.contains(n)) {
+                        self.read(x, &at);
                     }
                 });
             }
         }
     }
 
-    fn seated(&mut self, e: &Expr, cx: &Decls<'_>, through: &HashSet<String>) {
+    fn seated(&mut self, e: &Expr, at: &At<'_>) {
         if !matches!(&e.kind, ExprKind::Name(_)) {
-            self.placed(e, cx, through);
+            self.placed(e, at);
         }
     }
 
     /// `e` is the value of a part.
-    fn placed(&mut self, e: &Expr, cx: &Decls<'_>, through: &HashSet<String>) {
+    fn placed(&mut self, e: &Expr, at: &At<'_>) {
         const MOVES: [&str; 5] = ["move", "rotx", "roty", "rotz", "rotate"];
         match &e.kind {
-            _ if !cx.has_instance(e, through) => {}
+            _ if !at.cx.has_instance(e, &at.through) => {}
             ExprKind::Pipe(l, r) => {
                 let moves = matches!(&r.kind, ExprKind::Call { head, .. }
                     if matches!(&head.kind, ExprKind::Name(h) if MOVES.contains(&h.as_str())));
-                self.read(r, cx, through);
-                if moves { self.placed(l, cx, through) } else { self.read(l, cx, through) }
+                self.read(r, at);
+                if moves { self.placed(l, at) } else { self.read(l, at) }
             }
-            ExprKind::Call { head, pos, named } if cx.names_shape(head) => {
-                pos.iter().chain(named.iter().map(|(_, x)| x)).for_each(|x| self.read(x, cx, through));
+            ExprKind::Call { head, pos, named } if at.cx.names_shape(head) => {
+                pos.iter().chain(named.iter().map(|(_, x)| x)).for_each(|x| self.read(x, at));
             }
-            ExprKind::Name(_) if cx.names_shape(e) => {}
+            ExprKind::Name(_) if at.cx.names_shape(e) => {}
             ExprKind::Clause { word, head, arg } if word == "of" => {
-                self.read(head, cx, through);
+                self.read(head, at);
                 match &arg.kind {
-                    ExprKind::List(items) => items.iter().for_each(|x| self.placed(x, cx, through)),
+                    ExprKind::List(items) => items.iter().for_each(|x| self.placed(x, at)),
                     ExprKind::Closure { body, .. } => {
                         for st in &body.locals {
-                            stmt_exprs(st, &mut |x| self.read(x, cx, through));
+                            stmt_exprs(st, &mut |x| self.read(x, at));
                         }
-                        self.placed(&body.result, cx, through);
+                        self.placed(&body.result, at);
                     }
-                    _ => self.read(arg, cx, through),
+                    _ => self.read(arg, at),
                 }
             }
-            _ => self.read(e, cx, through),
+            _ => self.read(e, at),
         }
     }
 
     /// `e` reads the value of each instance in it, but for `part.port`.
-    fn read(&mut self, e: &Expr, cx: &Decls<'_>, through: &HashSet<String>) {
+    fn read(&mut self, e: &Expr, at: &At<'_>) {
         if let ExprKind::Field(b, _) = &e.kind {
             let mut base = b;
             while let ExprKind::Field(b, _) = &base.kind {
                 base = b;
             }
-            if matches!(&base.kind, ExprKind::Name(n) if through.contains(n) || cx.names_shape(base)) {
+            // the member of an import is a value, and the member of an instance is a port
+            let member = self.files.named(at.file, e).is_some();
+            if !member && matches!(&base.kind, ExprKind::Name(n) if at.through.contains(n)) {
                 return;
             }
         }
-        match &e.kind {
-            ExprKind::Name(n) if through.contains(n) => {
-                let all = cx.body.iter().chain(cx.program);
-                let own = all.filter(|st| !matches!(st.kind, StmtKind::Shape { .. }) && declares(st, n));
-                let mut names = HashSet::new();
-                own.for_each(|st| stmt_exprs(st, &mut |x| words(x, &mut names)));
-                self.reach(names, cx);
+        match self.files.named(at.file, e) {
+            Some((f, n)) if f != at.file => self.reach(vec![(f, n.to_string())]),
+            Some((_, n)) if at.through.contains(n) => {
+                // the shapes behind a name of this body
+                let (mut todo, mut seen) = (vec![n.to_string()], HashSet::new());
+                while let Some(n) = todo.pop() {
+                    if !seen.insert(n.clone()) {
+                        continue;
+                    }
+                    let mut own = at.cx.body.iter().filter(|st| declares(st, &n)).peekable();
+                    if own.peek().is_none() {
+                        self.reach(vec![(at.file, n)]);
+                        continue;
+                    }
+                    let mut refs = Vec::new();
+                    own.for_each(|st| self.refs(at.file, st, &mut refs));
+                    let (here, there): (Vec<_>, Vec<_>) = refs.into_iter().partition(|r| r.0 == at.file);
+                    self.reach(there);
+                    todo.extend(here.into_iter().map(|r| r.1));
+                }
             }
-            ExprKind::Name(n) if self.shapes.contains_key(n.as_str()) => {
-                self.reach(HashSet::from([n.clone()]), cx);
-            }
-            _ => kids(e, &mut |x| self.read(x, cx, through)),
+            Some((f, n)) if self.files.find(f, n).is_some() => self.reach(vec![(f, n.to_string())]),
+            _ => kids(e, &mut |x| self.read(x, at)),
         }
     }
 
-    /// Each shape that `names` reach stays complete.
-    fn reach(&mut self, names: HashSet<String>, cx: &Decls<'_>) {
-        let mut todo: Vec<String> = names.into_iter().collect();
-        let mut seen: HashSet<String> = HashSet::new();
-        while let Some(n) = todo.pop() {
-            if !seen.insert(n.clone()) {
+    /// Each name that `st` reads, as a declaration at the top of a file.
+    fn refs(&self, file: usize, st: &Stmt, out: &mut Vec<(usize, String)>) {
+        stmt_exprs(st, &mut |e| {
+            each_expr(e, &mut |x| {
+                out.extend(self.files.named(file, x).map(|(f, n)| (f, n.to_string())));
+            });
+        });
+    }
+
+    /// Each shape that `todo` reaches stays complete.
+    fn reach(&mut self, mut todo: Vec<(usize, String)>) {
+        let mut seen: HashSet<(usize, String)> = HashSet::new();
+        while let Some((f, n)) = todo.pop() {
+            if !seen.insert((f, n.clone())) {
                 continue;
             }
-            let mut more = HashSet::new();
-            if let Some(b) = self.shapes.get(n.as_str()) {
-                if !self.names.insert(n.clone()) {
-                    continue;
+            if let Some((key, body)) = self.files.find(f, &n) {
+                if self.names.insert(key) {
+                    body.iter().for_each(|st| self.refs(f, st, &mut todo));
                 }
-                b.iter().for_each(|st| stmt_exprs(st, &mut |x| words(x, &mut more)));
+                continue;
             }
-            let all = cx.body.iter().chain(cx.program);
-            for st in all.filter(|st| !matches!(st.kind, StmtKind::Shape { .. }) && declares(st, &n)) {
-                stmt_exprs(st, &mut |x| words(x, &mut more));
-            }
-            todo.extend(more);
+            self.files.nodes[f].iter().filter(|st| declares(st, &n)).for_each(|st| self.refs(f, st, &mut todo));
         }
     }
 }
 
-/// A shape and its file without the parts that `params` cannot reach, for a compile that is
+/// A shape and its files without the parts that `params` cannot reach, for a compile that is
 /// read for what the params do to the parts. `None` when no part goes.
 ///
-/// Another shape of the file loses its parts in the same way, for the params of it that an
-/// argument reaches. It stays complete where a statement reads the geometry of its instance,
-/// and where `params` move the instance itself ([`Whole`]): then each part of it moves.
+/// Another shape loses its parts in the same way, for the params of it that an argument
+/// reaches. It stays complete where a statement reads the geometry of its instance, and
+/// where `params` move the instance itself ([`Whole`]): then each part of it moves.
 ///
 /// This reads names and does not resolve them, so the caller must compare some results
 /// with those of a full compile.
-pub fn parts_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Option<Slim> {
+pub fn parts_only(
+    body: &[Stmt],
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    params: &[&str],
+) -> Option<Slim> {
     let params: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
-    let shapes = shapes_of(program);
-    let taint = tainted_params(body, &shapes, &params);
-    let mut ports = HashSet::new();
-    body.iter().chain(program).for_each(|st| port_names(st, &mut ports));
+    let (top, all) = modules_of(program, base_dir, resolver);
+    let files = Files::of(program, &top, &all);
+    let taint = tainted_params(body, &files, &params);
+    let ports = files.ports(body);
     let none = HashSet::new();
-    let mut whole = Whole { shapes: &shapes, program, names: HashSet::new() };
+    let mut whole = Whole { files: &files, names: HashSet::new() };
     let (keep, moves) = reached(body, &params, &none);
-    whole.body(body, &keep);
-    whole.moved(body, &keep, &moves);
+    whole.body(0, body, &keep);
+    whole.moved(0, body, &keep, &moves);
     let mut inner = HashMap::new();
-    for (name, b) in &shapes {
-        let (keep, moves) = reached(b, taint.get(name).unwrap_or(&none), &ports);
-        whole.body(b, &keep);
-        whole.moved(b, &keep, &moves);
-        inner.insert(*name, keep);
+    for (key, b) in &files.shapes {
+        let (keep, moves) = reached(b, taint.get(key).unwrap_or(&none), &ports);
+        whole.body(key.0, b, &keep);
+        whole.moved(key.0, b, &keep, &moves);
+        inner.insert(*key, keep);
     }
-    slim(body, &keep, program, &whole, &inner, true)
+    files.slim(body, &keep, &whole.names, &inner, true, resolver)
 }
 
 /// Which statements of one shape body can `params` reach through a part? The names whose
@@ -1239,7 +1392,8 @@ impl Decls<'_> {
                 self.program.iter().any(|st| matches!(&st.kind, StmtKind::Shape { name, .. } if name == h))
             }
             ExprKind::Field(base, _) => matches!(&base.kind, ExprKind::Name(a)
-                if self.program.iter().any(|st| matches!(&st.kind, StmtKind::Import { alias: Some(x), .. } if x == a))),
+                if self.program.iter().any(|st| matches!(&st.kind, StmtKind::Import { alias, path }
+                    if *a == alias_of(alias.as_deref(), path)))),
             _ => false,
         }
     }
