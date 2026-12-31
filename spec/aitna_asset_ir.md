@@ -164,6 +164,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly. An 8.x wire is a 9.0 wire under a new header.
+  - **The name of a material** (AF-454). A `MaterialDef` with no `name` has the key `label`, and the
+    rule for the name of a GLB material changes (see "Material identity" below). An 8.x reader ignores
+    the key and gives the old names, `aitna_finish.004`.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
     decal" below). An 8.x reader draws it as a rectangle.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
@@ -337,16 +340,31 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     fixture, or a decoded wire older than 3.1. A backend then falls back to its
     own identity rule.
 
-  **How a backend derives the GLB slot NAME.** Take the finishes in the order
-  this array gives (the specificity sort of the `finishes` row above). For each
-  material the finishes name, in the order the materials are first used, claim a
-  name: the material's own `name` when it has one, else `aitna_finish`. When a
-  name is already claimed, append the lowest free `.NNN` (`.001`, `.002`, …).
-  The unfinished default is `aitna_clay`. A consuming engine re-binds a material
+  **The label** (wire 9.0). A material with no `name:` carries `label`, what the program calls it. All
+  entries with one `mid` have one label. The key is absent where the author wrote a `name:`. A label
+  says nothing about identity: it does not join two materials, and it does not split one. The producer
+  takes the first of these that exists:
+
+  1. The OUTERMOST `let` or `fn` that gives the NEW material. `materials.brushed_steel` is
+     `brushed_steel`. `materials.oak(trunk: t)` is `oak`. With `let top_wood = materials.oak`, a `fn`
+     makes a new material, so it is `top_wood`.
+  2. A `let b = a` of a material that exists is a second name of it, and changes nothing: `a`.
+  3. For a texture in a finish, the name of the texture: `finish wall with: tiles` is `tiles`.
+  4. For a material that the author writes in the finish, the first part that it paints, `lid_finish`,
+     or `lid_inside` where it fills the part under another finish. `::` becomes `__`. `finish all` has
+     the first part of the asset. The faces of a relief have no part in their target: `relief_finish`.
+
+  (`evaluator.py::label_materials`, `compile.rs::label_materials`.)
+
+  **How a backend derives the GLB slot NAME.** Each material asks for its `name`, or else its `label`,
+  or `aitna_finish` when a wire has neither. The unfinished default is `aitna_clay`, and it asks first.
+  Then the materials that have a face ask, in the order of the parts, and in a part in the order of its
+  slots. The others come last. When a name is taken, append the lowest free `.NNN` (`.001`, `.002`, …).
+  So `oak.001` is in a file only with an `oak`. A consuming engine re-binds a material
   by that slot name, so the derivation is a published contract, not a
-  convenience — `aitna/bpy/render.py::build_finish_material` and
-  `rust/aitna-core/src/finish.rs::Table::get` both key their cache on
-  `(mid, uv mode)` and produce the same names from it.
+  convenience — `aitna/bpy/render.py::_settle_names` and
+  `rust/aitna-core/src/finish.rs::Table::settle_names` give the same names. Both key their cache on
+  `(mid, uv mode)`.
 
   **Why the token and not the material's VALUE.** Two `material(…)` calls with
   identical arguments are two materials, and an author who edits one expects one

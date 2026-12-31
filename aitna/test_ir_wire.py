@@ -419,12 +419,22 @@ def _strip_4_only(v):
     return out
 
 
+def _no_label(v):
+    """The wire `v` with no `label`, which 9.0 added to a material."""
+    if isinstance(v, list):
+        return [_no_label(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    return {k: _no_label(x) for k, x in v.items() if not (v.get("$") == "MaterialDef" and k == "label")}
+
+
 def _test_migration():
     """`ir.migrate_wire` upgrades each 3.x to 8.x fixture to 9.0. The
     comparison: the migrated wire EQUALS the fresh compile of the same
     asset lowered to f64 (`_lower_6`), up to the one rounding of each exact
     value; for a 3.x fixture `_strip_4_only` first removes the `place` marks
-    and completes the materials (the nulls of unstated channels)."""
+    and completes the materials (the nulls of unstated channels). An old wire does not say what the
+    program calls a material, so the comparison leaves the `label` out."""
     from aitna import test_ir_wire_postfreeze as PF
     fails = 0
     for fx, rel, route in MIGRATION_FIXTURES:
@@ -434,10 +444,10 @@ def _test_migration():
             continue
         got = ir.migrate_wire(old)
         if route == "ir_wire":
-            fresh, _ = _wire(rel)
+            fresh = _no_label(_wire(rel)[0])
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
-            fresh, _ = PF._wire(rel, twin)
+            fresh = _no_label(PF._wire(rel, twin)[0])
         want = _strip_4_only(_lower_6(fresh))
         if _same_lowered(got, want) is None:
             a = json.dumps(got, sort_keys=True, indent=2).splitlines()
@@ -464,10 +474,10 @@ def _test_migration():
             continue
         got = ir.migrate_wire(old)
         if route == "ir_wire":
-            fresh, _ = _wire(rel)
+            fresh = _no_label(_wire(rel)[0])
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
-            fresh, _ = PF._wire(rel, twin)
+            fresh = _no_label(PF._wire(rel, twin)[0])
         if _same_lowered(got, _lower_6(fresh)) is None or old.get("aitna_ir") != 4:
             print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
                   f"compile (or the input changed)"); fails += 1
@@ -480,10 +490,10 @@ def _test_migration():
             continue
         got = ir.migrate_wire(old)
         if route == "ir_wire":
-            fresh, _ = _wire(rel)
+            fresh = _no_label(_wire(rel)[0])
         else:
             twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
-            fresh, _ = PF._wire(rel, twin)
+            fresh = _no_label(PF._wire(rel, twin)[0])
         n = _same_lowered(got, _lower_6(fresh))
         if n is None or got["aitna_ir"] != ir.IR_MAJOR:
             print(f"  FAIL  migration 5.x {fx}: the migrated wire differs from the fresh "
@@ -501,7 +511,7 @@ def _test_migration():
             for row in MIGRATION_6_FIXTURES]:
         old = json.load(open(os.path.join(home, fx)))
         twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
-        fresh, _ = _wire(rel) if route == "ir_wire" else PF._wire(rel, twin)
+        fresh = _no_label((_wire(rel) if route == "ir_wire" else PF._wire(rel, twin))[0])
         if old.get("aitna_ir") != major or ir.migrate_wire(old) != fresh:
             print(f"  FAIL  migration {major}.x {fx}: the migrated wire differs from the fresh "
                   f"compile"); fails += 1

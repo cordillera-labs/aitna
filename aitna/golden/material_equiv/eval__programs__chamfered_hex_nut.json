@@ -8,7 +8,7 @@
         {
           "area": 2.17029613,
           "area_fraction": 0.783306714,
-          "name": "aitna_finish",
+          "name": "machined_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.600388828,
           "area_fraction": 0.216693286,
-          "name": "aitna_finish.001",
+          "name": "chamfer_face",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

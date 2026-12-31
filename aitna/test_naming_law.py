@@ -488,6 +488,7 @@ PROVENANCE = {
     "mount", "mount_kind", "mount_value", "mount_basis_u", "mount_basis_v",
     "choice_labels",
     "ease",             # `ChannelRec.ease` is a label only (opsem §9.2)
+    "label",            # what the program calls a material: a `let` round it is that name
 }
 
 

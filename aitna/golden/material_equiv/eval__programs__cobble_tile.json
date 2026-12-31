@@ -8,7 +8,7 @@
         {
           "area": 2.24,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "grout",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 2.84726943,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "stone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

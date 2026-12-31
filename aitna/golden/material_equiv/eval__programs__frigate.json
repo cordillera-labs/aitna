@@ -8,7 +8,7 @@
         {
           "area": 0.183344083,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "lamp.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.374171374,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "lamp",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 20.6503372,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "fuselage_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.165564033,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "manipulator_arm__base_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -108,7 +108,7 @@
         {
           "area": 0.235417688,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "manipulator_arm__base_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -133,7 +133,7 @@
         {
           "area": 0.0832000573,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "manipulator_arm__base_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -158,7 +158,7 @@
         {
           "area": 0.286260262,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "manipulator_arm__base_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -183,7 +183,7 @@
         {
           "area": 0.204024142,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "turret__cradle_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -208,7 +208,7 @@
         {
           "area": 0.338614277,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "turret__cradle_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

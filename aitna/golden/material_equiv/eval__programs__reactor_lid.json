@@ -8,7 +8,7 @@
         {
           "area": 0.259907251,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "wheel_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0635921452,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "stem_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -78,7 +78,7 @@
         {
           "area": 2.73276395,
           "area_fraction": 0.384857235,
-          "name": "aitna_finish.002",
+          "name": "hull_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -98,7 +98,7 @@
         {
           "area": 2.18397863,
           "area_fraction": 0.307571379,
-          "name": "aitna_finish.003",
+          "name": "hazard_coat",
           "pbr": {
             "alpha": 1.0,
             "base_color": {

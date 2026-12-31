@@ -8,7 +8,7 @@
         {
           "area": 3.51545794,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "large_stone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.945768232,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "small_stone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
