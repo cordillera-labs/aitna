@@ -2878,12 +2878,15 @@ async function findInstantSliders(session, isCurrent) {
   const search = instant.searching = Symbol("search");
   try {
     if (!(await waitForIdle(isCurrent))) return;
-    for (let more = true; more;) {
-      const step = await sessionCall({ op: "session_link_step", gen: session });
-      if (!step.ok || !isCurrent()) return;
-      ({ more } = step.value);
-    }
-    const r = await sessionCall({ op: "session_link", gen: session, shaders: patternShaders });
+    let r;
+    do {
+      for (let more = true; more;) {
+        const step = await sessionCall({ op: "session_link_step", gen: session });
+        if (!step.ok || !isCurrent()) return;
+        ({ more } = step.value);
+      }
+      r = await sessionCall({ op: "session_link", gen: session, shaders: patternShaders });
+    } while (r.ok && r.value.again && isCurrent());
     if (r.ok && isCurrent()) instant.take(r.value.link);
   } catch (error) {
     console.warn("no instant sliders:", error);

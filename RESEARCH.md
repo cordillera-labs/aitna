@@ -7659,6 +7659,15 @@ node again with `link::node_of(x)`. Two sliders with the same default of 0.5 sta
 round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
 the node is lost, and the second witness refuses the slider.
 
+## A followed param can refuse the sliders beside it (2026-12-31)
+
+A mark on one more param looked harmless: a read that is not known loses only the params below it. But the witness of
+`aitna-wasm/src/realize/link.rs` refuses a MATERIAL, with each slider that reaches it. `paint_style` of
+`night_runner` selects a finish with `max(0, 1 - abs(paint_style - k))`. The tape follows that, and at another option
+the shader has another form, so `paint_hue` and `accent_hue` lost their link too. The search now runs again
+without the pick that did it. After a change to what `Linker` follows, compare the list of the instant
+sliders of each example (`every_example_gives_the_numbers_of_the_full_build` prints the count).
+
 ## A resource with a content key must lose the key when its content changes (2026-12-29)
 
 `DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that

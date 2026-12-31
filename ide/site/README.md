@@ -57,7 +57,8 @@ animated WebP does the same job worse: at 640 pixels and 15 frames per second it
 `src/view/live.js` does these steps. A newer value stops the older build.
 
 1. **Instant.** The compiler says for each slider whether it changes only places and materials
-   (`shared/instant.js`). Then each frame of the drag computes them, and nothing builds.
+   (`shared/instant.js`). Then each frame of the drag computes them, and nothing builds. A param that
+   picks a named colour or a named number can be instant too.
 2. **Live.** Any other slider builds the model at the values of now and at the time of now. The parts
    that stay the same are not built or sent again.
 3. **Settle.** After the release the same model comes with its motion and its full textures.

@@ -250,13 +250,16 @@ const run = {
     const current = still(model);
     const asset = await open(model, model.values, current);
     if (!asset || !await motion(current)) return;
-    for (let more = true; more;) {
-      const step = await call("session_link_step");
+    let reply;
+    do {
+      for (let more = true; more;) {
+        const step = await call("session_link_step");
+        if (!current()) return;
+        more = step.ok && step.value.more;
+      }
+      reply = await call("session_link");
       if (!current()) return;
-      more = step.ok && step.value.more;
-    }
-    const reply = await call("session_link");
-    if (!current()) return;
+    } while (reply.ok && reply.value.again);
     model.needs = null;
     if (!reply.ok) return;
     try { model.instant.take(reply.value.link); } catch (error) { console.warn("aitna-view: no instant sliders:", error); }

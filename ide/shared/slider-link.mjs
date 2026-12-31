@@ -9,7 +9,7 @@
  * It never guesses. A value outside the program (`null`) means: build the model.
  */
 
-const VERSION = 1;
+const VERSION = 2;
 
 const remainder = (a, b) => {
   const m = a % b;
@@ -92,19 +92,27 @@ export class SliderLink {
     this.materials = link.materials;
     this.joints = link.joints;
     this.params = link.program.params;
+    // `tint.0` is the first number of the option that the pick `tint` has
+    this.inputs = this.params.map((param) => {
+      const [name, at] = param.split(".");
+      if (at === undefined) return (valueOf) => Number(valueOf(name));
+      const options = new Map(Object.entries(link.picks[name]));
+      return (valueOf) => options.get(valueOf(name))?.[at] ?? NaN;
+    });
     this.run = program(link.program);
   }
 
   /**
-   * The numbers at `valueOf(param)`. `tracks` is the table of the channels
+   * The numbers at `valueOf(param)`: a number, or the name of an option. `tracks` is the table of the channels
    * (`BuildSession::channel_tracks`), and the answer holds a new one: a full build makes
    * the same table, one compile for each of its values. Its `follow` (above) knows the
    * new values of the sliders too.
    *
-   * `null` when the program does not hold there.
+   * `null` when the program does not hold there, or when it does not know an option.
    */
   at(valueOf, tracks = null) {
-    const values = this.params.map(valueOf);
+    const values = this.inputs.map((read) => read(valueOf));
+    if (!values.every(Number.isFinite)) return null;
     const out = this.run(values);
     if (!out) return null;
     const rests = new Map(this.joints.map((id, i) => [id, out[i]]));
