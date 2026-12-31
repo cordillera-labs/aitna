@@ -140,7 +140,7 @@ collision shape. The form for Unity needs a survey (Q3).
 A detail level is one more export at a larger `ε`. Godot makes its own levels at import
 (`generate_lods` is on by default), so this Part waits for a consumer that needs it.
 
-### Part 6 — Decals and liveries that an engine can change (UNRATIFIED, 2026-12-31)
+### Part 6 — Decals and liveries that an engine can change (`layers` RULED 2026-12-31, not built; `--variants` UNRATIFIED)
 
 Today the GLB bakes each decal into the colour picture of its host. That is one draw, and it works in each
 reader. But a game cannot change the colour of the mark or take another mark, and a host with a pattern
@@ -165,8 +165,10 @@ A custom shader with a mask of areas ("this area takes the team colour") is the 
 players. glTF cannot carry that shader. The export can write the mask as a separate file and name it in the
 `aitna_*` record; this waits for a consumer that asks.
 
-Proposal: `--decals baked` stays the default, because it is the fastest to draw. `layers` and `--variants` are
-opt-in, and both can be on. The pictures of the marks and their cover are those that the live view makes for an instant
+**RULED 2026-12-31: the export gets `--decals baked|layers`.** `baked` is today's file and stays the default, because it
+is the fastest to draw. `layers` is off by default. `--variants` is a proposal and is not ruled: do not build it.
+
+The pictures of the marks and their cover are those that the live view makes for an instant
 pick, so the live view comes first.
 
 Open: Q6, the distance of the thin mesh. It must hold the rule of `W-ZFIGHT` at the view distance of the target.
