@@ -508,6 +508,17 @@ fn realize_envelope(
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
+    // The quality of the mesh and the size of the textures are two options. An automatic size reads
+    // the mesh, so `low` and `high` take the sizes that `standard` has.
+    let mut warm = None;
+    if real.detail.detail.is_some() && texture_size.chooses() {
+        let mut plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
+        if !plan.pending.is_empty() {
+            let plain = realize_parts(&ir, body, src, base_dir, realize_shaded, &Fineness::default());
+            plan.fixed = solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns();
+        }
+        warm = Some(BakeWarm { plan, uv_unit: uv_units(&real.parts), memo: HashMap::new() });
+    }
     assemble(
         &ir.shape,
         &real,
@@ -517,7 +528,7 @@ fn realize_envelope(
         prof,
         texture_size,
         !clip_specs.is_empty(),
-        None,
+        warm,
     )
 }
 
@@ -2893,7 +2904,13 @@ struct SolidPlan {
     budget: aitna_core::raster_budget::Budget,
     /// The automatic sizes, once they are chosen ([`SolidPlan::choose`]).
     chosen: Option<Chosen>,
+    /// The columns that a slot must take, by name ([`SolidPlan::columns`] of `standard`).
+    fixed: HashMap<String, Columns>,
 }
+
+/// The columns of an automatic raster, and whether they are over the first size that
+/// [`SolidPlan::choose`] tries.
+type Columns = (u32, bool);
 
 /// The automatic sizes of the SOLID rasters of one file ([`SolidPlan::choose`]).
 struct Chosen {
@@ -2901,6 +2918,7 @@ struct Chosen {
     layouts: HashMap<String, aitna_core::atlas::Atlas>,
     /// The loss of each slot at its size, by name.
     loss: BTreeMap<String, f64>,
+    columns: HashMap<String, Columns>,
     /// The slots that the budget holds below the size they ask for, by name: the columns
     /// and the rows of that size.
     refused: BTreeMap<String, (u32, u32)>,
@@ -3230,6 +3248,7 @@ fn solid_plan(
             .sqrt(),
         budget,
         chosen: None,
+        fixed: HashMap::new(),
     }
 }
 
@@ -3327,22 +3346,15 @@ impl SolidPlan {
             };
             let axes = ask.axes(self, acc, atlas::density_axes);
             let need = ask.need(&axes);
+            let fixed = self.fixed.get(name).copied();
             let mut lay = atlas::Atlas::layout_sketch(
                 &acc.tris,
                 &ask.density,
-                None,
+                fixed.filter(|f| !f.1).map(|f| f.0),
                 self.texture_size.limit(texbake::AUTO_MAX_PX),
             );
             lay.pattern_held = (lay.scale / need).min(1.0);
-            let mut row = Row {
-                name,
-                levels: vec![level(&lay)],
-                layouts: vec![lay],
-            };
-            let mut px = 2 * row.layouts[0].size;
-            while row.levels.last().is_some_and(|l| l.loss > budget.loss)
-                && px <= texbake::FINE_MAX_PX
-            {
+            let grown = |px: u32| {
                 let mut lay = atlas::Atlas::grown(
                     &acc.tris,
                     &axes,
@@ -3351,6 +3363,22 @@ impl SolidPlan {
                     px.min(texbake::FINE_MAX_ROWS),
                 );
                 lay.pattern_held = (lay.scale / need).min(1.0);
+                lay
+            };
+            if let Some((px, true)) = fixed {
+                lay = grown(px);
+            }
+            let mut row = Row {
+                name,
+                levels: vec![level(&lay)],
+                layouts: vec![lay],
+            };
+            let mut px = 2 * row.layouts[0].size;
+            while fixed.is_none()
+                && row.levels.last().is_some_and(|l| l.loss > budget.loss)
+                && px <= texbake::FINE_MAX_PX
+            {
+                let lay = grown(px);
                 row.levels.push(level(&lay));
                 row.layouts.push(lay);
                 px *= 2;
@@ -3377,6 +3405,7 @@ impl SolidPlan {
         let mut out = Chosen {
             layouts: HashMap::new(),
             loss: BTreeMap::new(),
+            columns: HashMap::new(),
             refused: BTreeMap::new(),
             memory: spent.memory,
             file: spent.file,
@@ -3389,9 +3418,21 @@ impl SolidPlan {
                     .insert(r.name.clone(), (r.layouts[j].size, r.layouts[j].rows));
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
+            out.columns.insert(r.name.clone(), (lay.size, at > 0));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);
+    }
+
+    /// The columns that [`SolidPlan::choose`] gives each slot. A slot has the ones of the first
+    /// slot of its group, which pays for the bake.
+    fn columns(&mut self) -> HashMap<String, Columns> {
+        self.choose();
+        let Some(chosen) = &self.chosen else { return HashMap::new() };
+        let of = |n: &String| self.group.get(n);
+        let payer = |n: &String| self.pending.keys().find(|p| of(p) == of(n));
+        let size = |n: &String| chosen.columns.get(payer(n)?).copied();
+        self.pending.keys().filter_map(|n| Some((n.clone(), size(n)?))).collect()
     }
 
     /// Bake every slot that still waits.

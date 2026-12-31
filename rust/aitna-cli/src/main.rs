@@ -2318,8 +2318,9 @@ fn cmd_export(args: &[String]) -> ExitCode {
              0.005 %. The size is the diagonal of the box around the WHOLE model, so a part that\n\
              you export alone has another mesh than the same part in a large scene. A part that a\n\
              quality would open, split or press into another part keeps `standard`, and the\n\
-             report names it. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a\n\
-             decal have the same points at each quality.\n\n\
+             report names it. The textures do not change: their size is --texture-size. A `bevel`,\n\
+             a `prism` and the marks of `emboss`, `engrave` and a decal have the same points at each\n\
+             quality.\n\n\
              --merge says which parts of the model share one mesh, so that an engine gets few\n\
              draws. A part never merges across a joint, and equal materials become one.\n  \
              parts  the copies inside one named part (the default). A large copy stays apart,\n         \

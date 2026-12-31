@@ -61,6 +61,8 @@ A curve in the program is exact, and a mesh has flat triangles. **`--quality`** 
 
 - The size is the diagonal of the box around the whole model. So a bolt that you export alone has more sides at `low` than the same bolt in a
   crane. To get parts that match, export them in one file.
+- The quality of the mesh and the size of the textures are two options. `--quality` does not change a texture, and `--texture-size` does not
+  change the mesh.
 - `low` never has more points on a curve than `standard`, and `high` never fewer.
 - A count that you write is part of the form, and it stays: `prism(6, …)`, `bevel(r, segments: 3)`.
 - The marks of `emboss` and `engrave`, a decal, and the pieces of a `break` have the points of `standard` too.

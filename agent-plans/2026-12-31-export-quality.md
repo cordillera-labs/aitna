@@ -1,7 +1,7 @@
 # Quality of an export: one visible error, `low`, `standard` and `high`
 
 **Status: BUILT for the kernel, the CLI and the Blender names (2026-12-31).** The names, the default and "one error, not a
-count" are RULED (§1). The two numbers of R1 wait for a ruling (Q1): they are two constants in `detail.rs`. The export panel of the
+count" are RULED (§1). The two numbers of R1 are RULED: they are two constants in `detail.rs`. The export panel of the
 editor is not built. §3 has the measurements of the prototype, and §9 the ones of the build.
 
 This plan is Part 2 of [2026-12-28-engine-ready-export.md](2026-12-28-engine-ready-export.md). The rule that a form
@@ -78,8 +78,8 @@ A thin rod with 8 sides loses 10 % of its volume. That is the floor of 8 sides, 
 
 **R1. ε is a share of the size of the model.** `low` 0.02 %, `high` 0.005 % of the diagonal of the box of the whole model at rest. The box
 comes from the exact curves (`geom.rs::geo_aabb`), so it needs no mesh. In a picture with the model 1000 pixels long, `low` is 0.2 pixels off.
-A fixed length cannot serve a ring and a crane. The cost: the same bolt gets other points in another model. So an option gives the
-length itself: `--max-error 0.2mm` (OPEN, Q2).
+A fixed length cannot serve a ring and a crane. The cost: the same bolt gets other points in another model. An option that
+gives the length itself, `--max-error 0.2mm`, is parked (Q2).
 
 **R2. `low` never has more points than today, and `high` never fewer.** `n = min(48, n(ε))` for `low` and `max(48, n(ε))` for `high`, and the same
 for each count of §2. Without this, `low` gives a big circle MORE points than `standard`: at 0.02 %, a circle of a third of the model needs 92.
@@ -102,6 +102,9 @@ In the code, the quality is an argument of `realize_part_in` and of nothing upst
 (`review/export.rs`). A part takes the mesh of `standard` when the other one is open, falls into another number of pieces, gets another width of a cut, or
 touches or flickers against a part that it did not. The report names the part and the reason. Never a silent change. `strike_craft` shows the case: the
 plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I could not see it in a picture.
+
+**R6b. The quality does not change a texture.** RULED 2026-12-31. The automatic size of a texture reads the mesh, and one raster of the car went from 2048 to 1024
+at `low` and at `high`. So `low` and `high` take the sizes that `standard` chooses (`SolidPlan::columns`).
 
 **R7. The Blender names change.** `--quality preview|standard|fine` becomes `low|standard|high`. Its rule is a multiplier (×0.5, ×2). To take ε too,
 `realize.py` needs the same function, and then the mesh gate can compare the two kernels at each quality.
@@ -135,11 +138,26 @@ plate of the flame stands 1.7 mm into the bell at `low`, in a model of 23 m. I c
 
 ## 8. Open questions
 
-- **Q1 — the two numbers.** 0.02 % and 0.005 %, or others? The pictures decide. `high` changes little where the parts are small (hexapod, strike craft).
-- **Q2 — a length in millimetres** as a second way to ask. Useful for parts of one kit that must match. Now, later or never?
+- **Q1 — the two numbers. RULED 2026-12-31 (Alex):** 0.02 % and 0.005 %, from the pictures. `high` changes little where the parts are small (hexapod, strike craft).
+- **Q2 — a length in millimetres** as a second way to ask. Parked in DEFERRED.
 - **Q3 — the check of the export mesh.** RULED 2026-12-31: always, at `low` and `high`. §9 has its cost.
 - **Q4 — the fallback.** RULED 2026-12-31: `standard` for the part, with the reason in the report.
 
 ## 9. The build, measured
 
-CORPUSTABLE
+All 378 programs that make a mesh, exported at each quality with textures of 256 pixels, two at a time on 4 cores:
+
+| | `standard` | `low` | `high` |
+|---|---|---|---|
+| the file against the one of the CLI before this branch | 378 of 378 byte-identical | — | — |
+| programs with no file | 0 | 0 | 0 |
+| triangles | 6.75 M | 4.03 M | 8.88 M |
+| programs with a part that keeps `standard` | — | 4 | 2 |
+| parts that keep it | — | 225 | 3 |
+| time of all exports | 150 s | 296 s | 296 s |
+| extra time of one export, p50 / p95 / max | — | 0.00 / 0.19 / 120 s | 0.01 / 0.63 / 73 s |
+
+- 209 of the 225 parts are pieces of `inlaid_table`: small petals next to a round heart of 2 mm, and lines of 0.7 mm. At `low` their polygons press into each other,
+  by less than ε. So the table goes from 487,630 to 300,454 triangles, and not to 182,912.
+- `speedway` has the largest extra time, 120 s on 47 s: it has many parts that touch, and the pairs that differ are all measured.
+- The time is for three things: the mesh at `standard` to compare with, on all cores; the look at each part; and the pairs that differ from `standard`.

@@ -12,6 +12,10 @@ struct Export {
 
 /// Export the program `src`, or a file of the repository.
 fn export(name: &str, src: Option<&str>, quality: Option<&str>) -> Export {
+    export_with(name, src, quality, &["--texture-size", "256"])
+}
+
+fn export_with(name: &str, src: Option<&str>, quality: Option<&str>, more: &[&str]) -> Export {
     let dir = std::env::temp_dir().join(format!("aitna-quality-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = match src {
@@ -25,7 +29,7 @@ fn export(name: &str, src: Option<&str>, quality: Option<&str>) -> Export {
     let stem = source.file_stem().unwrap().to_string_lossy().to_string();
     let out = dir.join(format!("{stem}-{}.glb", quality.unwrap_or("none")));
     let mut run = Command::new(env!("CARGO_BIN_EXE_aitna"));
-    run.args(["export", "glb"]).arg(&source).arg("-o").arg(&out).args(["--force", "--texture-size", "256"]);
+    run.args(["export", "glb"]).arg(&source).arg("-o").arg(&out).arg("--force").args(more);
     run.args(quality.iter().flat_map(|q| ["--quality", q]));
     let made = run.output().unwrap();
     let said = String::from_utf8_lossy(&made.stdout).to_string();
@@ -73,6 +77,21 @@ fn a_part_that_a_quality_would_change_keeps_standard_and_the_report_says_why() {
                 part ball = sphere(r) |> move((0, 0, 0.5))\n  animate r pingpong period: 2\n}\n";
     let moves = export("size", Some(size), Some("low"));
     assert!(moves.said.contains("ball has the mesh of `standard`: its size moves in a clip"), "{}", moves.said);
+}
+
+/// The columns and rows of each picture of a GLB, from the headers of the PNG files.
+fn pictures(file: &[u8]) -> Vec<(u32, u32)> {
+    let word = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().unwrap());
+    (0..file.len() - 24).filter(|&i| file[i..].starts_with(b"\x89PNG")).map(|i| (word(i + 16), word(i + 20))).collect()
+}
+
+#[test]
+fn a_quality_does_not_change_the_size_of_a_texture() {
+    // the automatic size of one raster of this car is near a limit, and it reads the mesh
+    let [low, standard] = ["low", "standard"].map(|q| export_with("gallery/night_runner.aitna", None, Some(q), &[]));
+    let (a, b) = (pictures(&low.file), pictures(&standard.file));
+    assert!(!a.is_empty() && a == b, "{a:?} {b:?}");
+    assert!(low.triangles < standard.triangles);
 }
 
 #[test]
