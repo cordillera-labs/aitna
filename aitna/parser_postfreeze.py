@@ -1041,6 +1041,12 @@ class Parser:
                 raise ParseError(sign_clause_msg(head.head, t.val), head.line, head.col)
             self._gather_clauses(head)
             node = head
+        elif clauses and self.at_word("on") and (
+                isinstance(head, A.Pipe) or isinstance(head, A.Bin) and head.op in ("∪", "∩", "∖")):
+            # `(a ∖ b) on face`: a shape in parentheses is a mark (GRAMMAR_SPEC §3.6)
+            call = A.Call(head.line, head.col, head="@apply", pos=[head])
+            self._gather_clauses(call)
+            node = self._finish(call)
         else:
             node = head
             t = self.peek()

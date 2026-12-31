@@ -65,7 +65,8 @@ use serde_json::Value;
 // v9 (the travel rail of a copy, AF-39): the geometry of a part on the carriage of a posed
 // instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 // `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
-// turned copy wrongly, with no message. An 8.x wire IS a 9.0 wire under a new header.
+// turned copy wrongly, with no message. v9 also has the mark kind `region`, a decal of any flat
+// shape, which an 8.x reader draws as a rectangle. An 8.x wire IS a 9.0 wire under a new header.
 // An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
@@ -77,7 +78,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
-/// 9.0: BREAKING — the travel rail of a copy, above.
+/// 9.0: BREAKING — the travel rail of a copy, and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.

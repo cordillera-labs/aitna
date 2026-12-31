@@ -167,6 +167,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **The name of a material** (AF-454). A `MaterialDef` with no `name` has the key `label`, and the
     rule for the name of a GLB material changes (see "Material identity" below). An 8.x reader ignores
     the key and gives the old names, `aitna_finish.004`.
+  - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
+    decal" below). An 8.x reader draws it as a rectangle.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
     that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
@@ -272,6 +274,24 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
   non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
   no node (the pre-2.2 behavior).
+- **The marks of a decal.** The target of a flush decal is
+  `["region", part, selector]`, where `selector` names the host face and holds the key
+  `decal: {"axis", "marks"}`. `axis` is the direction of the axis of a cylinder wall, and `null`
+  on a flat face. A layout writes one entry of `marks` for each copy,
+  in source order. The fields of a mark:
+
+  | field | meaning |
+  |---|---|
+  | `kind` | `"disc"`, `"quad"`, or `"region"` for each other flat shape (wire 9.0) |
+  | `o`, `n`, `tu`, `tv` | the frame of the footprint: the centre of its box on the face, the outward normal, and its x and y. The frame holds the turn of the shape and of the layout |
+  | `hw`, `hh` | half the width and half the height of the box, in metres. A `disc` has its radius in both |
+  | `loops` | on a `region` only (wire 9.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
+  | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
+  | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
+
+  A reader paints the mark where the signed distance to the outline is above 0, in the plane of
+  the development (op-sem §3.9). It must not read a mark at the corners of a triangle: one
+  triangle can hold the whole mark.
 - **Travel curves** (wire 3.0). A `travel` joint rides a rail. The wire carries
   that rail as its EXACT curve — `path_pieces`, an ordered list of tagged geo
   pieces (`Line`, `Arc`, `QuadBez`, `Cubic`) in WORLD space — never a sampled
