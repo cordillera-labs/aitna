@@ -1442,8 +1442,8 @@ SEAT_TANGENT = (
 SEAT_TANGENT_JOINT = (
     "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line "
     "or one point, and its rim stands off. For a rim on the face, make a fixed foot, "
-    "`attach foot to: {host} at: {at} by: <its flat face>`{host_decl}, and put this joint on a flat "
-    "face of the foot (--no-improve to silence.)")
+    "`attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this "
+    "joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)")
 ATTACH_AT = "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`"
 
 # The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
