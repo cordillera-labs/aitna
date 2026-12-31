@@ -2166,13 +2166,10 @@ warning for how sample-carrying starts.
 LOCAL in the value layer, and D2 kept them that way on purpose. The wire is not
 the value layer: `pivot`, `axis` and every part transform on it are already
 world-space, and a reader that had to compose a matrix to place a rail would be
-the only consumer doing so. So the emitter bakes. The cost is that a curved piece
-under a NON-SIMILARITY cannot be baked — an ellipse has no kind — and the
-emitter then writes the sampled polyline as one `Line` per span. That refusal is
-loud by construction: a reader sees a chain of `Line`s where it expected one
-`Arc`. It never happens in the corpus (measured: 25 travel rails, all identity or
-similarity), and if it starts to, the page it points at is §E.6's conjugate
-semi-diameter form, not a silent wrong arc.
+the only consumer doing so. So the emitter bakes. A circle under an uneven scale is
+an ellipse, and an `Arc` holds it in the conjugate semi-diameter form: its `u` and `v`
+are then not orthonormal (wire 9.0, AF-306). Before 9.0 the emitter wrote the sampled
+polyline as one `Line` per span, and a follower turned in steps on it.
 
 **MAJOR to 3.0, not a minor with a new field.** The additive-shaped route —
 leave `path` in place, add `path_pieces`, bump the minor — was rejected on what a
@@ -6736,6 +6733,22 @@ the cases that they know, because there the message names the expression.
 - **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.
 
 ## A finish names its part by the id of the part (RULED 2026-12-31)
 

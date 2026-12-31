@@ -82,7 +82,7 @@ import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { slideTrack } from "../shared/slide.js";
 import { Explosion } from "../shared/explosion.js";
-import { ChangedParts, changedParts, shapesOf, worthGlow } from "../shared/changed-parts.js";
+import { ChangedParts, changedParts, shapesOf } from "../shared/changed-parts.js";
 import { BUSY_CSS, createBusy } from "../shared/busy.js";
 import xrayIcon from "./xray-hand.svg?raw";
 import { makeWorkerClient } from "./core-client.js";
@@ -242,7 +242,7 @@ document.adoptedStyleSheets.push(busyStyle);
 const busy = createBusy(document.getElementById("view-pane"));
 // The control that a hand moved last, until the full build of its value shows. The parts that the
 // value changes then glow, because the change can lie inside the model.
-let moved = null;          // { name, title, count, names }: the names and the count of those parts
+let moved = null;          // { name, title, count }: `count` is the number of those parts
 function setRenderState({ stale = false, failed = false, preview = false } = {}) {
   // An instant slider keeps the picture up to date while its build runs.
   const live = stale && !failed && instant.shown;
@@ -5257,14 +5257,11 @@ function putOnScreen(built, { hash, final }) {
   renderedFinal = final;
   modelSphere = sphereOf(modelRoot);
   const names = before ? changedParts(before, partMeshes) : [];
-  if (worthGlow(names.length, partMeshes.size)) {
+  if (names.length) {
     moved.count = names.length;
-    moved.names = names;
-    glow.show(names.flatMap((name) => partMeshes.get(name)));
-  } else if (names.length) {
-    glow.clear();                    // nearly the whole model: the picture shows it
+    glow.show(names, partMeshes);
   } else if (glow.on) {
-    glow.follow(moved.names.flatMap((name) => partMeshes.get(name) || []));
+    glow.follow(partMeshes);
   }
   if (final && !glow.on) moved = null;
 }
@@ -5948,7 +5945,7 @@ function changeVariantParam(name, value) {
   touch("slider", name);
   sliding = pointerDown;
   const { defaultValue: sourceDefault, title } = describeVariant(name, params[name]);
-  moved = { name, title, count: 0, names: [] };
+  moved = { name, title, count: 0 };
   if (value === sourceDefault) delete paramVals[name];
   else paramVals[name] = value;
   // Update the preview warning and LOCK IN state without destroying a

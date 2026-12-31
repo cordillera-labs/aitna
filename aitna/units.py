@@ -10,10 +10,15 @@ FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
 is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
 absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
 from . import ast as A
-from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC, WHOLE, T, Type
+from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC, WHOLE, INTEGRAL, T, Type
 
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
+
+
+def integral(t: Type) -> bool:
+    """Has a value of this type no fraction? `False` says that the type does not know."""
+    return t.sort in (COUNT, INDEX, "Bool") or t.has(WHOLE) or t.has(INTEGRAL)
 
 
 def join(op: str, a: Type, b: Type) -> Type:
@@ -22,7 +27,10 @@ def join(op: str, a: Type, b: Type) -> Type:
     whole = op in ("+", "-", "*") and all(t.sort == COUNT or t.has(WHOLE) for t in (a, b))
     sort = kind_join(op, a.sort, b.sort, whole)
     # `2 * n` is a size or a number, and no integer to add to a count
-    return T(SCALAR, WHOLE) if whole and COUNT not in (a.sort, b.sort) else T(sort)
+    if whole and COUNT not in (a.sort, b.sort):
+        return T(SCALAR, WHOLE)
+    known = sort != COUNT and op in ("+", "-", "*") and integral(a) and integral(b)
+    return T(sort, INTEGRAL) if known else T(sort)
 
 
 def integer_fn(h: str, args) -> Type:
@@ -33,7 +41,10 @@ def integer_fn(h: str, args) -> Type:
     if h in ("abs", "min", "max", "mod", "floor", "ceil") \
             and all(c or t.has(WHOLE) for c, t in zip(counts, args)):
         return T(COUNT) if any(counts) else T(SCALAR, WHOLE)
-    return T(SCALAR, WHOLE) if h in ("floor", "ceil") else T(SCALAR)
+    if h in ("floor", "ceil"):
+        return T(SCALAR, WHOLE)
+    known = h in ("abs", "min", "max", "mod") and all(map(integral, args))
+    return T(SCALAR, INTEGRAL) if known else T(SCALAR)
 
 
 def kind_join(op: str, a: str, b: str, whole: bool = False) -> str:

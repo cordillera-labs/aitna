@@ -92,6 +92,8 @@ connect_of_two_points.aitna E-SORT
 connect_with_no_strut.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
+count_below_zero.aitna E-ARG
+count_can_have_a_fraction.aitna E-ARG
 count_in_a_vector.aitna E-SORT
 count_of_max.aitna E-SORT
 count_times_a_count.aitna E-SORT
@@ -153,14 +155,17 @@ finish_side_of_a_thick_sheet.aitna CLEAN
 finish_uv_bad_mode.aitna E-DELIM
 fn_arg_count_for_distance.aitna E-SORT
 fn_arg_count_for_vec2.aitna E-SORT
+fn_arg_count_fraction.aitna E-ARG
 fn_arg_named_after_head_receiving_a_number.aitna CLEAN
 fn_arg_number_for_solid.aitna E-SORT
 fn_arg_number_for_vector.aitna E-SORT
 fn_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 fn_arg_solid_for_number.aitna E-SORT
 fn_arg_vector.aitna CLEAN
+fn_default_count_fraction.aitna E-ARG
 fn_default_number_for_vector.aitna E-SORT
 fn_named_after_transform_head.aitna E-SHADOW-HEAD
+fn_param_with_no_whole_sort.aitna E-ARG
 fn_result_converts.aitna CLEAN
 fn_result_number_for_solid.aitna E-SORT
 fn_result_number_for_vector.aitna E-SORT
@@ -412,3 +417,6 @@ unresolved_name.aitna E-NAME
 vec_slot_arity_box_min.aitna E-ARG
 weld_operand_with_an_error.aitna E-ARG
 where_false_at_default.aitna W-WHERE-REST
+whole_count_of_a_file_let.aitna E-ARG
+whole_counts.aitna E-ARG
+whole_counts_accepted.aitna CLEAN

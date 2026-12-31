@@ -7127,14 +7127,6 @@ wire tests of Python were green, because the Python writer has no such test. The
 comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
 major, search for a comparison with the present one before you change the constant.
 
-## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
-
-A polynomial piece is closed under every affine map, and the refusal is only for an
-`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
-`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
-non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
-its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
-
 ## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
 
 The port solidifies a triangle mesh. For a planar face the corner-angle-weighted vertex
@@ -7790,3 +7782,38 @@ where the extents have no effect. A test of a chart needs a corner.
 The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
 largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
 bounds of the outer one.
+
+## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
+
+`mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the
+copies of the Rust tests, the examples of the IDE, the rounds of the evals. The gates grade 362 of them.
+`mesh_equiv.graded_root` makes a root with only the graded directories, as links. It also links `aitna/assets/lib`:
+the resolver of the imports collapses `..` in the text of the path and does not follow the link, so a program finds
+its library only under the same root.
+
+The rest of the time was Python on one core of four. `forkmap.fork_map` gives each core an item, and `weight` starts
+the heaviest item first. Grade a PART and not an asset where one asset is large: the speedway kept one core busy for
+two minutes after the others stopped. On four cores: mesh 525 s → 116 s, texture 638 s → 119 s.
+
+## Two worktrees that share one cargo target folder can test the wrong code (2026-12-30)
+
+Cargo compares the times of the source files with the time of the last build. It does not see that the files are in
+another worktree: a build in worktree B, after a build in A, ended in 0.04 s with the module of A, because each file of
+B was older. The size check then gave the size of A for B, and it was green. Give each worktree its own
+`CARGO_TARGET_DIR`, or `touch` the `lib.rs` of the workspace crates first. A log with no line `Compiling aitna-core
+(…path…)` is no evidence.
+
+## A sandboxed gate reuses a result only when its inputs are small and complete (2026-12-31)
+
+The Python gate runs as a GIWRI ritual (`tools/ci/python-gate.toml`). A step runs again when a byte of its inputs
+changed. Three things decide what that saves.
+
+- **The inputs must be small.** With the whole repository as the input, each change runs everything. So the step
+  `kernel` copies the Python kernel and the corpus, and the slow suites see that copy alone. A change in Rust, in a golden or
+  in a text gives the same copy, and their results stand. On one machine with four cores: 503 s with an empty store, 3 s
+  with no change, 53 s after a change of a Rust file.
+- **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
+  files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
+  that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
+  `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.

@@ -19,8 +19,10 @@
  *             when it is absent.
  *   manual    "name:value,…": parameters that take these values while the reader poses the
  *             model by hand. For a model whose clock and whose sliders move the same joints.
- *             The first slider then pauses the clock, and Play gives the joints back to it.
+ *             A slider of `poses` then pauses the clock, and Play gives the joints back to it.
  *             These parameters have no control of their own.
+ *   poses     "name,name,…": the parameters that move those joints. Any other slider leaves the pose
+ *             alone. When it is absent, each slider sets the clock aside.
  *   labels    JSON, {"name": "text"}: another title for a parameter, for a name that says too little.
  *   pieces    the GLB of the pieces of each `break` of the model, plain or with gzip. The element then
  *             shows a slider that pulls them apart.
@@ -191,7 +193,7 @@ class AitnaView extends HTMLElement {
         onFrame: (time) => this.#frame(time),
       });
       if (!this.hasAttribute("passive")) {
-        bindInput(canvas, view.orbit, { still: () => calm?.matches, signal: this.#abort.signal });
+        bindInput(canvas, view.orbit, { still: () => calm?.matches, own: this.level === "sliders", signal: this.#abort.signal });
       }
       const model = await view.show(glb);
       if (mine !== this.#loading) { view.dispose(); return; }
@@ -259,13 +261,17 @@ class AitnaView extends HTMLElement {
     const labels = JSON.parse(this.getAttribute("labels") || "{}");
     // Sliders can pose a model that has no clock, or one that says how to set its clock aside.
     const byHand = Object.keys(manual).length > 0;
+    const poses = words("poses");
+    const posing = (values, name) => !poses.length || (name ? poses.includes(name) : poses.some((p) => p in values));
     let asked = 0, changed = null;         // when the reader moved a control, and its name
     let took = "";                         // the time until the first new picture
     const build = (asset) => {
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
+        seeds: asset.seeds,
         first: words("first"), labels,
         onChange: (values, name) => {
-          if (byHand && !this.#byHand) { this.#byHand = true; this.#play(false); }
+          if (byHand && poses.length && !name && !Object.keys(values).length) this.#byHand = false;      // Reset
+          else if (byHand && !this.#byHand && posing(values, name)) { this.#byHand = true; this.#play(false); }
           asked = performance.now();
           took = "";
           changed = name;

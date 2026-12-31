@@ -68,7 +68,8 @@ const keyOf = (params) => JSON.stringify(Object.entries(params).sort(([a], [b]) 
  *
  * `stage` is the picture (`View` of `stage.js`): `time`, `known()`, `show(source, options)` and `adjust(numbers)`.
  * `asset` has the params and the channels of the source, or it is null before the first build. `manual`
- * holds the values of the clocks while the reader poses the model by hand.
+ * holds the values of the clocks while the reader poses the model by hand. `posed` has the joints of that pose: a
+ * build with the motion has the clocks free, so its own joints stand somewhere else.
  *
  * `on` gets the events: `busy(what)`, with "model", "motion" or ""; `picture({ asset, params, final, moving })` after each
  * new picture; `error(reason)`, where the last good model stays; and `instant(names)`, the instant sliders.
@@ -76,7 +77,7 @@ const keyOf = (params) => JSON.stringify(Object.entries(params).sort(([a], [b]) 
 export class LiveModel {
   constructor({ source, path, asset = null, manual = {}, stage, on }) {
     Object.assign(this, { source, path, asset, manual, stage, on, values: {}, revision: 0, needs: null, hand: false,
-      tracks: null, rigged: null });
+      tracks: null, rigged: null, posed: null });
     this.instant = new InstantSliders({
       program: () => path,
       params: () => this.asset?.params ?? {},
@@ -88,6 +89,7 @@ export class LiveModel {
         const joints = this.asset.joints.map((j) => (rests.has(j.id) ? { ...j, rest: rests.get(j.id) } : j));
         if (!stage.adjust({ asset: { ...this.asset, joints }, materials, tracks, hand: this.hand })) return false;
         this.asset = { ...this.asset, joints };
+        this.posed = this.hand ? joints : null;
         this.tracks = tracks;
         return true;
       },
@@ -177,10 +179,10 @@ async function open(model, params, current) {
   generation++;
   opened = null;
   const reply = await call("session_open", { source: model.source, path: model.path, params, overlays: {} });
-  if (reply.ok) opened = { model, key, asset: reply.value.asset, moves: false };
+  if (reply.ok) opened = { model, key, asset: { ...reply.value.asset, seeds: reply.value.seeds }, moves: false };
   if (!current()) return null;
   if (!reply.ok) { refuse(model, reply.error); return null; }
-  return reply.value.asset;
+  return opened.asset;
 }
 
 // Make the motion of the session, one message for each compile.
@@ -206,9 +208,10 @@ const run = {
     if (!alive()) return;
     if (!reply.ok) { refuse(model, reply.error); return; }
     try {
-      if (!await model.stage.show({ three: reply.three, asset }, { frozen: true, hand })) return;
+      if (!await model.stage.show({ three: reply.three, asset }, { frozen: true, hand: hand && asset.joints })) return;
     } catch (error) { noSnapshots(error); model.needs = "settle"; return; }
     model.asset = asset;
+    model.posed = hand ? asset.joints : null;
     model.tracks = null;
     model.instant.built(values);
     model.on.picture({ asset, params: values, final: false, moving: false });
@@ -241,7 +244,7 @@ const run = {
     model.needs = snapshots ? "link" : null;
     // The model on screen is right, only its textures are small, so this is no refusal.
     if (!reply.ok) { console.warn("aitna-view: the full textures failed:", reply.error); return; }
-    await model.stage.show(snapshots ? { three: reply.three, asset, tracks: model.tracks } : reply.buf, { hand: model.hand });
+    await model.stage.show(snapshots ? { three: reply.three, asset, tracks: model.tracks } : reply.buf, { hand: model.hand && model.posed });
     model.instant.built(values);
     model.on.picture({ asset, params: values, final: true, moving: true });
   },
@@ -273,8 +276,10 @@ async function settle(model, wait) {
   if (wait) await pause(wait);
   if (!current()) return;
   const { values, hand } = model;
-  const asset = await open(model, values, current);
+  // A GLB carries its own pose, so a pose by hand needs the build for it.
+  const asset = await open(model, hand && !snapshots ? model.params : values, current);
   if (!asset || !await motion(current)) return;
+  if (hand && !snapshots) model.posed = asset.joints;
   const refit = !Object.keys(values).length;                   // Reset also gives the first framing
   const table = await call("session_tracks");
   let reply = null;
@@ -284,7 +289,7 @@ async function settle(model, wait) {
     if (!table.ok || !reply.ok) { refuse(model, table.error || reply.error); return; }
     const tracks = followed(table.value);
     try {
-      if (!await model.stage.show({ three: reply.three, asset, tracks }, { refit, hand })) return;
+      if (!await model.stage.show({ three: reply.three, asset, tracks }, { refit, hand: hand && model.posed })) return;
       model.tracks = tracks;
       model.rigged = new Set(asset.channels.map((c) => c.name).filter((n) => tracks.channels?.[n] || tracks.parts?.[n]));
       if (!current()) { model.asset = asset; return; }
@@ -297,7 +302,7 @@ async function settle(model, wait) {
     reply = await call("session_realize", { stage: "preview", target: TARGET, size: TEXTURE_PX });
     if (!current()) return;
     if (!reply.ok) { refuse(model, reply.error); return; }
-    await model.stage.show(reply.buf, { refit, hand: hand && asset.joints });
+    await model.stage.show(reply.buf, { refit, hand: hand && model.posed });
     if (!current()) return;
   }
   model.asset = asset;

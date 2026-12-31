@@ -29,7 +29,7 @@ import "../../assets/lib/piston_ram" as pr
 # tier evaluates in a fraction of the time.
 let soft: Scalar = varpi / varpi
 # 1 when an option equals k, else 0: the copy count of an optional part
-fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
+fn when_is(option: index, k: index): count = max(0, 1 - abs(option - k))
 fn slab(centre: Vec, extent: Vec): Solid = cube(extent * soft) |> move(centre * soft)
 fn tube(r_in: Scalar, r_out: Scalar, low: Scalar, high: Scalar): Solid = annulus(r_in * soft, r_out * soft) |> extrude(high - low) |> move((0, 0, low))
 fn rod(r: Scalar, x: Scalar, y: Scalar, low: Scalar, high: Scalar): Solid = disc(r * soft) |> extrude(high - low) |> move((x, y, low))

@@ -103,6 +103,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # turned copy wrongly, with no message. The owner of a finish target is the id of the part
 # (AF-431): it had another spelling for a shape inside a shape. `migrate_wire` repairs that.
 # `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
+# An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy and the finish targets, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
@@ -244,8 +245,8 @@ class JointNode:
     drivers: Tuple[str, ...] = ()        # params that actuate this joint
     # travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     # pieces (`Line` / `Arc` / `QuadBez` / `Cubic`), never a sampled polyline
-    # and never a declared sample count (wire 3.0). A reader that needs one
-    # agreed polyline takes the CANONICAL sampling of spec §3.7.1
+    # and never a declared sample count (wire 3.0). A pose reads this curve
+    # exactly (`curve.PathRead`). A reader that needs one agreed polyline takes the CANONICAL sampling of spec §3.7.1
     # (`curve.sample_pieces`).
     path_pieces: Optional[List[Any]] = None
     # travel: the rotation that the pose of an instance gave to the rail, nine numbers

@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, VECTOR_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
     SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -404,6 +404,83 @@ pub(crate) fn vector_args<'a>(
     VECTOR_ARGS.iter().filter(move |r| r.0 == head && !none).map(|r| (r.1, r.2))
 }
 
+/// A value of `sort` in a message (`vocab.sort_noun`).
+pub(crate) fn sort_noun(sort: &str) -> String {
+    if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
+}
+
+/// The family of a sort for [`slot_sort_error`] (`vocab._FAMILIES`).
+fn sort_family(sort: &str) -> &'static str {
+    match sort {
+        "Vec" => "triple",
+        "Point" | "Frame" | "FrameSet" => "vector",
+        "Solid" => "solid",
+        "Surface" | "Path" => "shape",
+        "Material" | "Texture" => "paint",
+        s if crate::types::is_numeric(s) => "number",
+        _ => "",
+    }
+}
+
+/// The rows of `SLOT_SORTS` for one head.
+pub(crate) fn slot_sorts(head: &str) -> impl Iterator<Item = (&'static str, char)> + '_ {
+    SLOT_SORTS.iter().filter(move |r| r.0 == head).map(|r| (r.1, r.2))
+}
+
+/// The E-SORT text for a value of `sort` in the argument `slot` of a head, or `None` when
+/// `SLOT_SORTS` accepts it (`vocab.slot_sort_error`).
+pub(crate) fn slot_sort_error(head: &str, slot: &str, kind: char, sort: &str) -> Option<String> {
+    let (wanted, refused): (&str, &[&str]) = match kind {
+        'n' => ("a number", &["vector", "triple", "shape", "solid", "paint"]),
+        'v' => ("a vector (x, y, z)", &["shape", "solid", "paint"]),
+        'w' => ("a number or a vector", &["shape", "solid", "paint"]),
+        's' => ("a shape", &["number", "vector", "triple", "paint"]),
+        'g' => ("a list of shapes or points", &["number", "paint"]),
+        'r' => ("a path", &["number", "vector", "triple", "solid", "paint"]),
+        'l' => ("a list of points", &["number", "shape", "solid", "paint"]),
+        'f' => ("a `plane(…)`, a frame or an axis", &["number", "triple", "solid", "paint"]),
+        _ => ("a shape or a frame", &["paint"]),
+    };
+    if !refused.contains(&sort_family(sort)) {
+        return None;
+    }
+    let what = match slot {
+        "of" | "on" | "along" => format!("`{slot}`"),
+        s if s.starts_with(|c: char| c.is_ascii_digit()) => "this argument".to_string(),
+        s => format!("`{s}:`"),
+    };
+    Some(format!("{what} of `{head}` is {wanted}, got {}", sort_noun(sort)))
+}
+
+/// The E-SORT text for `value @ coordinate` (`vocab.at_base_error`).
+pub(crate) fn at_base_error(noun: &str) -> String {
+    format!(
+        "`@` with a coordinate needs a Surface or a Path before it, and this is {noun}. For a \
+         face of a solid write `(planar(normal: (0, 0, 1)) on s) @ (u, v)`"
+    )
+}
+
+/// The E-SORT text for a coordinate of `@` that a value of the sort `base` cannot read
+/// (`vocab.at_coord_error`).
+pub(crate) fn at_coord_error(base: &str, coord: &str) -> Option<String> {
+    let family = sort_family(coord);
+    let shape = matches!(family, "shape" | "solid" | "paint");
+    match base {
+        "Path" if shape || matches!(family, "vector" | "triple") => {
+            Some(format!("a place on a Path is one number, `p @ 0.5`, got {}", sort_noun(coord)))
+        }
+        "Surface" if shape || family == "number" || coord == "Frame" => {
+            Some(format!("a place on a Surface is a pair, `s @ (0.5, 0.5)`, got {}", sort_noun(coord)))
+        }
+        _ => None,
+    }
+}
+
+/// The E-CALL text for `x |> unit` (`vocab.piped_shape_error`).
+pub(crate) fn piped_shape_error(name: &str) -> String {
+    format!("`|>` makes no instance of a shape: write `{name}(…)` with the value as an argument")
+}
+
 /// `vocab.INSET_SIZE`: one number for the `size:` of an `inset`.
 pub(crate) const INSET_SIZE: &str = "the `size:` of `inset` is a width and a height on the face, got \
     one number: write `size: (0.4, 0.4)`";
@@ -420,6 +497,72 @@ pub(crate) fn number_for_vector(what: &str) -> String {
         "{what} is a vector (x, y, z), got one number, which has no direction: write \
          `(0, 0, 1)`, for example"
     )
+}
+
+/// The arguments that count things: `(name, positional slot)` (`vocab.WHOLE_ARGS`).
+pub(crate) fn whole_args(head: &str) -> &'static [(&'static str, Option<usize>)] {
+    match head {
+        "linear" | "ring" | "radial" | "map" | "chain" => &[("count", Some(0))],
+        "scatter" => &[("count", None)],
+        "grid" => &[("rows", Some(0)), ("cols", Some(1))],
+        "panel" => &[("rows", None), ("cols", None), ("count", None)],
+        "fracture" => &[("count", None), ("nx", None), ("ny", None), ("nz", None)],
+        "bevel" => &[("segments", None), ("cuts", None)],
+        "prism" | "ngon" => &[("sides", Some(0))],
+        "steps" => &[("", Some(0))],
+        _ => &[],
+    }
+}
+
+/// The first words of the two texts below, for the argument `name` of `head` (`vocab.whole_slot`).
+pub(crate) fn whole_slot(head: &str, name: &str) -> String {
+    let said = if name.is_empty() { format!("`{head}`") } else { format!("the `{name}:` of `{head}`") };
+    format!("{said} takes a whole number")
+}
+
+/// The E-ARG text for the constant `v` that is no whole number of 0 or more, where `said`
+/// expects a count (`vocab.not_whole`).
+pub(crate) fn not_whole(said: &str, v: f64) -> Option<String> {
+    if v <= -1e-9 {
+        return Some(format!("{said} of 0 or more, and this is {}", short(v)));
+    }
+    if v >= 1e15 || (v - v.round_ties_even()).abs() <= 1e-9 * v.max(1.0) {
+        return None;
+    }
+    let low = v.floor() as i64;
+    Some(format!("{said}, and this is {}: write {low} or {}", short(v), low + 1))
+}
+
+/// The whole number of a build for a count of the value `v`, or the E-ARG text when it has a
+/// fraction (`vocab.built_fraction`). The checker does not see each one: the element of a list
+/// has no declared sort.
+pub(crate) fn built_count(head: &str, name: &str, v: f64) -> Result<i64, String> {
+    let near = v.round_ties_even();
+    if v.is_finite() && v.abs() < 1e15 && (v - near).abs() > 1e-9 * v.abs().max(1.0) {
+        let (slot, v) = (whole_slot(head, name), short(v));
+        return Err(format!("E-ARG: {slot}, and its value is {v}: write `floor(…)` or `ceil(…)`"));
+    }
+    Ok(near as i64)
+}
+
+/// A number whose declaration does not say if it is whole.
+pub(crate) enum Loose {
+    Param(String),
+    Fn(String),
+}
+
+/// The E-ARG text for the expression `shown`, which can have a fraction, where `said` expects a
+/// count (`vocab.maybe_fraction`).
+pub(crate) fn maybe_fraction(said: &str, shown: Option<String>, loose: Option<Loose>) -> String {
+    let shown = shown.filter(|s| s.chars().count() <= 40);
+    let this = shown.as_ref().map_or("this".to_string(), |s| format!("`{s}`"));
+    let x = shown.as_deref().unwrap_or("…");
+    let repair = match loose {
+        None => format!("write `floor({x})` or `ceil({x})`"),
+        Some(Loose::Param(p)) => format!("declare `{p}: count` or `{p}: index`, or write `floor({x})`"),
+        Some(Loose::Fn(f)) => format!("let the fn `{f}` give a `count`, or write `floor({x})`"),
+    };
+    format!("{said}, and {this} can have a fraction: {repair}")
 }
 
 fn short(x: f64) -> String {

@@ -1295,7 +1295,7 @@ BOUNDARY = [
      "  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n"
      "  attach w to:seat\n}\n", "E-REL-OVERRIDE"),
     # E-REL-AMBIG (a surviving attach whose target frame is derived from TWO host
-    # parts — `frame(a, normal: b)` unions hosts {a, b}, so there is no single
+    # parts — `frame(a @ center, normal: b @ center)` unions hosts {a, b}, so there is no single
     # clear parent). The `I-ARRAY` info row co-fires but is advisory.
     #
     # NOT boundary-able (pinned by sem.rs unit tests instead): E-REL-CSG co-fires
@@ -1306,18 +1306,18 @@ BOUNDARY = [
     # `place(seat) of {…}` — and each REJECTS the other's spelling).
     ("rel_ambig_frame_two_hosts",
      "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n"
-     "  attach w to: frame(a, normal: b)\n}\n", "E-REL-AMBIG"),
+     "  attach w to: frame(a @ center, normal: b @ center)\n}\n", "E-REL-AMBIG"),
     # E-REL-CYCLE (two surviving attaches whose single-host parents form a loop:
     # a parents to b, b parents to a). Each `frame(part)` resolves to exactly one
     # host, so `attach_parent` is {a: b, b: a} — an acyclic-membership violation.
     ("rel_cycle_two_attaches",
      "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n"
-     "  attach a to: frame(b)\n  attach b to: frame(a)\n}\n", "E-REL-CYCLE"),
+     "  attach a to: frame(b @ center)\n  attach b to: frame(a @ center)\n}\n", "E-REL-CYCLE"),
     # W-REL-OPAQUE (a surviving attach whose target has NO direct host but exactly
     # one host reachable through an opaque user function — membership won't carry
     # through the wrapper). `wrap(a)` hides host `a` behind a user fn.
     ("rel_opaque_userfn_wrapper",
-     "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n"
+     "s = shape {\n  fn wrap(x: Solid) = frame(x @ center)\n  part a = cube(1)\n"
      "  part w = cube(1)\n  attach w to: wrap(a)\n}\n", "W-REL-OPAQUE"),
     # W-WHERE-REST (`check_where_rest` 2643 + `_scalar_folder` 2352): a `where`
     # constraint that folds to FALSE at the param defaults — the shape built by
@@ -1480,6 +1480,54 @@ BOUNDARY = [
      "  part c = cube(2) |> scale(2) |> move((9, 0, 0))\n}\n", "CLEAN"),
     # E-SORT: a count is no distance. A count times a number is a plain number, and it fits a
     # distance and a count. A name for a number changes nothing.
+    # E-ARG: a constant count is a whole number (AF-447). A computed one is rounded.
+    ("whole_counts",
+     "let half = 2.5\ns = shape {\n  let b = cube(1)\n  part a = ring(count: 5 / 2, radius: 1) of { cube(0.1) }\n"
+     "  part c = map(half) of { i -> cube(0.1) }\n  part d = grid(1.5, cols: 2.4, gap: 1) of { cube(0.1) }\n"
+     "  part e = prism(6.5, 1, 1)\n  part f = b |> bevel(0.1, segments: 1.5)\n  part g = ngon(sides: 5.5, radius: 1)\n"
+     "  part h = b\n  break h with: fracture(count: 7.5)\n  part i = b |> fracture(nx: 1.5, ny: 2)\n"
+     "  part j = b |> panel(rows: 1.5, cols: 2) on (planar(normal: (0, 0, 1)) on b)\n"
+     "  part k = scatter(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part l = linear(count: 3.5) on (planar(normal: (0, 0, 1)) on b) of { cube(0.1) }\n"
+     "  part m = chain(count: 2.5) of { cube(0.1) }\n"
+     "  joint t = spin c to: axis((0, 0, 1)) -> q: angle in 0..1 rest: 0\n"
+     "  animate q loop over 0..1 period: 2 ease: steps(4.5)\n}\n", "E-ARG"),
+    ("whole_count_of_a_file_let",
+     "let half = 2.5\ns = shape {\n  part a = ring(count: half, radius: 1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("count_below_zero",
+     "s = shape {\n  part a = ring(count: -3, radius: 1) of { cube(0.1) }\n  part b = map(2 - 4) of { i: index -> cube(i) }\n}\n",
+     "E-ARG"),
+    ("fn_arg_count_fraction",
+     "fn row(n: count): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(2.5)\n  part b = row(n: -1)\n}\n", "E-ARG"),
+    ("fn_default_count_fraction",
+     "fn row(n: count = 2.5): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("count_can_have_a_fraction",
+     "fn when(a: Scalar): Scalar = max(0, 1 - abs(a))\nfn half(n: count): count = n / 2\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "sub = shape {\n  param m: count in 1..9 = 2\n  part a = cube(m * 0.1)\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  let third: count = w / 3\n"
+     "  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }\n  part c = map(when(n)) of { i: index -> cube(0.1) }\n"
+     "  part d = row(n * 0.5, w)\n  part e = sub(m: w)\n  part f = prism(n + 0.5, 1, 1)\n}\n", "E-ARG"),
+    ("fn_param_with_no_whole_sort",
+     "fn row(n: Scalar): Group = linear(count: 2 * n, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("whole_counts_accepted",
+     "fn when(a: index, k: index): count = max(0, 1 - abs(a - k))\n"
+     "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\n"
+     "fn pair(n: count): count = {\n  let twice = 2 * n\n  result twice - 1\n}\n"
+     "s = shape {\n  param w: distance in 1..3 = 2\n  param n: count in 1..9 = 5\n  param style: choice in <0, 1, 2> = 1\n"
+     "  let m = 2 * n\n  let cells: count = ceil(w / 0.3)\n"
+     "  part a = linear(count: floor(w / 0.3), offset: (0.3, 0, 0)) of { cube(0.1) }\n"
+     "  part b = ring(count: m - 1, radius: 1) of { i: index -> map(count: i * 2 + 1) of { j: index -> cube(0.1) |> move((0, 0, j)) } }\n"
+     "  part c = ring(count: 0.1 * 30, radius: 1) of { cube(0.1) }\n  part d = prism(6.0, 1, 1)\n"
+     "  part e = ring(count: 0, radius: 1) of { cube(0.1) }\n  part f = row(floor(n / 2), n - 1)\n"
+     "  part g = map(when(style, 1) * cells) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part h = map(min(mod(n, 3), 1)) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part k = map(count: n > 3) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n"
+     "  part l = ring(count: pair(n), radius: 2) of { cube(0.1) }\n}\n", "CLEAN"),
     ("fn_arg_count_for_distance",
      "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
      "E-SORT"),

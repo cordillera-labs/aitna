@@ -1,0 +1,4 @@
+let half = 2.5
+s = shape {
+  part a = ring(count: half, radius: 1) of { cube(0.1) }
+}

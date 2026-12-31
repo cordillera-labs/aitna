@@ -263,6 +263,7 @@ a stale one is refused with exit 2, for the reason that file documents.
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import json
 import math
@@ -355,8 +356,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_5', 'volume'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
@@ -509,6 +508,18 @@ def target_files() -> list[str]:
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
     return sorted(os.path.relpath(f, REPO) for f in files)
+
+
+@contextlib.contextmanager
+def graded_root():
+    """A root with only the directories of `TARGET_GLOBS` and the library that they import, as
+    links, for a command that walks a tree. The repo holds four times as many programs: the
+    copies of the Rust tests, the examples of the IDE, the rounds of the evals."""
+    with tempfile.TemporaryDirectory(prefix="aitna_graded_") as root:
+        for home in (*(g.split("/**", 1)[0] for g in TARGET_GLOBS), "aitna/assets/lib"):
+            os.makedirs(os.path.dirname(os.path.join(root, home)), exist_ok=True)
+            os.symlink(os.path.join(REPO, home), os.path.join(root, home))
+        yield root
 
 
 def slug_of(rel: str) -> str:
@@ -1744,14 +1755,12 @@ def check_baseline(counts: dict, base: dict) -> tuple[list[str], list[str]]:
 # ============================================================== incremental ==
 def _grade_one_asset(rel: str, g: dict, rparts: dict | None, unavailable: str | None,
                      r_errs: dict, verbose: bool) -> dict:
-    """Grade ONE asset's parts against its golden — the exact logic the
-    full-sweep loop in `main()` runs inline, factored out so `--incremental`
-    can call it for just the assets that changed and cache the result.
+    """Grade ONE asset's parts against its golden. The full sweep calls it for each
+    asset, and `--incremental` for the assets that changed.
 
     Returns {"n_parts", "passes", "skips": [[part, msg]], "fails": [[part,
     msg]], "known_hits": [[part, metric]]}, keyed by PART — the caller
-    prefixes `rel::` when it folds this into the aggregate counters, same as
-    the full-sweep loop's own `key = f"{rel}::{part}"`."""
+    prefixes `rel::` when it folds this into the aggregate counters."""
     n_parts = 0
     passes = 0
     skips: list[list[str]] = []
@@ -1941,6 +1950,7 @@ def main(argv: list[str]) -> int:
     # Rust realizer exists — `--bake-goldens --dump-meshes` writes a contract
     # dump of the REFERENCE meshes, and grading those must be all-PASS.
     from grammar_freeze import gate_timing
+    from grammar_freeze.forkmap import fork_map
     timing_json = _opt(argv, "--timing-json")
     timing_table = "--timing-table" in argv
     ms_out: dict[str, float] = {}
@@ -1980,7 +1990,8 @@ def main(argv: list[str]) -> int:
                                                      binary, verbose, timing)
             ran_incremental = True
         else:
-            r_meshes, r_errs, unavailable = rust_meshes(binary, REPO, ms_out)
+            with graded_root() as root:
+                r_meshes, r_errs, unavailable = rust_meshes(binary, root, ms_out)
     if not ran_incremental:
         timing = gate_timing.Table(ms_out)
 
@@ -1992,6 +2003,7 @@ def main(argv: list[str]) -> int:
         no_golden: list[str] = []
         n_parts = 0
         known_hits: set[tuple[str, str, str]] = set()
+        gradable: list[tuple[str, dict]] = []
         for rel in rels:
             if rel in ref_fail or rel in no_shape:
                 continue
@@ -1999,40 +2011,23 @@ def main(argv: list[str]) -> int:
             if g is None:
                 no_golden.append(rel)
                 continue
-            rparts = r_meshes.get(rel)
-            with timing.time_compare(rel):
-                for part, ref in sorted(g["parts"].items()):
-                    n_parts += 1
-                    key = f"{rel}::{part}"
-                    if unavailable is not None:
-                        skips.append((key, unavailable))
-                        continue
-                    if rparts is None:
-                        skips.append((key, r_errs.get(rel, "no rust record for the asset")))
-                        continue
-                    cand = rparts.get(part)
-                    if cand is None:
-                        skips.append((key, "the Rust realizer produced no such part"))
-                        continue
-                    if isinstance(cand, str):
-                        skips.append((key, cand))
-                        continue
-                    m = mesh_metrics(cand[0], cand[1], ref["probe_box"])
-                    bad = []
-                    for metric, msg in compare_part(ref, m):
-                        if excused(rel, part, metric) is not None:
-                            continue   # the REFERENCE is unstable here, not the port
-                        why = KNOWN_DIVERGENCES.get((rel, part, metric))
-                        if why is not None:
-                            known_hits.add((rel, part, metric))
-                            continue
-                        bad.append(msg)
-                    if bad:
-                        fails.append((key, "\n      also: ".join(bad) if verbose else
-                                      bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
-                                                if len(bad) > 1 else "")))
-                    else:
-                        passes += 1
+            gradable += [(rel, {"parts": {part: ref}}) for part, ref in sorted(g["parts"].items())]
+
+        # The measuring is Python on one core, and no part needs another one.
+        def grade(item):
+            rel, g = item
+            clock = gate_timing.Table()
+            with clock.time_compare(rel):
+                record = _grade_one_asset(rel, g, r_meshes.get(rel), unavailable, r_errs, verbose)
+            return record, clock.compare_ms
+        for (rel, _), (record, ms) in zip(gradable, fork_map(
+                grade, gradable, lambda item: next(iter(item[1]["parts"].values()))["ref_tris"])):
+            timing.compare_ms[rel] = timing.compare_ms.get(rel, 0.0) + ms[rel]
+            passes += record["passes"]
+            n_parts += record["n_parts"]
+            skips += [(f"{rel}::{part}", msg) for part, msg in record["skips"]]
+            fails += [(f"{rel}::{part}", msg) for part, msg in record["fails"]]
+            known_hits |= {(rel, part, metric) for part, metric in record["known_hits"]}
 
     if timing_table:
         timing.print_table("mesh_equiv")

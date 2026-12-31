@@ -172,6 +172,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
     below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
     formula.
+  - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
+    that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
+    `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
+    constant, so a reader must take the length by the arc-length law and not by the angle. An
+    8.x reader takes the angle, and the follower is at a wrong place of the right curve.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
   - the range that the joint or its param declares, for a free joint and for `-> a = open`;
   - for a formula, `-> a = open * 0.5`, the exact range of the formula over the declared ranges
@@ -301,18 +306,18 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   The key `rail_uneven: true` says that a pose scaled a rail that bends by different
   factors. The carriage is then right at the rest pose only. The key is absent otherwise.
 
-  A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
-  to diff two assets — takes the CANONICAL SAMPLING of
+  A reader that POSES the joint reads the exact point and tangent of these pieces
+  (opsem §5), never a polyline. A reader that needs ONE agreed polyline — to draw
+  the rail, to diff two assets — takes the CANONICAL SAMPLING of
   `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the
   spec, not on the wire: a count beside the pieces would be a resolution number
   in the format's most permanent layer, and a realizer style change would move
   wire bytes again. `pivot` and `axis` stay a derived point and tangent at the
   rest fraction, read from the same exact curve.
 
-  When the emitter cannot express the world curve — a curved piece under a
-  non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
-  one `Line` per span. A reader sees a chain of `Line`s where it expected one
-  `Arc`, which is the honest statement of what the realizer built.
+  An `Arc` here can be an ellipse, as in `curves` of a `LoftN`: `circle(1) |> scale((1, 2, 1))`
+  has `u = (1, 0, 0)` and `v = (0, 2, 0)`. The formula of a point is the same, but the speed is
+  not constant, so a reader inverts the arc length by §3.7.1.
 - **Material identity** (wire 3.1). A geo `MaterialDef` carries `mid`, a string
   token. It answers ONE question, and a backend needs the answer before it can
   export: **which finishes share one material?**
