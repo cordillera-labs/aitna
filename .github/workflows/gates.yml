@@ -13,9 +13,13 @@ on:
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
+      - 'docs/language/together/**'  # the first program of each page is in the fixed set
+      - 'giwri.toml'                # the folders that the sandbox of the Python gate sees
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 

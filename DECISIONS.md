@@ -5503,8 +5503,8 @@ of `rust/aitna-core/src/review/clash.rs`.
    kernels take the least count from 12 up that shares no factor with any `c`
    (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
    from 9 pairs to 20, because 12 samples held its spreader still.
-4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
-   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 1 600 000 at
+   `mechanism` (400 000 until 2026-12-31, when the samples went from 16 to 64): about twice the heaviest corpus asset. A clock would give two
    answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
 5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
    none before, at any tier. A worker of its own runs it after the final frame, so
@@ -6980,7 +6980,8 @@ compiler development, with an intentional deeper conformance job run periodicall
 enough that seems reasonable, weekly could be too long)". So there are three speeds:
 
 1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
-   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in `rust/aitna-cli/tests`.
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in
+   `rust/aitna-cli/tests/models`.
 2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
    `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
 3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
@@ -7056,6 +7057,22 @@ of each known one. A new one makes the run red.
 
 No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
 the fixed set above 8 s, from the recorded times.
+
+### No showcase model in the tests of a pull request (RULED 2026-12-31)
+
+The user, 2026-12-31: "Complex models, like showcase models, like the Octopod, should not be running in testing on regular
+PRs anyway. Regular PRs should be running a focused suite of dedicated regression test models aimed at specific features,
+compositions, and interactions". So a test has one of two places:
+
+- **It tests one model:** `rust/aitna-cli/tests/models`. The daily run takes it, and so does a pull request that changes the
+  model, a library that the model imports, or the test.
+- **It tests the compiler:** it gets a small program of its own that shows the feature. The same holds for a check that
+  walks over all programs: `corpus.tested` gives it neither the gallery nor `daily_only.txt` in a pull request.
+
+`model_files.rs` holds the first half. A model test that no file compiles, that names no model, or that has no path in
+`models.yml` is red. A test that only a release build runs is red when no job makes that build.
+
+What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
 
 ### A release needs a green daily run on its tree (RULED 2026-12-31)
 
@@ -7172,6 +7189,11 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+- **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
+  First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
+  full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
+  narrow cut with its warning is better than a folded face (AF-482).
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
@@ -7182,3 +7204,40 @@ The user: "Edges should only return real edges." (AF-490).
 - **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+
+The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
+
+- **The meaning.** A ball of the radius r first fills every inside edge of the solid. Then the same ball rounds every outside edge of that
+  result. These are the closing and then the opening of the solid with the ball. The parts of the solid have no order, because the ball rolls
+  over the finished shape.
+- **The radius that is written is the radius that is built.** The user: "that's actually authorial intent". So a round does not get narrower
+  towards a corner, and no step stays there.
+- **Why this order.** Where the ball of an inside edge leaves a face, it pivots over the rim of that face. The rim beside the fill then gets
+  flatter up to the point, and a ball of the same radius touches a narrower and narrower band of it. So the strip of the rim runs out by
+  itself. For two posts of radius 100 mm with their axes 50 mm apart and r = 12 mm, the edge turns by 90° where the pivot starts and by 0° at
+  the point.
+- **What was refused.** The average of both orders: its corner is no surface of a ball. The plain sum of the two fields: it leaves a notch.
+  The other order, rim first, stays possible as an option of the corner. It is not built and has no spelling.
+- **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
+  Without it a small ledge stays at the end of the fill.
+- **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
+  measured on each wall, as before. Pictures go to the user before it lands.
+- **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
+  centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
+  where a closed form exists.
+- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
+  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+
+## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
+
+- **A lost mark never stops the build.** It is `W-FINISH-EMPTY`, as each other finish that paints nothing (`spec/`, §3.9). The review had the
+  rule already, but only for a face with no triangle. The export now prints the row too, because an author who exports does not read the review.
+- **The box of the mark decides,** and not its outline: a ring round a corner of the face counts as painted. One copy of a layout on the face is
+  enough. `W-LAYOUT` speaks for a copy that is over the edge.
+- **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
+  same choice in another spelling.
+- **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
+  limit below a boolean, and AF-495 has the rest.

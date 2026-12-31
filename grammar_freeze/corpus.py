@@ -131,12 +131,14 @@ def shards(rels: list[str], n: int) -> list[list[str]]:
 
 
 def tested(rels: list[str], everything: bool | None = None) -> list[str]:
-    """`rels` without the models of the gallery, for a check of the compiler that reads all sources and has no golden.
-    `everything` keeps them; its default is the daily run. A generator of committed files passes False."""
+    """`rels` for a check of the compiler that reads all sources and has no golden: no model of the gallery, and no
+    program of `daily_only.txt`. The daily run keeps them all.
+    `everything=False` is for a generator of committed files: these hold a copy of each test program, also a slow one."""
     if daily() if everything is None else everything:
         return list(rels)
     keep = {f"{GALLERY}{n}.aitna" for n in FIXTURES}
-    return [r for r in rels if not r.startswith((GALLERY, "ide/src/examples/")) or r in keep]
+    slow = {rel for rel, tree in _daily_rows() if tree is None} if everything is None else set()
+    return [r for r in rels if r in keep or not (r in slow or r.startswith((GALLERY, "ide/src/examples/")))]
 
 
 def in_scope(pins, rels) -> set:

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openExample, openModel, siteModel, startBrowserHarness } from "./harness.mjs";
+import { CROWD, MIRRORS } from "./models.mjs";
 
 let harness;
 
@@ -70,7 +71,7 @@ test("mobile settings also change and persist the viewport renderer",
 test("selecting a part in an example preserves source and focuses its declaration",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
 
     const result = await page.evaluate(async () => {
       const before = window.__ideTest.getState();
@@ -92,14 +93,14 @@ test("selecting a part in an example preserves source and focuses its declaratio
 
     assert.equal(result.error, undefined);
     assert.equal(result.afterSource, result.beforeSource, "part selection erased or changed source");
-    assert.equal(result.editorPath, "example:hexapod.aitna");
+    assert.equal(result.editorPath, "example:gyro_gimbal.aitna");
     assert.equal(result.selectedId, result.expectedId);
     assert.equal(result.selectedLine, result.expectedLine);
   });
 
 test("Ctrl+/ toggles the current # line-comment syntax", { timeout: 120_000 }, async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "hexapod.aitna", "hexapod");
+  await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
 
   const original = await page.evaluate(() => {
     const doc = window.__ideEditor.state.doc;
@@ -125,7 +126,7 @@ test("Ctrl+/ toggles the current # line-comment syntax", { timeout: 120_000 }, a
 test("desktop editor activity rail selects and collapses Source or Structure",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
 
     const result = await page.evaluate(async () => {
       const state = () => ({
@@ -210,22 +211,21 @@ test("Variants drawer uses typed choices and shared, resettable model overrides"
 test("a hue in the Variants drawer shows its colours, and follows the slider and the number",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "night_runner.aitna", "night_runner");
+    await openModel(page, "cabinet", siteModel("cabinet"));
     await page.evaluate(() => document.querySelector('[data-pane="variants"], #variants-tab')?.click());
     const read = () => page.evaluate(() => {
-      const range = document.querySelector('#variants-view input[type="range"][data-param="paint_hue"]');
+      const range = document.querySelector('#variants-view input[type="range"][data-param="knob_hue"]');
       return { strip: range.style.getPropertyValue("--strip"), colour: range.style.getPropertyValue("--colour"),
-        plain: document.querySelector('#variants-view input[type="range"][data-param="wheelbase"]').className };
+        plain: document.querySelector('#variants-view input[type="range"][data-param="breadth"]').className };
     });
-    // 3·5·4·4·4·4·3·3·4 whole-number settings (TODO, the design count)
     assert.equal(await page.textContent("#variants-view .variant-designs"),
-      "138,240 designs, with 13 sliders on each one");
+      "12 designs, with 2 sliders on each one");
     const first = await read();
     assert.match(first.strip, /^linear-gradient\(to right, hsl\(0 92% 50%\),/);
-    assert.equal(first.colour, "hsl(334.8 92% 50%)");
+    assert.equal(first.colour, "hsl(36 92% 50%)");
     assert.doesNotMatch(first.plain, /hue/);
     const set = (selector, type, value) => page.evaluate(([s, e, v]) => {
-      const el = document.querySelector(`#variants-view ${s}[data-param="paint_hue"]`);
+      const el = document.querySelector(`#variants-view ${s}[data-param="knob_hue"]`);
       el.value = v;
       el.dispatchEvent(new Event(e, { bubbles: true }));
     }, [selector, type, value]);
@@ -395,7 +395,7 @@ test("export warning can LOCK IN source defaults before source download",
 test("source and structure panes use the IDE dark scrollbar palette",
   { timeout: 120_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
     const styles = await page.evaluate(() => {
       const read = (element) => {
         const style = getComputedStyle(element);
@@ -465,12 +465,12 @@ const reviewed = (page, tier) => page.waitForFunction((want) => {
   return s.lintTier === want && s.coreReview?.state === "done" && s.coreReview.tier === want;
 }, tier, { timeout: 120_000 });
 
-// The motion check of the hexapod takes tens of seconds. A review that is stopped in it keeps the rows of the model at
+// The motion check of these three rings takes many seconds. A review that is stopped in it keeps the rows of the model at
 // rest, and the agent does not wait for the end.
 test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, async (t) => {
-  const LEFT = [["W-CLASH", "unfinished"], ["W-LEAN", "unfinished"]];
+  const LEFT = [["W-CLASH", "unfinished"]];
   const page = await harness.newPage(t);
-  await openExample(page, "hexapod.aitna", "hexapod");
+  await openModel(page, "crowd", CROWD);
   await page.click("#settings-menu > summary");
   await page.selectOption("#lint-tier-select", "mechanism");
   await page.evaluate(() => {
@@ -499,14 +499,14 @@ test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, asy
   await page.waitForFunction(() => window.__ideTest.getState().coreReview?.state === "done");
   const stopped = await state();
   assert.deepEqual([stopped.floats, stopped.left, stopped.pill],
-    [[["stray"]], LEFT, "⚠ 2 checks incomplete"]);
+    [[["stray"]], LEFT, "⚠ 1 check incomplete"]);
   assert.match(stopped.says, /stopped by hand/);
 });
 
 test("the static page runs the physical review at the selected tier and says what it did not measure",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
     await reviewed(page, "standard");
     await setDesign(page, CLASHING_HINGE, "hinge");
     await reviewed(page, "standard");
@@ -548,10 +548,32 @@ test("the static page runs the physical review at the selected tier and says wha
     assert.match(state.title, /W-CLASH \(no-domain\)/);
   });
 
+// A geometry channel that plays rebuilds the model all the time. Such a rebuild can take the text of an edit before the
+// build of the edit does. That build then finds its model on screen, and it asked for no review: the rows of the old
+// model stayed for good.
+test("a new design gets its review while a channel of the old one plays", { timeout: 180_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  for (const k of [1, 2, 3]) {
+    await openExample(page, "spectrum_ring.aitna", "spectrum_ring");
+    await reviewed(page, "standard");
+    // the limb slides with a clock, so its rebuilds play too
+    await page.evaluate((n) => window.__ideTest.setSource(`design_${n} = shape {
+  param gait: ratio in 0..1 = 0
+  part body = cube(0.4)
+  part limb = cube((0.5, 0.1, 0.1)) |> move((0.4 + gait * 0.3, 0, 0))
+  part stray_${n} = cube(0.1) |> move((9, 9, 9))
+  animate gait pingpong
+}
+`), k);
+    await page.waitForFunction((n) => window.__ideTest.getState().review?.advisories
+      .some((a) => a.code === "W-FLOAT" && a.parts.includes(`stray_${n}`)), k, { timeout: 30_000 });
+  }
+});
+
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, { renderer: "glb" });
-    await openExample(page, "solar_concentrator.aitna", "solar_concentrator", 113);
+    await openModel(page, "mirrors", MIRRORS);
     // The first frame does not wait for the motion, so wait for the tracks. A fixed
     // delay read the rest pose on a busy machine.
     await page.waitForFunction(() => {
@@ -655,12 +677,12 @@ test("multi-material reflector primitives retain correct culling bounds while po
       };
     });
 
-    // 36 heliostats of two joints, and the three rams of the receiver cover
-    assert.equal(before.joints, 75);
-    assert.equal(before.fanout, 75);
-    assert.equal(before.reflectorParts, 36);
-    assert.equal(before.primitiveCount, 72);
-    assert.equal(before.sharedPositionPairs, 36,
+    // two mirrors of two joints
+    assert.equal(before.joints, 4);
+    assert.equal(before.fanout, 4);
+    assert.equal(before.reflectorParts, 2);
+    assert.equal(before.primitiveCount, 4);
+    assert.equal(before.sharedPositionPairs, 2,
       "fixture no longer exercises shared multi-material position buffers");
     assert.ok(before.maxBoxError <= 1e-5, `stale bounding box error ${before.maxBoxError}`);
     assert.ok(before.maxSphereCenterError <= 1e-5,
@@ -670,7 +692,7 @@ test("multi-material reflector primitives retain correct culling bounds while po
     assert.notEqual(before.dof, null);
     assert.notEqual(after.dof, null);
     assert.ok(Math.abs(after.dof - before.dof) > 1e-4, "drive did not animate the rig");
-    assert.ok(after.maxRadius <= 5.6, `reflector left field radius (${after.maxRadius})`);
+    assert.ok(after.maxRadius <= 0.62, `reflector left its post (${after.maxRadius})`);
     assert.ok(after.maxHeightError <= 0.05,
       `reflector left its pitch pivot (${after.maxHeightError})`);
 
@@ -703,8 +725,8 @@ test("multi-material reflector primitives retain correct culling bounds while po
       return worst;
     });
     assert.ok(maxOrientationStep < 0.35,
-      `heliostat animation jumped ${maxOrientationStep} radians between adjacent frames`);
-    t.diagnostic(`maximum adjacent heliostat orientation step: ${maxOrientationStep.toFixed(4)} rad`);
+      `mirror animation jumped ${maxOrientationStep} radians between adjacent frames`);
+    t.diagnostic(`maximum adjacent mirror orientation step: ${maxOrientationStep.toFixed(4)} rad`);
   });
 
 // ------------------------------------------------- staged preview (Part F) --

@@ -21,16 +21,16 @@ async function exportResult(page) {
 test("an export refuses an error in the scene while the code pane shows another file",
   { timeout: 180_000 }, async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
     await page.evaluate((s) => window.__ideTest.setSource(s),
-      "hexapod = shape {\n  part p = cube(1)\n}\n");
+      "gyro_gimbal = shape {\n  part p = cube(1)\n}\n");
     await page.waitForFunction(() => window.__ideTest.getState().asset?.parts?.length === 1,
       null, { timeout: 60_000 });
     assert.equal((await exportResult(page)).ok, true);
 
     // the scene gets an ignored argument, and the pane goes to a file that is right
     await page.evaluate((s) => window.__ideTest.setSource(s),
-      "hexapod = shape {\n  part p = cube(1, bogus: 2)\n}\n");
+      "gyro_gimbal = shape {\n  part p = cube(1, bogus: 2)\n}\n");
     await page.waitForFunction(() => window.__ideTest.exportGlbBytesTest()
       .then((r) => /fix the checker errors/.test(r.reason || "")), null, { timeout: 60_000 });
     await page.evaluate(() => window.__ideTest.showInCodePane("lib.aitna",

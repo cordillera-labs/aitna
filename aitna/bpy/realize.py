@@ -1718,10 +1718,13 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
                               max(1, int(segs)),
                               lambda loops: mathutils.geometry.tessellate_polygon(
                                   [[Vector(p) for p in loop] for loop in loops]),
-                              patches or (), bool(narrow) or not wide)
+                              patches or ())
     except _sheet.NoFit:
         return None
-    if low is not None and not (wide and not narrow):
+    if low is not None:
+        if low[1] is None:                       # the old cut knows where it folds a face
+            at = next((w[2] for w in wide if w[2] is not None), None)
+            low = low[0], at, 0.0
         narrow, wide = old or joined()
         # where a straight edge is the limit, the two cuts can differ by a rounding only
         part = 1.0 if facet else 0.98
@@ -5190,6 +5193,9 @@ def cut_narrow_advisories():
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "
                         "enough there for the width." if facet
+                        else "A wider cut folds that face. Write the width that is built, make the "
+                        "part thicker there, or make the hole or the join after the cut."
+                        if at is None or long == 0.0
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
             for name, width, built, facet, at, long in NARROW_CUTS]

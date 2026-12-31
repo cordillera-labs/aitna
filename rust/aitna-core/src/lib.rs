@@ -93,6 +93,7 @@ pub mod lexer;
 pub mod link;
 pub mod loft;
 pub mod mass;
+pub mod mesh;
 pub mod pieces;
 pub mod mat4;
 pub mod modules;
@@ -144,6 +145,7 @@ mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+mod source_text;
 pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;
@@ -154,6 +156,7 @@ pub mod synthesize;
 /// can carry.
 pub mod suppress;
 pub mod texbake;
+pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
 /// Stage timings of the build pipeline: the one definition of each stage that

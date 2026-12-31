@@ -753,6 +753,8 @@ struct Realized {
     joints: Vec<Joint>,
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
+    /// The marks that painted nothing. A FILE says it; the editor has the row from its review.
+    lost_marks: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
     /// The error of `--geometry-detail low` or `high`, and the parts that took `standard`.
     detail: ExportDetail,
@@ -955,6 +957,25 @@ fn realize_parts(
         apply_finishes(&ins, &ir.finishes, base_dir)
     }))
     .unwrap_or_default();
+    // The bundle of `<aitna-view>` writes no file, and has no review.
+    let mut lost_marks = Vec::new();
+    if cfg!(feature = "editor") {
+        use aitna_core::review::{lost_marks as lost, Finished};
+        let seen: Vec<Finished> = ins
+            .iter()
+            .map(|p| Finished {
+                name: p.name,
+                geo: p.geo,
+                mesh: p.mesh,
+            })
+            .collect();
+        let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lost(ir, &seen)));
+        lost_marks.extend(
+            rows.unwrap_or_default()
+                .into_iter()
+                .map(|a| serde_json::json!({ "code": a.code, "message": a.msg, "parts": a.parts })),
+        );
+    }
     drop(ins);
     // A part whose finishes the finish pass declines to apply ships on the
     // neutral default. The review reports each one (`W-FINISH-DROPPED`), so
@@ -1013,6 +1034,7 @@ fn realize_parts(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
@@ -1315,6 +1337,7 @@ fn assemble(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup,
@@ -1568,6 +1591,9 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
+    if anim.file {
+        notes.extend(lost_marks.iter().cloned());
+    }
     // the images of `failed_images` and the lost parts are no notes, so no directive hides them
     notes.retain(|n| {
         let parts = n["parts"].as_array().into_iter().flatten();
@@ -3208,7 +3234,7 @@ impl SolidAsk {
 /// else the coordinate `uv` of the chart, as the texel of a tile does.
 fn solid_at(
     boxes: &[([f64; 3], [f64; 3])],
-    n: &aitna_core::texbake::Shared,
+    n: &aitna_core::texeval::Shared,
     t: &aitna_core::atlas::Tri,
     p: [f64; 3],
     uv: [f64; 2],
@@ -3478,13 +3504,14 @@ impl SolidPlan {
         let fields = |acc: &SolidAcc, ask: &SolidAsk, g: &mut dyn FnMut(rb::Field)| {
             for key in ["base_colour", "emission"] {
                 if let Some(n) = ask.tree(acc, key) {
-                    let n = &texbake::Shared::new(n);
+                    let n = &aitna_core::texeval::Shared::new(n);
                     g(rb::Field::Colour(&|t, p, uv| {
                         acc.over(key, t, p, solid_at(boxes, n, t, p, uv, acc.space))
                     }));
                 }
             }
-            let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k).map(texbake::Shared::new));
+            let mr = ["roughness", "metallic"]
+                .map(|k| ask.tree(acc, k).map(aitna_core::texeval::Shared::new));
             if mr.iter().any(Option::is_some) {
                 g(rb::Field::Data(&|t, p, uv| {
                     let [r, m] = mr.each_ref().map(|n| {
@@ -3496,10 +3523,10 @@ impl SolidPlan {
                 }));
             }
             if let Some(n) = ask.tree(acc, "normal") {
-                let n = &texbake::Shared::new(n);
+                let n = &aitna_core::texeval::Shared::new(n);
                 let shine = ["roughness", "metallic"].map(|key| {
                     let tree = acc.trees.iter().find(|(k, _)| *k == key);
-                    tree.map(|(_, n)| texbake::Shared::new(n))
+                    tree.map(|(_, n)| aitna_core::texeval::Shared::new(n))
                 });
                 let height = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
@@ -3768,13 +3795,14 @@ impl SolidPlan {
                 None => n.clone(),
             };
             let boxes = &self.boxes;
-            let at = |n: &texbake::Shared, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
-                solid_at(boxes, n, t, p, uv, acc.space)
-            };
+            let at =
+                |n: &aitna_core::texeval::Shared, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+                    solid_at(boxes, n, t, p, uv, acc.space)
+                };
             let colour = |key: &str| {
                 ask.tree(&acc, key).map(|n| {
                     let n = &fold(n);
-                    let n = &texbake::Shared::new(n);
+                    let n = &aitna_core::texeval::Shared::new(n);
                     let lin = layout
                         .bake_linear(&acc.tris, |t, p, uv| acc.over(key, t, p, at(n, t, p, uv)));
                     atlas::encode(&lin, layout.size, true)
@@ -3785,13 +3813,13 @@ impl SolidPlan {
             let (rn, mn) = (ask.tree(&acc, "roughness"), ask.tree(&acc, "metallic"));
             let (rn, mn) = (rn.map(fold), mn.map(fold));
             let (rn, mn) = (
-                rn.as_ref().map(texbake::Shared::new),
-                mn.as_ref().map(texbake::Shared::new),
+                rn.as_ref().map(aitna_core::texeval::Shared::new),
+                mn.as_ref().map(aitna_core::texeval::Shared::new),
             );
             let (rn, mn) = (rn.as_ref(), mn.as_ref());
             mr = (rn.is_some() || mn.is_some()).then(|| {
                 let lin = layout.bake_linear(&acc.tris, |t, p, uv| {
-                    let l = |n: Option<&texbake::Shared>| {
+                    let l = |n: Option<&aitna_core::texeval::Shared>| {
                         n.map_or(1.0, |n| texbake::luminance(at(n, t, p, uv)))
                     };
                     acc.over("mr", t, p, [0.0, l(rn), l(mn)])
@@ -3800,7 +3828,7 @@ impl SolidPlan {
             });
             normal = ask.tree(&acc, "normal").map(|n| {
                 let n = &fold(n);
-                let n = &texbake::Shared::new(n);
+                let n = &aitna_core::texeval::Shared::new(n);
                 let host =
                     layout.bake_normal(&acc.tris, |t, p, uv| texbake::luminance(at(n, t, p, uv)));
                 let Some(d) = &acc.sheet else {

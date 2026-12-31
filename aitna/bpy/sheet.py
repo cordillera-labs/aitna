@@ -931,11 +931,10 @@ def _band(cut, near, far, what):
     return out
 
 
-def widest(s, w, search):
+def widest(s, w):
     """`(offset, limit)` of the sheets `s` at the width `w`, or at the largest width below it that
     fits (`sheet.rs::widest`). The limit is None at the whole width, else `(width, the ends of the
-    edge that vanishes, or the one point of a wall that has no room)`. `search` says to look for a
-    smaller width when no edge gives it."""
+    edge that vanishes, or the one point of a wall that has no room)`."""
     low, wide = None, w
     for _ in range(2):
         try:
@@ -945,16 +944,14 @@ def widest(s, w, search):
             low, wide = (lim, (a, b)), lim * (1.0 - 1e-4)
         except (NoFit, Through):
             break
-    if not search:
-        raise NoFit
-    # steps down to 1 % of the width, and then half steps back up
+    # steps down to 0.1 % of the width, and then half steps back up
     lo, hi, best, at = wide, wide, None, None
-    for k in range(40):
+    for k in range(48):
         if best is None:
             x = 0.8 * hi
-            if x < 0.01 * w:
+            if x < 1e-3 * w:
                 raise NoFit
-        elif k > 30 or hi - lo < 1e-3 * hi:
+        elif k > 40 or hi - lo < 1e-4 * hi:
             break
         else:
             x = 0.5 * (lo + hi)
@@ -971,7 +968,7 @@ def widest(s, w, search):
     return best, (lo, at)
 
 
-def cut(co, idx, chosen, width, segs, tessellate, patches=(), search=False):
+def cut(co, idx, chosen, width, segs, tessellate, patches=()):
     """The mesh `(co, idx)` with a cut of `width` on the edges `chosen` (pairs of points). When
     `chosen` is None, the cut takes each edge that turns by more than 40°, and the rest of its seam
     in the normal field `patches`. Return the `Cut`, and None or `(built width, place, edge length)`
@@ -983,7 +980,7 @@ def cut(co, idx, chosen, width, segs, tessellate, patches=(), search=False):
     s, narrow, w = Sheets(co, idx, chosen), None, width
     if not s.cuts:
         raise NoFit
-    off, low = widest(s, w, search)
+    off, low = widest(s, w)
     if low is not None:
         w, at = low
         a, b = at or (None, None)

@@ -173,6 +173,10 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 # box, at surface tolerance. Every other code answers there as it does at
 # `animation`, so this tree grades and holds `W-CLASH` alone.
 TIERS = ("standard", "animation", "mechanism")
+# The samples of the DOF box in BOTH kernels here. The counts are parameters of the contract, so
+# the agreement at 16 is the agreement at the default of 64, and Blender reads each pose slowly.
+BOX_SAMPLES = 16
+os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
@@ -1104,7 +1108,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         print("no goldens baked — run --bake-goldens (needs Blender)", file=sys.stderr)
         return {"no_golden": len(rels)}, []
 
-    envs, unavailable = rust_reviews(rels)
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={os.environ['AITNA_CLASH_SAMPLES']}"])
     counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
               "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
               "stale_known": 0, "finish_excused": 0, "component_diff": 0,
@@ -1263,9 +1267,9 @@ def live_clash(samples: int, only: str | None) -> int:
     the shared rows and each side's own, with the port's rest depth, which names
     the class of the row. Needs Blender."""
     rels = [r for r in target_files() if only is None or only in r]
-    os.environ["AITNA_CLASH_SAMPLES"] = str(samples)
+    os.environ["AITNA_CLASH_SAMPLES"] = f"{samples},{BOX_SAMPLES}"
     recs = run_bake(rels)
-    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples}"])
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples},{BOX_SAMPLES}"])
     if unavailable:
         print(unavailable, file=sys.stderr)
         return 2

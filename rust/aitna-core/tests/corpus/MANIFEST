@@ -260,11 +260,13 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_place_probe.aitna ACCEPT
 eval__programs__mark_row_probe.aitna ACCEPT
 eval__programs__mark_shapes.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT
 eval__programs__mathfn_probe.aitna ACCEPT
+eval__programs__mechanism_probe.aitna ACCEPT
 eval__programs__millipede_declared.aitna ACCEPT
 eval__programs__millipede_drone.aitna ACCEPT
 eval__programs__mining_crawler.aitna ACCEPT
@@ -289,6 +291,7 @@ eval__programs__orbital_ring.aitna ACCEPT
 eval__programs__ornithopter_drone.aitna ACCEPT
 eval__programs__overlap_relief_probe.aitna ACCEPT
 eval__programs__own_clock_probe.aitna ACCEPT
+eval__programs__paint_probe.aitna ACCEPT
 eval__programs__pan_tilt_camera.aitna ACCEPT
 eval__programs__pan_tilt_sentry.aitna ACCEPT
 eval__programs__panel_probe.aitna ACCEPT
@@ -427,6 +430,7 @@ eval__programs__turned_vase.aitna ACCEPT
 eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
+eval__programs__two_arm_sweep.aitna ACCEPT
 eval__programs__two_kinds_on_a_ring_probe.aitna ACCEPT
 eval__programs__valve_bank.aitna ACCEPT
 eval__programs__valve_stand.aitna ACCEPT
