@@ -151,14 +151,6 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "display_bezel",
-        "display_screen"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "instrument_drum",
         "warning_base"
       ],
@@ -173,17 +165,16 @@
       "suppressed": false
     },
     {
-      "code": "I-LOOSE",
+      "code": "W-FLOAT",
       "parts": [
-        "warning_base",
-        "warning_dome"
+        "anim_indicator"
       ],
       "suppressed": false
     },
     {
       "code": "W-FLOAT",
       "parts": [
-        "anim_indicator"
+        "display_screen"
       ],
       "suppressed": false
     },
@@ -454,7 +445,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 3,
+  "pieces": 10,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "animation"

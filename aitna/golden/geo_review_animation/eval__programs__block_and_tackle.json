@@ -95,7 +95,7 @@
     "upper_block",
     "upper_sheave"
   ],
-  "pieces": 26,
+  "pieces": 30,
   "rel": "aitna/eval/programs/block_and_tackle.aitna",
   "shape": "block_and_tackle",
   "tier": "animation"

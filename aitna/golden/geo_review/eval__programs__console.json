@@ -10,6 +10,13 @@
     {
       "code": "W-FLOAT",
       "parts": [
+        "display_screen"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
         "indicator_row"
       ],
       "suppressed": false
@@ -34,7 +41,7 @@
     "warning_base",
     "warning_dome"
   ],
-  "pieces": 3,
+  "pieces": 10,
   "rel": "aitna/eval/programs/console.aitna",
   "shape": "console",
   "tier": "standard"

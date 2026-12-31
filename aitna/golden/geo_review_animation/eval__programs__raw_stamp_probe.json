@@ -67,23 +67,7 @@
       "code": "I-LOOSE",
       "parts": [
         "a_place",
-        "bind_index"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "a_place",
         "plate"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "a_radial",
-        "b_linear_on"
       ],
       "suppressed": false
     },
