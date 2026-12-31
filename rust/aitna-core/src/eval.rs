@@ -621,8 +621,47 @@ pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
 /// `evaluator.py::STRUT_ARG_MSG`.
-const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time \
-                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)";
+const PART_OF_PATH: &str = "E-CAP: `@ lo..hi` takes a part of a Path. For a part of a tube cut its rail: \
+                            `sweep(p) along (rail @ 0.3..0.7)`";
+
+/// The limits of `path @ lo..hi`, or the refusal of a range that does not go up inside 0..1.
+fn in_order([lo, hi]: [f64; 2]) -> Result<[f64; 2], String> {
+    if 0.0 <= lo && lo < hi && hi <= 1.0 {
+        return Ok([lo, hi]);
+    }
+    Err(format!("E-ARG: `@ {lo}..{hi}` of a path: the range goes up, inside 0..1"))
+}
+
+/// `∂ region`: the outline of a flat region, a closed Path of its own.
+fn rim_of_region(region: &Geo) -> Result<Val, String> {
+    let (pieces, mat) = match chart::geo_path_pieces(region) {
+        Some(got) => got,
+        None => crate::loft::section(region).map_err(crate::loft::no_rim)?,
+    };
+    let pieces = curve::transform_pieces(&pieces, &mat);
+    let pts = curve::sample_pieces(&pieces).iter().map(|p| p.to_vec()).collect();
+    Ok(Val::Geo(Box::new(Geo::Path { pts, pieces, seg: None })))
+}
+
+/// `path @ lo..hi`, a Path of its own (op-sem §3.7.1, "A part of a path").
+fn part_of_path(base: &Geo, [lo, hi]: [f64; 2]) -> Result<Val, String> {
+    let mut inner = base;
+    while let Geo::Xf { child: Some(c), .. } = inner {
+        inner = c;
+    }
+    let got = if matches!(inner, Geo::Sweep { .. }) { None } else { chart::geo_path_pieces(base) };
+    if got.is_none() {
+        return Err(PART_OF_PATH.into());
+    }
+    if [lo, hi] == [0.0, 1.0] {
+        return Ok(Val::Geo(Box::new(base.clone())));
+    }
+    let pieces = curve::sub_pieces(got, lo, hi).ok_or(PART_OF_PATH)?;
+    let pts = curve::sample_pieces(&pieces).iter().map(|p| p.to_vec()).collect();
+    // a part of a segment is a segment
+    let seg = matches!(base, Geo::Path { seg: Some(_), .. }).then(|| std::rc::Rc::new(crate::geo::SegEnds(None)));
+    Ok(Val::Geo(Box::new(Geo::Path { pts, pieces, seg })))
+}
 
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
@@ -2027,6 +2066,7 @@ impl<'a> Env<'a> {
                                 span: None,
                             })))
                         }
+                        Val::Geo(g) if crate::loft::is_region(&g) => rim_of_region(&g),
                         other => Ok(other),
                     },
                     _ => Err(format!("unsupported unary '{op}'")),
@@ -2330,26 +2370,20 @@ impl<'a> Env<'a> {
                             .into())
                     }
                 };
-                let [lo, hi] = part;
-                if span.is_some() {
-                    return Err(ONE_EDGE.into());
-                }
-                if !(0.0 <= lo && lo < hi && hi <= 1.0) {
-                    return Err(format!(
-                        "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
-                    ));
-                }
+                let [lo, hi] = in_order(part)?;
+                let [a, b] = span.unwrap_or([0.0, 1.0]);        // a part of a part
                 return Ok(Val::Geo(Box::new(Geo::Edges {
                     child: child.clone(),
                     by: by.clone(),
                     vec: *vec,
                     other: other.clone(),
                     index: *index,
-                    span: Some(part),
+                    span: Some([a + (b - a) * lo, a + (b - a) * hi]),
                 })));
             }
             if is_range {
-                return Err(ONE_EDGE.into());
+                let Val::Vec(v) = self.eval(coord)? else { return Err(PART_OF_PATH.into()) };
+                return part_of_path(g, in_order([v[0], v[1]])?);
             }
         }
         Err(format!(

@@ -1631,6 +1631,18 @@ type Binding = Vec<(String, f64)>;
 /// A step of the part motion needs the compiles at these bindings.
 struct Missing(Vec<Binding>);
 
+/// All the answers, or everything that they miss.
+fn together<T>(answers: impl Iterator<Item = Result<T, Missing>>) -> Result<Vec<T>, Missing> {
+    let (mut out, mut missing) = (Vec::new(), Vec::new());
+    for answer in answers {
+        match answer {
+            Ok(v) => out.push(v),
+            Err(Missing(at)) => missing.extend(at),
+        }
+    }
+    if missing.is_empty() { Ok(out) } else { Err(Missing(missing)) }
+}
+
 /// What the channels of a shape do to its parts.
 #[derive(Clone, Debug, Default)]
 pub struct PartPlan {
@@ -2244,12 +2256,9 @@ fn between_keys(
         let (x, y, z) = (memo.parts(bind(a))?, memo.parts(bind(m))?, memo.parts(bind(b))?);
         Ok(part_motion::bend(frames.keys(), x, y, z))
     };
-    let mut found = Vec::new();
-    'spans: for &k in &rough {
+    // the jump or the corner in the span `k`, or `None` where the motion needs more keys
+    let search = |k: usize| -> Result<Option<(Moment, Moment)>, Missing> {
         let (mut a, mut b) = (line[k], line[k + 1]);
-        if is_jump(a, b) {
-            continue;
-        }
         let gap = |a: Moment, b: Moment| -> Result<f64, Missing> {
             let (x, y) = (memo.parts(bind(a))?, memo.parts(bind(b))?);
             Ok(part_motion::gap(frames.keys(), x, y))
@@ -2263,27 +2272,38 @@ fn between_keys(
             let (x, y) = (gap(a, m)?, gap(m, b)?);
             if x.max(y) < 1e-3 * whole {
                 let at = if corners { corner(line[k], line[k + 1], &bend)? } else { None };
-                let Some(at) = at else { return Ok(Between::Dense) };
-                found.push((at, at));
-                continue 'spans;
+                return Ok(at.map(|at| (at, at)));
             }
             if x > y { b = m } else { a = m }
         }
-        found.push((a, b));
+        Ok(Some((a, b)))
+    };
+    // The bake starts again after each `Missing`, so the searches ask together: one at a time
+    // costs the square of the number of corners. A curve ends the bake at its first span, so the
+    // next group is only as large as all the spans before it.
+    let mut found = Vec::new();
+    let spans: Vec<usize> = rough.iter().copied().filter(|&k| !is_jump(line[k], line[k + 1])).collect();
+    let mut done = 0;
+    while done < spans.len() {
+        let group = &spans[done..(2 * done + 1).min(spans.len())];
+        let Some(moments) = together(group.iter().map(|&k| search(k)))?.into_iter().collect::<Option<Vec<_>>>() else {
+            return Ok(Between::Dense);
+        };
+        found.extend(moments);
+        done += group.len();
     }
     if corners {
-        for k in bent_spans(frames, line, &is_jump, bind, memo)? {
+        let bent: Vec<usize> = bent_spans(frames, line, &is_jump, bind, memo)?
+            .into_iter()
+            .filter(|&k| !rough.contains(&k) && !is_jump(line[k], line[k + 1]))
+            .collect();
+        let one = |k: usize| -> Result<Option<(Moment, Moment)>, Missing> {
             let (a, b) = (line[k], line[k + 1]);
-            if rough.contains(&k) || is_jump(a, b) {
-                continue;
-            }
-            if let Some(m) = corner(a, b, &bend)? {
-                let ends = [&at[k], &at[k + 1]];
-                if off_way(frames, &at, ends, bind(m), (m.u - a.u) / (b.u - a.u), memo)? > 1.0 {
-                    found.push((m, m));
-                }
-            }
-        }
+            let Some(m) = corner(a, b, &bend)? else { return Ok(None) };
+            let far = off_way(frames, &at, [&at[k], &at[k + 1]], bind(m), (m.u - a.u) / (b.u - a.u), memo)?;
+            Ok((far > 1.0).then_some((m, m)))
+        };
+        found.extend(together(bent.into_iter().map(one))?.into_iter().flatten());
     }
     Ok(Between::Jumps(found))
 }

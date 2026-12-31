@@ -122,7 +122,6 @@ eval__programs__turned_vase.aitna I-DOUBLE-SIDED:1
 eval__programs__vent_collar_v3.aitna I-RATIO:2
 eval__programs__walker_bot.aitna I-ARRAY:3,I-COUPLE:2
 eval__programs__wall_hook.aitna I-LET:1
-eval__programs__weld_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__welder_arm.aitna I-LET:1
 eval__programs__worn_tool_chest.aitna I-COUPLE:1,I-LABEL-NAME:2,I-LET:1,I-MOUNT:6
 eval__showcase__banked_chicane.aitna I-DOUBLE-SIDED:3

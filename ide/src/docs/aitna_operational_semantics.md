@@ -564,7 +564,8 @@ edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a soli
                       A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
                       inside the edge it has a plain stop: a facet w long goes up to the edge. When
                       the edge has less room than w past an end, w gets smaller. Between two ranges of one
-                      edge, each end has half of the room.
+                      edge, each end has half of the room. A part of a part composes: `(e @ a..b) @ c..d`
+                      is `e @ (a + (b − a)·c)..(a + (b − a)·d)`.
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
@@ -1037,6 +1038,27 @@ a path tangent is a displacement direction. Where `p′(t)` is zero the curve tu
 `catmull([a, b, a])` does at `b`. The tangent there is `unit(M·p″(t))`, the way that the
 curve leaves, and `−p″(1)` at `t = 1`, the way that it arrives. When `p″` is zero too, it is
 `(0, 0, 1)`, matching `sample_polyline`.
+
+**A part of a path.** `p @ lo..hi`, for `0 ≤ lo < hi ≤ 1`, is a Path of its own: the curve
+between two arc-length fractions. It has pieces, so each reader of a path reads it exactly. With
+the per-piece lengths `Lᵢ`, their sum `T` and the running sum `acc` of the whole-path read:
+
+```
+a ← lo·T ;  b ← hi·T
+for each piece i, with end = acc + Lᵢ:
+    skip it if min(b, end) − max(a, acc) ≤ 1e-12·T
+    u₀ ← 0 if a ≤ acc, else the inversion at a − acc
+    u₁ ← 1 if hi = 1 or b ≥ end, else the inversion at b − acc
+    the part of the piece from u₀ to u₁, as a piece of the same kind
+```
+
+The carried matrix then goes into the pieces. `p @ 0..1` is `p`. A part of a `segment` is a
+`segment`. Parts compose: `(p @ a..b) @ t = p @ (a + (b − a)·t)`. Any other range is a build
+error, and so is a part of a swept tube: cut its rail. Implementations: `curve.sub_pieces` and
+`curve::sub_pieces`.
+
+**The outline of a region.** `∂ r` of a flat region with one exact outline is a closed Path: its
+rim, in the frame of `r`. A region with a hole and a boolean of regions are `E-CAP`.
 
 A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
 identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and

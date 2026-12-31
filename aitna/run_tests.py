@@ -2795,6 +2795,15 @@ thing = shape {
 }
 """
 
+POS["edges from a solid, as the selector of a cut"] = """
+thing = shape {
+  let s = cube(1)
+  part p = s |> bevel((edges(normal: (0, 0, 1)) from s), radius: 0.05)
+  let two: Solid = fuse([s, sphere(0.6)], fillet: 0.05)       # `fuse` is `weld`, also in its sort
+  part q = two |> move((2, 0, 0))
+}
+"""
+
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])

@@ -366,46 +366,6 @@ const NUDGE: f64 = 1e-3;
 const NO_SURFACE_MSG: &str = "E-CAP: every `loft` profile collapses to a point, so there is \
      no surface between them";
 
-/// The part of one piece from `t0` to `t1`, as a piece with its own `[0, 1]`.
-fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
-    if t0 == 0.0 && t1 == 1.0 {
-        return pc.clone();
-    }
-    let (p, q) = (curve::piece_point(pc, t0), curve::piece_point(pc, t1));
-    match pc {
-        Piece::Line { .. } => Piece::Line { a: p, b: q },
-        Piece::Arc { center, radius, a0, a1, u, v } => {
-            let d = a1 - a0;
-            Piece::Arc {
-                center: *center,
-                radius: *radius,
-                a0: a0 + d * t0,
-                a1: if t1 == 1.0 { *a1 } else { a0 + d * t1 },
-                u: *u,
-                v: *v,
-            }
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            let w0 = (1.0 - t0) * (1.0 - t1);
-            let w1 = (1.0 - t0) * t1 + t0 * (1.0 - t1);
-            let w2 = t0 * t1;
-            let mid = std::array::from_fn(|k| w0 * p0[k] + w1 * p1[k] + w2 * p2[k]);
-            Piece::QuadBez { p0: p, p1: mid, p2: q }
-        }
-        Piece::Cubic { c2, c3, .. } => {
-            let h = t1 - t0;
-            let d = curve::piece_deriv(pc, t0);
-            Piece::Cubic {
-                c0: p,
-                c1: std::array::from_fn(|k| h * d[k]),
-                c2: std::array::from_fn(|k| h * h * (c2[k] + 3.0 * c3[k] * t0)),
-                c3: std::array::from_fn(|k| h * h * h * c3[k]),
-                end: q,
-            }
-        }
-    }
-}
-
 /// The pieces of each section after each one is split at the arc-length fractions of
 /// the joints of all the others. Equal piece counts are not split.
 fn split(secs: &[Section]) -> Vec<Vec<Piece>> {
@@ -421,11 +381,11 @@ fn split(secs: &[Section]) -> Vec<Vec<Piece>> {
         for ((a, m), pieces) in at.iter_mut().zip(&ms).zip(&mut out) {
             let (j, t) = *a;
             if m.end[j] - e <= JOINT_EPS {
-                pieces.push(sub_piece(&m.pieces[j], t, 1.0));
+                pieces.push(curve::sub_piece(&m.pieces[j], t, 1.0));
                 *a = (j + 1, 0.0);
             } else {
                 let t1 = t.max(m.param(j, e));
-                pieces.push(sub_piece(&m.pieces[j], t, t1));
+                pieces.push(curve::sub_piece(&m.pieces[j], t, t1));
                 *a = (j, t1);
             }
         }
@@ -481,6 +441,16 @@ const HOLE: &str = "is a region with a hole, so it has two outlines and not one"
 const NO_OUTLINE: &str = "has no exact outline — a loft through three or more sections takes a \
      Path, or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or with \
      rounded corners. A boolean of regions is not supported";
+
+// why `∂` of a flat region is refused
+const NO_RIM: &str = "E-CAP: `∂` of this region has no exact outline. It takes a `disc`, `quad`, `ngon`, \
+     `polygon`, `sector` or `fill` of a closed Path, moved, turned, scaled or with rounded corners";
+const TWO_RIMS: &str = "E-CAP: `∂` of a region with a hole has two outlines and not one";
+
+/// The text of the refusal of `∂ region`, where [`section`] gives `why`.
+pub(crate) fn no_rim(why: &str) -> String {
+    if why == HOLE { TWO_RIMS } else { NO_RIM }.into()
+}
 
 // why `round(r)` of a flat region is refused: it has no exact outline
 const OVERLAP: &str = "E-CAP: `round` does not fit this region: two corners need more than \
@@ -555,8 +525,8 @@ fn corners(pieces: &[Piece], r: f64, whole: bool) -> Result<Vec<Piece>, &'static
     }
     if cut_first {
         let first = std::mem::replace(&mut out[0], pieces[0].clone());
-        out[0] = sub_piece(&first, 0.5, 1.0);
-        out.push(sub_piece(&first, 0.0, 0.5));
+        out[0] = curve::sub_piece(&first, 0.5, 1.0);
+        out.push(curve::sub_piece(&first, 0.0, 0.5));
     }
     Ok(out)
 }
@@ -897,10 +867,10 @@ fn starts(pieces: &[Piece]) -> Vec<Vec<Piece>> {
             let mut out = vec![pieces.to_vec()];
             for j in 1..ring.len() {
                 if matches!(ring[j], Piece::Arc { .. }) {
-                    let mut p = vec![sub_piece(&ring[j], 0.5, 1.0)];
+                    let mut p = vec![curve::sub_piece(&ring[j], 0.5, 1.0)];
                     p.extend_from_slice(&ring[j + 1..]);
                     p.extend_from_slice(&ring[..j]);
-                    p.push(sub_piece(&ring[j], 0.0, 0.5));
+                    p.push(curve::sub_piece(&ring[j], 0.0, 0.5));
                     out.push(p);
                 }
             }

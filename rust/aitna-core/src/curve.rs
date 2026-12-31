@@ -754,6 +754,69 @@ pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, 
     PathRead::of(got).map(|r| r.at(t))
 }
 
+/// A part of a piece that is shorter than this part of the whole path is no piece: a limit at a
+/// corner is there only to the last bits.
+const SLIVER_REL: f64 = 1e-12;
+
+/// The part of one piece from `t0` to `t1`, as a piece with its own `[0, 1]`.
+pub(crate) fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
+    if t0 == 0.0 && t1 == 1.0 {
+        return pc.clone();
+    }
+    let (p, q) = (piece_point(pc, t0), piece_point(pc, t1));
+    match pc {
+        Piece::Line { .. } => Piece::Line { a: p, b: q },
+        Piece::Arc { center, radius, a0, a1, u, v } => {
+            let d = a1 - a0;
+            Piece::Arc {
+                center: *center,
+                radius: *radius,
+                a0: a0 + d * t0,
+                a1: if t1 == 1.0 { *a1 } else { a0 + d * t1 },
+                u: *u,
+                v: *v,
+            }
+        }
+        Piece::QuadBez { p0, p1, p2 } => {
+            let w0 = (1.0 - t0) * (1.0 - t1);
+            let w1 = (1.0 - t0) * t1 + t0 * (1.0 - t1);
+            let w2 = t0 * t1;
+            let mid = std::array::from_fn(|k| w0 * p0[k] + w1 * p1[k] + w2 * p2[k]);
+            Piece::QuadBez { p0: p, p1: mid, p2: q }
+        }
+        Piece::Cubic { c2, c3, .. } => {
+            let h = t1 - t0;
+            let d = piece_deriv(pc, t0);
+            Piece::Cubic {
+                c0: p,
+                c1: std::array::from_fn(|k| h * d[k]),
+                c2: std::array::from_fn(|k| h * h * (c2[k] + 3.0 * c3[k] * t0)),
+                c3: std::array::from_fn(|k| h * h * h * c3[k]),
+                end: q,
+            }
+        }
+    }
+}
+
+/// The pieces of `path @ lo..hi` in the READ frame, for `0 <= lo < hi <= 1`: the curve between
+/// two arc-length fractions. `None` when the read is refused (`curve.py::sub_pieces`).
+pub fn sub_pieces(got: Option<(Vec<Piece>, Mat4)>, lo: f64, hi: f64) -> Option<Vec<Piece>> {
+    let rd = PathRead::of(got)?;
+    let (a, b, least) = (lo * rd.total, hi * rd.total, SLIVER_REL * rd.total);
+    let (mut out, mut acc) = (Vec::new(), 0.0);
+    for (pc, &li) in rd.pieces.iter().zip(&rd.lens) {
+        let end = acc + li;
+        if b.min(end) - a.max(acc) > least {
+            let at = |x: f64| piece_invert(pc, (x - acc) / rd.s, li / rd.s);
+            let u0 = if a <= acc { 0.0 } else { at(a) };
+            let u1 = if hi == 1.0 || b >= end { 1.0 } else { at(b) };
+            out.push(sub_piece(pc, u0, u1));
+        }
+        acc = end;
+    }
+    Some(transform_pieces(&out, &rd.mat))
+}
+
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {
     let p = mat.xform_point(piece_point(pc, u));
     let mut d = mat.xform_dir(piece_deriv(pc, u), DirLaw::Vector);

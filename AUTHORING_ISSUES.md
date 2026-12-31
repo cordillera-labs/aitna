@@ -4707,8 +4707,9 @@ instance of that shape in Rust.
 
 **Kind:** a documented construct that no kernel builds · found by `generative` (2026-12-28)
 
-**STATUS — OPEN, and loud; pinned in `generative_baseline.json`.** A part of an EDGE of a solid,
-`edge @ a..b`, is built.
+**STATUS — FIXED (2026-12-31), both kernels.** A part of a path is a Path with exact pieces
+(op-sem §3.7.1, "A part of a path"), and a part of a part composes, also for an edge of a solid.
+The laws of `generative_laws` hold for each kind of path, an ellipse and an `elbow` included.
 
 ```
 x = shape {
@@ -4806,6 +4807,9 @@ x = shape {
   part d = map([link(), link()]) of { l -> l |> move((1, 0, 0)) }
 }
 ```
+
+`scatter(…) on s of { link() }` is the same gap, and with `by: port` the reference builds each copy
+at its origin and gives no message. The generative lane pins it (2026-12-31).
 
 An instance as an argument of a `fn` is the same gap. The pipe written in the block builds in
 both kernels.
@@ -4982,8 +4986,8 @@ uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes
 - **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
   the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
   argument does nothing.
-- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
-  the Python build is silent too. `weld` refuses both.
+- `fuse(a, b, fillet: zzword)` is FIXED (2026-12-31): the checkers read `fuse` as `weld`, as both
+  builds do. Before, they gave two fused solids the sort of a flat shape.
 - **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
 - **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
   be correct.
@@ -9044,3 +9048,49 @@ or far, I find no difference: the felt is almost black, and it lies behind glass
 **Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
 now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
 ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.
+
+## AF-502 — `fill(∂ region)` and each other use of `∂` of a flat shape as a path does not build in Rust
+
+**Kind:** kernel divergence, an error in Rust · found by the generative lane (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The outline of a flat shape is a closed Path with exact pieces in
+both kernels (op-sem §3.7.1, "The outline of a region"). A shape with a hole, or with two islands, has
+no single outline, and both kernels say so.
+
+## AF-503 — a joint on nested layouts lost its exact pivot in the reference
+
+**Kind:** the two kernels differ in the last digit of a pivot · Python reference · found by the
+generative lane, seeds 2026123112841 and 2026123115369 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The product of the layouts gave each number in a larger number field
+than the number needs. The degree then passed the limit of 512, and the reference rounded the pivot.
+`exactnum.smallest` writes each number in its smallest field, as the Rust kernel does.
+
+## AF-504 — two periods with a long common loop made an export slow
+
+**Kind:** time of an export · Rust (`anim::between_keys`) · found by the generative lane (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The search for the keys started again at each new key, so its time
+grew with the square of the number of keys. It now searches a group of spans at a time. One generated
+program went from 73 s to 4 s, with the same bytes in the GLB.
+
+## AF-506 — a `where` that names a false `bool` gives no W-WHERE-REST
+
+**Kind:** a missing warning · both checkers · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  param open: bool = false
+  where open                  # false at rest, and no message
+  part p = cube((1, 1, 1))
+}
+```
+
+A comparison of two numbers gives the warning. The fold that decides a `where` reads numbers and
+comparisons, and it does not read the default value of a `bool` parameter.
+
+**Proposed fix.** Give the fold the defaults of the `bool` parameters, and `not`, `and` and `or`, in both
+checkers (`_scalar_folder`, `scalar_fold_x`). A corpus program can then get a new warning, so read the
+review of the corpus after the change.

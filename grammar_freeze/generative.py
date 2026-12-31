@@ -80,6 +80,10 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the layout is larger than the face, and the kernel says how many frames miss it"),
     (r"a closed rim has no start, so a range has no meaning",
      "a range is a part of ONE open edge, and a rim is closed"),
+    (r"E-CAP: the outlines of (two marks|marks '.*' and '.*') run together",
+     "two marks have one line of their outline in common, so a step wall has no width"),
+    (r"the row is [\d.]+ long and its path is [\d.]+ long",
+     "a row with a stated `offset:` is longer than its path"),
     (r"`edges\(s\)` names no edge: this solid is smooth all round",
      "a solid that is smooth all round has no edge"),
     (r"a GLB cannot show a motion of this program"

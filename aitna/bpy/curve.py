@@ -635,6 +635,51 @@ def path_sample_at(got, t):
     return None if rd is None else rd.at(t)
 
 
+# A part of a piece that is shorter than this part of the whole path is no piece: a limit at a
+# corner is there only to the last bits.
+SLIVER_REL = 1e-12
+
+
+def sub_piece(pc, t0, t1):
+    """The part of one piece from `t0` to `t1`, as a piece with its own [0, 1]."""
+    if t0 == 0.0 and t1 == 1.0:
+        return pc
+    p, q = piece_point(pc, t0), piece_point(pc, t1)
+    if isinstance(pc, G.Line):
+        return G.Line(p, q)
+    if isinstance(pc, G.Arc):
+        d = pc.a1 - pc.a0
+        return G.Arc(pc.center, pc.radius, pc.a0 + d * t0,
+                     pc.a1 if t1 == 1.0 else pc.a0 + d * t1, pc.u, pc.v)
+    if isinstance(pc, G.QuadBez):
+        w0, w1, w2 = (1.0 - t0) * (1.0 - t1), (1.0 - t0) * t1 + t0 * (1.0 - t1), t0 * t1
+        return G.QuadBez(p, tuple(w0 * pc.p0[k] + w1 * pc.p1[k] + w2 * pc.p2[k]
+                                  for k in range(3)), q)
+    h = t1 - t0
+    d = piece_deriv(pc, t0)
+    return G.Cubic(p, tuple(h * d[k] for k in range(3)),
+                   tuple(h * h * (pc.c2[k] + 3.0 * pc.c3[k] * t0) for k in range(3)),
+                   tuple(h * h * h * pc.c3[k] for k in range(3)), q)
+
+
+def sub_pieces(got, lo, hi):
+    """The pieces of `path @ lo..hi` in the READ frame, for `0 <= lo < hi <= 1`: the curve between
+    two arc-length fractions. None when the read is refused."""
+    rd = PathRead.of(got)
+    if rd is None:
+        return None
+    s, out, acc = rd.s, [], 0.0
+    a, b, least = lo * rd.total, hi * rd.total, SLIVER_REL * rd.total
+    for pc, li in zip(rd.pieces, rd.lens):
+        end = acc + li
+        if min(b, end) - max(a, acc) > least:
+            u0 = 0.0 if a <= acc else piece_invert(pc, (a - acc) / s, li / s)
+            u1 = 1.0 if hi == 1.0 or b >= end else piece_invert(pc, (b - acc) / s, li / s)
+            out.append(sub_piece(pc, u0, u1))
+        acc = end
+    return transform_pieces(out, rd.mat)
+
+
 def _posed(pc, u, mat):
     p = mat.xform_point(piece_point(pc, u))
     d = mat.xform_dir(piece_deriv(pc, u), "vector")
