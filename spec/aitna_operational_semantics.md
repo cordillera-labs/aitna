@@ -584,8 +584,6 @@ that the realizer samples.
 2. Otherwise each section is split at the arc-length fractions of the joints of the
    other one. Two joints whose fractions differ by at most 1e-9 are one joint. The
    sections then have equal piece counts, and rule 1 applies.
-3. A curved piece under a non-uniform scale has no exact length read (§3.7.1). Its
-   split point is measured on its canonical samples.
 
 The sheet has two profile edges and two side edges. It has no edge from the last point
 of a section to its first point.
@@ -623,7 +621,7 @@ C¹ across it. With `ruled: true` it is `(1 − s)·C_i + s·C_{i+1}`: ONE surfa
 solid, with an edge at each section and no cap inside. The spacing in `v` is uniform,
 so sections with very unequal distances can overshoot.
 
-*Which points correspond.* Rules 1 to 3 above apply to all sections together. When all
+*Which points correspond.* Rules 1 and 2 above apply to all sections together. When all
 sections have the same number of pieces, piece `j` goes with piece `j`. Otherwise the
 evaluator splits every section at the arc-length fractions of the joints of all the
 others. It does this ONCE, and it bakes the transform of each section into its pieces.
@@ -883,7 +881,9 @@ parameter `t ∈ [0, 1]`.
 | `QuadBez` | `(1−t)²·p0 + 2(1−t)t·p1 + t²·p2` | `2·(A + B·t)`, `A = p1 − p0`, `B = p2 − 2·p1 + p0` |
 | `Cubic` | `c0 + c1·t + c2·t² + c3·t³` (power basis) | `c1 + 2·c2·t + 3·c3·t²` |
 
-`û` and `v̂` are ORTHONORMAL — every constructor mints `û = +X`, `v̂ = +Y`.
+Every constructor mints `û = +X`, `v̂ = +Y`. An `Arc` is a CIRCLE when `|û·û − 1|`,
+`|v̂·v̂ − 1|` and `|û·v̂|` are at most `1e-8`. Any other `Arc` is an ELLIPSE, which an uneven
+scale of a circle gives. The formulas of the table hold for both.
 `Line`, `QuadBez` and `Cubic` PIN their endpoints: at `t = 0.0` and `t = 1.0`
 they return the stored point (`a`/`b`, `p0`/`p2`, `c0`/`end`), not the rounding
 of their own polynomial there. `Arc` evaluates its formula at every `t`.
@@ -899,7 +899,9 @@ length below — defined this way so the whole and the partial cannot disagree a
 the upper end.
 
 - `Line`: `F = math.dist(a, b) · t`.
-- `Arc`: `F = radius · |a1 − a0| · t` (the speed is constant because `û ⟂ v̂`).
+- `Arc`, a circle: `F = radius · |a1 − a0| · t` (the speed is constant).
+- `Arc`, an ellipse: the quadrature of `Cubic` below with `K = 48`. The worst relative error
+  of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
 - `QuadBez`: the closed form. With `a = B·B`, `b = A·B`, `S(τ) = |A + B·τ|` and
   `Δ = |A × B|²`:
 
@@ -945,19 +947,23 @@ the upper end.
   `24` → 3.5e-12, `32` → 2.4e-13.
 
 **Arc-length inversion inside one piece.** Given `s ∈ [0, L]`, the parameter `t`
-with `F(pc, t) = s`. `Line` and `Arc` travel at constant speed, so `t = s/L`
-exactly. `QuadBez` and `Cubic` use SAFEGUARDED NEWTON:
+with `F(pc, t) = s`. A `Line` and a circle travel at constant speed, so `t = s/L`
+exactly. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON:
 
 ```
 lo, hi ← 0.0, 1.0 ;  t ← s/L
-repeat NEWTON_STEPS = 8 times, with no early exit:
+repeat NEWTON_STEPS = 8 times:
     f  ← F(pc, t) − s
     if f > 0 then hi ← t else lo ← t
     d  ← |p′(t)|
+    stop if d ≤ 1e-6·L and |f| ≤ 1e-15·L
     nt ← t − f/d          if d > 0, else (lo + hi)/2
     if not (lo ≤ nt ≤ hi) then nt ← (lo + hi)/2
     t  ← nt
 ```
+
+The one early exit is for a point where the curve turns back. The speed is zero there, and
+a step from a residual that is only rounding goes far away.
 
 The bracket test is NON-STRICT and that is load-bearing. Once Newton converges
 `f` is exactly 0, so the next candidate EQUALS the current `t`, which the bracket
@@ -983,23 +989,14 @@ an arc.
 pairwise orthogonal to a relative tolerance of `1e-9`. This is a classification
 of a float matrix, so it cannot be tolerance-free; the constant is normative.
 
-**When the exact read is REFUSED.** Two structural cases, and in both the
-consumer keeps the sampled-polyline answer that was already shipping — a refusal
-is never a diagnostic:
+**Any other matrix** — a non-uniform scale, a shear — changes the arc-length fractions. The
+reader then bakes the matrix into the pieces ("Baking a transform" below) and reads the
+result with the identity and `s = 1`. So `@ t` on `circle(r) |> scale((1, k, 1))` is a point
+of the ellipse.
 
-1. the value carries no pieces (today only the `sweep … along <rim>` rail bake,
-   `evaluator.py::_call_sweep`, which bakes world points);
-2. a CURVED piece under a NON-similarity matrix. A non-uniform scale takes an
-   `Arc` to an ELLIPSE and no piece kind holds one. A piece list of `Line`s only
-   is closed under every affine map and passes, measured between its transformed
-   endpoints.
-
-Measured 2026-08-02 over 294 corpus files and 458 spine reads: every denotation
-consumer — `@ t`, the chart extents, the joint axis, the mount basis — sees an
-identity or a similarity, never a non-uniform scale or a shear. The single
-non-uniform site in the corpus is the taught ellipse-rail idiom
-(`circle(r) |> scale((1, k, 1))`, cheatsheet "Paths"), and it reaches case 1
-first: `_call_sweep` bakes that rail, so no piece survives to be misread.
+**When the exact read is REFUSED.** One case: the value carries no pieces (today only the
+`sweep … along <rim>` rail bake, `evaluator.py::_call_sweep`, which bakes world points). The
+consumer then reads the sampled polyline. A refusal is never a diagnostic.
 
 **`@ t` over a whole piece list.** Structurally `pathmath.sample_polyline` with
 pieces where it had segments. Per-piece lengths in the READ frame; the total is
@@ -1012,8 +1009,10 @@ closed path WRAPS `t` (`t mod 1`), an open one CLAMPS it to `[0, 1]`. The walk
 takes the FIRST piece whose accumulated length reaches `t·total`, inverts the
 remaining local length inside it, and returns
 `(mat·p(t), unit(M·p′(t)))` — the tangent by the TRUE VECTOR law (§3.2.1), since
-a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
-matching `sample_polyline`.
+a path tangent is a displacement direction. Where `p′(t)` is zero the curve turns back, as
+`catmull([a, b, a])` does at `b`. The tangent there is `unit(M·p″(t))`, the way that the
+curve leaves, and `−p″(1)` at `t = 1`, the way that it arrives. When `p″` is zero too, it is
+`(0, 0, 1)`, matching `sample_polyline`.
 
 A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
 identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and
@@ -1080,19 +1079,15 @@ the surface that the sweep makes, at the seam too. Implementations: `_section_fr
 
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
-emission rather than at read time. Every kind is closed under a SIMILARITY: a
-`Line`, `QuadBez` or `Cubic` is a polynomial and rides on its coefficients; an
-`Arc` keeps its orthonormal `(û, v̂)` because a similarity scales both by the same
-`s`, and the scale moves into `radius`. Directions transform by the TRUE VECTOR
+emission rather than at read time. Every kind is closed under every affine map: a
+`Line`, `QuadBez` or `Cubic` is a polynomial and rides on its coefficients. Under a
+SIMILARITY an `Arc` keeps its orthonormal `(û, v̂)`, because a similarity scales both by the
+same `s`, and the scale moves into `radius`. Under any other map it is an ELLIPSE: `û` and
+`v̂` take the matrix, and `radius` stays. Directions transform by the TRUE VECTOR
 law taken as tip minus origin, matching the point-by-point spelling the sampled
 polyline used, so a baked piece samples to the same bits.
 
-The refusal is the same §E.6 case as the exact read: a CURVED piece under a
-non-similarity is an ELLIPSE and no kind holds one. The emitter then writes the
-SAMPLED polyline in the piece vocabulary — one `Line` per span. That is exact for
-what it says, because the realized curve IS that polyline, and it is loud,
-because a reader sees a chain of `Line`s where it expected one `Arc`. An emitter
-never writes a wrong arc.
+A rail with no pieces goes to the wire as its polyline, one `Line` per span.
 
 **Extremes of a linear functional.** Every EXTENT this reads is the range of some
 `f(p) = n·p` over the curve: a revolve meridian's radius takes `n` = the

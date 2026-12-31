@@ -61,6 +61,21 @@ SLICE = [
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
     "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
 
+# The seconds of the assets that take more than one minute in CI (2026-12-31). The others take
+# about 40. `share` reads it, so that no part holds two of the slowest. A wrong number costs time only.
+SECONDS = {"chipped_fire_extinguisher": 203, "tex_ring_probe": 104, "tread_plate": 87,
+           "rp_box_patterns": 74, "rusty_water_tank": 70, "rusty_water_tank_v2": 61}
+
+
+def share(paths, part, parts):
+    """The part number `part` (from 1) of `parts`: the slowest asset first, each to the part with the least work."""
+    cost = {p: SECONDS.get(os.path.splitext(os.path.basename(p))[0], 40) for p in paths}
+    bins = [[] for _ in range(parts)]
+    for p in sorted(paths, key=lambda p: (-cost[p], p)):
+        min(bins, key=lambda b: sum(cost[q] for q in b)).append(p)
+    return bins[part - 1]
+
+
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on
 # a machine with no GPU. Both renders take the same samples, so the sample noise
@@ -120,9 +135,9 @@ def main():
     out = o["keep"] or tempfile.mkdtemp(prefix="aitna_render_parity_")
     os.makedirs(out, exist_ok=True)
     rows = []
-    # `--part 2/3`: the second of three runs that share the slice. The slow assets stand together.
+    # `--part 2/3`: the second of three runs that share the slice.
     part, parts = map(int, o["part"].split("/"))
-    for path in SLICE[part - 1::parts]:
+    for path in share(SLICE, part, parts):
         name = os.path.splitext(os.path.basename(path))[0]
         if o["only"] and o["only"] not in name:
             continue

@@ -6741,7 +6741,10 @@ corpus file has one.
 
 **Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — REPAIRED (2026-12-30).** Each curve takes an uneven scale exactly. An `Arc` holds the ellipse in its `u` and
+`v`, and the wire says so (9.0). `@ t`, a length, a `travel` joint and the split of a `loft` section read the ellipse.
+Where a path turns back, as `catmull([a, b, a])` does at `b`, its speed is zero. The follower stood upright there for one
+instant. Its direction there is now the direction of the path.
 
 ```aitna
 s = shape {
@@ -6751,15 +6754,10 @@ s = shape {
 }
 ```
 
-`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece holds an ellipse, so
-`baked_pieces` writes 48 `Line`s, and `@ t` reads the same polyline. The car is up to 0.12 rad (6.8°) from the direction
-of the ellipse, and its origin is up to 4.3 mm away on a rail of 2 m by 4 m. More keys do not help, and no message says so.
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece held an ellipse, so
+`baked_pieces` wrote 48 `Line`s, and `@ t` read the same polyline. The car was up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin was up to 4.3 mm away on a rail of 2 m by 4 m. More keys did not help, and no message said so.
 `W-RAIL-SCALE` covers only a scale of the whole instance.
-
-**Proposed fix.** `QuadBez` and `Cubic` are closed under every affine map, so bake them exactly: their control
-points take the matrix. Only the `Arc` needs a new form. Let an `Arc` hold a `u` and a `v` that are not
-orthonormal. That is an ellipse, `piece_point` already evaluates it, and only its length needs the quadrature of `Cubic`.
-The wire keeps its shape and gets a wider meaning, so it needs a ruling.
 
 ## AF-307 — the end face of a swept tube leans by half of one segment
 
@@ -7137,6 +7135,8 @@ needs a message that says why. Each asset whose mesh moves is a golden to review
 **STATUS — REPAIRED for a straight corner beside a curve; OPEN where two curves meet.** The end of a short facet goes to the corner before
 the cut, when the whole width fits then (`bevel.rs::join_facets`, `realize.py::_pass_facets`). Else the cut is as narrow as before, and the
 review says so (`W-CUT-NARROW`).
+The repair holds for a bar as high as its hub. For a lower bar, 15 of 240 random parts get the whole width; the others still speak. The
+plan for the rest is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`.
 
 **What happens.** A cut stops at the width where an edge of a face vanishes. That is right for a thin slab. A curve is a row of short
 edges in the mesh, and where a boolean cuts a curve, one of them can be very short. The kernel then takes that piece for an edge of the
@@ -7821,7 +7821,8 @@ is `E-ARG`, with the correct spelling in the text. No program of the corpus had 
 
 **Kind:** wrong form, visible, silent · Rust · found with the pictures of AF-310 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — REPAIRED (2026-12-30).** The corner takes a smooth surface through its three arcs (`bevel.rs::Patch`), and its points are those
+of Blender to 1e-3 of the width. The largest distance of the part below is 0.00005 for `round(0.02)`.
 
 ```aitna
 s = shape {
@@ -7829,19 +7830,17 @@ s = shape {
 }
 ```
 
-**What happens.** At the corner where two outer edges and one inner edge meet, Rust joins the three round strips with a star of flat
-triangles. The middle of the star lies deeper than the strips, so a crease shows, with smooth normals too. Blender has a smooth patch.
+**What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
+triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 
-**How far.** The two surfaces are at different places, and not only cut into other triangles. The largest distance is 0.0039 for
-`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it is 0.0001, so only
-the mixed corner is wrong.
+**How far.** The two surfaces were at different places, and not only cut into other triangles. The largest distance was 0.0039 for
+`round(0.02)` and 0.0020 for `round(0.01)`: one fifth of the radius. At a corner of three outer edges it was 0.0001, so only
+the mixed corner was wrong.
 
 **Why the mesh gate did not see it.** The gate compares the volume, the box and some probes of each part. The volume of one such corner
-grows with the third power of the radius. The part above differs by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
-of 1e-4, but by 2e-5 with `round(0.01)`. No part of the corpus has the corner at a size that counts.
-
-**Proposed fix.** Make the patch as Blender does: a grid over the corner, whose edges are the ends of the three strips. The part above
-with `round(0.02)` is then a case of the mesh gate.
+grows with the third power of the radius. The part above differed by 1.5e-4 of its volume with `round(0.02)`, which is over the tolerance
+of 1e-4, but by 2e-5 with `round(0.01)`. Two parts of the corpus were over the tolerance, `chamber_4` and `chamber_5` of
+`nautilus_ornament`. The gate had them in its list of known differences with another cause. The repair removes both rows.
 
 ## AF-429 — `I-HIDDEN` calls a visible rod enclosed when it stands between two arms of one part
 
@@ -8078,6 +8077,24 @@ find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refu
 **Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
 geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
 too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
+
+## AF-449 — the seat of a `revolve` reads two different profile curves in the two kernels
+
+**Kind:** two kernels, two readings · `chart.py`, `chart.rs` · found by reading a merge (2026-12-30)
+
+**STATUS — OPEN.** No program is known that shows it.
+
+`chart.rs::revolve_seat` reads the profile with `meridian_pieces`, which also gives the outline of a FILLED profile.
+`chart.py::_revolve_seat` reads `_geo_path_pieces`, which gives nothing for a filled profile. So for a filled profile Rust makes a
+seat with the analytic depth, and Python makes none and would report `I-SEAT-APPROX`.
+
+These ways to put a part on such a solid do not reach the difference, on a cylinder and on a cone:
+
+- `attach g to:egg` and `grid(…) on p of { … }` are `E-SORT`: the revolve of a filled profile is a Solid.
+- `cylindrical(axis: (0, 0, 1)) on p` and `conical(axis: (0, 0, 1)) on p` give the same IR in both kernels.
+
+**Proposed fix.** `_revolve_seat` reads `_meridian_pieces`, as the other readers of a meridian in `chart.py` do. Add a case to the
+twin tests that calls the two functions with a filled profile.
 
 ## AF-447 — a count that is not whole passes with no message
 

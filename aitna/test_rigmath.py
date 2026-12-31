@@ -49,8 +49,11 @@ def _cubics(points):
     return [G.Cubic(*c) for c in pathmath.catmull_pieces(points)]
 
 
-# The rails of the `rail` vectors: each kind of piece, a closed rail, and the two
-# degenerate cases of `QuadBez` (a constant speed, and a straight one that speeds up).
+_SHEAR = Mat4.scale((1.0, 3.0, 0.5)) @ Mat4.rot("z", 0.5)
+
+# The rails of the `rail` vectors: each kind of piece, a closed rail, an ellipse, a
+# circle and a cubic after a shear, a mirrored circle, a flat one, and a path that turns
+# back (AF-306), and the two degenerate cases of `QuadBez` (a constant speed, and a straight one that speeds up).
 RAILS = [
     _cubics([(-0.4, 0.0, 0.0), (0.0, 0.2, 0.1), (0.4, 0.0, 0.3), (0.5, 0.3, 0.2)]),
     _cubics([(1.0, 0.0, 0.0), (0.0, 1.0, 0.2), (-1.0, 0.0, 0.0), (1.0, 0.0, 0.0)]),
@@ -58,6 +61,13 @@ RAILS = [
     [G.Line((0.0, 0.0, 0.0), _X), G.QuadBez(_X, (2.0, 0.0, 0.0), (2.0, 1.0, 0.0)),
      G.Arc((2.0, 1.0, 1.0), 1.0, -math.pi / 2, 0.4, _Y, _Z)],
     [G.QuadBez((0.0, 0.0, 0.0), _X, (2.0, 0.0, 0.0)), G.QuadBez((2.0, 0.0, 0.0), (3.0, 0.0, 0.0), (6.0, 0.0, 0.0))],
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, (0.0, 3.0, 0.0))],
+    curve.transform_pieces([G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, _Y)], _SHEAR),
+    curve.transform_pieces(_cubics([(-0.4, 0.0, 0.0), (0.0, 0.2, 0.1), (0.4, 0.0, 0.3)]), _SHEAR),
+    curve.transform_pieces([G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, 2 * math.pi, _X, _Y)],
+                           Mat4.scale((1.0, -3.0, 1.0))),
+    [G.Arc((0.1, 0.0, 0.0), 0.5, 0.0, math.pi / 2, _X, (0.0, 0.0, 0.0))],
+    _cubics([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 0.0)]),
 ]
 
 _FAILS = []
@@ -350,7 +360,7 @@ def test_rail_is_the_curve():
     constant and then jump."""
     for i, pieces in enumerate(RAILS):
         rail = curve.PathRead.rail(pieces)
-        fine = curve.sample_pieces(pieces, [4000] * len(pieces))
+        fine = curve.sample_pieces(pieces, [8000] * len(pieces))
         got = [(rail.at(k / 50), pathmath.sample_polyline(fine, k / 50)) for k in range(1, 50)]
         worst = max(max(math.dist(p, q), math.dist(u, v)) for (p, u), (q, v) in got)
         _check(f"rail {i} is its exact curve", worst < 2e-3, f"off by {worst}")

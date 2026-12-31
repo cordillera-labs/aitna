@@ -1044,7 +1044,7 @@ fn seat_piece_coeffs(pc: &crate::geo::Piece) -> Vec<V3> {
 /// that rotation is exact, so tier 2 declines it — silently, to §E.
 fn revolve_seat(prof: Option<&Geo>, sigma: f64) -> Option<crate::seat::SeatHost> {
     let (pieces, mat, _s) = curve::exact_read(meridian_pieces(prof?))?;
-    let pieces = curve::transform_pieces(&pieces, &mat)?;
+    let pieces = curve::transform_pieces(&pieces, &mat);
     if pieces.is_empty() {
         return None;
     }

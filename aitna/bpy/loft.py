@@ -95,21 +95,12 @@ def topology(a, b):
 
 class _Measure:
     """The arc-length read of one section: the joint fractions, and the piece
-    parameter at a fraction. When the exact read is refused (a curved piece under
-    a non-uniform scale, §3.7.1) it measures the canonical samples instead."""
+    parameter at a fraction."""
 
     def __init__(self, got):
-        self.pieces, self.mat = got
-        self.exact = _curve.exact_read(got)
-        if self.exact is not None:
-            self.lens = _curve.piece_lengths(*self.exact)
-        else:
-            self.runs = []
-            for pc in self.pieces:
-                s = [self.mat.xform_point(p) for p in
-                     _curve.sample_piece(pc, _curve.canonical_steps(pc))]
-                self.runs.append([math.dist(p, q) for p, q in zip(s, s[1:])])
-            self.lens = [sum(r) for r in self.runs]
+        self.pieces = got[0]          # `split` cuts these, with the parameters of `read`
+        self.read, _, self.k = _curve.exact_read(got) or ([], None, 1.0)
+        self.lens = _curve.piece_lengths(self.read, self.k)
         self.total = sum(self.lens)
         n = len(self.lens)
         self.start, acc = [], 0.0
@@ -126,17 +117,7 @@ class _Measure:
         if d <= 0.0:
             return 0.0
         s = max(0.0, min(d, frac * self.total - self.start[j]))
-        if self.exact is not None:
-            k = self.exact[2]
-            if k is None or k == 0.0:
-                return _curve.piece_invert(self.pieces[j], s, d)
-            return _curve.piece_invert(self.pieces[j], s / k, d / k)
-        run, acc = self.runs[j], 0.0
-        for i, e in enumerate(run):
-            if acc + e >= s:
-                return (i + ((s - acc) / e if e > 0.0 else 0.0)) / len(run)
-            acc += e
-        return 1.0
+        return _curve.piece_invert(self.read[j], s / self.k, d / self.k)
 
 
 def _spans(a, b):
@@ -436,7 +417,7 @@ def _sharp(geo):
     got = section(geo.child)
     if isinstance(got, str):
         raise ValueError(NO_ROUND)
-    return [pc for pc in _baked(*got) if _curve.piece_length(pc) > JOINT_EPS]
+    return [pc for pc in _curve.transform_pieces(*got) if _curve.piece_length(pc) > JOINT_EPS]
 
 
 def round_region(geo, r):
@@ -488,7 +469,7 @@ def _ring(geo):
     got = section(geo)
     if isinstance(got, str):
         raise ValueError(BOOLEAN)
-    pieces, off = _baked(*got), 0.0
+    pieces, off = _curve.transform_pieces(*got), 0.0
     for pc in pieces:
         if isinstance(pc, G.Arc):
             half = 0.5 * abs(pc.a1 - pc.a0) / _curve.canonical_steps(pc)
@@ -628,32 +609,6 @@ def _sub_piece(pc, t0, t1):
                    tuple(h * h * h * pc.c3[k] for k in range(3)), q)
 
 
-def _baked(pieces, mat):
-    """The pieces in the frame of the loft. Every kind is closed under an affine map
-    here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
-    then neither unit nor perpendicular."""
-    out = _curve.transform_pieces(pieces, mat)
-    if out is not None:
-        return out
-    o, point = mat.xform_point((0.0, 0.0, 0.0)), mat.xform_point
-
-    def dir_(v):
-        return _shade.sub(point(v), o)
-    out = []
-    for pc in pieces:
-        if isinstance(pc, G.Line):
-            out.append(G.Line(point(pc.a), point(pc.b)))
-        elif isinstance(pc, G.Arc):
-            out.append(G.Arc(point(pc.center), pc.radius, pc.a0, pc.a1,
-                             dir_(pc.u), dir_(pc.v)))
-        elif isinstance(pc, G.QuadBez):
-            out.append(G.QuadBez(point(pc.p0), point(pc.p1), point(pc.p2)))
-        else:
-            out.append(G.Cubic(point(pc.c0), dir_(pc.c1), dir_(pc.c2), dir_(pc.c3),
-                               point(pc.end)))
-    return out
-
-
 def _split(secs):
     """The pieces of each section after each one is split at the arc-length fractions
     of the joints of all the others. Equal piece counts are not split."""
@@ -752,7 +707,7 @@ def _starts(pieces):
 def _misfit(p, q, limit):
     """∫ |P − Q|² over the arc-length fraction of `p`: the mean squared length of the
     straight lines that join two matched sections. Stops when it passes `limit`."""
-    a, b = (_baked(x, s[1]) for x, s in zip(_split([p, q]), (p, q)))
+    a, b = (_curve.transform_pieces(x, s[1]) for x, s in zip(_split([p, q]), (p, q)))
     lens = [_curve.piece_length(x) for x in a]
     total = sum(lens)
     acc = 0.0
@@ -775,10 +730,10 @@ def _phase(p, q):
     `p` best. For a circle `c + r(cos θ·u + sin θ·v)` the misfit is a constant less
     `2r(A cos δ + B sin δ)`, where `A` and `B` are the first Fourier coefficients of `p`
     along `u` and `v`. So the best start is `δ = atan2(B, A)`, with no search."""
-    pieces = _baked(*p)
+    pieces = _curve.transform_pieces(*p)
     lens = [_curve.piece_length(x) for x in pieces]
     total = sum(lens)
-    arc = _baked(*q)[0]
+    arc = _curve.transform_pieces(*q)[0]
     cu = su = cv = sv = 0.0                          # ∫ P·u cos θ, P·u sin θ, …
     size, at = 0.0, 0.0
     for x, d in zip(pieces, lens):
@@ -849,7 +804,7 @@ def matched(secs):
     for i, s in enumerate(secs):
         if isinstance(s, str):
             raise ValueError(f"E-CAP: the {ordinal(i)} `loft` profile {s}")
-    curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
+    curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(secs), secs)]
     rows = section_samples(curves)
     kinds = [kind(r) for r in rows]
     if all(k == "point" for k in kinds):
@@ -863,7 +818,7 @@ def matched(secs):
         # a start on a whole circle is no intent of the author, so circles always line up
         round_ = _line_up(secs, kinds, False)
         if any(a is not b for a, b in zip(round_, secs)):
-            curves = [_baked(p, s[1]) for p, s in zip(_split(round_), round_)]
+            curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(round_), round_)]
             rows = section_samples(curves)
         joints, at = [], 0
         for m in _span_steps(curves, _curve.canonical_steps):
@@ -872,7 +827,7 @@ def matched(secs):
         if any("point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints)
                for i in range(len(rows) - 1)):
             secs = _line_up(secs, kinds, True)
-            curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
+            curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(secs), secs)]
     return curves
 
 
