@@ -8611,3 +8611,38 @@ the cores, as the texels of a bake do.
 |---|---|---|
 | the search | 4.3 s | 1.8 s |
 | the bake and the search | 58.3 s | 34.7 s |
+
+## AF-487 — a flat face of a mirrored solid reads the pattern in the mirrored space, and the solid beside it does not
+
+**Kind:** a visible seam in a pattern, and a kernel divergence · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — OPEN, and it can need a ruling.** No behaviour has changed.
+
+```aitna
+halves = shape {
+  part a = weld(mirror(axis:x) of { box((0.1, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-0.3, -0.1, 0.2), (0.3, 0.5, 0.5))
+  finish a with: material(base_colour: pattern(noise, pitch: 0.2), roughness: 0.7)
+}
+```
+
+The cut makes a wall at `x = -0.3` in the mirrored half. The top of that half meets the wall in one edge. The table has the point of
+the texture space that each face reads there, and at the outer edge of the same top.
+
+| place | face | Rust | Blender |
+|---|---|---|---|
+| `(-0.3, y, 0.4)` | the top, of the mirrored box | `x = 0.3` | `x = -0.3` |
+| `(-0.3, y, 0.4)` | the wall, of the tool | `x = -0.3` | `x = -0.3` |
+| `(-0.5, y, 0.4)` | the top, of the mirrored box | `x = 0.5` | `x = 0.5` |
+
+- **Rust** gives each face the space of the operand that it comes from. The pattern jumps at the edge: 0.393 on the top and 0.447 on the wall.
+- **Blender** keeps the space for each vertex, and the top and the wall share one. There is no jump. But the top then runs from `0.5` to `-0.3` over
+  0.2 m, so its pattern is four times as dense as it should be.
+
+**What the documents say.** DECISIONS, "A texture follows the part's object space" (R13): a `mirror` copy shows mirrored grain, and "a modelling
+operation inside the part's definition (`|> scale`, a boolean) makes new geometry in the same frame and leaves the grain alone, as a longer cut from
+the same stock would". That supports a third reading, which no kernel has: the wall of a cut shows the grain of the solid that is CUT. The top and the wall
+then both read `x = 0.3`, with no jump and no squeeze. R18 marks the transform of the copy and says nothing on which operand gives the space of a cut wall. For `∪`
+two solids with different spaces meet, and a jump is then right.
+
+**Where it shows.** On the hull of the strike craft at `condition: 3`: 5 of the 20 largest colour jumps at an edge were checked by their coordinates, and each
+one is this.
