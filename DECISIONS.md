@@ -4515,6 +4515,13 @@ The user saw three pictures for each question and said "Grain improvements look 
   face of the solid beside it, and passes it on to the next one.
 - A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
 
+### `align` is a placement, so the grain goes along (2026-12-31)
+
+The user said: "something that feels like it should work is combinators turning planks with end grain staying with the plank". Each
+combinator did so already, but `place(fs) of { f: Frame -> plank |> align(f) }` did not: R18 names the pose of an instance, the seat of an
+`attach` and the copy of a stamper, and not `align`. `align(frame)` puts a finished solid into a frame, as those three do, so its `Xf` has
+the mark `place` too (AF-492). The words of the user are about combinators. The reading for `align` is ours, and it is not RULED.
+
 ## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
 
 Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says

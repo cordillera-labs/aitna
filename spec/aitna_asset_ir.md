@@ -185,6 +185,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
     line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
     gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+  - **`align` is a placement** (AF-492). The `Xf` of `solid |> align(frame)` carries `"place": true`, so the grain goes along with the
+    solid. An 8.x wire had no mark there. A migration leaves it, because the wire does not say which `Xf` came from `align`.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
   - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
     declared range that reads a param has its value in this build;
@@ -506,7 +508,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      true. A reader paints the two in order, and reads the weight from the first.
      (IR 8.1.)
   5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
-     instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
+     instance pose, an `attach` seat, a stamper copy, an `align`) carries `"place": true`.
      A modelling transform (a `|> move` pipe inside a part's definition)
      carries no `place` key; the wire never writes `"place": false`. A
      realizer maps a texture through the texture-space position

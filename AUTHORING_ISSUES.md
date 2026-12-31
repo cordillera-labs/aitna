@@ -8887,3 +8887,13 @@ triangles read the wood of another board. Blender fused the faces of two boards 
 
 A flat face now stays in pieces where two texture spaces meet. In Rust this is so only in a part whose finish holds a pattern (`csg::patterned`), because an edge that
 stays costs triangles. A part with a plain colour keeps its triangles.
+
+## AF-492 — a board that `align` puts into a frame leaves its grain behind
+
+**Kind:** a gap in a rule · both kernels · found with AF-487 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** See DECISIONS, "`align` is a placement, so the grain goes along". Held by three rows of `grain_cases.json`.
+
+`place(ring(count: 3, radius: 0.5)) of { f: Frame -> plank() |> align(f) }` turned the board, and the pattern stood still in space. So the end of the board
+showed long grain. The same layout without `align` was right. Five programs of the corpus use `align`. The look changes in one, and there on one part: the
+concrete feet of the light masts of `speedway`.
