@@ -1,5 +1,5 @@
 {
-  "_": "Index for grammar_freeze/mesh_equiv.py. The per-asset METRIC goldens live beside this file. Regenerate the whole set with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. `ref_fail` names every corpus asset the Blender reference could NOT realize, with the reason — an asset is never silently dropped. `partial` names assets the reference realized with parts DROPPED at eval; their metrics describe less than the program denotes. `no_shape` names the corpus files that declare no `shape` at all — library modules of materials and `fn` helpers. They denote no form, so there is nothing to realize and nothing to grade. `input_hash` keys the BAKE-SIDE cache: one sha256 per asset over its source, its transitive imports and the realize version stamp — see grammar_freeze/bake_cache.py.",
+  "_": "Index for grammar_freeze/mesh_equiv.py. The per-asset METRIC goldens live beside this file. Regenerate the whole set with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. `ref_fail` names every corpus asset the Blender reference could NOT realize, with the reason \u2014 an asset is never silently dropped. `partial` names assets the reference realized with parts DROPPED at eval; their metrics describe less than the program denotes. `no_shape` names the corpus files that declare no `shape` at all \u2014 library modules of materials and `fn` helpers. They denote no form, so there is nothing to realize and nothing to grade. `input_hash` keys the BAKE-SIDE cache: one sha256 per asset over its source, its transitive imports and the realize version stamp \u2014 see grammar_freeze/bake_cache.py.",
   "assets": [
     "aitna/eval/programs/access_panel.aitna",
     "aitna/eval/programs/adjustable_rack.aitna",
@@ -184,6 +184,7 @@
     "aitna/eval/programs/made_faces_probe.aitna",
     "aitna/eval/programs/maintenance_gantry.aitna",
     "aitna/eval/programs/map_probe.aitna",
+    "aitna/eval/programs/mark_shapes.aitna",
     "aitna/eval/programs/marker_bollard.aitna",
     "aitna/eval/programs/mast_platform.aitna",
     "aitna/eval/programs/mathfn_probe.aitna",
@@ -454,7 +455,7 @@
     "aitna/eval/programs/dihedral_impeller.aitna": "59305b1be27e0fc45639d99c10f5760cfa465a70e3fd8cb73c8f6d8507b03ea7",
     "aitna/eval/programs/dish_sensor_bowl.aitna": "a18da70e5c1bc51a173f76e538313364f352d893bb4d4be6eb27c1641e09f5a0",
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": "b65a5f61080117bfbf2c5985ea3b6f2e0ac6339d5b75e7701b5cf2b7a6af91f3",
-    "aitna/eval/programs/dist_mark_probe.aitna": "e475c7c30333dc9047ea1729fa4e2f1d099fb4e860d8aa233bbeb66dda6887b7",
+    "aitna/eval/programs/dist_mark_probe.aitna": "ba1996d037520817a15cff568cbc76e66baff3aaf3bcb73234f7246376511987",
     "aitna/eval/programs/dive_helmet.aitna": "568cadcb4c2cf081ff55eebcbfd98b9206be13459cfc432df5745e37c9c362df",
     "aitna/eval/programs/dock_beacon.aitna": "1c3b1456f85b9c82a2d1b062708e8f67a40af081761ae7896bddae1fd04d2d1b",
     "aitna/eval/programs/door_name_plate.aitna": "8a06ea2e3276b61c512b084647fb20cf567600c6396fc333788f0792b07e3fb6",
@@ -552,6 +553,7 @@
     "aitna/eval/programs/made_faces_probe.aitna": "5d863fb1a0fb6392149a59e71d735c966914c523820be3b7cfe20e4d0cc28530",
     "aitna/eval/programs/maintenance_gantry.aitna": "e902d76eba889214fe1ff2b183295c7c2bf8110dffa1fb1236511cd5f204fe98",
     "aitna/eval/programs/map_probe.aitna": "b5d87fdf4f1d16beeefaaf91c42565a5d42b2b21aa7f47a1a38f7d8c1eb84adb",
+    "aitna/eval/programs/mark_shapes.aitna": "61455ebe1a7aeca133094a6424e6b84d28890d1722a5278dd7996613df8409fe",
     "aitna/eval/programs/marker_bollard.aitna": "cdbe0a67f6ce63a2c16b1498e67b1d05df9dd60b99a541030c45daf56ab9f6e7",
     "aitna/eval/programs/mast_platform.aitna": "b3457d50924617dae462d3128e1ff0aeec68d75671beb21cb40c22dcd5613485",
     "aitna/eval/programs/mathfn_probe.aitna": "83c2ffed574a3be0122690f62db346d0ee5b3d51d977e418a08de6003536938c",
@@ -737,10 +739,10 @@
   ],
   "partial": {
     "aitna/eval/programs/banked_racetrack.aitna": [
-      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) — to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": [
-      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/parts_drawer.aitna": [
       "chest_body.carcass: EvalError: unsupported head 'height'"

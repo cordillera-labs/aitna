@@ -11,9 +11,10 @@
 //!    that it already shows, and the snapshot sends the bytes of the others only.
 //!
 //! `marks` of a material says that its `baseColorTexture` holds the decals ALONE, as
-//! [`texbake::DecalSheet::png`] writes them, and that `baseColorFactor` is the colour of the host
-//! below them. The GLB has one raster of the two together. So the host is a number here, and
-//! a slider can write it ([`super::link`]). A host with a texture takes the raster of the GLB.
+//! [`aitna_core::decal::Sheet::png`] writes them, and that `baseColorFactor` is the colour of the
+//! host below them. The GLB has one raster of the two together. So the colour of the host is a
+//! number here, and a slider can write it ([`super::link`]). The other channels that a decal
+//! covers are the rasters of the GLB, with the host in them. A host with a texture takes the raster of the GLB.
 //!
 //! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
 //! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
@@ -393,7 +394,10 @@ fn materials_of(
     let mut out = Materials {
         by_name: HashMap::new(),
         marks: HashSet::new(),
-        bank: TexBank::default(),
+        bank: TexBank {
+            marks_alone: true,
+            ..TexBank::default()
+        },
         images: Vec::new(),
         views: Vec::new(),
         sets,
@@ -422,14 +426,9 @@ fn materials_of(
                 slot.name.clone()
             })
         });
-        let sheet = on_a_number(&slot).then(|| {
-            let make = |l: &[texbake::DecalLayer], px| {
-                texbake::DecalSheet::new(l, aitna_core::finish::DECAL_MARGIN, px).png()
-            };
-            let png = with_decals(&slot, base_dir, size, make);
-            slot.decal.clear();
-            (out.bank).add(png, "image/png", true, &mut out.images, &mut out.views)
-        });
+        if on_a_number(&slot) {
+            out.marks.insert(slot.name.clone());
+        }
         let mut mat = gltf_material(
             &slot,
             &mut out.bank,
@@ -445,10 +444,6 @@ fn materials_of(
         // `extras` is the record for a reader of the file; the viewport reads none
         if let Some(m) = mat.as_object_mut() {
             m.remove("extras");
-        }
-        if let Some(i) = sheet {
-            mat["pbrMetallicRoughness"]["baseColorTexture"] = out.sets.texture_info((i, None));
-            out.marks.insert(slot.name.clone());
         }
         out.by_name.insert(slot.name.clone(), (mat, shader));
     }
@@ -832,40 +827,6 @@ mod tests {
     fn scene(real: &Realized, known: &HashSet<String>) -> (serde_json::Value, usize) {
         let s = build_three_scene("x", real, None, Rasters::Full, known, true).unwrap();
         (serde_json::from_str(&s.manifest).unwrap(), s.data.len())
-    }
-
-    /// The marks alone, over a host that comes later, give the raster of that host.
-    #[test]
-    fn a_sheet_of_decals_shows_each_host() {
-        let disc = |r, color| texbake::DecalLayer {
-            is_disc: true,
-            hw: r,
-            hh: r,
-            o: [0.0; 3],
-            tu: [1.0, 0.0, 0.0],
-            tv: [0.0, 1.0, 0.0],
-            color,
-            pattern: None,
-            image: None,
-        };
-        let layers = [disc(0.2, [0.95, 0.72, 0.06]), disc(0.11, [0.3, 0.33, 0.38])];
-        let sheet = texbake::DecalSheet::new(&layers, 1.25, 64).png();
-        let sheet = image::load_from_memory(&sheet).unwrap().to_rgba8();
-        for host in [[0.02, 0.085, 0.06], [0.24, 0.028, 0.014], [1.0; 3]] {
-            let want = texbake::bake_decal_stack(&layers, host, 1.25, 64);
-            for (px, want) in sheet.pixels().zip(want.rgb.chunks(3)) {
-                for k in 0..3 {
-                    let code = f64::from(px[k]) / 255.0;
-                    let marks = if code <= 0.04045 {
-                        code / 12.92
-                    } else {
-                        ((code + 0.055) / 1.055).powf(2.4)
-                    };
-                    let got = texbake::srgb(marks + (1.0 - f64::from(px[3]) / 255.0) * host[k]);
-                    assert!(got.abs_diff(want[k]) <= 2, "{got} is not {}", want[k]);
-                }
-            }
-        }
     }
 
     #[test]
