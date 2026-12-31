@@ -8848,3 +8848,31 @@ In this program the post is 1.8 mm from the edge of the block. The message gives
 ```
 
 **Way round it.** Cut each solid before the union. With a selector, cut all edges of the part.
+
+## AF-490 — `edges(s)` with no filter names the lines between the facets of a curved wall
+
+**Kind:** a selector that names the mesh and not the shape · both kernels · found with a lever at `--quality high` (2026-12-31)
+
+**STATUS — OPEN.** It waits for a ruling of the user.
+
+```
+lever = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))
+  part hub = s |> round(edges(s), radius: 0.004)
+}
+```
+
+**What happens.** The round cuts each line between two facets of the hub. The part has 12,528 triangles, and `s |> round(0.004)` has 3,984.
+`edges.rs::raw_segments` drops those lines (`whole_edges`, AF-393) only when the selector has a filter.
+
+At `--quality high` the facets are too narrow for a cut on both sides. The kernel cut 2.181 mm there and folded a face, and its message said
+that 0.454 mm fits. Since AF-482 it builds the 0.454 mm with no fold. `round(0.004)` has its whole width at `high`. The export keeps the mesh
+of `standard` for this part, and says so.
+
+**The question.** `edges(s)` is also a rail of a `sweep` and a target of `map`. With the edges of the shape only, a wire frame of a cylinder
+loses its upright lines and keeps the two rims. The user ruled for paint and for `faces(normal:)` that a facet is the precision of the mesh
+and that the language does not name it.
+
+**Proposed fix.** `whole_edges` for `edges(s)` too, in both kernels. Measure first which programs of the corpus change.
+
+**Way round it.** `round(0.004)` with no selector cuts each edge of the shape.
