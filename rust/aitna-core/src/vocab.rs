@@ -62,6 +62,25 @@ pub const MAX_COPIES: usize = 10_000;
 pub const ATTACH_AT: &str =
     "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`";
 
+/// `I-SEAT-TANGENT`: `to:` is a frame that a curved face gave (`vocab.py::SEAT_TANGENT`).
+pub fn seat_tangent(fix: &str) -> String {
+    format!(
+        "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not \
+         sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim \
+         on the face, write {fix} (--no-improve to silence.)"
+    )
+}
+
+/// `I-SEAT-TANGENT` for a joint (`vocab.py::SEAT_TANGENT_JOINT`).
+pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
+    format!(
+        "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line \
+         or one point, and its rim stands off. For a rim on the face, make a fixed foot, \
+         `attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this \
+         joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)"
+    )
+}
+
 /// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 /// `part`, the body of a `fn` and an instance each count as one. The reference holds the
 /// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
