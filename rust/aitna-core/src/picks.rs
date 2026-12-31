@@ -46,28 +46,7 @@ type Chosen = Vec<Option<usize>>;
 /// In a [`Chosen`], `OPEN + k` is the pick `k` of [`Open::picks`]: it has no option.
 const OPEN: usize = 1_000_000;
 
-/// `text` with the name of each variant changed back to the name of its shape.
-pub fn plain(text: &str) -> String {
-    if !text.contains('‹') {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(i) = rest.find('‹') {
-        let (before, mark) = rest.split_at(i);
-        out.push_str(before);
-        let inner = &mark['‹'.len_utf8()..];
-        match inner.find(|c: char| !c.is_ascii_digit() && c != ',') {
-            Some(j) if inner[j..].starts_with('›') => rest = &inner[j + '›'.len_utf8()..],
-            _ => {
-                out.push('‹');
-                rest = inner;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
+pub use crate::vocab::plain;
 
 /// `Material`, `Vec3`, `Solid` or `Shape` when `kind` is the kind of a param that picks.
 pub fn pick_kind(kind: Option<&str>) -> Option<&'static str> {
@@ -90,38 +69,7 @@ pub fn kind_of(st: &Stmt) -> Option<&'static str> {
 
 // ------------------------------------------------------------ the name of an option
 
-fn is_unit(op: &str) -> bool {
-    matches!(op, "°" | "◌")
-}
-
-/// The name of an option: its text. `None` when the expression has no short text.
-pub fn text_of(e: &Expr) -> Option<String> {
-    let wrapped = |x: &Expr| {
-        let t = text_of(x)?;
-        Some(if matches!(x.kind, ExprKind::Bin(..)) { format!("({t})") } else { t })
-    };
-    let list = |xs: &[Expr]| Some(xs.iter().map(text_of).collect::<Option<Vec<_>>>()?.join(", "));
-    Some(match &e.kind {
-        ExprKind::Name(n) => n.clone(),
-        ExprKind::Num(n) => n.clone(),
-        ExprKind::Str(s) => format!("\"{s}\""),
-        ExprKind::Field(b, m) => format!("{}.{m}", text_of(b)?),
-        ExprKind::Unary(op, x) if is_unit(op) => format!("{}{op}", wrapped(x)?),
-        ExprKind::Unary(op, x) if op == "neg" => format!("-{}", wrapped(x)?),
-        ExprKind::Unary(op, x) => format!("{op}{}", wrapped(x)?),
-        ExprKind::Bin(op, a, b) => format!("{} {op} {}", wrapped(a)?, wrapped(b)?),
-        ExprKind::Vec(xs) => format!("({})", list(xs)?),
-        ExprKind::List(xs) => format!("[{}]", list(xs)?),
-        ExprKind::Call { head, pos, named } => {
-            let mut xs = pos.iter().map(text_of).collect::<Option<Vec<_>>>()?;
-            for (k, v) in named {
-                xs.push(format!("{k}: {}", text_of(v)?));
-            }
-            format!("{}({})", text_of(head)?, xs.join(", "))
-        }
-        _ => return None,
-    })
-}
+pub use crate::ast::text_of;
 
 /// A name, a member or a call has a name of its own; a literal has none.
 fn name_text(e: &Expr) -> Option<String> {
@@ -1741,11 +1689,6 @@ pub(crate) struct Open {
 /// The name in the place of the pick `k` of an [`Open`] program.
 fn open_name(k: usize) -> String {
     format!("‹{k}›")
-}
-
-/// The `k` of an [`open_name`].
-pub(crate) fn open_index(name: &str) -> Option<usize> {
-    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
 }
 
 /// The program of the build of `shape` with `values`, with each `Vec3` pick left open that

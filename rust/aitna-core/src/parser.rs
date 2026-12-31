@@ -997,7 +997,7 @@ fn split_args(args: Vec<Arg>) -> (Vec<Expr>, Vec<(String, Expr)>) {
 /// (`vocab.py::kind_name`).
 fn kind_name(word: String) -> String {
     let low = word.to_ascii_lowercase();
-    if crate::sem::PARAM_KIND_WORDS.contains(&low.as_str()) { low } else { word }
+    if crate::vocab::PARAM_KIND_WORDS.contains(&low.as_str()) { low } else { word }
 }
 
 fn span_of(spans: &[(u32, u32)], lo: usize, hi: usize) -> Span {

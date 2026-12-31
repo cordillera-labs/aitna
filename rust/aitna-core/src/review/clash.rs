@@ -579,6 +579,14 @@ pub(super) fn unasked(ir: &AssetIR, channels: &[Channel]) -> Option<NotRun> {
     })
 }
 
+/// The params with a range that move no joint, for a shape with joints that this tier sweeps: the
+/// review holds each one at its value.
+pub(super) fn held(ir: &AssetIR) -> Vec<String> {
+    let Some(params) = ir.params.as_object().filter(|_| !domain_box(ir).is_empty()) else { return Vec::new() };
+    let ranged = |p: &serde_json::Value| p.get("domain").is_some_and(|d| !d.is_null());
+    params.iter().filter(|(n, p)| ranged(p) && !ir.drivers.contains_key(*n)).map(|(n, _)| n.clone()).collect()
+}
+
 /// The DOFs that declare no domain: the `mechanism` tier asks for their whole
 /// reachable range, and only the declared animation moves them.
 pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {

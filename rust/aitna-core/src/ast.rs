@@ -357,3 +357,94 @@ pub enum StmtKind {
         body: Vec<Stmt>,
     },
 }
+
+pub(crate) fn walk_expr<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+    out.push(expr);
+    match &expr.kind {
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => walk_expr(x, out),
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r) | ExprKind::Subscript(l, r) => {
+            walk_expr(l, out); walk_expr(r, out);
+        }
+        ExprKind::Call { head, pos, named } => {
+            walk_expr(head, out);
+            for value in pos { walk_expr(value, out); }
+            for (_, value) in named { walk_expr(value, out); }
+        }
+        ExprKind::Clause { head, arg, .. } => { walk_expr(head, out); walk_expr(arg, out); }
+        ExprKind::Vec(items) | ExprKind::List(items) => for value in items { walk_expr(value, out); },
+        ExprKind::Closure { body, .. } => {
+            for local in &body.locals { walk_stmt(local, out); }
+            walk_expr(&body.result, out);
+        }
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+    }
+}
+
+pub(crate) fn walk_domain<'a>(domain: &'a Domain, out: &mut Vec<&'a Expr>) {
+    match domain {
+        Domain::Range(value) => walk_expr(value, out),
+        Domain::Choice(values) => for value in values { walk_expr(value, out); },
+    }
+}
+
+pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
+    let opt = |value: &'a Option<Expr>, out: &mut Vec<&'a Expr>| if let Some(value) = value { walk_expr(value, out) };
+    match &stmt.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, value)| walk_expr(value, out));
+            walk_expr(body, out);
+        }
+        StmtKind::Let { value, .. } | StmtKind::Where(value)
+        | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } | StmtKind::Emit(value) => walk_expr(value, out),
+        StmtKind::Param { domain, default, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(default, out); }
+        StmtKind::Break { subject, fracture } => { walk_expr(subject, out); walk_expr(fracture, out); }
+        StmtKind::Finish { subject, material, inside, .. } => { walk_expr(subject, out); opt(material, out); opt(inside, out); }
+        StmtKind::Relief { subject, depth, material, .. } => { walk_expr(subject, out); opt(depth, out); opt(material, out); }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => { walk_expr(subject, out); opt(to, out); opt(by, out); opt(at, out); opt(roll, out); }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            walk_expr(of, out); opt(on, out); opt(to, out); opt(by, out);
+            if let Some(dof) = dof { match dof {
+                crate::ast::Dof::Coupled { expr, .. } => walk_expr(expr, out),
+                crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
+            }}
+        }
+        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
+        StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
+        StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
+        StmtKind::Import { .. } => {}
+    }
+}
+
+fn is_unit(op: &str) -> bool {
+    matches!(op, "°" | "◌")
+}
+
+/// The name of an option: its text. `None` when the expression has no short text.
+pub fn text_of(e: &Expr) -> Option<String> {
+    let wrapped = |x: &Expr| {
+        let t = text_of(x)?;
+        Some(if matches!(x.kind, ExprKind::Bin(..)) { format!("({t})") } else { t })
+    };
+    let list = |xs: &[Expr]| Some(xs.iter().map(text_of).collect::<Option<Vec<_>>>()?.join(", "));
+    Some(match &e.kind {
+        ExprKind::Name(n) => n.clone(),
+        ExprKind::Num(n) => n.clone(),
+        ExprKind::Str(s) => format!("\"{s}\""),
+        ExprKind::Field(b, m) => format!("{}.{m}", text_of(b)?),
+        ExprKind::Unary(op, x) if is_unit(op) => format!("{}{op}", wrapped(x)?),
+        ExprKind::Unary(op, x) if op == "neg" => format!("-{}", wrapped(x)?),
+        ExprKind::Unary(op, x) => format!("{op}{}", wrapped(x)?),
+        ExprKind::Bin(op, a, b) => format!("{} {op} {}", wrapped(a)?, wrapped(b)?),
+        ExprKind::Vec(xs) => format!("({})", list(xs)?),
+        ExprKind::List(xs) => format!("[{}]", list(xs)?),
+        ExprKind::Call { head, pos, named } => {
+            let mut xs = pos.iter().map(text_of).collect::<Option<Vec<_>>>()?;
+            for (k, v) in named {
+                xs.push(format!("{k}: {}", text_of(v)?));
+            }
+            format!("{}({})", text_of(head)?, xs.join(", "))
+        }
+        _ => return None,
+    })
+}
