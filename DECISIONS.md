@@ -6901,3 +6901,17 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## A cut moves the outline of a face of the shape (RULED 2026-12-31)
+
+The user said "start the bevel fix" to `agent-plans/completed/2026-12-30-exact-offset-of-a-cut.md`, after a picture of a lever: 20 mm asked, 10.6 mm
+built, and a thin strip that floats over the hub.
+
+- **A curved wall is one face.** A cylinder wall is a row of flat facets in the mesh. The outline that a cut moves is the one of the whole
+  wall, so it can go over the line between two facets.
+- **Both kernels do it (Q1 = a).** The reference has its own cut for this case, `aitna/bpy/sheet.py`, because Blender's bevel works on
+  facets. The other choices were a reference that is the worse picture, or a reference that needs the Rust binary.
+- **One pull request, not two (Q2).** The plan wanted the lever first and the crossing pipes later, because edges of the outline can vanish
+  there. A lever with a cut of 20 mm needs that too, and it is one rule: a step of a curve can vanish, a straight edge cannot.
+- **The new cut runs only where the plain cut has trouble** with a facet of a curve. Everywhere else the mesh is the one of before, to the bit.
+- **When the new outline does not fit,** the old cut and its message stay.
