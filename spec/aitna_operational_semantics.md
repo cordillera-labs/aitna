@@ -426,6 +426,12 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       tangent are one edge (the rim of a rounded slot). A seam between two facets of one
       smooth surface is no edge. The realizer reads the tangent from the exact normals of the
       two faces, never from an angle between facets.
+    † The `normal:` of `faces`, where the faces are geometry, takes each FLAT face of the shape
+      within 15° of v. A facet of a curved wall is a sample of the mesh and no face, so
+      `normal:` does not take it. The realizer reads that from the exact normals too. A hull
+      of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
+      normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
+      time. A `finish` reads each facet within 33°.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.

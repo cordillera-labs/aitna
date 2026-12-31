@@ -7858,6 +7858,13 @@ Read `PartNode::names`, which the compiler fills where it makes the id.
 A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
 The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
 
+## A patch of the normal field can be a guess (2026-12-31)
+
+A facet with a recorded patch looks like proof that the surface is curved there. It is no proof after `shade::crease`. A hull of two
+round posts has a flat side that touches the round ends, and `crease` blends its corner normals with theirs. So the flat side has a
+patch too, and a filter that skips "curved" facets loses the one face that the author wants. `Patch::guess` marks what `crease` made,
+and `shade::curved` reads only the exact patches (AF-311).
+
 ## The length of the buffer was the length before the clips (2026-12-31)
 
 `build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
