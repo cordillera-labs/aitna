@@ -1,7 +1,7 @@
 """Driver: transpile + render an Aitna file by shelling out to Blender.
 
     python -m aitna.bpy.transpile FILE.aitna [OUT] [--anim [param]] [--frames N] [--res N]
-        [--quality preview|standard|fine] [--tess-scale F]
+        [--quality low|standard|high] [--tess-scale F]
     python -m aitna.bpy.transpile --all [DIR]      # render every *.aitna in DIR
 
 Runs `blender -b -P render.py -- …`. OUT defaults to renders/<name>.png (or .gif

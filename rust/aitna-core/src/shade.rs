@@ -759,6 +759,9 @@ pub struct Strip {
     pub loop_: [u32; 4],
     /// The outline of each cut, in the same order, from the `n0` side to the `n1` side.
     pub cuts: Vec<[u32; 4]>,
+    /// The triangles of a cut whose sides have more points: the cut, the triangle, and for each
+    /// corner the part of the way from the end `[1]` of `loop_` to the end `[0]`.
+    pub fans: Vec<(usize, [u32; 3], [f64; 3])>,
     pub n0: Vec3,
     pub n1: Vec3,
 }
@@ -835,6 +838,14 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
                     between(n0, n1, t)
                 };
                 let (n0, n1) = (at(a0, b0), at(a1, b1));
+                if s.fans.iter().any(|f| f.0 == k) {
+                    let (a, b) = (unit(n0), unit(n1));
+                    for (_, tri, part) in s.fans.iter().filter(|f| f.0 == k) {
+                        let n = part.map(|x| add(muls(b, 1.0 - x), muls(a, x)));
+                        field.record(tri.map(|v| out.pos[v as usize]), n, Piece::Strip);
+                    }
+                    continue;
+                }
                 let p = cut.map(|v| out.pos[v as usize]);
                 field.record([p[0], p[1], p[2]], [n0, n1, n1], Piece::Strip);
                 field.record([p[0], p[2], p[3]], [n0, n1, n0], Piece::Strip);

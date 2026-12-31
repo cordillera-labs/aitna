@@ -1258,33 +1258,6 @@ That is a new kernel in Python, Rust and Blender.
 
 **Trigger:** an asset with a wide oak part, or a turned one such as a bowl, where the flecks go the wrong way in a render.
 
-## The offset of the exact curve for `bevel` and `round` — PARKED until a design note (2026-12-30)
-
-A cut works on the flat facets of a curve. The outline of each facet moves in by the width of the cut, in the plane of that facet. Where
-the cut is wider than a facet beside the corner, the kernel stops the cut (AF-310, `W-CUT-NARROW`) or folds the wall (AF-312,
-`W-CUT-WIDE`). Two pipes that cross are the common case.
-
-**Tried, and not good enough.** Each try moves mesh points before the cut, so that no short facet is beside the corner.
-
-- A straight corner beside a curve, a bar that is as high as its hub: this works. The end of the short facet goes to the corner. The two
-  ends of the facet move together, so each face stays flat.
-- Two curves that meet, `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> bevel(0.01)`: the cut gets its whole width and the mesh is
-  closed. But 54 points go away, both walls become coarse over their whole length, and the cut has folds.
-- A bar that is lower than its hub: a point of the smooth edge goes to the corner of the bar, and the next facet is no longer flat. The
-  fold gets larger.
-
-- The whole line of the wall goes to the corner of the bar, so both facets stay flat. The fold and the messages go away, but the cut along
-  the upright seam has the width zero on the hub.
-
-The design note is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`: the outline of the whole wall moves, and not the one of a facet. It has
-two open questions.
-
-**What a design must decide.** The line where the cut ends is the offset of the exact edge on the exact surface, and not on a facet. A
-mesh does not know that surface. `shade::NormalField` and the exact curves of the value layer know it for some shapes, so the note must say
-which shapes get the exact offset, and what the others do.
-
-**Trigger:** AF-306, AF-307 and AF-308 are done. The two messages stay until then.
-
 ## An export that sinks a solid which is level with a visible face of its host (2026-12-29)
 
 **Parked. Trigger:** a real model in which a part and its OWN host get a `W-ZFIGHT` row.
@@ -1302,3 +1275,14 @@ What the build needs, when the trigger comes:
 - **Each part sinks once, relative to its host.** A part on a joint keeps the inset through its clip. Two flush
   neighbours in one recess must stay flush to each other, so the amount cannot come from each of them alone.
 - **The export says which part it moved,** and `W-ZFIGHT` stays.
+
+## `--max-error 0.2mm`: the detail of an export as a length (2026-12-31)
+
+`--quality low` and `high` allow an error that is a part of the size of the whole model. So a bolt that is exported alone has more sides
+than the same bolt in a crane. A length would give each part of a kit the same mesh in each file.
+
+**Why not now.** Nobody asked for it, and three names are easier to choose than a number.
+
+**Trigger.** A person exports the parts of one kit in more than one file at `low` or `high`, and the parts must match.
+
+**The work is small:** `detail.rs::Detail` holds the length already, and only `Quality::detail` computes it from the size.
