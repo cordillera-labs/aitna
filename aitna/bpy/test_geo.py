@@ -7026,6 +7026,39 @@ def test_faces_normal():
             f"faces(normal: {normal}) of {solid}: {said}")
 
 
+def test_paint_by_direction():
+    """A `finish` on `faces(s, normal: n)` paints whole faces of the SHAPE (AF-311).
+    `rust/aitna-core/tests/paint_by_direction.rs` holds the same table."""
+    for solid, n, want in (
+            # the whole wall, also between two lines of the mesh and from a tilt
+            ("cyl(0.1, 0.2)", (1.0, 0.0, 0.0), 0.12557),
+            ("cyl(0.1, 0.2)", (1.0, 0.03, 0.0), 0.12557),
+            ("cyl(0.1, 0.2)", (1.0, 0.0, 0.3), 0.12557),
+            ("cyl(0.1, 0.2)", (0.0, 0.0, 1.0), 0.03133),
+            ("cone(0.1, 0.4)", (1.0, 0.0, 0.0), 0.12942),
+            ("sphere(0.1)", (0.0, 0.0, 1.0), 0.12466),
+            ("sphere(0.4) ∩ cyl(0.1, 2)", (0.0, 0.0, 1.0), 0.03198),
+            # a rounded edge touches the direction of its neighbour, and is not taken with it
+            ("cyl(0.1, 0.2) |> round(0.02)", (1.0, 0.0, 0.0), 0.10046),
+            ("cyl(0.1, 0.2) |> round(0.02)", (0.6, 0.8, 0.0), 0.10046),
+            ("cyl(0.1, 0.2) |> round(0.02)", (0.0, 0.0, 1.0), 0.02005),
+            ("cube(0.4) |> round(0.05)", (0.0, 0.0, 1.0), 0.09),
+            ("cube(0.4) |> round(0.05) |> rotx(0.3)", (1.0, 0.0, 0.0), 0.09),
+            # one rounded edge, and no other
+            ("cube(0.4) |> round(0.05)", (1.0, 0.0, 1.0), 0.02341),
+            # a block with a bore: the side and the wall of the bore; the top; one long chamfer
+            # and the round chamfer of the bore
+            ("cube(0.4) ∖ cyl(0.1, 3)", (1.0, 0.0, 0.0), 0.16 + 0.25115),
+            ("cube(0.4) ∖ cyl(0.1, 3) |> bevel(0.02)", (0.0, 0.0, 1.0), 0.08446),
+            ("cube(0.4) ∖ cyl(0.1, 3) |> bevel(0.02)", (1.0, 0.0, 1.0), 0.02972),
+            ("cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))", (0.0, 1.0, 0.0), 0.1439)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {solid}\n}}"), {})
+        got = sum(objs[0].data.polygons[i].area for i in Rnd._faces_by_normal(objs[0], n))
+        (PASS if abs(got - want) <= 1e-4 else FAIL).append(
+            f"paint along {n} on {solid}: area {got:.5f}, want {want:.5f}")
+
+
 def test_edge_selectors():
     """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
     AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
@@ -7239,6 +7272,7 @@ def main():
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
     test_edge_selectors()
+    test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()
     test_charted_marks()

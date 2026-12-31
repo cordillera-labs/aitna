@@ -1076,7 +1076,7 @@ pub(crate) fn resolve(
         return Ok(select::side(mesh, &geo, which == "front"));
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
-        "normal" => Ok(select::by_normal(
+        "normal" => Ok(select::faces_by_normal(
             mesh,
             as_vec3(sel.get("normal")),
             select::NORMAL_TOL_DEG,
@@ -1119,7 +1119,7 @@ pub(crate) fn resolve(
                 let Some(n) = sel.get("normal").and_then(vec3) else {
                     return hit;
                 };
-                let keep: HashSet<usize> = select::by_normal(mesh, n, select::NORMAL_TOL_DEG)
+                let keep: HashSet<usize> = select::faces_by_normal(mesh, n, select::NORMAL_TOL_DEG)
                     .into_iter()
                     .collect();
                 hit.into_iter().filter(|i| keep.contains(i)).collect()

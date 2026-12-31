@@ -7196,18 +7196,17 @@ m = shape {
 
 **Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — FIXED for geometry (2026-12-31), OPEN for a `finish`.**
+**STATUS — FIXED (2026-12-31), for geometry and for a `finish`.**
 
 **Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take flat faces of the shape alone, in both kernels. A mesh records
 which facets sample a curved surface (the normal field), and the filter leaves them out. A hull of curves and a soft blend only guess that
 record, so there the filter still reads each facet: the flat side of a hull must not be lost. A filter that names no face stops the build
 and says why. Before, the part was absent with no message. No program of the corpus changes.
 
-**A `finish`, not changed.** `finish (faces(s, normal: …))` reads each facet within 33°, and not 15°, so it paints a strip of a round wall.
-One program of the corpus needs that: `anodized_valve_block` paints the round chamfer of its bore with twelve directions, each of which
-takes a piece of the cone. With the rule of the geometry that chamfer stays black. In the other seven programs with such a `finish`, the
-filter takes no facet of a known curve. In `solar_concentrator` it takes flat faces between 15° and 33°.
-The choice needs a ruling, and the program needs another way to name one round chamfer.
+**A `finish`.** It took each facet within 33°, so it painted a strip of a round wall. It paints whole faces of the shape now, and the
+wall of a cylinder is one face (DECISIONS, "Paint by direction takes a curved face whole"). `anodized_valve_block` names the round
+chamfer of its bore in twelve pieces; each of them takes the whole chamfer now, and the picture is the same. No program of the corpus
+changes.
 
 **What happens.** The filter takes each flat face whose normal is within 15° of the direction. The wall of a cylinder has no flat face,
 but its mesh has 48 of them, so the filter takes four:
