@@ -3765,7 +3765,7 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
 /// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
 /// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
 /// whether they sample a curve or are the corners of a polyline.
-fn attach_curves(g: &mut Geo, curves: &[Curve]) {
+pub(crate) fn attach_curves(g: &mut Geo, curves: &[Curve]) {
     if let Geo::Path { pts, pieces, .. } = g {
         if pieces.is_empty() {
             let p = points(pts);

@@ -216,7 +216,7 @@ fn a_5x_wire_migrates_to_the_current_wire_by_its_header() {
 #[test]
 fn a_6x_to_an_8x_wire_migrates_to_the_current_wire_by_the_header() {
     // 7.0 only added the node `LoftN` and 8.0 only added to the patterns, and no copy of
-    // the fixtures has a `travel` joint, so the result
+    // the fixtures has a `travel` joint or a finish on its faces, so the result
     // EQUALS the current golden
     for (old, new) in FIXTURES_5 {
         for major in [6, 7, 8] {

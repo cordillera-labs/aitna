@@ -7894,6 +7894,52 @@ wagon = shape {
 """
 
 
+def test_mark_on_copies():
+    """AF-458. A mark on a part of a copy is the mark that the shape of the copy could write,
+    with the pose of the copy. The Rust twin is
+    `finish.rs::a_mark_on_a_copy_is_the_mark_inside_of_its_shape`."""
+    from .. import ir as IR
+
+    def marks(on):
+        return (f"  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n"
+                f"  finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n"
+                f"  finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n")
+
+    def decals(inside, outside):
+        prog = parse(f"""let r = material(base_colour: (1, 0, 0))
+unit = shape {{
+  param k: ratio in 0..1 = 0.3
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part body = cube((1, 2, 3)) |> rotz(10°)
+  part tip = cyl(0.5, 1) |> move((0, 0, 2))
+  part cart = cube(1) |> move((0, 0, 5))
+  joint go = travel cart to: route -> k
+{inside}}}
+mid = shape {{ part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }} }}
+p = shape {{
+  part one = unit() |> scale(2) |> rotz(40°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}
+  part deep = mid() |> rotx(30°) |> move((0, 30, 0))
+{outside}}}
+""")
+        out = {}
+        for f in IR.compile_ir(prog[-1], {}, program=prog).finishes:
+            _, owner, sel = f.target
+            rows = [m[k] for m in (sel.get("decal") or {}).get("marks", ())
+                    for k in ("o", "n", "tu", "tv", "hw", "hh")]
+            out[owner.replace("::", "__"), sel["kind"]] = [
+                x for v in rows for x in (v if isinstance(v, (tuple, list)) else (v,))]
+        return out
+    want = decals(marks(""), "")
+    got = decals("", "".join(map(marks, ("one.", "pair.", "deep.low."))))
+    ok("a mark on a copy: three marks on each of five units",
+       len(got) == 15 and all(got.values()), str(list(got)))
+    ok("a mark on a copy is the mark inside of its shape",
+       got.keys() == want.keys() and all(
+           len(got[k]) == len(want[k]) and max(abs(a - b) for a, b in zip(got[k], want[k])) < 1e-9
+           for k in want), str(set(got) ^ set(want)))
+
+
 def test_travel_instance_pose():
     """AF-39. A pose `M` of an instance with a `travel` joint shows the image under `M`
     of the instance with no pose, at each DOF: world'(part) = M . world(part), with the
@@ -8122,6 +8168,7 @@ CASES = (
     test_nested_limit,
     test_instance_defaults,
     test_travel_instance_pose,
+    test_mark_on_copies,
     test_param_domain,
     test_clip_past_a_domain,
     test_rotation_pivot_about,

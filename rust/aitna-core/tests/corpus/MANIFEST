@@ -126,6 +126,7 @@ eval__programs__conveyor_tee.aitna ACCEPT
 eval__programs__coolant_cluster.aitna ACCEPT
 eval__programs__coolant_loop.aitna ACCEPT
 eval__programs__cooling_towers.aitna ACCEPT
+eval__programs__copy_faces_probe.aitna ACCEPT
 eval__programs__coral_heatsink.aitna ACCEPT
 eval__programs__cracked_concrete_slab.aitna ACCEPT
 eval__programs__cracked_hull_plate.aitna ACCEPT
@@ -241,6 +242,7 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_on_copies_probe.aitna ACCEPT
 eval__programs__mark_shapes.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT

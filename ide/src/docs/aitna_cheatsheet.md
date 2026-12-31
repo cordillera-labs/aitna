@@ -1057,6 +1057,9 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
+  A decal also goes on a part of an instance or of each copy: `disc(0.1) on (planar(normal:(0,0,1)) on
+  wings.panel) @ (75%, 30%)` paints each wing at the same place of the wing, and a `mirror` mirrors it. Only
+  `finish` takes such a mark; for `emboss`, write the mark in the shape of the wing.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
@@ -1966,8 +1969,10 @@ asset = shape {
   target: `part knob = button(…)`, then `finish knob.cap with:red`, and `finish desk.lamp.lid with:red` for a part of a part. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
-    paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
-    the other parts too (AF-108).
+    paints that face of EACH part of each copy, in the copy's own frame. So on a ring,
+    `normal:(1,0,0)` is the SAME side of each copy (the outward side with `radial`), and on a stair
+    each step gets its top. `… on bank.cap` paints the `cap` of each copy only. `planar` is ONE face
+    of each part; for all the faces that look that way, `finish (faces(bank, normal:(0,0,1)))`.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s

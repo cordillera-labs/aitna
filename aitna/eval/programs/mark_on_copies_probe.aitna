@@ -1,0 +1,44 @@
+# Marks on the parts of instances and of the copies of an array (AF-458). Red is written from outside of
+# the wing: a disc on each wing of a mirror, a row of quads on one more wing, and a quad on the wall of
+# each tip. Blue is on a wing two levels down, and on a whole lamp. A ring of seven quads of seven
+# sizes turns on the plate, and each mark has its own mask.
+let white = material(base_colour: (0.8, 0.8, 0.8))
+let red = material(base_colour: (0.8, 0.05, 0.05))
+let blue = material(base_colour: (0.05, 0.15, 0.6))
+
+wing = shape {
+  part panel = cube((0.3, 0.2, 0.02))
+  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+}
+
+lamp = shape {
+  part foot = cube((0.1, 0.1, 0.04))
+  part shade = cube((0.06, 0.06, 0.08)) |> move((0, 0, 0.06))
+}
+
+stand = shape {
+  part post = cube((0.04, 0.04, 0.2))
+  part arms = radial(count: 2, radius: 0.18) of { wing() |> move((0, 0, 0.1)) }
+}
+
+mark_on_copies_probe = shape {
+  part body = cube((0.12, 0.5, 0.1))
+  part wings = mirror(normal: (1, 0, 0)) of { wing() |> rotz(15°) |> move((0.22, 0, 0)) }
+  part back = wing() |> rotz(90°) |> move((0, 0.42, 0))
+  part plate = cube((0.3, 0.3, 0.02)) |> move((0.35, 0.42, 0))
+  part side = stand() |> rotz(30°) |> move((-0.5, 0.45, 0))
+  part light = lamp() |> rotz(20°) |> move((0.35, -0.35, 0))
+
+  surface top = planar(normal: (0, 0, 1)) on wings.panel
+  surface spot = disc(0.04) on top @ (0.75, 0.3)
+  surface dots = grid(rows: 1, cols: 3) on (planar(normal: (0, 0, 1)) on back.panel) of { quad(0.05, 0.02) }
+  surface ticks = radial(count: 7, radius: 0.1) on (planar(normal: (0, 0, 1)) on plate) of { i: index -> quad(0.02 + 0.005 * i, 0.015) }
+
+  finish all with: white
+  finish spot with: red
+  finish dots with: red
+  finish ticks with: red
+  finish (quad(0.03, 0.03) on (cylindrical(axis: (0, 0, 1)) on wings.tip) @ (0.25, 0.5)) with: red
+  finish (disc(0.05) on (planar(normal: (0, 0, 1)) on side.arms.panel) @ (0.5, 0.5)) with: blue
+  finish (disc(0.02) on (planar(normal: (0, 0, 1)) on light) @ (0.5, 0.5)) with: blue
+}

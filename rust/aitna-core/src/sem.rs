@@ -13779,6 +13779,12 @@ pub(crate) fn mark_host<'a>(
     (profile || lays_marks(layout)).then_some(on)
 }
 
+/// The expression that `e` stands for when it can be a mark: `<shape> on <face>`, or a layout on a
+/// face. `None` for a selector.
+pub(crate) fn on_layout<'a>(e: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> Option<&'a Expr> {
+    mark_host(e, dm, &mut |_| true)
+}
+
 /// The layouts that put marks on a face (`vocab.LAYOUT_HEADS`).
 const LAYOUT_HEADS: [&str; 4] = ["grid", "linear", "ring", "radial"];
 

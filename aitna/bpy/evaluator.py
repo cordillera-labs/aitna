@@ -2264,7 +2264,7 @@ class Env:
                     f"on every variant (a frame MATES, an axis/point only "
                     f"aligns) — {per}")
 
-        parts, joints, owner, ap, anc = [], [], {}, {}, {}
+        parts, joints, owner, ap, anc, frames = [], [], {}, {}, {}, {}
         fins = list(group.rig.finishes)       # posed per copy, in their own order
         for i in range(n):
             # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
@@ -2280,7 +2280,8 @@ class Env:
                 S_i = S
             Ti = stamps[i] @ S_i @ Minv
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
-                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
+                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"],
+                        frames={k: v for k, v in group.rig.frames.items() if cidx(k) == i})
             posed = self._pose_rig(sub, Ti)
             frame = _rig_frames(sub.joints, Ti)
             fins = [_pose_finish_region(f, frame(_region_owner(f, sub.part_owner)))
@@ -2291,10 +2292,11 @@ class Env:
             owner.update(posed.part_owner)
             ap.update(posed.attach_parent)
             anc.update(posed.anchors)
+            frames.update(posed.frames)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
                                  finishes=fins, attach_parent=ap,
-                                 anchors=anc),
+                                 anchors=anc, frames=frames),
                        stamps=stamps)
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
@@ -3084,7 +3086,8 @@ class Env:
                      finishes=[_pose_finish_region(f, frame(_region_owner(f, rig.part_owner)))
                                for f in rig.finishes],
                      attach_parent=dict(rig.attach_parent),
-                     anchors=anchors, mounts=mounts)
+                     anchors=anchors, mounts=mounts,
+                     frames={k: frame(rig.part_owner.get(k)) @ m for k, m in rig.frames.items()})
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
@@ -4041,6 +4044,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
         total = 0
@@ -4077,12 +4081,14 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
             else:
                 items.append(self._apply_mat(val, m, True))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
-                                     attach_parent=rig_attach, anchors=rig_anchors),
+                                     attach_parent=rig_attach, anchors=rig_anchors,
+                                     frames=rig_frames),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -4262,7 +4268,8 @@ class Env:
                        rig=G.Rig(parts, joints, owner, finishes=fin,
                                  attach_parent=ap, anchors=anchors,
                                  mounts=_carriage_mounts(sub, prog, bdir, joints, owner,
-                                                         anchors)))
+                                                         anchors),
+                                 frames={n: G.Mat4() for n, _ in parts}))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
         """Prefix a copy's rig names with `<idx>__` so copies don't collide.
@@ -4287,7 +4294,8 @@ class Env:
         anchors = {ns(k): v for k, v in grp.rig.anchors.items()}
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner, finishes=fins,
-                                 attach_parent=aparent, anchors=anchors))
+                                 attach_parent=aparent, anchors=anchors,
+                                 frames={pfx + k: m for k, m in grp.rig.frames.items()}))
 
     def _closure_arg(self, n: A.Call):
         if "of" in n.blocks:
@@ -5146,6 +5154,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         stamp_mats: list = []
         rigged = False
         total = 0
@@ -5196,13 +5205,15 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
             else:
                 items.append(self._apply_mat(val, mat, True))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
-                                     attach_parent=rig_attach, anchors=rig_anchors),
+                                     attach_parent=rig_attach, anchors=rig_anchors,
+                                     frames=rig_frames),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -5266,6 +5277,7 @@ class Env:
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
             rig_anchors: dict = {}
+            rig_frames: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
             for idx, mat in enumerate(stamp_mats):
                 if idx < len(mirror_recs):
@@ -5278,10 +5290,11 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
                                      finishes=rig_fins, attach_parent=rig_attach,
-                                     anchors=rig_anchors),
+                                     anchors=rig_anchors, frames=rig_frames),
                            stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
@@ -5640,6 +5653,8 @@ class _AssemblyGraph:
     seat_declines: List[dict] = field(default_factory=list)
     # member -> the joint inside an instance that carries its mount (`_port_carriers`)
     port_carriers: Dict[str, str] = field(default_factory=dict)
+    # the part of an instance or a copy -> the pose of the copy at that part (`Rig.frames`)
+    copy_frames: Dict[str, G.Mat4] = field(default_factory=dict)
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
@@ -7299,6 +7314,7 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
+            graph.copy_frames.update((ns(k), m) for k, m in val.rig.frames.items())
             # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
                 finishes.append(_ns_finish(f, ns, st_name))
@@ -7746,9 +7762,9 @@ _ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "
 
 
 def _first_ref(node):
-    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
-    selector or surface binding ultimately reads faces of), and `body` when the node reads
-    `bank.body`."""
+    """`(name, members)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `["inner", "body"]` when the
+    node reads `bank.inner.body`."""
     found = member = None
     def walk(n):
         nonlocal found, member
@@ -7756,8 +7772,9 @@ def _first_ref(node):
             return
         if isinstance(n, A.Name):
             found = n.id; return
-        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
-            found, member = n.base.id, n.name; return
+        path = refgraph.field_path(n)
+        if path:
+            found, member = path[0], path[1:]; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -7815,15 +7832,36 @@ _NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "rig
 
 def _finish_subpart(node, parts, bindings):
     """`body` for a selector on `bank.body`: the member of the array or the instance that
-    [`_finish_owner`] names (AF-108)."""
+    [`_finish_owner`] names (AF-108). `inner__body` for `bank.inner.body`."""
+    path = []
     for _ in range(16):
-        name, member = _first_ref(node)
+        name, members = _first_ref(node)
+        path = (members or []) + path             # `let t = bank.inner`, then `t.body`
         if name in parts:
-            return member if member not in _NOT_A_SUBPART else None
+            while path and path[-1] in _NOT_A_SUBPART:
+                path.pop()
+            return "__".join(path) or None
         if name not in bindings:
             return None
         node = bindings[name]
     return None
+
+
+def _under(rest: str, sub: Optional[str]) -> Optional[str]:
+    """The copy that `… on bank.<sub>` names in the part `rest` of `bank`: `0__inner__1` for the
+    part `0__inner__1__body` and the member `inner`, and the whole of `rest` when `sub` names the
+    part. None for a part that `sub` does not name. A member needs no copy index on the way.
+    Rust twin: `compile.rs::under`."""
+    have, k = rest.split("__"), 0
+    for want in sub.split("__") if sub else ():
+        while k < len(have) - 1 and have[k].isdigit():
+            k += 1
+        if have[k:k + 1] != [want]:
+            return rest if rest.endswith("__" + sub) else None
+        k += 1
+    if k < len(have) and have[k].isdigit():
+        k += 1
+    return "__".join(have[:k])
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -7987,6 +8025,8 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
             sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
     elif sel.get("normal") is not None:           # a family, or a narrowed provenance
         sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
+        if sel.get("copies"):
+            sel["copies"] = [mat.xform_dir(n, law="covector") for n in sel["copies"]]
     if sel.get("decal"):
         axis = sel["decal"].get("axis")
         sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
@@ -8111,6 +8151,216 @@ def _finish_host(node, bindings):
     return node
 
 
+def _aimed_at(node, bindings):
+    """`(direction, family, host)` of a face selector: its `normal:`, whether it names a family
+    of faces (`faces`) or one face (`planar`), and the value that it reads the faces of. None
+    for another selector. Rust twin: `compile.rs::aimed`."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+            continue
+        host = None
+        if isinstance(node, A.Pipe):
+            host, node = node.left, node.right
+        if not isinstance(node, A.Call):
+            return None
+        if host is None:
+            host = node.clause_expr.get("on") or (node.pos[0] if node.pos else None)
+        way = node.named.get("normal")
+        if node.head == "faces" and "made" not in node.named and "from" not in node.clause_expr:
+            way, family = way if way is not None else node.named.get("axis"), True
+        elif node.head == "planar":
+            family = False
+        else:
+            return None
+        return (way, family, host) if way is not None and host is not None else None
+    return None
+
+
+def _peel(g):
+    """A value without the transforms on its outside, and the product of them."""
+    mat = G.Mat4()
+    while isinstance(g, G.Xf):
+        mat, g = mat @ g.mat, g.child
+    return g, mat
+
+
+def _is_assembled(sd, name) -> bool:
+    """Does the part `name` hold `group([…])`, or a solid with a `panel` on it? The members are
+    the pieces of one part, and no copies."""
+    exprs = {s.name: s.expr for s in sd.body if isinstance(s, (A.PartStmt, A.LetStmt))}
+    pieces = lambda e: isinstance(e, A.Call) and e.head in ("group", "panel")   # noqa: E731
+    node = exprs.get(name)
+    for _ in range(16):
+        if isinstance(node, A.Pipe):
+            if pieces(node.right):
+                return True
+            node = node.left
+        elif isinstance(node, A.Name):
+            node = exprs.get(node.id)
+        else:
+            break
+    return pieces(node)
+
+
+def _each_copy(node, tgt, parts, bindings, env, sd, graph):
+    """A face selector on an array or an instance, `… on bank` or `… on bank.body`. Its
+    direction is that of each copy before the array places the copy, and `planar` names the
+    outermost face of EACH part of each copy (AF-235). The answer is a list of `(owner, copy,
+    selector)` when each part of a copy is a part of the assembly, one selector when the copies
+    are the items of one part, and None for a selector that reads another value: the target of
+    `_finish_target` holds. `graph` gives the assembly. Rust twin: `compile.rs::each_copy`."""
+    if tgt[0] != "region" or not tgt[1] or not isinstance(tgt[2], dict) or tgt[2].get("decal") \
+            or tgt[2].get("kind") not in ("planarplane", "normal"):
+        return None
+    aimed = _aimed_at(node, bindings)
+    if aimed is None:
+        return None
+    way, family, host = aimed
+    for _ in range(16):
+        if not (isinstance(host, A.Name) and host.id in bindings):
+            break
+        host = bindings[host.id]
+    array, sub = tgt[1], None
+    if isinstance(host, A.FieldAcc):
+        sub = _finish_subpart(host, parts, bindings)
+        if sub is None:
+            return None
+    elif not (isinstance(host, A.Name) and host.id == array):
+        return None
+    n = _sel_vec(env, way)
+    if not any(n):                                # no direction, so no face
+        return None
+    of = f"{array}__{sub}" if sub else array
+
+    def sel(dirs):
+        return {"kind": "normal", "normal": dirs[0], "family": family, "copies": dirs, "of": of}
+
+    def turned(d):
+        a, b = math.hypot(*d), math.hypot(*n)
+        return any(abs(x / a - y / b) > 1e-12 for x, y in zip(d, n))
+    try:
+        value = env.eval(host if sub is None else A.Name(host.line, host.col, id=array))
+    except EvalError:
+        return None
+    if isinstance(value, G.Group) and value.rig is not None:
+        g = graph()
+        if g is None:
+            return None
+        head, own = array + "::", []
+        frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+        for name, _geo in g.assembly_parts:           # the export names, `bank__0__body`
+            rest = name[len(head):] if name.startswith(array + "__") else ""
+            if not rest or _under(rest, sub) is None:
+                continue
+            if name not in frames:
+                return None
+            first = rest.split("__", 1)[0]
+            own.append((head + rest, int(first) if first.isdigit() else 0,
+                        frames[name].xform_dir(n, law="covector")))
+        # a family in copies that no turn moves is the family of the array
+        if not own or family and not any(turned(d) for _, _, d in own):
+            return None
+        return [(name, k, sel([d])) for name, k, d in own]
+    if sub is not None or _is_assembled(sd, array):
+        return None
+    group, base = _peel(value)
+    if not isinstance(group, G.Group) or not group.items:
+        return None
+    dirs = [(base @ _peel(it)[1]).xform_dir(n, law="covector") for it in group.items]
+    return None if family and not any(turned(d) for d in dirs) else sel(dirs)
+
+
+def _rehost(node, bindings, put, depth=16):
+    """The expression of a mark with another host, `put(<the host>)`. Each name on the way to the
+    host gives its expression. Rust twin: `compile.rs::rehost`."""
+    if depth == 0:
+        return None
+    if isinstance(node, A.Name) and node.id in bindings:
+        return _rehost(bindings[node.id], bindings, put, depth - 1)
+    if isinstance(node, A.At):
+        base = _rehost(node.base, bindings, put, depth - 1)
+        return None if base is None else replace(node, base=base)
+    if isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+        on = _rehost(node.clause_expr["on"], bindings, put, depth - 1)
+        return None if on is None else replace(node, clause_expr={**node.clause_expr, "on": on})
+    return put(node)
+
+
+def _unposed(geo, frame):
+    """The geometry of a part in the frame of its copy, before `frame` places it."""
+    g, mat = geo, G.Mat4()
+    while True:
+        if all(abs(a - b) <= 1e-12 for a, b in zip(mat.m, frame.m)):
+            return g
+        if not isinstance(g, G.Xf):
+            return G.Xf(frame.inverse(), geo)
+        mat, g = mat @ g.mat, g.child
+
+
+def _mark_on_copies(node, parts, bindings, env, graph):
+    """A mark on a face of an instance or of the copies of an array, `disc(r) on (planar(…) on
+    wing.panel)`: `(owner, copy, selector)` for each part that it can paint, or None. It is the mark
+    that the shape of the copy could write, with the pose of the copy (AF-458). On a whole copy,
+    `… on wing`, the host is all its parts together, as for an `attach`.
+    Rust twin: `compile.rs::mark_on_copies`."""
+    call = refgraph.on_call(node, bindings)
+    if call is None or refgraph.mark_subject(call) is None and call.head not in _vocab.LAYOUT_HEADS:
+        return None                               # a selector, and no mark
+    found = []
+
+    def put(host):
+        found.append(host)
+        return A.Name(host.line, host.col, id=_HOST)
+    mark = _rehost(node, bindings, put)
+    if mark is None or env is None:
+        return None
+    host, path = found[0], []
+    for _ in range(16):                           # `let t = rig.left`, then `t.panel`
+        here = [host.id] if isinstance(host, A.Name) else refgraph.field_path(host)
+        if not here:
+            return None
+        path = here + path[1:]
+        if path[0] in parts or path[0] not in bindings:
+            break
+        host = bindings[path[0]]
+    try:
+        value = env.eval(A.Name(node.line, node.col, id=path[0])) if path[0] in parts else None
+    except EvalError:
+        return None
+    if not isinstance(value, G.Group) or value.rig is None or graph() is None:
+        return None
+    g = graph()
+    array, sub = path[0], "__".join(path[1:])
+    frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+    copies: Dict[str, list] = {}
+    for name, geo in g.assembly_parts:            # the export names, `bank__0__body`
+        rest = name[len(array) + 2:] if name.startswith(array + "__") else ""
+        copy = _under(rest, sub) if rest and name in frames else None
+        if copy is not None:
+            copies.setdefault(copy, []).append((rest, geo, frames[name]))
+    out = []
+    for members in copies.values():
+        local = [_unposed(geo, frame) for _, geo, frame in members]
+        env.push({_HOST: local[0] if len(local) == 1 else G.Group(items=local)})
+        try:
+            tgt = _finish_target(mark, parts, bindings, env)
+        finally:
+            env.pop()
+        if tgt[0] != "region" or not tgt[2].get("decal"):
+            return None                           # a layout of seats, and no mark
+        for rest, _, frame in members:            # a part on a carriage has a frame of its own
+            sel = _pose_finish_region(G.Finish(tgt, None), frame).target[2]
+            if len(members) > 1:
+                sel = {**sel, "of": f"{array}__{sub}" if sub else array}
+            first = rest.split("__", 1)[0]
+            out.append((f"{array}::{rest}", int(first) if first.isdigit() else 0, sel))
+    return out or None
+
+
+_HOST = "\0host"        # the name of the host in the expression of `_mark_on_copies`
+
+
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
@@ -8124,7 +8374,7 @@ def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
-        if rest == sub or rest.endswith("__" + sub):
+        if rest and _under(rest, sub) is not None:
             own.append(rest)
     return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
             for r in own] or [f]
@@ -8322,7 +8572,8 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
         # the normal of a narrowed `faces from X` is that of ONE copy or instance (`copy`),
         # so the search for the faces stays in it
         narrowed = isinstance(t[2], dict) and t[2].get("normal") is not None
-        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
+        sel = {**t[2], "of": ns(t[2]["of"])} if isinstance(t[2], dict) and "of" in t[2] else t[2]
+        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), sel)
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
@@ -8385,6 +8636,19 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # RE-APPEND their skip rows to the global `EVAL_SKIPS` sink (it is an internal
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
+    assembly: List[Optional[_AssemblyGraph]] = []
+
+    def graph():
+        """The assembly of the shape, built one time and only for a finish that reads it."""
+        if not assembly:
+            _skip_mark = len(EVAL_SKIPS)
+            try:
+                assembly.append(_full_assembly_graph(sd, params, program, base_dir,
+                                                     seed_own_finishes=False))
+            except EvalError:
+                assembly.append(None)
+            del EVAL_SKIPS[_skip_mark:]
+        return assembly[0]
     seat_mats: Dict[str, G.Mat4] = {}
     names: List[str] = []
     # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
@@ -8392,19 +8656,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     subs = {id(t): _finish_subpart(_finish_host(t, bindings), parts, bindings)
             for s in sd.body if isinstance(s, A.FinishStmt)
             for t, _m in refgraph.finish_entries(s.target, s.material, lets)}
-    if any(subs.values()) or any(
+    if (any(subs.values()) or any(
             isinstance(s, A.AttachStmt)
             or (isinstance(s, A.JointStmt) and s.by is not None)
-            for s in sd.body):
-        _skip_mark = len(EVAL_SKIPS)
-        try:
-            graph = _full_assembly_graph(sd, params, program, base_dir,
-                                         seed_own_finishes=False)
-            seat_mats = graph.world_attach_mats
-            names = [n for n, _ in graph.assembly_parts]
-        except EvalError:
-            seat_mats = {}
-        del EVAL_SKIPS[_skip_mark:]
+            for s in sd.body)) and graph() is not None:
+        seat_mats = graph().world_attach_mats
+        names = [n for n, _ in graph().assembly_parts]
+
     def _entries(node):
         """The materials of a `with:` or `inside:`: one, or one for each copy of an array."""
         got = [env.eval_material(it)
@@ -8442,13 +8700,23 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             mine = mats if one else [mats[i % len(mats)]]
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
-                tgt = _finish_target(node, parts, bindings, env, reliefs)
+                each, tgt = _mark_on_copies(node, parts, bindings, env, graph), ("region", None, {})
+                if each is None:
+                    tgt = _finish_target(node, parts, bindings, env, reliefs)
+                    each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it
                 many = body if cycles or one and isinstance(st.inside, A.ListLit) else []
                 out.append(G.Finish(target=tgt, material=body[0 if one else i % len(body)], uv="",
                                     specificity=SPEC.get(tgt[0], 0), cycle=many))
+            if isinstance(each, list):          # the assembly has the seat in it already
+                out += [G.Finish(target=("region", own, sel),
+                                 material=look[k % len(look)], uv=st.uv,
+                                 specificity=SPEC["region"], cycle=[]) for own, k, sel in each]
+                continue
+            if each is not None:
+                tgt = (tgt[0], tgt[1], each)
             # The region is in the part's OWN frame; an attached part moved onto its host.
             f = _pose_finish_region(
                 G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
