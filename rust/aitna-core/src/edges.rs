@@ -129,20 +129,33 @@ fn outer_face(host: &Geo, nrm: Vec3, r: &Regions, mat: &Mat4) -> Vec<usize> {
     flat.into_iter().filter(|&i| at(i) > top - 1e-5 * size).collect()
 }
 
+/// `realize.py::NO_FACE`.
+const NO_FACE: &str = "E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each \
+     flat face whose normal is within 15° of `n`. A curved wall has no single normal, so \
+     `normal:` does not take it";
+
 /// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
-/// `Faces` selector names, on a solid that `mat` poses. A `Faces` selector takes a
+/// `Faces` selector names, on the solid `m` that `mat` poses. A `Faces` selector takes a
 /// FAMILY, in the reference's canonical order (normal dot filter at 0.966, then a
-/// 3-decimal sort on the normal and the centre).
-fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
+/// 3-decimal sort on the normal and the centre). The filter takes a face of the SHAPE: a
+/// facet of a curved wall is a sample of the mesh, so no `normal:` names it (AF-311).
+fn selected_regions(sel: &Geo, m: &Mesh, r: &Regions, mat: &Mat4) -> Result<Vec<usize>, String> {
     let (nrm, index) = sel_normal(sel);
     if let (Geo::SurfaceSel { host: Some(host), .. }, Some(n)) = (sel, nrm) {
-        return outer_face(host, n, r, mat);
+        return Ok(outer_face(host, n, r, mat));
     }
     let mut ids: Vec<usize> = (0..r.regions.len()).collect();
     if let Some(nv) = nrm.map(|n| mat.xform_dir(n, DirLaw::Covector)) {
         if norm(nv) > 1e-9 {
             let nv = unit(nv);
-            ids.retain(|&i| dot(r.regions[i].normal, nv) > 0.966);
+            let mut facet = vec![false; r.regions.len()];
+            for (&of, curved) in r.of_tri.iter().zip(crate::shade::curved(m)) {
+                facet[of as usize] |= curved;
+            }
+            ids.retain(|&i| !facet[i] && dot(r.regions[i].normal, nv) > 0.966);
+            if ids.is_empty() {
+                return Err(NO_FACE.into());
+            }
         }
     }
     let key = |i: &usize| {
@@ -156,10 +169,10 @@ fn selected_regions(sel: &Geo, r: &Regions, mat: &Mat4) -> Vec<usize> {
         if !ids.is_empty() {
             let n = ids.len() as i64;
             let k = ((k % n) + n) % n;
-            return vec![ids[k as usize]];
+            return Ok(vec![ids[k as usize]]);
         }
     }
-    ids
+    Ok(ids)
 }
 
 /// The faces that `sel` (a `Faces` node) names, as one open surface
@@ -170,7 +183,7 @@ pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         return Ok(None);
     };
     let r = region::merge(&m);
-    let chosen = selected_regions(sel, &r, mat);
+    let chosen = selected_regions(sel, &m, &r, mat)?;
     let mut out = Mesh::new();
     for id in chosen {
         let mut own: HashMap<u32, u32> = HashMap::new();
@@ -185,7 +198,8 @@ pub fn faces_mesh(sel: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
 /// How many faces `sel` names: the length of `map(faces(…))`.
 pub fn face_count(sel: &Geo) -> Result<usize, String> {
     let host = face_host(sel).map(|h| crate::realize::realize_in(h, &Mat4::IDENT)).transpose()?;
-    Ok(host.flatten().map_or(0, |m| selected_regions(sel, &region::merge(&m), &Mat4::IDENT).len()))
+    let Some(m) = host.flatten() else { return Ok(0) };
+    Ok(selected_regions(sel, &m, &region::merge(&m), &Mat4::IDENT)?.len())
 }
 
 /// `realize.py::_edge_passes`.
@@ -249,7 +263,7 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
             return Ok(Vec::new());
         };
         let r = region::merge(&m);
-        let chosen = selected_regions(sel, &r, mat);
+        let chosen = selected_regions(sel, &m, &r, mat)?;
         let inset: std::collections::HashSet<u32> =
             chosen.iter().map(|&i| i as u32).collect();
         // The topological boundary of the SELECTED region set: an edge with
