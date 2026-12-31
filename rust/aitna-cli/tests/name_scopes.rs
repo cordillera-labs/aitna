@@ -16,7 +16,7 @@ fn export(dir: &std::path::Path, ease: &str) -> Vec<u8> {
     let (file, out) = (dir.join("s.aitna"), dir.join("s.glb"));
     std::fs::write(&file, src).unwrap();
     let run = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb"])
+        .args(["export", "glb", "--merge", "none"])
         .arg(&file)
         .arg("-o")
         .arg(&out)

@@ -136,6 +136,7 @@ def _last_bits(diff) -> bool:
 def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
     glb = path + ".glb"
     try:
+        # no `--merge` option: the random programs test the default merge too
         # the size of a baked texture changes no verdict, and 256 px is the cheapest
         p = subprocess.run([binary, "export", "glb", path, "-o", glb, "--json",
                             "--texture-size", "256"],
