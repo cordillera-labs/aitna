@@ -6920,3 +6920,29 @@ The ruling: a fraction in `seed:` is a static error, "the same way it does for c
 - **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
 - **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
 - `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## A finish names its part by the id of the part (RULED 2026-12-31)
+
+The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
+
+- **`finishes` follows `parts`, and not the other way.** For a shape inside a shape the finish had `arm::stud::dome` and the part
+  `arm::stud__dome`. The id of a part is what each reader holds, and this side moved 11 lines in 2 goldens.
+- **The compile writes it at its end,** in one place in each kernel, from the list of the parts. The migration of an older wire uses the
+  same function.
+
+## A joint that a formula drives has its exact range (RULED 2026-12-31)
+
+- **The range is exact, or it is `null`.** A reader takes `domain` as a limit. A bound that is wider than the range would show a slider
+  that moves a part to a place where the program never puts it. Interval arithmetic gives such a bound for `a - a`.
+- **The rule is a rule for two parts of a formula,** and not two rules. Parts that share no param combine exactly. Parts that share a
+  param combine exactly when the param moves the result in one direction through both. It covers "each param occurs one time" and "the
+  formula is monotone in each param".
+- **A function that jumps has no range.** The values of `floor(3 * a)` have gaps, and the end of `mod(a, 1)` is not reached.
+- **A migration leaves `null`.** The wire has no formula, so an older file cannot give the range.
+- `cyclic` reads the declared range alone, as before.
+- The proof is `aitna.test_dof_range`: over a grid of the params no value is outside, and both ends are reached, for a table and for
+  random formulas. The Rust test reads the table and wants the same bits.
+- **One range for all builds of a shape.** The options of a pick are in the program before the evaluator reads it, so a formula
+  that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
+  whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
+  at the ends of each param, and it holds `rest`.

@@ -148,8 +148,14 @@ pub enum NamedTag {
 #[derive(Clone, Debug, PartialEq)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Dof {
-    /// Derived (coupled): `name = expr`.
-    Coupled { name: String, expr: Expr },
+    /// Derived (coupled): `name = expr`. `picked`: the formula read a pick, so the option that
+    /// is now in it is one of several values (`picks::build` sets it; no source writes it).
+    Coupled {
+        name: String,
+        expr: Expr,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        picked: bool,
+    },
     /// A free parameter DOF: `name kind? (in domain)? (rest: expr)?`.
     Param {
         name: String,
