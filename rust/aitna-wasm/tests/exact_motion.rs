@@ -90,14 +90,17 @@ fn example(name: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// The worst phase of the crane is 0.9: there the lines of its table put a part of the
-/// model 6 cm from its place.
+fn program(name: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/eval/programs").join(name);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// A hinge on a hinge in two copies, a knee with a corner in its motion, a slide, and an angle that jumps by a turn.
 #[test]
-fn the_joints_of_the_crane_follow_the_exact_motion() {
-    let s = shown(&example("portal_harbor_crane.aitna"));
-    let (all, exact) = s.joints();
-    assert!(all >= 30 && exact == all, "{exact} of {all} joints have a function");
-    let (exact, table) = s.errors(&[0.33, 0.9]);
+fn each_kind_of_joint_follows_the_exact_motion() {
+    let s = shown(&program("mechanism_probe.aitna"));
+    assert_eq!(s.joints(), (7, 7), "each joint has a function");
+    let (exact, table) = s.errors(&[0.26, 0.33, 0.9]);
     assert!(exact < 1e-9, "{exact}");
     assert!(table > 1e-2, "a table alone fails this test: {table}");
 }

@@ -1306,3 +1306,20 @@ than the same bolt in a crane. A length would give each part of a kit the same m
 **Trigger.** A person exports the parts of one kit in more than one file at `low` or `high`, and the parts must match.
 
 **The work is small:** `detail.rs::Detail` holds the length already, and only `Quality::detail` computes it from the size.
+
+## Fewer samples in a texture bake (2026-12-31)
+
+The bake of the `bombe_chest` is 83 to 93 % of its export, and almost all of that is the value of the pattern: four samples for each
+texel, and four octaves for each `noise`. `texeval` made each sample cheaper with the same bits. Two more ideas make fewer samples, and
+they change the bytes of the files.
+
+- **One sample where the pattern is smooth.** Find the value at the corners of a texel first, and take the four samples only when the corners
+  differ by more than one step of 255. ESTIMATE, not measured: a third to a half of the bake. The risk is a line thinner than a texel that
+  runs between the corners, so the test must know the finest wave of the pattern.
+- **No octave finer than a texel.** An octave of a `noise` whose wave is shorter than two texels averages to almost nothing. ESTIMATE, not
+  measured: 1 s of the chest. Its large rasters have no such octave; the pores of the oak and of the linings do.
+
+**Why not now.** Each one is a change of the denoted picture by up to a step of 255, so the mesh gate and the render parity must grade it, and
+the user must see it first.
+
+**Trigger.** The time of an export with textures is still a complaint after `texeval`.

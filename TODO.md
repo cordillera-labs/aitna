@@ -166,8 +166,10 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
   gap. The pins can only get fewer.
 - `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
   the operand is a motion of the result, the full range changes nothing, and pieces compose.
-- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
-  `vocab.py`, so a new word that no program uses is red.
+- `aitna/fuzz_sorts.py` writes the current spelling. `aitna/fuzz_coverage.py` reads each word,
+  option, clause and named choice from `vocab.py` and the parser, and one that no program uses is red.
+  `aitna/fuzz_forms.py` is the table of forms, and a new statement goes there.
+- A red nightly run opens one issue on `main`, and a green one closes it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 

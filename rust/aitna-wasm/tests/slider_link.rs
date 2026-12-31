@@ -841,13 +841,13 @@ fn the_wood_of_the_inlaid_table_is_instant() {
 #[test]
 fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
     let path =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/breakable_crate.aitna");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ide/site/small/crate.aitna");
     let src = std::fs::read_to_string(path).unwrap();
     let l = linked(&src).expect("it builds");
     assert_eq!(l.sliders(), ["paint"], "{:?}", l.refused);
     let program = Program::from_json(&l.link["program"]).unwrap();
     let painted = l.link["materials"].as_object().unwrap();
-    assert_eq!(painted.len(), 2, "the boards and the stencil: {painted:?}");
+    assert_eq!(painted.len(), 2, "the walls and the stencil: {painted:?}");
     for (option, colour) in l.link["picks"]["paint"].as_object().unwrap() {
         let at = BTreeMap::from([("paint".to_string(), json!(option))]);
         assert_eq!(l.check(&at), Ok(true), "{option}");
@@ -861,7 +861,7 @@ fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
         let out = program.eval(&rgb).unwrap();
         let glb = aitna_wasm::pieces_glb_native(
             &src,
-            "breakable_crate.aitna",
+            "crate.aitna",
             &json!(at).to_string(),
             None,
             Some(256),
@@ -955,13 +955,18 @@ fn examples(names: &[String], seed: u64, points: usize) -> (usize, usize) {
     (sliders, held)
 }
 
-/// The law on three real models, in each run of CI: joints with a clock, materials with
-/// patterns beside a clock, and one slider that feeds both.
+/// The law on one small machine, in each run of CI: joints with a clock, a material with a
+/// pattern beside a clock, a pick of a colour, and one slider that feeds a joint and a material.
 #[test]
-fn three_examples_give_the_numbers_of_the_full_build() {
-    let names = ["stewart_platform", "iris_hatch", "solar_concentrator"];
-    let names = names.map(|n| format!("{n}.aitna"));
-    assert_eq!(examples(&names, 7, 2), (13, 6));
+fn a_small_machine_gives_the_numbers_of_the_full_build() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/eval/programs/mechanism_probe.aitna");
+    let l = linked(&std::fs::read_to_string(path).unwrap()).expect("it builds");
+    assert_eq!(l.sliders(), ["grime", "lift", "power", "tint"], "{:?}", l.refused);
+    let mut rng = Rng(7);
+    for _ in 0..8 {
+        let values = l.values(&mut rng);
+        assert_eq!(l.check(&values), Ok(true), "{values:?}");
+    }
 }
 
 #[test]
