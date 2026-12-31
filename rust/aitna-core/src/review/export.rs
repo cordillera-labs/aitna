@@ -367,3 +367,35 @@ impl Plain {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cube(lo: Vec3, side: f64) -> Mesh {
+        let at = |i: usize| std::array::from_fn(|k| lo[k] + if i >> k & 1 == 1 { side } else { 0.0 });
+        let tris = vec![
+            [0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4],
+            [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5],
+        ];
+        Mesh { pos: (0..8).map(at).collect(), tris, ..Mesh::default() }
+    }
+
+    /// The contacts when a cube goes from a gap to `depth` in a larger one. The quality has an error
+    /// of 1 mm.
+    fn contacts(depth: f64) -> Vec<(usize, usize, &'static str)> {
+        let store = Shapes::default();
+        let body = |m: Mesh| Body::new(m, &store);
+        let (still, far) = (body(cube([-1.0, 0.0, 0.0], 1.0)), body(cube([0.01, 0.3, 0.3], 0.1)));
+        let near = body(cube([-depth, 0.3, 0.3], 0.1));
+        let names = ["still".to_string(), "moved".to_string()];
+        new_contacts(&names, &[&still, &far], &[&still, &near], &[false, true], &[false, true], &|_, _| true, 1e-3)
+    }
+
+    #[test]
+    fn a_new_contact_counts_when_it_is_deeper_than_the_error() {
+        assert_eq!(contacts(0.004), [(0, 1, "overlap")]);
+        assert_eq!(contacts(0.0005), []);
+        assert_eq!(contacts(-0.002), []);
+    }
+}
