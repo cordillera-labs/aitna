@@ -1,7 +1,7 @@
 // The clock of the live view follows the exact motion, and not lines between samples.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openModel, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -13,9 +13,25 @@ const moving = (page) => page.waitForFunction(() => {
     && Object.keys(t.tracksTest()?.channels || {}).length > 0;
 }, null, { timeout: 120_000 });
 
-test("each joint of the crane is at its exact place at the worst phase of the table", async (t) => {
+// A quick push near 0.9 of the cycle: a sampled table cuts its top off.
+const PUSH = `push = shape {
+  param cycle: angle in 0..tau = 0
+  part base = cube(0.2)
+  part rod = cube((0.05, 0.05, 0.4)) |> move((0, 0, 0.5))
+  part arm = cube((0.4, 0.05, 0.05)) |> move((0, 0, 1))
+  let hub: Frame = pivot((0, 0, 1), about: (0, 0, 1))
+  let off: Scalar = cycle / tau - 0.9
+  let near: Scalar = 0.0001 / (0.0001 + off * off)
+  let push: distance = 0.5 * near
+  joint lift = slide rod to:segment((0, 0, 0), (0, 0, 1)) -> s = push
+  joint swing = spin arm to:hub.normal -> a = near + 0.2 * sin(cycle)
+  animate cycle loop period: 3
+}
+`;
+
+test("each joint is at its exact place at the worst phase of the table", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "portal_harbor_crane.aitna", "portal_harbor_crane");
+  await openModel(page, "push", PUSH);
   await moving(page);
   const seen = await page.evaluate(async () => {
     window.__ideTest.setChannelPhase("cycle", 0.9);

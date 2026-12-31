@@ -2576,6 +2576,25 @@ def test_planar_csg_dispatch():
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
 
 
+def test_planar_csg_pieces():
+    # AF-497: each separate piece of a flat boolean is filled by itself, with its own holes. `tessellate_polygon` took
+    # the corners of one piece for another when the pieces have different numbers of points.
+    from aitna.parser_postfreeze import parse as _parse
+    plate, dot = "quad(0.04, 0.01)", "(disc(0.004) |> move((0.06, 0, 0)))"
+    ring = "(disc(0.02) ∖ disc(0.01))"
+    polygon = lambda r: 24 * r * r * math.sin(math.tau / 48)          # noqa: E731  (a disc has 48 sides)
+    ringed = polygon(0.02) - polygon(0.01)
+    for name, text, want in (
+            ("a quad and a disc", f"{plate} ∪ {dot}", 0.0004 + polygon(0.004)),
+            ("a disc and a quad", f"{dot} ∪ {plate}", 0.0004 + polygon(0.004)),
+            ("a ring and a disc", f"{ring} ∪ {dot}", ringed + polygon(0.004)),
+            ("a disc in the hole of a ring", f"{ring} ∪ disc(0.004)", ringed + polygon(0.004))):
+        Rnd.clear_scene()
+        obj = Rnd.build(_parse(f"t = shape {{\n  part p = {text}\n}}"), {})[0][0]
+        got = sum(f.area for f in obj.data.polygons)
+        (PASS if abs(got - want) < 1e-3 * want else FAIL).append(f"planar CSG, {name}: area {got:.6g}, want {want:.6g}")
+
+
 def test_loft_sheet_and_chart():
     # A loft of two OPEN Paths is an open sheet, a profile that cannot be lofted is a
     # refusal, and a mark on a loft sits ON the realized mesh (op-sem §3.4).
@@ -7328,14 +7347,18 @@ def test_edge_selectors():
         return [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
                 if a["code"] == code]
     # W-CUT-WIDE names the largest width that fits beside the hole (AF-216)
+    hole = "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))"
     for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "0.1492"),
                       ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "0.1492"),
                       ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
-                      ("bevel(0.05)", "0.0411"), ("bevel(0.04)", None)):
-        got = advisory("W-CUT-WIDE", "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))",
-                       cut)
+                      ("bevel(0.05)", None), ("bevel(0.04)", None)):
+        got = advisory("W-CUT-WIDE", hole, cut)
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
+    # a cut of all the edges: the hole has a bevel too, and the kernel builds the width that fits
+    got = advisory("W-CUT-NARROW", hole, "bevel(0.05)") + advisory("W-CUT-NARROW", hole, "bevel(0.04)")
+    (PASS if len(got) == 1 and "built 0.0411" in got[0] and "has no room for more" in got[0]
+     else FAIL).append(f"a cut that is too wide beside a hole: {got}")
     # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
     # end of a facet of the hub. A cut of all the edges moves the outline of the whole hub. A cut
     # of the edges along Z alone ends at edges that stay sharp, and the old rule holds there. The
@@ -7364,7 +7387,7 @@ def test_edge_selectors():
                                  (handle, "bevel(0.01)", None, False),  # it passes the facet
                                  (notch, "bevel(0.01)", None, False),
                                  (pipes, "round(0.01)", None, False),       # AF-312
-                                 (pipes, "round(0.09)", "0.04986", False)):  # its radius
+                                 (pipes, "round(0.09)", "0.04989", False)):  # its radius
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
          and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
@@ -7530,6 +7553,7 @@ def main():
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
+    test_planar_csg_pieces()
     test_annulus_subsumed_by_csg()
     test_loft_sheet_and_chart()
     test_realizer_ops()
@@ -7680,6 +7704,18 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    for name, mark, want in (
+            ("a mark on its face", "disc(0.1) on top @ center", []),
+            ("a mark beside its face", "disc(0.1) on top @ (1.4, 0.5)", [["p"]]),
+            ("a mark that the edge cuts", "disc(0.1) on top @ (1.02, 0.5)", []),
+            ("a mark above the wall", "disc(0.1) on (cylindrical on c) @ (0.5, 1.3)", [["c"]]),
+            ("a mark on the seam of a wall", "disc(0.1) on (cylindrical on c) @ (0, 0.5)", []),
+            ("a layout of no copy", "linear(count: 0, offset: 1) on top of { disc(0.1) }", [])):
+        check_finish_rows(f"finish-empty: {name}", "t = shape {\n  part p = cube(1)\n"
+                          "  part c = cyl(0.3, 1) |> move((3, 0, 0))\n"
+                          "  surface top = planar(normal: (0, 0, 1)) on p\n"
+                          f"  surface m = {mark}\n"
+                          "  finish m with: material(base_colour: (1, 0, 0))\n}", want)
     check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
     check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
                       [["bank__0__body", "bank__1__body", "bank__2__body"]])

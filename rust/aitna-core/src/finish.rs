@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::decal::Decal;
 use crate::select;
 
@@ -700,7 +700,7 @@ fn relief_target_ids(geo: &Value) -> Option<HashSet<u32>> {
             .flatten()
         {
             let id = select::prov_id_of_span(s);
-            if id != crate::realize::PROV_UNSET {
+            if id != crate::mesh::PROV_UNSET {
                 out.insert(id);
             }
         }
@@ -721,7 +721,7 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
                     if let Some(spans) = m.get("spans").and_then(Value::as_array) {
                         for s in spans {
                             let id = select::prov_id_of_span(s);
-                            if id != crate::realize::PROV_UNSET {
+                            if id != crate::mesh::PROV_UNSET {
                                 out.insert(id);
                             }
                         }
@@ -1521,6 +1521,10 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
+                // a mark beside this part makes no slot (`W-FINISH-EMPTY`, when no part shows it)
+                if Decal::read(d, &Value::Null).is_some_and(|d| !d.touches(p.mesh, &idxs)) {
+                    continue;
+                }
                 let was = state[i].tri.clone();
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));

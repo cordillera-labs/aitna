@@ -1,0 +1,11 @@
+# `weld(…, fillet:)` rounds the seam of its solids. `fillet: 0`, a weld of welds and `fuse` have a sharp seam. A weld that is cut is ONE
+# solid: the overlap of its pieces is not cut two times.
+soft_weld_probe = shape {
+  let a: Solid = cube((0.4, 0.4, 0.4))
+  let b: Solid = cyl(0.15, 0.7)
+  part filleted = weld(a, b, fillet: 0.08)
+  part zero = weld(a, b, fillet: 0) |> move((1, 0, 0))
+  part mixed = weld(weld(a, b), weld(b, sphere(0.22) |> move((0.3, 0, 0)))) |> move((2, 0, 0))
+  part fused = fuse(a, sphere(0.22) |> move((0.3, 0, 0))) |> move((3, 0, 0))
+  part cut = (weld(a, b) ∖ sphere(0.22)) |> move((4, 0, 0))
+}

@@ -41,7 +41,7 @@ REPAIRS in our own examples, each one a true contact that the new poses show: th
 with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
 touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
 through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
-and 1 of `banked_racetrack` stand on one spot, and each lens slides through its solid cap. `escape_pod_hatch` turns the hatch with the bolts
+and 1 of `banked_racetrack` stand on one spot, because `gap:` on a swept ribbon does not give its distance (AF-499). `escape_pod_hatch` turns the hatch with the bolts
 out (0.017): the machine never does that, so it needs an interlock and no other shape.
 
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
@@ -49,6 +49,10 @@ out (0.017): the machine never does that, so it needs an interlock and no other 
 BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
+
+**The focused set (branch `test/focused-set`).** The first step is BUILT (DECISIONS, "The fixed set is small programs"). Next: small
+programs for what nine slow programs still hold alone, first `solar_concentrator` (a `fn` that a clock reads, `clamp` of an ease, a
+finish that an animated param drives in a nested shape), `console` and `orbital_dock`. Then those nine go to the daily run too.
 
 ## 2026-12-31 — the detail of an export (branch `feat/two-details`)
 
@@ -133,7 +137,7 @@ Waiting for a ruling: the vertices of a part as functions of the params, and the
 `aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire
 fence, the stand as a building with 5,400 people, pits with crews, 46 race cars, woods and hills.
 The user is content with the look for now. It has no goldens and no copy in the IDE examples:
-TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/speedway.rs`
+TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/models/speedway.rs`
 measures each wheel against the road. The first form, for timing comparisons, is the file at commit
 59f26045.
 
@@ -170,7 +174,7 @@ or edge selection (AF-221). The language has no `if`, so no program has one.
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
-params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
+params. `rust/aitna-cli/tests/models/solar_concentrator.rs` reflects the sun on each facet of the exported
 GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
 With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
 AF-190, both fixed). AF-108 is fixed. Open, for a ruling: AF-106. **AF-100** is the cheap one to fix
@@ -178,7 +182,7 @@ first: `max(a, b, c)` drops `c` with no message.
 
 ## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
 
-A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+A powered iris on the mechanism library. `rust/aitna-cli/tests/models/iris_hatch.rs` measures the
 seal, the free hole, the pins in their slots and the blade clearance, and reviews random
 settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
 decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
@@ -188,7 +192,7 @@ the default. AF-121 kept it out, and that defect is fixed.
 ## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
-leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+leg, a moving track. `rust/aitna-cli/tests/models/hexapod.rs` measures the gait on the meshes. It
 exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
 open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
 1/24 of the loop.

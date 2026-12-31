@@ -22,7 +22,7 @@ use manifold_rust::types::OpType;
 use crate::csg::{Cut, Operand};
 use crate::geo::Piece;
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 
 /// The most bytes that the store holds, by the estimates below. The memory of a wasm
 /// instance never shrinks, so the limit holds at each insert.
