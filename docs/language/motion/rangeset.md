@@ -1,6 +1,6 @@
 ---
 title: Joints that never move together
-summary: `poses` says which joints move together, so that the review does not report a clash of two arms that never meet.
+summary: `rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.
 heads:
 picture: none
 also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review
@@ -8,7 +8,7 @@ also: configuration space, work envelope, interlock, allowed poses, self collisi
 # Joints that never move together
 
 `aitna review --tier=mechanism FILE` moves all joints together, each one through its full range. For a crane this is right. A robot with two
-arms gets a clash that never happens. A `poses` tells the review which joints work together.
+arms gets a clash that never happens. A `rangeset` tells the review which joints work together.
 
 ```aitna
 let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 0.8, roughness: 0.35)
@@ -22,20 +22,23 @@ saw = shape {
   joint lift = hinge boom to: (axis(segment((0, 0.05, 0.23), (0, -0.05, 0.23)))) -> l: angle in 0..90° rest: 0
   joint slide_out = slide blade on lift to: (segment((0, 0, 0), (0.15, 0, 0))) -> s = blade_out
   finish all with: steel
-  poses cut = [blade_out, lift over 45°..90°]
-  poses park = [lift, blade_out = 0]
+  rangeset cut = [blade_out, lift over 45°..90°]
+  rangeset park = [lift, blade_out = 0]
+  rangeset service = [blade_out, lift = 90°]
 }
 ```
+
+`over` gives a joint a part of its range, and `=` holds it: in `service` the boom stands upright while the blade moves.
 
 The blade hits the rack when the boom lies flat. The program says that the blade comes out only with the boom up, so this is no fault:
 
 ```aitna warns I-REACH
-poses all_that_i_use = [blade_out, lift over 45°..90°]
+rangeset all_that_i_use = [blade_out, lift over 45°..90°]
 ```
 
 ## Rules
 
-- A `poses` stands in the body of a `shape`. Its joints take each value of their ranges, in each combination. The others are at rest.
+- A `rangeset` stands in the body of a `shape`. Its joints take each value of their ranges, in each combination. The others are at rest.
 - An entry is a joint or a `param`: `lift` takes the full range, `lift over 45°..90°` a part of it, and `lift = 45°` holds it. A value can be an
   expression, `lift = 0.5 * open_angle`.
 - **For a joint that follows a `param`, write the `param`**: `blade_out`, not `slide_out`.
@@ -43,7 +46,7 @@ poses all_that_i_use = [blade_out, lift over 45°..90°]
 - **A clash that only another combination has is `I-REACH`**: one line with the number of pairs. It is no fault, but read it one time. Add
   `--json --list-reach` to get each pair.
 - **A joint in no set is tested alone,** through its full range. A joint in a set is tested in its sets, and not alone.
-- **With no `poses`, the review tests all joints together.** So write none for a crane or a machine where each joint can move at each time.
+- **With no `rangeset`, the review tests all joints together.** So write none for a crane or a machine where each joint can move at each time.
 - **A smaller range hides a clash and does not repair it.** Write `over` only when something in the real machine stops the joint there.
 - The sets change the review alone. The export and the sliders of the editor do not read them.
 
@@ -52,11 +55,11 @@ See also: [Do the parts hit each other?](check-the-motion.md), [Clips](../export
 ## Mistakes
 
 ```aitna wrong
-poses bad = [slide_out]                # E-NAME: it follows a param, so write `blade_out`
-poses bad = [lift over 0..120°]        # E-ARG: `lift` stops at 90°
-poses bad = [lift, lift = 45°]         # E-ARG: one range or one value for each joint
-poses bad = [arm]                      # E-NAME: no joint has this name
-poses cut = [lift]                     # E-NAME: a set with this name exists
-poses bad = [left.shoulder]            # E-PARSE: this shape cannot name a joint of the shape in `left`; give that joint a param
-poses bad = lift                       # E-PARSE: write a list, `[lift]`
+rangeset bad = [slide_out]                # E-NAME: it follows a param, so write `blade_out`
+rangeset bad = [lift over 0..120°]        # E-ARG: `lift` stops at 90°
+rangeset bad = [lift, lift = 45°]         # E-ARG: one range or one value for each joint
+rangeset bad = [arm]                      # E-NAME: no joint has this name
+rangeset cut = [lift]                     # E-NAME: a set with this name exists
+rangeset bad = [left.shoulder]            # E-PARSE: this shape cannot name a joint of the shape in `left`; give that joint a param
+rangeset bad = lift                       # E-PARSE: write a list, `[lift]`
 ```

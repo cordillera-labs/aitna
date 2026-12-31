@@ -6868,14 +6868,16 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
-## A `poses` states which joints move together (RULED by the user, 2026-12-31)
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
 
-`poses cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
 
 - **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
   wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
-- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61). The word `poses` had the right sets in 3 of 3 programs, and
-  nobody read an entry as one pose.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
 - **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
   one time, with a count, because the pairs outside the sets can be many.
 - **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint

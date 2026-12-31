@@ -86,7 +86,7 @@ of an option names no line.
 BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
 clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
 
-BUILT on `feat/poses`: `poses NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
 (`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
 group of sliders for each set.
 

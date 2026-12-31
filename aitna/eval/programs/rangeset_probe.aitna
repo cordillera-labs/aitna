@@ -1,10 +1,10 @@
-# The poses that a model promises. A workbench arm has a blade that hits the rack when the boom lies
+# The sets of ranges that a model promises (`rangeset`). A workbench arm has a blade that hits the rack when the boom lies
 # flat. The boom stands at 45° while the blade works, so that pose is no fault.
 
 let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 0.8, roughness: 0.35)
 let orange: Material = material(base_colour: (0.85, 0.35, 0.08), roughness: 0.5)
 
-poses_probe = shape {
+rangeset_probe = shape {
   param blade_out: ratio in 0..1 = 0
   param stand: distance in 0..0.1 = 0
   let work_angle: angle = 45°
@@ -21,8 +21,8 @@ poses_probe = shape {
   joint grip = slide vise to: (segment((0, 0, 0), (0.25, 0, 0))) -> g: ratio in 0..1 rest: 0
 
   # the blade works while the boom is up, and the rack can be higher then
-  poses cut = [blade_out, l over work_angle..90°, stand]
-  poses park = [lift, blade_out = 0]
+  rangeset cut = [blade_out, l over work_angle..90°, stand]
+  rangeset park = [lift, blade_out = 0]
 
   finish all with: steel
   finish [boom, vise] with: orange

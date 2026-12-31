@@ -423,8 +423,8 @@ class AssetIR:
     finishes: List[G.Finish] = field(default_factory=list)
     # one entry for each `break`: {"parts": [part id], "with": the Fracture, with no child}
     breaks: List[dict] = field(default_factory=list)
-    # the `poses` of the shape: [{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]
-    poses: List[dict] = field(default_factory=list)
+    # the `rangeset` of the shape: [{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]
+    rangesets: List[dict] = field(default_factory=list)
     skips: List[str] = field(default_factory=list)     # diagnostics: parts skipped non-strict
     # OPT-IN authoring overlay: empty unless the caller asked for it with
     # `compile_ir(..., instance_records=True)`. It never reaches the default
@@ -1605,7 +1605,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
              for f in graph.assembly_finishes if not isinstance(f, G.Break)], [p.id for p in parts]),
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
-        poses=E.shape_poses(sd, program, base_dir, graph.assembly_joints),
+        rangesets=E.shape_rangesets(sd, program, base_dir, graph.assembly_joints),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
@@ -1850,8 +1850,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     # grade, and it is why the overlay does NOT take a wire minor.
     if ir.breaks:
         out["breaks"] = [geo_to_json(b) for b in ir.breaks]
-    if ir.poses:
-        out["poses"] = ir.poses
+    if ir.rangesets:
+        out["rangesets"] = ir.rangesets
     if ir.instance_records:
         out["instance_records"] = [_instance_record_json(r) for r in ir.instance_records]
     return out
@@ -2028,7 +2028,7 @@ def asset_from_json(data: dict) -> AssetIR:
         edges=[_rec_from(EdgeRec, e) for e in data.get("edges", [])],
         finishes=[geo_from_json(f) for f in data.get("finishes", [])],
         breaks=[geo_from_json(b) for b in data.get("breaks", [])],
-        poses=data.get("poses", []),
+        rangesets=data.get("rangesets", []),
         skips=list(data.get("skips", [])),
         instance_records=[_instance_record_from_json(r)
                           for r in data.get("instance_records", [])],

@@ -216,8 +216,8 @@ fn cs(s: &Stmt) -> Value {
             }
             row
         }
-        StmtKind::Poses { name, axes } => {
-            json!(["poses", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        StmtKind::Rangeset { name, axes } => {
+            json!(["rangeset", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
         }
         StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
         StmtKind::Shape { name, body } => {

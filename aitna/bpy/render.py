@@ -4209,7 +4209,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
     promised = at
 
     def deepest_of(a, b, poses):
-        """`(depth, pose, rest)` of the pair over `poses`, or None."""
+        """`(depth, pose, rest)` of the pair over `rangeset`, or None."""
         nonlocal at
         at, found = poses, None
         for ba, bb, eps, rel0, rels in pair_groups(a, b):
@@ -4259,10 +4259,10 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
 
 
 def _reach_advisories(hits, every):
-    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `poses` and no
+    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `rangeset` and no
     clip states. One row with their number, or with `every` one row for each. Rust twin:
     `clash.rs::reach_advisories`."""
-    why = "No `poses` and no clip states that pose, so nobody promised it"
+    why = "No `rangeset` and no clip states that pose, so nobody promised it"
     if every:
         return [{"code": "I-REACH", "parts": [a, b],
                  "msg": f"'{a}' can reach '{b}' (at {at}, penetrating ~{depth:.3f}). {why}. If the joints can be "
@@ -4464,7 +4464,7 @@ REST_POSE = "the rest pose"
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …], reach)`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
-    of the sweep builds in another shape (`_clash_model`). For a shape with `poses`, `reach` has
+    of the sweep builds in another shape (`_clash_model`). For a shape with `rangeset`, `reach` has
     the poses of the box of all axes, which nobody promised (`I-REACH`)."""
     base, rest = _clash_model(sd, {})
     models, joints = [base], base["joints"]
@@ -4518,7 +4518,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
     doms, open_ = _dof_box(sd, joints, drivers)
-    promises = E.shape_poses(sd, PROGRAM, BASE_DIR, joints)
+    promises = E.shape_rangesets(sd, PROGRAM, BASE_DIR, joints)
     named = {a["name"] for s in promises for a in s["axes"]}
     open_ = [n for n in open_ if n not in named]
     if open_:
@@ -4543,7 +4543,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
         pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
     if not promises:
         return models, out, []
-    # 3. for a shape with `poses`, the box of all axes is what the parts CAN reach. The promise is
+    # 3. for a shape with `rangeset`, the box of all axes is what the parts CAN reach. The promise is
     #    the box of each set, and each axis in no set alone (`clash.rs::Planner::promised`).
     reach = out[promised:]
     del out[promised:]
@@ -4579,7 +4579,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
             at.append(vals)
         for vals in at or [hold]:
             vals = [(nm, v, x[2]) for (nm, x, _), v in zip(own, vals)]
-            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `poses {s['name']}`", sizes)
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `rangeset {s['name']}`", sizes)
     return models, out, reach
 
 

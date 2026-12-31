@@ -80,7 +80,7 @@ def _body_indent(source, sd):
 # among the finishes, a `joint`/`animate` among the animation. We GROUP by kind
 # (insert after the last same-section statement) rather than impose a canonical
 # order, since assets differ on where the finish run sits relative to animation.
-_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim", "PosesStmt": "anim"}
+_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim", "RangesetStmt": "anim"}
 _KW_SECTION = {"finish": "finish", "joint": "anim", "animate": "anim"}
 
 

@@ -378,8 +378,11 @@ class Parser:
                 raise ParseError("unterminated shape body", t.line, t.col)
             if self._at_clip():
                 body += self.parse_clip()
-            elif self.at_word("poses") and self.peek(1).kind == "IDENT":
-                body.append(self.parse_poses())
+            elif self.at_word("rangeset") and self.peek(1).kind == "IDENT":
+                body.append(self.parse_rangeset())
+            elif self.at_word(*vocab.RANGESET_WORDS) and self.peek(1).kind == "IDENT" \
+                    and [self.peek(k).val for k in (2, 3)] == ["=", "["]:
+                raise ParseError(vocab.RANGESET_SYNTAX, self.peek().line, self.peek().col)
             else:
                 body.append(self.parse_shape_stmt())
             self._end_stmt()
@@ -486,11 +489,11 @@ class Parser:
         if self.at_sym(".") and self.peek(1).kind == "IDENT":
             raise ParseError(vocab.axis_of_instance(name, self.peek(1).val), t.line, t.col)
 
-    def parse_poses(self) -> A.Node:
-        """`poses NAME = [axis, axis over lo..hi, axis = value]`."""
-        t = self.next()  # poses
-        bad = ParseError(vocab.POSES_SYNTAX, t.line, t.col)
-        st = A.PosesStmt(t.line, t.col, name=self.next().val)
+    def parse_rangeset(self) -> A.Node:
+        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`."""
+        t = self.next()  # rangeset
+        bad = ParseError(vocab.RANGESET_SYNTAX, t.line, t.col)
+        st = A.RangesetStmt(t.line, t.col, name=self.next().val)
         for sym in "=[":
             if not self.at_sym(sym):
                 raise bad
@@ -499,7 +502,7 @@ class Parser:
             at = self.peek()
             if at.kind != "IDENT":
                 raise bad
-            axis = A.PoseAxis(at.line, at.col, name=self.next().val)
+            axis = A.RangesetAxis(at.line, at.col, name=self.next().val)
             self._no_member(axis.name, at)
             if self.at_word("over"):
                 self.next()

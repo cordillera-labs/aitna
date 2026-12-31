@@ -340,7 +340,7 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
-            StmtKind::Poses { .. } => {} // a pose is a number
+            StmtKind::Rangeset { .. } => {} // a pose is a number
             StmtKind::Break { subject, fracture } => {
                 self.expr(subject, scopes);
                 self.expr(fracture, scopes);

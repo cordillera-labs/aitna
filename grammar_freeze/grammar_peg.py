@@ -886,7 +886,7 @@ def p_animate(toks, i):
     return (('animate', name, domain, mode, period, rate, ease), j)
 
 
-def p_poses(toks, i):            # 'poses' NAME '=' '[' axis (',' axis)* ','? ']'
+def p_rangeset(toks, i):            # 'rangeset' NAME '=' '[' axis (',' axis)* ','? ']'
     """axis: NAME | NAME 'over' range | NAME '=' expr"""
     if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
         return None
@@ -910,7 +910,7 @@ def p_poses(toks, i):            # 'poses' NAME '=' '[' axis (',' axis)* ','? ']
             j += 1
         elif not is_op(toks[j], ']'):
             return None
-    return (('poses', toks[i + 1].val, axes), j + 1) if axes else None
+    return (('rangeset', toks[i + 1].val, axes), j + 1) if axes else None
 
 
 def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
@@ -1004,8 +1004,8 @@ def p_shape_def(toks, i):
     stmts = []
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
         clip = is_word(toks[j], 'clip')                  # no reserved word: a statement only here
-        poses = is_word(toks[j], 'poses')
-        r = p_clip(toks, j) if clip else p_poses(toks, j) if poses else p_shape_stmt(toks, j)
+        rangeset = is_word(toks[j], 'rangeset')
+        r = p_clip(toks, j) if clip else p_rangeset(toks, j) if rangeset else p_shape_stmt(toks, j)
         if not r:
             return None
         stmts += r[0] if clip else [r[0]]; j = r[1]

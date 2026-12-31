@@ -2453,11 +2453,19 @@ thing = shape {
 }
 """)
 
-NEG["E-PARSE a set of poses names no joint of an instance"] = ("E-PARSE", """
+NEG["E-PARSE a rangeset names no joint of an instance"] = ("E-PARSE", """
 s = shape {
   part a = cube(1)
-  poses q = [a.j]
+  rangeset q = [a.j]
 }
+""")
+for _w in ("poses", "motion", "mode", "moveset"):
+    NEG[f"E-PARSE `{_w}` in the place of `rangeset`"] = ("E-PARSE", f"""
+s = shape {{
+  part a = cube(1)
+  joint j = slide a to: (segment((0, 0, 0), (1, 0, 0))) -> d: ratio in 0..1 rest: 0
+  {_w} q = [j]
+}}
 """)
 NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
 thing = shape {

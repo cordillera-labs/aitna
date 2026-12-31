@@ -188,7 +188,7 @@ fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
 /// The poses, and the models that a param of the sweep builds in another shape.
 pub(super) struct Plan {
     poses: Vec<Pose>,
-    /// The poses of the box of ALL axes, for a shape with `poses`. Nobody promised them
+    /// The poses of the box of ALL axes, for a shape with `rangeset`. Nobody promised them
     /// ([`reach_advisories`]).
     reach: Vec<Pose>,
     sizes: Vec<AssetIR>,
@@ -422,7 +422,7 @@ pub(super) fn plan(
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
     let all = std::mem::replace(&mut out.plan.poses, promised);
-    if ir.poses.is_empty() {
+    if ir.rangesets.is_empty() {
         out.plan.poses.extend(all);
         return Ok(out.plan);
     }
@@ -432,7 +432,7 @@ pub(super) fn plan(
 }
 
 impl<'a> Planner<'a> {
-    /// The poses that the `poses` of the shape promise: the box of each set, and each axis in no set
+    /// The poses that the `rangeset` of the shape promise: the box of each set, and each axis in no set
     /// alone, over its range. The axes that a set does not name are at rest.
     fn promised(
         &mut self,
@@ -442,7 +442,7 @@ impl<'a> Planner<'a> {
     ) -> Result<(), String> {
         const GOLDEN: f64 = 0.6180339887498949;
         let ir = self.ir;
-        let named: HashSet<&str> = ir.poses.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
+        let named: HashSet<&str> = ir.rangesets.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
         for (name, a) in axes.iter().filter(|(n, _)| !named.contains(n.as_str())) {
             for i in 0..=samples.path {
                 let v = a.at(i as f64 / samples.path as f64);
@@ -451,7 +451,7 @@ impl<'a> Planner<'a> {
                 self.pose(d, j, format!("{name}={v:.2}"), sizes)?;
             }
         }
-        for set in &ir.poses {
+        for set in &ir.rangesets {
             // (name, the axis, its value while the others move)
             let mut own: Vec<(&str, Axis, f64)> = Vec::new();
             for a in &set.axes {
@@ -501,7 +501,7 @@ impl<'a> Planner<'a> {
                     if axis.driver { &mut drivers } else { &mut joints }.push((*name, v));
                     label.push(format!("{name}≈{v:.2}"));
                 }
-                self.pose(&drivers, &joints, format!("{} in `poses {}`", label.join(", "), set.name), sizes)?;
+                self.pose(&drivers, &joints, format!("{} in `rangeset {}`", label.join(", "), set.name), sizes)?;
             }
         }
         Ok(())
@@ -545,7 +545,7 @@ pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
         .keys()
         .filter(|d| ir.params.get(*d).is_none_or(|p| p.get("choice_labels").is_none()))
         .chain(ir.joints.iter().filter(|j| j.drivers.is_empty()).map(|j| &j.id))
-        .filter(|n| !axes.contains_key(*n) && ir.poses.iter().flat_map(|s| &s.axes).all(|a| a.name != **n))
+        .filter(|n| !axes.contains_key(*n) && ir.rangesets.iter().flat_map(|s| &s.axes).all(|a| a.name != **n))
         .map(String::as_str)
         .collect();
     open.sort_unstable();
@@ -878,7 +878,7 @@ pub(super) fn sweep(
     sweep_of(ir, locals, plan, &plan.poses, &|_, _| true, tier, ceiling, shapes)
 }
 
-/// The pairs that meet only in a pose that no `poses` states. `told` are the pairs that `W-CLASH`
+/// The pairs that meet only in a pose that no `rangeset` states. `told` are the pairs that `W-CLASH`
 /// has, or that it did not measure.
 pub(super) fn reach(
     ir: &AssetIR,
@@ -1171,7 +1171,7 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
 
 /// `I-REACH`: the pairs of [`reach`]. One row with their number, or with `list` one row for each.
 pub(super) fn reach_advisories(hits: &[Clash], list: bool) -> Vec<Advisory> {
-    const WHY: &str = "No `poses` and no clip states that pose, so nobody promised it";
+    const WHY: &str = "No `rangeset` and no clip states that pose, so nobody promised it";
     if list {
         let row = |c: &Clash| Advisory {
             code: "I-REACH".into(),
@@ -1363,22 +1363,22 @@ mod tests {
     }
 
     #[test]
-    fn a_set_of_poses_is_a_promise_and_the_rest_is_reach() {
+    fn a_rangeset_is_a_promise_and_the_rest_is_reach() {
         let codes = |r: &Review| -> Vec<String> {
             let mine = |c: &str| c == "W-CLASH" || c == "I-REACH";
             r.advisories.iter().filter(|a| mine(&a.code)).map(|a| a.code.clone()).collect()
         };
         for (lines, code) in [
-            ("poses a = [l, r = 0]\n  poses b = [r]", "I-REACH"),
-            ("poses both = [l, r]", "W-CLASH"),
-            ("poses a = [l, r = 1]", "W-CLASH"),
-            ("poses both = [l over 0..0.1, r over 0..0.1]", "I-REACH"),
-            ("poses a = [l]", "I-REACH"),
+            ("rangeset a = [l, r = 0]\n  rangeset b = [r]", "I-REACH"),
+            ("rangeset both = [l, r]", "W-CLASH"),
+            ("rangeset a = [l, r = 1]", "W-CLASH"),
+            ("rangeset both = [l over 0..0.1, r over 0..0.1]", "I-REACH"),
+            ("rangeset a = [l]", "I-REACH"),
         ] {
             let r = run(&arms(lines), Tier::Mechanism, true);
             assert_eq!((codes(&r), reasons(&r)), (vec![code.to_string()], vec![]), "{lines}");
             let msg = &r.advisories.iter().find(|a| a.code == code).unwrap().msg;
-            assert_eq!(msg.contains("in `poses "), code == "W-CLASH", "{msg}");
+            assert_eq!(msg.contains("in `rangeset "), code == "W-CLASH", "{msg}");
             // the `animation` tier plays the clips, and there is none
             assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
         }

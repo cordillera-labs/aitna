@@ -86,11 +86,12 @@ NEGATIVES = [
     ('clip with no =',         's = shape {\n  clip w { animate j once }\n}'),
     ('empty clip',             's = shape {\n  clip w = {\n  }\n}'),
     ('clip with a let',        's = shape {\n  clip w = {\n    animate j once\n    let a = 1\n  }\n}'),
-    ('poses with no list',     's = shape {\n  poses q = j\n}'),
-    ('empty poses',            's = shape {\n  poses q = []\n}'),
-    ('poses of a member',      's = shape {\n  poses q = [a.j]\n}'),
+    ('rangeset with no list',     's = shape {\n  rangeset q = j\n}'),
+    ('another word for it',    's = shape {\n  motion q = [j]\n}'),
+    ('empty rangeset',            's = shape {\n  rangeset q = []\n}'),
+    ('rangeset of a member',      's = shape {\n  rangeset q = [a.j]\n}'),
     ('animate of a member',    's = shape {\n  animate a.j once\n}'),
-    ('poses of a number',      's = shape {\n  poses q = [1]\n}'),
+    ('rangeset of a number',      's = shape {\n  rangeset q = [1]\n}'),
     ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 

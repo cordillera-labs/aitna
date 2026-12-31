@@ -457,10 +457,10 @@ def emit_stmt(s: A.Node) -> str:
             lines += ['  ' + c.text for c in _WEAVER.dangling(s.end_line)]
         body = '\n'.join(lines)
         return f'{s.name} = shape {{\n{body}\n}}'
-    if isinstance(s, A.PosesStmt):
+    if isinstance(s, A.RangesetStmt):
         axis = lambda a: (f'{a.name} over {emit(a.over)}' if a.over is not None else      # noqa: E731
                           f'{a.name} = {emit(a.value)}' if a.value is not None else a.name)
-        return f'poses {s.name} = [{", ".join(map(axis, s.axes))}]'
+        return f'rangeset {s.name} = [{", ".join(map(axis, s.axes))}]'
     if isinstance(s, A.ExprStmt):
         return emit(s.expr)      # retired at top level post-freeze; kept for completeness
     raise NotImplementedError(f'emit_stmt: {type(s).__name__}')
