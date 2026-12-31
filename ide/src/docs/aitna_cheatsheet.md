@@ -442,8 +442,10 @@ faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / 
                                   round wall WHOLE when it looks that way anywhere (the bore of a block too).
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
-s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
-s |> round(SEL, radius:r)         round just SEL; round(r) alone = all edges. `round` is an exact ARC,
+s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = each edge that turns
+                                  by more than 40°. The seam of two curved bodies that gets flatter on
+                                  its way is cut over its whole length when a part of it is over 40°
+s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edges as bevel(r). An exact ARC,
                                   so it takes no count of faces (`segments:` on it is E-ARG).
                                   A turn after the cut carries it: `post |> bevel(e, radius:0.02) |>
                                   rotx(0.25◌)`, with `e = (∂ (planar(normal:(0,0,1)) on post)) ∩

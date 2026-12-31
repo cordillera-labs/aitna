@@ -35,6 +35,8 @@ lever = shape {
   as wide as it can, for all edges of the call, and `W-CUT-NARROW` gives that width.
 - **A cut of all edges goes round a hub and its bar.** It moves the outline of the whole round wall. A cut of SOME edges can end in the
   middle of that wall, at an edge that stays sharp. It has no room there, and `W-CUT-WIDE` gives the place. Cut each solid before the union.
+- **A seam is cut over its whole length.** Where two round bodies meet, the seam between them can get flatter than 40° on its way. The
+  cut goes on round it. A seam that is flatter than 40° everywhere gets no cut.
 - **One call cuts edges that meet.** The first of two calls makes the other edge shorter, so the second call does not find it.
 
 ## Change it
@@ -46,7 +48,8 @@ lever = shape {
 ## Where it stops
 
 - When the message says that the kernel causes the limit, the shape can have room. This occurs beside a round wall when the
-  cut has only some of the edges, and where two round bodies touch at a flat angle. Cut the solids first, as above.
+  cut has only some of the edges, and where one round wall goes all the way round the end of a face, as between two round posts of
+  different heights that touch. Cut the solids first, as above.
 
 ## Mistakes
 
