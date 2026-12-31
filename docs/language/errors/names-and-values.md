@@ -57,7 +57,7 @@ turner = shape {
 - **`E-BIND`**, or a parse error at the second word of a line: the line starts with a new name, `lid = cube(0.1)`. Inside a `shape`, start it with
   `part`, `let` or `param`.
 - **`E-IMPORT`**: the file in `import "lib/parts" as p` does not exist, or two files import each other. The path starts at the folder of
-  the file that has the `import`, and `.aitna` is not written.
+  the file that has the `import`, and `.aitna` is not written. See [Import your own file](../controls/import.md).
 
 ## Values
 
