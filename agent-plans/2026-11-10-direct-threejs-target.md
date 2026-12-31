@@ -338,11 +338,7 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
-<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
-travel. What it refuses: a size or a place of a solid, a count, a condition, `where`, `hash`,
-=======
 travel. What it refuses: a size or a place of a solid, a condition, `where`, `hash`,
->>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
 `frame:`, an image, the look of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
@@ -430,8 +426,6 @@ This is headless Chromium with a software GPU on a shared machine with 4 cores a
 says something: the pick costs one frame. The search for the link is one compile longer than before (1.3 s
 native for this model, the worst one), and the lowerings of the witness take 1 s.
 
-<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
-=======
 **A livery** (BUILT 2026-12-31). `livery` of `strike_craft` is an index that functions turn into colours, and
 `condition` is an index that also gives the worn paint its copies. Three things made them wait:
 
@@ -453,7 +447,6 @@ these it is a build, because the ship then gets the parts that carry the worn pa
 
 This is headless Chromium with a software GPU, one run for each option. The worn hull as a shader and as a raster
 differ in 0.3 % of the pixels by more than 24 of 255, and the shader is sharper.
->>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
 ### 10.7 The paint below a decal, and the pieces of a `break` (BUILT 2026-12-31)
 
 `paint` of `breakable_crate` waited for a build, because the raster of its stencil held the paint too.
