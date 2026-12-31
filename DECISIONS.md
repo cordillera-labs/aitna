@@ -4268,6 +4268,10 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**The depth at rest is the true one (AF-486, 2026-12-31).** The rest pose is one pose, so both kernels search its deepest point by branch
+and bound. The points of `W-OVERLAP` missed the elbow: `chain_probe` has 0.0084 and 0.0149, and Rust read 0.0066 or less. Of 379
+programs, the rule adds the two pairs of `chain_probe` and changes no other verdict.
+
 **An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
 is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
 tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The

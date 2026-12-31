@@ -8569,3 +8569,15 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-486 — two links that bend at rest go into each other, and the review measures too little
+
+**Kind:** a report that is not made, in both kernels · found by a full bake of the test programs (2026-12-31)
+
+**STATUS — FIXED (2026-12-31), both kernels.** The rest pose takes its true depth.
+
+`chain_probe` turns three bars by 0, 0.2 and 0.4. By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier
+`animation` is 0.0066. Rust reported no pair, and Python reported the second one with 0.0097. `overlap_depth` reads the corners and the
+midpoints of the pieces of an edge between its proper crossings. The bars share a base, so the diagonal of the end face crosses the other
+face exactly at an edge. Rust saw no proper crossing there, and Python had float32 noise. With one bar moved by 13 mm to the side, Rust
+reported the second pair too.
