@@ -24,8 +24,8 @@ TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden", "dof_
 FILE = """let gain: Scalar = 0.5
 fn doubled(x: Scalar): Scalar = 2 * x * gain
 """
-HEAD = """  param a: Scalar in 0..1 = 0.25
-  param b: Scalar in -2..3 = 1
+HEAD = """  param a: ratio in 0..1 = 0.25
+  param b: ratio in -2..3 = 1
   param p: angle in 0..tau = 0
   param q: angle in 0..pi / 2 = 0
 """
@@ -53,20 +53,20 @@ CASES = [
     ("1 / b", ""), ("1 / a", ""), ("sqrt(b)", ""), ("asin(b)", ""), ("tan(p)", ""),
     ("atan2(a, b)", ""), ("0.5 * 1", ""), ("gain", ""),
     ("free * 2", "  param free: angle = 0\n"), ("n * 0.5", "  param n: count in 1..4 = 2\n"),
-    ("pick * 1", "  param pick: Scalar in <1, 2> = 1\n"),
-    ("far * 1", "  param far: Scalar in 0..a + 1 = 0\n"),
-    ("a * 1", "  where a + b < 1\n"), ("a * 1", "  where b < 4\n"),
+    ("pick * 1", "  param pick: ratio in <1, 2> = 1\n"),
+    ("far * 1", "  param far: ratio in 0..a + 1 = 0\n"),
+    ("a * 1", "  where a + b < 3\n"), ("a * 1", "  where b < 4\n"),
     # the unit of the joint: a share of a rail of length 2
     ("@slide r * 0.5", "  param r: ratio in 0..1 = 0\n"),
 ]
 
 
 def program(formula, lines):
-    kind = "hinge"
+    kind, to = "hinge", "(axis(segment((0, 0, 0), (0, 0, 2))))"
     if formula.startswith("@slide "):
-        kind, formula = "slide", formula[7:]
+        kind, to, formula = "slide", "(segment((0, 0, 0), (0, 0, 2)))", formula[7:]
     return (f"{FILE}t = shape {{\n{HEAD}{lines}  part base = cube(1)\n  part arm = cube(0.2)\n"
-            f"  joint j = {kind} arm to:(axis(segment((0, 0, 0), (0, 0, 2)))) -> x = {formula}\n}}\n")
+            f"  joint j = {kind} arm to:{to} -> x = {formula}\n}}\n")
 
 
 def joint(src):
