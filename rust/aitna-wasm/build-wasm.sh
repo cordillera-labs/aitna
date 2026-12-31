@@ -1,7 +1,11 @@
 #!/bin/sh
 # Build the aitna-wasm bundle for the IDE.
 #
-#   rust/aitna-wasm/build-wasm.sh [OUT_DIR]     (default: ide/src/wasm)
+#   rust/aitna-wasm/build-wasm.sh [OUT_DIR]            (default: ide/src/wasm)
+#   rust/aitna-wasm/build-wasm.sh --viewer [OUT_DIR]   (default: ide/src/wasm-viewer)
+#
+# `--viewer` builds the bundle of `<aitna-view>` (ide/src/view). It leaves out the entry points that
+# only the editor calls (Cargo.toml, feature `editor`), and it has a size baseline of its own.
 #
 # Steps: cargo (wasm32-unknown-unknown, profile
 # `wasm-release`) → wasm-bindgen (ES-module
@@ -24,7 +28,13 @@ set -eu
 
 here=$(dirname "$0")
 root=$(cd "$here/../.." && pwd)
-out=${1:-"$root/ide/src/wasm"}
+features= name=wasm
+if [ "${1:-}" = --viewer ]; then
+    shift
+    features=--no-default-features name=wasm-viewer
+    export AITNA_WASM_SIZE_BASELINE="${AITNA_WASM_SIZE_BASELINE:-$root/rust/aitna-wasm/wasm-viewer-size-baseline.json}"
+fi
+out=${1:-"$root/ide/src/$name"}
 profile=${AITNA_WASM_PROFILE:-wasm-release}
 # Cargo names the output directory after the profile (`dev` is the exception).
 target_dir="${CARGO_TARGET_DIR:-$root/rust/target}/wasm32-unknown-unknown/$profile"
@@ -44,7 +54,7 @@ fi
 
 cd "$root/rust"
 cargo build -p aitna-wasm --target wasm32-unknown-unknown \
-    --profile "$profile"
+    --profile "$profile" $features
 
 wasm-bindgen "$target_dir/aitna_wasm.wasm" --target web --out-dir "$out"
 raw=$(wc -c < "$out/aitna_wasm_bg.wasm")

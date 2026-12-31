@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { DirectScene } from "../../src/three-target.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const CLAY = { pbr: { name: "clay", pbrMetallicRoughness: {
   baseColorFactor: [0.5, 0.25, 0.1, 1], metallicFactor: 0.1, roughnessFactor: 0.8 } } };

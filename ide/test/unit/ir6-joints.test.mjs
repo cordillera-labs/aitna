@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { jointWorlds } from "../../src/pose.mjs";
+import { jointWorlds } from "../../shared/pose.mjs";
 
 // An IR 6.0 joint carries its EXACT pivot / axis / rest in `x` (ruling Q16)
 // beside their lowering. The pose port reads the lowering, so a 6.0 joint

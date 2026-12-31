@@ -3194,9 +3194,14 @@ pub fn review_with(
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
-                let swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
-                let (rows, left) = lean::lean(ir, &locals, Some(&plan), &swept.hits, ceiling);
-                advisories.extend(rows.iter().map(lean::advisory));
+                let mut swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
+                // `W-LEAN` names the correction, so it goes before a clash of the rest pose.
+                let moving: Vec<Clash> = swept.hits.iter().filter(|c| !c.still).cloned().collect();
+                let (rows, left) = lean::lean(ir, &locals, Some(&plan), &moving, ceiling);
+                let leaning: Vec<Advisory> = rows.iter().map(lean::advisory).collect();
+                let told = |c: &Clash| leaning.iter().any(|a| c.parts.iter().all(|p| a.parts.contains(p)));
+                swept.hits.retain(|c| !(c.still && told(c)));
+                advisories.extend(leaning);
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
                 out.clashes = swept.hits;
