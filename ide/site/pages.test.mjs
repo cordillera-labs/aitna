@@ -168,6 +168,47 @@ test("the seed of the cracks is a number with its own button", { timeout: 60_000
   await page.close();
 });
 
+test("a drag shows its values before it ends, also when the sliders are not ready", { timeout: 120_000 }, async () => {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.pictures = 0;
+    window.instant = [];
+    document.addEventListener("aitna-model", () => { pictures++; }, true);
+    document.addEventListener("aitna-instant", (e) => { instant = e.detail.names; }, true);
+    window.moved = (label, value) => {
+      const root = document.querySelector("aitna-view").shadowRoot;
+      const row = [...root.querySelectorAll(".row")].find((r) => r.querySelector("label[for]")?.textContent === label);
+      if (!row) return false;
+      const range = row.querySelector("input");
+      range.value = value;
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    };
+  });
+  // The hand never rests: a new value each 100 ms, and a build takes longer than that.
+  const drag = (label, from, done) => page.evaluate(async ([label, from, done]) => {
+    pictures = 0;
+    const until = performance.now() + 30_000;
+    for (let i = 0; performance.now() < until; i++) {
+      if (new Function(`return ${done}`)()) return true;
+      moved(label, from + (i % 40) / 200);
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return false;
+  }, [label, from, done]);
+  await page.goto(`${host}night_runner/`);
+  await page.waitForFunction(() => window.moved("Paint hue", 0.3), null, { timeout: 30_000 });
+  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "the hue waits for the end of the drag");
+  assert.ok(await drag("Nose length", 1, "pictures > 1"), "a slider of the shape shows nothing in the drag");
+  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "after another slider the hue waits again");
+  const busy = () => page.evaluate(() => !!document.querySelector("aitna-view").shadowRoot.querySelector(".layout.busy"));
+  assert.equal(await busy(), false, "the sign of a build stays");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("on a phone the picture stays above the controls, and it takes the fingers", { timeout: 60_000 }, async () => {
   const context = await browser.newContext({ ...devices["iPhone 13"] });
   const page = await context.newPage();
