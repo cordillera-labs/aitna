@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.001604827951026977,
+      "depth": 0.00160483,
       "parts": [
         "base",
         "guns"

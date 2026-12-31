@@ -95,7 +95,7 @@ fn a_cut_that_is_built_narrower_speaks() {
         (handle, "bevel(0.01)", None, false), // the cut passes the facet (AF-310)
         (notch, "bevel(0.01)", None, false),
         (pipes, "round(0.01)", None, false), // the outline of a whole wall moves (AF-312)
-        (pipes, "round(0.09)", Some("0.000432"), true), // no room, so the old rule holds
+        (pipes, "round(0.09)", Some("0.04986"), false), // the small pipe has a radius of 0.05
     ] {
         let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");

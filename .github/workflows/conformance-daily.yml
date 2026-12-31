@@ -1,0 +1,183 @@
+name: Aitna daily conformance
+
+# The two kernels on EVERY program: the test programs, those of `daily_only.txt` and the models of
+# the gallery. A pull request compares only the fixed set (`grammar_freeze/corpus.py`). A red run on
+# `main` opens or updates one issue. `release-cli-deb.yml` publishes only a tree with a green run here.
+#
+# For another branch: gh workflow run conformance-daily.yml --ref BRANCH
+
+on:
+  schedule:
+    - cron: '41 2 * * *'
+  # A change of the run itself runs it: `workflow_dispatch` works only for a workflow that `main` has.
+  pull_request:
+    paths:
+      - '.github/workflows/conformance-daily.yml'
+      - 'grammar_freeze/daily.py'
+  workflow_dispatch:
+    inputs:
+      fresh:
+        description: 'Bake the reference side of each program again, and do not use the stored one'
+        type: boolean
+        default: false
+
+concurrency:
+  group: aitna-conformance-daily-${{ github.ref }}
+  # a new commit of a pull request makes the run of the old one useless
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The reference side comes from a store in the cache. Its key is the source of the reference
+  # kernel and of the program, so a quiet day bakes a few programs and a change of the reference
+  # kernel bakes them all, in about 8 hours of one core.
+  compare:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: compare ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false        # each part says its own result
+      matrix:
+        part: ['1/4', '2/4', '3/4', '4/4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'          # the `bpy` wheel needs it
+      - run: python3 -m pip install numpy==2.5.3
+      - name: Install Blender
+        run: sudo env "PATH=$PATH" bash tools/blender/install.sh
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - uses: actions/cache/restore@v4
+        if: ${{ !inputs.fresh }}
+        with:
+          path: store
+          key: conformance-store-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: conformance-store-
+      # The limit is below that of the job: what was baked goes to the store, also after a stop.
+      - name: Bake what moved, and compare
+        timeout-minutes: 325
+        env:
+          AITNA_RUST_BIN: rust/target/release/aitna
+        run: python3 grammar_freeze/daily.py run --store store --part ${{ matrix.part }} --out store/verdict.json
+      - id: name
+        if: always()
+        run: echo "part=$(echo '${{ matrix.part }}' | cut -d/ -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: part-${{ steps.name.outputs.part }}
+          path: store
+          if-no-files-found: error
+          retention-days: 7
+
+  # The checks of the compiler that have no golden, with the models in them.
+  sources:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [names in our kernel, names in the reference, the checks with no golden]
+    env:
+      PYTHONPATH: .
+      AITNA_CORPUS: daily
+      AITNA_REFERENCE_STORE: /tmp/no-store        # these checks bake nothing
+      AITNA_RUST_BIN: ${{ github.workspace }}/rust/target/release/aitna
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: gates-release
+          save-if: false
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      # The law needs ONE kernel, and `ir` compares the two kernels on each program. So our kernel
+      # takes each site of each program. The reference compiles one large model for minutes, and a
+      # model has thousands of sites, so there it takes the test programs alone.
+      - name: A name does not change the result, each site
+        if: matrix.check == 'names in our kernel'
+        run: python3 -m aitna.test_naming_law --rust --full
+      - name: A name does not change the result, each site of the test programs
+        if: matrix.check == 'names in the reference'
+        env:
+          AITNA_CORPUS: fixed
+        run: python3 -m aitna.test_naming_law --full
+      - name: Both parsers refuse the same tokens
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
+        run: python3 -m grammar_freeze.token_insertion
+      - name: The parsers, the clauses, the imports and the diagnostics agree
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
+        run: |
+          rc=0
+          for g in oracle clause_binding "same_source_equiv --strict" import_equiv diag_surface; do
+            echo "::group::$g"; python3 -m grammar_freeze.$g || rc=1; echo "::endgroup::"
+          done
+          exit $rc
+      - name: Instance records, rest poses and the memo of a `fn`
+        if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
+        working-directory: rust
+        run: >-
+          cargo test --release --locked --no-fail-fast -p aitna-core
+          --test instance_records_equiv --test joint_rests --test fn_memo_corpus
+
+  report:
+    needs: [compare, sources]
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-*
+          path: parts
+      - name: One store from the parts
+        run: python3 grammar_freeze/daily.py merge store parts/part-*
+      - uses: actions/cache/save@v4
+        with:
+          path: store
+          key: conformance-store-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: The report
+        env:
+          SOURCES: ${{ needs.sources.result }}
+        run: |
+          rc=0
+          python3 grammar_freeze/daily.py report report.md parts/part-*/verdict.json > /dev/null || rc=1
+          if [ "$SOURCES" != success ]; then
+            printf '\nA job of `sources` (names, or the checks with no golden) is %s.\n' "$SOURCES" >> report.md; rc=1
+          fi
+          cat report.md; head -c 900000 report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: The issue of a red run on main
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULT: ${{ job.status }}
+        run: python3 tools/ci/conformance_runs.py issue "$RESULT" report.md

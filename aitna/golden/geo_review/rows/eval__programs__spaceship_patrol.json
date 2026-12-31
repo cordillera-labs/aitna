@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:dc8390d05a0c28320aa20ebd7a66e319aec27678988c40896c92de8473d05730",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "dc8390d05a0c28320aa20ebd7a66e319aec27678988c40896c92de8473d05730",
+  "rel": "aitna/eval/programs/spaceship_patrol.aitna"
+}
