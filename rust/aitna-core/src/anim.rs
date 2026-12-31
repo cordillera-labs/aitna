@@ -731,7 +731,7 @@ impl Clock {
     /// part of the name, because two files can have a shape of one name
     /// (`evaluator.py::clock_name`).
     pub(crate) fn name(src: &str, source: Option<&str>, shape: &str, param: &str) -> String {
-        let plain = crate::picks::plain(shape);
+        let plain = crate::vocab::plain(shape);
         let own = plain.rsplit('.').next().unwrap_or(&plain);
         match source.filter(|_| !crate::eval::in_entry_file(src)).and_then(|s| Path::new(s).file_stem()?.to_str()) {
             Some(file) => format!("{file}.{own}.{param}"),
@@ -4447,7 +4447,7 @@ fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
             Some([c(0)?, c(1)?, c(2)?])
         });
         out.insert(
-            crate::finish::mat_identity(m),
+            crate::ir::mat_identity(m),
             MaterialSample { emission, strength: f("emission_strength"), flow: f("flow") },
         );
     };

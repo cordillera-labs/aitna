@@ -474,19 +474,7 @@ struct Table {
     base_dir: Option<PathBuf>,
 }
 
-/// The material's IDENTITY — the `mid` token the evaluator minted and the IR wire
-/// carries (`spec/aitna_asset_ir.md` § "Material identity"). Two finishes share
-/// one slot exactly when their tokens are equal.
-///
-/// The fallback for a wire that carries no `mid` is the material's canonical
-/// JSON. That partition is COARSER — two `material(…)` calls with identical
-/// arguments collapse into one slot — but it keeps an older wire renderable.
-pub fn mat_identity(mdef: &Value) -> String {
-    match mdef.get("mid").and_then(Value::as_str) {
-        Some(s) if !s.is_empty() => s.to_string(),
-        _ => mdef.to_string(),
-    }
-}
+pub use crate::ir::mat_identity;
 
 /// The name of a material in an exported file: its `name:`, or else its `label`.
 fn name_of(mdef: &Value) -> Option<&str> {

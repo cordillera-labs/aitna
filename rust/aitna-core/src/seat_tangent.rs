@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::picks::text_of;
+use crate::ast::text_of;
 use crate::sem::{defmap, fold_v3, follow, letmap, scalar_fold, static_aabb, FoldVal};
 
 /// The transforms that keep the size and the form of a face.

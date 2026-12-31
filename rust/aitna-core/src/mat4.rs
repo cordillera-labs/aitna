@@ -6,7 +6,7 @@
 //! math and (later) the IR placement transforms build on it.
 
 use crate::exactnum::{self as XN, Exact, Num};
-use crate::pathmath::neumaier_sum;
+use crate::vecnorm::neumaier_sum;
 use num_rational::BigRational;
 use std::rc::Rc;
 

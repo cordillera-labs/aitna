@@ -41,8 +41,10 @@ let style_round: Scalar = 0.80           # how much of a corner the calm end of 
 let style_tile: Scalar = 0.42            # the side of a tile of the heat shield
 let style_tile_line: Scalar = 0.016
 let style_new_tiles: Scalar = 15         # how many tiles are newer
-let style_number: Scalar = 0.46          # the height of the hull number
-let style_number_at: Vec = (0, -6.72, -0.46)   # its aft lower corner on the drive
+# the marks: the height of the hull number on the drive, above a wing and on the head, and the diameter of the badge on the drive and the wing
+let style_number: Vec = (0.46, 0.52, 0.18)
+let style_badge: Vec = (0.53, 0.58, 0)
+let style_under: Scalar = 0.31           # the number below a wing
 let style_grain: Scalar = 0.24           # the size of a chip in worn paint
 let style_groups: Scalar = 1.3           # the length over which the wear comes and goes along an edge
 let style_wear_line: Scalar = 0.17       # how far the wear reaches from a panel line
@@ -96,6 +98,9 @@ fn pick(k: Scalar, a: Vec, b: Vec, c: Vec, d: Vec, e: Vec): Vec =
 fn base_of(k: Scalar): Vec = pick(k, survey_base, rescue_base, harbour_base, courier_base, dusk_base)
 fn block_of(k: Scalar): Vec = pick(k, survey_block, rescue_block, harbour_block, courier_block, dusk_block)
 fn line_of(k: Scalar): Vec = pick(k, survey_line, rescue_line, harbour_line, courier_line, dusk_line)
+# the marks have the colour with the most contrast: on the base colour, and on a block
+fn mark_on_base(k: Scalar): Vec = pick(k, survey_line, rescue_line, harbour_block, courier_block, dusk_line)
+fn mark_on_block(k: Scalar): Vec = pick(k, survey_line, (0.72, 0.70, 0.64), harbour_base, courier_line, dusk_base)
 
 # ---- materials with one look in each livery -----------------------------------
 let frame_metal: Material = material(base_colour: (0.075, 0.080, 0.088), metallic: 0.55, roughness: 0.48)
@@ -121,11 +126,9 @@ fn by_state(k: Scalar, fresh: Scalar, worn: Scalar, rust: Scalar, decay: Scalar)
 let sun_bleach: Vec = (0.40, 0.37, 0.32)
 fn faded(k: Scalar, paint: Vec): Vec = (1 - by_state(k, 0, 0.12, 0.22, 0.50)) * paint + by_state(k, 0, 0.12, 0.22, 0.50) * sun_bleach
 fn bared(k: Scalar): Vec = when_is(k, 1) * (0.24, 0.24, 0.235) + when_is(k, 2) * (0.17, 0.055, 0.016) + when_is(k, 3) * (0.12, 0.075, 0.045)
-# A wave repeats at 0.987 of its pitch (AF-293). This is the pitch of a wave that repeats at `period`.
-fn wave_pitch(period: Scalar): Scalar = period * 10 / (pi * pi)
 # WHERE THE WEAR SITS. `near` is 1 on a plane and 0 at the distance `reach` from it. It is the crest of a very
 # long wave, so it has one place on the ship.
-fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n)), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
+fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: 40, frame: frame(origin: o - 10 * n, normal: n)), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
 # Paint fails at an edge first. `edges` is 1 there, and it decides where the damage is. The noise only breaks the
 # edge up, and `groups` lets it come and go. The middle of a panel stays whole, also in decay.
 fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture, seed: Scalar): Texture = {
@@ -137,9 +140,68 @@ fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Textur
   let streaks: Texture = smoothstep(runs + 0.6 * groups, by_state(k, 1, 0.89, 0.86, 0.83), by_state(k, 2, 1.02, 0.99, 0.97))
   let stained: Texture = mix(faded(k, paint), grime, mask: by_state(k, 0, 0.36, 0.55, 0.60) * streaks)
   let bleed: Texture = mix(stained, 0.35 * faded(k, paint) + 0.65 * bared(k), mask: by_state(k, 0, 0.30, 0.70, 0.65) * smoothstep(damage, limit - 0.08, limit))
-  let chipped: Texture = mix(bleed, bared(k), mask: smoothstep(damage, limit, limit + 0.012))
+  let chipped: Texture = mix(bleed, bared(k), mask: min(k, 1) * smoothstep(damage, limit, limit + 0.012))
   result mix(chipped, (0.020, 0.019, 0.018), mask: by_state(k, 0, 0.72, 0.78, 0.82) * soot)
 }
+
+# ---- the marks: flat shapes, painted on a panel ----------------------------------
+# A mark is a decal: `finish` paints its shape on a flat face, so it adds no geometry. x is to the right and y is up,
+# as a viewer outside reads it. `ahead` is 1 when the bow is to the right, and -1 when it is to the left.
+fn both(s: Surface): Surface = s ∪ (s |> scale((-1, 1, 1)))
+# A digit is five rows of three cells, 1 high and 0.62 wide. A row is a number: 4 is the left cell, 2 the middle,
+# 1 the right. The last cell is on in each digit, so an empty cell takes its place there. The outer corners are cut.
+fn digit_rows(d: Scalar): Scalar = 75557 * when_is(d, 0) + 11111 * when_is(d, 1) + 71747 * when_is(d, 2) + 71717 * when_is(d, 3) + 55711 * when_is(d, 4)
+  + 74717 * when_is(d, 5) + 74757 * when_is(d, 6) + 71111 * when_is(d, 7) + 75757 * when_is(d, 8) + 75717 * when_is(d, 9)
+# the bits of row r, and the cell that takes the place k: itself when it is on, else the last one
+fn row_of(d: Scalar, r: Scalar): Scalar = mod(floor(digit_rows(d) / (10000 * when_is(r, 0) + 1000 * when_is(r, 1) + 100 * when_is(r, 2) + 10 * when_is(r, 3) + when_is(r, 4))), 10)
+fn cell(bits: Scalar, r: Scalar, x: Scalar, h: Scalar): Surface = {
+  let shown: Scalar = mod(floor(bits / (4 * when_is(x, 0) + 2 * when_is(x, 1) + when_is(x, 2))), 2)
+  result quad(0.62 / 3 * h, 0.2 * h) |> move((0.62 / 3 * h * (x * shown + 2 * (1 - shown) - 1), 0.2 * h * (2 - r * shown - 4 * (1 - shown)), 0))
+}
+fn digit_row(d: Scalar, r: Scalar, h: Scalar): Surface = {
+  let bits: Scalar = row_of(d, r)
+  result cell(bits, r, 0, h) ∪ cell(bits, r, 1, h) ∪ cell(bits, r, 2, h)
+}
+fn cut_corners(w: Scalar, h: Scalar, k: Scalar): Surface = polygon([(-w / 2 + k, -h / 2), (w / 2 - k, -h / 2), (w / 2, -h / 2 + k), (w / 2, h / 2 - k), (w / 2 - k, h / 2), (-w / 2 + k, h / 2), (-w / 2, h / 2 - k), (-w / 2, -h / 2 + k)])
+fn digit(d: Scalar, h: Scalar): Surface = (digit_row(d, 0, h) ∪ digit_row(d, 1, h) ∪ digit_row(d, 2, h) ∪ digit_row(d, 3, h) ∪ digit_row(d, 4, h)) ∩ cut_corners(0.62 * h, h, 0.13 * h)
+fn hull_number(value: Scalar, h: Scalar): Surface = (digit(floor(value / 10), h) |> move((-0.40 * h, 0, 0))) ∪ (digit(mod(value, 10), h) |> move((0.40 * h, 0, 0)))
+# THE SQUADRONS. Each figure fits a disc of diameter 1.
+let no_squadron: Vec3 = (0, 0, 0)
+let comets: Vec3 = (1, 0, 0)
+let swifts: Vec3 = (2, 0, 0)
+let moths: Vec3 = (3, 0, 0)
+let beacons: Vec3 = (4, 0, 0)
+let rams: Vec3 = (5, 0, 0)
+fn comet_figure(): Surface = (disc(0.15) |> move((0.17, -0.13, 0)))
+  ∪ polygon([(0.17, 0.05), (-0.13, 0.41), (0.03, -0.03)]) ∪ polygon([(0.08, 0.02), (-0.39, 0.22), (-0.005, -0.12)]) ∪ polygon([(0.02, -0.10), (-0.42, -0.05), (0.06, -0.25)])
+fn swift_figure(): Surface = polygon([(0, 0.42), (0.045, 0.32), (0.065, 0.19), (0.25, 0.14), (0.39, 0.0), (0.46, -0.24), (0.31, -0.09), (0.17, -0.03), (0.07, -0.05), (0.05, -0.17), (0.15, -0.46), (0, -0.25),
+  (-0.15, -0.46), (-0.05, -0.17), (-0.07, -0.05), (-0.17, -0.03), (-0.31, -0.09), (-0.46, -0.24), (-0.39, 0.0), (-0.25, 0.14), (-0.065, 0.19), (-0.045, 0.32)]) |> rotz(-38°, about: origin)
+fn moth_figure(): Surface = (both(polygon([(0.075, 0.15), (0.40, 0.27), (0.46, 0.08), (0.26, -0.04), (0.27, -0.33), (0.15, -0.36), (0.075, -0.14)]) ∖ (disc(0.055) |> move((0.31, 0.13, 0))))
+  ∪ both(polygon([(0.0, 0.20), (0.03, 0.20), (0.19, 0.42), (0.14, 0.43)]))) ∪ polygon([(-0.04, 0.24), (0.04, 0.24), (0.05, -0.10), (0, -0.40), (-0.05, -0.10)])
+fn beacon_figure(): Surface = polygon([(-0.15, -0.42), (0.15, -0.42), (0.085, 0.04), (-0.085, 0.04)]) ∪ (quad(0.30, 0.05) |> move((0, 0.095, 0))) ∪ (quad(0.13, 0.13) |> move((0, 0.20, 0)))
+  ∪ polygon([(-0.12, 0.29), (0.12, 0.29), (0, 0.44)]) ∪ both(polygon([(0.11, 0.22), (0.38, 0.32), (0.44, 0.10), (0.11, 0.18)]))
+fn ram_figure(): Surface = both((annulus(0.10, 0.20) |> move((0.235, 0.08, 0))) ∖ (quad(0.14, 0.12) |> move((0.13, 0.0, 0))) ∪ (disc(0.045) |> move((0.235, 0.08, 0))))
+  ∪ (polygon([(-0.12, 0.27), (0.12, 0.27), (0.105, -0.06), (0.055, -0.38), (-0.055, -0.38), (-0.105, -0.06)]) ∖ both(polygon([(0.03, 0.02), (0.085, 0.06), (0.08, 0.01)])))
+# THE BADGE is a disc, and its figure is a hole, so the paint of the ship shows in it. A `map` of no copies builds nothing, so only
+# the chosen figure costs time. A cut with an empty shape changes nothing (a `∪` with one loses the sort, AF-474)
+fn badge(k: Vec3, d: Scalar): Surface = (disc(0.5)
+  ∖ weld(map(count: floor(when_is(k.x, 1))) of { i: index -> comet_figure() })
+  ∖ weld(map(count: floor(when_is(k.x, 2))) of { i: index -> swift_figure() })
+  ∖ weld(map(count: floor(when_is(k.x, 3))) of { i: index -> moth_figure() })
+  ∖ weld(map(count: floor(when_is(k.x, 4))) of { i: index -> beacon_figure() })
+  ∖ weld(map(count: floor(when_is(k.x, 5))) of { i: index -> ram_figure() })) |> scale(d)
+# 1 for a squadron and 0 for none. It is the number of copies of a badge
+fn has_badge(k: Vec3): count = floor(min(k.x, 1))
+# CHIPS. The chips are cut from the shape of a mark, so the paint below shows. They grow with the condition, and a new ship has
+# none. `w` and `h` are the size of the mark
+fn chip(i: Scalar, k: Scalar, w: Scalar, h: Scalar, seed: Scalar): Surface = polygon([(0.5, -0.1), (0.3, 0.35), (-0.05, 0.2), (-0.4, 0.4), (-0.5, -0.05), (-0.15, -0.2), (0.1, -0.45)])
+  |> scale(by_state(k, 0.1, 0.09, 0.14, 0.19) * (0.35 + hash(i + 50 * seed, 11)) * h) |> rotz(1◌ * hash(i + 50 * seed, 12))
+  |> move((w * (hash(i + 50 * seed, 13) - 0.5), h * (hash(i + 50 * seed, 14) - 0.5), 0))
+fn chips(k: Scalar, w: Scalar, h: Scalar, seed: Scalar): Surface = weld(map(count: floor(10 * min(k, 1))) of { i: index -> chip(i, k, w, h, seed) })
+# the service marks: a warning triangle, a pointer and a lift point
+fn warning(h: Scalar): Surface = (polygon([(-0.58, -0.5), (0.58, -0.5), (0, 0.5)]) ∖ polygon([(-0.055, 0.16), (0.055, 0.16), (0.03, -0.20), (-0.03, -0.20)]) ∖ (disc(0.05) |> move((0, -0.32, 0)))) |> scale(h)
+fn pointer(h: Scalar): Surface = (polygon([(0, 0.25), (0.5, 0), (0, -0.25)]) ∪ (quad(0.5, 0.2) |> move((-0.2, 0, 0)))) |> scale(h)
+fn lift_point(h: Scalar): Surface = (annulus(0.40, 0.5) ∪ polygon([(-0.27, -0.02), (0, 0.28), (0.27, -0.02), (0.09, -0.02), (0.09, -0.27), (-0.09, -0.27), (-0.09, -0.02)])) |> scale(h)
 
 # ---- one panel of a wing, from span station x0 to x1 -----------------------------
 # The frame of a wing: x runs out along the span from the wing pin, y is forward, z is up.
@@ -222,6 +284,10 @@ wing_panel = shape {
   param tip: index in <0, 1> = 0
   param droop: angle in -0.4..0.4 = 0
   param end_cut: angle in -1.6..1.6 = 0
+  # the marks: the squadron, the hull number, and the side of the ship, because a number is not mirrored
+  param number: index in 0..99 = 27
+  param squadron: Vec3 in <no_squadron, comets, swifts, moths, beacons, rams> = swifts
+  param port: index in <0, 1> = 0
   let c: Scalar = character
   # span stations: the inner panel, then the tip panel
   let x0: Scalar = mixn(0.24, fold_x + fold_gap, tip)
@@ -248,16 +314,36 @@ wing_panel = shape {
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
   # the fields of one colour: kind 0 base, 1 block, 2 line
-  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> field(i) } }
-  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> under(i) } }
-  part coat = fields(0, fresh)
-  part coat_block = fields(1, fresh)
+  fn is_field(i: Scalar, kind: Scalar): Scalar = when_is(style_field(tip, i), kind) * (1 - when_is(i, 1) - when_is(i, 2))
+  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * is_field(i, kind))) of { k: index -> field(i) } }
+  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * is_field(i, kind))) of { k: index -> under(i) } }
+  # A decal needs a flat panel that is always there, and `planar` reads a face along an axis. So the ground of each mark is a part
+  # of its own, cut from the flat of the plating, made level, and then turned back to its slope. The paint hides the cut
+  let slope: Scalar = atan2(0.024, 1)
+  # the middle of the flat of the plating at span station x
+  fn flat_y(x: Scalar): Scalar = trail(x, c) + 0.673 * (lead(x, c) - trail(x, c))
+  # `side` is 1 above and -1 below. The outer face of the box is the face of the plating, so the marks lie on it
+  let flat_z: Scalar = thick_at(0) / 2 * cos(slope)
+  fn ground(side: Scalar, x: Scalar, w: Scalar, d: Scalar): Solid = box((x - flat_z * slope - w / 2, flat_y(x) - d / 2, min(0.05 * side, (flat_z + 0.0001) * side)), (x - flat_z * slope + w / 2, flat_y(x) + d / 2, max(0.05 * side, (flat_z + 0.0001) * side)))
+  # above: fields 1 and 2 of the inner panel, field 1 of the tip. Below: field 2 of the inner panel, field 1 of the tip
+  let mid_1: Scalar = (station(1) + station(2)) / 2
+  let ground_up: Solid = ground(1, mixn(station(2), mid_1, tip), mixn(0.76, 0.64, tip), mixn(0.60, 0.62, tip))
+  let mid_out: Scalar = mixn((station(2) + station(3)) / 2, mid_1, tip)
+  let ground_out: Solid = ground(-1, mid_out, mixn(0.35, 0.64, tip), mixn(0.60, 0.62, tip))
+  let upper_12: Solid = field(1) ∪ field(2)
+  let under_12: Solid = under(1) ∪ under(2)
+  part marked = ((upper_12 |> roty(-slope, about: origin)) ∩ ground_up) |> roty(slope, about: origin)
+  part marked_under = ((under_12 |> roty(slope, about: origin)) ∩ ground_out) |> roty(-slope, about: origin)
+  fn rest_up(shown: Scalar) = map(count: floor(shown)) of { k: index -> upper_12 ∖ (ground_up |> roty(slope, about: origin)) }
+  fn rest_out(shown: Scalar) = map(count: floor(shown)) of { k: index -> under_12 ∖ (ground_out |> roty(-slope, about: origin)) }
+  part coat = group([fields(0, fresh), rest_up(fresh * (1 - tip))])
+  part coat_block = group([fields(1, fresh), rest_up(fresh * tip)])
   part coat_line = fields(2, 1)
-  part glaze = glazes(0, fresh)
-  part glaze_block = glazes(1, fresh)
+  part glaze = group([glazes(0, fresh), rest_out(fresh * (1 - tip))])
+  part glaze_block = group([glazes(1, fresh), rest_out(fresh * tip)])
   part glaze_line = glazes(2, 1)
-  part coat_aged = group([fields(0, aged), glazes(0, aged)])
-  part coat_block_aged = group([fields(1, aged), glazes(1, aged)])
+  part coat_aged = group([fields(0, aged), glazes(0, aged), rest_up(aged * (1 - tip)), rest_out(aged * (1 - tip))])
+  part coat_block_aged = group([fields(1, aged), glazes(1, aged), rest_up(aged * tip), rest_out(aged * tip)])
   part tiles = map(count: 5) of { i: index -> hot(i) }
   let f0: Scalar = span_at(0.10)
   let f1: Scalar = span_at(0.90)
@@ -272,12 +358,45 @@ wing_panel = shape {
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_line: Material = material(base_colour: faded(condition, line_of(livery)), metallic: 0.05, roughness: 0.48)
-  let seams: Texture = smoothstep(pattern(wave, pitch: wave_pitch((x1 - x0) / mixn(5, 4, tip)), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.995)
+  let seams: Texture = smoothstep(pattern(wave, pitch: (x1 - x0) / mixn(5, 4, tip), frame: frame(origin: (x0 - 0.25 * (x1 - x0) / 5, 0, 0), normal: (1, 0, 0))), 0.86, 0.995)
   let runs: Texture = pattern(noise, pitch: 0.20, stretch: 12, frame: frame(origin: (0, 0, 0), normal: (0, 1, 0)))
   let no_soot: Texture = pattern(wave, pitch: 90, frame: frame(origin: (0, 0, 22), normal: (0, 0, 1)))
   finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
   finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, no_soot, seed), roughness: 0.68)
   finish spar with: core_dark
+  # above, as the pilot sees it: the number on the inner panel, one digit on each field, and the badge on the tip.
+  # Below, the side that faces out when the wings stand: the badge on the inner panel, and the number on the tip
+  let field_colour: Vec = mixn(1, 0, tip) * base_of(livery) + tip * block_of(livery)
+  let mark_colour: Vec = faded(condition, mixn(1, 0, tip) * mark_on_base(livery) + tip * mark_on_block(livery))
+  let marked_paint: Texture = aged_paint(condition, field_colour, seams, runs, no_soot, seed)
+  surface upper_face = planar(normal: (0, 0, 1)) on marked
+  surface under_face = planar(normal: (0, 0, -1)) on marked_under
+  # the edges of these panels lie against the plating, so only the outer face takes the paint
+  finish [marked, marked_under] with: core_dark
+  finish faces(marked, normal: (0, 0, 1)) with: material(base_colour: marked_paint, roughness: 0.48 + 0.20 * aged)
+  finish under_face with: material(base_colour: mixn(mixn(0.72, 0.90, tip), 1, aged) * marked_paint, roughness: 0.68)
+  let mark_paint: Material = material(base_colour: mark_colour, roughness: 0.55 + 0.15 * aged)
+  let tens: Scalar = floor(number / 10)
+  let units: Scalar = mod(number, 10)
+  # the port wing is the mirror image of this one, so its number is written the other way round here
+  let hand: Scalar = 1 - 2 * port
+  fn other_hand(s: Surface): Surface = s |> scale((hand, 1, 1))
+  fn worn(s: Surface, w: Scalar, h: Scalar, k: Scalar): Surface = s ∖ chips(condition, w, h, seed + k + 3 * tip)
+  # above, as the pilot sees it: one digit of the number on each of two fields of the inner panel, and the badge on the tip
+  let digit_step: Scalar = (x1 - x0) / 10
+  let above_number: Surface = other_hand(worn((digit(tens, style_number.y) |> move((-digit_step, 0, 0))) ∪ (digit(units, style_number.y) |> move((digit_step, 0, 0))), 3 * digit_step, style_number.y, 11))
+  let above_badge: Surface = worn(badge(squadron, style_badge.y), style_badge.y, style_badge.y, 12)
+  # below, the side that faces out when the wings stand: the top of each mark points to the end of the wing
+  let below_number: Surface = other_hand(worn(hull_number(number, style_under), 1.45 * style_under, style_under, 13)) |> rotz(-0.25◌, about: origin)
+  let below_badge: Surface = above_badge |> rotz(-0.25◌, about: origin)
+  # each panel has its own marks: a layout of no copies paints nothing
+  let numbers: Scalar = floor(1 - tip)
+  let badges: Scalar = floor(tip * has_badge(squadron))
+  surface up_number = linear(count: numbers, offset: 0.01) on upper_face of { above_number }
+  surface up_badge = linear(count: badges, offset: 0.01) on upper_face of { above_badge }
+  surface out_number = linear(count: numbers, offset: 0.01) on under_face of { below_number }
+  surface out_badge = linear(count: badges, offset: 0.01) on under_face of { below_badge }
+  finish [up_number, out_number, up_badge, out_badge] with: mark_paint
   finish coat with: paint_base
   finish coat_block with: paint_block
   finish coat_line with: paint_line
@@ -330,6 +449,9 @@ craft_wing = shape {
   param character: ratio in 0..1 = 0.5
   param livery: index in <0, 1, 2, 3, 4> = 0
   param condition: index in <0, 1, 2, 3> = 0
+  param squadron: Vec3 in <no_squadron, comets, swifts, moths, beacons, rams> = swifts
+  param number: index in 0..99 = 27
+  param port: index in <0, 1> = 0
   param seed: index = 0
   param tip_fold: Vec3 in <tips_meet, on_hull> = tips_meet
   # The order on the way to air. The arch opens the tips first and then lowers the wings. From the hull both move
@@ -412,8 +534,8 @@ craft_wing = shape {
   # each ram lies along +x from its foot
   part fold_barrel = map(count: 2) of { i: index -> ((rod((0.02, 0, 0), (0.70, 0, 0), 0.029) ∖ rod((0.10, 0, 0), (0.9, 0, 0), 0.022)) ∪ pin(0, 0, 0.029, -0.03, 0.03)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
   part fold_rod = map(count: 2) of { i: index -> (rod((0.14, 0, 0), (0.785, 0, 0), 0.015) ∪ plate(annulus(0.0165, 0.030) |> move((0.81, 0, 0)), -0.014, 0.014)) |> move((truss_len + fold_x - 0.95, ram_at(i, c), fold_z - 0.123)) }
-  part inboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 0, droop: 0.20 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
-  part outboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, tip: 1, end_cut: rib_cut, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
+  part inboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, squadron: squadron, number: number, port: port, tip: 0, droop: 0.20 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
+  part outboard = wing_panel(character: character, livery: livery, condition: condition, seed: seed, squadron: squadron, number: number, port: port, tip: 1, end_cut: rib_cut, droop: 0.12 * ease(atmosphere, 0.80, 0.98)) |> move((truss_len, 0, 0))
   joint draw = slide bolt to:(segment((0, 0, 0), (-0.13, 0, 0))) -> s = bolt_out
   joint swing = hinge truss to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> a = q
   joint level = hinge root on swing to:(axis(segment((truss_len, 1, 0), (truss_len, -1, 0)))) -> b = w - q
@@ -666,21 +788,6 @@ missile_box = shape {
 # ---- fittings ------------------------------------------------------------------
 # a cluster of four thrusters that looks along +x. It turns the ship in space
 fn thruster_quad() = group([block(0.11, 0.26, 0.26, 0.02), map(count: 4) of { i: index -> cone(0.030, 0.10, 0.052) |> move((0, 0, 0.17)) |> rotx(0.25◌ * i, about: origin) }])
-# THE HULL NUMBER. A digit is five rows of three cells, 1 high and 0.62 wide. A row is a number: 4 is the left
-# cell, 2 the middle, 1 the right. The last cell is on in each digit, so an empty cell takes its place there.
-fn digit_rows(d: Scalar): Scalar = 75557 * when_is(d, 0) + 11111 * when_is(d, 1) + 71747 * when_is(d, 2) + 71717 * when_is(d, 3) + 55711 * when_is(d, 4)
-  + 74717 * when_is(d, 5) + 74757 * when_is(d, 6) + 71111 * when_is(d, 7) + 75757 * when_is(d, 8) + 75717 * when_is(d, 9)
-fn row_of(d: Scalar, r: Scalar): Scalar = mod(floor(digit_rows(d) / (10000 * when_is(r, 0) + 1000 * when_is(r, 1) + 100 * when_is(r, 2) + 10 * when_is(r, 3) + when_is(r, 4))), 10)
-fn cell_on(d: Scalar, k: Scalar): Scalar = mod(floor(row_of(d, floor(k / 3)) / (4 * when_is(mod(k, 3), 0) + 2 * when_is(mod(k, 3), 1) + when_is(mod(k, 3), 2))), 2)
-fn cell_at(d: Scalar, k: Scalar): Scalar = k * cell_on(d, k) + 14 * (1 - cell_on(d, k))
-fn digit_cell(d: Scalar, k: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
-  box((x0, 0.62 / 3 * size * mod(cell_at(d, k), 3), 0.2 * size * (4 - floor(cell_at(d, k) / 3))), (x1, 0.62 / 3 * size * (mod(cell_at(d, k), 3) + 1), 0.2 * size * (5 - floor(cell_at(d, k) / 3))))
-fn digit_row(d: Scalar, r: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid = digit_cell(d, 3 * r, size, x0, x1) ∪ digit_cell(d, 3 * r + 1, size, x0, x1) ∪ digit_cell(d, 3 * r + 2, size, x0, x1)
-# `∪` joins the cells that touch, so the inner walls go
-fn digit(d: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Solid =
-  digit_row(d, 0, size, x0, x1) ∪ digit_row(d, 1, size, x0, x1) ∪ digit_row(d, 2, size, x0, x1) ∪ digit_row(d, 3, size, x0, x1) ∪ digit_row(d, 4, size, x0, x1)
-fn hull_number(value: Scalar, size: Scalar, x0: Scalar, x1: Scalar): Group = group([digit(floor(value / 10), size, x0, x1), digit(mod(value, 10), size, x0, x1) |> move((0, 0.80 * size, 0))])
-
 # ---- the ship -------------------------------------------------------------------
 strike_craft = shape {
   # 0 = space, the wings stand. 1 = flight in air, the wings are level. The clip moves it
@@ -691,12 +798,16 @@ strike_craft = shape {
   param livery: index in <0, 1, 2, 3, 4> = 0
   # 0 factory-fresh, 1 worn, 2 rust, 3 decay
   param condition: index in <0, 1, 2, 3> = 0
+  # the badge of the squadron, on the drive, the head and the wings. It changes paint and no solid
+  param squadron: Vec3 in <no_squadron, comets, swifts, moths, beacons, rams> = swifts
+  # the hull number, with two digits. It changes paint and no solid too
+  param number: index in 0..99 = 27
   # how the wings fold in space: the tips meet above the ship as an arch, or lie on its back
   param tip_fold: Vec3 in <tips_meet, on_hull> = tips_meet
   # the length of the neck. In space, distance keeps the crew and the sensors away from the drive. Rings and
   # tanks fill a longer neck. 14 is the giraffe
   param neck: distance in 2.4..14 = 3.5
-  # small differences of one craft: its number, one replaced panel, the newer tiles, the place of the wear.
+  # small differences of one craft: one replaced panel, the newer tiles, the place of the wear.
   # It moves no joint and no port
   param seed: index = 0
   # the antenna, and the gun below the bow
@@ -793,8 +904,25 @@ strike_craft = shape {
   let patch_zone: Solid = zone(patch_y, patch_y + mixn(style_step, 1.4, when_is(patch_at, 2))) ∩ box((min(0, 3 * patch_side), -9, -3), (max(0, 3 * patch_side), 9, 3))
   let shoulder_base: Solid = (upper ∖ shoulder_block) ∖ shoulder_line
   part patch = shoulder_base ∩ patch_zone
-  fn coat_form() = group([shoulder_base ∖ patch_zone, ((head_skin ∖ head_block) ∖ nose_zone) |> move(bow), (drive_skin ∖ drive_block) ∖ drive_line])
-  fn block_form() = group([upper ∩ shoulder_block, (head_skin ∩ head_block) |> move(bow), drive_skin ∩ drive_block])
+  # the ground of each mark: a flat piece of the plating on both flanks. A decal needs a flat panel that is always there, and the
+  # coats below come and go with the condition. The paint hides the cut
+  fn flank(y: Scalar, z: Scalar, w: Scalar, h: Scalar): Solid = box((-3, y - w / 2, z - h / 2), (3, y + w / 2, z + h / 2)) ∖ box((-0.7, -20, -3), (0.7, 20, 3))
+  # a calm hull is rounder and has less flat plating, so its marks are smaller, and the small number goes down beside the thruster
+  let settle: Scalar = min(2 * c, 1)
+  let number_h: Scalar = mixn(0.70, 1, settle) * style_number.x
+  let badge_d: Scalar = mixn(0.70, 1, settle) * style_badge.x
+  let number_z: Scalar = 0.025 - number_h / 2
+  let badge_z: Scalar = 0.06 - badge_d / 2
+  let number_ground: Solid = flank(-6.42, number_z, 0.74, 0.24 - 2 * number_z)
+  let badge_ground: Solid = flank((style_drive_block.x + style_drive_block.y) / 2 - badge_z * rake, badge_z, 1.4, 0.24 - 2 * badge_z)
+  let small_ground: Solid = flank(mixn(8.0, (style_head_block.x + style_head_block.y) / 2 - 0.18 * rake, settle), mixn(-0.10, 0.18, settle), mixn(0.30, 1.2, settle), 0.24)
+  let drive_field: Solid = drive_skin ∩ drive_block
+  let head_field: Solid = head_skin ∩ head_block
+  part number_panel = (drive_skin ∖ drive_block) ∩ number_ground
+  part badge_panel = drive_field ∩ badge_ground
+  part head_panel = (head_field ∩ small_ground) |> move(bow)
+  fn coat_form() = group([shoulder_base ∖ patch_zone, ((head_skin ∖ head_block) ∖ nose_zone) |> move(bow), ((drive_skin ∖ drive_block) ∖ drive_line) ∖ number_ground])
+  fn block_form() = group([upper ∩ shoulder_block, drive_field ∖ badge_ground, (head_field ∖ small_ground) |> move(bow)])
   part coat_line = group([upper ∩ shoulder_line, drive_skin ∩ drive_line])
   part nose_cap = (head_skin ∩ nose_zone) |> move(bow)
   # the heat shield: tiles below the waterline
@@ -830,7 +958,7 @@ strike_craft = shape {
   let pocket: Solid = box((1.40, -1.33, 0.37), (1.7, -1.07, 0.63))
   part sponsons = mirror(axis:x) of { ((slab(polygon([(-2.36, -0.62), (-2.10, -1.06), (-0.30, -1.06), (-0.04, -0.62), (-0.04, 0.66), (-0.32, 1.04), (-2.08, 1.04), (-2.36, 0.66)]), 1.0, 1.62) |> bevel(0.05 * style_edge)) ∖ shoulder(0)) ∖ pocket }
   # the cradle: the folded tip closes on it with a gap of 4 cm
-  part cradles = group([map(count: tip_fold.y) of { k: index -> weld(mirror(axis:x) of { box((-0.08, -3.00, 1.0), (0.08, -2.30, 1.366)) |> move((on_hull.x + hull_step(c), 0, 0)) }) ∖ shoulder(0) }])
+  part cradles = group([map(count: floor(tip_fold.y)) of { k: index -> weld(mirror(axis:x) of { box((-0.08, -3.00, 1.0), (0.08, -2.30, 1.366)) |> move((on_hull.x + hull_step(c), 0, 0)) }) ∖ shoulder(0) }])
   part sponson_bolts = mirror(axis:x) of { map(count: 2) of { j: index -> map(count: 5) of { i: index -> prism(6, 0.030, 0.04) |> roty(0.25◌) |> move((1.64, -2.23 + 2.06 * j, -0.50 + 0.27 * i)) } } }
   # covers over the hydraulic pumps, one before and one behind the root
   part pump_covers = mirror(axis:x) of { group([block(0.10, 0.34, 0.62, 0.025) |> move((1.47, -2.70, 0.02)), block(0.06, 0.20, 0.16, 0.015) |> move((1.45, -2.70, 0.52))]) }
@@ -851,11 +979,6 @@ strike_craft = shape {
   part filler = group([((cyl(0.10, 0.20) |> bevel(0.02 * style_edge)) |> move((-0.60, -1.52, 1.50))) ∖ shoulder(0), prism(6, 0.05, 0.04) |> move((-0.60, -1.52, 1.62))])
   # thrusters: two clusters on the head, two on the drive
   part thrusters = mirror(axis:x) of { group([thruster_quad() |> move((0.775, 7.72 + bow.y, -0.12)), thruster_quad() |> move((1.115, -6.50, 0.30))]) }
-  # the hull number reads from the left to the right on both sides
-  let craft_number: Scalar = mod(27 + 37 * seed, 100)
-  part number_starboard = hull_number(craft_number, style_number, 1.06, 1.066) |> move((0, style_number_at.y, style_number_at.z))
-  part number_port = hull_number(craft_number, style_number, 1.06, 1.066) |> rotz(0.5◌) |> move((0, style_number_at.y + 1.45 * style_number, style_number_at.z))
-
   # ---- the neck: a beam with its lines in the open ----
   let neck_end: Scalar = 3.4 + neck
   let neck_beam: Solid = loft([form(3.4, 0.36, -0.34, 0.32, 0.22, 0.22, 0.14, 0.14, 0), form(neck_end, 0.33, -0.32, 0.28, 0.20, 0.20, 0.13, 0.13, 0)], ruled: true)
@@ -899,7 +1022,8 @@ strike_craft = shape {
 
   # ---- moving units ----
   let glide: Scalar = travel_of(atmosphere)
-  part wings = mirror(axis:x) of { craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, seed: seed, tip_fold: tip_fold) |> move((root_x, -1.2, 0.5)) }
+  # the two sides differ in their marks alone. `port` is 1 on the port side, which is the mirror image
+  part wings = map(count: 2) of { side: index -> craft_wing(atmosphere: atmosphere, character: character, livery: livery, condition: condition, seed: seed, squadron: squadron, number: number, port: side, tip_fold: tip_fold) |> move((root_x, -1.2, 0.5)) |> scale((1 - 2 * side, 1, 1)) }
   part tail = mirror(axis:x) of { radiator(tilt: mixn(1.36, 0.72, glide), span_len: mixn(1.0, 1.55, c), root_len: 1.5, rake: mixn(0.10, 1.15, c)) |> move((0.60, -5.95, 1.15)) }
   part low_radiators = mirror(axis:x) of { radiator(tilt: mixn(-1.25, 0.70, glide), span_len: 0.95, root_len: 1.2, rake: mixn(0.05, 0.32, c)) |> move((0.62, -5.78, -1.02)) }
   part steering = mirror(axis:x) of { steer_nozzle(down: 0.42 * ease(atmosphere, 0.55, 0.95)) |> move((0.84, -7.69, -0.62)) }
@@ -938,6 +1062,48 @@ strike_craft = shape {
   let soot: Texture = smoothstep(pattern(wave, pitch: 48, frame: frame(origin: (0, -6.3, 0), normal: (0, -1, 0))) + 0.10 * pattern(noise, pitch: 0.35), 0.545, 0.64)
   finish coat_aged with: material(base_colour: aged_paint(condition, base_of(livery), seams, runs, soot, seed), roughness: 0.68)
   finish coat_block_aged with: material(base_colour: aged_paint(condition, block_of(livery), seams, runs, soot, seed), roughness: 0.68)
+  let aged_base: Texture = aged_paint(condition, base_of(livery), seams, runs, soot, seed)
+  let aged_block: Texture = aged_paint(condition, block_of(livery), seams, runs, soot, seed)
+  finish number_panel with: material(base_colour: aged_base, metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
+  finish [badge_panel, head_panel] with: material(base_colour: aged_block, metallic: 0.05 * fresh, roughness: 0.48 + 0.20 * aged)
+  # THE MARKS on the hull. Each reads from the left to the right on both sides, and the badge looks ahead
+  let on_base: Material = material(base_colour: faded(condition, mark_on_base(livery)), roughness: 0.55 + 0.15 * aged)
+  let on_block: Material = material(base_colour: faded(condition, mark_on_block(livery)), roughness: 0.55 + 0.15 * aged)
+  surface drive_right = planar(normal: (1, 0, 0)) on number_panel
+  surface drive_left = planar(normal: (-1, 0, 0)) on number_panel
+  surface block_right = planar(normal: (1, 0, 0)) on badge_panel
+  surface block_left = planar(normal: (-1, 0, 0)) on badge_panel
+  surface head_right = planar(normal: (1, 0, 0)) on head_panel
+  surface head_left = planar(normal: (-1, 0, 0)) on head_panel
+  let worn_number: Surface = hull_number(number, number_h) ∖ chips(condition, 1.45 * number_h, number_h, seed)
+  surface number_right = worn_number on drive_right @ center
+  surface number_left = worn_number on drive_left @ center
+  fn squadron_badge(ahead: Scalar): Surface = (badge(squadron, badge_d) |> scale((ahead, 1, 1))) ∖ chips(condition, badge_d, badge_d, seed + 1)
+  surface badge_right = linear(count: has_badge(squadron), offset: 0.01) on block_right of { squadron_badge(1) }
+  surface badge_left = linear(count: has_badge(squadron), offset: 0.01) on block_left of { squadron_badge(-1) }
+  surface small_right = hull_number(number, style_number.z) on head_right @ center
+  surface small_left = hull_number(number, style_number.z) on head_left @ center
+  finish [number_right, number_left] with: on_base
+  finish [badge_right, badge_left, small_right, small_left] with: on_block
+  # few service marks, on the fittings: where to turn the handle of the hatch, where a crane lifts the ship, and the pumps under pressure
+  surface plate_right = planar(normal: (1, 0, 0)) on sponsons
+  surface plate_left = planar(normal: (-1, 0, 0)) on sponsons
+  surface hatch_right = planar(normal: (1, 0, 0)) on hatch
+  surface hatch_left = planar(normal: (-1, 0, 0)) on hatch
+  surface pump_right = planar(normal: (1, 0, 0)) on pump_covers
+  surface pump_left = planar(normal: (-1, 0, 0)) on pump_covers
+  let lifts: Surface = (lift_point(0.17) |> move((0.90, -0.60, 0))) ∪ (lift_point(0.17) |> move((-0.90, -0.60, 0)))
+  surface lift_right = lifts on plate_right @ center
+  surface lift_left = lifts on plate_left @ center
+  surface turn_right = (pointer(0.20) |> move((-0.08, 0, 0))) on hatch_right @ center
+  surface turn_left = ((pointer(0.20) |> scale((-1, 1, 1))) |> move((0.08, 0, 0))) on hatch_left @ center
+  surface pump_mark_right = warning(0.15) on pump_right @ center
+  surface pump_mark_left = warning(0.15) on pump_left @ center
+  let stencil_paint: Material = material(base_colour: (0.62, 0.58, 0.48), roughness: 0.65)
+  let caution_paint: Material = material(base_colour: (0.72, 0.16, 0.012), roughness: 0.6)
+  finish [lift_right, lift_left] with: stencil_paint
+  finish [turn_right, turn_left] with: material(base_colour: faded(condition, base_of(livery)), roughness: 0.6)
+  finish [pump_mark_right, pump_mark_left] with: caution_paint
   finish coat with: paint_base
   finish coat_block with: paint_block
   finish coat_line with: paint_line
@@ -957,8 +1123,6 @@ strike_craft = shape {
   finish cables with: pipe_metal
   finish filler with: pipe_metal
   finish thrusters with: frame_metal
-  finish number_starboard with: paint_line
-  finish number_port with: paint_line
   finish scoop_lips with: bare_metal
   finish vent_slats with: bare_metal
   finish sponsons with: frame_metal

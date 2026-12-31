@@ -12,6 +12,7 @@
 //! read, and `libm` gives the powers, so the command and the browser choose the same sizes.
 
 use crate::atlas::{self, area2, bary, group_of, interp2, interp3, project, Tri};
+use crate::detail::Level as Detail;
 use crate::texbake;
 use std::collections::HashMap;
 
@@ -28,7 +29,14 @@ pub struct Budget {
     pub file: u64,
     /// The most columns of one raster.
     pub side: u32,
+    /// A material that loses less than [`Budget::loss`] at its first size can take a smaller one.
+    pub shrinks: bool,
 }
+
+/// The [`Budget::loss`] of `--texture-detail low`: twice the one of `standard`.
+pub const LOSS_LOW: f64 = 10.0;
+/// The [`Budget::loss`] of `--texture-detail high`: half the one of `standard`.
+pub const LOSS_HIGH: f64 = 2.5;
 
 impl Budget {
     /// An export with no target, or for a viewer: the full detail.
@@ -37,6 +45,7 @@ impl Budget {
         memory: 128 << 20,
         file: 16 << 20,
         side: texbake::FINE_MAX_PX,
+        shrinks: false,
     };
 
     /// An export for a game engine, which shows many models at once. The engine makes every
@@ -46,7 +55,18 @@ impl Budget {
         memory: 64 << 20,
         file: 16 << 20,
         side: 2048,
+        shrinks: false,
     };
+
+    /// These limits at `--texture-detail`. The budget of the file stays, so `high` asks for more
+    /// and the report names what the budget holds back.
+    pub fn at(self, detail: Detail) -> Budget {
+        match detail {
+            Detail::Low => Budget { loss: LOSS_LOW, shrinks: true, ..self },
+            Detail::Standard => self,
+            Detail::High => Budget { loss: LOSS_HIGH, ..self },
+        }
+    }
 }
 
 impl Default for Budget {
@@ -623,6 +643,7 @@ mod tests {
     #[test]
     fn the_budget_goes_to_the_material_that_loses_the_most() {
         let b = Budget {
+            shrinks: false,
             loss: 5.0,
             memory: 60,
             file: 100,
@@ -651,6 +672,7 @@ mod tests {
     #[test]
     fn the_file_is_a_limit_of_its_own() {
         let b = Budget {
+            shrinks: false,
             loss: 5.0,
             memory: 1000,
             file: 30,
