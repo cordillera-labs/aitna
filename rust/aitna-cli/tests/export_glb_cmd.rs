@@ -1062,6 +1062,90 @@ fn a_decal_has_its_own_alpha_and_its_composed_colour() {
     assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
 }
 
+/// Are two documents equal, but for the last digits of their numbers?
+fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::{Array, Object};
+    match (a, b) {
+        (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b)),
+        (Object(a), Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| near(v, w)))
+        }
+        _ => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 1e-5,
+            _ => a == b,
+        },
+    }
+}
+
+/// A selector of a round wall with no `axis:` has the axis of its host, also when the host is turned
+/// in its part (AF-483). So the file is the one of the selector that states the axis.
+#[test]
+fn the_wall_of_a_turned_part_has_its_own_axis() {
+    let export = |name: &str, part: &str, wall: &str, mark: bool| {
+        let paint = "material(base_colour: (0.8, 0.1, 0.1), roughness: 0.4)";
+        let paints = if mark {
+            format!("surface m = quad(0.2, 0.1) on ({wall} on p) @ (75%, 50%)\n  finish m with: {paint}")
+        } else {
+            format!("finish ({wall} on p) with: {paint}")
+        };
+        let src = format!(
+            "a = shape {{\n  part p = {part}\n  finish p with: material(roughness: 0.7)\n  {paints}\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{part}: {stderr}");
+        file.unwrap()
+    };
+    let y = "axis: (0, -1, 0)"; // where the turn puts +Z
+    for (k, (part, head, args, marks)) in [
+        (
+            "cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))",
+            "cylindrical",
+            "",
+            true,
+        ),
+        (
+            "cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)",
+            "cylindrical",
+            "",
+            false,
+        ),
+        ("cone(0.2, 0.4) |> rotx(0.25◌)", "conical", "", false),
+        (
+            "cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))",
+            "cylindrical",
+            "facing: inward",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for mark in [false, true].into_iter().filter(|m| !m || marks) {
+            let own = export(
+                &format!("own{k}{mark}"),
+                part,
+                &format!("{head}({args})"),
+                mark,
+            );
+            let sep = if args.is_empty() { "" } else { ", " };
+            let said = format!("{head}({args}{sep}{y})");
+            let want = export(&format!("said{k}{mark}"), part, &said, mark);
+            // the turn leaves 6e-17 on the axis, and the UV of a mark reads the axis
+            let (a, b) = (glb_json(&own).0, glb_json(&want).0);
+            assert!(
+                if mark { near(&a, &b) } else { own == want },
+                "{part}, a mark: {mark}"
+            );
+            // the wall has another material than the caps
+            assert_eq!(
+                a["meshes"][0]["primitives"].as_array().unwrap().len(),
+                2,
+                "{part}"
+            );
+        }
+    }
+}
+
 /// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
 #[test]
 fn a_layout_of_no_copies_makes_nothing_on_a_face() {
