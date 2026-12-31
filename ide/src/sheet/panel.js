@@ -12,7 +12,7 @@
  *   host.apply(overrides) -> names of the locked parameters it did not change
  *   host.toggleWide()
  */
-import { hasPicks } from "../picks/picks.js";
+import { hasPicks } from "../../shared/picks.js";
 import { describeVariant } from "../variants.js";
 import { buildSheet } from "./engine.js";
 import { captionOrder, parseSeed, planSheet, sheetMode, SHEET_COUNTS, valueText } from "./sampler.js";

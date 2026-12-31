@@ -216,7 +216,7 @@ if _REPO_BOOTSTRAP not in sys.path:
 
 # Reused UNMODIFIED from mesh_equiv — pure, generic, no mesh-specific behavior.
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, target_files, slug_of, _write_json,
+    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
 )
 
 from aitna import ast as A                      # noqa: E402
@@ -968,7 +968,8 @@ def main(argv: list) -> int:
         except RB.StaleBinary as ex:
             print(f"anim_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_recs, r_errs, unavailable = rust_anim(binary, REPO)
+        with graded_root() as root:
+            r_recs, r_errs, unavailable = rust_anim(binary, root)
     # `parse_anim_ndjson` keeps every envelope key but `aitna_anim`/`path`, so
     # the `"ms"` field the CLI now stamps rides along inside each record —
     # pull it out here rather than touch that function's contract.

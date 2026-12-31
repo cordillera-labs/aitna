@@ -23,7 +23,7 @@
  * writes the depth of X where a cap won.
  *
  * A UNIT is a skin that closes: a part of the direct viewport, or a fragment of a piece of
- * a `break` (`view/explosion.js`), whose file has one mesh for each of its materials.
+ * a `break` (`shared/explosion.js`), whose file has one mesh for each of its materials.
  */
 import * as THREE from "three";
 
