@@ -6995,16 +6995,44 @@ program of more than 8 s left too, unless it holds a past difference that no sho
 differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
 `break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
 `solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
-take 186 s on 4 cores, and they took 950 s.
+took 186 s on 4 cores on that day, and 950 s before.
+
+### The fixed set is small programs, each aimed at one thing (RULED 2026-12-31)
+
+The user, 2026-12-31: "Regular PRs should be running a focused suite of dedicated regression test models aimed at specific
+features, compositions, and interactions", and on the programs of the eval rounds: "they were written to exercise the syntax of
+a specific feature and are typically quite minimal. So they are actually a much better source of focused test models. Granted, a
+real test model could be potentially even more focused and small."
+
+So the eval programs stay. The measure showed where the cost was: 24 of 334 programs took 241 of 411 core-seconds, and the programs
+that repeat others took 17. Fifteen of the slow ones moved to the daily run, and small programs reach the same code:
+
+- `soft_chain_probe`, `soft_offset_probe`, `soft_shrink_probe`, `soft_weld_probe`, `baked_paint_probe` and `mark_row_probe` replace them.
+  Two past changes of the kernels moved only slow programs: one function for a tree of blends (#133), and marks of any flat shape.
+  Both move the new programs, which was the condition for the change.
+- `together_*` is the first program of each page of `docs/language/together`. The PAGE is the source (`gen_docs_programs.py`), so
+  an interaction that the docs promise is one that both kernels agree on. The first run found a fault of the reference (AF-497), and
+  a small program for a fault that only `sensor_tower` showed: Blender's exact solver drops faces, here where a cutter ends flush.
+- One program for each of seven repaired defects. Coverage does not prove that a defect is SEEN: with an old defect put back, the
+  complete fixed set of that day stayed green for six of ten. For five of the six a Rust test went red. For AF-310, a cut that
+  stops at a facet, no `aitna-core` test did, and none of the ten `aitna-cli` test files of the check.
+- `rust/aitna-core/tests/small_programs.rs` has numbers that geometry gives and no build, because a comparison of two kernels is
+  blind to a defect that both have.
+
+What it does not give is much time: the eight gates take 186 s on 4 cores, and with the set before they took 204 s, one run after
+the other on the same machine. The recorded seconds of a program are no share of that time. Most of what is left is the start and
+the reference side of each program, so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
+
+A new program shows ONE thing, and its first line says what. Measure its time: a small program is not always a fast one. The first
+`baked_paint_probe` took 30 s, because the comparison calculates each texel of a noise in Python, and it takes 2 s with a `wave`.
 
 WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
 `chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
 So a row of the index says which inputs its golden was really baked from (`baked`), and the daily run bakes a row where that is old.
 
-Five past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
+Four past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
 small program that shows it. The daily run alone holds them, and a small program for one of them is welcome:
 
-- Blender's exact solver drops faces on some placements (`sensor_tower`; RESEARCH).
 - A turn breaks the coincident faces of a boolean (`octopod_strider`; RESEARCH).
 - A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (`night_runner`; RESEARCH).
 - The Blender mesh folds a flat face when an operand has faces on one plane (`stewart_platform`; TECH_DEBT).

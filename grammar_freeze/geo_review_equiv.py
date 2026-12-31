@@ -343,7 +343,7 @@ DIVERGENCE_REASONS = {
         "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
     "flush-cut":
         "the reference has another solid: Blender's exact solver drops faces where a cutter ends flush with the plate "
-        "(`mesh_equiv.py`, `_FLUSH_CUT`). So the pocket of the inlay is not cut everywhere, and its rest flickers and "
+        "(`mesh_equiv.py`, `_FLUSH_CUT`). So the pocket of the inlay is not cut everywhere, and its rest "
         "overlaps with the inlay. The port has the pocket.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
@@ -481,10 +481,6 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-ZFIGHT', ('inlay', 'top')):
-        'flush-cut',
-    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-ZFIGHT', ('top',)):
-        'flush-cut',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
