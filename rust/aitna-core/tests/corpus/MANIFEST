@@ -270,6 +270,7 @@ eval__programs__mark_shapes.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
 eval__programs__mast_platform.aitna ACCEPT
 eval__programs__mathfn_probe.aitna ACCEPT
+eval__programs__mechanism_probe.aitna ACCEPT
 eval__programs__millipede_declared.aitna ACCEPT
 eval__programs__millipede_drone.aitna ACCEPT
 eval__programs__mining_crawler.aitna ACCEPT
@@ -293,6 +294,7 @@ eval__programs__orbital_ring.aitna ACCEPT
 eval__programs__ornithopter_drone.aitna ACCEPT
 eval__programs__overlap_relief_probe.aitna ACCEPT
 eval__programs__own_clock_probe.aitna ACCEPT
+eval__programs__paint_probe.aitna ACCEPT
 eval__programs__pan_tilt_camera.aitna ACCEPT
 eval__programs__pan_tilt_sentry.aitna ACCEPT
 eval__programs__panel_probe.aitna ACCEPT

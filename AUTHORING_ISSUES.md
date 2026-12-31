@@ -8854,7 +8854,7 @@ their own.
 **STATUS — FIXED (2026-12-31).** Held by `texbake.rs::a_shared_expression_gives_the_same_bits`. No byte of a file changes.
 
 A `let` that a design uses in three layers is three equal subtrees after the design runs. The worn hull had 36 pattern leaves, and
-19 of them were different, but the bake found the value of each of the 36 for each sample. `texbake::Shared` finds each distinct
+19 of them were different, but the bake found the value of each of the 36 for each sample. `texeval::Shared` finds each distinct
 subtree once. Where a mask is 0, `mix` reads its first operand only.
 
 The search tries the sizes of a raster from the smallest. For each one it made the charts again, with their fold test, and it sorted
