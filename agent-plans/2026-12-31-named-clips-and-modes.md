@@ -337,3 +337,26 @@ So the pose at `t` is a function of `t` and of the program. No clip reads the en
 **Open.** A sequence in a sequence (a cycle is an error if it is legal). The steps `close` and `lift` are in the export as
 animations of their own; an author can want that or not. Two clips that overlap ("lift starts before the jaws are shut")
 have no spelling, and none is planned until a model needs it.
+
+### 10.1 Results (round r62, 2026-12-31)
+
+Ten authors in clean sessions (Haiku and Sonnet), with one question for each. Four read a program, and six wrote a landing gear with
+`extend` and `retract`. Nobody ran the checker, and the programs were read, not played.
+
+| Question | Result |
+|---|---|
+| Read `clip grab = [close, lift]` (2) | Both read "one after the other", with the right values. Both named "at once" as the other reading; one was 70 % sure. |
+| Read `sequence grab = [close, lift]` (2) | Both read it right, and neither named "at once". |
+| Write with a clip list (2) | One wrote the lists. The other wrote no list and held the values with `ease: stops(…)`. |
+| Write with `sequence`, **with no rule for the start** (2) | One wrote the lists and expected a report of a jump in `retract`. The other wrote no sequence, for the same reason: "nothing says how to hold one elsewhere". |
+| Guess a spelling (2) | Both wrote a line `then` between the `animate` lines of one clip. |
+
+1. **The word helps.** `sequence` removes the reading "at once".
+2. **The rule of the starting value is necessary in the docs.** The docs of the round did not have it. Three of the four authors
+   with a list stopped at the same point: how does `retract` begin with the leg out? The rule gives the answer, and the page
+   must show `retract` as its example.
+3. **The docs must also say:** a clip and a sequence stand in the body of the shape; a range can go down (`over 1.2..0` with
+   `once`); `over` can be absent, and the motion then takes the full range; the rule "a joint that a clip does not name is at
+   rest" is for a clip that plays alone.
+4. **`then` between lines was the guess of both free authors.** The ruling is `sequence`. `then(e1, e2)` is an ease
+   already, so a second `then` has two meanings. Blocks with no name in a sequence are nearest to that guess (a question to the user).
