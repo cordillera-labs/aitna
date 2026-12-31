@@ -6550,7 +6550,12 @@ chest and got four equal reviews. Only the equal text showed that no setting was
 
 **Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+**STATUS — FIXED (2026-12-31), in both kernels.** A chart whose pieces lie apart is cut at the empty strips between
+them, and the cut stays only when the raster gets finer or smaller by it. The repro below has texels of 0.22 mm now, as the two
+parts have. A cut never goes through a face, so it makes no seam. Held by `far_pieces_of_a_part_are_charts_of_their_own`
+(`atlas.rs`) and `rp_far_pieces` (render parity).
+
+The finding: the two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
 groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
 chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
 its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
@@ -6563,7 +6568,7 @@ as two parts: 0.22 mm.
 The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
 changes `aitna/bpy/bake.py` too. No lint is necessary then.
 
-**Work-around.** Make a part for each piece.
+**Work-around in 0.2.0.** Make a part for each piece.
 
 ---
 

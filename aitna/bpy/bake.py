@@ -549,6 +549,95 @@ def _pack(charts, lam, n, rows):
     return at if y + shelf <= rows else None
 
 
+def _fit(charts, fixed, max_px, max_rows, most=0):
+    """`atlas::Sizing::fit`: `(columns, rows, scale, places)` of a raster that holds `charts`."""
+    by_texel = max_rows is not None
+
+    def fits(lam, n):
+        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
+
+    if fixed:
+        n = fixed
+    elif by_texel:
+        n = MIN_PX
+        while n < max_px and not fits(1.0, n):
+            n *= 2
+    else:
+        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
+                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
+        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
+        n = 1
+        while n < side:
+            n <<= 1
+        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
+        while n < most and not fits(1.0, n):    # a long thin chart needs more than its area
+            n *= 2
+    hi, tries = 1.0, 0
+    while not by_texel and fits(hi, n) and tries < 64:
+        hi *= 2.0
+        tries += 1
+    lo = 0.0
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if fits(mid, n):
+            lo = mid
+        else:
+            hi = mid
+    lam = 1.0 if by_texel and fits(1.0, n) else lo
+    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+    rows = n
+    if by_texel:                    # the raster drops its empty rows
+        used = math.ceil(max(y + MARGIN + (c.hi[1] - c.lo[1]) * (c.k[1] * lam)
+                             for c, (_, y) in zip(charts, at))) + MARGIN
+        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
+    return n, rows, lam, at
+
+
+def _better(a, b, more=1.01):
+    """`atlas::Fit::better_than`."""
+    la, lb = min(a[2], 1.0), min(b[2], 1.0)
+    if la > lb * more or lb > la * more:
+        return la > lb
+    ta, tb = a[0] * a[1], b[0] * b[1]
+    return ta < tb if ta != tb else a[2] > b[2] * more
+
+
+# `atlas::GAPS` and `atlas::MAX_CHARTS`
+GAPS = (0.13, 0.017, 0.0023)
+MAX_CHARTS = 4096
+
+
+def _pieces(chart, flat, part):
+    """`atlas::Chart::pieces`: the chart cut at each empty strip across it that is wider than the
+    share `part` of its longer side."""
+    gap = part * max(chart.hi[0] - chart.lo[0], chart.hi[1] - chart.lo[1])
+    span = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+            for i in chart.polys}
+    done, todo = [], [(chart.polys, 0, 0)]      # polygons, the axis, the axes with no cut
+    while todo:
+        polys, axis, still = todo.pop()
+        if still == 2:
+            c = _Chart(chart.k)
+            c.polys = sorted(polys)
+            for a in (0, 1):
+                c.lo[a] = min(span[i][a][0] for i in polys)
+                c.hi[a] = max(span[i][a][1] for i in polys)
+            done.append(c)
+            continue
+        polys = sorted(polys, key=lambda i: (span[i][axis][0], i))
+        end, cuts = math.inf, [0]
+        for k, i in enumerate(polys):
+            lo, hi = span[i][axis]
+            if lo > end + gap:
+                cuts.append(k)
+            end = max(end, hi) if k else hi
+        cuts.append(len(polys))
+        still = 0 if len(cuts) > 2 else still
+        for a, b in reversed(list(zip(cuts, cuts[1:]))):
+            todo.append((polys[a:b], 1 - axis, still + 1))
+    return done
+
+
 def auto_layout(polys, dens, axes, size=None):
     """The layout of an automatic size. `dens[p]` is the density of part `p` (`density`)
     and `axes[p]` what its patterns need on each axis (`density_axes`). `size` is the number
@@ -644,36 +733,14 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
                 ch.hi[a] = max(ch.hi[a], hi[a])
             for cc in cs:
                 ch.cells.setdefault(cc, []).append(i)
-    def fits(lam, n):
-        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
-
-    if fixed:
-        n = fixed
-    elif by_texel:
-        n = MIN_PX
-        while n < max_px and not fits(1.0, n):
-            n *= 2
-    else:
-        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
-                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
-        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
-        n = 1
-        while n < side:
-            n <<= 1
-        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
-    hi, tries = 1.0, 0
-    while not by_texel and fits(hi, n) and tries < 64:
-        hi *= 2.0
-        tries += 1
-    lo = 0.0
-    for _ in range(48):
-        mid = 0.5 * (lo + hi)
-        if fits(mid, n):
-            lo = mid
-        else:
-            hi = mid
-    lam = 1.0 if by_texel and fits(1.0, n) else lo
-    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+    fit = _fit(charts, fixed, max_px, max_rows)
+    for part in GAPS:
+        pieces = [p for c in charts for p in _pieces(c, flat, part)]
+        if len(charts) < len(pieces) <= MAX_CHARTS:
+            nxt = _fit(pieces, fixed, max_px, max_rows, fit[0])
+            if _better(nxt, fit):
+                charts, fit = pieces, nxt
+    n, rows, lam, at = fit
     corner = [None] * len(polys)
     for ci, c in enumerate(charts):
         ku, kv = c.k[0] * lam, c.k[1] * lam
@@ -681,10 +748,6 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
         for i in c.polys:
             corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * ku,
                           oy + MARGIN + (q[1] - c.lo[1]) * kv) for q in flat[i]]
-    rows = n
-    if by_texel:                    # the raster drops its empty rows
-        used = math.ceil(max(y for c in corner for _, y in c)) + MARGIN
-        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
     return {"size": n, "rows": rows, "corner": corner, "charts": len(charts), "folds": folds,
             "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
 

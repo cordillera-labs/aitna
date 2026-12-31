@@ -27,6 +27,8 @@
 //!    profile). The unwrap detects each fold with a separating-axis test and
 //!    opens a new chart for the triangle that overlaps, so the fold never
 //!    shares a texel. [`Atlas::folds`] counts them.
+//!    A chart of far pieces is then cut at the empty strips between them ([`Chart::pieces`]), when the
+//!    raster gets finer or smaller by it ([`Fit::better_than`]). No cut goes through a face.
 //! 4. **Packing.** Each chart takes a rectangle of `extent · density · λ`
 //!    texels plus a margin of [`MARGIN`] texels on each side, in shelves by
 //!    height. `density` is the texel density each part asks for; `λ` is the
@@ -231,6 +233,165 @@ struct Chart {
     hi: [f64; 2],
 }
 
+impl Chart {
+    /// The chart without its triangles.
+    fn empty(k: [f64; 2]) -> Chart {
+        Chart { k, tris: Vec::new(), lo: [f64::INFINITY; 2], hi: [f64::NEG_INFINITY; 2] }
+    }
+
+    fn add(&mut self, i: usize, t: &[[f64; 2]; 3]) {
+        self.tris.push(i);
+        for q in t {
+            for a in 0..2 {
+                self.lo[a] = self.lo[a].min(q[a]);
+                self.hi[a] = self.hi[a].max(q[a]);
+            }
+        }
+    }
+
+    /// The chart cut at each empty strip across it that is wider than the share `part` of its
+    /// longer side. A strip holds no triangle, so a cut makes no seam on a face, and the pieces do not
+    /// depend on how the two kernels cut a face into triangles.
+    fn pieces(&self, flat: &[[[f64; 2]; 3]], part: f64) -> Vec<Chart> {
+        let gap = part * (self.hi[0] - self.lo[0]).max(self.hi[1] - self.lo[1]);
+        let mut done = Vec::new();
+        // a chart, and the number of axes in a row that gave no cut
+        let mut open = vec![(self.tris.clone(), 0usize, 0u8)];
+        while let Some((mut tris, axis, still)) = open.pop() {
+            if still == 2 {
+                let mut c = Chart::empty(self.k);
+                tris.sort_unstable();
+                tris.iter().for_each(|&i| c.add(i, &flat[i]));
+                done.push(c);
+                continue;
+            }
+            let span = |i: usize| {
+                let v = flat[i].map(|q| q[axis]);
+                (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]))
+            };
+            tris.sort_by(|&a, &b| span(a).0.total_cmp(&span(b).0).then(a.cmp(&b)));
+            let (mut end, mut cuts) = (f64::INFINITY, vec![0]);
+            for (k, &i) in tris.iter().enumerate() {
+                let (lo, hi) = span(i);
+                if lo > end + gap {
+                    cuts.push(k);
+                }
+                end = if k == 0 { hi } else { end.max(hi) };
+            }
+            cuts.push(tris.len());
+            let still = if cuts.len() > 2 { 0 } else { still };
+            // the pieces come out in the order of the axis
+            for w in cuts.windows(2).rev() {
+                open.push((tris[w[0]..w[1]].to_vec(), 1 - axis, still + 1));
+            }
+        }
+        done
+    }
+}
+
+/// The widths of the strips that [`Chart::pieces`] cuts at, as shares of the chart, the widest
+/// first. They are no round numbers: a gap of an eighth is common in a model, and there the rounding
+/// of the two kernels would decide.
+const GAPS: [f64; 3] = [0.13, 0.017, 0.0023];
+
+/// More pieces than this stay together: each one costs its margin, and the search reads them all.
+const MAX_CHARTS: usize = 4096;
+
+/// How [`Atlas::build`] chooses the size of the raster.
+struct Sizing {
+    fixed: Option<u32>,
+    max_px: u32,
+    max_rows: u32,
+    by_texel: bool,
+}
+
+/// A raster that holds each chart: its columns and rows, the scale and the place of each chart.
+struct Fit {
+    n: u32,
+    rows: u32,
+    lam: f64,
+    at: Vec<(u32, u32)>,
+}
+
+impl Fit {
+    /// Is this raster nearer to the density that the author asked for, or smaller with that
+    /// density, or finer at the same size? One hundredth is no difference.
+    fn better_than(&self, other: &Fit) -> bool {
+        const MORE: f64 = 1.01;
+        let (a, b) = (self.lam.min(1.0), other.lam.min(1.0));
+        if a > b * MORE || b > a * MORE {
+            return a > b;
+        }
+        let texels = |f: &Fit| u64::from(f.n) * u64::from(f.rows);
+        match texels(self).cmp(&texels(other)) {
+            std::cmp::Ordering::Equal => self.lam > other.lam * MORE,
+            by_size => by_size.is_lt(),
+        }
+    }
+}
+
+impl Sizing {
+    /// The raster of `charts`. An automatic size comes from their area, and a long thin chart can need
+    /// more: it grows for that up to `most` columns.
+    fn fit(&self, charts: &[Chart], most: u32) -> Fit {
+        let mut n = self.fixed.unwrap_or_else(|| {
+            let area: f64 = charts
+                .iter()
+                .map(|c| {
+                    ((c.hi[0] - c.lo[0]) * c.k[0] + f64::from(2 * MARGIN))
+                        * ((c.hi[1] - c.lo[1]) * c.k[1] + f64::from(2 * MARGIN))
+                })
+                .sum();
+            let side = (area.sqrt() * 1.25).ceil().min(f64::from(self.max_px)) as u32;
+            side.max(1)
+                .next_power_of_two()
+                .clamp(MIN_PX, self.max_px.max(MIN_PX))
+        });
+        while self.fixed.is_none() && n < most && pack(charts, 1.0, n, n.min(self.max_rows)).is_none() {
+            n *= 2;
+        }
+        if self.by_texel {
+            n = MIN_PX;
+            while n < self.max_px && pack(charts, 1.0, n, n.min(self.max_rows)).is_none() {
+                n *= 2;
+            }
+        }
+        let mut hi = 1.0f64;
+        let mut tries = 0;
+        while !self.by_texel && pack(charts, hi, n, n.min(self.max_rows)).is_some() && tries < 64 {
+            hi *= 2.0;
+            tries += 1;
+        }
+        let mut lo = 0.0f64;
+        for _ in 0..48 {
+            let mid = 0.5 * (lo + hi);
+            if pack(charts, mid, n, n.min(self.max_rows)).is_some() {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let lam = if self.by_texel && pack(charts, 1.0, n, n.min(self.max_rows)).is_some() {
+            1.0
+        } else {
+            lo
+        };
+        let at = pack(charts, lam, n, n.min(self.max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+        let rows = if self.by_texel {
+            // the raster drops its empty rows
+            let used = (charts.iter().zip(&at))
+                .map(|(c, &(_, y))| f64::from(y + MARGIN) + (c.hi[1] - c.lo[1]) * (c.k[1] * lam))
+                .fold(0.0f64, f64::max)
+                .ceil() as u32
+                + MARGIN;
+            used.next_power_of_two().clamp(MARGIN * 4, n)
+        } else {
+            n
+        };
+        Fit { n, rows, lam, at }
+    }
+}
+
 /// One shelf placement of every chart at the scale `lam`, or `None` when the
 /// charts do not fit in `n` columns and `rows` rows. Returns the texel origin of each chart.
 fn pack(charts: &[Chart], lam: f64, n: u32, rows: u32) -> Option<Vec<(u32, u32)>> {
@@ -415,82 +576,36 @@ impl Atlas {
                             folds += 1;
                         }
                         let [x, y, z] = density[*part];
-                        charts.push(Chart {
-                            // the axes that `project` keeps
-                            k: {
-                                let k = match axis {
-                                    0 => [y, z],
-                                    1 => [x, z],
-                                    _ => [x, y],
-                                };
-                                if by_texel {
-                                    chart_density(k, 8.0 / ext)
-                                } else {
-                                    k
-                                }
-                            },
-                            tris: Vec::new(),
-                            lo: [f64::INFINITY; 2],
-                            hi: [f64::NEG_INFINITY; 2],
-                        });
+                        // the axes that `project` keeps
+                        let k = match axis {
+                            0 => [y, z],
+                            1 => [x, z],
+                            _ => [x, y],
+                        };
+                        charts.push(Chart::empty(if by_texel { chart_density(k, 8.0 / ext) } else { k }));
                         charts.len() - 1
                     }
                 };
-                let c = &mut charts[ci];
-                c.tris.push(i);
-                for q in t {
-                    for a in 0..2 {
-                        c.lo[a] = c.lo[a].min(q[a]);
-                        c.hi[a] = c.hi[a].max(q[a]);
-                    }
-                }
+                charts[ci].add(i, &t);
                 for cell in cs {
                     grid[cell].push((ci, i));
                 }
             }
         }
 
-        // 4. the size and the scale.
-        let mut n = fixed.unwrap_or_else(|| {
-            let area: f64 = charts
-                .iter()
-                .map(|c| {
-                    ((c.hi[0] - c.lo[0]) * c.k[0] + f64::from(2 * MARGIN))
-                        * ((c.hi[1] - c.lo[1]) * c.k[1] + f64::from(2 * MARGIN))
-                })
-                .sum();
-            let side = (area.sqrt() * 1.25).ceil().min(f64::from(max_px)) as u32;
-            side.max(1)
-                .next_power_of_two()
-                .clamp(MIN_PX, max_px.max(MIN_PX))
-        });
-        if by_texel {
-            n = MIN_PX;
-            while n < max_px && pack(&charts, 1.0, n, n.min(max_rows)).is_none() {
-                n *= 2;
+        // 4. the size and the scale, of the charts as they are and of their far pieces.
+        let size = Sizing { fixed, max_px, max_rows, by_texel };
+        let mut fit = size.fit(&charts, 0);
+        for part in GAPS {
+            let pieces: Vec<Chart> = charts.iter().flat_map(|c| c.pieces(&flat, part)).collect();
+            if pieces.len() > charts.len() && pieces.len() <= MAX_CHARTS {
+                let next = size.fit(&pieces, fit.n);
+                if next.better_than(&fit) {
+                    (charts, fit) = (pieces, next);
+                }
             }
         }
-        let mut hi = 1.0f64;
-        let mut tries = 0;
-        while !by_texel && pack(&charts, hi, n, n.min(max_rows)).is_some() && tries < 64 {
-            hi *= 2.0;
-            tries += 1;
-        }
-        let mut lo = 0.0f64;
-        for _ in 0..48 {
-            let mid = 0.5 * (lo + hi);
-            if pack(&charts, mid, n, n.min(max_rows)).is_some() {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let lam = if by_texel && pack(&charts, 1.0, n, n.min(max_rows)).is_some() {
-            1.0
-        } else {
-            lo
-        };
-        let at = pack(&charts, lam, n, n.min(max_rows)).unwrap_or_else(|| vec![(0, 0); charts.len()]);
+        let Fit { n, rows, lam, at } = fit;
 
         // 5. the corner coordinates and the coverage.
         let mut corner_px: Vec<[[f64; 2]; 3]> = vec![[[0.0; 2]; 3]; tris.len()];
@@ -508,17 +623,6 @@ impl Atlas {
                 }
             }
         }
-        let rows = if by_texel {
-            let used = corner_px
-                .iter()
-                .flatten()
-                .fold(0.0f64, |m, c| m.max(c[1]))
-                .ceil() as u32
-                + MARGIN;
-            used.next_power_of_two().clamp(MARGIN * 4, n)
-        } else {
-            n
-        };
         let corner_uv = corner_px
             .iter()
             .map(|t| t.map(|c| [c[0] / f64::from(n), c[1] / f64::from(rows)]))
@@ -1089,6 +1193,45 @@ mod tests {
             }
         }
         assert!(held > 100_000, "{held}");
+    }
+
+    /// AF-259: two far pieces of one part need no room for the empty space between them, and a
+    /// face that holds together stays one chart.
+    #[test]
+    fn far_pieces_of_a_part_are_charts_of_their_own() {
+        let quad = |part, at: [f64; 2], w: f64, h: f64| {
+            quad(part, [at[0], at[1], 0.0], [w, 0.0, 0.0], [0.0, h, 0.0])
+        };
+        let board = |part, x| quad(part, [x, 0.0], 0.012, 0.45);
+        let one: Vec<Tri> = [board(0, 0.0), board(0, 0.77)].concat();
+        let two: Vec<Tri> = [board(0, 0.0), board(1, 0.77)].concat();
+        let (a, b) = (
+            Atlas::layout(&one, &[4000.0], Some(1024), 4096),
+            Atlas::layout(&two, &[4000.0; 2], Some(1024), 4096),
+        );
+        assert_eq!((a.charts, a.folds, a.scale), (2, 0, b.scale));
+        // the boards are 1800 texels long, and one chart of both took 4096
+        let a = Atlas::layout(&one, &[4000.0], None, 4096);
+        assert_eq!((a.size, a.charts), (2048, 2));
+        assert!(a.scale >= 1.0, "{}", a.scale);
+        let (a, b) = (
+            Atlas::layout_texel(&one, &[[5000.0; 3]], 2048, 2048),
+            Atlas::layout_texel(&two, &[[5000.0; 3]; 2], 2048, 2048),
+        );
+        assert_eq!((a.size, a.rows, a.charts, a.scale), (b.size, b.rows, 2, b.scale));
+
+        // a cross of four boards round a hole: a strip along each axis meets a board
+        let ring = [
+            quad(0, [0.0, 0.0], 0.8, 0.1),
+            quad(0, [0.9, 0.0], 0.1, 0.8),
+            quad(0, [0.2, 0.9], 0.8, 0.1),
+            quad(0, [0.0, 0.2], 0.1, 0.8),
+        ]
+        .concat();
+        assert_eq!(Atlas::layout(&ring, &[100.0], Some(256), 1024).charts, 1);
+        // two halves of one face, cut in triangles that share no corner: no cut, so no seam
+        let face = [quad(0, [0.0, 0.0], 0.5, 1.0), quad(0, [0.5, 0.0], 0.5, 1.0)].concat();
+        assert_eq!(Atlas::layout(&face, &[100.0], Some(256), 1024).charts, 1);
     }
 
     #[test]
