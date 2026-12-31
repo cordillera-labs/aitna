@@ -332,6 +332,7 @@ eval__programs__revolve_seat_probe.aitna ACCEPT
 eval__programs__ridge_tent.aitna ACCEPT
 eval__programs__ring_bare_probe.aitna ACCEPT
 eval__programs__ring_on_face_probe.aitna ACCEPT
+eval__programs__rings_of_copies_probe.aitna ACCEPT
 eval__programs__river_kayak.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
