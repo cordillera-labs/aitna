@@ -40,7 +40,10 @@ pub mod csg;
 mod csg_store;
 pub mod decal;
 pub mod curve;
+/// The exact range of a joint DOF that a formula gives.
+mod dof_range;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
+pub mod detail;
 pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;

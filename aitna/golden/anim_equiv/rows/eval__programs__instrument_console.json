@@ -1,0 +1,6 @@
+{
+  "in": [
+    "assets"
+  ],
+  "rel": "aitna/eval/programs/instrument_console.aitna"
+}

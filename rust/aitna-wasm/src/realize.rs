@@ -40,14 +40,15 @@ use aitna_core::anim::{
     MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
+use aitna_core::detail::Quality;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::{Mesh, Placed};
+use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::rigmath::{Joint, JointKind};
 use aitna_core::shape_motion::Morph;
 use wasm_bindgen::prelude::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod draws;
 mod link;
 mod merge;
@@ -95,6 +96,8 @@ pub struct RealizeOut {
     /// `false` for a PREVIEW output of a [`BuildSession`]: the untextured mesh
     /// or the small preview bake. Every other output is the full-quality GLB.
     final_quality: bool,
+    /// The names for [`RealizeOut::merged`], when this is an export.
+    names: Option<Box<draws::Names>>,
 }
 
 #[wasm_bindgen]
@@ -133,8 +136,8 @@ impl RealizeOut {
 }
 
 impl RealizeOut {
-    /// Add one key to the review of a preview. The review of a full-quality GLB is
-    /// a contract, so no caller adds a key to it.
+    /// Add one key to the review: of a preview, or the `merge` of an export. The rest of the review
+    /// of a full-quality GLB is a contract.
     fn note(&mut self, key: &str, value: serde_json::Value) {
         if let Ok(mut review) = serde_json::from_str::<serde_json::Value>(&self.review) {
             review[key] = value;
@@ -208,6 +211,7 @@ pub fn realize_glb(
             prof,
             aitna_core::texbake::TexRes::Auto,
             keys,
+            Quality::Standard,
         )
     })
 }
@@ -231,6 +235,8 @@ pub fn realize_glb_with_overlays(
     profile: Option<String>,
     keys_json: Option<String>,
     texture_size: Option<u32>,
+    quality: Option<String>,
+    merge: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -249,11 +255,28 @@ pub fn realize_glb_with_overlays(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
+        let quality = quality.as_deref().unwrap_or("standard");
+        let Some(quality) = Quality::of(quality) else {
+            return fail(format!(
+                "the quality must be low, standard, or high, not {quality:?}"
+            ));
+        };
+        if cfg!(not(feature = "editor")) && quality != Quality::Standard {
+            return fail("this bundle makes the quality standard only".into());
+        }
+        let level = match merge.as_deref().map(MergeLevel::of) {
+            Some(None) => return fail(format!("merge must be parts, all, or none, not {merge:?}")),
+            Some(level) => level,
+            None => None,
+        };
+        if cfg!(not(feature = "editor")) && level.is_some() {
+            return fail("this bundle does not merge".into());
+        }
         let (base_dir, resolver) = match workspace(path, overlays_json) {
             Ok(w) => w,
             Err(e) => return fail(e),
         };
-        realize_envelope(
+        let mut out = realize_envelope(
             src,
             path,
             params_json,
@@ -263,7 +286,14 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
-        )
+            quality,
+        );
+        if cfg!(feature = "editor") && out.names.is_some() {
+            if let Some(Err(e)) = level.map(|level| out.merge(level)) {
+                return fail(format!("the merge failed: {e}"));
+            }
+        }
+        out
     })
 }
 
@@ -300,6 +330,7 @@ fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
 /// source directory for local image paths and a bounded procedural bake size.
 /// Browser-facing APIs remain unchanged (and do not gain host filesystem I/O).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
 pub fn realize_glb_native(
     src: &str,
     path: &str,
@@ -308,6 +339,7 @@ pub fn realize_glb_native(
     profile: Option<String>,
     texture_size: impl Into<aitna_core::texbake::TexRes>,
     keys_json: Option<String>,
+    quality: Quality,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -345,12 +377,14 @@ pub fn realize_glb_native(
             prof,
             texture_size,
             keys,
+            quality,
         )
     })
 }
 
+pub use draws::MergeLevel;
 #[cfg(not(target_arch = "wasm32"))]
-pub use draws::{merge_glb_native, MergeLevel, MergedGlb};
+pub use draws::MergedGlb;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pieces_glb::pieces_glb_native;
 
@@ -444,6 +478,7 @@ fn fail(msg: String) -> RealizeOut {
         review: serde_json::json!({ "aitna_realize": 1, "error": msg }).to_string(),
         timings: String::new(),
         final_quality: true,
+        names: None,
     }
 }
 
@@ -466,11 +501,13 @@ fn realize_envelope(
     prof: &'static Profile,
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
+    quality: Quality,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
         Err(e) => return fail(e.to_string()),
     };
+    let asked = resolver;
     let (prog, params, resolver) = (build.program, &build.params, &build.resolver);
     let Some(entry) = entry_index(&prog, path) else {
         return fail(NO_ENTRY.into());
@@ -480,25 +517,82 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, realize_shaded);
-    let anim = bake_animation(
-        name,
-        body,
-        src,
-        path,
-        params,
-        &prog,
-        base_dir,
-        resolver,
-        &ir,
-        clip_specs,
-        keys,
-        prof.morph_targets,
-    );
+    // The quality of the mesh and the size of the textures are two options. An automatic size reads
+    // the mesh, so `low` and `high` take the sizes that `standard` has.
+    let sized = quality != Quality::Standard
+        && texture_size.chooses()
+        && ir.finishes.iter().any(has_texture);
+    // a program does not go to another thread, so that one reads the source again
+    let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
+    let plain_columns = move || {
+        let resolver = aitna_core::modules::Resolver {
+            import_root: root.clone(),
+            overlays: overlays.clone(),
+            library: *library,
+            ..Default::default()
+        };
+        let build =
+            aitna_core::picks::open(src, path, None, params_json, base_dir, &resolver).ok()?;
+        let (name, body) = shape_at(&build.program, entry_index(&build.program, path)?);
+        let ir = compile_entry(
+            name,
+            body,
+            src,
+            path,
+            &build.params,
+            &build.program,
+            base_dir,
+            &build.resolver,
+        )
+        .ok()?;
+        mesh_cache::begin_build();
+        let plain = realize_parts(
+            &ir,
+            body,
+            src,
+            base_dir,
+            mesh_cache::realize_part_cached,
+            &Fineness::default(),
+        );
+        Some(solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns())
+    };
+    let ((anim, real), fixed) = beside(sized, plain_columns, || {
+        let anim = bake_animation(
+            name,
+            body,
+            src,
+            path,
+            params,
+            &prog,
+            base_dir,
+            resolver,
+            &ir,
+            clip_specs,
+            keys,
+            prof.morph_targets,
+        );
+        let sizes = anim
+            .clips
+            .iter()
+            .flat_map(|c| &c.shapes)
+            .map(|t| t.morph.part.as_str())
+            .collect();
+        let at = Fineness { quality, sizes };
+        let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
+        (anim, real)
+    });
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
-    assemble(
+    let warm = fixed.flatten().map(|fixed| {
+        let plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
+        BakeWarm {
+            plan: SolidPlan { fixed, ..plan },
+            uv_unit: uv_units(&real.parts),
+            memo: HashMap::new(),
+        }
+    });
+    let mut out = assemble(
         &ir.shape,
         &real,
         &anim,
@@ -507,8 +601,57 @@ fn realize_envelope(
         prof,
         texture_size,
         !clip_specs.is_empty(),
-        None,
-    )
+        warm,
+    );
+    out.names = Some(Box::new(draws::Names::of(ir)));
+    out
+}
+
+/// Does a channel of a material in `v` have a pattern or a picture? A plain value is no object.
+fn has_texture(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            let channels = ["base_colour", "metallic", "roughness", "emission", "normal"];
+            channels
+                .iter()
+                .any(|k| m.get(*k).is_some_and(serde_json::Value::is_object))
+                || m.values().any(has_texture)
+        }
+        serde_json::Value::Array(a) => a.iter().any(has_texture),
+        _ => false,
+    }
+}
+
+/// `main()`, and `side()` when `wanted`, on another core where there is one.
+fn beside<A, B: Send>(
+    wanted: bool,
+    side: impl FnOnce() -> B + Send,
+    main: impl FnOnce() -> A,
+) -> (A, Option<B>) {
+    if !wanted {
+        return (main(), None);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // the realizer goes down one level for each nested value
+        const STACK: usize = 256 << 20;
+        std::thread::scope(|s| {
+            let side = std::thread::Builder::new()
+                .stack_size(STACK)
+                .spawn_scoped(s, side)
+                .expect("a thread starts");
+            let main = main();
+            (
+                main,
+                Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
+            )
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let side = side();
+        (main(), Some(side))
+    }
 }
 
 /// The refusal for a program with no shape to realize.
@@ -586,6 +729,8 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
+    /// The error of `--quality low` or `high`, and the parts that took `standard`.
+    detail: ExportDetail,
     /// The `# aitna-ignore` directives of the source.
     sup: aitna_core::suppress::Suppressions,
 }
@@ -605,10 +750,69 @@ fn realize_shaded(
     curves: &[aitna_core::geo::Curve],
 ) -> Result<Option<Shaded>, String> {
     let placed = aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())?;
-    Ok(placed.map(|p| {
-        let normals = aitna_core::shade::corner_normals(&p.mesh);
-        (p, normals)
-    }))
+    Ok(placed.map(shaded))
+}
+
+fn shaded(p: Placed) -> Shaded {
+    let normals = aitna_core::shade::corner_normals(&p.mesh);
+    (p, normals)
+}
+
+/// The quality of an export, and the parts whose size moves in a clip.
+#[derive(Default)]
+struct Fineness<'a> {
+    quality: Quality,
+    sizes: BTreeSet<&'a str>,
+}
+
+/// The meshes of an export at `low` or `high`, one for each part that takes its own. The others
+/// take `standard`, and [`ExportDetail`] has the reason. Empty at `standard`.
+#[allow(clippy::type_complexity)]
+fn export_meshes(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    at: &Fineness<'_>,
+) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
+    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
+    // 70 kB of that bundle (brotli).
+    if cfg!(not(feature = "editor")) {
+        return Default::default();
+    }
+    let Some(plain) = Plain::of(ir, at.quality) else {
+        return Default::default();
+    };
+    // Equal shapes are made one time, which pays for a part of the comparison. The narrowest cut of
+    // a shape belongs to each copy.
+    let mut known: HashMap<Vec<u8>, (aitna_core::realize::Realized, Cut)> = HashMap::new();
+    let mut made = Vec::with_capacity(ir.parts.len());
+    for p in &ir.parts {
+        let mut cut = None;
+        let shaded = std::panic::AssertUnwindSafe(|| {
+            let placed =
+                aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
+                    let key = key();
+                    let kept = known.entry(key).or_insert_with(|| with_cut(make));
+                    cut = kept.1;
+                    kept.0.clone()
+                })?;
+            Ok(placed.map(shaded))
+        });
+        let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
+        made.push((mesh, cut));
+    }
+    let mut meshes = Vec::with_capacity(made.len());
+    for (made, cut) in &made {
+        meshes.push(match made {
+            Ok(Ok(Some((placed, _)))) => Some((&placed.mesh, *cut)),
+            _ => None,
+        });
+    }
+    let detail = plain.compare(ir, body, &meshes, &at.sizes);
+    let mut meshes = Vec::with_capacity(made.len());
+    for (p, (made, _)) in ir.parts.iter().zip(made) {
+        meshes.push(made.ok().filter(|_| detail.of(&p.id).is_some()));
+    }
+    (detail, meshes)
 }
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
@@ -619,6 +823,7 @@ fn realize_parts(
     src: &str,
     base_dir: Option<&Path>,
     realize_part: RealizePart,
+    at: &Fineness<'_>,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -639,23 +844,31 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let (detail, mut meshes) = export_meshes(ir, body, at);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
-    for p in &ir.parts {
+    for (i, p) in ir.parts.iter().enumerate() {
         let name = p.id.replace("::", "__");
-        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _t =
-                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
-                    p.id.clone()
-                });
-            realize_part(&p.geo, &p.curves)
-        }))
-        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
-        .and_then(|got| match &got {
-            Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
-            _ => Ok(got),
-        });
+        let made = meshes.get_mut(i).and_then(Option::take);
+        let realized = made
+            .map(Ok)
+            .unwrap_or_else(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _t = aitna_core::timings::span_labelled(
+                        aitna_core::timings::Stage::Realize,
+                        || p.id.clone(),
+                    );
+                    aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
+                }))
+            })
+            .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
+            .and_then(|got| match &got {
+                Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => {
+                    Err(NO_NUMBER.into())
+                }
+                _ => Ok(got),
+            });
         match realized {
             Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
@@ -776,6 +989,7 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
@@ -1077,6 +1291,7 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup,
     } = real;
     let Animation {
@@ -1104,6 +1319,15 @@ fn assemble(
         "shape": shape,
         "parts": review_parts,
     });
+    if let Some(d) = detail.detail {
+        let plain: Vec<_> = detail
+            .plain
+            .iter()
+            .map(|(p, why)| serde_json::json!({ "part": p, "reason": why }))
+            .collect();
+        review["quality"] =
+            serde_json::json!({ "name": d.name(), "error": d.eps, "standard_parts": plain });
+    }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
     // DECISIONS contract). `extensions` is what the file declares in
     // `extensionsUsed`; `pointer_channels` counts the animation channels only a
@@ -1143,16 +1367,17 @@ fn assemble(
     // `material_once` is the clip of the `once` channels.
     if report.pointer_channels > 0 {
         for mc in mat_clips {
-            let key = if mc.once {
-                "material_once_clip"
-            } else {
-                "material_clip"
-            };
-            review["target"][key] = serde_json::json!({
+            let row = serde_json::json!({
                 "channels": mc.channels,
                 "duration": mc.duration,
                 "keys": mc.times.len(),
             });
+            match (&mc.clip, mc.once) {
+                // it is a part of the animation of that clip
+                (Some(name), _) => review["target"]["material_clips"][name] = row,
+                (None, true) => review["target"]["material_once_clip"] = row,
+                (None, false) => review["target"]["material_clip"] = row,
+            }
         }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
@@ -1198,7 +1423,8 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips || animated.len() > 1 {
+            let own = |c: &&GltfClip| !["loop", "once"].contains(&c.name.as_str());
+            if named_clips || animated.len() > 1 || animated.iter().any(own) {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -1234,7 +1460,16 @@ fn assemble(
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
-        notes.extend(c.advisories.iter().map(
+        // a target that reads material motion can hold a clip that moves no node
+        let painted = |a: &str| {
+            let has = |m: &&MaterialClip| m.clip.as_deref() == Some(a);
+            report.pointer_channels > 0 && mat_clips.iter().any(|m| has(&m))
+        };
+        let told = c
+            .advisories
+            .iter()
+            .filter(|a| a.code != "W-ANIM-CLIP" || !painted(&a.channel));
+        notes.extend(told.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         let limited = clips.iter().filter_map(|c| c.limited.as_ref());
@@ -1330,6 +1565,7 @@ fn assemble(
         review: review.to_string(),
         timings: String::new(),
         final_quality: true,
+        names: None,
     }
 }
 
@@ -2435,6 +2671,8 @@ fn plain_colour(slot: &aitna_core::finish::Slot) -> [f64; 3] {
     [at(0), at(1), at(2)]
 }
 
+use aitna_core::decal::Place;
+
 /// The decals of a slot, ready to paint: their channels, their pictures, and the raster that
 /// holds them.
 struct DecalPaints {
@@ -2483,39 +2721,41 @@ impl DecalPaints {
         }
     }
 
-    /// How much the layer `k` covers: the alpha of a picture cuts the whole decal, not its
-    /// colour alone.
-    fn alpha(&self, k: usize, part: (f64, f64)) -> f64 {
-        let p = self.pictures[k].as_ref();
-        p.map_or(1.0, |p| p.at(part.0, part.1).1)
+    /// How much the layer `k` covers: `alpha:` and the alpha of a picture cut the whole decal,
+    /// not its colour alone.
+    fn alpha(&self, k: usize, p: &Place) -> f64 {
+        let l = &self.layers[k];
+        let own = self.pictures[k].as_ref();
+        l.scalar(&l.alpha, p) * own.map_or(1.0, |i| i.at(p.part.0, p.part.1).1)
+    }
+
+    /// The base colour of the layer `k`, and how much it covers.
+    fn base(&self, k: usize, p: &Place) -> ([f64; 3], f64) {
+        let l = &self.layers[k];
+        let cover = l.scalar(&l.alpha, p);
+        match &self.pictures[k] {
+            Some(i) => {
+                let (c, a) = i.at(p.part.0, p.part.1);
+                (c, a * cover)
+            }
+            None => (l.at(&l.color, p), cover),
+        }
     }
 
     /// The composite of the base colours over `host`.
     fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
-        self.stack
-            .bake(self.size, host, |k, at, part| match &self.pictures[k] {
-                Some(p) => p.at(part.0, part.1),
-                None => (self.layers[k].color.at(at, part), 1.0),
-            })
+        self.stack.bake(self.size, host, |k, p| self.base(k, p))
     }
 
     /// The base colours without their host.
     fn colours(&self) -> aitna_core::decal::Sheet {
-        self.stack
-            .sheet(self.size, |k, at, part| match &self.pictures[k] {
-                Some(p) => p.at(part.0, part.1),
-                None => (self.layers[k].color.at(at, part), 1.0),
-            })
+        self.stack.sheet(self.size, |k, p| self.base(k, p))
     }
 
     /// The layers of one channel without their host.
-    fn sheet(
-        &self,
-        f: impl Fn(&DecalLayer, (f64, f64), (f64, f64)) -> [f64; 3],
-    ) -> aitna_core::decal::Sheet {
-        self.stack.sheet(self.size, |k, at, part| {
-            (f(&self.layers[k], at, part), self.alpha(k, part))
-        })
+    fn sheet(&self, f: impl Fn(&DecalLayer, &Place) -> [f64; 3]) -> aitna_core::decal::Sheet {
+        self.stack
+            .sheet(self.size, |k, p| (f(&self.layers[k], p), self.alpha(k, p)))
     }
 }
 
@@ -2541,17 +2781,10 @@ impl DecalSheets {
         let mut quiet = MetricSets::default();
         let p = DecalPaints::new(slot, base_dir, texbake::TexRes::Auto, &mut quiet);
         let colour = p.colours();
-        let mr = p.sheet(|l, at, part| {
-            [
-                0.0,
-                l.roughness.scalar(at, part),
-                l.metallic.scalar(at, part),
-            ]
-        });
+        let mr = p.sheet(|l, p| [0.0, l.scalar(&l.roughness, p), l.scalar(&l.metallic, p)]);
         let bumps = p.layers.iter().any(|l| l.normal.is_some());
-        let height = bumps.then(|| {
-            p.sheet(|l, at, part| [l.normal.as_ref().map_or(0.0, |n| n.scalar(at, part)); 3])
-        });
+        let height =
+            bumps.then(|| p.sheet(|l, p| [l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p)); 3]));
         let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
         let lit = |l: &DecalLayer| match &l.emission {
             DecalPaint::Flat(c) => peak(*c),
@@ -2562,7 +2795,7 @@ impl DecalSheets {
         let textured = slot.tex.iter().any(|(k, _)| k == "emission");
         let emission = (textured || bright > 0.0).then(|| {
             let strength = bright.max(1.0);
-            let light = p.sheet(|l, at, part| l.emission.at(at, part).map(|c| c / strength));
+            let light = p.sheet(|l, p| l.at(&l.emission, p).map(|c| c / strength));
             (light, strength)
         });
         let mut key = Vec::new();
@@ -2832,7 +3065,13 @@ struct SolidPlan {
     budget: aitna_core::raster_budget::Budget,
     /// The automatic sizes, once they are chosen ([`SolidPlan::choose`]).
     chosen: Option<Chosen>,
+    /// The columns that a slot must take, by name ([`SolidPlan::columns`] of `standard`).
+    fixed: HashMap<String, Columns>,
 }
+
+/// The columns of an automatic raster, whether they are over the first size that
+/// [`SolidPlan::choose`] tries, and the loss at that size.
+type Columns = (u32, bool, f64);
 
 /// The automatic sizes of the SOLID rasters of one file ([`SolidPlan::choose`]).
 struct Chosen {
@@ -2840,6 +3079,7 @@ struct Chosen {
     layouts: HashMap<String, aitna_core::atlas::Atlas>,
     /// The loss of each slot at its size, by name.
     loss: BTreeMap<String, f64>,
+    columns: HashMap<String, Columns>,
     /// The slots that the budget holds below the size they ask for, by name: the columns
     /// and the rows of that size.
     refused: BTreeMap<String, (u32, u32)>,
@@ -2943,7 +3183,7 @@ impl SolidAsk {
 /// else the coordinate `uv` of the chart, as the texel of a tile does.
 fn solid_at(
     boxes: &[([f64; 3], [f64; 3])],
-    n: &aitna_core::texbake::TexNode,
+    n: &aitna_core::texbake::Shared,
     t: &aitna_core::atlas::Tri,
     p: [f64; 3],
     uv: [f64; 2],
@@ -2951,19 +3191,17 @@ fn solid_at(
 ) -> [f64; 3] {
     use aitna_core::texbake;
     let (lo, span) = boxes[t.part];
-    texbake::sample_node_at(
-        n,
-        &texbake::Sample {
-            uv,
-            puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
-            solid: space.then_some(texbake::SolidAt {
-                p,
-                lo,
-                span,
-                n: t.normal,
-            }),
-        },
-    )
+    n.at(&texbake::Sample {
+        uv,
+        puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
+        solid: space.then_some(texbake::SolidAt {
+            p,
+            lo,
+            span,
+            n: t.normal,
+            mark: false,
+        }),
+    })
 }
 
 /// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
@@ -3169,6 +3407,7 @@ fn solid_plan(
             .sqrt(),
         budget,
         chosen: None,
+        fixed: HashMap::new(),
     }
 }
 
@@ -3211,16 +3450,17 @@ impl SolidPlan {
         let fields = |acc: &SolidAcc, ask: &SolidAsk, g: &mut dyn FnMut(rb::Field)| {
             for key in ["base_colour", "emission"] {
                 if let Some(n) = ask.tree(acc, key) {
+                    let n = &texbake::Shared::new(n);
                     g(rb::Field::Colour(&|t, p, uv| {
                         acc.over(key, t, p, solid_at(boxes, n, t, p, uv, acc.space))
                     }));
                 }
             }
-            let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k));
+            let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k).map(texbake::Shared::new));
             if mr.iter().any(Option::is_some) {
                 g(rb::Field::Data(&|t, p, uv| {
-                    let [r, m] = mr.map(|n| {
-                        n.map_or(1.0, |n| {
+                    let [r, m] = mr.each_ref().map(|n| {
+                        n.as_ref().map_or(1.0, |n| {
                             texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                         })
                     });
@@ -3228,14 +3468,17 @@ impl SolidPlan {
                 }));
             }
             if let Some(n) = ask.tree(acc, "normal") {
+                let n = &texbake::Shared::new(n);
+                let shine = ["roughness", "metallic"].map(|key| {
+                    let tree = acc.trees.iter().find(|(k, _)| *k == key);
+                    tree.map(|(_, n)| texbake::Shared::new(n))
+                });
                 let height = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                 };
                 let gloss = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     [0, 1].map(|i| {
-                        let mut it = acc.trees.iter();
-                        let tree = it.find(|(k, _)| *k == ["roughness", "metallic"][i]);
-                        tree.map_or(acc.gloss[i], |(_, n)| {
+                        shine[i].as_ref().map_or(acc.gloss[i], |n| {
                             texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                         })
                     })
@@ -3251,10 +3494,14 @@ impl SolidPlan {
             let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
                 format!("size:{name}")
             });
+            let surface = rb::Surface::new(&acc.tris);
+            let fixed = self.fixed.get(name).copied();
             let level = |lay: &atlas::Atlas| {
-                let (mut loss, mut images) = (0.0f64, 0);
+                let (mut loss, mut images) = (fixed.map_or(0.0f64, |f| f.2), 0);
                 fields(acc, &ask, &mut |f| {
-                    loss = loss.max(rb::loss(&acc.tris, &lay.texel, pixel, f));
+                    if fixed.is_none() {
+                        loss = loss.max(rb::loss(&surface, &lay.texel, pixel, f));
+                    }
                     images += 1;
                 });
                 rb::Level {
@@ -3266,30 +3513,39 @@ impl SolidPlan {
             };
             let axes = ask.axes(self, acc, atlas::density_axes);
             let need = ask.need(&axes);
+            let charts = atlas::Unwrap::new(&acc.tris);
             let mut lay = atlas::Atlas::layout_sketch(
-                &acc.tris,
+                &charts,
                 &ask.density,
-                None,
+                fixed.filter(|f| !f.1).map(|f| f.0),
                 self.texture_size.limit(texbake::AUTO_MAX_PX),
             );
             lay.pattern_held = (lay.scale / need).min(1.0);
-            let mut row = Row {
-                name,
-                levels: vec![level(&lay)],
-                layouts: vec![lay],
-            };
-            let mut px = 2 * row.layouts[0].size;
-            while row.levels.last().is_some_and(|l| l.loss > budget.loss)
-                && px <= texbake::FINE_MAX_PX
-            {
+            let grown = |px: u32| {
                 let mut lay = atlas::Atlas::grown(
-                    &acc.tris,
+                    &charts,
                     &axes,
                     &ask.density,
                     px,
                     px.min(texbake::FINE_MAX_ROWS),
                 );
                 lay.pattern_held = (lay.scale / need).min(1.0);
+                lay
+            };
+            if let Some((px, true, _)) = fixed {
+                lay = grown(px);
+            }
+            let mut row = Row {
+                name,
+                levels: vec![level(&lay)],
+                layouts: vec![lay],
+            };
+            let mut px = 2 * row.layouts[0].size;
+            while fixed.is_none()
+                && row.levels.last().is_some_and(|l| l.loss > budget.loss)
+                && px <= texbake::FINE_MAX_PX
+            {
+                let lay = grown(px);
                 row.levels.push(level(&lay));
                 row.layouts.push(lay);
                 px *= 2;
@@ -3304,9 +3560,10 @@ impl SolidPlan {
             for r in &mut rows {
                 let acc = &self.pending[r.name];
                 let ask = SolidAsk::new(self, acc);
+                let surface = rb::Surface::new(&acc.tris);
                 for (l, lay) in r.levels.iter_mut().zip(&r.layouts) {
                     fields(acc, &ask, &mut |f| {
-                        l.file += rb::file_bytes(&acc.tris, &lay.texel, f);
+                        l.file += rb::file_bytes(&surface, &lay.texel, f);
                     });
                 }
             }
@@ -3316,6 +3573,7 @@ impl SolidPlan {
         let mut out = Chosen {
             layouts: HashMap::new(),
             loss: BTreeMap::new(),
+            columns: HashMap::new(),
             refused: BTreeMap::new(),
             memory: spent.memory,
             file: spent.file,
@@ -3328,9 +3586,27 @@ impl SolidPlan {
                     .insert(r.name.clone(), (r.layouts[j].size, r.layouts[j].rows));
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
+            out.columns
+                .insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);
+    }
+
+    /// The columns that [`SolidPlan::choose`] gives each slot. A slot has the ones of the first
+    /// slot of its group, which pays for the bake.
+    fn columns(&mut self) -> HashMap<String, Columns> {
+        self.choose();
+        let Some(chosen) = &self.chosen else {
+            return HashMap::new();
+        };
+        let of = |n: &String| self.group.get(n);
+        let payer = |n: &String| self.pending.keys().find(|p| of(p) == of(n));
+        let size = |n: &String| chosen.columns.get(payer(n)?).copied();
+        self.pending
+            .keys()
+            .filter_map(|n| Some((n.clone(), size(n)?)))
+            .collect()
     }
 
     /// Bake every slot that still waits.
@@ -3448,12 +3724,13 @@ impl SolidPlan {
                 None => n.clone(),
             };
             let boxes = &self.boxes;
-            let at = |n: &texbake::TexNode, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+            let at = |n: &texbake::Shared, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                 solid_at(boxes, n, t, p, uv, acc.space)
             };
             let colour = |key: &str| {
                 ask.tree(&acc, key).map(|n| {
                     let n = &fold(n);
+                    let n = &texbake::Shared::new(n);
                     let lin = layout
                         .bake_linear(&acc.tris, |t, p, uv| acc.over(key, t, p, at(n, t, p, uv)));
                     atlas::encode(&lin, layout.size, true)
@@ -3463,10 +3740,14 @@ impl SolidPlan {
             emission = colour("emission");
             let (rn, mn) = (ask.tree(&acc, "roughness"), ask.tree(&acc, "metallic"));
             let (rn, mn) = (rn.map(fold), mn.map(fold));
+            let (rn, mn) = (
+                rn.as_ref().map(texbake::Shared::new),
+                mn.as_ref().map(texbake::Shared::new),
+            );
             let (rn, mn) = (rn.as_ref(), mn.as_ref());
             mr = (rn.is_some() || mn.is_some()).then(|| {
                 let lin = layout.bake_linear(&acc.tris, |t, p, uv| {
-                    let l = |n: Option<&texbake::TexNode>| {
+                    let l = |n: Option<&texbake::Shared>| {
                         n.map_or(1.0, |n| texbake::luminance(at(n, t, p, uv)))
                     };
                     acc.over("mr", t, p, [0.0, l(rn), l(mn)])
@@ -3475,6 +3756,7 @@ impl SolidPlan {
             });
             normal = ask.tree(&acc, "normal").map(|n| {
                 let n = &fold(n);
+                let n = &texbake::Shared::new(n);
                 let host =
                     layout.bake_normal(&acc.tris, |t, p, uv| texbake::luminance(at(n, t, p, uv)));
                 let Some(d) = &acc.sheet else {
@@ -3568,37 +3850,6 @@ enum DecalPaint {
     Tex(aitna_core::texbake::TexNode),
 }
 
-impl DecalPaint {
-    /// The value at the footprint point `at`, in metres. A pattern reads the metres, so its
-    /// `scale:` is repeats for each metre, and an image fills the box of the mark and its
-    /// margin (`bake.py::footprint_socket`). `part` is the point as a part of the half extents.
-    fn at(&self, at: (f64, f64), part: (f64, f64)) -> [f64; 3] {
-        use aitna_core::texbake::{sample_node_at, Sample};
-        let along = |p: f64| 0.5 + 0.5 * p / aitna_core::decal::MARGIN;
-        match self {
-            DecalPaint::Flat(c) => *c,
-            DecalPaint::Tex(n) => {
-                let uv = [along(part.0), along(-part.1)];
-                sample_node_at(
-                    n,
-                    &Sample {
-                        uv,
-                        puv: [at.0, at.1],
-                        solid: None,
-                    },
-                )
-            }
-        }
-    }
-    /// The same on a scalar channel: the luminance of a texture (the slot law, plan §2.5).
-    fn scalar(&self, at: (f64, f64), part: (f64, f64)) -> f64 {
-        match self {
-            DecalPaint::Flat(c) => c[0],
-            tex => aitna_core::texbake::luminance(tex.at(at, part)).clamp(0.0, 1.0),
-        }
-    }
-}
-
 /// The material of one decal, channel by channel. It covers each channel of its host.
 struct DecalLayer {
     color: DecalPaint,
@@ -3607,17 +3858,52 @@ struct DecalLayer {
     emission: DecalPaint,
     /// The height of a `normal:` texture.
     normal: Option<DecalPaint>,
+    /// `alpha:`, how much of the host it covers.
+    alpha: DecalPaint,
+    /// The part below, for a pattern with a `frame:`.
+    below: Option<aitna_core::decal::Below>,
 }
 
 impl DecalLayer {
+    /// The value of the channel `c` at a sample. A pattern reads the metres of the footprint, so
+    /// its `scale:` is repeats for each metre, and an image fills the box of the mark and its
+    /// margin (`bake.py::footprint_socket`). A pattern with a `frame:` reads the part below.
+    fn at(&self, c: &DecalPaint, p: &Place) -> [f64; 3] {
+        use aitna_core::texbake::{sample_node_at, Sample};
+        let along = |p: f64| 0.5 + 0.5 * p / aitna_core::decal::MARGIN;
+        match c {
+            DecalPaint::Flat(c) => *c,
+            DecalPaint::Tex(n) => sample_node_at(
+                n,
+                &Sample {
+                    uv: [along(p.part.0), along(-p.part.1)],
+                    puv: [p.at.0, p.at.1],
+                    solid: self.below.as_ref().map(|b| b.sample(p.below())),
+                },
+            ),
+        }
+    }
+
+    /// The same on a scalar channel: the luminance of a texture (the slot law, plan §2.5).
+    fn scalar(&self, c: &DecalPaint, p: &Place) -> f64 {
+        match c {
+            DecalPaint::Flat(c) => c[0],
+            tex => aitna_core::texbake::luminance(self.at(tex, p)).clamp(0.0, 1.0),
+        }
+    }
+
     fn nodes(&self) -> impl Iterator<Item = &aitna_core::texbake::TexNode> {
-        [&self.color, &self.metallic, &self.roughness, &self.emission]
-            .into_iter()
-            .chain(&self.normal)
-            .filter_map(|p| match p {
-                DecalPaint::Tex(n) => Some(n),
-                DecalPaint::Flat(_) => None,
-            })
+        let all = [
+            &self.color,
+            &self.metallic,
+            &self.roughness,
+            &self.emission,
+            &self.alpha,
+        ];
+        all.into_iter().chain(&self.normal).filter_map(|p| match p {
+            DecalPaint::Tex(n) => Some(n),
+            DecalPaint::Flat(_) => None,
+        })
     }
 }
 
@@ -3633,7 +3919,7 @@ fn decal_layers(
             let v = d
                 .mat
                 .get(key)
-                .filter(|v| aitna_core::finish::is_texture(v))?;
+                .filter(|v| aitna_core::finish::is_texture(v) || aitna_core::texbake::is_tree(v))?;
             let label = format!("{}.decal.{key}", slot.name);
             // `true`: the footprint coordinate is in metres, so a `pitch:` is a true length
             Some(DecalPaint::Tex(
@@ -3661,6 +3947,8 @@ fn decal_layers(
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
             normal: tex("normal"),
+            alpha: tex("alpha").unwrap_or(DecalPaint::Flat([d.alpha; 3])),
+            below: d.part.clone(),
         });
     }
     layers
@@ -3698,7 +3986,7 @@ fn decal_maps(
 ) -> DecalMaps {
     use aitna_core::decal::{color_image, data_image};
     let (layers, stack, size) = (&paints.layers, &paints.stack, paints.size);
-    let alpha = |k: usize, part: (f64, f64)| paints.alpha(k, part);
+    let alpha = |k: usize, p: &Place| paints.alpha(k, p);
     let same = |p: &DecalPaint, c: [f64; 3]| matches!(p, DecalPaint::Flat(v) if *v == c);
     let host_tex = |key: &str| slot.tex.iter().any(|(k, _)| k == key);
     let num = |key: &str, dflt: f64| {
@@ -3711,15 +3999,11 @@ fn decal_maps(
     let mut maps = DecalMaps::default();
     let differ = |l: &DecalLayer| !same(&l.metallic, [metal; 3]) || !same(&l.roughness, [rough; 3]);
     if !host_tex("metallic") && !host_tex("roughness") && layers.iter().any(differ) {
-        let px = stack.bake(size, [0.0, rough, metal], |k, at, part| {
+        let px = stack.bake(size, [0.0, rough, metal], |k, p| {
             let l = &layers[k];
             (
-                [
-                    0.0,
-                    l.roughness.scalar(at, part),
-                    l.metallic.scalar(at, part),
-                ],
-                alpha(k, part),
+                [0.0, l.scalar(&l.roughness, p), l.scalar(&l.metallic, p)],
+                alpha(k, p),
             )
         });
         maps.mr = Some(add(data_image(size, &px).png()));
@@ -3727,11 +4011,9 @@ fn decal_maps(
     if !host_tex("normal") && layers.iter().any(|l| l.normal.is_some()) {
         let img = stack.bake_normal(
             size,
-            |k, at, part| {
-                layers[k]
-                    .normal
-                    .as_ref()
-                    .map_or(0.0, |n| n.scalar(at, part))
+            |k, p| {
+                let l = &layers[k];
+                l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p))
             },
             alpha,
         );
@@ -3749,11 +4031,9 @@ fn decal_maps(
                 DecalPaint::Flat(c) => m.max(peak(*c)),
                 DecalPaint::Tex(_) => m,
             });
-        let px = stack.bake(size, host.map(|c| c / strength), |k, at, part| {
-            (
-                layers[k].emission.at(at, part).map(|c| c / strength),
-                alpha(k, part),
-            )
+        let px = stack.bake(size, host.map(|c| c / strength), |k, p| {
+            let l = &layers[k];
+            (l.at(&l.emission, p).map(|c| c / strength), alpha(k, p))
         });
         maps.emission = Some((add(color_image(size, &px).png()), strength));
     }
@@ -5733,20 +6013,47 @@ fn write_material_animation(
         }
     }
     buf.flush(doc);
+    report.pointer_channels += channels.len();
+    // The lines of one `clip` are one animation, whatever they move.
+    let all = doc["animations"].as_array_mut().into_iter().flatten();
+    let same = mc
+        .clip
+        .as_ref()
+        .and_then(|c| all.into_iter().find(|a| a["name"] == **c));
+    if let Some(anim) = same {
+        let first = anim["samplers"].as_array().map_or(0, Vec::len);
+        for c in &mut channels {
+            c["sampler"] = (first + c["sampler"].as_u64().unwrap_or(0) as usize).into();
+        }
+        for (key, new) in [("samplers", samplers), ("channels", channels)] {
+            if let Some(list) = anim[key].as_array_mut() {
+                list.extend(new);
+            }
+        }
+        declare_pointers(report, uses_transform);
+        return;
+    }
     let mut anim = serde_json::json!({
-        "name": if mc.once { MATERIAL_ONCE } else { "material" },
+        "name": match &mc.clip {
+            Some(name) => name,
+            None if mc.once => MATERIAL_ONCE,
+            None => "material",
+        },
         "samplers": samplers,
         "channels": channels,
     });
     if mc.once {
         mark_once(&mut anim);
-        report.material_once = true;
+        report.material_once |= mc.clip.is_none();
     }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels += channels.len();
+    declare_pointers(report, uses_transform);
+}
+
+fn declare_pointers(report: &mut ExportReport, uses_transform: bool) {
     let mut declare = |e: &str| {
         if !report.extensions.iter().any(|x| x == e) {
             report.extensions.push(e.into());
@@ -5962,7 +6269,7 @@ mini = shape {{
             &resolver,
         )
         .unwrap();
-        let real = realize_parts(&ir, body, src, None, realize_shaded);
+        let real = realize_parts(&ir, body, src, None, realize_shaded, &Fineness::default());
         let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto, budget);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();

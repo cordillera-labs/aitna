@@ -22,7 +22,9 @@ use aitna_core::fn_memo::{set_mode, verified_calls, Mode};
 fn the_corpus_compiles_to_the_same_bytes_in_each_mode() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (mut shapes, mut files) = (0, Vec::new());
-    for dir in ["aitna/eval/programs", "aitna/gallery", "aitna/assets/lib"] {
+    // the models are for the daily run (`grammar_freeze/corpus.py`)
+    let daily = std::env::var("AITNA_CORPUS").is_ok_and(|v| v == "daily");
+    for dir in ["aitna/eval/programs", "aitna/assets/lib"].into_iter().chain(daily.then_some("aitna/gallery")) {
         let entries = std::fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
         files.extend(entries.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "aitna")));
     }

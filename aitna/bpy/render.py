@@ -34,6 +34,7 @@ import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
 from aitna.checker import unsuppressed, unused_rows               # noqa: E402
+from aitna import clips as CL                           # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -53,7 +54,7 @@ def _args():
     if len(argv) < 2:
         print("usage: blender -b -P render.py -- FILE.aitna OUT[.png|.gif] "
               "[--anim [param]] [--static] [--frames N] [--res N] "
-              "[--quality preview|standard|fine] [--tess-scale F]")
+              "[--quality low|standard|high] [--tess-scale F]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
             "static": False, "frames": 24, "res": 720, "geo": "standard",
@@ -567,6 +568,8 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, chan
     if uv_mode == "tile":
         return BK.tile_socket(nt, value, kind, bdir, _load_image, rec)
     if uv_mode == "decal" and decal is not None:
+        if BK.is_framed(value, bdir, _load_image):          # it reads the part below
+            return BK.solid_socket(nt, value, kind, "box", bdir, _load_image, rec, channel, decal)
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
     return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec, channel)
@@ -757,6 +760,18 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
             pass
 
 
+def _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan):
+    """The number that the Texture `val` gives the scalar channel `chan`, as a socket."""
+    if BK.has_pattern(val):
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir, uv_name, decal, chan),
+                     bw.inputs["Color"])
+        return bw.outputs["Val"]
+    if isinstance(val, G.TexOp):
+        return _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+    return _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+
+
 def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, decal=None):
     """Write a MaterialDef's PBR channels onto one Principled BSDF node (the EEVEE/
     Cycles graph); return the scalar/colour sockets to keyframe (for channel
@@ -794,15 +809,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             val = getattr(mdef, chan)
             if _is_tex(val):
                 if frame is None:
-                    if BK.has_pattern(val):
-                        bw = nt.nodes.new("ShaderNodeRGBToBW")
-                        nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir,
-                                                   uv_name, decal, chan), bw.inputs["Color"])
-                        s = bw.outputs["Val"]
-                    elif isinstance(val, G.TexOp):
-                        s = _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
-                    else:
-                        s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    s = _scalar_socket(nt, val, bdir, uv_mode, uv_name, decal, chan)
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -813,7 +820,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             _wire_normal_map(nt, bsdf, mdef.normal, bdir, uv_mode, uv_name, decal)
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
-        keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
+        keyed.append(_set_input(bsdf, ("Alpha",), 1.0 if _is_tex(mdef.alpha) else mdef.alpha))
         if mdef.emission is not None and not _is_tex(mdef.emission):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
@@ -851,7 +858,8 @@ def _write_workbench_fields(mat, mdef, is_tex):
     # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
     mat.metallic = 0.5 if _is_tex(mdef.metallic) else mdef.metallic
     mat.roughness = 0.5 if _is_tex(mdef.roughness) else mdef.roughness
-    if mdef.alpha < 1.0 or mdef.transmission > 0.0:
+    # a Texture for `alpha:` belongs to the mask of a mark (`build_decal_material`)
+    if not _is_tex(mdef.alpha) and mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
         except Exception:
@@ -1270,14 +1278,18 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         return mat
     base_shader = out.inputs["Surface"].links[0].from_socket
     decal_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks)}
+    fp = {"hw": max(m["hw"] for m in marks), "hh": max(m["hh"] for m in marks),
+          "marks": marks, "axis": axis}
     if _reads_uv(marks, axis):
         mask = _decal_mask_socket(nt, rep, uv_name)
         uv, picture = uv_name, (uv_name, fp)
     else:
         mask, uv, parts = _decal_pixel(nt, marks, axis)
         picture = (parts, {"hw": 1.0, "hh": 1.0})
-    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
+    # `alpha:` belongs to the mask: it says how much of the host the decal covers
+    decal_mdef = G.complete(decal_mdef)
+    _write_bsdf_channels(nt, decal_bsdf, dataclasses.replace(decal_mdef, alpha=1.0), bdir, "decal",
+                         None, uv, fp)
     bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
@@ -1287,6 +1299,17 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
+    worn = _is_tex(decal_mdef.alpha)
+    if worn or decal_mdef.alpha < 1.0:
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+        nt.links.new(mask, m.inputs[0])
+        if worn:
+            m.use_clamp = True
+            nt.links.new(_scalar_socket(nt, decal_mdef.alpha, bdir, "decal", uv, fp, "alpha"),
+                         m.inputs[1])
+        else:
+            m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -1309,6 +1332,118 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
     c = math.cos(math.radians(tol_deg))
     return {p.index for p in obj.data.polygons
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
+
+
+SEAM_T = 1e-4               # `select.rs::SEAM_T`
+SEAM_ANGLE = 2e-5           # `select.rs::SEAM_ANGLE`
+
+
+def _angle(a, b):
+    return math.atan2(a.cross(b).length, a.dot(b))
+
+
+def _nearest_on_arc(n, p, q):
+    """`select.rs::nearest_on_arc`: the angle from `n` to the arc from `p` to `q`, and where."""
+    axis = p.cross(q)
+    if axis.length < 1e-6:
+        return _angle(n, p), 0.5
+    u = axis.normalized()
+    to = math.atan2(p.cross(n).dot(u), p.dot(n) - n.dot(u) * p.dot(u))
+    t = to / math.atan2(axis.length, p.dot(q))
+    if 0.0 < t < 1.0:
+        return math.asin(min(1.0, abs(n.dot(u)))), t
+    a, b = _angle(n, p), _angle(n, q)
+    return (a, 0.0) if a <= b else (b, 1.0)
+
+
+def _facet_reach(n, ns, seam, on):
+    """`select.rs::facet_reach` for one triangle of a facet."""
+    d = ns[0].dot(ns[1].cross(ns[2]))
+    if abs(d) > 1e-12 and n.dot(ns[0]) > 0.0:
+        w = (n.dot(ns[1].cross(ns[2])), ns[0].dot(n.cross(ns[2])), ns[0].dot(ns[1].cross(n)))
+        if all(x / d > SEAM_T for x in w):
+            return 0.0, 0.0
+    any_, inside = math.inf, math.inf
+    for k in range(3):
+        j = (k + 1) % 3
+        b, t = _nearest_on_arc(n, ns[k], ns[j])
+        any_ = min(any_, b)
+        if not (seam[k] or t < SEAM_T and on[k] or t > 1.0 - SEAM_T and on[j]):
+            inside = min(inside, b)
+    return any_, inside
+
+
+def _faces_by_normal(obj, normal, tol_deg=33.0):
+    """`faces(s, normal: n)` for a finish: the polygons of the faces of the SHAPE that look
+    along `normal`. A curved face, such as the wall of a cylinder, is ONE face, so the filter
+    takes it whole when it looks that way somewhere, and not only at the seam where it goes on
+    smoothly into another face (DECISIONS, AF-311). Rust twin: `select.rs::faces_by_normal`."""
+    hit = _polys_by_normal(obj, normal, tol_deg)
+    me = obj.data
+    layer, normals = me.attributes.get(SH.PIECE_ATTR), me.attributes.get(SH.NORMAL_ATTR)
+    if Vector(normal).length < 1e-9 or layer is None or normals is None:
+        return hit
+    piece = [x.value for x in layer.data]
+    if not any(piece):
+        return hit
+    hit = {i for i in hit if not piece[i]}
+    n = Vector(normal).normalized()
+    prov = me.attributes.get(R.PROV_ATTR)
+    own = [(prov.data[i].value if prov else 0, piece[i]) for i in range(len(piece))]
+    co = [tuple(c + 0.0 for c in v.co) for v in me.vertices]
+    pts = [[co[v] for v in p.vertices] for p in me.polygons]
+    ns = [[Vector(normals.data[c].vector).normalized() for c in p.loop_indices]
+          for p in me.polygons]
+    edges = {}
+    for i, p in enumerate(pts):
+        for k, a in enumerate(p):
+            edges.setdefault(frozenset((a, p[(k + 1) % len(p)])), []).append((i, k))
+    face = list(range(len(pts)))
+
+    def root(i):
+        while face[i] != i:
+            face[i] = face[face[i]]
+            i = face[i]
+        return i
+
+    seam, on = [[False] * len(p) for p in pts], set()
+    for ends, users in edges.items():
+        if len(users) != 2:
+            continue
+        (i, k), (j, m) = users
+        a, b = ({pts[f][x]: ns[f][x] for x in (e, (e + 1) % len(pts[f]))}
+                for f, e in ((i, k), (j, m)))
+        turn = [_angle(a[e], b[e]) for e in ends]
+        same = piece[i] and own[i] == own[j]
+        # at the tip of a cone the surface has no normal, so there one end must do
+        tip = same and max(turn) < math.radians(SH.CREASE_DEG)
+        if (min(turn) if tip else max(turn)) > SH.SMOOTH_SIN:
+            continue
+        if same:
+            face[root(i)] = root(j)
+            continue
+        for f, e in ((i, k), (j, m)):
+            seam[f][e] = True
+            on.update((q, own[f]) for q in ends)
+    reach = {}
+    for i, p in enumerate(pts):
+        if not piece[i]:
+            continue
+        held = [(q, own[i]) in on for q in p]
+        last = len(p) - 1
+        for k in range(1, last):                    # the fan of the polygon
+            t = (0, k, k + 1)
+            edge = (seam[i][0] and k == 1, seam[i][k], seam[i][last] and k + 1 == last)
+            got = _facet_reach(n, [ns[i][x] for x in t], edge, [held[x] for x in t])
+            r = root(i)
+            old = reach.get(r, (math.inf, math.inf))
+            reach[r] = min(old[0], got[0]), min(old[1], got[1])
+    for i in range(len(pts)):
+        if piece[i]:
+            any_, inside = reach[root(i)]
+            if any_ <= math.radians(tol_deg) and inside <= any_ + SEAM_ANGLE:
+                hit.add(i)
+    return hit
 
 
 FACE_NORMAL_MIN = 1e-9      # ‖unnormalized face normal‖ = 2·area (DECISIONS)
@@ -1628,7 +1763,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
-        return _polys_by_normal(obj, sel["normal"])
+        return _faces_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
@@ -1637,7 +1772,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     if kind == "provenance":
         polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
-            polys = polys & _polys_by_normal(obj, sel["normal"])
+            polys = polys & _faces_by_normal(obj, sel["normal"])
         return polys
     if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
         return _polys_on_plane(obj, sel["point"], sel["normal"])
@@ -1949,7 +2084,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
-                if not marks:
+                if not marks:             # a layout with no copy: there is nothing to paint
+                    painted += len(idxs)
                     continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if _reads_uv(marks, axis):
@@ -2509,7 +2645,12 @@ def drive_materials(sd, material_chans, nframes, nodes=None, base_dir=None,
     sweeps = {name: sweep_values(meta, nframes, cyc(meta)) for name, meta in material_chans}
     for fi in range(nframes):
         pv = {name: sweeps[name][fi] for name in sweeps}
-        finishes_v = _ANIM_SUB_FIN + E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        own = E.eval_materials(sd, pv, program=nodes, base_dir=base_dir)
+        sub = _ANIM_SUB_FIN
+        if any(map(E.is_clock, pv)):               # the finishes of the instances change
+            E.eval_assembly(sd, pv, program=nodes, base_dir=base_dir)
+            sub = E.EVAL_FINISHES[:len(E.EVAL_FINISHES) - len(own)]
+        finishes_v = sub + own
         for j, bmats, is_cycle in _ANIM_MAT_PLAN:
             if j >= len(finishes_v):
                 continue
@@ -2533,7 +2674,7 @@ def pose_rig(sd, rig, nodes, base_dir, requested=None, nframes=24):
     return joint_keyed, coupled, geom
 
 
-def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
+def resolve_channels(sd, rig, requested, nodes=None, base_dir=None, every_clip=False):
     """Classify the animation channels into three kinds:
       * joint_keyed — (name, meta): the name is a joint in the rig, or the DOF of the
         joint `meta["joint"]` (`E.animated_joint`); keyframe its pivot node directly
@@ -2555,8 +2696,9 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     node inputs alongside the keyframed rig); geom needs a rebuild (so it can't
     compose with a built-once rig).
 
-    An explicit `--anim NAME` selects one channel; otherwise EVERY declared
-    `animate` runs.  Falls back to the type heuristic when nothing is declared.
+    An explicit `--anim NAME` selects one channel or one clip; otherwise EVERY declared
+    `animate` runs.  A picture plays one clip, the first one, with the `loop` lines outside
+    the clips (`clips.view`). `every_clip` gives the lines of all of them, for an export. Falls back to the type heuristic when nothing is declared.
 
     `nodes`/`base_dir` default to the module globals (set by main) but are passed
     explicitly by the test harness so channel discovery resolves imports."""
@@ -2574,42 +2716,28 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
-    # a nested sub-shape's OWN `animate` on a MATERIAL-only param (no joint DOF)
-    # carries no joint to stamp, so assembly_animations never sees it — it is
-    # otherwise a SILENT drop (TECH_DEBT.md, "nested material-channel
-    # animation"). Name it here instead of letting it vanish into the `geom`
-    # fallback with an unbound namespaced param (a no-op that still prints
-    # "animating param …", RESEARCH.md "nested material-only animate").
-    nested_mat = [a for a in E.assembly_material_animations(sd, nodes, base_dir)
-                  if a["name"] not in seen]
-    if nested_mat:
-        names = ", ".join(a["name"] for a in nested_mat)
-        print(f"note: declared animation channel(s) [{names}] live inside a "
-              f"nested sub-shape and drive only a material — nested "
-              f"material-channel animation is not supported yet "
-              f"(TECH_DEBT.md); they will not animate.")
+    # a param that the shape of an instance animates (`E.assembly_clocks`)
+    clocks = E.clock_channels(sd, nodes, base_dir)
+    chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
+    if not every_clip:
+        chans = CL.view(chans, requested)
+        if any(c[1].get("clip") and "__".join(c[1]["clip"]) == requested for c in chans):
+            requested = None
     if requested:
         exact = [c for c in chans if c[0] == requested]
         if exact:
             chans = exact
         else:
-            leaf = [c for c in chans if c[0].rsplit("::", 1)[-1] == requested]
-            nested_leaf = [a for a in nested_mat
-                           if requested in (a["name"], a["name"].rsplit("::", 1)[-1])]
+            leaf = [c for c in chans
+                    if c[0].rsplit("::", 1)[-1].rsplit(".", 1)[-1] == requested]
             if len(leaf) == 1:
                 print(f"note: --anim '{requested}' matched the nested channel "
-                      f"'{leaf[0][0]}' (bare leaf name, unambiguous)")
+                      f"'{leaf[0][0]}' (the last part of its name, unambiguous)")
                 chans = leaf
             elif len(leaf) > 1:
                 cand = ", ".join(c[0] for c in leaf)
                 print(f"note: --anim '{requested}' is ambiguous — matches "
-                      f"[{cand}]; use the full '::' path to pick one.")
-                chans = []
-            elif nested_leaf:
-                print(f"note: --anim '{requested}' names the material-only "
-                      f"channel '{nested_leaf[0]['name']}', declared inside a "
-                      f"nested sub-shape — not supported yet (TECH_DEBT.md); "
-                      f"rendering the rest pose.")
+                      f"[{cand}]; use the full name to pick one.")
                 chans = []
             else:
                 nm, meta = pick_anim_param(sd, requested)
@@ -2638,8 +2766,11 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
                 material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:       # feeds a finish material → keyframe appearance
             material.append((name, meta))
-        else:
+        elif not E.is_clock(name):
             geom.append((name, meta))
+    left = set(map(CL.key, chans))
+    for own, more in zip((coupled, material, geom), clocks):
+        own += [c for c in more if CL.key(c) in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -4316,12 +4447,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
         elif nm in drivers:
             movers.append((nm, meta, None))
     movers.sort(key=lambda m: m[0])
-    T = _loop_timebase([m.get("period") for _, m, _ in movers])
-    cyc = [max(1, round(T / m["period"])) if (T and m.get("period")) else 1
-           for _, m, _ in movers]
-    n = _rigmath.fair_count(samples, cyc)
-    tracks = [[_rigmath.sweep_value(m, (i / n) * c) for i in range(n)]
-              for (_, m, _), c in zip(movers, cyc)]
+    keyed = {nm: j for nm, _, j in movers}
     sizes, out = set(), []
 
     def pose(vals, label, held=()):     # vals: [(name, value, joint or None)]
@@ -4348,9 +4474,12 @@ def _clash_poses(sd, samples, reachable, box_samples):
     if drawn != rest:
         out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
-    for i in range(n if movers else 0):
-        pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],
-             ", ".join(f"{nm}≈{t[i]:.2f}" for (nm, _, _), t in zip(movers, tracks)))
+    for clip, ends, lines in CL.shows([(nm, m) for nm, m, _ in movers]) if movers else ():
+        n = _rigmath.fair_count(samples, [whole for *_, whole in lines])
+        inside = f" in the clip `{clip}`" if clip else ""
+        for i in range(n + ends):
+            vals = [(nm, at(i / n), keyed[nm]) for nm, _, at, _ in lines]
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + inside)
     if not reachable:
         return models, out
     # 2. the DOF domain box: domained driver params + domained undriven joint
@@ -4409,9 +4538,10 @@ def _declared_channels(sd):
     out = [(a["name"], {**params.get(a["name"], {}), **a})
            for a in E.shape_animations(sd, PROGRAM, BASE_DIR)]
     seen = {n for n, _ in out}
-    return out + [(a["name"], a)
-                  for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
-                  if a["name"] not in seen]
+    out += [(a["name"], a)
+            for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
+            if a["name"] not in seen]
+    return out + [(c["name"], c) for c in E.assembly_clocks(sd, PROGRAM, BASE_DIR)]
 
 
 def _direct_joint(sd, joints, name):

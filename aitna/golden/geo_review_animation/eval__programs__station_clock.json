@@ -50,7 +50,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.019458247638504057,
+      "depth": 0.0194582,
       "parts": [
         "clock_head__hand",
         "pillar_post"
@@ -64,7 +64,7 @@
         [
           "pillar_post",
           "clock_head__dial",
-          0.02544540445761851
+          0.0254454
         ]
       ],
       "parts": [
@@ -79,7 +79,7 @@
         [
           "pillar_post",
           "clock_head__drum",
-          0.03143255453920522
+          0.0314326
         ]
       ],
       "parts": [
@@ -94,7 +94,7 @@
         [
           "pillar_post",
           "clock_head__rim",
-          0.027441122334246264
+          0.0274411
         ]
       ],
       "parts": [

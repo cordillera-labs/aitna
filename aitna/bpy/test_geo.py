@@ -20,6 +20,7 @@ if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
 from aitna.parser_postfreeze import parse  # noqa: E402
+from grammar_freeze.corpus import tested                 # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 from aitna.bpy import realize as Rz                   # noqa: E402
 from mathutils import Vector                          # noqa: E402
@@ -1335,6 +1336,16 @@ CLASH_SWING = """t = shape {{
   joint sweep = hinge arm to:hip.normal -> a = swing
   animate swing loop
 }}"""
+# two arms that meet only when both are out (`clash.rs::two_clips_never_play_together`)
+CLASH_ARMS = """
+t = shape {
+  part left = box((-0.12, 0, 0), (-0.06, 0.05, 0.05))
+  part right = box((0.06, 0, 0), (0.12, 0.05, 0.05))
+  joint l = slide left to: (segment((0, 0, 0), (0.1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint r = slide right to: (segment((0, 0, 0), (-0.1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  LINES
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1752,6 +1763,19 @@ def test_clash_baseline():
           CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("W-CLASH",))
     check("motion clash: a round wheel that turns in its beam is silent",
           CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
+    for name, lines, tier, hits in (
+            ("two lines outside the clips play together",
+             "animate l once period: 2\n  animate r once period: 2", "animation", True),
+            ("two clips never play together",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "animation", False),
+            ("each axis is free at the mechanism tier",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "mechanism", True),
+            ("a loop outside runs under a clip, also while the clip holds its end",
+             "clip a = { animate l once period: 0.1 }\n  animate r loop period: 4", "animation", True),
+            ("a `once` line outside does not run under a clip",
+             "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
+        check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
+              **{"present" if hits else "absent": ("W-CLASH",)})
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",
@@ -6692,7 +6716,7 @@ def test_closed_solids_wound_outward():
     revolvers = []
     for sub in ("eval/programs", "assets/lib", "gallery"):
         for path in sorted(glob.glob(os.path.join(root, sub, "*.aitna"))):
-            if "revolve" in open(path).read():
+            if "revolve" in open(path).read() and tested([f"aitna/{sub}/{os.path.basename(path)}"]):
                 revolvers.append(path)
     seen = 0
     for path in revolvers:
@@ -6991,6 +7015,130 @@ def test_bevel_cuts():
             f"{op}: {len(seen)} directions of the normals, want {want}")
 
 
+def test_wall_cuts():
+    """A cut moves the outline of a whole curved wall, and not of each of its facets (AF-310,
+    AF-312). `rust/aitna-core/tests/wall_cuts.rs` holds the same tables."""
+    import bmesh
+
+    def build(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {part}\n}}"), {})
+        bm = bmesh.new()
+        bm.from_mesh(objs[0].data)
+        opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        return bm, not opened and not Rz.NARROW_CUTS and not Rz.WIDE_CUTS
+    for solid, volumes in (
+            ("((cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∖ cyl(0.05, 1))",
+             (0.00572, 0.0058168)),
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.2)) |> move((0.15, 0, 0))))",
+             (0.00813051, 0.00820655)),
+            ("((cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) ∪ (cube((0.05, 0.3, 0.08)) |> move((0, 0.15, 0))))",
+             (0.00808977, 0.00818499)),
+            ("(cyl(0.1, 0.2) ∪ cube((0.5, 0.05, 0.12)))",
+             (0.00792063, 0.00800054)),
+            ("(cone(0.12, 0.4) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, -0.1))))",
+             (0.00717917, 0.00722941)),
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.08)) |> roty(0.3) |> move((0.15, 0, 0))))",
+             (0.00694216, 0.00701282)),
+            ("(cyl(0.1, 0.4) ∪ (cyl(0.06, 0.3) |> roty(pi / 2) |> move((0.15, 0, 0))))",
+             (0.01475559, 0.01479781)),
+            ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.08)) |> move((0.1, 0, 0))))",
+             (0.00598792, 0.00603152)),
+            ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.3)) |> move((0.1, 0, 0))))",
+             (0.00567862, 0.00572847)),
+            ("(sphere(0.1) ∪ (cube((0.3, 0.05, 0.05)) |> move((0.15, 0, 0))))",
+             (0.00457723, 0.00460302))):
+        for op, want in zip(("bevel", "round"), volumes):
+            bm, ok = build(f"{solid} |> {op}(0.012)")
+            got = bm.calc_volume(signed=True)
+            bm.free()
+            (PASS if ok and abs(got - want) < 1e-5 * want else FAIL).append(
+                f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
+    r, half, step = 0.1, 0.025, math.pi / 24
+    seam = math.asin(half / r)
+
+    def off(x, y):
+        """How far a point is from the wall of the hub, a prism of 48 sides."""
+        mid = (math.floor(math.atan2(y, x) / step) + 0.5) * step
+        return x * math.cos(mid) + y * math.sin(mid) - r * math.cos(step / 2)
+    for op, w in (("bevel", 0.003), ("bevel", 0.009), ("bevel", 0.019),
+                  ("round", 0.003), ("round", 0.009), ("round", 0.019)):
+        bm, ok = build(f"(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> {op}({w})")
+        hub = bar = math.inf
+        for e in bm.edges:                       # the section at z = 0
+            a, b = (v.co for v in e.verts)
+            if (a.z <= 0.0) != (b.z <= 0.0):
+                p = a.lerp(b, a.z / (a.z - b.z))
+                if abs(off(p.x, p.y)) < 1e-6 and p.y > half + 1e-6:
+                    hub = min(hub, r * (math.atan2(p.y, p.x) - seam))
+                if abs(p.y - half) < 1e-7:
+                    bar = min(bar, p.x - r * math.cos(seam))
+        folds = [f for f in bm.faces if all(abs(off(v.co.x, v.co.y)) < 1e-6 and abs(v.co.z) < 0.1
+                                            for v in f.verts)
+                 and f.normal.x * f.calc_center_median().x + f.normal.y * f.calc_center_median().y < 0.0]
+        bm.free()
+        near = all(abs(x - w) < 0.01 * w + 0.0022 * r for x in (hub, bar))
+        (PASS if ok and near and not folds else FAIL).append(
+            f"{op}({w}) of a lever: {hub} on the hub, {bar} on the bar, {len(folds)} folds, {ok}")
+
+
+def test_whole_seams():
+    """A cut that takes a part of a seam takes the whole of it (AF-482).
+    `rust/aitna-core/tests/whole_seams.rs` holds the same table, and the law on random solids."""
+    import bmesh
+    for solid, volumes in (
+            ("((cyl(0.1, 0.36)) ∪ (cyl(0.05, 0.26) |> rotate(deg(90), (0, 1, 0)) |> move((0.13, 0.044, 0))))",
+             (0.0125648, 0.0126071)),
+            ("((cyl(0.07, 0.5)) ∪ (cyl(0.055, 0.34) |> move((0, 0, 0.17)) |> rotate(deg(38), (0, 1, 0))))",
+             (0.0098536, 0.0098805)),
+            ("((cyl(0.1, 0.3)) ∖ (cyl(0.04, 0.5) |> rotate(deg(90), (1, 0, 0)) |> move((0.12, 0, 0))))",
+             (0.0092245, 0.0092806)),
+            ("((sphere(0.1178)) ∖ (sphere(0.0956) |> move((-0.071, -0.0261, 0.0298))))",
+             (0.0045191, 0.0045304))):
+        for op, want in zip(("bevel", "round"), volumes):
+            Rnd.clear_scene()
+            objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {solid} |> {op}(0.012)\n}}"), {})
+            bm = bmesh.new()
+            bm.from_mesh(objs[0].data)
+            opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+            got = bm.calc_volume(signed=True)
+            bm.free()
+            ok = not opened and not Rz.NARROW_CUTS and not Rz.WIDE_CUTS
+            (PASS if ok and abs(got - want) < 2e-4 * want else FAIL).append(
+                f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
+
+
+def test_bevel_ends():
+    """A cut that ends at a corner between edges with no cut leaves a closed solid (AF-469).
+    `rust/aitna-core/tests/bevel_ends.rs` holds the same table."""
+    import bmesh
+    bulge, hollow = ((0.8, 0), (1.1, 0.5), (1.3, 2)), ((0.8, 0), (0.9, 0.5), (1.75, 2))
+    steep = ((0.9, 0), (1.1, 0.5), (1.15, 2))
+    four, five = bulge + ((1.4, 3.5),), bulge + ((1.1, 3.5), (0.8, 4))
+    ops = ("bevel(0.03)", "bevel(0.001)", "bevel(0.12)", "bevel(0.03, segments: 3)", "round(0.03)")
+    for sections, volumes in (
+            (bulge, (10.1098426, 10.1199883, 9.9610932, 10.1146997, 10.1152172)),
+            (hollow, (11.9730518, 11.9816572, 11.8481648, 11.9772426, 11.977608)),
+            (steep, (9.2300703, 9.2416539, 9.0630927, 9.2355491, 9.2362024)),
+            (four, (20.775621, 20.7899832, 20.5634781, 20.7825763, 20.7832366)),
+            (five, (20.2281529, 20.2399865, 20.049531, 20.2340737, 20.2344377))):
+        for op, want in zip(ops, volumes):
+            Rnd.clear_scene()
+            octs = ", ".join(f"oct({a}, {z})" for a, z in sections)
+            objs, _ = Rnd.build(_parse_src(
+                "fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), "
+                "(a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), "
+                "(0.3 - a, -a)]) |> move((0, 0, z))\n"
+                f"t = shape {{\n  part p = loft([{octs}], ruled: true) |> {op}\n}}"), {})
+            bm = bmesh.new()
+            bm.from_mesh(objs[0].data)
+            opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+            got = bm.calc_volume(signed=True)
+            bm.free()
+            (PASS if not opened and abs(got - want) < 1e-5 * want else FAIL).append(
+                f"{op} of the loft {sections}: {opened} open edges, volume {got}, want {want}")
+
+
 def test_faces_normal():
     """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
     `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
@@ -7024,6 +7172,44 @@ def test_faces_normal():
         said = " ".join(err for _, _, err in E.EVAL_SKIPS)
         (PASS if "names no face of this solid" in said else FAIL).append(
             f"faces(normal: {normal}) of {solid}: {said}")
+
+
+def test_paint_by_direction():
+    """A `finish` on `faces(s, normal: n)` paints whole faces of the SHAPE (AF-311).
+    `rust/aitna-core/tests/paint_by_direction.rs` holds the same table."""
+    for solid, n, want in (
+            # the whole wall, also between two lines of the mesh and from a tilt
+            ("cyl(0.1, 0.2)", (1.0, 0.0, 0.0), 0.12557),
+            ("cyl(0.1, 0.2)", (1.0, 0.03, 0.0), 0.12557),
+            ("cyl(0.1, 0.2)", (1.0, 0.0, 0.3), 0.12557),
+            ("cyl(0.1, 0.2)", (0.0, 0.0, 1.0), 0.03133),
+            ("cone(0.1, 0.4)", (1.0, 0.0, 0.0), 0.12942),
+            ("sphere(0.1)", (0.0, 0.0, 1.0), 0.12466),
+            ("sphere(0.4) ∩ cyl(0.1, 2)", (0.0, 0.0, 1.0), 0.03198),
+            # a rounded edge touches the direction of its neighbour, and is not taken with it
+            ("cyl(0.1, 0.2) |> round(0.02)", (1.0, 0.0, 0.0), 0.10046),
+            ("cyl(0.1, 0.2) |> round(0.02)", (0.6, 0.8, 0.0), 0.10046),
+            ("cyl(0.1, 0.2) |> round(0.02)", (0.0, 0.0, 1.0), 0.02005),
+            ("cube(0.4) |> round(0.05)", (0.0, 0.0, 1.0), 0.09),
+            ("cube(0.4) |> round(0.05) |> rotx(0.3)", (1.0, 0.0, 0.0), 0.09),
+            # one rounded edge, and no other
+            ("cube(0.4) |> round(0.05)", (1.0, 0.0, 1.0), 0.02341),
+            # a block with a bore: the side and the wall of the bore; the top; one long chamfer
+            # and the round chamfer of the bore
+            ("cube(0.4) ∖ cyl(0.1, 3)", (1.0, 0.0, 0.0), 0.16 + 0.25115),
+            ("cube(0.4) ∖ cyl(0.1, 3) |> bevel(0.02)", (0.0, 0.0, 1.0), 0.08446),
+            ("cube(0.4) ∖ cyl(0.1, 3) |> bevel(0.02)", (1.0, 0.0, 1.0), 0.02972),
+            ("cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))", (0.0, 1.0, 0.0), 0.1439),
+            # a cut of a whole curved wall (AF-310): its walls, and its bands
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> round(0.012)", (0.0, 0.0, 1.0), 0.02883),
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> round(0.012)", (-1.0, 0.0, 0.0), 0.09977),
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> bevel(0.012)", (-1.0, 0.0, 1.0), 0.01001),
+            ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))) |> bevel(0.012)", (1.0, 0.0, 1.0), 0.01129)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {solid}\n}}"), {})
+        got = sum(objs[0].data.polygons[i].area for i in Rnd._faces_by_normal(objs[0], n))
+        (PASS if abs(got - want) <= 1e-4 else FAIL).append(
+            f"paint along {n} on {solid}: area {got:.5f}, want {want:.5f}")
 
 
 def test_edge_selectors():
@@ -7083,11 +7269,15 @@ def test_edge_selectors():
         (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
             f"{cut}: the review says that {fits} fits: {got}")
     # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
-    # end of a facet of the hub. The two repairs of the message are silent.
+    # end of a facet of the hub. A cut of all the edges moves the outline of the whole hub. A cut
+    # of the edges along Z alone ends at edges that stay sharp, and the old rule holds there. The
+    # two repairs of the message are silent.
     each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
             "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
-    for h, cut, fold in ((0.12, "round(0.01)", True), (0.12, "round(0.00091)", True),
-                         (0.12, "round(0.00089)", False), (0.2, "round(0.01)", False),
+    along_z = "round(edges(s, direction: (0, 0, 1)), radius: {})".format
+    for h, cut, fold in ((0.12, along_z(0.01), True), (0.12, along_z(0.00091), True),
+                         (0.12, along_z(0.00089), False), (0.2, "round(0.01)", False),
+                         (0.12, "round(0.01)", False),
                          (None, "move((0, 0, 0))", False)):
         got = advisory("W-CUT-WIDE", each if h is None else
                        f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
@@ -7105,7 +7295,8 @@ def test_edge_selectors():
                                  ("cyl(0.1, 1)", "round(0.15)", "0.09978", False),
                                  (handle, "bevel(0.01)", None, False),  # it passes the facet
                                  (notch, "bevel(0.01)", None, False),
-                                 (pipes, "round(0.01)", "0.000432", True)):
+                                 (pipes, "round(0.01)", None, False),       # AF-312
+                                 (pipes, "round(0.09)", "0.04986", False)):  # its radius
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
          and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
@@ -7239,6 +7430,10 @@ def main():
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
     test_edge_selectors()
+    test_bevel_ends()
+    test_wall_cuts()
+    test_whole_seams()
+    test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()
     test_charted_marks()

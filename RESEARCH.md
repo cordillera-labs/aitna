@@ -3539,27 +3539,27 @@ disproved) surfaced two REAL, narrower gaps in the same neighbourhood:
   tries a bare-leaf match first (accepted only if it names exactly one channel;
   an ambiguous or absent match prints a note and refuses, rather than guessing).
 
-* **A material-only `animate` declared entirely INSIDE a nested sub-shape is
-  invisible to channel discovery.** `assembly_animations` (`aitna/bpy/
-  evaluator.py`) finds a per-copy channel by reading the STAMP a JOINT carries
-  (`j["animate"]`); a channel that drives only a `finish … with:material(…)` never
-  touches a joint, so it never gets a stamp and never enters `chans`. The render
-  falls all the way to "no animatable channel found" — correct in outcome, but for
-  the wrong reason (nobody ever looked for it) rather than because it genuinely
-  isn't there. `evaluator.assembly_material_animations` now walks the SAME
-  `part NAME = sub(…)` instance tree, at any nesting depth, checking each
-  sub-shape's own `material_drivers` instead of its joints, so `resolve_channels`
-  can NAME the channel in its silent-drop note instead of staying quiet. Driving
-  it natively (a namespaced param has no top-level binding `eval_materials` can
-  consume) is not implemented — TECH_DEBT.md, "nested material-channel animation".
+* **An `animate` of a param inside a unit was invisible to channel discovery.** A joint of a
+  copy carries its line on the joint, and a param has no joint to carry it. The first repair
+  named such a channel in a note, for a material only, and the Rust kernel said nothing at
+  all (AF-448, 2026-12-30). See the next entry.
 
-The corpus's existing nested/coupled cases (`cooling_towers`' `beacon.blink`,
-`maintenance_gantry`'s 3-level `boom`/`arm`/`service_cage`) all resolve correctly
-today, joint-keyed and coupled alike, at any depth — the gap is specifically
-"nested, declared, and material-only, with no joint anywhere in the chain",
-which nothing in the shipped corpus currently exercises (confirmed by running
-`assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
-zero matches, zero exceptions).
+## A param that a unit animates is ONE channel of the assembly, and a compile takes it by a name with a dot
+
+`gun = shape { param flex … animate flex … }`, and a design with ten copies of `gun`. The line belongs to the shape, so
+all copies that leave `flex` out show one motion: the clock `gun.flex` (`anim.rs::Clock`, `evaluator.assembly_clocks`).
+A compile with `gun.flex` in its param values gives the value to each such copy, at each depth. So the clips, the tables,
+the morph targets and the review need no path of their own for a copy.
+
+* The name has the file for a shape of a module, `arms.gun.flex`: two files can have a shape of one name. Two modules with
+  one file name in different folders, one shape name and one param name share a clock.
+* The call owns a param that it gives. `gun(flex: 0.5)` stands still.
+* The clocks are not on the wire. `drivers` and `channels` of the IR hold the params and the lines of the outermost shape,
+  as before.
+* No static read of the outermost body shows what a clock moves, so `dof_reach` refuses it and each value costs a full
+  compile.
+* The live view of the editor reads the `channels` of the IR, so no copy moves there, by a joint or by a clock. The GLB
+  has the motion.
 
 ## Build a gear as a flat PROFILE and raise it once — a `weld` of extruded leaves leaves the Blender reference NON-WATERTIGHT
 
@@ -7882,6 +7882,17 @@ Read `PartNode::names`, which the compiler fills where it makes the id.
 A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
 The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
 
+## The harvest follows a `let` into the file that holds it (2026-12-31)
+
+An instance is read from the SYNTAX of a part: which shape, which arguments, which pipes. The walk from a name to its
+expression can leave the shape body, then the file (`Scope::File`), and since AF-451 it can enter an imported file
+(`Scope::Module`). Each argument and each pipe keeps the scope that it is written in, and `Env::in_scope` opens that
+scope. A walk that returns only the expression is wrong: `let g = gun(len: size)` in a module would read the `size` of
+the reader, with no error when the reader has that name too.
+
+A module has no name of its own, because two files can give it two aliases. `Module::id` is the address of its
+statements, and `eval::module_path` finds the aliases that lead to it.
+
 ## A patch of the normal field can be a guess (2026-12-31)
 
 A facet with a recorded patch looks like proof that the surface is curved there. It is no proof after `shade::crease`. A hull of two
@@ -7894,3 +7905,39 @@ and `shade::curved` reads only the exact patches (AF-311).
 `build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
 a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
 shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
+
+## Each GLB export runs under a recorder of the stage times (2026-12-31)
+
+`aitna_wasm` opens a recorder (`timings::collect`) in each export, also with no `--timings`. `shapes::on_all_cores` stays on one thread under
+a recorder, because a recorder sees one thread. So work that it spreads in a review ran on one core in an export, and nothing said so. The sign was a CPU
+time equal to the wall time. Work with ONE span round it can use `shapes::map_in_one_span`: the span gets the time of all threads.
+
+## A wall of facets lies flat without a map of the whole wall (2026-12-31)
+
+The offset of an outline on a curved wall sounds like a job for an unrolled chart: one plane, periodic for a closed cylinder, with a cut
+line somewhere. `bevel/sheet.rs` has no chart. Each edge of the outline has the frame of the facet beside it, and a rigid motion carries a
+point over the line to the next facet. Two facets that share a line always lie flat together, so each step is exact, and a cylinder needs
+no special case. Two traps:
+
+- **A point that lies ON a line between two facets is the normal case,** and not a rare one: each line of a cylinder starts at a point of
+  its rim. A walk must know which line it came in over, or it goes back over the same line.
+- **A facet can fall into two pieces.** Blender's `tessellate_polygon` takes each outline after the first for a hole, so the second piece
+  must be a face of its own.
+
+A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
+if the point lies on a FACET of the wall.
+
+## A needle triangle has a random normal, and its edges look sharp (2026-12-31)
+
+A boolean can leave a triangle whose third point lies on its longest edge, to the rounding. Its normal is noise, so each of its edges can
+turn by 100° to 170° in the middle of a smooth wall. `bevel` took them as sharp edges, and the cut came out 1e-9 wide. `region::merge`
+does not help, because the normal does not agree with either neighbour. `bevel.rs::flip_needles` gives the third point to the neighbour over the
+longest edge. A test that reads angles from a boolean result needs the same care: `whole_seams.rs` skips thin regions.
+
+## The frames round a point of a ball do not agree (2026-12-31)
+
+`bevel/sheet.rs` carries the frame of a facet over a line into the next facet. On a cylinder each way gives the same frame. Round a mesh
+point of a ball or at the tip of a cone the facets do not lie flat, so two ways round the point give two frames that differ by the
+missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
+hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
+count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.

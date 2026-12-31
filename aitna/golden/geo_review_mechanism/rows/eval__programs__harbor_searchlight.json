@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:11e419599d8198f9a1b3b99204f88b18c77ba58018a5ac1d844d1f8fafede2dc",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "11e419599d8198f9a1b3b99204f88b18c77ba58018a5ac1d844d1f8fafede2dc",
+  "rel": "aitna/eval/programs/harbor_searchlight.aitna"
+}

@@ -707,6 +707,144 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
         .collect()
 }
 
+/// The point of the great-circle arc from `p` to `q` that is nearest to `n`: the angle to it, and
+/// where it is, from 0 to 1. An arc of no length is the same everywhere, so it gives 0.5.
+fn nearest_on_arc(n: Vec3, p: Vec3, q: Vec3) -> (f64, f64) {
+    let angle = |c: Vec3| libm::atan2(norm(cross(n, c)), dot(n, c));
+    let axis = cross(p, q);
+    if norm(axis) < 1e-6 {
+        return (angle(p), 0.5);
+    }
+    let u = unit(axis);
+    let to = libm::atan2(dot(cross(p, n), u), dot(p, n) - dot(n, u) * dot(p, u));
+    let t = to / libm::atan2(norm(axis), dot(p, q));
+    if t > 0.0 && t < 1.0 {
+        return (libm::asin(dot(n, u).abs().min(1.0)), t);
+    }
+    let (a, b) = (angle(p), angle(q));
+    if a <= b { (a, 0.0) } else { (b, 1.0) }
+}
+
+/// The nearest that the normals of the facet `ns` come to `n`: at any point, and at a point that
+/// is not on a seam. `seam[k]` is the edge from corner `k` to the next one, and `on[k]` says if
+/// corner `k` is on a seam.
+fn facet_reach(n: Vec3, ns: &[Vec3; 3], seam: [bool; 3], on: [bool; 3]) -> (f64, f64) {
+    let det = |a: Vec3, b: Vec3, c: Vec3| dot(a, cross(b, c));
+    let d = det(ns[0], ns[1], ns[2]);
+    if d.abs() > 1e-12 && dot(n, ns[0]) > 0.0 {
+        let w = [det(n, ns[1], ns[2]) / d, det(ns[0], n, ns[2]) / d, det(ns[0], ns[1], n) / d];
+        if w.iter().all(|x| *x > SEAM_T) {
+            return (0.0, 0.0);
+        }
+    }
+    let (mut any, mut inside) = (f64::INFINITY, f64::INFINITY);
+    for k in 0..3 {
+        let j = (k + 1) % 3;
+        let (b, t) = nearest_on_arc(n, ns[k], ns[j]);
+        any = any.min(b);
+        let at_seam = seam[k] || (t < SEAM_T && on[k]) || (t > 1.0 - SEAM_T && on[j]);
+        if !at_seam {
+            inside = inside.min(b);
+        }
+    }
+    (any, inside)
+}
+
+/// A point this near to the end of an edge, as a part of its length, is the end.
+const SEAM_T: f64 = 1e-4;
+/// The largest turn (radians) between two facets of one wall at a point with no normal, the tip of
+/// a cone: the cutoff of the shading fallback.
+const TIP_TURN: f64 = crate::shade::CREASE_DEG * core::f64::consts::PI / 180.0;
+/// Two angles (radians) this near are one angle.
+const SEAM_ANGLE: f64 = 2e-5;
+
+/// `faces(s, normal: n)` for a finish: the triangles of the faces of the SHAPE that look along
+/// `n`, within `tol_deg` (`render.py::_faces_by_normal`).
+///
+/// A flat face looks along its normal. A curved face, such as the wall of a cylinder, is ONE
+/// face, so the filter takes it whole when it looks along `n` somewhere: its facets are the
+/// precision of the mesh, and the language does not name them (DECISIONS, AF-311). The place must
+/// not be the seam where the face goes on smoothly into another one. A rounded edge of a cube
+/// looks along +Z only where it meets the top, and there the face along +Z is the top.
+///
+/// A curved face is a set of facets that one operand or one cut made, joined where the exact
+/// normal goes on. The band of a `round` along one edge is a face, and so is each corner of it. A
+/// facet with no exact normal is judged by itself ([`crate::shade::pieces`]).
+pub fn faces_by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
+    if norm(n) < 1e-9 {
+        return Vec::new();
+    }
+    let pieces = crate::shade::pieces(m);
+    let mut hit = by_normal(m, n, tol_deg);
+    if pieces.iter().all(Option::is_none) {
+        return hit;
+    }
+    hit.retain(|&i| pieces[i].is_none());
+    // what a facet belongs to: the operand or the cut that made it, and the piece of it
+    let own = |i: usize| (m.prov_of(i), pieces[i]);
+    let n = unit(n);
+    let ns = crate::shade::corner_normals(m);
+    let key = |v: u32| m.pos[v as usize].map(|x| (x + 0.0).to_bits());
+    let mut edges: HashMap<[[u64; 3]; 2], Vec<(usize, usize)>> = HashMap::new();
+    for (i, t) in m.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+            edges.entry(if a < b { [a, b] } else { [b, a] }).or_default().push((i, k));
+        }
+    }
+    let mut face: Vec<usize> = (0..m.tris.len()).collect();
+    fn root(face: &mut [usize], mut i: usize) -> usize {
+        while face[i] != i {
+            face[i] = face[face[i]];
+            i = face[i];
+        }
+        i
+    }
+    let mut seam = vec![[false; 3]; m.tris.len()];
+    type Owner = (u32, Option<crate::shade::Piece>);
+    let mut on: HashSet<([u64; 3], Owner)> = HashSet::new(); // a point, and whose seam it is on
+    for (ends, users) in &edges {
+        let [(i, k), (j, l)] = users[..] else { continue };
+        // the exact normals at the two ends of the edge, in one order for both sides
+        let at = |i: usize, k: usize| {
+            let (p, q) = (ns[i][k], ns[i][(k + 1) % 3]);
+            if key(m.tris[i][k]) == ends[0] { [p, q] } else { [q, p] }
+        };
+        let (a, b) = (at(i, k), at(j, l));
+        let turn = [0, 1].map(|e| libm::atan2(norm(cross(a[e], b[e])), dot(a[e], b[e])));
+        // at the tip of a cone the surface has no normal, so there one end must do
+        let tip = pieces[i].is_some() && own(i) == own(j) && turn[0].max(turn[1]) < TIP_TURN;
+        if (if tip { turn[0].min(turn[1]) } else { turn[0].max(turn[1]) }) > crate::shade::SMOOTH_SIN {
+            continue;
+        }
+        if pieces[i].is_some() && own(i) == own(j) {
+            let (x, y) = (root(&mut face, i), root(&mut face, j));
+            face[x.max(y)] = x.min(y);
+            continue;
+        }
+        for (i, k) in [(i, k), (j, l)] {
+            seam[i][k] = true;
+            on.extend(ends.iter().map(|e| (*e, own(i))));
+        }
+    }
+    let mut reach: HashMap<usize, (f64, f64)> = HashMap::new();
+    for i in (0..m.tris.len()).filter(|&i| pieces[i].is_some()) {
+        let is_on = m.tris[i].map(|v| on.contains(&(key(v), own(i))));
+        let (any, inside) = facet_reach(n, &ns[i], seam[i], is_on);
+        let r = reach.entry(root(&mut face, i)).or_insert((f64::INFINITY, f64::INFINITY));
+        *r = (r.0.min(any), r.1.min(inside));
+    }
+    let tol = tol_deg.to_radians();
+    for i in (0..m.tris.len()).filter(|&i| pieces[i].is_some()) {
+        let (any, inside) = reach[&root(&mut face, i)];
+        if any <= tol && inside <= any + SEAM_ANGLE {
+            hit.push(i);
+        }
+    }
+    hit.sort_unstable();
+    hit
+}
+
 /// The `planar` face of EACH copy of an array (`render.py::_polys_each_copy`): of the
 /// triangles of one copy that face `normal`, the ones in its outermost plane. `copy_of` gives
 /// the array item of each triangle, and one copy without it. The tolerance is that of

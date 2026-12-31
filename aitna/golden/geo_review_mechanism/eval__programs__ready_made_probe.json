@@ -1,0 +1,42 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.0016171,
+      "parts": [
+        "sentry__base",
+        "sentry__guns"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 20,
+  "ok": true,
+  "parts": [
+    "above__frame",
+    "above__lid",
+    "line__0__frame",
+    "line__0__lid",
+    "line__1__frame",
+    "line__1__lid",
+    "line__2__frame",
+    "line__2__lid",
+    "pair__0__frame",
+    "pair__0__lid",
+    "pair__1__frame",
+    "pair__1__lid",
+    "second__frame",
+    "second__lid",
+    "sentry__base",
+    "sentry__body",
+    "sentry__guns",
+    "single__frame",
+    "single__lid"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/ready_made_probe.aitna",
+  "shape": "ready_made_probe",
+  "tier": "mechanism"
+}

@@ -1567,6 +1567,7 @@ impl Sem {
         for (at, code, msg) in crate::symmetry::lints(body, &|h| self.is_stamp_head(h, true)) {
             self.err_at(at, code, msg);
         }
+        self.check_clips(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -3767,25 +3768,7 @@ at,
         let mut out = Vec::new();
         if let Some(h) = head {
             if self.is_stamp_head(h, false) {
-                // bodies = the `of {closure}` body, else each `of [list]` entry.
-                let mut bodies: Vec<&Expr> = Vec::new();
-                for (w, a) in &clauses {
-                    if w == "of" {
-                        match &a.kind {
-                            ExprKind::Closure { body, .. } => bodies.push(body.result.as_ref()),
-                            ExprKind::List(items) => bodies.extend(items.iter()),
-                            _ => {}
-                        }
-                    }
-                }
-                for b in bodies {
-                    if let Some((r, _, _)) =
-                        self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None)
-                    {
-                        out.push(r);
-                    }
-                }
-                return out;
+                return self.stamp_body_refs(&clauses);
             }
         }
         if let Some((r, _, _)) =
@@ -3794,6 +3777,30 @@ at,
             out.push(r);
         }
         out
+    }
+
+    /// `_stamp_body_refs` — the sub-shape of the `of {closure}` body, or of each entry of
+    /// an `of [list]`. An entry that is no shape gives nothing.
+    fn stamp_body_refs(&self, clauses: &[(String, Expr)]) -> Vec<(Option<String>, String)> {
+        let bodies: Vec<&Expr> = clauses
+            .iter()
+            .filter(|(w, _)| w == "of")
+            .flat_map(|(_, a)| match &a.kind {
+                ExprKind::Closure { body, .. } => vec![body.result.as_ref()],
+                ExprKind::List(items) => items.iter().collect(),
+                _ => Vec::new(),
+            })
+            .collect();
+        bodies
+            .into_iter()
+            .filter_map(|b| self.resolve_shape_call(b, &FnScope::Root, &mut HashSet::new(), None))
+            .map(|(r, _, _)| r)
+            .collect()
+    }
+
+    /// `_stamp_is_rigged` — does a stamp with these clauses copy a rigged sub-shape?
+    fn stamp_is_rigged(&self, clauses: &[(String, Expr)]) -> bool {
+        self.stamp_body_refs(clauses).iter().any(|r| self.ref_rigged(r, &mut HashSet::new()))
     }
 
     /// `instancing.resolve_shape_call` (instancing.py 157) — resolve a direct or
@@ -3951,10 +3958,9 @@ at,
         }
         // The animate channels that hand-drive a rigid transform (and aren't a
         // native joint channel), in source order.
-        let mut geom: Vec<&str> = Vec::new();
-        let mut spans: Vec<Span> = Vec::new();
+        let mut geom: Vec<(&str, Option<&crate::ast::Clip>, Span)> = Vec::new();
         for s in body {
-            let StmtKind::Animate { name, .. } = &s.kind else {
+            let StmtKind::Animate { name, clip, .. } = &s.kind else {
                 continue;
             };
             if joint_chan.contains(name) || coupled.contains(name) {
@@ -3962,14 +3968,17 @@ at,
             }
             let (mv, rot) = param_rigid_drives(body, name);
             if mv || rot {
-                spans.push(s.span);
-                geom.push(name);
+                geom.push((name, clip.as_ref(), s.span));
             }
         }
-        if geom.len() >= 2 {
-            let names = geom.join(", ");
+        // two lines of two clips never play together
+        let both = |a: Option<&crate::ast::Clip>, b: Option<&crate::ast::Clip>| a.is_none() || b.is_none() || a == b;
+        let late = (0..geom.len()).find(|&i| geom[..i].iter().any(|t| both(geom[i].1, t.1)));
+        if let Some((_, clip, span)) = late.map(|i| geom[i]) {
+            geom.retain(|g| both(clip, g.1));
+            let names = geom.iter().map(|g| g.0).collect::<Vec<_>>().join(", ");
             self.err_at(
-                spans[1],
+                span,
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
@@ -4043,6 +4052,23 @@ at,
         self.check_over_domain(st_name, st_domain, body);
         self.redundant_over(st_name, st_domain, body);
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
+            return;
+        }
+        // two lines for one joint or param: the build keeps one of them (AF-478)
+        let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
+        let mine = channel(st_name);
+        let at = self.cur_span.start;
+        let here = body.iter().find_map(|s| match &s.kind {
+            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref(),
+            _ => None,
+        });
+        let first = body.iter().take_while(|s| s.span.start < at).find(|s| {
+            matches!(&s.kind, StmtKind::Animate { name, clip, .. }
+                if clip.as_ref() == here && channel(name) == mine)
+        });
+        if let Some(first) = first {
+            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
             return;
         }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
@@ -4175,7 +4201,7 @@ at,
                 StmtKind::Joint { name, dof: Some(d), .. } if surviving.contains(name) => {
                     Some(match d {
                         Dof::Param { name: dn, .. } => (name.as_str(), dn.as_str(), None),
-                        Dof::Coupled { name: dn, expr } => {
+                        Dof::Coupled { name: dn, expr, .. } => {
                             let used = ref_closure_thru_fns(body, expr, &fnmap(body));
                             let follows = body
                                 .iter()
@@ -4523,6 +4549,79 @@ dom.span,
         );
     }
 
+    /// `_moved_by`: what `animate name` moves, each with its text. It is the joint that it names,
+    /// or the param and each joint whose DOF follows the param.
+    fn moved_by(body: &[Stmt], name: &str) -> Vec<(String, String)> {
+        let rel = relations::analyze_shape_relations(body);
+        let joints: Vec<(&String, Option<&Dof>)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name, dof.as_ref()))
+                }
+                _ => None,
+            })
+            .collect();
+        let row = |j: &str| (j.to_string(), format!("the joint `{j}`"));
+        if joints.iter().any(|(j, _)| *j == name) {
+            return vec![row(name)];
+        }
+        if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) {
+            let fns = fnmap(body);
+            let follows = |dof: &Option<&Dof>| match dof {
+                Some(Dof::Coupled { expr, .. }) => ref_closure_thru_fns(body, expr, &fns).contains(name),
+                _ => false,
+            };
+            let mut out = vec![(format!("param {name}"), format!("the param `{name}`"))];
+            out.extend(joints.iter().filter(|(_, d)| follows(d)).map(|(j, _)| row(j)));
+            return out;
+        }
+        let has = |dof: &Option<&Dof>| match dof {
+            Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }) => d == name,
+            None => false,
+        };
+        joints.iter().filter(|(_, d)| has(d)).map(|(j, _)| row(j)).collect()
+    }
+
+    /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
+    /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
+    fn check_clips(&mut self, body: &[Stmt]) {
+        type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
+        let lines: Vec<Row<'_>> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Animate { name, clip, .. } => Some((name, clip.as_ref(), s.span)),
+                _ => None,
+            })
+            .collect();
+        let mut first: HashMap<&str, u32> = HashMap::new();
+        for clip in lines.iter().filter_map(|l| l.1) {
+            let at = Span { start: clip.at, end: clip.at + 4 };
+            if crate::vocab::CLIP_NAMES.contains(&clip.name.as_str()) {
+                self.err_at(at, "E-NAME", crate::vocab::clip_name_error(&clip.name));
+            }
+            if *first.entry(&clip.name).or_insert(clip.at) != clip.at {
+                self.err_at(at, "E-NAME", crate::vocab::clip_again(&clip.name));
+            }
+        }
+        if first.is_empty() {
+            return;
+        }
+        let outside: Vec<_> =
+            lines.iter().filter(|l| l.1.is_none()).map(|l| (l.0, Self::moved_by(body, l.0))).collect();
+        for (name, clip, span) in &lines {
+            let Some(clip) = clip.filter(|_| !outside.is_empty()) else { continue };
+            let moved = Self::moved_by(body, name);
+            let both = outside.iter().find_map(|(other, its)| {
+                let same = moved.iter().find(|m| its.iter().any(|i| i.0 == m.0))?;
+                Some((other, &same.1))
+            });
+            if let Some((other, what)) = both {
+                self.err_at(*span, "E-ANIM", crate::vocab::clip_and_outside(name, &clip.name, other, what));
+            }
+        }
+    }
+
     /// `check_anim_timebase` (checker.py 2992) — I-ANIM-LCM. Every animate
     /// channel plays inside one shared seamless loop of T = lcm(periods) seconds
     /// (over rationals). Nearly-equal-but-incommensurate periods make T tens of
@@ -4536,10 +4635,32 @@ dom.span,
     /// zero-lint path short of a blanket ignore (DECISIONS.md, "Zero-lint is an
     /// achievable goal").
     fn check_anim_timebase(&mut self, body: &[Stmt]) {
+        // The lines of one clip share a loop, and so do the lines outside. A clip with a `once`
+        // line plays one time and needs no common period.
+        let mut sets: Vec<(Option<&crate::ast::Clip>, bool, Vec<&Stmt>)> = Vec::new();
+        for st in body {
+            let StmtKind::Animate { name, mode, domain, clip, .. } = &st.kind else { continue };
+            let clip = clip.as_ref();
+            let once = clip.is_some()
+                && self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body) == "once";
+            match sets.iter_mut().find(|s| s.0 == clip) {
+                Some(s) => {
+                    s.1 |= once;
+                    s.2.push(st);
+                }
+                None => sets.push((clip, once, vec![st])),
+            }
+        }
+        for (_, _, lines) in sets.into_iter().filter(|s| !s.1) {
+            self.check_timebase_of(&lines);
+        }
+    }
+
+    fn check_timebase_of(&mut self, lines: &[&Stmt]) {
         // (name, period_seconds) over the qualifying animate stmts, in order.
         let mut chans: Vec<(String, f64)> = Vec::new();
         let mut last = Span::default();
-        for st in body {
+        for st in lines {
             let StmtKind::Animate { name, period, rate, .. } = &st.kind else {
                 continue;
             };
@@ -5855,6 +5976,7 @@ m.span,
                 let uv_mode = uv.as_deref();
                 let _ = entries.iter().any(|(t, m)| self.check_pitch_mapping(t, *m, uv_mode));
                 let _ = entries.iter().any(|(t, m)| self.check_frame_mapping(t, *m, uv_mode));
+                let _ = entries.iter().any(|(t, m)| self.check_mark_alpha(t, *m));
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -6184,7 +6306,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
-            StmtKind::Animate { name, mode, domain, period, rate, ease } => {
+            StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
                 }
@@ -6219,7 +6341,7 @@ m.span,
 
     fn walk_dof(&mut self, d: &Dof) {
         match d {
-            Dof::Coupled { name, expr } => {
+            Dof::Coupled { name, expr, .. } => {
                 self.in_dof_driver = true;
                 self.infer(expr);
                 self.in_dof_driver = false;
@@ -6305,7 +6427,7 @@ m.span,
         if head != "conical" && head != "spherical" {
             return false;
         }
-        if let Some(start) = self.pitch_leaf(m, 0, "pitch") {
+        if let Some(start) = self.pitch_leaf(m, 0, "pitch", "") {
             let at = crate::texdecode::position(self.root_src.as_deref(), start);
             self.err(
                 "E-TEX-METRIC",
@@ -6335,26 +6457,75 @@ m.span,
         }
     }
 
-    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
-    /// `uv:chart` and a flush decal (a mark that no `emboss` or `engrave` raises) read a
-    /// pattern in 2-D, where neither has a meaning.
-    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) -> bool {
-        let decal = matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
+    /// Does a `finish` of `subject` paint a flush decal: a mark that no `emboss` or `engrave`
+    /// raises (`_flat_mark`)?
+    fn is_flat_mark(&mut self, subject: &Expr) -> bool {
+        matches!(&subject.kind, ExprKind::Name(n) if self.is_charted_binding(n)
             && !self.shape_body.iter().flat_map(|b| b.iter()).any(|s| {
                 matches!(&s.kind, StmtKind::Relief { subject: raised, .. }
                     if matches!(&raised.kind, ExprKind::Name(t) if *t == *n))
-            }));
-        let Some(m) = material.filter(|_| decal || uv == Some("chart")) else { return false };
-        let (place, fix) =
-            if decal { ("a flat decal", "") } else { ("`uv:chart`", ", or use `uv:box`") };
+            }))
+    }
+
+    /// `_check_mark_alpha`: a Texture for `alpha:` is E-SORT where the target is not a flat mark.
+    fn check_mark_alpha(&mut self, subject: &Expr, material: Option<&Expr>) -> bool {
+        if self.is_flat_mark(subject) {
+            return false;
+        }
+        let Some(at) = material.and_then(|m| self.alpha_texture(m, 0)) else { return false };
+        self.err_at(at, "E-SORT", crate::signatures::ALPHA_OF_A_MARK.into());
+        true
+    }
+
+    /// The first Texture that is the `alpha:` of a `material` that `e` reaches (`_alpha_texture`).
+    fn alpha_texture(&mut self, e: &Expr, depth: u32) -> Option<Span> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(n) => {
+                let r = self.resolve_let_expr(n)?;
+                self.alpha_texture(&r, depth + 1)
+            }
+            ExprKind::List(items) => items.iter().find_map(|it| self.alpha_texture(it, depth + 1)),
+            ExprKind::Call { head, named, .. } if matches!(&head.kind, ExprKind::Name(h) if h == "material") => {
+                let v = named_get(named, "alpha")?;
+                (self.infer_quiet(v).sort == TEXTURE).then_some(v.span)
+            }
+            _ => None,
+        }
+    }
+
+    /// `_check_frame_mapping`: a leaf with `frame:` or `stretch:` is a field in space.
+    /// `uv:chart` reads a pattern in 2-D, where neither has a meaning. On a flush decal a leaf
+    /// with a `frame:` reads the part below, and a leaf with `stretch:` alone reads the mark,
+    /// which has no normal to stretch along.
+    fn check_frame_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) -> bool {
+        let Some(m) = material else { return false };
+        if self.is_flat_mark(subject) {
+            let Some(start) = self.pitch_leaf(m, 0, "stretch", "frame") else { return false };
+            let at = crate::texdecode::position(self.root_src.as_deref(), start);
+            self.err(
+                "E-ARG",
+                format!(
+                    "the `stretch:` texture at {at} is a field in space, but a flat decal reads a \
+                     pattern along the surface. Give the texture a `frame:`, and it reads the part \
+                     below the mark"
+                ),
+            );
+            return true;
+        }
+        if uv != Some("chart") {
+            return false;
+        }
         for key in ["frame", "stretch"] {
-            if let Some(start) = self.pitch_leaf(m, 0, key) {
+            if let Some(start) = self.pitch_leaf(m, 0, key, "") {
                 let at = crate::texdecode::position(self.root_src.as_deref(), start);
                 self.err(
                     "E-ARG",
                     format!(
-                        "the `{key}:` texture at {at} is a field in space, but {place} reads a \
-                         pattern along the surface. Remove `{key}:`{fix}"
+                        "the `{key}:` texture at {at} is a field in space, but `uv:chart` reads a \
+                         pattern along the surface. Remove `{key}:`, or use `uv:box`"
                     ),
                 );
                 return true;
@@ -6363,14 +6534,14 @@ m.span,
         false
     }
 
-    /// The byte offset of the first leaf with the argument `key` that `e` reaches.
-    fn pitch_leaf(&self, e: &Expr, depth: u32, key: &str) -> Option<u32> {
+    /// The byte offset of the first leaf with the argument `key` and without `but` that `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32, key: &str, but: &str) -> Option<u32> {
         if depth > 32 {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key)),
-            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key)),
+            ExprKind::Name(n) => self.resolve_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1, key, but)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1, key, but)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
                     ExprKind::Name(n) => n.as_str(),
@@ -6378,22 +6549,23 @@ m.span,
                 };
                 match h {
                     "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == key).then_some(e.span.start).or_else(|| {
-                            self.pitch_leaf(named_get(named, "phase")?, depth + 1, key)
+                        let has = |w: &str| named.iter().any(|(k, _)| k == w);
+                        (has(key) && !has(but)).then_some(e.span.start).or_else(|| {
+                            self.pitch_leaf(named_get(named, "phase")?, depth + 1, key, but)
                         })
                     }
                     // the texture of an `inside:` is a field in the part, whatever `uv:` says
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().filter(|(k, _)| k != "inside").map(|(_, v)| v))
-                        .find_map(|a| self.pitch_leaf(a, depth + 1, key)),
+                        .find_map(|a| self.pitch_leaf(a, depth + 1, key, but)),
                     _ => None,
                 }
             }
             // the lifted ring operations (plan step 2) hold a texture tree too
             ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*") => self
-                .pitch_leaf(l, depth + 1, key)
-                .or_else(|| self.pitch_leaf(r, depth + 1, key)),
+                .pitch_leaf(l, depth + 1, key, but)
+                .or_else(|| self.pitch_leaf(r, depth + 1, key, but)),
             _ => None,
         }
     }
@@ -7688,7 +7860,7 @@ m.span,
             // never binds that name and the joint would freeze at rest. Fires here,
             // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
             // the expression, so the diagnostic order matches.
-            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+            if let Some(Dof::Coupled { name: dof_name, expr, .. }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
                 let mut joints: Vec<&String> = refd
@@ -11288,7 +11460,8 @@ m.span,
                     // un-inferrable body still yields a Solid (checker.py 6357).
                     elem = t(SOLID, &[FACES, EDGES]);
                 }
-                group_of(elem, &[UNIFORM])
+                let rigged = h != "connect" && self.stamp_is_rigged(clauses);
+                group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
             }
             "ring" => {
                 // `by:` is a per-copy port name (§C)
@@ -11299,14 +11472,15 @@ m.span,
                     return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                 }
                 if Self::clause(clauses, "of").is_some() {
-                    group_of(elem, &[UNIFORM])
+                    let rigged = self.stamp_is_rigged(clauses);
+                    group_of(elem, if rigged { &[UNIFORM, RIGGED] } else { &[UNIFORM] })
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
                 let elem = self.infer_stamper(h, pos, named, clauses, &[]);
-                group_of(elem, &[])
+                group_of(elem, if self.stamp_is_rigged(clauses) { &[RIGGED] } else { &[] })
             }
             "panel" | "inset" => {
                 let host = Self::clause(clauses, "on").cloned();
@@ -11698,11 +11872,11 @@ v.span,
                 if !matches!(vt.sort.as_str(), s if s == TEXTURE || s == ANY) {
                     self.err_at(v.span, "E-SORT", format!("material '{k}' must be a Texture, got {}", vt.sort));
                 }
-            } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == TEXTURE {
-                // roughness/metallic driven by a grayscale texture — ok.
+            } else if (k == "alpha" || MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str())) && vt.sort == TEXTURE {
+                // a grayscale texture; `alpha:` of a mark alone (`check_mark_alpha`)
             } else {
                 if vt.sort != ANY && !is_numeric(&vt.sort) {
-                    let kind = if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) {
+                    let kind = if k == "alpha" || MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) {
                         "a number or a Texture"
                     } else {
                         "a number"
@@ -13355,6 +13529,26 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
+
+/// `_channel`: the joint or the param that `animate NAME` moves. The joint comes first, then the
+/// param, then the DOF of one joint (`anim::animated_joint`).
+fn animate_channel(body: &[Stmt], name: &str, params: &HashSet<&str>, surviving: &HashSet<String>) -> String {
+    if surviving.contains(name) || params.contains(name) {
+        return name.to_string();
+    }
+    let mut named = body.iter().filter_map(|s| match &s.kind {
+        StmtKind::Joint {
+            name: joint,
+            dof: Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }),
+            ..
+        } if surviving.contains(joint) && d == name => Some(joint),
+        _ => None,
+    });
+    match (named.next(), named.next()) {
+        (Some(joint), None) => joint.clone(),
+        _ => name.to_string(),
+    }
+}
 
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)
