@@ -19,6 +19,7 @@ import math
 from dataclasses import replace
 
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import shade as _shade
@@ -276,8 +277,8 @@ def rim_pieces(p):
     """The EXACT rim of a planar Prim — the pieces
     `Evaluator._prim_rim` samples, in the prim's LOCAL frame. `None` where `Evaluator._prim_rim` is `None`.
 
-    Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
-    closes through the centre."""
+    Same rim convention: a disc starts at angle 0, an ngon at the left end of its
+    bottom edge, a sector at `a0`, and it closes through the centre."""
     k, q = p.kind, p.params
     if k == "disc":
         return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
@@ -289,9 +290,8 @@ def rim_pieces(p):
         # a regular polygon is EXACTLY its own edges — the vertices sit on the
         # circumcircle, so the rim is a line piece per side, not an arc.
         r, seg = q["r"], max(3, int(q["sides"]))
-        return lines([(r * fmath.cos(2 * math.pi * i / seg),
-                              r * fmath.sin(2 * math.pi * i / seg), 0.0)
-                             for i in range(seg + 1)])
+        ring = [(x, y, 0.0) for x, y in _pathmath.polygon_corners(seg, r)]
+        return lines(ring + ring[:1])
     if k == "sector":
         r, a0, a1 = q["r"], q["a0"], q["a1"]
         o = (0.0, 0.0, 0.0)

@@ -2369,6 +2369,9 @@ and the sampled surface distances the ε mesh differential gates. A port that
 picks one direction for all of them fails `mesh_equiv` on every `disc`, or on
 every `cyl`, depending on which way it guessed.
 
+`ngon` and `prism` take only the topology from the operators since 2026-12-31. Their corners come
+from `polygon_corners` (`_polygon_locals` in `realize.py`).
+
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
 

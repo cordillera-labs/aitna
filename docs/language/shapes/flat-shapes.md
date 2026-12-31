@@ -57,6 +57,7 @@ flat_plates = shape {
 - **Cut the holes while the shape is flat.** `∪`, `∖` and `∩` join flat shapes with flat shapes, and solids with solids.
 - `disc`, `quad` and `ngon` have their centre at the origin. `polygon` uses its points as you write them.
 - `quad(0.1)` is a square. `ngon` takes the distance from the centre to a corner.
+- **A regular polygon stands on a flat edge,** at the bottom of the picture (−Y). For a corner there, write `|> rotz(pi / n)`.
 - `|> round(r)` makes an arc of each corner. Do it before a cut that opens the edge.
 - `annulus(inner, outer)` is a flat ring, and `sector(radius, from, to)` a slice of a pie.
 - A flat shape is a sheet with no thickness. `extrude` raises it along +Z.

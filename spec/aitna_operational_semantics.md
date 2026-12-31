@@ -140,6 +140,17 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────  point : Point      frame : Frame      ring … : FrameSet
 ```
 
+*The corners of a regular polygon.* `ngon(n, r)` and the two caps of `prism(n, r, h)` have the
+corners `c_k = r·(sin φ_k, −cos φ_k)` with `φ_k = π(2k − 1)/n`, `k = 0 … n − 1`. The angle `φ` runs
+counter-clockwise from −Y. So the edge from `c₀` to `c₁` is parallel to X on the −Y side, for each
+`n`, and `r` is the distance from the centre to a corner. The corners go counter-clockwise from
+the left end of that edge, as those of a `quad` do. The law holds for each use: the plain shape,
+`extrude`, `round`, a section of a `loft` or a `sweep`, a mark, a chart and `∂`.
+(`pathmath.polygon_corners`, `pathmath::polygon_corners`.)
+`planar(normal: d) on` a `prism` or an extruded `ngon` charts the flat side that faces along
+`d`: its centre is at `r·cos(π/n)`, and its width is `2r·sin(π/n)`. Where a corner points along `d`, the
+chart lies at the corner.
+
 ### 3.2 Transforms (isometry vs non-uniform scale)
 
 ```
@@ -633,8 +644,8 @@ realizer, the chart and the shading normal read only them. `loft.matched` and
 *A section* is a `Path`, or a filled region with an exact outline: `disc`, `quad`,
 `ngon`, `polygon`, `sector` or `fill` of a closed Path, under any transforms, with or
 without `|> round(r)`. A `polygon` can be concave, have any number of vertices, and go in
-either direction. The outline starts at angle 0 for a `disc` and an `ngon`,
-at the corner `(−w/2, −h/2)` for a `quad`, at the first point of a `polygon`. A region
+either direction. The outline starts at angle 0 for a `disc`, at the left end of the bottom
+edge for a `quad` and an `ngon` (§3.1), at the first point of a `polygon`. A region
 with a hole and a boolean of regions are `E-CAP`.
 
 A region with rounded corners has the outline of "Rounded corners of a flat region" below.

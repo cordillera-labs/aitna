@@ -2624,9 +2624,9 @@ class Env:
             w, h = q["w"] / 2.0, q["h"] / 2.0
             return [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         if k == "ngon":
-            r, seg = q["r"], max(3, int(q["sides"]))
-            return [(r * fmath.cos(2 * math.pi * i / seg),
-                     r * fmath.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+            ring = [(x, y, 0.0)
+                    for x, y in _pathmath.polygon_corners(max(3, int(q["sides"])), q["r"])]
+            return ring + ring[:1]
         if k == "sector":
             # the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to a1,
             # then the two radial edges closing through the centre (a filled pie

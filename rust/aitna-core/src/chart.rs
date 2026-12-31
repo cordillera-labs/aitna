@@ -412,6 +412,32 @@ fn axis_basis(n: V3) -> (V3, V3) {
     ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])
 }
 
+/// The flat side of a `prism` or an extruded `ngon` that faces along the cardinal `n`: its
+/// distance from the axis, and its width. The bounds of a polygon hold its circle, and a side is
+/// inside that. `None` when a corner points along `n`.
+fn polygon_side(base: &Geo, n: V3) -> Option<(f64, f64)> {
+    let params = match base {
+        Geo::Prim { kind, params, .. } if kind == "prism" => params,
+        Geo::Extrude { profile: Some(p), .. } => match p.as_ref() {
+            Geo::Prim { kind, params, .. } if kind == "ngon" => params,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if n[2].abs() > 0.5 {
+        return None;
+    }
+    let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0) as i64;
+    let r = geom_param(params, "r", 0.5);
+    let c = crate::pathmath::polygon_corners(sides.max(3) as usize, r);
+    let far = |p: [f64; 2]| p[0] * n[0] + p[1] * n[1];
+    (0..c.len()).find_map(|i| {
+        let (a, b) = (c[i], c[(i + 1) % c.len()]);
+        let side = (far(a) - far(b)).abs() <= 1e-9 * r && far(a) > 0.0;
+        side.then(|| (far(a), hypot2(a[0] - b[0], a[1] - b[1])))
+    })
+}
+
 /// `planar on <solid>` — chart a cardinal bbox face in the host's own (peeled)
 /// frame, then push the chart through the host transform (`_planar_on_solid`,
 /// `chart.py:436`).
@@ -423,7 +449,7 @@ fn planar_on_solid(host: &Geo, n: V3) -> Chart {
     let (x0, y0, z0) = (bmin[0], bmin[1], bmin[2]);
     let (x1, y1, z1) = (bmax[0], bmax[1], bmax[2]);
     let c: V3 = [(x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0];
-    let half: V3 = [(x1 - x0) / 2.0, (y1 - y0) / 2.0, (z1 - z0) / 2.0];
+    let mut half: V3 = [(x1 - x0) / 2.0, (y1 - y0) / 2.0, (z1 - z0) / 2.0];
     let n = norm(n);
     // The normal must name a CARDINAL ±X/±Y/±Z face — else the face slide lands off
     // the geometry (a silent float). Reject an oblique normal loudly.
@@ -435,6 +461,10 @@ fn planar_on_solid(host: &Geo, n: V3) -> Chart {
              float; model the slanted surface as its own flat prim and mount on that, or \
              select an end cap with `cap on <profile-solid> at:start|end`",
         );
+    }
+    if let Some((far, wide)) = polygon_side(base, n) {
+        let i = usize::from(n[0].abs() < 0.5);
+        (half[i], half[1 - i]) = (far, wide / 2.0);
     }
     let face_c: V3 = [
         c[0] + n[0] * half[0],
@@ -757,6 +787,12 @@ pub(crate) fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
         .unwrap_or_default()
 }
 
+/// The closed rim of a regular polygon, from the left end of its bottom edge.
+fn polygon_ring(sides: usize, r: f64) -> Vec<V3> {
+    let c = crate::pathmath::polygon_corners(sides, r);
+    c.iter().chain(&c[..1]).map(|p| [p[0], p[1], 0.0]).collect()
+}
+
 /// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
 /// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
 /// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
@@ -791,14 +827,7 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
             let r = geom_param(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
-            Some(
-                (0..=seg)
-                    .map(|i| {
-                        let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * libm::cos(a), r * libm::sin(a), 0.0]
-                    })
-                    .collect(),
-            )
+            Some(polygon_ring(seg, r))
         }
         "sector" => {
             // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
@@ -830,8 +859,8 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
 
 /// `_prim_rim_pieces` (`evaluator.py`): the EXACT rim of a planar Prim — the
 /// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
-/// `prim_rim` is `None`. Same rim convention: a disc/ngon starts at angle 0, a
-/// sector at `a0` and closes through the centre.
+/// `prim_rim` is `None`. Same rim convention: a disc starts at angle 0, an ngon at the
+/// left end of its bottom edge, a sector at `a0`, and it closes through the centre.
 pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
     use std::f64::consts::PI;
     let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
@@ -861,13 +890,7 @@ pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> 
             let r = geom_param(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
-            let ring: Vec<V3> = (0..=seg)
-                .map(|i| {
-                    let a = 2.0 * PI * (i as f64) / (seg as f64);
-                    [r * libm::cos(a), r * libm::sin(a), 0.0]
-                })
-                .collect();
-            Some(line_pieces(&ring))
+            Some(line_pieces(&polygon_ring(seg, r)))
         }
         "sector" => {
             let r = geom_param(params, "r", 0.5);

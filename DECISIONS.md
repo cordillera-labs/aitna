@@ -6857,3 +6857,19 @@ The user: "an error for a fractional count instead of a silent [rounding] is muc
 - **The build refuses too,** where the checker has no sort to read: the element of a list.
 - **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
   copies at the step angle of 14.541, a model that no user can build.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+The user: "yes, flat edge at the bottom" (AF-442), after "Polygons should be consistent".
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. The user thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.

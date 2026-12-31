@@ -14,7 +14,7 @@ cannon = shape {
   let ring_pose: Solid = cyl(0.22, 0.05) |> move((0, 0, 0.025))
   part base = ring_pose |> bevel(0.01)
   # the traversing body (a faceted dome z 0.05..0.17 + a front cheek), yaws Z.
-  let dome: Solid = prism(8, 0.18, 0.12) |> move((0, 0, 0.11))
+  let dome: Solid = prism(8, 0.18, 0.12) |> rotz(pi / 8) |> move((0, 0, 0.11))
   let cheek: Solid = box((-0.1, -0.16, 0.05), (0.1, 0.02, 0.15))
   part body = dome ∪ cheek |> bevel(0.008)
   # twin barrels elevating out the front (+Y), centred at the body height.
