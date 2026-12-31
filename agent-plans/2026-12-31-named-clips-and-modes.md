@@ -1,6 +1,6 @@
 # Named clips and modes: which movements belong together
 
-**Status:** direction RULED 2026-12-31, the spelling of `clip` RULED (section 8), the word for a mode open. Ruled by the user: the eval tests blocks (B) against lists (A),
+**Status:** direction RULED 2026-12-31, the spellings `clip NAME = { … }` and `poses NAME = [ … ]` RULED (section 8). Ruled by the user: the eval tests blocks (B) against lists (A),
 and the user likes the look of blocks; `loop` motions play under each `once` clip in the review; `I-REACH` is one line with
 a count, and the list comes on request; the editor AND the viewer get a selector of the animations (section 4.1).
 Nothing is built.
@@ -65,14 +65,15 @@ A pose outside `R` is POSSIBLE and nobody PROMISED it. The two words are the who
 |---|---|---|
 | in a clip | `W-CLASH` | `W-CLASH`, and it names the clip |
 | in a mode | `W-CLASH` | `W-CLASH`, and it names the mode |
-| one axis alone | `W-CLASH` | `W-CLASH` |
+| one axis alone, and no set names it | `W-CLASH` | `W-CLASH` |
 | only in a combination that no mode states | `W-CLASH` | `I-REACH`: "`left` can reach `right` when `swing_left` and `swing_right` are both above 1.9" |
 
 **A model with no mode keeps the test of today:** the box of all axes, with `W-CLASH`. The report adds one line: "no
 mode is declared, so each combination was tested". So a simple mechanism loses nothing, and no fault gets quieter by
 an omission.
 
-**An axis alone stays a warning.** A knee that goes through its own thigh has a wrong range.
+**An axis alone stays a warning when no set names it** (ruled, section 8). A knee that goes through its own thigh has a wrong
+range, and the set of the knee finds it. So `Lᵢ` in `R` runs over the axes that stand in no set.
 
 `I-REACH` needs the poses of the full box. The sweep of today gives them; only the grade changes.
 
@@ -266,16 +267,17 @@ can be an expression; `pingpong` is legal in a clip; what a rest pose does to th
 | 0 | AF-478: a second `animate` of one joint is an error, in both kernels | nothing |
 | 1 | the eval: guess and use DONE (6.1) | nothing |
 | 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip with the loops outside the clips | nothing |
-| 3 | `mode`, `I-REACH`, `--only` in both kernels | step 2 |
+| 3 | `poses`, `I-REACH`, `--only` in both kernels | step 2 |
 | 4 | the selector in the viewer, the editor, its variants, the share link and the export panel, with a `once` clip that holds | step 2 |
 | 5 | slider groups for the modes; `extras` in the GLB; docs | step 3 |
 
 ## 8. Open questions for the user
 
 1. RULED 2026-12-31: a clip is a block, `clip NAME = { animate … }`. `clip NAME {` is an error whose text gives the repair.
-2. OPEN: the word for the set of joints. The user chose `joint_group` and then disliked the underscore: no statement word
-   has one. Candidates: `joint group` (recommended; `import std` has two words too), `joints`, `motion`.
-3. OPEN: a joint that stands in a set is not tested alone (6.2).
+2. RULED 2026-12-31: the word is `poses`, `poses NAME = [ … ]`. It names a set of poses: each pose that the listed axes
+   reach in their ranges. Where this plan says "mode", read `poses`; the sections before this one keep the old word.
+3. RULED 2026-12-31: an axis that stands in a `poses` set is tested in its sets and in the clips, and not alone (6.2). An
+   axis that no set names is tested alone.
 4. OPEN: four choices of the build of `clip`: a joint that a clip does not name stays at rest; a clip with a `once` line plays
    one time and its loops run until it ends; one joint in a clip and outside the clips is an error; the clip of an instance
    is `INSTANCE__CLIP`, and copies play together.
