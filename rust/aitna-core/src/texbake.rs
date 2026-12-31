@@ -1125,6 +1125,19 @@ pub struct DecalLayer<'a> {
     pub image: Option<&'a DecalImage>,
 }
 
+impl DecalLayer<'_> {
+    /// The half size of the box round the footprint along `tu` and `tv`, which a layer with a turn
+    /// of its own does not share.
+    fn reach(&self, tu: [f64; 3], tv: [f64; 3]) -> (f64, f64) {
+        if (self.tu, self.tv) == (tu, tv) {
+            return (self.hw, self.hh);
+        }
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let along = |t| self.hw * dot(self.tu, t).abs() + self.hh * dot(self.tv, t).abs();
+        (along(tu), along(tv))
+    }
+}
+
 /// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the
 /// mask (`render.py::_decal_image_nodes`).
 pub struct DecalImage {
@@ -1192,8 +1205,7 @@ impl DecalImage {
 pub const DECAL_UV_OFF: [f64; 2] = [1.0e4, 1.0e4];
 
 /// The frame a STACKED decal's composite raster shares with the UV that
-/// samples it: an origin and tangent basis (the FIRST layer's — every layer on
-/// one face shares the same `tu`/`tv`, only `o` differs between marks), and the
+/// samples it: an origin and tangent basis (the FIRST layer's), and the
 /// `(u, v)` bounds that fit EVERY layer's own footprint margin.
 ///
 /// A single decal normalizes to its OWN margin and that is enough. A stacked
@@ -1215,7 +1227,8 @@ pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
         let d = [l.o[0] - o[0], l.o[1] - o[1], l.o[2] - o[2]];
         let cu = d[0] * tu[0] + d[1] * tu[1] + d[2] * tu[2];
         let cv = d[0] * tv[0] + d[1] * tv[1] + d[2] * tv[2];
-        let (eu, ev) = (l.hw * margin, l.hh * margin);
+        let (eu, ev) = l.reach(tu, tv);
+        let (eu, ev) = (eu * margin, ev * margin);
         min_u = min_u.min(cu - eu);
         max_u = max_u.max(cu + eu);
         min_v = min_v.min(cv - ev);
@@ -1246,9 +1259,8 @@ pub struct DecalFrame {
 /// A vertex's RAW footprint offset (`finish::Decal::footprint_uv`, in the
 /// LAST layer that touched it own tangent-frame model units) → the `[0, 1]`
 /// TEXCOORD_0 that samples `decal_stack_frame`'s image. `last` is that same
-/// last layer, so this can shift `raw` into the SHARED frame `decal_stack_
-/// frame` used (every layer's `tu`/`tv` coincide, so the shift is additive —
-/// see `decal_stack_frame`'s own doc). `DECAL_UV_OFF` passes through
+/// last layer, so this can turn and shift `raw` into the SHARED frame that
+/// `decal_stack_frame` used. `DECAL_UV_OFF` passes through
 /// unchanged: it is already far outside `[0, 1]` and must stay that way.
 pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) -> [f64; 2] {
     if raw[0] >= 1.0e3 {
@@ -1261,6 +1273,16 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
     ];
     let shift_u = d[0] * frame.tu[0] + d[1] * frame.tu[1] + d[2] * frame.tu[2];
     let shift_v = d[0] * frame.tv[0] + d[1] * frame.tv[1] + d[2] * frame.tv[2];
+    let turned = |t: [f64; 3]| {
+        (0..3)
+            .map(|k| (raw[0] * last.tu[k] + raw[1] * last.tv[k]) * t[k])
+            .sum()
+    };
+    // a mark of a `radial` has a turn of its own
+    let raw = match (last.tu, last.tv) == (frame.tu, frame.tv) {
+        true => raw,
+        false => [turned(frame.tu), turned(frame.tv)],
+    };
     let u = raw[0] + shift_u;
     let v = raw[1] + shift_v;
     [
@@ -1353,9 +1375,34 @@ fn decal_stack_linear(
 ) -> Vec<[f64; 3]> {
     let frame = decal_stack_frame(layers, margin);
     let n = (SS * SS) as f64;
+    // A texel reads only the layers whose footprint can touch it, so a field of many marks costs
+    // little more than one mark. The box is a texel larger than the footprint and its feather.
+    let (span_u, span_v) = (frame.max_u - frame.min_u, frame.max_v - frame.min_v);
+    let boxes: Vec<([f64; 2], [f64; 2])> = (layers.iter())
+        .map(|l| {
+            let at = |t: [f64; 3]| (0..3).map(|k| (l.o[k] - frame.o[k]) * t[k]).sum::<f64>();
+            let (eu, ev) = l.reach(frame.tu, frame.tv);
+            let (cu, cv) = (at(frame.tu), at(frame.tv));
+            let (ru, rv) = (
+                eu * 1.02 + 2e-4 + span_u / px as f64,
+                ev * 1.02 + 2e-4 + span_v / px as f64,
+            );
+            ([cu - ru, cu + ru], [cv - rv, cv + rv])
+        })
+        .collect();
     let mut out = Vec::with_capacity((px * px) as usize);
     for j in 0..px {
+        let v = frame.max_v - (j as f64 + 0.5) / px as f64 * span_v;
+        let row: Vec<usize> = (0..layers.len())
+            .filter(|&k| boxes[k].1[0] <= v && v <= boxes[k].1[1])
+            .collect();
         for i in 0..px {
+            let u = frame.min_u + (i as f64 + 0.5) / px as f64 * span_u;
+            let near = |k: &&usize| boxes[**k].0[0] <= u && u <= boxes[**k].0[1];
+            if !row.iter().any(|k| near(&k)) {
+                out.push(host);
+                continue;
+            }
             let mut acc = [0.0f64; 3];
             for sj in 0..SS {
                 for si in 0..SS {
@@ -1371,7 +1418,7 @@ fn decal_stack_linear(
                         frame.o[2] + u * frame.tu[2] + v * frame.tv[2],
                     ];
                     let mut c = host;
-                    for layer in layers {
+                    for layer in row.iter().filter(near).map(|&k| &layers[k]) {
                         let d = [p[0] - layer.o[0], p[1] - layer.o[1], p[2] - layer.o[2]];
                         let lu = d[0] * layer.tu[0] + d[1] * layer.tu[1] + d[2] * layer.tu[2];
                         let lv = d[0] * layer.tv[0] + d[1] * layer.tv[1] + d[2] * layer.tv[2];
@@ -3412,6 +3459,55 @@ mod tests {
     /// steel-over-hazard. `bake_decal_stack` must show the HAZARD layer
     /// wherever the inner (steel) layer's mask has fallen to 0 but the outer
     /// (hazard) layer's has not.
+    /// `grid(…) on S of { quad(…) }` and `radial(…)`: each mark has its own mask, size and turn.
+    #[test]
+    fn each_mark_of_a_field_has_its_own_mask() {
+        let (c, s) = (0.6, 0.8);
+        let mark = |x: f64, hw: f64, turned: bool| DecalLayer {
+            is_disc: false,
+            hw,
+            hh: 0.01,
+            o: [x, 0.0, 0.0],
+            tu: if turned { [c, s, 0.0] } else { [1.0, 0.0, 0.0] },
+            tv: if turned {
+                [-s, c, 0.0]
+            } else {
+                [0.0, 1.0, 0.0]
+            },
+            color: [1.0, 0.0, 0.0],
+            pattern: None,
+            image: None,
+        };
+        let layers = [
+            mark(0.0, 0.02, false),
+            mark(0.1, 0.02, false),
+            mark(0.2, 0.04, true),
+        ];
+        let frame = decal_stack_frame(&layers, 1.25);
+        let sheet = DecalSheet::new(&layers, 1.25, 512);
+        let red = |x: f64, y: f64| {
+            let raw = |t: [f64; 3]| (x - layers[2].o[0]) * t[0] + y * t[1];
+            let [u, v] =
+                normalize_decal_uv([raw(layers[2].tu), raw(layers[2].tv)], &layers[2], &frame);
+            sheet.over([u, 1.0 - v], [0.0; 3])[0].round()
+        };
+        assert_eq!(
+            [red(0.0, 0.0), red(0.1, 0.0), red(0.2, 0.0)],
+            [1.0; 3],
+            "the centre of each mark"
+        );
+        assert_eq!(
+            [red(0.05, 0.0), red(0.15, 0.0)],
+            [0.0; 2],
+            "between two marks"
+        );
+        assert_eq!(
+            [red(0.2 + 0.035 * c, 0.035 * s), red(0.235, 0.0)],
+            [1.0, 0.0],
+            "the turn of a mark"
+        );
+    }
+
     #[test]
     fn a_stacked_decal_shows_the_layer_below_it_not_the_host() {
         let o = [0.0, 0.0, 0.0];

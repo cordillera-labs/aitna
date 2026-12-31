@@ -2137,8 +2137,7 @@ fn compile_body<'a>(
     } else {
         HashMap::new()
     };
-    let part_ids: Vec<String> = parts.iter().map(|p| p.id.clone()).collect();
-    for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, &h_frames, src)? {
+    for f in shape_finishes(body, &mut env, &finish_seats, &parts, &h_frames, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
     breaks.extend(shape_breaks(body, &mut env)?);
@@ -6135,10 +6134,12 @@ fn first_name(e: &Expr) -> Option<&str> {
 }
 
 /// `_first_ref`: is `name` of [`first_name`] read as `name.member`? The member.
-fn first_member(e: &Expr) -> Option<&str> {
+fn first_member(e: &Expr) -> Option<Vec<&str>> {
     let first = |a: &'_ Expr| first_name(a).is_some();
     match &e.kind {
-        ExprKind::Field(b, member) if matches!(b.kind, ExprKind::Name(_)) => Some(member),
+        ExprKind::Field(..) if sem::field_path(e).is_some() => {
+            sem::field_path(e).map(|path| path[1..].to_vec())
+        }
         ExprKind::Call { pos, named, .. } => {
             let args = named.iter().filter(|(k, _)| !ENUM_ARG_KEYS.contains(&k.as_str()));
             pos.iter().chain(args.map(|(_, v)| v)).find(|a| first(a)).and_then(first_member)
@@ -6206,14 +6207,21 @@ impl<'a> FinishNames<'a> {
 
     /// `_finish_subpart`: `body` for a selector on `bank.body`, the member of the array or
     /// the instance that [`FinishNames::owner`] names (AF-108).
-    fn subpart<'e>(&self, mut node: &'e Expr) -> Option<&'e str>
+    /// `inner__body` for `bank.inner.body`.
+    fn subpart<'e>(&self, mut node: &'e Expr) -> Option<String>
     where
         'a: 'e,
     {
+        let mut path: Vec<&str> = Vec::new();
         for _ in 0..16 {
             let name = first_name(node)?;
+            // `let t = bank.inner`, then `t.body`
+            path.splice(..0, first_member(node).unwrap_or_default());
             if self.parts.contains(name) {
-                return first_member(node).filter(|m| !NOT_A_SUBPART.contains(m));
+                while path.last().is_some_and(|m| NOT_A_SUBPART.contains(m)) {
+                    path.pop();
+                }
+                return (!path.is_empty()).then(|| path.join("__"));
             }
             node = self.bindings.get(name)?;
         }
@@ -6231,7 +6239,7 @@ impl<'a> FinishNames<'a> {
         let Some(sub) = self.subpart(self.host(subject)) else { return Vec::new() };
         let of = |id: &String| {
             let rest = id.strip_prefix(array)?.strip_prefix("::")?;
-            let mine = rest == sub || rest.ends_with(&format!("__{sub}"));
+            let mine = under(rest, &sub).is_some();
             let copy = rest.split("__").next()?.parse().unwrap_or(0);
             mine.then(|| (id.clone(), copy))
         };
@@ -6306,7 +6314,7 @@ impl<'a> FinishNames<'a> {
         if n == [0.0; 3] {
             return None; // no direction, so no face
         }
-        let of = sub.map_or_else(|| array.to_string(), |s| format!("{array}__{s}"));
+        let of = sub.as_ref().map_or_else(|| array.to_string(), |s| format!("{array}__{s}"));
         let sel = |dirs: Vec<[f64; 3]>| {
             json!({ "kind": "normal", "normal": dirs[0], "family": family, "copies": dirs, "of": of })
         };
@@ -6323,7 +6331,7 @@ impl<'a> FinishNames<'a> {
             let mut own = Vec::new();
             for id in part_ids {
                 let Some(rest) = id.strip_prefix(&head) else { continue };
-                if sub.is_some_and(|s| rest != s && !rest.ends_with(&format!("__{s}"))) {
+                if under(rest, sub.as_deref().unwrap_or("")).is_none() {
                     continue;
                 }
                 let frame = frames.get(id.as_str())?;
@@ -6353,6 +6361,123 @@ impl<'a> FinishNames<'a> {
         Some(EachCopy::Items(sel(dirs)))
     }
 
+    /// `_rehost`: the expression of a mark with [`HOST`] for its host, and the host. Each name on
+    /// the way to the host gives its expression.
+    fn rehost<'e>(&self, e: &'e Expr, depth: usize) -> Option<(Expr, &'e Expr)>
+    where
+        'a: 'e,
+    {
+        let depth = depth.checked_sub(1)?;
+        let (kind, host) = match &e.kind {
+            ExprKind::Name(n) if self.bindings.contains_key(n.as_str()) => {
+                return self.rehost(self.bindings[n.as_str()], depth);
+            }
+            ExprKind::At(base, coord) => {
+                let (base, host) = self.rehost(base, depth)?;
+                (ExprKind::At(Box::new(base), coord.clone()), host)
+            }
+            ExprKind::Clause { word, head, arg } if word == "on" => {
+                let (arg, host) = self.rehost(arg, depth)?;
+                (ExprKind::Clause { word: word.clone(), head: head.clone(), arg: Box::new(arg) }, host)
+            }
+            // `grid(…) on S of { … }`: the `on` is inside of the `of`
+            ExprKind::Clause { word, head, arg } if word == "of" => {
+                let (head, host) = self.rehost(head, depth)?;
+                (ExprKind::Clause { word: word.clone(), head: Box::new(head), arg: arg.clone() }, host)
+            }
+            _ => (ExprKind::Name(HOST.to_string()), e),
+        };
+        Some((kind.spanned(e.span), host))
+    }
+
+    /// `_mark_on_copies`: a mark on a face of an instance or of the copies of an array,
+    /// `disc(r) on (planar(…) on wing.panel)`, for each part that it can paint. It is the mark that
+    /// the shape of the copy could write, with the pose of the copy (AF-458). On a whole copy,
+    /// `… on wing`, the host is all its parts together, as for an `attach`.
+    fn mark_on_copies(
+        &self,
+        subject: &Expr,
+        parts: &[PartNode],
+        frames: &CopyFrames,
+        env: &mut Env,
+        src: &str,
+    ) -> Option<EachCopy> {
+        let (mark, array, sub, copies) = self.marked_copies(subject, parts, frames)?;
+        let mut out = Vec::new();
+        for (_, members) in &copies {
+            let local: Option<Vec<Geo>> = members.iter().map(|(p, _, frame)| unposed(p, frame)).collect();
+            let Some(mut local) = local else { continue };
+            let geo = match local.len() {
+                1 => local.remove(0),
+                _ => Geo::Group { items: local, rig: None, stamps: Vec::new() },
+            };
+            env.push_local(HOST, Val::Geo(Box::new(geo)));
+            let (target, _) = finish_target(&mark, self, env, &[], src);
+            env.pop_local();
+            if target[2]["decal"].is_null() {
+                continue;
+            }
+            // a part on a carriage has a frame of its own
+            for (part, copy, frame) in members {
+                let mut target = target.clone();
+                pose_finish_region(&mut target, frame);
+                if members.len() > 1 {
+                    target[2]["of"] = json!(match sub.as_str() {
+                        "" => array.to_string(),
+                        _ => format!("{array}__{sub}"),
+                    });
+                }
+                out.push((part.id.clone(), *copy, target[2].clone()));
+            }
+        }
+        (!out.is_empty()).then_some(EachCopy::Parts(out))
+    }
+
+    /// The mark of [`FinishNames::mark_on_copies`] with [`HOST`] for its host, the name of the
+    /// array or the instance, the member in it, and the parts of each copy with their copy index and frame.
+    #[allow(clippy::type_complexity)]
+    fn marked_copies<'p>(
+        &'p self,
+        subject: &'p Expr,
+        parts: &'p [PartNode],
+        frames: &'p CopyFrames,
+    ) -> Option<(Expr, &'p str, String, Vec<(String, Vec<(&'p PartNode, usize, &'p Mat4)>)>)> {
+        let (mark, mut host) = self.rehost(subject, 16)?;
+        let mut path: Vec<&str> = Vec::new();
+        for _ in 0..16 {
+            // `let t = rig.left`, then `t.panel`
+            let mut here = match &host.kind {
+                ExprKind::Name(n) => vec![n.as_str()],
+                _ => sem::field_path(host)?,
+            };
+            here.extend(path.drain(..).skip(1));
+            path = here;
+            if self.parts.contains(path[0]) {
+                break;
+            }
+            host = self.bindings.get(path[0])?;
+        }
+        if !self.parts.contains(path[0]) {
+            return None;
+        }
+        let (array, sub) = (path[0], path[1..].join("__"));
+        let head = format!("{array}::");
+        let frames: HashMap<&str, &Mat4> = frames.iter().map(|(part, m)| (part.as_str(), m)).collect();
+        let mut copies: Vec<(String, Vec<(&PartNode, usize, &Mat4)>)> = Vec::new();
+        for part in parts {
+            let Some(rest) = part.id.strip_prefix(&head) else { continue };
+            let Some(frame) = frames.get(part.id.as_str()) else { continue };
+            let Some(key) = under(rest, &sub) else { continue };
+            let index = rest.split("__").next()?.parse().unwrap_or(0);
+            let row = (part, index, *frame);
+            match copies.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, members)) => members.push(row),
+                None => copies.push((key, vec![row])),
+            }
+        }
+        Some((mark, array, sub, copies))
+    }
+
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
     /// through a mark.
     fn host<'e>(&self, mut node: &'e Expr) -> &'e Expr
@@ -6380,6 +6505,28 @@ enum EachCopy {
     Parts(Vec<(String, usize, Value)>),
     /// The copies are the items of one part: one selector with a direction for each item.
     Items(Value),
+}
+
+/// `_under`: the copy that `… on bank.<sub>` names in the part `rest` of `bank`: `0__inner__1` for
+/// the part `0__inner__1__body` and the member `inner`, and the whole of `rest` when `sub` names the
+/// part. None for a part that `sub` does not name. A member needs no copy index on the way.
+fn under(rest: &str, sub: &str) -> Option<String> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let have: Vec<&str> = rest.split("__").collect();
+    let mut k = 0;
+    for want in sub.split("__").filter(|w| !w.is_empty()) {
+        while k + 1 < have.len() && digits(have[k]) {
+            k += 1;
+        }
+        if have.get(k) != Some(&want) {
+            return rest.ends_with(&format!("__{sub}")).then(|| rest.to_string());
+        }
+        k += 1;
+    }
+    if have.get(k).is_some_and(|s| digits(s)) {
+        k += 1;
+    }
+    Some(have[..k].join("__"))
 }
 
 /// `_peel`: a value without the transforms on its outside, and the product of them.
@@ -6587,6 +6734,30 @@ fn mark_relief_region(
     Some((json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]), 3))
 }
 
+/// `_NOTHING`: the target of a mark that has no footprint. It paints nothing.
+fn nothing() -> Value {
+    json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }])
+}
+
+/// `_unposed`: the geometry of a part in the frame of its copy, before `frame` places it.
+fn unposed(part: &PartNode, frame: &Mat4) -> Option<Geo> {
+    let mut geo = crate::geo::decode(&part.geo).ok()?;
+    crate::realize::attach_curves(&mut geo, &part.curves);
+    let (mut g, mut mat) = (&geo, Mat4::IDENT);
+    loop {
+        if mat.m.iter().zip(&frame.m).all(|(a, b)| (a - b).abs() <= 1e-12) {
+            return Some(g.clone());
+        }
+        let Geo::Xf { mat: m, child: Some(child), .. } = g else { break };
+        mat = mat.matmul(&crate::geom::as_mat4(m));
+        g = child;
+    }
+    Some(xf_geo(&frame.inverse(), geo, false))
+}
+
+/// The name of the host in the expression of [`FinishNames::mark_on_copies`].
+const HOST: &str = "\0host";
+
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
 /// flush painted DECAL. The region descriptor is the HOST face's own selector
 /// (so the realizer picks the same faces a whole-face finish would) PLUS a
@@ -6601,7 +6772,7 @@ fn mark_decal_region(
     reliefs: &[&Stmt],
     src: &str,
 ) -> (Value, i64) {
-    let empty = || (json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]), 3);
+    let empty = || (nothing(), 3);
     // the host face's own finish region (`planar` → planarplane, `cylindrical` →
     // lateral, …); its owner becomes the decal region's host part.
     let (host_tgt, _spec) = finish_target(host_on, names, env, reliefs, src);
@@ -7133,10 +7304,11 @@ fn shape_finishes(
     env: &mut Env,
     seat_mats: &HashMap<String, Mat4>,
     // The parts of the assembly, for a region on `bank.body`.
-    part_ids: &[String],
+    parts: &[PartNode],
     frames: &CopyFrames,
     src: &str,
 ) -> Result<Vec<Geo>, String> {
+    let part_ids: &[String] = &parts.iter().map(|p| p.id.clone()).collect::<Vec<_>>();
     let names = FinishNames::of(body);
     let lets = sem::finish_lets(body);
     // `reliefs` (the `emboss`/`engrave` statements) — a `finish <mark>` on a RAISED
@@ -7193,6 +7365,9 @@ fn shape_finishes(
                 finish_target(subject, &names, env, &reliefs, src)
             });
             let each = crate::instance_records::suspended(|| {
+                if target == nothing() || !target[2]["decal"].is_null() {
+                    return names.mark_on_copies(subject, parts, frames, env, src);
+                }
                 names.each_copy(subject, &target, part_ids, frames, body, env)
             });
             if let Some(EachCopy::Items(sel)) = &each {
@@ -8376,9 +8551,8 @@ fn harvest_copy(
     // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
-    let sub_ids: Vec<String> = sub.parts.iter().map(|p| p.id.clone()).collect();
     let sub_fin = 
-        shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub_ids, &sub.copy_frames.0, src)?;
+        shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub.parts, &sub.copy_frames.0, src)?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))

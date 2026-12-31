@@ -1747,6 +1747,13 @@ SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
 triangle the identity at its own level in both realizers, so stamped copies
 inside a filleted weld lose their own maps.
 
+## A decal with some hundreds of marks is magenta in a Blender render (2026-12-31)
+
+`render.py::_decal_flat_multimask` makes shader nodes for each mark. With `grid(rows: 20, cols: 20)` Cycles refuses the
+shader and the face is magenta. The GLB is correct. No corpus asset has so many marks.
+
+**Exit:** bake the mask of a distributed decal, as `texbake::bake_decal_stack` does.
+
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 
 The reference refuses it (`W-DECAL-DIST-CYL`) and the port reproduces the

@@ -523,10 +523,10 @@ impl Table {
     ///
     /// `host` may ITSELF already be a decal composite (a second decal landing
     /// on faces a first decal already painted). Cloning `self.mats[host]`
-    /// carries that composite's own `decal` stack forward, so pushing `dec`
-    /// onto it accumulates every layer in application order — the fix for
+    /// carries that composite's own `decal` stack forward, so adding `marks`
+    /// to it accumulates every layer in application order — the fix for
     /// "A STACKED flush decal keeps only the top layer's raster" (TECH_DEBT.md).
-    fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
+    fn decal_of(&mut self, host: usize, mdef: &Value, marks: &[Decal]) -> usize {
         let base = mdef
             .get("name")
             .and_then(Value::as_str)
@@ -535,7 +535,7 @@ impl Table {
         let name = self.names.claim(base);
         let mut slot = self.mats[host].clone();
         slot.name = name;
-        slot.decal.push(dec.clone());
+        slot.decal.extend_from_slice(marks);
         self.mats.push(slot);
         self.mats.len() - 1
     }
@@ -740,10 +740,6 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
 /// decal is genuinely zero-geometry.
 pub const DECAL_MARGIN: f64 = 1.25;
 
-/// One mark's DEVELOPED frame on a cylinder wall: the mark origin, the wall
-/// radius under it, the two wall tangents, and the mark's height on the axis.
-type CylMark<'a> = (&'a Mark, f64, [f64; 3], [f64; 3], f64);
-
 #[derive(Clone, Debug, PartialEq)]
 struct Mark {
     o: [f64; 3],
@@ -753,7 +749,7 @@ struct Mark {
 }
 
 /// A flush decal: the footprint the mask carves, and the material that paints
-/// inside it.
+/// inside it. A distributed mark (`grid(…) on S of { disc(r) }`) is one `Decal` for each mark.
 ///
 /// `render.py::build_decal_material` COPIES the host material and splices a Mix
 /// Shader in front of its output, so the composite keeps every host channel and
@@ -773,7 +769,7 @@ pub struct Decal {
     pub tex: Option<Value>,
     /// The identity of the decal material ([`mat_identity`]).
     pub mid: String,
-    marks: Vec<Mark>,
+    mark: Mark,
     axis: Option<[f64; 3]>,
 }
 
@@ -798,55 +794,38 @@ fn norm3(a: [f64; 3]) -> f64 {
 }
 
 impl Decal {
-    /// The `(origin, tangent-u, tangent-v)` of this decal's REPRESENTATIVE
-    /// mark, in MODEL units — the frame a stacked composite bake projects a
-    /// texel through (`texbake::bake_decal_stack`). A distributed decal's many
-    /// marks are translates of the same local frame (`footprint_uv` reads every
-    /// mark by nearest-centre in that shared frame), so the FIRST mark stands
-    /// for the whole decal here; the raster itself never depends on which mark
-    /// a given mesh corner nearest-matched.
+    /// The `(origin, tangent-u, tangent-v)` of the mark, in MODEL units — the frame a stacked
+    /// composite bake projects a texel through (`texbake::bake_decal_stack`).
     pub fn frame(&self) -> ([f64; 3], [f64; 3], [f64; 3]) {
-        match self.marks.first() {
-            Some(m) => (m.o, m.tu, m.tv),
-            None => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
-        }
+        (self.mark.o, self.mark.tu, self.mark.tv)
     }
 
-    fn read(d: &Value, mdef: &Value) -> Option<Decal> {
-        let marks: Vec<Mark> = d
-            .get("marks")?
-            .as_array()?
-            .iter()
-            .map(|m| Mark {
+    /// One `Decal` for each mark of the record `d`, each with its own size and turn.
+    fn read(d: &Value, mdef: &Value) -> Vec<Decal> {
+        let bc = mdef.get("base_colour");
+        let of = |m: &Value| Decal {
+            mid: mat_identity(mdef),
+            kind: m.get("kind").and_then(Value::as_str).unwrap_or("quad").to_string(),
+            hw: m.get("hw").and_then(Value::as_f64).unwrap_or(0.1),
+            hh: m.get("hh").and_then(Value::as_f64).unwrap_or(0.1),
+            color: bc.and_then(vec3).unwrap_or([0.8, 0.8, 0.8]),
+            tex: bc.filter(|v| is_texture(v)).cloned(),
+            mark: Mark {
                 o: v3(m.get("o")),
                 n: v3(m.get("n")),
                 tu: v3(m.get("tu")),
                 tv: v3(m.get("tv")),
-            })
-            .collect();
-        let rep = d.get("marks")?.as_array()?.first()?;
-        let bc = mdef.get("base_colour");
-        Some(Decal {
-            mid: mat_identity(mdef),
-            kind: rep
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("quad")
-                .to_string(),
-            hw: rep.get("hw").and_then(Value::as_f64).unwrap_or(0.1),
-            hh: rep.get("hh").and_then(Value::as_f64).unwrap_or(0.1),
-            color: bc.and_then(vec3).unwrap_or([0.8, 0.8, 0.8]),
-            tex: bc.filter(|v| is_texture(v)).cloned(),
-            marks,
+            },
             axis: d.get("axis").and_then(vec3).filter(|a| norm3(*a) > 1e-9),
-        })
+        };
+        d["marks"].as_array().into_iter().flatten().map(of).collect()
     }
 
     /// The footprint UV, per triangle CORNER of the whole mesh — RAW, in MODEL
     /// UNITS, not yet normalized to `[0, 1]`.
     ///
     /// This is `render.py::_bake_mark_uv`: every corner stores its offset to the
-    /// NEAREST mark's centre, in that mark's tangent frame. Normalization used
+    /// centre of the mark, in the tangent frame of the mark. Normalization used
     /// to happen HERE, sized to this one Decal's own footprint — but a STACKED
     /// decal's surviving slot carries every layer's frame (`Slot::decal`), and
     /// those frames sit at DIFFERENT centres on the same face (`gallery/
@@ -887,31 +866,17 @@ impl Decal {
                     return uv;
                 }
                 let c = [c[0] / n, c[1] / n, c[2] / n];
-                // per mark: origin, radius, the two wall tangents, the height
-                let cyl: Vec<CylMark> = self
-                    .marks
-                    .iter()
-                    .map(|mk| {
-                        let d = sub3(mk.o, c);
-                        let ad = dot3(d, a);
-                        let r0 = [d[0] - a[0] * ad, d[1] - a[1] * ad, d[2] - a[2] * ad];
-                        let r = norm3(r0).max(1e-6);
-                        let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
-                        (mk, r, e1, cross3(a, e1), ad)
-                    })
-                    .collect();
+                // the radius at the mark, the two wall tangents, and the height
+                let mk = &self.mark;
+                let d = sub3(mk.o, c);
+                let h0 = dot3(d, a);
+                let r0 = [d[0] - a[0] * h0, d[1] - a[1] * h0, d[2] - a[2] * h0];
+                let r = norm3(r0).max(1e-6);
+                let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
+                let e2 = cross3(a, e1);
                 for &t in idxs {
                     for (k, v) in m.tris[t].iter().enumerate() {
                         let p = m.pos[*v as usize];
-                        let (mk, r, e1, e2, h0) = cyl
-                            .iter()
-                            .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.0.o));
-                                let dy = norm3(sub3(p, y.0.o));
-                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
-                            })
-                            .copied()
-                            .unwrap();
                         let w = sub3(p, c);
                         let aw = dot3(w, a);
                         let wr = [w[0] - a[0] * aw, w[1] - a[1] * aw, w[2] - a[2] * aw];
@@ -929,9 +894,7 @@ impl Decal {
             }
             // ---- flat face: project on the mark's tangent frame.
             None => {
-                let Some(m0) = self.marks.first() else {
-                    return uv;
-                };
+                let mk = &self.mark;
                 for &t in idxs {
                     let tri = m.tris[t];
                     let (pa, pb, pc) = (
@@ -940,25 +903,14 @@ impl Decal {
                         m.pos[tri[2] as usize],
                     );
                     let fn_ = cross3(sub3(pb, pa), sub3(pc, pa));
-                    let near = norm3(fn_) > 1e-12 && dot3(fn_, m0.n) > 0.0;
+                    let near = norm3(fn_) > 1e-12 && dot3(fn_, mk.n) > 0.0;
                     for (k, v) in tri.iter().enumerate() {
                         if !near {
                             put(&mut uv, t * 3 + k, OFF);
                             continue;
                         }
-                        let p = m.pos[*v as usize];
-                        let o = self
-                            .marks
-                            .iter()
-                            .min_by(|x, y| {
-                                let dx = norm3(sub3(p, x.o));
-                                let dy = norm3(sub3(p, y.o));
-                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
-                            })
-                            .map(|mk| mk.o)
-                            .unwrap();
-                        let d = sub3(p, o);
-                        put(&mut uv, t * 3 + k, [dot3(d, m0.tu), dot3(d, m0.tv)]);
+                        let d = sub3(m.pos[*v as usize], mk.o);
+                        put(&mut uv, t * 3 + k, [dot3(d, mk.tu), dot3(d, mk.tv)]);
                     }
                 }
             }
@@ -1757,23 +1709,23 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
-                let Some(dec) = Decal::read(d, mdef) else {
-                    continue;
-                };
+                let marks = Decal::read(d, mdef);
+                let Some(last) = marks.last() else { continue };
                 // The reference REFUSES a DISTRIBUTED decal on a cylinder wall
                 // (`W-DECAL-DIST-CYL`) and paints nothing, so the port must
                 // paint nothing too. A single mark on a wall is supported; many
                 // marks need the per-pixel object-space union, which the flat
                 // host has and the wall does not.
-                if dec.marks.len() > 1 && dec.axis.is_some() {
+                if marks.len() > 1 && last.axis.is_some() {
                     continue;
                 }
-                let uv = dec.footprint_uv(parts[i].mesh, &idxs);
+                // the writer reads the coordinate of the LAST layer (`texbake::normalize_decal_uv`)
+                let uv = last.footprint_uv(parts[i].mesh, &idxs);
                 let was = state[i].tri.clone();
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));
                     let mdef = entry.as_ref().unwrap_or(mdef);
-                    let Some(dec) = Decal::read(d, mdef) else { continue };
+                    let marks = Decal::read(d, mdef);
                     // distinct current slots, in first-appearance order — the
                     // reference's dict insertion order over ascending face index.
                     let mut bases: Vec<u32> = Vec::new();
@@ -1784,7 +1736,7 @@ pub fn apply_finishes(
                     }
                     for b in bases {
                         let host = state[i].slots[b as usize];
-                        let dm = table.decal_of(host, mdef, &dec);
+                        let dm = table.decal_of(host, mdef, &marks);
                         let si = state[i].slot_for(dm);
                         for &t in idxs.iter().filter(|&&t| was[t] == b) {
                             state[i].tri[t] = si;
@@ -2305,6 +2257,54 @@ mod tests {
             assert_eq!(painted(&format!("rails__{i}__cart")), 6.0, "a part on a rail");
         }
         assert_eq!(painted("glued"), 1.0, "a `group` is one part, and `planar` names one face");
+    }
+
+    /// AF-458: a mark on a part of a copy is the mark that the shape of the copy could write, with
+    /// the pose of the copy. The Python twin is `test_eval.py::test_mark_on_copies`.
+    #[test]
+    fn a_mark_on_a_copy_is_the_mark_inside_of_its_shape() {
+        let decals = |inside: &str, outside: &str| -> Vec<String> {
+            let src = format!(
+                "let r = material(base_colour: (1, 0, 0))\n\
+                 unit = shape {{\n  param k: ratio in 0..1 = 0.3\n\
+                 \x20 let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])\n\
+                 \x20 part body = cube((1, 2, 3)) |> rotz(10°)\n  part tip = cyl(0.5, 1) |> move((0, 0, 2))\n\
+                 \x20 part cart = cube(1) |> move((0, 0, 5))\n  joint go = travel cart to: route -> k\n{inside}}}\n\
+                 mid = shape {{\n  part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }}\n}}\n\
+                 p = shape {{\n  part one = unit() |> scale(2) |> rotz(40°)\n\
+                 \x20 part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}\n\
+                 \x20 part deep = mid() |> rotx(30°) |> move((0, 30, 0))\n{outside}}}\n"
+            );
+            let prog = crate::parse(&src).expect("the probe parses");
+            let crate::ast::StmtKind::Shape { body, .. } = &prog.last().unwrap().kind else { panic!("a shape") };
+            let none = std::collections::BTreeMap::new();
+            let ir = crate::compile::compile_static("p", body, &src, None, &none, &prog)
+                .expect("the probe compiles");
+            let mut out: Vec<String> = (ir.finishes.iter())
+                .map(|f| {
+                    let t = &f["target"];
+                    let num = |v: &Value| (v.as_f64().unwrap() * 1e9).round() / 1e9 + 0.0;
+                    let vec = |v: &Value| v.as_array().unwrap().iter().map(num).collect::<Vec<_>>();
+                    let marks = t[2]["decal"]["marks"].as_array().expect("a decal").iter().map(|m| {
+                        let at = ["o", "n", "tu", "tv"].map(|k| vec(&m[k]));
+                        format!("{} {} {at:?}", num(&m["hw"]), num(&m["hh"]))
+                    });
+                    format!("{} {:?}", export_name(t[1].as_str().unwrap()), marks.collect::<Vec<_>>())
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        let marks = |on: &str| {
+            format!(
+                "  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n\
+                 \x20 finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n\
+                 \x20 finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n"
+            )
+        };
+        let outside = decals("", &["one.", "pair.", "deep.low."].map(marks).concat());
+        assert_eq!(outside.len(), 15, "three marks on each of five units");
+        assert_eq!(outside, decals(&marks(""), ""));
     }
 
     #[test]

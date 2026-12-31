@@ -683,7 +683,7 @@ def member_text(name, member, has) -> str:
             f"{', '.join(f'`{x}`' for x in has)} (§10)")
 
 
-_FACES = ("planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps")
+_FACES = ("faces", "caps")       # the selectors that take the solid as an argument
 
 
 def missing_ports(nodes, imports, sd, picked, roles):
@@ -718,12 +718,18 @@ def missing_ports(nodes, imports, sd, picked, roles):
         return e.items if isinstance(e, A.ListLit) else [e]
 
     def faced(e):               # `planar(…) on p.body` and `faces(p.body, …)`: the finish reads `p.body`
-        while isinstance(e, A.Call) and e.head in _FACES:
-            host = e.clause_expr.get("on") or (e.pos[0] if e.pos else None)
-            if host is None:
+        for _ in range(16):
+            if isinstance(e, A.At):                 # a mark, `disc(r) on S @ (u, v)`
+                e = e.base
+            elif isinstance(e, A.Call) and e.clause_expr.get("on") is not None:
+                e = e.clause_expr["on"]
+            elif isinstance(e, A.Call) and e.head in _FACES and e.pos:
+                e = e.pos[0]
+            elif isinstance(e, A.FieldAcc) and isinstance(e.base, A.FieldAcc):
+                e = e.base                          # `p.inner.lid` reads `p.inner` first
+            else:
                 break
-            e = host
-        return e                # and not a mark: a mark on `p.body` paints nothing
+        return e
 
     names = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.SurfaceStmt))}
     for own, value in names.items():
@@ -738,13 +744,16 @@ def missing_ports(nodes, imports, sd, picked, roles):
     more = True
     while more:                 # `let u = t`, in any order
         more = {n: painted[x.id] for n, e in names.items() if n not in painted
-                for x in map(faced, entries(e)) if isinstance(x, A.Name) and x.id in painted}
+                for x in map(faced, entries(e))
+                for x in [x.base if isinstance(x, A.FieldAcc) else x]       # `t.lid`
+                if isinstance(x, A.Name) and x.id in painted}
         painted.update(more)
     for st in sd.body:
         if isinstance(st, (A.LetStmt, A.SurfaceStmt)) and st.name in painted:
             continue
         for e in (st.to, seat(st.shape, st.by), st.at, st.roll) if isinstance(st, A.AttachStmt) \
                 else (st.to, seat(st.of, st.by), st.dof_expr) if isinstance(st, A.JointStmt) \
+                else (st.target,) if isinstance(st, A.ReliefStmt) \
                 else (st,) if isinstance(st, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt,
                                               A.FnStmt)) else ():
             Reads().go(e)

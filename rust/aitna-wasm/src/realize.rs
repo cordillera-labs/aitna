@@ -2319,8 +2319,21 @@ fn with_decals<T>(
     f: impl FnOnce(&[aitna_core::texbake::DecalLayer], u32) -> T,
 ) -> T {
     use aitna_core::texbake;
-    let patterns: Vec<Option<texbake::TexNode>> = slot
-        .decal
+    // The marks of one `finish` have one texture, so it loads one time.
+    let mut own: Vec<usize> = Vec::new();
+    let mut at = Vec::new();
+    for (k, d) in slot.decal.iter().enumerate() {
+        let k = own
+            .iter()
+            .position(|&o| slot.decal[o].tex == d.tex)
+            .unwrap_or_else(|| {
+                own.push(k);
+                own.len() - 1
+            });
+        at.push(k);
+    }
+    let decals: Vec<&aitna_core::finish::Decal> = own.iter().map(|&k| &slot.decal[k]).collect();
+    let patterns: Vec<Option<texbake::TexNode>> = decals
         .iter()
         .map(|d| {
             d.tex
@@ -2329,16 +2342,21 @@ fn with_decals<T>(
                 .map(texbake::TexNode::Leaf)
         })
         .collect();
-    let pictures: Vec<Option<texbake::DecalImage>> = slot
-        .decal
-        .iter()
-        .map(|d| decal_image(d, base_dir))
-        .collect();
+    let pictures: Vec<Option<texbake::DecalImage>> =
+        decals.iter().map(|d| decal_image(d, base_dir)).collect();
     let mut layers: Vec<texbake::DecalLayer> = decal_layers(slot);
     for (k, l) in layers.iter_mut().enumerate() {
-        l.pattern = patterns[k].as_ref();
-        l.image = pictures[k].as_ref();
+        l.pattern = patterns[at[k]].as_ref();
+        l.image = pictures[at[k]].as_ref();
     }
+    // A field of small marks shares one raster: each mark gets its texels, up to the budget.
+    let frame = texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN);
+    let span = (frame.max_u - frame.min_u).max(frame.max_v - frame.min_v);
+    let mark = layers
+        .iter()
+        .map(|l| 2.0 * l.hw.min(l.hh))
+        .fold(f64::INFINITY, f64::min);
+    let field = (DECAL_TEXELS * span / mark.max(1e-6)).min(texbake::AUTO_MAX_PX as f64) as u32;
     let px = texture_size.limit(
         patterns
             .iter()
@@ -2348,6 +2366,7 @@ fn with_decals<T>(
                 let side = p.w.max(p.h).min(texbake::AUTO_MAX_PX);
                 side.next_power_of_two().max(texbake::PX)
             }))
+            .chain((layers.len() > 1).then(|| field.next_power_of_two()))
             .max()
             .unwrap_or(texbake::PX),
     );
