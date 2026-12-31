@@ -151,6 +151,7 @@ export class View {
     this.scene.add(this.key, this.key.target, this.rim, this.rim.target, this.floor);
     this.glow = new ChangedParts(this.scene);
     this.settled = null;                      // the shapes of the last model with its motion
+    this.glowing = null;                      // the new shapes of the last build without one
     this.pieces = null;                       // the explosion slider (`breaks`)
     active.add(this);
   }
@@ -165,11 +166,11 @@ export class View {
    * time and the camera stay. It throws when the browser cannot draw a snapshot, and the
    * model on screen stays.
    *
-   * `frozen` shows a build of ONE time of the clock, so the clock stands. `hand` holds the joints of the
-   * build, and for a GLB it is the list of them. The parts that differ from the last whole model glow, and
+   * `frozen` shows a build of ONE time of the clock, so the clock stands. `hand` is the list of the joints
+   * of a pose by hand, and it holds them. The parts that differ from the last whole model glow, and
    * the answer counts them in `changed`.
    */
-  async show(source, { refit = false, frozen = false, hand = false } = {}) {
+  async show(source, { refit = false, frozen = false, hand = null } = {}) {
     const turn = this.turn = (this.turn || 0) + 1;
     // The first pose by hand goes there from the pose of the clip.
     const from = hand && !this.held && this.model?.meshes ? this.dofsNow() : null;
@@ -183,7 +184,7 @@ export class View {
     this.scene.environment = gl().environment;
     // A build of one time says too little about the room that the motion needs.
     if (!frozen) this.measure(refit);
-    if (hand) this.hold(source.asset?.joints ?? hand, from ? 0.3 : 0, from);
+    if (hand) this.hold(hand, from ? 0.3 : 0, from);
     else if (frozen) this.hold(this.atClock(source.asset), 0);
     this.redraw();
     return model;
@@ -192,19 +193,18 @@ export class View {
   // Compare the shapes with those of the last whole model, and let the new ones glow.
   mark(model, frozen) {
     model.changed = 0;
-    if (!model.meshes) { this.settled = null; return; }
+    if (!model.meshes) { this.settled = null; this.glow.clear(); return; }
     const parts = new Map(model.meshes.map(({ name, list }) => [name, list]));
     model.count = parts.size;
     if (this.settled) {
       const names = changedParts(this.settled, parts);
       const key = names.map((n) => parts.get(n).map((m) => m.geometry.uuid)).join();
       model.changed = names.length;
-      // The same new parts in the build with the motion go on with their glow.
-      if (!worthGlow(names.length, parts.size)) this.glow.clear();
-      else {
-        const meshes = names.flatMap((n) => parts.get(n));
-        if (key === this.glowing) this.glow.follow(meshes); else this.glow.show(meshes);
-      }
+      // The build with the motion follows the build of the same values, and it is no other change.
+      if (this.glowing !== null && (!frozen || key === this.glowing)) this.glow.follow(parts);
+      else if (worthGlow(names.length, parts.size)) this.glow.show(names, parts);
+      else if (names.length || frozen) this.glow.clear();
+      else this.glow.follow(parts);
       this.glowing = key;
     }
     if (!frozen) { this.settled = shapesOf(parts); this.glowing = null; }
@@ -254,7 +254,6 @@ export class View {
       }
     } catch (error) { this.parts.abandon(built); throw error; }
     if (turn !== this.turn) { this.parts.abandon(built); return null; }
-    this.glow.clear();
     this.drop(built);
     const meshes = [...built.partMeshes].map(([name, list]) => ({ name, list, rest: list.map((m) => m.matrix.clone()) }));
     const model = { root, mixer: null, meshes, joints: asset.joints, owner: ownersOf(asset), extras: {} };

@@ -5,7 +5,8 @@
  * A PAGE MUST SCROLL THROUGH THE ELEMENT. The wheel zooms only with ctrl (a pinch on a
  * touchpad arrives so) or after a click, until the pointer leaves. On a touch screen a
  * vertical move scrolls the page, a horizontal move turns the model, and two fingers
- * zoom after a tap.
+ * zoom after a tap. With `own` the page scrolls beside the picture (`style.js`), so the picture takes
+ * each finger: one finger turns the model both ways, and two fingers zoom at once.
  */
 const POLAR = [0.12, 1.62];          // from almost above to just under the horizon
 const ZOOM = [0.6, 5];
@@ -64,7 +65,7 @@ export class Orbit {
  * Connect the input of `el` to `orbit`. `still()` is true when motion must stop at once. With `always` the wheel
  * zooms with no click before it: a dialog has no page to scroll. `press()` is a click with no drag.
  */
-export function bindInput(el, orbit, { still = () => false, always = false, press, signal } = {}) {
+export function bindInput(el, orbit, { still = () => false, always = false, own = false, press, signal } = {}) {
   const fingers = new Map();
   let engaged = always;
   let moved = 0;
@@ -93,7 +94,7 @@ export function bindInput(el, orbit, { still = () => false, always = false, pres
     moved += Math.abs(dx) + Math.abs(dy);
     if (fingers.size > 1) {
       const now = gap();
-      if (engaged && spread) orbit.zoomBy(now / spread);
+      if ((engaged || own) && spread) orbit.zoomBy(now / spread);
       spread = now;
       return;
     }

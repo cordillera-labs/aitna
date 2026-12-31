@@ -2,7 +2,9 @@
  * The style of `<aitna-view>`. A page sets the colours with the custom properties
  * `--aitna-ink`, `--aitna-quiet`, `--aitna-line` and `--aitna-ground`; the defaults
  * follow `color-scheme`. `--aitna-accent` is the colour of the sign that the compiler works.
- * The element draws no background of its own.
+ * The element draws no background of its own, with one exception: a narrow page with sliders. The picture then
+ * stays at the top (`--aitna-top`) with a fixed share of the screen (`--aitna-share`), and the controls scroll
+ * below it, on the ground `--aitna-studio`.
  */
 import { BUSY_CSS } from "../../shared/busy.js";
 
@@ -48,12 +50,14 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .explosion-note { font-size: 12px; color: var(--quiet); white-space: nowrap; }
 
 .sliders { display: grid; grid-template: "frame" auto "panel" auto "code" auto / minmax(0, 1fr); height: auto; }
-.sliders .frame { grid-area: frame; height: auto; aspect-ratio: 1; }
+.sliders canvas, .sliders canvas.engaged { touch-action: none; }
+.sliders .frame { grid-area: frame; position: sticky; top: var(--aitna-top, 0px); z-index: 2; height: var(--aitna-share, 50svh);
+  background: var(--aitna-studio, light-dark(#fff, #14161a)); box-shadow: 0 1px 0 var(--line); }
 .panel { grid-area: panel; padding: 16px 20px 20px; display: flex; flex-direction: column; min-height: 180px; }
 slot[name="code"] { grid-area: code; }
 @container (min-width: 760px) {
   .sliders { grid-template: "frame panel" minmax(0, 1fr) "code code" auto / minmax(0, 1fr) 300px; height: 100%; }
-  .sliders .frame { height: 100%; aspect-ratio: auto; }
+  .sliders .frame { position: relative; height: 100%; background: none; box-shadow: none; }
   .sliders.alone { grid-template-columns: minmax(0, 1fr) 0; }
   .panel { min-height: 0; padding: 24px 28px 20px 4px; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
