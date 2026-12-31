@@ -22,6 +22,11 @@ INVALID moves to `eval-rounds/<rN>/` at the repo root — everything under
    `.aitna` files, no op-sem doc, no source, no validator/checker runs. One-shot,
    from understanding. This is what makes a failure mean "the cheatsheet is
    insufficient" rather than "the agent didn't try hard enough."
+   **A subagent is not blind to the conversation.** Some harnesses copy the last
+   message of the user into each subagent, and a message such as "I like the look of
+   X" then answers the question of the round (r59 lost four results in this way). When
+   the conversation names the expected answer, run the author as a separate session
+   that receives only the prompt.
 2. **Design-level briefs.** Describe the *asset* (what it is, what must articulate),
    never the *implementation* (don't name `@axis`, `frame`, `spin`, …). The point is
    to see whether the agent *discovers* the right construct.
