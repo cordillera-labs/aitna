@@ -20,7 +20,7 @@ sweep_tube_probe = shape {
   let rail: Path = arc((0, 0, 0), 1, 0, tau / 4)
 
   # direct closed-section sweep Surface → `_sweep_ribbon` → `_sweep_tube_chart`
-  let tube: Surface = sweep(disc(0.2)) along rail
+  let tube: Surface = sweep(circle(0.2)) along rail
   part band = grid(rows: 2, cols: 4) on tube of { tile }
   part v0 = cube((0.05, 0.05, 0.05)) |> move(tube @ (0, 0))
   part vhalf = cube((0.05, 0.05, 0.05)) |> move(tube @ (0, 0.5))

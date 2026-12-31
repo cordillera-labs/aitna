@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { labelOptions } from "../../src/picks/picks.js";
+import { labelOptions } from "../../shared/picks.js";
 import { describeVariant } from "../../src/variants.js";
 import { createPanel } from "../../src/view/panel.js";
 
@@ -50,11 +50,12 @@ test("a label stands at the place of its option, and the value stays the name", 
   assert.deepEqual(sent[1], {}, "the default is no override");
 });
 
-test("without labels the panel shows the names, in a menu too", () => {
-  assert.deepEqual(panel(pick(NAMES)).texts("span"), NAMES);
+test("without labels the panel shows the names as words, in a menu too", () => {
+  const words = (names) => names.map((n) => n.replaceAll("_", " "));
+  assert.deepEqual(panel(pick(NAMES)).texts("span"), words(NAMES));
   const many = [...NAMES, "disc", "mesh"];
   const { box, sent, texts } = panel(pick(many), () => 0.99);
-  assert.deepEqual(texts("option"), many);
+  assert.deepEqual(texts("option"), words(many));
   const [select] = box.all("select");
   assert.equal(select.selectedIndex, 0);
   select.value = "4";

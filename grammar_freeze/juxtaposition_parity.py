@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 juxtaposition_parity — pins TWO retired-juxtaposition-family PARSE-ERROR
-MESSAGES byte-identical across the reference and Rust front ends.
+MESSAGES, and those of a bad exponent, byte-identical across the reference and Rust front ends.
 
 Nothing else gates this. `oracle.py`/`negatives_check.py` assert only that a
 juxtaposed-call source REJECTS (parsed==False), never what it says.
@@ -54,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 
+from aitna.lexer_postfreeze import LexError
 from aitna.parser_postfreeze import parse, ParseError
 
 RUST_BIN = os.environ.get("AITNA_RUST_BIN", os.path.join("rust", "target", "debug", "aitna"))
@@ -106,9 +107,65 @@ APPLIED_VALUE = [
     ("grouped division subscripted with a multi-item bracket",
      "t = shape { part p = cube((0.5/2)[1,2]) }",
      f"unexpected '[': {APPLIED_MSG}"),
+    ("a call applied like a call",
+     "t = shape { part p = cube(1)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
+    ("a place applied like a call",
+     "t = shape { part p = (s @ center)(2) }",
+     f"unexpected '(': {APPLIED_MSG}"),
     ("vector literal applied like a call",
      "t = shape { part p = cube((1,2,3)(4)) }",
      f"unexpected '(': {APPLIED_MSG}"),
+]
+
+# (name, source, expected FULL message) for a number with a bad exponent (AF-445).
+def _exponent(num, message):
+    return f"exponent {num}", f"t = shape {{ part p = cube({num}) }}", message
+
+
+_RANGE = "an exponent goes from -300 to 300"
+EXPONENT = [
+    _exponent("1e", "`1e`: an exponent needs its digits, as in `1e3`"),
+    _exponent("2.5E", "`2.5E`: an exponent needs its digits, as in `2.5E3`"),
+    _exponent("1e-", "`1e-`: an exponent needs its digits, as in `1e-3`"),
+    _exponent("1e+x", "`1e+`: an exponent needs its digits, as in `1e+3`"),
+    _exponent("1e2.5", "`1e2.5`: an exponent is a whole number, as in `1e2`"),
+    _exponent(".5e-2.25", "`.5e-2.25`: an exponent is a whole number, as in `.5e-2`"),
+    _exponent("1e301", f"`1e301`: {_RANGE}"),
+    _exponent("1e-0301", f"`1e-0301`: {_RANGE}"),
+    _exponent("1e999999999", f"`1e999999999`: {_RANGE}"),
+    _exponent("1e99999999999999999999", f"`1e99999999999999999999`: {_RANGE}"),
+]
+
+# The value of a DOF in the form of a default (AF-443).
+def _dof(dof, value):
+    return (f"dof {dof}", f"t = shape {{\n  joint j = slide b to: c -> {dof}\n}}",
+            f"a DOF takes no `=`: write its value at rest as `rest: {value}`, and its range as `in lo..hi`.")
+
+
+DOF = [
+    _dof("t: distance = 0.4", "0.4"),
+    _dof("t : distance = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = 0.4", "0.4"),
+    _dof("t: distance in 0..1 = open / 2", "…"),
+    _dof("t: distance rest: 0.2 = 0.4", "0.4"),
+]
+
+# A field and a clause on a value that takes none (AF-444).
+def _clause(word, expr):
+    return (f"clause {expr}", f"t = shape {{ part p = {expr} }}",
+            f"`{word}` belongs to a call or a name, and it follows another value: write the "
+            f"clause in the parentheses with its call")
+
+
+MISPLACED = [
+    ("a field of a number", "t = shape { let d = 0.y }", "a number has no field"),
+    ("a field of a decimal", "t = shape { let d = (1.5.y) }", "a number has no field"),
+    _clause("from", "1 from 0.6"),
+    _clause("of", "cube(2 of 1)"),
+    _clause("on", "cube(1) + 1 on b"),
+    _clause("on", "(planar(normal: (0, 0, 1)) + 1 on b) @ center"),
+    _clause("of", "place((ring(count: 3, radius: 1) |> rotz(1)) of { seg })"),
 ]
 
 # Sources that must NOT get EITHER message on EITHER side — the legal-follow
@@ -134,6 +191,7 @@ EXCLUSIONS = [
     ("missing-newline run-on, next stmt is a bare `name = expr` binding "
      "(Rust-only architectural difference — see parser.rs::juxtaposed_token)",
      "t = shape { part p = cube(1) } u = shape { part q = sphere(1) }"),
+    ("a name that only starts like an exponent", "t = shape { part p = cube(1) }\nu = shape { let e5x = 1\n  part p = cube(e5x) }"),
     ("legal grouped call — grouping is transparent, `(f)(x)` is just `f(x)`",
      "t = shape { part p = (cube(1)) }"),
     ("legal field-access head glued call",
@@ -150,7 +208,7 @@ def py_reject(src: str) -> tuple[bool, str | None]:
     try:
         parse(src)
         return False, None
-    except ParseError as e:
+    except (LexError, ParseError) as e:
         return True, str(e)
 
 
@@ -194,6 +252,9 @@ def main() -> int:
 
     check_rule("JUXT", JUXTAPOSED)
     check_rule("APPLIED", APPLIED_VALUE)
+    check_rule("EXPONENT", EXPONENT)
+    check_rule("DOF", DOF)
+    check_rule("MISPLACED", MISPLACED)
 
     for name, src in EXCLUSIONS:
         py_ok, py_msg = py_reject(src)
@@ -204,10 +265,10 @@ def main() -> int:
             if rust_ok and msg in (rust_msg or ""):
                 fails.append(f"[RUST excl] {name}: wrongly got the {label} message: {rust_msg!r}")
 
-    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE), len(EXCLUSIONS)
+    n_j, n_a, n_e = len(JUXTAPOSED), len(APPLIED_VALUE) + len(EXPONENT) + len(DOF) + len(MISPLACED), len(EXCLUSIONS)
     if fails:
         print(f"=== JUXTAPOSITION/APPLIED-VALUE PARITY: {len(fails)} failure(s) "
-              f"(of {n_j} juxtaposed + {n_a} applied-value messages + "
+              f"(of {n_j} juxtaposed + {n_a} applied-value, exponent and DOF messages + "
               f"{n_e} exclusions checked) ===")
         for f in fails:
             print(f"  {f}")

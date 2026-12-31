@@ -31,12 +31,17 @@ radar_head = shape {
 # ── library unit: SOLAR WING (deploy hinge is INTERNAL to the unit) ────────
 solar_wing = shape {
   param deploy: angle in 0..1.4 = 1.1
-  part yoke = box((-0.06, -0.06, 0), (0.06, 0.06, 0.18))
-  part spar = cyl(0.035, 1.5) |> roty(pi / 2) |> move((0.75, 0, 0.24))
-  part sail = box((0.1, -0.42, 0.21), (1.48, 0.42, 0.27))
-  anchor fold_ax = axis(segment((0, -0.08, 0.24), (0, 0.08, 0.24)))
+  # The root stands beside the foot, so a mirrored pair on one foot has two roots.
+  let root: distance = 0.12
+  part yoke = box((root - 0.06, -0.06, -0.03), (root + 0.06, 0.06, 0.18))
+  part spar = cyl(0.035, 1.5) |> roty(pi / 2) |> move((root + 0.75, 0, 0.24))
+  part sail = box((root + 0.1, -0.42, 0.21), (root + 1.48, 0.42, 0.27))
+  # The line goes to -Y, so `deploy` lifts the wing away from the wall.
+  anchor fold_ax = axis(segment((root, 0.08, 0.24), (root, -0.08, 0.24)))
   joint fold = hinge spar to:fold_ax -> a = deploy
-  joint pane = hinge sail on fold to:fold_ax -> b = deploy
+  # The sail rides the fold, and tilts about its spar.
+  anchor spar_ax = axis(segment((root, 0, 0.24), (root + 1.5, 0, 0.24)))
+  joint pane = hinge sail on fold to:spar_ax -> tilt: angle in -0.5..0.5 rest: 0
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish sail with:material(base_colour: (0.08, 0.12, 0.35), metallic: 0.6, roughness: 0.25)
   finish yoke with:material(base_colour: (0.5, 0.5, 0.55), metallic: 0.8)
@@ -120,10 +125,10 @@ orbital_dock = shape {
   attach mast_pylon to:(skin_chart @ (0.75, 0.62)) by:root
   joint slew_head = hinge radar_head(dish_r: 0.34) to:mast_pylon.tip by:foot -> az = slew
   animate slew loop period: 6
-  # mirrored solar wings on opposed walls: ONE design, the twin folds the
+  # a mirrored pair of solar wings on the aft wall: ONE design, the twin folds the
   # SAME way (pseudovector law); bare port seats each copy
   part wings = mirror(axis: x) of { solar_wing }
-  attach wings to:(skin_chart @ (0.5, 0.45)) by:foot
+  attach wings to:(skin_chart @ (0.5, 0.12)) by:foot
   # a docking clamp on the forward cap, cycling its jaw on its own rail
   attach dock_clamp(grip: cycle) to:top_cap by:foot
   animate cycle pingpong period: 6

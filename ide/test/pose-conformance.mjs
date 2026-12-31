@@ -1,5 +1,5 @@
 /**
- * Pose-engine conformance: src/pose.mjs must reproduce the golden vectors
+ * Pose-engine conformance: shared/pose.mjs must reproduce the golden vectors
  * emitted by aitna/test_rigmath.py (aitna/golden/rigmath_golden.json).
  * If this fails, the JS port drifted from rigmath — fix pose.mjs, never the
  * golden file (that is regenerated only via REGOLD=1 on the Python side).
@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { jointWorlds, partWorlds, quatToMat4, samplePolyline, trackZY, travelTurn }
-  from "../src/pose.mjs";
+  from "../shared/pose.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GOLDEN = JSON.parse(readFileSync(

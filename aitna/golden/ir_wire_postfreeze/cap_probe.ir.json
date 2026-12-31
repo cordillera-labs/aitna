@@ -29,9 +29,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 65,
-        "end_line": 26,
+        "end_line": 27,
         "kind": "part",
-        "line": 26,
+        "line": 27,
         "name": "cyl_band",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -158,9 +158,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 65,
-        "end_line": 26,
+        "end_line": 27,
         "kind": "part",
-        "line": 26,
+        "line": 27,
         "name": "cyl_band",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -282,9 +282,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 65,
-        "end_line": 26,
+        "end_line": 27,
         "kind": "part",
-        "line": 26,
+        "line": 27,
         "name": "cyl_band",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -373,9 +373,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 73,
-        "end_line": 27,
+        "end_line": 28,
         "kind": "part",
-        "line": 27,
+        "line": 28,
         "name": "cyl_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -401,9 +401,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 73,
-        "end_line": 27,
+        "end_line": 28,
         "kind": "part",
-        "line": 27,
+        "line": 28,
         "name": "cyl_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -492,9 +492,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 28,
+        "end_line": 29,
         "kind": "part",
-        "line": 28,
+        "line": 29,
         "name": "cyl_bot",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -520,9 +520,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 28,
+        "end_line": 29,
         "kind": "part",
-        "line": 28,
+        "line": 29,
         "name": "cyl_bot",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -611,9 +611,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 72,
-        "end_line": 34,
+        "end_line": 35,
         "kind": "part",
-        "line": 34,
+        "line": 35,
         "name": "ext_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -639,9 +639,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 72,
-        "end_line": 34,
+        "end_line": 35,
         "kind": "part",
-        "line": 34,
+        "line": 35,
         "name": "ext_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -730,9 +730,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 74,
-        "end_line": 35,
+        "end_line": 36,
         "kind": "part",
-        "line": 35,
+        "line": 36,
         "name": "ext_bot",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -758,9 +758,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 74,
-        "end_line": 35,
+        "end_line": 36,
         "kind": "part",
-        "line": 35,
+        "line": 36,
         "name": "ext_bot",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -849,9 +849,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 73,
-        "end_line": 41,
+        "end_line": 42,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "swp_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -877,9 +877,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 73,
-        "end_line": 41,
+        "end_line": 42,
         "kind": "part",
-        "line": 41,
+        "line": 42,
         "name": "swp_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -968,9 +968,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 46,
+        "end_line": 47,
         "kind": "part",
-        "line": 46,
+        "line": 47,
         "name": "lft_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -996,9 +996,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 46,
+        "end_line": 47,
         "kind": "part",
-        "line": 46,
+        "line": 47,
         "name": "lft_top",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -1087,9 +1087,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 79,
-        "end_line": 53,
+        "end_line": 54,
         "kind": "part",
-        "line": 53,
+        "line": 54,
         "name": "rev_start",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -1115,9 +1115,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 79,
-        "end_line": 53,
+        "end_line": 54,
         "kind": "part",
-        "line": 53,
+        "line": 54,
         "name": "rev_start",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
@@ -1189,11 +1189,11 @@
       "placement_basis_u": [
         0.0,
         0.0,
-        0.2
+        0.8
       ],
       "placement_basis_v": [
-        -0.8000000000000222,
-        9.797174393178919e-17,
+        -0.1999999999999778,
+        2.4492935982945756e-17,
         0.0
       ],
       "placement_kind": "surface-sample",
@@ -1206,9 +1206,9 @@
       "placement_source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 54,
+        "end_line": 55,
         "kind": "part",
-        "line": 54,
+        "line": 55,
         "name": "rev_end",
         "path": "aitna/eval/programs/cap_probe.aitna"
       },
@@ -1234,10 +1234,486 @@
       "source_ref": {
         "col": 3,
         "end_col": 75,
-        "end_line": 54,
+        "end_line": 55,
         "kind": "part",
-        "line": 54,
+        "line": 55,
         "name": "rev_end",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            0.30000000000000004,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            -0.4,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "rev_start_corner",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.19999999999997797,
+        0.0,
+        0.0
+      ],
+      "placement_basis_v": [
+        0.0,
+        0.0,
+        0.8000000000000229
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 82,
+        "end_line": 57,
+        "kind": "part",
+        "line": 57,
+        "name": "rev_start_corner",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 82,
+        "end_line": 57,
+        "kind": "part",
+        "line": 57,
+        "name": "rev_start_corner",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            -0.30000000000000004,
+            0.0,
+            1.0,
+            0.0,
+            3.67394039744206e-17,
+            0.0,
+            0.0,
+            1.0,
+            -0.4,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "rev_end_corner",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.0,
+        0.0,
+        0.8000000000000229
+      ],
+      "placement_basis_v": [
+        -0.19999999999997797,
+        2.4492935982945777e-17,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 78,
+        "end_line": 58,
+        "kind": "part",
+        "line": 58,
+        "name": "rev_end_corner",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 78,
+        "end_line": 58,
+        "kind": "part",
+        "line": 58,
+        "name": "rev_end_corner",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            -0.7,
+            0.0,
+            1.0,
+            0.0,
+            8.572527594031473e-17,
+            0.0,
+            0.0,
+            1.0,
+            -0.1,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "poly_end",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.0,
+        0.0,
+        0.20000000000000573
+      ],
+      "placement_basis_v": [
+        -0.200000000000089,
+        2.4492935982939614e-17,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 88,
+        "end_line": 61,
+        "kind": "part",
+        "line": 61,
+        "name": "poly_end",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 88,
+        "end_line": 61,
+        "kind": "part",
+        "line": 61,
+        "name": "poly_end",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ],
+              [
+                "rat",
+                "1/100"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ],
+              [
+                "rat",
+                "-1/100"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            -1.0,
+            0.0,
+            1.0,
+            0.0,
+            1.2246467991473532e-16,
+            0.0,
+            0.0,
+            1.0,
+            -0.1,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "id": "tube_end",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": [
+        0.0,
+        0.0,
+        0.20000000000000573
+      ],
+      "placement_basis_v": [
+        -0.19999999999997797,
+        2.4492935982964266e-17,
+        0.0
+      ],
+      "placement_kind": "surface-sample",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 85,
+        "end_line": 63,
+        "kind": "part",
+        "line": 63,
+        "name": "tube_end",
+        "path": "aitna/eval/programs/cap_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 85,
+        "end_line": 63,
+        "kind": "part",
+        "line": 63,
+        "name": "tube_end",
         "path": "aitna/eval/programs/cap_probe.aitna"
       }
     }

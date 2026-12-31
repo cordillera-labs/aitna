@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { matmul, partMotion, phaseOfValue, quatAxisAngle, quatToMat4, sweepValue, trackDofs,
-  translate } from "../../src/pose.mjs";
+  translate } from "../../shared/pose.mjs";
 
 test("rotational tracks cross the atan2 branch cut by the shortest arc", () => {
   const epsilon = 0.04;

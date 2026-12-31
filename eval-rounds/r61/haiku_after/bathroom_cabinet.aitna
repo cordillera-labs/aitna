@@ -1,0 +1,45 @@
+# Materials and functions stand at the top, outside the shape.
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+let upright: Frame = frame(origin: (0.05, 0.03, 0), normal: (0.03, 0.02, 1))
+let oak: Material = wood(upright, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+let white_paint: Material = material(base_colour: (0.75, 0.75, 0.72), roughness: 0.5)
+let dark_green_paint: Material = material(base_colour: (0.02, 0.09, 0.03), roughness: 0.5)
+
+bathroom_cabinet = shape {
+  # 1. The knobs: what a user of the design can change.
+  param look: Material in <oak, white_paint, dark_green_paint> = oak
+  param wide: distance in 0.4..0.9 = 0.6
+  param open: angle in 0..1.8 = 0
+
+  # 2. The sizes that follow from them.
+  let tall: distance = 0.72
+  let deep: distance = 0.2
+  let wall: distance = 0.018
+  let gap: distance = 0.002
+  let inset: distance = 0.001
+  let outer: distance = wide / 2 - gap
+  let door_back: distance = 0.001
+  let face: distance = door_back + 0.018
+  let knob_x: distance = 0.04
+  let shelf_z: distance = tall / 2
+
+  # 3. The parts.
+  part body = box((-wide / 2, -deep, 0), (wide / 2, 0, tall)) ∖ box((-wide / 2 + wall, -deep + wall, wall), (wide / 2 - wall, 0.1, tall - wall))
+  part shelf = box((-wide / 2 + wall, -deep + wall, shelf_z - wall / 2), (wide / 2 - wall, 0, shelf_z + wall / 2))
+  part door_plus = box((inset, door_back, gap), (outer, face, tall - gap)) ∪ (sphere(0.014) |> move((knob_x, face + 0.008, tall / 2)))
+  part door_minus = box((-outer, door_back, gap), (-inset, face, tall - gap)) ∪ (sphere(0.014) |> move((-knob_x, face + 0.008, tall / 2)))
+
+  # 4. The motion.
+  joint open_plus = hinge door_plus to: (axis(segment((outer, face, tall - gap), (outer, face, gap)))) -> a = open
+  joint open_minus = hinge door_minus to: (axis(segment((-outer, face, gap), (-outer, face, tall - gap)))) -> a = open
+
+  # 5. The look.
+  finish all with: look
+}

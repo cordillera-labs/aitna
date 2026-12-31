@@ -22,6 +22,8 @@ Nothing here walks the corpus or reports — it is pure normalization.
 """
 from __future__ import annotations
 
+from fractions import Fraction
+
 from aitna import ast as A
 
 _WORD_OP = {'union': '∪', 'difference': '∖', 'intersect': '∩'}
@@ -35,14 +37,16 @@ def _uop(o):
     return {'neg': '-', 'boundary': '∂'}.get(o, o)
 
 
-def _numval(s):
-    return float(s[:-1]) / 100 if s.endswith('%') else float(s)
-
-
 # ------------------------------------------------------------ canon(AST expr)
+def _decimal(text):
+    """The number that the author wrote, exact: the evaluator reads the text of a literal and
+    not its f64 (`exactnum.lit`), so a digit after the ninth is geometry too."""
+    return Fraction(text[:-1]) / 100 if text.endswith('%') else Fraction(text)
+
+
 def canon_ast(n):
     T = type(n).__name__
-    if T == 'Num':      return ('num', round(n.val, 9))
+    if T == 'Num':      return ('num', _decimal(n.text if n.text is not None else repr(n.val)))
     if T == 'Name':     return ('name', n.id)
     if T == 'Str':      return ('str', n.val)
     if T == 'VecLit':   return ('vec', tuple(canon_ast(x) for x in n.items))
@@ -77,7 +81,7 @@ def _canon_ast_local(s):
     if isinstance(s, A.LetStmt):
         return ('let', s.name, canon_ast(s.expr))
     if isinstance(s, A.FnStmt):
-        return ('fn', s.name, canon_ast(s.body))
+        return ('fn', s.name, canon_ast(s.body), *(canon_ast(e) for e in s.defaults.values()))
     raise NotImplementedError(f'canon_ast_local: {type(s).__name__}')
 
 
@@ -95,7 +99,7 @@ def _canon_ast_call(n):
 # ------------------------------------------------------------ canon(PEG expr)
 def canon_peg(t):
     tag = t[0]
-    if tag == 'num':    return ('num', round(_numval(t[1]), 9))
+    if tag == 'num':    return ('num', _decimal(str(t[1])))
     if tag == 'name':   return ('name', t[1])
     if tag == 'str':    return ('str', t[1])
     if tag == 'sort':   return ('sort', t[1])
@@ -129,7 +133,8 @@ def canon_peg(t):
 
 def _canon_peg_local(t):
     if t[0] == 'let':   return ('let', t[1], canon_peg(t[-1]))  # expr is last (let tuple gained a sort slot)
-    if t[0] == 'fn':    return ('fn', t[1], canon_peg(t[-1]))   # body is last (fn tuple gained a ret slot)
+    if t[0] == 'fn':    # body is last (fn tuple gained a ret slot)
+        return ('fn', t[1], canon_peg(t[-1]), *(canon_peg(p[2]) for p in t[2] if len(p) > 2))
     raise NotImplementedError(f'canon_peg_local: {t[0]}')
 
 
@@ -175,7 +180,8 @@ def canon_ast_stmt(s):
     T = type(s).__name__
     if T == 'ImportStmt': return ('import', s.path, s.alias or None)
     if T == 'LetStmt':    return ('let', s.name, canon_ast(s.expr))
-    if T == 'FnStmt':     return ('fn', s.name, tuple(p for p, _ in s.params), canon_ast(s.body))
+    if T == 'FnStmt':     return ('fn', s.name, tuple(
+        (p, canon_ast(s.defaults[p])) if p in s.defaults else p for p, _ in s.params), canon_ast(s.body))
     if T == 'ParamStmt':  return ('param', s.name, s.kind or None, _dom_a(s.domain), _opt_a(s.default))
     if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
     if T == 'AnimateStmt':
@@ -190,7 +196,9 @@ def canon_ast_stmt(s):
     if T == 'AttachStmt':
         return ('attach', canon_ast(s.shape), _opt_a(s.to), _opt_a(s.by),
                 _opt_a(s.at), _opt_a(s.roll), bool(s.flip))
-    if T == 'FinishStmt': return ('finish', canon_ast(s.target), _opt_a(s.material), s.uv or None)
+    if T == 'FinishStmt': return ('finish', canon_ast(s.target), _opt_a(s.material), s.uv or None,
+                                    *([canon_ast(s.inside)] if s.inside is not None else []))
+    if T == 'BreakStmt': return ('break', canon_ast(s.target), canon_ast(s.fracture))
     if T == 'ReliefStmt':
         return ('relief', s.kind, canon_ast(s.target), _opt_a(s.depth), _opt_a(s.material))
     if T == 'EmitStmt':
@@ -230,7 +238,8 @@ def canon_peg_stmt(t):
     # This PRECEDENCE oracle drops the let sort symmetrically (canon_ast_stmt does
     # too) — the annotation is same_source_equiv's job. Expr is the LAST element.
     if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
-    if tag == 'fn':     return ('fn', t[1], tuple(p for p, _ in t[2]), canon_peg(t[-1]))
+    if tag == 'fn':     return ('fn', t[1], tuple(
+        (p[0], canon_peg(p[2])) if len(p) > 2 else p[0] for p in t[2]), canon_peg(t[-1]))
     if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':
@@ -244,7 +253,9 @@ def canon_peg_stmt(t):
     if tag == 'attach':
         return ('attach', canon_peg(t[1]), _opt_p(t[2]), _opt_p(t[3]),
                 _opt_p(t[4]), _opt_p(t[5]), bool(t[6]))
-    if tag == 'finish': return ('finish', canon_peg(t[1]), _opt_p(t[2]), t[3])
+    if tag == 'finish': return ('finish', canon_peg(t[1]), _opt_p(t[2]), t[3],
+                               *map(canon_peg, t[4:]))
+    if tag == 'break': return ('break', canon_peg(t[1]), canon_peg(t[2]))
     if tag == 'relief': return ('relief', t[1], canon_peg(t[2]), _opt_p(t[3]), _opt_p(t[4]))
     if tag == 'emit':   return ('emit', canon_peg(t[1]))
     if tag == 'shape':  return ('shape', t[1], tuple(canon_peg_stmt(x) for x in t[2]))

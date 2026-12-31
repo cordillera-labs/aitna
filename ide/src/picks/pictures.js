@@ -18,7 +18,7 @@
  *   toUrl(bitmap), idle(), onChange()
  *   cache       a Map that several designs can share
  */
-import { describePick, cssColour, isPick } from "./picks.js";
+import { describePick, cssColour, isPick } from "../../shared/picks.js";
 
 export const PICTURE_W = 240, PICTURE_H = 180;
 const DIRECTION = [0.9, -1.1, 0.65];

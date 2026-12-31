@@ -210,6 +210,17 @@ test("Escape in a drag on a number, and a drag that ends where it began, change 
   assert.equal(await source(page), WIDE, "Ctrl+Z undoes the edit before the two drags");
 });
 
+test("a drag on a number with an exponent moves its last digit", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t);
+  const start = WIDE.replace("in 0..9 = 1.25", "in 0..9 = 125e-02");
+  assert.notEqual(start, WIDE);
+  await openCup(page, start);
+  await dragNumber(page, "in 0..9 = ", range(8, 80, 8));
+  await page.mouse.up();
+  await waitCount(page, 2);
+  assert.equal(await source(page), start.replace("125e-02", "1.35"));
+});
+
 // An agent of the browser: the tools that the editor registers.
 async function openOutside(page) {
   await page.addInitScript(() => {

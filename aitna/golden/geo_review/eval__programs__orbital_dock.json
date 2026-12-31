@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-ZFIGHT",
-      "parts": [
-        "wings__0__sail",
-        "wings__1__sail"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 60,
   "ok": true,
@@ -71,7 +62,7 @@
     "wings__1__spar",
     "wings__1__yoke"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/orbital_dock.aitna",
   "shape": "orbital_dock",
   "tier": "standard"

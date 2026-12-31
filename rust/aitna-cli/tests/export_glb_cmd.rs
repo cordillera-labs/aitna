@@ -1126,6 +1126,83 @@ fn a_brushed_metal_holds_each_line_in_a_strip() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A `break` gives a second file: each piece is a node with a body, and the masses add up.
+#[test]
+fn a_break_writes_the_pieces_beside_the_model() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-pieces-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let export = |name: &str, brk: &str| {
+        let src = dir.join(format!("{name}.aitna"));
+        let body =
+            "  let oak = material(density: 500)\n  let red = material(base_colour: (1, 0, 0))\n  \
+                    param skin: Material in <red, oak> = red\n  part a = cube(1) |> move((3, 0, 0))\n  finish a with: skin inside: oak\n";
+        std::fs::write(&src, format!("s = shape {{\n{body}{brk}}}\n")).unwrap();
+        let out = dir.join(format!("{name}.glb"));
+        let r = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+        (
+            std::fs::read(&out).unwrap(),
+            std::fs::read(dir.join(format!("{name}.pieces.glb"))).ok(),
+        )
+    };
+    let (plain, none) = export("plain", "");
+    assert!(none.is_none(), "no `break`, no second file");
+    let (whole, pieces) = export("broken", "  break a with: fracture(count: 6, seed: 1)\n");
+    assert_eq!(
+        glb_json(&whole).0["nodes"],
+        glb_json(&plain).0["nodes"],
+        "the whole model stays as it is"
+    );
+    let pieces = pieces.expect("the second file");
+    let (doc, bin) = glb_json(&pieces);
+    let nodes: Vec<&serde_json::Value> = doc["scenes"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| &doc["nodes"][n.as_u64().unwrap() as usize])
+        .collect();
+    assert_eq!(nodes.len(), 6);
+    let (mut total, mut centre) = (0.0, 0.0);
+    for n in &nodes {
+        let motion = &n["extensions"]["OMI_physics_body"]["motion"];
+        let mass = motion["mass"].as_f64().unwrap();
+        assert_eq!(n["extras"]["mass"].as_f64(), Some(mass));
+        assert!(motion["inertiaDiagonal"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i.as_f64().unwrap() > 0.0));
+        total += mass;
+        centre += mass * n["translation"][0].as_f64().unwrap();
+        let shape = n["extensions"]["OMI_physics_body"]["collider"]["shape"]
+            .as_u64()
+            .unwrap() as usize;
+        let mesh = doc["extensions"]["OMI_physics_shape"]["shapes"][shape]["convex"]["mesh"]
+            .as_u64()
+            .unwrap() as usize;
+        assert!(doc["meshes"][mesh]["primitives"][0]["attributes"]["POSITION"].is_u64());
+    }
+    assert!((total - 500.0).abs() < 1e-3, "{total} kg");
+    assert!(
+        (centre / total - 3.0).abs() < 1e-5,
+        "the pieces are at their places"
+    );
+    for v in doc["bufferViews"].as_array().unwrap() {
+        let end = v["byteOffset"].as_u64().unwrap() + v["byteLength"].as_u64().unwrap();
+        assert!(
+            bin + end as usize <= pieces.len(),
+            "a view goes past the end of the file"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A param that leaves its domain in motion loses the whole clip. The file would stand still,
 /// so the export names the reason and writes nothing.
 #[test]
@@ -1179,4 +1256,108 @@ fn a_clip_of_a_dof_that_two_joints_have_stops_the_export() {
             "{name}: {err}"
         );
     }
+}
+
+/// The names of the nodes that have the red material.
+fn red_parts(doc: &serde_json::Value) -> Vec<String> {
+    let red = |m: &serde_json::Value| {
+        let c = &doc["materials"][m.as_u64().unwrap() as usize]["pbrMetallicRoughness"];
+        c["baseColorFactor"][0] == 1.0 && c["baseColorFactor"][1] == 0.0
+    };
+    let nodes = doc["nodes"].as_array().unwrap().iter();
+    let painted = nodes.filter(|n| {
+        let mesh = n["mesh"].as_u64().map(|m| &doc["meshes"][m as usize]);
+        mesh.is_some_and(|m| {
+            m["primitives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| red(&p["material"]))
+        })
+    });
+    painted
+        .map(|n| n["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `finish p.top.lid` paints that part and no other. It painted each part of `p` (AF-427), and
+/// `finish q.top` with an array `q` painted nothing.
+#[test]
+fn a_finish_paints_a_part_of_a_part() {
+    let src = |target: &str| {
+        format!(
+            "red = material(base_colour: (1, 0, 0))
+lamp = shape {{
+  part lid = cube(0.1)
+  part base = cube(0.2) |> move((0, 0, 1))
+}}
+unit = shape {{
+  part body = cube(0.3)
+  part top = lamp() |> move((0, 0, 2))
+  part row = linear(count: 2, offset: (0, 0, 3)) of {{ lamp() }} |> move((0, 0, 5))
+}}
+s = shape {{
+  part p = unit()
+  part q = linear(count: 2, offset: (3, 0, 0)) of {{ unit() }} |> move((9, 0, 0))
+  finish {target} with: red
+}}"
+        )
+    };
+    for (i, (target, want)) in [
+        ("p.top.lid", vec!["p__top__lid"]),
+        ("p.top", vec!["p__top__lid", "p__top__base"]),
+        ("p.row.lid", vec!["p__row__0__lid", "p__row__1__lid"]),
+        ("q.top.lid", vec!["q__0__top__lid", "q__1__top__lid"]),
+        (
+            "q.top",
+            vec![
+                "q__0__top__lid",
+                "q__0__top__base",
+                "q__1__top__lid",
+                "q__1__top__base",
+            ],
+        ),
+        ("q.body", vec!["q__0__body", "q__1__body"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ok, err, file) = export_source(&format!("nested_{i}"), &src(target), &["--force"]);
+        assert!(ok, "{target}: {err}");
+        assert_eq!(red_parts(&glb_json(&file.unwrap()).0), want, "{target}");
+    }
+}
+
+/// A file with a value that is no number is never written, whatever made the value. The last case
+/// has no expression that the build refuses: only the guard at the end of the export sees it.
+#[test]
+fn a_value_that_is_no_number_is_never_written() {
+    let big = format!("1{}", "0".repeat(39)); // more than a 32-bit float holds
+    let paint = |n: &str| {
+        format!("part a = cube(1)\n  finish a with: material(base_colour: (0, 0, 0), emission: (1, 1, 1), emission_strength: {n})")
+    };
+    for (i, (body, want)) in [
+        ("part a = cube(acos(x))".to_string(), "math domain error"),
+        (format!("part a = cube({big})"), "too large for a file"),
+        (
+            format!("part a = cube(1) |> move(({big}, 0, 0))"),
+            "too large for a file",
+        ),
+        (
+            paint(&big),
+            "too large for a 32-bit float (file.materials[1]",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let src = format!("s = shape {{\n  param x: distance = 2\n  {body}\n}}");
+        for more in [&["--force"][..], &["--force", "--allow-partial"]] {
+            let (ok, err, file) = export_source(&format!("no_number_{i}"), &src, more);
+            assert!(!ok && file.is_none(), "{body}: {err}");
+            assert!(err.contains(want), "{body}: {err}");
+        }
+    }
+    let src = format!("s = shape {{\n  {}\n}}", paint("3"));
+    assert!(export_source("numbers", &src, &["--force"]).0);
 }

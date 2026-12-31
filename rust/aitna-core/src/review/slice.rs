@@ -542,7 +542,7 @@ impl<'m, 'a> Slices<'m, 'a> {
         let mut names = Names::new();
         hidden(motion.program, &mut names);
         let imports = crate::compile::Imports::load(motion.program, motion.base_dir, motion.resolver);
-        let calls = calls(motion.program, &names, &|a| imports.module(a).map(|m| &**m), 0);
+        let calls = calls(motion.program, &names, &|a| imports.all().get(a).map(|m| &**m), 0);
         let program = trimmed(motion.program, &names, &calls);
         Slices { motion, rest, hidden: names, calls, program, known: RefCell::default() }
     }

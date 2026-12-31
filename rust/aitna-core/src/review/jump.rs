@@ -45,7 +45,7 @@ use super::coverage::{geometry_channels, Motion, NotRun, Reason};
 use super::slice::Slices;
 use super::{obj_name, Advisory};
 
-const CODE: &str = "W-FRAME-JUMP";
+pub(super) const CODE: &str = "W-FRAME-JUMP";
 /// The points between the ends of a range.
 const INNER: usize = 3;
 /// The points of the box of the params that move a direction.
@@ -99,7 +99,7 @@ fn lean(t: [f64; 3]) -> f64 {
 fn axes(ir: &AssetIR, motion: &Motion<'_>) -> (BTreeMap<String, Vec<f64>>, Vec<(String, f64)>) {
     let (mut out, mut open) = (BTreeMap::new(), Vec::new());
     let channels = motion.channels(ir);
-    let clips = geometry_channels(ir, &channels);
+    let clips = geometry_channels(&channels);
     let Some(params) = ir.params.as_object() else { return (out, open) };
     for (name, p) in params {
         let Some(at) = p.get("default").and_then(|v| v.as_f64()) else { continue };

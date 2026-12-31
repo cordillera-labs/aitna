@@ -24,8 +24,9 @@ use std::rc::Rc;
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{peel_transforms, OPERATOR_HEADS};
+use crate::sem::{field_path, finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
@@ -37,7 +38,7 @@ const PRIM_HEADS: &[&str] = &[
     "quad", "rect", "sector", "sphere", "square",
 ];
 
-type Names = HashSet<String>;
+pub(crate) type Names = HashSet<String>;
 /// The option of each pick of a shape, in the order of the picks.
 type Chosen = Vec<Option<usize>>;
 
@@ -255,12 +256,12 @@ fn declared(st: &Stmt) -> Option<&str> {
     }
 }
 
-fn binds(stmts: &[Stmt]) -> Names {
+pub(crate) fn binds(stmts: &[Stmt]) -> Names {
     stmts.iter().filter_map(declared).map(str::to_string).collect()
 }
 
 /// A walk that can change what it reads, with the names of the inner scopes in hand.
-trait Walk {
+pub(crate) trait Walk {
     /// `true` when the walk is finished with this expression.
     fn expr(&mut self, _e: &mut Expr, _bound: &Names) -> bool {
         false
@@ -271,7 +272,7 @@ trait Walk {
 }
 
 // One walk for all: a copy for each `Walk` would be code that the browser downloads.
-fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
+pub(crate) fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     if !w.expr(e, bound) {
         kids(w, e, bound);
     }
@@ -311,14 +312,14 @@ fn kids(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     }
 }
 
-fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
+pub(crate) fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
     match d {
         Domain::Range(e) => go(w, e, bound),
         Domain::Choice(v) => v.iter_mut().for_each(|x| go(w, x, bound)),
     }
 }
 
-fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
+pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
     if w.stmt(st, bound) {
         return;
     }
@@ -331,9 +332,10 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
         | StmtKind::Def { value: e, .. }
         | StmtKind::Where(e)
         | StmtKind::Emit(e) => go(w, e, bound),
-        StmtKind::Fn { params, body, .. } => {
+        StmtKind::Fn { params, body, defaults, .. } => {
             let mut inner = bound.clone();
             inner.extend(params.iter().map(|(p, _)| p.clone()));
+            defaults.iter_mut().for_each(|(_, e)| go(w, e, &inner));
             go(w, body, &inner);
         }
         StmtKind::Param { domain, default, .. } => {
@@ -344,9 +346,10 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 go(w, e, bound);
             }
         }
-        StmtKind::Finish { subject, material, .. } => {
-            each(vec![Some(subject), material.as_mut()]);
+        StmtKind::Finish { subject, material, inside, .. } => {
+            each(vec![Some(subject), material.as_mut(), inside.as_mut()]);
         }
+        StmtKind::Break { subject, fracture } => each(vec![Some(subject), Some(fracture)]),
         StmtKind::Relief { subject, depth, material, .. } => {
             each(vec![Some(subject), depth.as_mut(), material.as_mut()]);
         }
@@ -376,7 +379,7 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
 }
 
 /// The names that `e` reads, call heads included.
-fn free(e: &Expr) -> BTreeSet<String> {
+pub(crate) fn free(e: &Expr) -> BTreeSet<String> {
     struct Free(BTreeSet<String>);
     impl Walk for Free {
         fn expr(&mut self, e: &mut Expr, bound: &Names) -> bool {
@@ -891,8 +894,9 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
             StmtKind::Let { name, value, .. } | StmtKind::Named { name, value, .. } => {
                 defs.insert(name, vec![free(value)]);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn { name, params, body, defaults, .. } => {
                 let mut names = free(body);
+                defaults.iter().for_each(|(_, e)| names.extend(free(e)));
                 params.iter().for_each(|(p, _)| {
                     names.remove(p);
                 });
@@ -935,7 +939,7 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn stmt_name(st: &Stmt) -> Option<&str> {
+pub(crate) fn stmt_name(st: &Stmt) -> Option<&str> {
     match &st.kind {
         StmtKind::Joint { name, .. } | StmtKind::Animate { name, .. } | StmtKind::Shape { name, .. } => {
             Some(name)
@@ -944,15 +948,102 @@ fn stmt_name(st: &Stmt) -> Option<&str> {
     }
 }
 
+/// A file whose names [`ports`] reads: one of an elaboration, or one of the checker.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Files(&'a [File], usize),
+    Root(&'a [Stmt], &'a HashMap<String, Rc<Module>>),
+    Module(&'a Module),
+}
+
+impl<'a> Source<'a> {
+    fn nodes(self) -> &'a [Stmt] {
+        match self {
+            Source::Files(files, i) => &files[i].nodes,
+            Source::Root(nodes, _) => nodes,
+            Source::Module(m) => &m.nodes,
+        }
+    }
+
+    fn import(self, alias: &str) -> Option<Source<'a>> {
+        match self {
+            Source::Files(files, i) => files[i].imports.get(alias).map(|k| Source::Files(files, *k)),
+            Source::Root(_, modules) => modules.get(alias).map(|m| Source::Module(m)),
+            Source::Module(m) => m.imports.get(alias).map(|m| Source::Module(m)),
+        }
+    }
+}
+
 /// The ports of the instance that `e` builds, in their order, with no port for plain geometry.
 /// `None` when the text does not show what `e` builds.
-fn ports(files: &[File], file: usize, scope: &Scope, e: &Expr, depth: usize) -> Option<Vec<String>> {
+fn ports(src: Source, scope: &Scope, e: &Expr, depth: usize) -> Option<Vec<String>> {
+    members(src, scope, e, depth, NamedTag::Anchor, &[])
+}
+
+/// The heads that build copies of their `of` body.
+const ARRAYS: &[&str] =
+    &["grid", "linear", "ring", "radial", "place", "map", "mirror", "scatter"];
+
+/// The array call `e` and its `of` body.
+fn array_of(e: &Expr) -> Option<&Expr> {
+    let mut of = None;
+    let mut e = e;
+    while let ExprKind::Clause { word, head, arg } = &e.kind {
+        if word == "of" {
+            of = Some(&**arg);
+        }
+        e = head;
+    }
+    let ExprKind::Call { head, .. } = &e.kind else { return None };
+    let ExprKind::Name(h) = &head.kind else { return None };
+    of.filter(|_| ARRAYS.contains(&h.as_str()))
+}
+
+/// These make one body of what they read, so the result has no parts.
+const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell"];
+
+/// These change each part and keep its name.
+const EACH_PIECE: &[&str] = &["bevel", "round", "offset", "double_sided"];
+
+/// The ports, or with [`NamedTag::Part`] the parts. An array has the parts of its copies.
+/// `path` goes down to a part of a part first: `["inner"]` gives the parts of the part `inner`.
+fn members(
+    src: Source,
+    scope: &Scope,
+    e: &Expr,
+    depth: usize,
+    tag: NamedTag,
+    path: &[&str],
+) -> Option<Vec<String>> {
     if depth > 32 {
         return None;
     }
     let e = peel_transforms(e);
-    if matches!(e.kind, ExprKind::Bin(..)) {
-        return Some(Vec::new());
+    if let ExprKind::Bin(op, ..) = &e.kind {
+        return matches!(op.as_str(), "∪" | "∩" | "∖").then(Vec::new); // `a - b` can be a vector
+    }
+    let op = if let ExprKind::Pipe(_, right) = &e.kind { right.as_ref() } else { e };
+    let head = match &op.kind {
+        ExprKind::Call { head, .. } => Some(head.as_ref()),
+        ExprKind::Name(_) if !std::ptr::eq(op, e) => Some(op),
+        _ => None,
+    };
+    if let (NamedTag::Part, Some(ExprKind::Name(h))) = (tag, head.map(|h| &h.kind)) {
+        if ONE_PIECE.contains(&h.as_str()) && !scope.hides(h) {
+            return Some(Vec::new());
+        }
+        if let (ExprKind::Pipe(left, _), true) = (&e.kind, EACH_PIECE.contains(&h.as_str()) && !scope.hides(h)) {
+            return members(src, scope, left, depth + 1, tag, path);
+        }
+    }
+    if let Some(copy) = array_of(e).filter(|_| tag == NamedTag::Part) {
+        return match &copy.kind {
+            ExprKind::Closure { params, body } if body.locals.is_empty() => {
+                members(src, &Scope::Fn(params, scope), &body.result, depth + 1, tag, path)
+            }
+            ExprKind::Closure { .. } | ExprKind::List(_) => None,
+            _ => members(src, scope, copy, depth + 1, tag, path),
+        };
     }
     let (called, target) = match &e.kind {
         ExprKind::Call { head, .. } => (true, head.as_ref()),
@@ -960,45 +1051,255 @@ fn ports(files: &[File], file: usize, scope: &Scope, e: &Expr, depth: usize) -> 
     };
     let (alias, name) = reference(target)?;
     if let Some(a) = alias {
-        let f = *files[file].imports.get(a).filter(|_| !scope.hides(a))?;
-        return ports_named(files, f, &Scope::File, name, depth);
+        let f = src.import(a).filter(|_| !scope.hides(a))?;
+        return members_named(f, &Scope::File, name, depth, tag, path);
     }
-    let got = ports_named(files, file, scope, name, depth);
+    let got = members_named(src, scope, name, depth, tag, path);
     got.or_else(|| (called && PRIM_HEADS.contains(&name)).then(Vec::new))
 }
 
-fn ports_named(files: &[File], file: usize, scope: &Scope, name: &str, depth: usize) -> Option<Vec<String>> {
+fn members_named(
+    src: Source,
+    scope: &Scope,
+    name: &str,
+    depth: usize,
+    tag: NamedTag,
+    path: &[&str],
+) -> Option<Vec<String>> {
     let local = match scope {
         Scope::File => None,
         Scope::Fn(ps, _) if ps.iter().any(|(p, _)| p == name) => return None,
         Scope::Fn(_, up) => {
             if up.hides(name) {
-                return ports_named(files, file, up, name, depth);
+                return members_named(src, up, name, depth, tag, path);
             }
             None
         }
         Scope::Body(b) => b.iter().find(|s| stmt_name(s) == Some(name)),
     };
     let here = local.is_some();
-    let st = local.or_else(|| files[file].nodes.iter().find(|s| stmt_name(s) == Some(name)))?;
+    let st = local.or_else(|| src.nodes().iter().find(|s| stmt_name(s) == Some(name)))?;
     let around = if here { scope } else { &Scope::File };
     match &st.kind {
+        StmtKind::Shape { body, .. } if !path.is_empty() => {
+            let value = part_value(body, path[0])?;
+            members(src, &Scope::Body(body), value, depth + 1, tag, &path[1..])
+        }
         StmtKind::Shape { body, .. } => Some(
             body.iter()
                 .filter_map(|s| match &s.kind {
-                    StmtKind::Named { tag: NamedTag::Anchor, name, .. } => Some(name.clone()),
+                    StmtKind::Named { tag: t, name, .. } if *t == tag => Some(name.clone()),
                     _ => None,
                 })
                 .collect(),
         ),
-        StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => {
-            ports(files, file, around, value, depth + 1)
-        }
+        StmtKind::Let { value, .. }
+        | StmtKind::Def { value, .. }
+        | StmtKind::Named { tag: NamedTag::Part, value, .. } => members(src, around, value, depth + 1, tag, path),
         StmtKind::Fn { params, body, .. } => {
-            ports(files, file, &Scope::Fn(params, around), body, depth + 1)
+            members(src, &Scope::Fn(params, around), body, depth + 1, tag, path)
         }
         _ => None,
     }
+}
+
+/// The parts and the `let`s of a shape: the names that can hold an instance.
+fn held(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    body.iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The value of the part `name` of a shape.
+fn part_value<'a>(body: &'a [Stmt], name: &str) -> Option<&'a Expr> {
+    body.iter().find_map(|s| match &s.kind {
+        StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+        _ => None,
+    })
+}
+
+/// For each instance `p` with a `finish p.part`: the parts of `p`, when the text shows them. The
+/// key of a part of a part is its path, `p.inner`.
+pub(crate) fn finish_parts(
+    program: &[Stmt],
+    modules: &HashMap<String, Rc<Module>>,
+    body: &[Stmt],
+) -> HashMap<String, Vec<String>> {
+    let src = Source::Root(program, modules);
+    let lets = finish_lets(body);
+    let mut out = HashMap::new();
+    for s in body {
+        let StmtKind::Finish { subject, .. } = &s.kind else { continue };
+        for (target, _) in finish_entries(subject, None, &lets).1 {
+            let Some(path) = field_path(target) else { continue };
+            let Some(value) = part_value(body, path[0]) else { continue };
+            for i in 1..path.len() {
+                let down = &path[1..i];
+                let has = members(src, &Scope::Body(body), value, 0, NamedTag::Part, down);
+                let Some(has) = has else { break };
+                out.insert(path[..i].join("."), has);
+            }
+        }
+    }
+    out
+}
+
+/// The entries of a list, `let t = [p.lid, p.base]`, or the one expression.
+fn entries(e: &Expr) -> &[Expr] {
+    match &e.kind {
+        ExprKind::List(items) => items,
+        _ => std::slice::from_ref(e),
+    }
+}
+
+fn listed(names: &[String]) -> String {
+    names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
+}
+
+pub(crate) fn member_text(name: &str, member: &str, has: &[String]) -> String {
+    if has.is_empty() {
+        return format!(
+            "`finish {name}.{member}`: '{name}' is one piece, and it has no part `{member}`. Write \
+             `finish {name}`, or select a face: `finish (planar(normal: (0, 0, 1)) on {name})` (§10)"
+        );
+    }
+    let list = listed(has);
+    format!("`finish {name}.{member}`: '{name}' has no part `{member}`. Its parts: {list} (§10)")
+}
+
+/// `(message, place)` for each `inst.port` in a value of the shape `body` that `inst` does not
+/// have. `picked` answers for a name that holds a pick, and `role` for a side or an edge that a
+/// surface names.
+pub(crate) fn missing_ports(
+    program: &[Stmt],
+    modules: &HashMap<String, Rc<Module>>,
+    body: &[Stmt],
+    picked: &dyn Fn(&str) -> bool,
+    role: &dyn Fn(&str) -> bool,
+) -> Vec<(String, Span)> {
+    struct Reads<'a> {
+        src: Source<'a>,
+        body: &'a [Stmt],
+        held: HashMap<&'a str, &'a Expr>,
+        picked: &'a dyn Fn(&str) -> bool,
+        role: &'a dyn Fn(&str) -> bool,
+        /// `let t = p.body`, a name for `finish t`: it has no other use.
+        painted: HashMap<&'a str, (String, Span)>,
+        out: Vec<(String, Span)>,
+    }
+    impl Walk for Reads<'_> {
+        fn expr(&mut self, e: &mut Expr, bound: &Names) -> bool {
+            if let ExprKind::Name(n) = &e.kind {
+                let row = self.painted.get(n.as_str()).filter(|_| !bound.contains(n));
+                self.out.extend(row.cloned());
+            }
+            let ExprKind::Field(b, port) = &e.kind else { return false };
+            let ExprKind::Name(name) = &b.kind else { return false };
+            let value = self.held.get(name.as_str());
+            let Some(value) = value.filter(|_| !bound.contains(name) && !(self.picked)(name)) else {
+                return false;
+            };
+            if !(self.role)(port) {
+                let has = ports(self.src, &Scope::Body(self.body), value, 0);
+                if let Some(has) = has.filter(|h| !h.contains(port)) {
+                    self.out.push((port_text(name, port, &has), e.span));
+                }
+            }
+            false
+        }
+    }
+    let src = Source::Root(program, modules);
+    let held = held(body);
+    let mut painted = HashMap::new();
+    for st in body {
+        let StmtKind::Let { name: own, value, .. } = &st.kind else { continue };
+        for e in entries(value) {
+            let ExprKind::Field(b, member) = &e.kind else { continue };
+            let ExprKind::Name(name) = &b.kind else { continue };
+            let Some(value) = held.get(name.as_str()).filter(|_| !picked(name)) else { continue };
+            let of = |tag| members(src, &Scope::Body(body), value, 0, tag, &[]);
+            let Some(has) = of(NamedTag::Anchor).filter(|h| !h.contains(member)) else { continue };
+            if of(NamedTag::Part).is_some_and(|p| p.contains(member)) {
+                painted.entry(own.as_str()).or_insert((port_text(name, member, &has), e.span));
+            }
+        }
+    }
+    // `let u = t`, in any order
+    loop {
+        let more: Vec<_> = held
+            .iter()
+            .filter(|(n, _)| !painted.contains_key(*n))
+            .filter_map(|(n, e)| {
+                let row = entries(e).iter().find_map(|x| match &x.kind {
+                    ExprKind::Name(t) => painted.get(t.as_str()),
+                    _ => None,
+                });
+                Some((*n, row?.clone()))
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        painted.extend(more);
+    }
+    let mut w = Reads { src, body, held, picked, role, painted, out: Vec::new() };
+    let none = Names::new();
+    for st in body {
+        if matches!(&st.kind, StmtKind::Let { name, .. } if w.painted.contains_key(name.as_str())) {
+            continue;
+        }
+        let seat = |subject: &Expr, by: &Option<Expr>| {
+            // a port of another part is E-PORT-SUBJECT
+            by.clone().filter(|by| match &by.kind {
+                ExprKind::Field(b, _) => match (&b.kind, &subject.kind) {
+                    (ExprKind::Name(b), ExprKind::Name(s)) => b == s,
+                    (ExprKind::Name(_), _) => false,
+                    _ => true,
+                },
+                _ => true,
+            })
+        };
+        let reads = match &st.kind {
+            StmtKind::Attach { subject, to, by, at, roll, .. } => {
+                vec![to.clone(), seat(subject, by), at.clone(), roll.clone()]
+            }
+            StmtKind::Joint { of, to, by, dof, .. } => {
+                let driver = match dof {
+                    Some(Dof::Coupled { expr, .. }) => Some(expr.clone()),
+                    _ => None,
+                };
+                vec![to.clone(), seat(of, by), driver]
+            }
+            StmtKind::Let { .. } | StmtKind::Named { .. } | StmtKind::Fn { .. } => {
+                go_stmt(&mut w, &mut st.clone(), &none);
+                continue;
+            }
+            _ => continue,
+        };
+        for mut e in reads.into_iter().flatten() {
+            go(&mut w, &mut e, &none);
+        }
+    }
+    w.out
+}
+
+fn port_text(name: &str, port: &str, has: &[String]) -> String {
+    if has.is_empty() {
+        return format!(
+            "`{name}.{port}`: '{name}' has no ports. Select a place on it instead, for example \
+             `(planar(normal: (0, 0, 1)) on {name}) @ center`, or build it from a shape with \
+             `anchor {port} = …` (§10)"
+        );
+    }
+    let list = listed(has);
+    format!(
+        "`{name}.{port}`: '{name}' has no port `{port}`. Its ports: {list}. Read one of these, or \
+         add `anchor {port} = …` to its shape (§10)"
+    )
 }
 
 /// The rules that the program text shows, for each shape of the file with picks.
@@ -1014,14 +1315,7 @@ fn check_file(files: &mut [File], file: usize) {
             p.settle();
             check_default(p, &mut rows);
         }
-        let mut defs: HashMap<&str, &Expr> = HashMap::new();
-        for st in &body {
-            if let StmtKind::Let { name, value, .. }
-            | StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind
-            {
-                defs.insert(name, value);
-            }
-        }
+        let defs = held(&body);
         let mut units: HashMap<String, usize> = HashMap::new();
         for start in defs.keys() {
             let mut seen = HashSet::from([*start]);
@@ -1114,7 +1408,7 @@ fn check_default(p: &Pick, rows: &mut Rows) {
 /// Each option has each port that the shape reads.
 fn check_ports(files: &[File], file: usize, body: &[Stmt], p: &Pick, rows: &mut Rows) {
     for o in p.options.iter().filter(|o| o.usable && !p.ports.is_empty()) {
-        let Some(has) = ports(files, file, &Scope::Body(body), &o.expr, 0) else { continue };
+        let Some(has) = ports(Source::Files(files, file), &Scope::Body(body), &o.expr, 0) else { continue };
         let mut told = HashSet::new();
         for (port, said, span) in &p.ports {
             if has.contains(port) || !told.insert(port) {
@@ -1281,7 +1575,7 @@ impl Graph {
                 nodes: std::mem::take(&mut built[i]),
                 src: f.src.clone(),
                 imports: f.imports.iter().map(|(a, k)| (a.clone(), done[k].clone())).collect(),
-                picks: Some(f.picks_info()),
+                picks: Some(Rc::new(f.picks_info())),
             });
             done.insert(i, m.clone());
             out.prepared.insert(path, m);
@@ -1322,7 +1616,7 @@ pub fn prepare(
     if g.files.iter().all(|f| f.picks.is_empty()) {
         let mut resolver = resolver.clone();
         resolver.prepared.extend(g.raw);
-        return Ok(Prepared { program, resolver, values: numbers });
+        return Ok(with_defaults(program, base_dir, resolver, numbers));
     }
     for i in 0..g.files.len() {
         check_file(&mut g.files, i);
@@ -1330,7 +1624,21 @@ pub fn prepare(
     let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, &chosen)));
     finish(&mut g.files, 0);
     let resolver = g.modules(resolver);
-    Ok(Prepared { program: g.files[0].assemble(base), resolver, values: numbers })
+    Ok(with_defaults(g.files[0].assemble(base), base_dir, resolver, numbers))
+}
+
+/// The program with the default values of its `fn`s in place ([`crate::fn_defaults`]).
+fn with_defaults(
+    program: Vec<Stmt>,
+    base_dir: Option<&Path>,
+    resolver: Resolver,
+    values: Map<String, Value>,
+) -> Prepared {
+    let new = fn_defaults::expand(&[&program], &[], base_dir, &resolver, &mut HashMap::new());
+    match new {
+        Some(mut e) => Prepared { program: e.roots.remove(0), resolver: e.resolver, values },
+        None => Prepared { program, resolver, values },
+    }
 }
 
 /// Why [`open`] refuses. The text has no prefix.
@@ -1384,6 +1692,13 @@ pub fn open(
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
     let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
+}
+
+/// Does a shape of this source have a pick?
+pub fn has_picks(src: &str) -> bool {
+    crate::parser::parse(src).is_ok_and(|p| {
+        p.iter().any(|s| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| kind_of(s).is_some())))
+    })
 }
 
 /// `(pick, option)` for each option that a build of the entry shape with `values` does not
@@ -1533,7 +1848,27 @@ pub fn plan(
             Run { shape, name, option, nodes, value }
         })
         .collect();
-    Ok(Plan { nodes: f.assemble(base), runs, values, file: f.picks_info(), resolver })
+    let nodes = f.assemble(base);
+    let mut plan = Plan { nodes, runs, values, file: f.picks_info(), resolver };
+    let roots: Vec<&[Stmt]> =
+        std::iter::once(&plan.nodes).chain(plan.runs.iter().map(|r| &r.nodes)).map(Vec::as_slice).collect();
+    let keys: Vec<(String, String)> = plan.values.keys().cloned().collect();
+    let said: Vec<(&str, &Expr)> = keys
+        .iter()
+        .map(|k| (k.0.as_str(), &plan.values[k]))
+        .chain(plan.runs.iter().map(|r| (r.shape.as_str(), &r.value)))
+        .collect();
+    let new = fn_defaults::expand(&roots, &said, base_dir, &plan.resolver, &mut HashMap::new());
+    if let Some(e) = new {
+        let (mut roots, mut said) = (e.roots.into_iter(), e.values.into_iter());
+        plan.nodes = roots.next().unwrap_or_default();
+        plan.values = keys.into_iter().zip(said.by_ref()).collect();
+        for ((r, nodes), value) in plan.runs.iter_mut().zip(roots).zip(said) {
+            (r.nodes, r.value) = (nodes, value);
+        }
+        plan.resolver = e.resolver;
+    }
+    Ok(plan)
 }
 
 #[cfg(test)]

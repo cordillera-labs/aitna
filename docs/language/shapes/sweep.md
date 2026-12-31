@@ -95,7 +95,7 @@ See also: [Paths](paths.md), and [Loft](loft.md) for a section that changes its 
 ## Mistakes
 
 ```aitna wrong
-part bar = sweep(quad(0.05, 0.05), up: (0, 0, 1)) along mast        # E-ARG: `up:` runs along the rail; write `(0, 1, 0)`
+part rod = sweep(quad(0.05, 0.05), up: (0, 0, 1)) along mast        # E-ARG: `up:` runs along the rail; write `(0, 1, 0)`
 part bar = sweep(quad(0.05, 0.05), taper: 0.5) along mast           # E-ARG: the word is `scale:`
 part bar = sweep(quad(0.05, 0.05), scale: (0.5, 0.5, 0.5)) along mast   # E-SORT: a section is flat, so a pair at most
 part bar = sweep(quad(0.05, 0.05), mast)                                # E-ARG: write `sweep(quad(0.05, 0.05)) along mast`

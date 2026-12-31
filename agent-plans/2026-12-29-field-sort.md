@@ -344,7 +344,7 @@ value is an error. An open ribbon with a half turn is a Möbius band. It has one
 **A straight rail needs sections too.** Today a segment has two rings. With a twist or a scale the
 sampler must split it: a point at the reach `ρ` departs from the chord by `ρ (1 − cos(Δφ / 2))`.
 
-**Ruled by Alex on 2026-12-29, after the blind round r56** (DECISIONS, "The section of a sweep is a function of the
+**Ruled by Alex on 2026-12-29, after the blind round r63** (DECISIONS, "The section of a sweep is a function of the
 position on the rail"): the spelling is a closure of `s`, with an `Ease` or a constant legal in the same place; `s` runs from
 0 to 1 only; the maps `clamp`, `remap` and `smoothstep` take plain numbers; the start frame changes to
 one law. BUILT in both kernels on `feat/sweep-scale-twist`. The start frame is ruled too, with `up:` and a warning

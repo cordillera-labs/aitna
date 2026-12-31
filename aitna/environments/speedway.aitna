@@ -17,7 +17,7 @@
 # THE PICTURES at the end of the file are small tiles for the asphalt, the concrete, the grass and
 # the leaves. A program made them from noise. They stay until a pattern can repeat on a loft
 # (AUTHORING_ISSUES AF-263); then the language makes them itself.
-# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-FN, I-LABEL-NAME, I-LET, I-MIRROR, I-PIVOT, I-UNIFORM
+# aitna-ignore-file: I-ARRAY, I-DOUBLE-SIDED, I-LABEL-NAME, I-LET, I-PIVOT, I-UNIFORM
 let relief: Texture = texture(image: img_asphalt_h, pitch: 2.6, decode: linear, range: (0, 2.2))
 let tone_0: Material = material(base_colour: texture(image: img_asphalt0, pitch: 2.6), normal: relief, roughness: 0.88)
 let tone_1: Material = material(base_colour: texture(image: img_asphalt1, pitch: 2.6), normal: relief, roughness: 0.89)
@@ -2534,7 +2534,7 @@ speedway = shape {
   # corners are red and white blocks along the same line.
   fn cp(u: scalar, v: scalar): Vec3 = (straight * u, turn_r * v, field_level + 0.22)
   let course: Path = catmull([cp(0.56, -0.52), cp(0.70, -0.20), cp(0.66, 0.16), cp(0.50, 0.24), cp(0.34, 0.08), cp(0.16, 0.18), cp(-0.04, 0.12), cp(-0.22, -0.02), cp(-0.44, 0.02), cp(-0.60, 0.26), cp(-0.74, 0.12), cp(-0.72, -0.22), cp(-0.56, -0.46), cp(-0.42, -0.30), cp(-0.26, -0.20), cp(0, -0.17), cp(0.26, -0.18), cp(0.40, -0.34), cp(0.56, -0.52)])
-  fn course_strip(near: distance, far: distance, z: distance): Surface = sweep(polyline([(far, z, 0), (near, z, 0)])) along course |> thicken(0.06)
+  fn course_strip(near: distance, far: distance, z: distance): Solid = sweep(polyline([(far, z, 0), (near, z, 0)])) along course |> thicken(0.06)
   part course_road = course_strip(-5, 5, 0)
   part course_groove = course_strip(-1.9, 1.5, 0.012)
   part course_edges = group([course_strip(-4.75, -4.6, 0.012), course_strip(4.6, 4.75, 0.012)])

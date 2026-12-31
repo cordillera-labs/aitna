@@ -67,6 +67,12 @@ fn problem(case: &Value) -> Option<String> {
             wrong.map(|d| format!("it does not go into a mesh: {}", d.msg))
         };
     }
+    if kind == "count" {
+        let prog = aitna_core::parse(src).expect("a program");
+        let own = format!("`{}` needs a distance", text("head"));
+        let said = aitna_core::sem::check(&prog).iter().any(|d| d.msg.contains(&own));
+        return (case["distance"] != said).then(|| format!("a count: the checker says {said}"));
+    }
     let found = codes(src);
     let (ir, said) = build(src);
     if kind == "reads" && !UNBUILT.contains(&text("head")) {

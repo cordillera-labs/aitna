@@ -8,7 +8,7 @@ import { StreamLanguage } from "@codemirror/language";
 
 const KEYWORDS = new Set([
   "shape", "part", "param", "let", "anchor", "joint", "animate", "cinematic",
-  "finish", "import", "as", "map", "with", "index", "fn", "clip",
+  "finish", "break", "import", "as", "map", "with", "index", "fn", "clip",
 ]);
 const JOINTS = new Set(["hinge", "slide", "travel", "spin"]);
 const CONNECT = new Set([
@@ -48,7 +48,7 @@ export const aitnaLanguage = StreamLanguage.define({
     if (stream.eatSpace()) return null;
     if (stream.match(/^"[^"\n]*"?/) || stream.match(/^'[^'\n]*'?/)) return "string";
     if (stream.match(/^\d+(\.\d+)?([eE][+-]?\d+)?/)) return "number";
-    if (stream.match(/^\.\d+/)) return "number";
+    if (stream.match(/^\.\d+([eE][+-]?\d+)?/)) return "number";
     if (stream.match(/^[A-Za-zπτφℯϖ_][\w]*/)) {
       const w = stream.current();
       if (stream.match(/^\s*:/, false) && !SORTS.has(w) && !KEYWORDS.has(w)) {

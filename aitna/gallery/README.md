@@ -49,6 +49,13 @@ geometry's arc-length U.
     travel that the sliders leave free; at 0 only the sliders move it.
   - The mechanism review samples the six sliders, alone and together, and finds no contact.
 
+- **breakable_crate** — a painted oak crate that breaks into pieces for a game engine.
+  - **One `break` for all parts.** The boards, the battens, the rope handles and the nails share one set of cracks,
+    so a piece holds all that was in its place, with one mass.
+  - **`inside: oak`** fills each part, so a broken face shows the rings of the wood and the old faces keep the paint.
+  - The stencil marks are a picture inside the source, painted flat on the front boards.
+  - The film in the showcase is a fall that Godot calculated: `tools/readme/drop/drop.gd`.
+
 ## Furniture
 
 - **bombe_chest** — a chest of drawers with a bulging front, a marble top and brass handles.
@@ -59,6 +66,13 @@ geometry's arc-length U.
   - **Patterns draw the wood.** `frame:` is the trunk of the tree, `rings` are the years, and
     `phase:` moves them. The same `phase:` makes the veins of the marble. No image is used.
   - `show` mixes the clock with the three sliders, as in `stewart_platform`.
+- **inlaid_table** — a low walnut table with a border of purpleheart let into its top.
+  - **One cutter makes the pocket, the line and the piece.** `cutter(…, g)` is the motif, larger by `g`:
+    the walnut loses `g: pale`, and the maple line is what stays between the two sizes.
+  - **Half a cell is enough.** `ring` repeats a `mirror(axis: y) of` it, so the grain is mirrored too.
+  - **Whole cells only.** `band` scales the motif, `floor(… + 0.5)` gives the number of cells, and the
+    rest of the circle goes into the seams. The maple line is not scaled.
+  - `inlay` picks one of five woods by its name. `lift` takes the pieces out of their pockets.
 
 ## Working machine
 

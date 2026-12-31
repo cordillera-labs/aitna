@@ -45,5 +45,6 @@ See also: [Join solids](join.md), [Name a face or an edge](../place/faces-and-ed
 
 ```aitna wrong
 part bad = blank |> panel(0.01) on (planar(normal: (0, 1, 0)) on blank)          # E-ARG: give each value its name, `depth: 0.01`
+part bad = blank |> inset(size: 0.1) on (planar(normal: (0, 1, 0)) on blank)    # E-SORT: a width and a height, `size: (0.1, 0.1)`
 part bad = blank |> panel(rows: 2, cols: 2) on blank                             # E-DROP: name one face, `planar(normal: …) on blank`
 ```
