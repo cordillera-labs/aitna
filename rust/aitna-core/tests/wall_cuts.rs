@@ -91,6 +91,19 @@ fn a_cut_that_ends_at_a_sharp_edge_has_its_whole_width() {
     }
 }
 
+/// A cut of a selection has its width along the whole round wall, past the first facet
+/// (`cut_past_facets_probe.aitna`). The volume comes from the outline by hand: a polygon of 48 sides
+/// with the radius 0.1, clipped at x = 0.06, has a height of 0.2 and 0.005375910 of volume. Each of
+/// its two corners loses the polygon between the point 0.015 along the flat face and the point 0.015
+/// along the round wall, which is past one corner of the 48.
+#[test]
+fn a_cut_of_a_selection_goes_past_the_first_facet() {
+    let solid = "(cyl(0.1, 0.2) ∖ box((0.06, -0.2, -0.2), (0.2, 0.2, 0.2)))";
+    let (m, said) = build(&format!("{solid} |> bevel(edges({solid}, direction: (0, 0, 1)), radius: 0.015)"));
+    let got = m.signed_volume();
+    assert!(is_closed(&m) && said.is_empty() && (got - 0.005336977).abs() < 2e-9, "{got} {said:?}");
+}
+
 /// Two posts of one height: the two cuts between them end at the flat base, in a notch of its
 /// outline. No part of the base lies double.
 #[test]

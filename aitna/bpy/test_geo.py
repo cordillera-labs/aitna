@@ -7120,6 +7120,12 @@ def test_wall_cuts():
                 want = (1.0 - part) * hub + part * tall
                 (PASS if a and b and abs(got - want) < 1e-6 * want else FAIL).append(
                     f"{op}({w}) of the upright edges of {low}: {a}, {b}, volume {got}, want {want}")
+    # a cut of a selection has its width along the whole round wall, past the first facet: the volume
+    # comes from the outline by hand (`wall_cuts.rs` holds the derivation)
+    flat = "(cyl(0.1, 0.2) ∖ box((0.06, -0.2, -0.2), (0.2, 0.2, 0.2)))"
+    got, ok = volume(f"{flat} |> bevel(edges({flat}, direction: (0, 0, 1)), radius: 0.015)")
+    (PASS if ok and abs(got - 0.005336977) < 2e-9 else FAIL).append(
+        f"a cut past the first facet: {ok}, volume {got}, want 0.005336977")
     # two posts of one height: the cuts between them end in a notch of the flat base, and no part of
     # the base lies double
     posts = "(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.12, 0, 0))))"
