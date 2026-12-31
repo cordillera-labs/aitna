@@ -54,6 +54,7 @@ fan = shape {
 ```
 
 - **`E-ANIM`**: the motion moves one piece of a `∖`, and a GLB clip cannot show that. A clip moves, turns or scales whole parts, or it changes [a size](../motion/moving-size.md).
+- **`E-ANIM` for two lines that move one joint**: animate its params, as many as you like, or the joint itself, and not both. Outside a `clip`, the lines need one mode: all `once`, or none.
 - **`E-ANIM-TARGET`**: the export measured the clip, and it is too far from the exact form. The message gives the part and the distance.
 
 ```aitna wrong E-ANIM

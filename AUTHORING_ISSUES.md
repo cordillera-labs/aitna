@@ -9099,3 +9099,36 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-496 — two animated params of one joint: only one of them moves it
+
+**Kind:** a wrong motion with no message · both kernels, the export · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).**
+
+```aitna
+two = shape {
+  param clock: ratio in 0..1 = 0
+  param amount: ratio in 0..1 = 0
+  part a = cube(1)
+  part b = cube(1) |> move((3, 0, 0))
+  let h: distance = amount * (1 + cos(tau * clock))
+  joint j = slide b to: (segment((3, 0, 0), (3, 0, 1))) -> s = h
+  clip go = {
+    animate clock loop period: 4
+    animate amount over 0.5..1 loop period: 4
+  }
+}
+```
+
+A wave that grows was a straight line in the GLB. The bake made one track for each param with the other params at rest, and the track of the
+last line replaced the others. `aitna anim`, `render --anim` and the Blender export did the same.
+
+- **The export** samples the joint with all params of the clip at their values (`anim/together.rs`), and it looks for jumps on that path.
+  The clips of the corpus do not change: no program had such a joint.
+- **The live view was right** for a joint with an exact function of its params, which is nearly each one. A joint with none (a `hash` of a param)
+  read one table after the other. The view now builds the model again for these params (`ChannelTracks::drop_shared`).
+- **The review was right.** `W-CLASH` binds all params of a pose together, so it tested the true motion while the file held another one. That is why no
+  rule said a thing.
+- **`E-ANIM`** is new for the two cases that no file can hold: a line on the joint and a line on its param, and a `once` line and a line that
+  repeats outside the clips. The export has `E-ANIM-TARGET` for the same cases through an instance, which the checker does not see.

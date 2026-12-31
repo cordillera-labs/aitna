@@ -1425,12 +1425,31 @@ pub fn joint_rests_begin<'a>(
     param: &str,
     values: &[Num],
 ) -> Result<Vec<HashMap<String, f64>>, String> {
-    let Some((first, more)) = values.split_first() else { return Ok(Vec::new()) };
+    let rows: Vec<Vec<Num>> = values.iter().map(|v| vec![v.clone()]).collect();
+    joint_rests_together(shape, body, src, source, param_values, program, base_dir, resolver, &[param], &rows)
+}
+
+/// [`joint_rests_begin`] for some params that move together: each of `rows` has the value of
+/// each of `params`.
+#[allow(clippy::too_many_arguments)]
+pub fn joint_rests_together<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    params: &[&str],
+    rows: &[Vec<Num>],
+) -> Result<Vec<HashMap<String, f64>>, String> {
+    let Some((first, more)) = rows.split_first() else { return Ok(Vec::new()) };
     let mut binding = param_values.clone();
-    binding.insert(param.to_string(), first.clone());
+    binding.extend(params.iter().map(|p| p.to_string()).zip(first.iter().cloned()));
     let ask = LaneAsk {
-        params: vec![param.to_string()],
-        more: more.iter().map(|v| vec![v.clone()]).collect(),
+        params: params.iter().map(|p| p.to_string()).collect(),
+        more: more.to_vec(),
         refused: &Cell::new(false),
         posed: &Cell::new(false),
     };

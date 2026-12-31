@@ -1585,6 +1585,7 @@ class Checker:
         self.check_instances(sd)
         self.check_symmetry(sd)
         self.check_clips(sd)
+        self.check_one_motion(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -3678,6 +3679,24 @@ class Checker:
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
             if both:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
+    def check_one_motion(self, sd: A.ShapeDef):
+        """E-ANIM for two lines of one clip, or outside the clips, that give one joint two motions.
+        Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
+        for i, (st, moved) in enumerate(rows):
+            for other, its in rows[:i]:
+                what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
+                if what is None or other.clip != st.clip:
+                    continue
+                params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
+                if params[0] != params[1]:
+                    self.err("E-ANIM", vocab.param_and_joint(st.name, other.name, what), st)
+                    break
+                once = [self._effective_anim_mode(sd, s) == "once" for s in (st, other)]
+                if all(params) and not st.clip and once[0] != once[1]:
+                    self.err("E-ANIM", vocab.once_and_loop(st.name, other.name, what), st)
+                    break
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid

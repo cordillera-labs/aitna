@@ -2635,7 +2635,7 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
     """Keyframe the native rig over `nframes` — the shared drive core used by both
     render.main() and the geo tests, so both exercise the SAME path (not a
     re-implementation).  Direct joint channels follow their own sweep; coupled
-    drivers re-assemble at each driver value and read every target joint's DOF
+    drivers re-assemble at the values of each frame and read every target joint's DOF
     magnitude off the value-level rig (works through nesting + imports).
 
     Channels run at their RELATIVE rates inside one seamless loop: the GIF spans
@@ -2658,17 +2658,20 @@ def drive_rig(sd, rig, joint_keyed, coupled, nframes, nodes=None, base_dir=None,
             return sweep_values(m, nframes, cyc(m))
         n = T / m["period"] if (T and m.get("period")) else 1.0
         return [_rigmath.sweep_value(m, i / nframes * n) for i in range(nframes + 1)]
+    # a line on the joint itself replaces the value that a param gives it
+    own = {keyed_joint(nm, meta) for nm, meta in joint_keyed}
     for nm, meta in joint_keyed:
         keyframe_joint(rig[keyed_joint(nm, meta)], values(meta))
-    for pname, meta, targets in coupled:
-        sweep = values(meta)
-        tracks = {jn: [] for jn in targets}
-        for s in sweep:
-            dv = E.dof_values(sd, {pname: s}, program=nodes, base_dir=base_dir)
-            for jn in targets:
-                tracks[jn].append(dv.get(jn, 0.0))
-        for jn in targets:
-            keyframe_joint(rig[jn], tracks[jn])
+    # A joint can read two drivers, so each frame has ALL of them at their values (AF-496)
+    tracks = {jn: [] for *_, targets in coupled for jn in targets if jn not in own}
+    sweeps = [values(meta) for _, meta, _ in coupled]
+    for at in zip(*sweeps):
+        dv = E.dof_values(sd, {c[0]: s for c, s in zip(coupled, at)}, program=nodes,
+                          base_dir=base_dir)
+        for jn, track in tracks.items():
+            track.append(dv.get(jn, 0.0))
+    for jn, track in tracks.items():
+        keyframe_joint(rig[jn], track)
     return T
 
 
