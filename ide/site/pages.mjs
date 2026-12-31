@@ -82,7 +82,7 @@ export function modelPage(site, m) {
     image: { path: `${m.name}/preview.jpg`, alt: m.alt },
     body: `${header(site, "../", "../")}
 <main class="model">
-  <div class="stage">${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"${m.manual ? ` manual="${Object.entries(m.manual).map((pair) => pair.join(":")).join()}"` : ""}${m.first ? ` first="${m.first.join()}"` : ""}${m.labels ? ` labels="${esc(JSON.stringify(m.labels))}"` : ""}`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}</div>
+  <div class="stage">${viewer(m, "../", ` level="sliders" source="../${m.code}" name="${m.name}"${m.manual ? ` manual="${Object.entries(m.manual).map((pair) => pair.join(":")).join()}" poses="${m.poses.join()}"` : ""}${m.first ? ` first="${m.first.join()}"` : ""}${m.labels ? ` labels="${esc(JSON.stringify(m.labels))}"` : ""}`, poster(m, "../", "(min-width: 760px) 75vw, 100vw", ' fetchpriority="high"'))}</div>
   <div class="about">
     <h1>${plain(m.title)}</h1>
     <p>${esc(m.text)}</p>

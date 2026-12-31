@@ -9,7 +9,8 @@
       "text": "Six legs change length together and move one plate in all six directions. Each leg solves its own two bends and its own stroke.",
       "alt": "Six electric actuators in pairs hold a drilled metal plate over a round base.",
       "view": [2.2, -6.5, 2.4],
-      "manual": { "show": 0 }
+      "manual": { "show": 0 },
+      "poses": ["x", "y", "z", "rx", "ry", "rz"]
     },
     {
       "name": "bombe_chest",
@@ -19,6 +20,7 @@
       "alt": "A dark wooden chest of three drawers with a curved front, brass handles and a marble top.",
       "view": [-4.2, -7.6, 3.6],
       "manual": { "show": 0 },
+      "poses": ["open_top", "open_middle", "open_bottom"],
       "labels": { "tails": "Dovetails at each corner", "flare": "Slant of the dovetails" }
     },
     {
