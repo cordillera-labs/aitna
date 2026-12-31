@@ -753,6 +753,8 @@ struct Realized {
     joints: Vec<Joint>,
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
+    /// The marks that painted nothing. A FILE says it; the editor has the row from its review.
+    lost_marks: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
     /// The error of `--geometry-detail low` or `high`, and the parts that took `standard`.
     detail: ExportDetail,
@@ -955,6 +957,25 @@ fn realize_parts(
         apply_finishes(&ins, &ir.finishes, base_dir)
     }))
     .unwrap_or_default();
+    // The bundle of `<aitna-view>` writes no file, and has no review.
+    let mut lost_marks = Vec::new();
+    if cfg!(feature = "editor") {
+        use aitna_core::review::{lost_marks as lost, Finished};
+        let seen: Vec<Finished> = ins
+            .iter()
+            .map(|p| Finished {
+                name: p.name,
+                geo: p.geo,
+                mesh: p.mesh,
+            })
+            .collect();
+        let rows = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lost(ir, &seen)));
+        lost_marks.extend(
+            rows.unwrap_or_default()
+                .into_iter()
+                .map(|a| serde_json::json!({ "code": a.code, "message": a.msg, "parts": a.parts })),
+        );
+    }
     drop(ins);
     // A part whose finishes the finish pass declines to apply ships on the
     // neutral default. The review reports each one (`W-FINISH-DROPPED`), so
@@ -1013,6 +1034,7 @@ fn realize_parts(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
@@ -1315,6 +1337,7 @@ fn assemble(
         joints,
         parts,
         finish_notes,
+        lost_marks,
         review_parts,
         detail,
         sup,
@@ -1568,6 +1591,9 @@ fn assemble(
         review["failed_images"] = rows.collect();
     }
     notes.extend(finish_notes.iter().cloned());
+    if anim.file {
+        notes.extend(lost_marks.iter().cloned());
+    }
     // the images of `failed_images` and the lost parts are no notes, so no directive hides them
     notes.retain(|n| {
         let parts = n["parts"].as_array().into_iter().flatten();

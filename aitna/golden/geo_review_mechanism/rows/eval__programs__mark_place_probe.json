@@ -1,0 +1,8 @@
+{
+  "baked": "652e4a4140d2518f:a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "652e4a4140d2518f:a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
+  "rel": "aitna/eval/programs/mark_place_probe.aitna"
+}

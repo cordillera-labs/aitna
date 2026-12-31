@@ -8151,7 +8151,50 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_mark_of_an_empty_shape():
+    """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
+    head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
+
+    def marks(mark):
+        nodes = parse(head + "a = shape {\n  part p = box((0, 0, 0), (1, 6, 2))\n"
+                      "  surface s = planar(normal: (1, 0, 0)) on p\n"
+                      f"  surface m = {mark}\n  finish m with: material(base_colour: (1, 0, 0))\n}}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        return [len(f.target[2]["decal"]["marks"]) for f in ir.finishes]
+    lay = "linear(count: 3, offset: 0.4) on s of { i: index -> %s }"
+    for want, mark in (
+            (1, "(some(0) ∪ disc(0.2)) on s @ center"), (1, "(disc(0.2) ∪ some(0)) on s @ center"),
+            (1, "weld(disc(0.2), some(0)) on s @ center"), (0, "some(0) on s @ center"),
+            (3, lay % "some(0) ∪ disc(0.2)"), (2, lay % "some(i)"), (0, lay % "some(0)")):
+        got = marks(mark)
+        ok(f"{want} marks of `{mark}`", got == [want], str(got))
+    try:
+        got = marks(lay % "box((0, 0, 0), (1, 1, 1))")
+    except E.EvalError as ex:
+        got = str(ex)
+    ok("a finish of a layout of solids is an error", "E-SORT" in str(got), str(got))
+
+
+def test_bounds_of_a_turned_part():
+    """`planar(normal: N) on s` lies on the shape that is turned, and not on its turned box
+    (AF-463). The Rust twin is `tests/marks_on_a_face.rs`."""
+    for solid, want in (
+            ("cyl(0.2, 1) |> rotx(0.3)", 0.2 * math.sin(0.3) + 0.5 * math.cos(0.3)),
+            ("sphere(0.4) |> rotx(0.3)", 0.4),
+            ("polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotx(0.7)",
+             math.sin(0.7) + 0.5 * math.cos(0.7)),
+            ("fill(polyline([(0.1, 0, 0), (0.3, 0, 0.2), (0.1, 0, 0.8), (0.1, 0, 0)])) |> revolve |> roty(0.2)",
+             0.1 * math.sin(0.2) + 0.8 * math.cos(0.2))):
+        nodes = parse(f"a = shape {{\n  part p = ({solid}) ∪ cube(0.01)\n"
+                      "  part q = cube(0.1) |> move(planar(normal: (0, 0, 1)) on p @ center)\n}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        got = ir.parts[1].geo.mat.m[11]
+        ok(f"the top of `{solid}`", abs(got - want) < 1e-9, f"{got} for {want}")
+
+
 CASES = (
+    test_mark_of_an_empty_shape,
+    test_bounds_of_a_turned_part,
     test_parser,
     test_stamp_by_port,
     test_seat_inset,
