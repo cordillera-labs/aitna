@@ -3450,6 +3450,14 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
+        for s in sd.body:
+            if s is st:
+                break
+            if isinstance(s, A.AnimateStmt) \
+                    and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
+                self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
+                return
         if st.name in joint_chan:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3517,6 +3525,16 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    @staticmethod
+    def _channel(sd: A.ShapeDef, name: str, params: set, surviving: set) -> str:
+        """The joint or the param that `animate NAME` moves: the joint comes first, then the
+        param, then the DOF of one joint (`evaluator.animated_joint`)."""
+        if name in surviving or name in params:
+            return name
+        named = [s.name for s in sd.body if isinstance(s, A.JointStmt)
+                 and s.name in surviving and s.dof_name == name]
+        return named[0] if len(named) == 1 else name
 
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:

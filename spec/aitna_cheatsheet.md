@@ -1431,7 +1431,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
-        angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
+        angle); mode loop|pingpong|once. ONE line per joint or param: a second one is E-ANIM. Joints are channels by default; `animate` overrides drive.
         A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
         primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
         its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
