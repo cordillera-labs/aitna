@@ -1,0 +1,293 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/clock_through_fn_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "field__0__mirror_plate": {
+      "slots": [
+        {
+          "area": 0.0440000091,
+          "area_fraction": 1.0,
+          "name": "field__0__mirror_plate_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.541748881,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0440000091
+    },
+    "field__0__post": {
+      "slots": [
+        {
+          "area": 0.0352000016,
+          "area_fraction": 1.0,
+          "name": "field__0__post_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.200000003,
+              0.400000006,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0352000016
+    },
+    "field__0__yoke": {
+      "slots": [
+        {
+          "area": 0.0156000007,
+          "area_fraction": 0.722222227,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00600000011,
+          "area_fraction": 0.277777773,
+          "name": "field__0__yoke_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.300000012,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0216000008
+    },
+    "field__1__mirror_plate": {
+      "slots": [
+        {
+          "area": 0.043999986,
+          "area_fraction": 1.0,
+          "name": "field__1__mirror_plate_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.55744952,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.043999986
+    },
+    "field__1__post": {
+      "slots": [
+        {
+          "area": 0.0351999974,
+          "area_fraction": 1.0,
+          "name": "field__1__post_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.400000006,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0351999974
+    },
+    "field__1__yoke": {
+      "slots": [
+        {
+          "area": 0.0155999998,
+          "area_fraction": 0.722222226,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0059999998,
+          "area_fraction": 0.277777774,
+          "name": "field__0__yoke_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.300000012,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0215999996
+    },
+    "field__2__mirror_plate": {
+      "slots": [
+        {
+          "area": 0.0440000064,
+          "area_fraction": 1.0,
+          "name": "field__2__mirror_plate_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.572773516,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.200000003,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0440000064
+    },
+    "field__2__post": {
+      "slots": [
+        {
+          "area": 0.0352000106,
+          "area_fraction": 1.0,
+          "name": "field__2__post_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.400000006,
+              0.400000006,
+              0.5,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0352000106
+    },
+    "field__2__yoke": {
+      "slots": [
+        {
+          "area": 0.0155999989,
+          "area_fraction": 0.722222235,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0059999992,
+          "area_fraction": 0.277777765,
+          "name": "field__0__yoke_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.300000012,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0215999981
+    }
+  },
+  "shape": "clock_through_fn_probe"
+}

@@ -4123,7 +4123,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     return best
 
 
-def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
+def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
     """W-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
     other somewhere in the DECLARED animation range. A real mechanism never
     sweeps one part through another: a hinge arm that clears its post at rest
@@ -4241,6 +4241,34 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
 
+    def escape(ba, bb, eps, rel0, rels):
+        """The deepest pose where a part that is fully INSIDE the other one at rest comes out
+        through its surface (AF-498), `(depth, pose, does the second hold the first)`. The twin,
+        with the reason, is `clash.rs::escape`."""
+        if any(s == rest_at for s, _ in rels.values()):
+            return None
+        for i, o, first in ((ba, bb, True), (bb, ba, False)):
+            (inner, _, _, _), (outer, box, _, _) = solids[i], solids[o]
+            turn = (lambda r: r) if first else (lambda r: r.inverted())
+
+            def side(p):
+                """1 inside, -1 outside, 0 within `eps` of the surface."""
+                near = outer[2].find_nearest(p)
+                if near[0] is None or near[3] <= eps:
+                    return 0
+                return 1 if R.bvh_parity_inside(outer[2], p) else -1
+            if outer[2] is None or not all(side(turn(rel0) @ Vector(v)) == 1 for v in inner[0]):
+                continue
+            best = None
+            for s, rel in rels.values():
+                if any(side(turn(rel) @ Vector(v)) == -1 for v in inner[0]):
+                    least = best[0] if best else eps
+                    d = _pair_depth(inner, outer, box, turn(rel), least, True)
+                    if d > least:
+                        best = (d, s, first)
+            return best
+        return None
+
     def kept(a, b, s):
         """Do the poses move the pair, and does each one keep the overlap of the rest
         pose `s`? A change is a `measure` that fires from the rest pose to the other, or
@@ -4271,8 +4299,19 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             for ba, bb, eps, rel0, rels in pair_groups(a, b):
                 beat = max(eps, found[0] - found[2]) if found else eps
                 found = measure(ba, bb, eps, rel0, rels, beat, rest_at) or found
-            if found is None:
-                continue                # the motion creates no penetration
+            if found is None:           # the motion creates no penetration
+                hit = max((e for g in pair_groups(a, b) for e in [escape(*g)] if e), default=None,
+                          key=lambda e: e[0])
+                if hit:
+                    depth, pose, first = hit
+                    inner, outer = (a, b) if first else (b, a)
+                    out.append({
+                        "code": "W-CLASH", "parts": [a, b], "depth": depth, "rest": 0.0,
+                        "msg": (f"'{inner}' is fully inside the solid '{outer}' at rest and comes out through its "
+                                f"surface {'somewhere in the DOF range' if reachable else 'during the declared animation'} "
+                                f"(at {poses[pose][1]}, penetrating ~{depth:.3f}). Cut an opening into '{outer}' with "
+                                f"`∖`, or start the motion outside of it.")})
+                continue
             worst, pose, base = found
             if poses[pose][1] == REST_POSE:
                 if kept(a, b, pose):
@@ -4567,15 +4606,19 @@ def _clash_poses(sd, samples, reachable, box_samples):
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
-    g = 0.6180339887498949              # low-discrepancy joint-box samples
+    g = 0.6180339887498949              # no end, no middle, no simple fraction of a range
     for nm in box:                      # a periodic size has the rest model at both ends
         if doms[nm][2] is None and nm not in sizes and _clash_model(
                 sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
-    for i in range(box_samples if box else 0):
-        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
-                for k, nm in enumerate(box)]
-        pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
+    # each two axes at their four combinations of ends, and then points inside the box. A size
+    # builds the parts again, so it goes round the first 16 values (`clash.rs::MODELS`).
+    inside = [[h if nm in sizes else u for nm, u, h in
+               zip(box, _rigmath.spread(i, len(box)), _rigmath.spread(i % 16, len(box)))]
+              for i in range(box_samples if box else 0)]
+    for eq, us in [("=", r) for r in _rigmath.end_rows(len(box))] + [("≈", u) for u in inside]:
+        vals = [(nm, _box_at(doms[nm], u), doms[nm][2]) for nm, u in zip(box, us)]
+        pose(vals, ", ".join(f"{nm}{eq}{v:.2f}" for nm, v, _ in vals), sizes)
     return models, out
 
 

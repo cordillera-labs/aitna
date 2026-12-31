@@ -1,15 +1,14 @@
-//! Which modules of `aitna-core` use each other in a circle.
+//! The layers of `aitna-core`: a module uses only its own layer and those below, and no circle.
 //!
-//! A module that is in no circle can be read, tested and built with the modules below it alone. So
-//! the largest circle is a ratchet: it can get smaller and not larger. When this test fails, a new
-//! `crate::…` path closed a circle. Move the item that the path needs into a module below both. The
-//! plan is `agent-plans/2026-12-31-core-modules.md`.
+//! `tools/lints/core_layers.txt` holds the rule, the layers and the exceptions. The list only
+//! gets shorter: a path that breaks the rule and an entry that is not needed are both errors.
+//! `AITNA_MODULE_EDGES=1` with `--nocapture` prints each path. The plan is
+//! `agent-plans/2026-12-31-core-modules.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The modules in the largest circle. Write the new number when it goes down.
-const LARGEST: usize = 31;
+const LIST: &str = include_str!("../../../tools/lints/core_layers.txt");
 
 /// The text with no comment, no string and no character: each of them becomes a space.
 fn code(text: &str) -> String {
@@ -211,23 +210,134 @@ fn circles(edges: &Edges) -> Vec<Vec<String>> {
     out
 }
 
+/// The list: the layer of each module, the names of the layers, and the exceptions with their reasons.
+#[derive(Default)]
+struct List {
+    names: Vec<String>,
+    layer: BTreeMap<String, usize>,
+    exceptions: Vec<(String, String, String)>,
+    faults: Vec<String>,
+}
+
+fn read(text: &str) -> List {
+    let mut out = List::default();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if let Some((name, modules)) = line.strip_prefix("layer ").and_then(|l| l.split_once(':')) {
+            for m in modules.split_whitespace() {
+                if out.layer.insert(m.to_string(), out.names.len()).is_some() {
+                    out.faults.push(format!("`{m}` is in two layers"));
+                }
+            }
+            out.names.push(name.to_string());
+            continue;
+        }
+        let (path, reason) = line.split_once('#').unwrap_or((line, ""));
+        match path.split_once("->") {
+            Some((from, to)) if !reason.trim().is_empty() => {
+                let (from, to) = (from.trim().to_string(), to.trim().to_string());
+                if out.exceptions.iter().any(|(a, b, _)| *a == from && *b == to) {
+                    out.faults.push(format!("`{from} -> {to}` is in the list two times"));
+                }
+                out.exceptions.push((from, to, reason.trim().to_string()));
+            }
+            Some(_) => out.faults.push(format!("`{line}` has no reason: write `# what must move`")),
+            None => out.faults.push(format!("I cannot read the line `{line}`")),
+        }
+    }
+    out
+}
+
+/// What is wrong with the paths and with the list, as one message for each fault.
+fn faults(edges: &Edges, list: &List) -> Vec<String> {
+    let mut out = list.faults.clone();
+    let layer = |m: &str| list.layer.get(m).copied();
+    for m in edges.keys().filter(|m| layer(m).is_none()) {
+        out.push(format!("the module `{m}` is in no layer: add it to the lowest one that can hold it"));
+    }
+    out.extend(list.layer.keys().filter(|m| !edges.contains_key(*m)).map(|m| format!("a layer names `{m}`, and there is no such module")));
+    if !out.is_empty() {
+        return out;
+    }
+    let up = |a: &str, b: &str| layer(b) > layer(a);
+    let mut rest = edges.clone();
+    for (a, b, _) in &list.exceptions {
+        if rest.get_mut(a).and_then(|to| to.remove(b)).is_none() {
+            out.push(format!("`{a} -> {b}`: there is no such path any more, so delete the entry"));
+        }
+    }
+    for (a, to) in &rest {
+        for b in to.keys().filter(|b| up(a, b)) {
+            let name = |m: &str| &list.names[list.layer[m]];
+            out.push(format!(
+                "`{a}` (layer {}) uses `{b}`, and the layer {} builds on it: move what it needs into a module that both can use",
+                name(a), name(b)
+            ));
+        }
+    }
+    let circles = circles(&rest);
+    for c in &circles {
+        out.push(format!("these modules use each other in a circle: {}. A new `crate::` path closed it", c.join(", ")));
+    }
+    // an entry that is allowed without the list hides the next path
+    for (a, b, _) in list.exceptions.iter().filter(|(a, b, _)| circles.is_empty() && edges[a].contains_key(b) && !up(a, b)) {
+        let mut one = rest.clone();
+        one.get_mut(a).unwrap().insert(b.clone(), 1);
+        if self::circles(&one).is_empty() {
+            out.push(format!("`{a} -> {b}` closes no circle and goes up no layer, so delete the entry"));
+        }
+    }
+    out
+}
+
 #[test]
-fn the_largest_circle_of_modules_does_not_grow() {
+fn a_module_uses_its_own_layer_and_those_below() {
     let edges = edges();
-    let circles = circles(&edges);
-    let largest = circles.first().map_or(0, Vec::len);
     if std::env::var("AITNA_MODULE_EDGES").is_ok() {
         for (from, to) in &edges {
             println!("{from}: {}", to.iter().map(|(m, n)| format!("{m} {n}")).collect::<Vec<_>>().join(", "));
         }
     }
-    assert!(
-        largest <= LARGEST,
-        "{largest} modules use each other in a circle, and {LARGEST} did before. A new `crate::` path closed it: \
-         move what it needs into a module below both. The circle: {}",
-        circles[0].join(", ")
-    );
-    assert_eq!(largest, LARGEST, "the largest circle got smaller: write {largest} for LARGEST");
+    let list = read(LIST);
+    let faults = faults(&edges, &list);
+    assert!(faults.is_empty(), "tools/lints/core_layers.txt:\n{}", faults.join("\n"));
+    let row = format!("| [`core_layers.txt`](tools/lints/core_layers.txt) | {} |", list.exceptions.len());
+    let page = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../BURNDOWN.md")).unwrap();
+    assert!(page.contains(&row), "BURNDOWN.md has another number: write `{row}`");
+}
+
+/// Each fault, one at a time, on three modules in two layers.
+#[test]
+fn each_fault_has_a_message() {
+    let graph = |paths: &[(&str, &str)]| {
+        let mut e: Edges = ["a", "b", "top"].map(|m| (m.to_string(), BTreeMap::new())).into();
+        for (from, to) in paths {
+            e.get_mut(*from).unwrap().insert(to.to_string(), 1);
+        }
+        e
+    };
+    const LAYERS: &str = "layer low: a b\nlayer high: top\n";
+    let said = |paths: &[(&str, &str)], more: &str| faults(&graph(paths), &read(&format!("{LAYERS}{more}"))).join("; ");
+    let good = [("top", "a"), ("a", "b")];
+    assert_eq!(said(&good, ""), "");
+    let circle = [("a", "b"), ("b", "a")];
+    for (paths, more, want) in [
+        (&[("a", "top")][..], "", "`a` (layer low) uses `top`"),
+        (&circle, "", "in a circle: a, b"),
+        (&good, "b -> a  # gone", "no such path any more"),
+        (&good, "a -> b  # allowed", "closes no circle"),
+        (&circle, "b -> a", "has no reason"),
+        (&circle, "b -> a # x\nb -> a # x", "two times"),
+        (&good, "b to a", "cannot read"),
+        (&good, "layer more: c", "no such module"),
+        (&good, "layer more: a", "in two layers"),
+    ] {
+        let got = said(paths, more);
+        assert!(got.contains(want), "{paths:?} {more:?}: {got:?}");
+    }
+    assert_eq!(said(&circle, "b -> a  # a reason"), "");
+    assert_eq!(said(&[("a", "top"), ("top", "a")], "a -> top  # a reason"), "");
+    let short = read("layer low: a b\n");
+    assert!(faults(&graph(&good), &short).join(" ").contains("`top` is in no layer"));
 }
 
 #[test]

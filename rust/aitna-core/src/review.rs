@@ -150,7 +150,7 @@ impl Tier {
         match self {
             Tier::Off | Tier::Standard => 0,
             Tier::Animation => 250_000,
-            Tier::Mechanism => 400_000,
+            Tier::Mechanism => 1_600_000,
         }
     }
 }
@@ -219,6 +219,15 @@ pub struct Review {
     /// port declines to resolve. It excuses the `W-FINISH-*` codes on that
     /// asset and nothing else — the geometry codes read no finish.
     pub finish_errors: BTreeMap<String, String>,
+    /// The poses of `W-CLASH` that move two or more joints or params together, at the
+    /// `mechanism` tier. A clash between two of them has no row.
+    pub mixed_poses: usize,
+    /// The params with a range that move no joint, at the `mechanism` tier: each one had its
+    /// value in all poses.
+    pub not_moved: Vec<String>,
+    /// The pairs that overlap at rest, where the motion goes no deeper. `W-CLASH` measured them
+    /// against that overlap alone.
+    pub overlap_at_rest: Vec<[String; 2]>,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -290,6 +299,15 @@ impl Review {
         });
         if !self.breaks.is_empty() {
             out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
+        if self.mixed_poses > 0 {
+            out["mixed_poses"] = self.mixed_poses.into();
+        }
+        if !self.not_moved.is_empty() {
+            out["not_moved"] = self.not_moved.clone().into();
+        }
+        if !self.overlap_at_rest.is_empty() {
+            out["overlap_at_rest"] = serde_json::json!(self.overlap_at_rest);
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -3281,9 +3299,11 @@ pub fn review_with(
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
             out.not_run.extend(clash::open_domains(ir));
+            out.not_moved = clash::held(ir);
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
+                out.mixed_poses = plan.mixed;
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let mut swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 // `W-LEAN` names the correction, so it goes before a clash of the rest pose.
@@ -3296,6 +3316,7 @@ pub fn review_with(
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
                 out.clashes = swept.hits;
+                out.overlap_at_rest = swept.excused;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
                 out.not_run.extend(clash::unbuilt(&swept.failed));
             }

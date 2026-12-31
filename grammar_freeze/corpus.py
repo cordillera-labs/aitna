@@ -341,6 +341,9 @@ def check() -> list[str]:
     with open(KNOWN_GAPS) as fh:
         for gate, rows in json.load(fh)["gaps"].items():
             bad += [f"daily_known_gaps.json, {gate}: there is no {r}" for r in rows if not os.path.exists(os.path.join(REPO, r))]
+    sys.path[:0] = [] if REPO in sys.path else [REPO]
+    from grammar_freeze import gen_docs_programs
+    bad += gen_docs_programs.stale()
     # a golden belongs to the fixed set, and to nothing else
     for tree in TREES:
         index = os.path.join(REPO, "aitna", "golden", tree, "index.json")

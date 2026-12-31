@@ -1,0 +1,20 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "cap",
+    "floor_plate",
+    "more_rams__0__piston",
+    "more_rams__0__sleeve",
+    "more_rams__1__piston",
+    "more_rams__1__sleeve",
+    "ram__piston",
+    "ram__sleeve"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/port_on_moving_part_probe.aitna",
+  "shape": "port_on_moving_part_probe",
+  "tier": "standard"
+}

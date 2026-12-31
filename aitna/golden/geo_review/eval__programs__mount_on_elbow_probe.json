@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "housing",
+    "pipe"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/mount_on_elbow_probe.aitna",
+  "shape": "mount_on_elbow_probe",
+  "tier": "standard"
+}

@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "links__0__body",
+    "links__1__body",
+    "links__2__body",
+    "links__3__body",
+    "links__4__body",
+    "links__5__body"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/chain_on_clock_probe.aitna",
+  "shape": "chain_on_clock_probe",
+  "tier": "standard"
+}
