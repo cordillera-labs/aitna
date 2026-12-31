@@ -23,7 +23,7 @@
 
 use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{self, Regions};
 use std::collections::HashMap;
 

@@ -5,13 +5,9 @@
 //! measures the four wheels of each car against the road mesh below them, at the start line
 //! and in the turn. It holds no golden: the road in the same file is the reference.
 //!
-//! A second test compares the two kernels. It takes about five minutes, so only the
-//! nightly workflow runs it. By hand:
-//! `cargo test -p aitna-cli --release --test speedway -- --ignored`. Run it after a change of the
-//! asset, because no corpus gate reads `aitna/environments`.
-//!
-//! RUN IT IN RELEASE: `cargo test -p aitna-cli --release --test speedway`. A debug build needs
-//! minutes for each export, so the test is ignored there.
+//! A second test compares the two kernels, because no corpus gate reads `aitna/environments`. It
+//! takes about five minutes, so it needs `--ignored`:
+//! `cargo test -p aitna-cli --release --test models speedway:: -- --ignored`.
 
 use serde_json::Value;
 use std::process::Command;

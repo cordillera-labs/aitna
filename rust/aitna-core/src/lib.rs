@@ -93,6 +93,7 @@ pub mod lexer;
 pub mod link;
 pub mod loft;
 pub mod mass;
+pub mod mesh;
 pub mod pieces;
 pub mod mat4;
 pub mod modules;

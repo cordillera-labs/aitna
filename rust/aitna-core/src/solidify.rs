@@ -39,7 +39,7 @@
 //!   turn-angle weighting reproduces every measured vertex to 6 decimal places.
 //!
 //! **What the triangulation costs.** The reference solidifies an n-gon mesh;
-//! this port solidifies its triangulation ([`crate::realize::Mesh`] carries
+//! this port solidifies its triangulation ([`crate::mesh::Mesh`] carries
 //! triangles only). Two of the rules are INVARIANT under that, and one is not:
 //!
 //! * the boundary edge set is invariant — a triangulation diagonal is interior,
@@ -69,7 +69,7 @@
 //! example. That residual is inside the ε gate.
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -450,7 +450,7 @@ mod tests {
             m.tris.len() > 2 * n,
             "the rim adds triangles, and they are unclaimed"
         );
-        assert!((2 * n..m.tris.len()).all(|i| m.prov_of(i) == crate::realize::PROV_UNSET));
+        assert!((2 * n..m.tris.len()).all(|i| m.prov_of(i) == crate::mesh::PROV_UNSET));
     }
 
     /// The flat leg of `offset` grows the OUTLINE and leaves the interior.
