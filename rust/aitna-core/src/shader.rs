@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::link;
+use crate::tape;
 use crate::texbake::{
     luminance, sample_node_at, Kind, Sample, SolidAt, TexNode, TexSpec, BUMP_RELIEF_M,
 };
@@ -120,7 +120,7 @@ const VORONOI_MEAN: (&str, &str) = ("0.4294", "0.5209");
 const DOTS_MEAN: (&str, &str) = ("0.2853", "0.1118");
 
 fn is_zero(n: &TexNode) -> bool {
-    matches!(n, TexNode::Const(c) if c.iter().all(|x| !link::above(*x, 0.0) && *x == 0.0))
+    matches!(n, TexNode::Const(c) if c.iter().all(|x| !tape::above(*x, 0.0) && *x == 0.0))
 }
 
 fn kernel(kind: Kind) -> Option<&'static str> {
@@ -164,8 +164,8 @@ impl Writer {
 
     fn constant(&mut self, v: [f64; 4]) -> String {
         self.constants.push(v.map(|x| x as f32));
-        if link::active() {
-            self.nodes.push(v.map(link::node_of));
+        if tape::active() {
+            self.nodes.push(v.map(tape::node_of));
         }
         format!("aitnaK[{}]", self.constants.len() - 1)
     }
@@ -213,9 +213,9 @@ impl Writer {
         // the cells in one unit of the input: of the axis that a banded kind reads, or the most
         let cells = match s.kind {
             _ if at != Reading::Solid => s.scale,
-            Kind::Wave | Kind::Gradient => link::div(s.scale, s.stretch),
+            Kind::Wave | Kind::Gradient => tape::div(s.scale, s.stretch),
             Kind::Rings => s.scale,
-            _ => link::mul(s.scale, link::max(link::div(1.0, s.stretch), 1.0)),
+            _ => tape::mul(s.scale, tape::max(tape::div(1.0, s.stretch), 1.0)),
         };
         let a = self.constant([a[0], a[1], a[2], cells]);
         let b = self.constant([b[0], b[1], b[2], f64::from(s.period)]);
@@ -233,11 +233,11 @@ impl Writer {
                 if !s.metric && s.frame.is_some() {
                     return None;
                 }
-                let k = [s.scale, s.scale, link::div(s.scale, s.stretch)];
+                let k = [s.scale, s.scale, tape::div(s.scale, s.stretch)];
                 let rows = [0, 1, 2].map(|i| {
-                    let a = axes[i].map(|x| link::mul(x, k[i]));
-                    let [x, y, z] = [0, 1, 2].map(|j| link::mul(a[j], c[j]));
-                    let w = link::neg(link::add(link::add(x, y), z));
+                    let a = axes[i].map(|x| tape::mul(x, k[i]));
+                    let [x, y, z] = [0, 1, 2].map(|j| tape::mul(a[j], c[j]));
+                    let w = tape::neg(tape::add(tape::add(x, y), z));
                     self.constant([a[0], a[1], a[2], w])
                 });
                 ready = true;
@@ -416,7 +416,7 @@ impl Writer {
                 let inner = t;
                 let t = self.node(inner, at)?;
                 let step = matches!(n, TexNode::Smoothstep(..));
-                let mean = link::mean(step, *lo, *hi, || luminances(inner, at));
+                let mean = tape::mean(step, *lo, *hi, || luminances(inner, at));
                 let k = self.constant([*lo, *hi, mean.unwrap_or_else(|| mean_of(n, at)), 0.0]);
                 let l = format!("aitnaLum({})", t.name);
                 let v = match n {
