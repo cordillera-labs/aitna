@@ -73,7 +73,7 @@ fn a_part_that_a_quality_would_change_keeps_standard_and_the_report_says_why() {
     assert!(round.said.contains("block has the mesh of `standard`: an edge cut of it is"), "{}", round.said);
     // at `low` the circle of the bar gets the 12 sides of the nut, in the same planes
     let nuts = "nuts = shape {\n  part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))\n  \
-                part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))\n  \
+                part nut = prism(12, 0.005, 0.02) |> rotz(pi / 12) |> move((0, 0, 0.1))\n  \
                 part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))\n}\n";
     let [low, high] = ["low", "high"].map(|q| export("nuts", Some(nuts), Some(q)).said);
     assert!(low.contains("bar has the mesh of `standard`: it and `nut` flicker against each other there"), "{low}");

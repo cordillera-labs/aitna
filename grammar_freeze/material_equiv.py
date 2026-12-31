@@ -322,8 +322,11 @@ TOL_TEX_RANGE_ABS = 1.0e-4
 
 # A metric divergence that is an OPEN DESIGN QUESTION rather than a port bug,
 # pinned by exact key so it cannot hide inside the FAIL count. Same discipline
-# as `mesh_equiv.KNOWN_DIVERGENCES`. Empty: no Rust candidate graded yet.
-KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
+# as `mesh_equiv.KNOWN_DIVERGENCES`.
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'total_area'):
+        "Blender's bevel leaves this solid open (RESEARCH, \"Blender opens the hull of `spaceship_patrol`\")",
+}
 
 NO_SHAPE = "no top-level shape to realize (a library module)"
 

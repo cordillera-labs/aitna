@@ -7944,3 +7944,13 @@ point of a ball or at the tip of a cone the facets do not lie flat, so two ways 
 missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
 hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
 count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
+## Blender opens the hull of `spaceship_patrol` (2026-12-31)
+
+The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
+cone, so 6 sharp edges end at one seam. With a flat edge at the bottom (AF-442) the Blender mesh is open, its volume is 0.3692, and
+two corners stick out by 0.015. The port has a closed solid, volume 0.3675. That is the volume of both kernels before the turn, and the
+turn is a quarter turn of the same solid. So the solid is not the cause.
+
+Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
+does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).

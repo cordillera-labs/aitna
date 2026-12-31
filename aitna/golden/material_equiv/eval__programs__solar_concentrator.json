@@ -3528,7 +3528,7 @@
     "truck_trim": {
       "slots": [
         {
-          "area": 0.0784313273,
+          "area": 0.0784313269,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -3548,7 +3548,7 @@
           }
         }
       ],
-      "total_area": 0.0784313273
+      "total_area": 0.0784313269
     },
     "turbine_hall": {
       "slots": [

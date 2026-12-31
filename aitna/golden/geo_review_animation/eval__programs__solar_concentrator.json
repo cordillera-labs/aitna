@@ -1,22 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "I-SEAM",
-      "parts": [
-        "core_slab",
-        "truck_trim"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-SEAM",
-      "parts": [
-        "roads",
-        "truck_trim"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 1741,
   "ok": true,

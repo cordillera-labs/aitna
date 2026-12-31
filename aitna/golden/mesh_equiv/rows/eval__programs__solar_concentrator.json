@@ -1,8 +1,8 @@
 {
-  "baked": "0dede974ea32cc4d:ba71f559701f8dc53983e9a296c215d3216194f89ee1e2276d023c2d5381041c",
+  "baked": "d473b7922af3bc8b:3fef31f76b668dfa94c69a3844ec442ac5cf25f377f43ba12639e8f2643adde1",
   "in": [
     "assets"
   ],
-  "input_hash": "ba71f559701f8dc53983e9a296c215d3216194f89ee1e2276d023c2d5381041c",
+  "input_hash": "d473b7922af3bc8b:3fef31f76b668dfa94c69a3844ec442ac5cf25f377f43ba12639e8f2643adde1",
   "rel": "aitna/eval/programs/solar_concentrator.aitna"
 }
