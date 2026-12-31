@@ -8252,7 +8252,7 @@ each pod is wider than the mast, so no repair can move it.
 **A side effect.** To read the size of a foot, `_static_aabb` now knows a `cube`. `I-HOLLOW` uses it too, and three false reports are gone
 (`booster_tile`, and two in `conveyor_tee`): there the inner cube goes through the outer one, and `shell` cannot make that.
 
-## AF-481 — a bevelled foot sinks as deep as the foot without the bevel
+## AF-484 — a bevelled foot sinks as deep as the foot without the bevel
 
 **Kind:** geometry that no document states · both kernels · found with AF-480 (2026-12-31)
 
