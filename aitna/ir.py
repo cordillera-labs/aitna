@@ -103,9 +103,10 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # turned copy wrongly, with no message. The owner of a finish target is the id of the part
 # (AF-431): it had another spelling for a shape inside a shape. `migrate_wire` repairs that.
 # `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
-# An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
+# v9 also has the mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a
+# rectangle. An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
 IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy and the finish targets, above.
+IR_MINOR = 0   # 9.0: BREAKING — the travel rail of a copy, the finish targets and a decal of any flat shape, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
