@@ -8754,3 +8754,41 @@ parts that move. One compile could give those poses at all keys too, because eac
   with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
 - **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
   such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".
+
+## AF-476 — a pattern has a cut where two charts of a baked raster meet
+
+**Kind:** a visible artifact · the GLB and the bake of the Blender backend · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `atlas.rs::the_margin_of_a_chart_holds_the_field_past_the_edge`.
+
+The unwrap gives each direction of a surface its own chart, so on a rounded body two charts meet in a line. A viewer reads the
+raster with a filter, and at the edge of a chart the filter mixes in the texels of the margin. The margin held a copy of the last
+texels, and not the pattern. So a patch of rust that crosses the line showed a straight cut, one or two texels wide.
+
+Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
+`Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
+
+**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
+plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
+other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
+(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
+AF-259: the separate pieces of a part as charts of their own.
+
+## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
+
+**Kind:** time · the GLB writer · measured on the worn strike craft (`condition: 3`, one core, 2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `texbake.rs::a_shared_expression_gives_the_same_bits`. No byte of a file changes.
+
+A `let` that a design uses in three layers is three equal subtrees after the design runs. The worn hull had 36 pattern leaves, and
+19 of them were different, but the bake found the value of each of the 36 for each sample. `texbake::Shared` finds each distinct
+subtree once. Where a mask is 0, `mix` reads its first operand only.
+
+The search tries the sizes of a raster from the smallest. For each one it made the charts again, with their fold test, and it sorted
+the triangles again. `atlas::Unwrap` and `raster_budget::Surface` hold both for all the sizes. The points of the search now go to all
+the cores, as the texels of a bake do.
+
+| One core | before | after |
+|---|---|---|
+| the search | 3.5 s | 1.8 s |
+| the whole export | 48.4 s | 37.8 s |
