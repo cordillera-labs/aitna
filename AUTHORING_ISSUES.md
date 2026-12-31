@@ -8363,3 +8363,43 @@ does. `mark_on_copies_probe` holds the forms.
 **STATUS — FIXED (2026-12-31), in both kernels.** `finish (planar(normal: n) on rig.wing.panel) with: red` read `n` in the
 world and painted the whole of `rig`, because a selector kept one member of the path. It now names the part, and an
 array on the path stands for each of its copies. `… on rig.wing` names all parts of the wing.
+
+## AF-465 — a row of marks is one stripe in the GLB, with the size and the turn of the first
+
+**Kind:** a second number for one defect · Rust exporter (2026-12-31)
+
+**STATUS — DONE.** It is AF-330: read that entry. `mark_on_copies_probe` holds a row and a ring of marks too.
+
+## AF-479 — a contact in one line is `W-FLOAT` in Blender and `I-LOOSE` in Rust
+
+**Kind:** kernel divergence of the review · found with AF-458 (2026-12-31)
+
+**STATUS — OPEN, and `feat/contact-by-touch` repairs it.** That branch is not on main.
+
+```aitna
+line = shape {
+  part panel = cube((0.3, 0.2, 0.02))
+  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+}
+```
+
+The wall of the cylinder meets the end of the panel in one line. The `animation` review of Rust gives `I-LOOSE`, and the
+one of Blender gives `W-FLOAT` for `panel`.
+
+**Which one is right.** Rust. DECISIONS, "Contact is touch or overlap, with no share of a size", says that two parts are in
+contact when their meshes touch or overlap, and the write-up of the rule (`agent-plans/2026-12-29-contact-tolerance.md` on that
+branch) has two touching round bars, a sphere on a plane and a pin in a line fit as "touch". So the rule settles a contact in a line or a point.
+
+**The function that decides.** `surfaces_touch`, in both kernels, asks two questions. "Is a vertex near the other surface?" is no
+in both, because the line is between the vertices. "Do two triangles cross?" is where they differ: `BVHTree.overlap` of
+Blender leaves out two triangles that only touch, and `tri_tri_intersect` (`review.rs`) takes them, with
+`a0.max(b0) <= a1.min(b1)`.
+
+| 15 pairs, `animation` tier | Rust | Blender | `feat/contact-by-touch`, both |
+|---|---|---|---|
+| a line contact at six places and sizes, also a cylinder that lies on a plate | touch | **apart** | touch |
+| an overlap of 1e-8 to 1e-4 m, and a contact with a vertex or an edge in it | touch | touch | touch |
+| a gap of 1e-8 and 1e-6 m | **apart** | **apart** | touch: the meshes cannot show it |
+| a gap of 1e-4 and 5e-4 m | apart | apart | apart |
+
+**Until then,** a corpus program must not hold a contact in a line, or the review gate differs.
