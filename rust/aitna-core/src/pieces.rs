@@ -115,7 +115,7 @@ pub fn broken(ir: &AssetIR, base_dir: Option<&Path>) -> Vec<Broken> {
     if ir.breaks.is_empty() {
         return Vec::new();
     }
-    let worlds = crate::review::rest_worlds(ir);
+    let worlds = crate::realize::rest_worlds(ir);
     // All the parts that break get their look together, because the names of the slots are
     // unique in one call.
     let breaks = |id: &String| ir.breaks.iter().any(|b| b.parts.contains(id));

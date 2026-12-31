@@ -1120,71 +1120,21 @@ fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
 /// into the wire. Nesting multiplies (3^depth) because the third pass recurses.
 const SUBSHAPE_EVAL_PASSES: usize = 3;
 
-/// Compile a static shape body to its `AssetIR`. Errors if a construct outside
-/// the static subset is encountered (a joint/instance/finish/param statement, or
-/// an expression the evaluator does not yet handle).
-/// One file's resolved `import`s, in the form the compile passes read them:
-/// `alias → module`, with the module carrying its own AST, source text and path.
-///
-/// The reference resolves an `alias.member` through the SHARED
-/// `instancing.resolve_shape_call` / `_lookup_import_fn` pair, so the checker and
-/// the evaluator agree on what an alias names. This port keeps the same one map
-/// and feeds both consumers from it: [`instance_of`] (an imported SHAPE is
-/// harvested against the MODULE's program, source text and path) and
-/// [`Env::in_module`] (an imported `fn` runs in the MODULE's file scope,
-/// never the importer's).
-///
-/// Empty when the file has no `import`, when the caller gave no `base_dir`, or
-/// when an import fails to resolve — a failed import is the checker's `E-IMPORT`,
-/// and the compile then reports the member as unbound exactly as it does today.
-///
-/// A recursive sub-shape compile loads its own under [`ShapeHome::resolver`].
-#[derive(Clone, Default)]
-pub struct Imports {
-    modules: BTreeMap<String, std::rc::Rc<crate::modules::Module>>,
-}
+pub use crate::modules::Imports;
 
-impl Imports {
-    /// Resolve every `import` of `program` against `base_dir`, under `resolver`
-    /// (import-root confinement / in-memory overlays — [`crate::modules::Resolver::default`]
-    /// is disk-only, unconfined, matching the historic behaviour).
-    pub fn load(
-        program: &[Stmt],
-        base_dir: Option<&std::path::Path>,
-        resolver: &crate::modules::Resolver,
-    ) -> Imports {
-        let Some(dir) = base_dir else { return Imports::default() };
-        let mut cache = HashMap::new();
-        let mut stack = Vec::new();
-        let mut out = BTreeMap::new();
-        for st in program {
-            let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
-            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver) else { continue };
-            if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, resolver) {
-                out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
-            }
-        }
-        Imports { modules: out }
-    }
-
-    /// Every resolved `(alias, module)` pair, in alias order — the animation
-    /// baker registers each one on its own `Env` (`ease: fx.breathe`).
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
-        self.modules.iter()
-    }
-
-    /// The modules by alias.
-    pub(crate) fn all(&self) -> &BTreeMap<String, std::rc::Rc<crate::modules::Module>> {
-        &self.modules
-    }
-
+/// The scope of a shape body, from the imports of its file.
+trait BodyScope {
     /// The environment of a shape body: its file's bindings and `fn`s, and the file
     /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
     /// so `alias.member` reads the module's own binding.
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
+}
+
+impl BodyScope for Imports {
     fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
         let mut env = Env::from_body_with_params(body, binding);
         env.add_file_lets(program);
-        for (alias, m) in &self.modules {
+        for (alias, m) in self.all() {
             env.add_import(alias, m);
         }
         env
@@ -1514,7 +1464,7 @@ fn compile_body<'a>(
     // E-SHADOW-HEAD: a `fn`/`shape` named after a head, in this file, this shape
     // or an imported module, refuses the compile before anything evaluates.
     let mut decl_scopes: Vec<&[Stmt]> = vec![program, body];
-    decl_scopes.extend(imports.modules.values().map(|m| m.nodes.as_slice()));
+    decl_scopes.extend(imports.all().values().map(|m| m.nodes.as_slice()));
     crate::eval::refuse_callable_decls(&decl_scopes)?;
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let names = StampScope::of_shape(body, home, imports.all());
@@ -6988,15 +6938,7 @@ fn shape_breaks(body: &[Stmt], env: &mut Env) -> Result<Vec<BreakRec>, String> {
     Ok(out)
 }
 
-/// The names of the parts that a shape body declares.
-pub(crate) fn part_names(body: &[Stmt]) -> Vec<&str> {
-    body.iter()
-        .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
-            _ => None,
-        })
-        .collect()
-}
+pub(crate) use crate::ast::part_names;
 
 /// `ir.py::_breaks`: a name stands for the part, or for each part of an instance. A part is in
 /// one entry only: the shape that places an instance has the last word.
