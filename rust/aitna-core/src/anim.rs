@@ -956,6 +956,14 @@ impl PhaseMemo {
         }
     }
 
+    /// One full compile cannot serve the values of the channel. Where a slim shape is left, it
+    /// gets the next step: this compile gave the value to compare.
+    fn refused(&mut self, channel: &str) {
+        if !matches!(self.slim.get(channel), Some(Some(_))) {
+            self.alone.insert(channel.to_string());
+        }
+    }
+
     /// The full compile that follows gives a value to compare again.
     fn no_slim(&mut self, channel: &str) -> SlimStep {
         if self.known.remove(channel).is_some_and(|k| k.bound) {
@@ -1012,7 +1020,7 @@ impl PhaseMemo {
         if !signed {
             let rests = compile(&new[..n])?;
             if rests.len() < n {
-                self.alone.insert(channel.to_string());
+                self.refused(channel);
             }
             self.known_at(channel, new[0], &rests[0]);
             for (v, r) in new.iter().zip(rests) {
@@ -1032,7 +1040,7 @@ impl PhaseMemo {
             if rests.is_empty() {
                 // The signature outside the lanes is not complete, so the next step
                 // compiles this value again, with no lanes.
-                self.alone.insert(channel.to_string());
+                self.refused(channel);
                 return Ok(true);
             }
         }
