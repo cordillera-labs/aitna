@@ -1402,7 +1402,7 @@ peg::parser! {
             / kw("reversed") { JointOpt::Reversed }
 
         rule dof() -> Dof =
-            n:name_t() op(Op::Eq) e:expr() { Dof::Coupled { name: n.to_string(), expr: e } }
+            n:name_t() op(Op::Eq) e:expr() { Dof::Coupled { name: n.to_string(), expr: e, picked: false } }
             / dof_param()
         rule dof_param() -> Dof =
             b:binding_ann() k:dof_extra(b.1.is_none())
