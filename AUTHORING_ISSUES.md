@@ -7265,7 +7265,7 @@ source now has the width that is built.
 
 **STATUS — FIXED (2026-12-31), in both kernels,** by the same change as AF-310. 240 random levers have the whole width on both sides of
 the seam, with no fold and no message. Before, 15 of 240 had it. One limit stays: a cut of selected edges that ends at an edge that stays
-sharp keeps the old rule and its message.
+sharp keeps the old rule and its message (AF-482).
 
 **What happens.** The bar is lower than the hub, so its corner ends inside the wall:
 
@@ -8375,3 +8375,26 @@ The type of a vector now says which of its components have no fraction (`types.W
 
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
+
+## AF-482 — a cut of selected edges beside a curved wall keeps the old rule
+
+**Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
+AF-312 (2026-12-31)
+
+**STATUS — OPEN.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW`.
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))
+  part p = s |> round(edges(s, direction: (0, 0, 1)), radius: 0.01)
+}
+```
+
+The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. The same occurs with no selector, where the angle of
+a seam goes through 40° on its way: most of 600 random solids that still give a message have such a seam or a very thin part.
+
+**Way round it.** Cut all edges of the part, or cut each solid before the union.
+
+**Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
+(`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
