@@ -39,7 +39,8 @@ python3 grammar_freeze/daily.py run --store /tmp/store --out /tmp/verdict.json  
 ```
 
 A test of ONE model goes to `rust/aitna-cli/tests/models`, and only the daily run and a change of that model run it. A test of the
-compiler uses a small program of its own, and no showcase model.
+compiler uses a small program of its own, and no showcase model. `mechanism_probe` has each kind of motion, and `paint_probe` four patterns:
+take one of these before you write a new one.
 
 A release needs a green daily run on its tree. `release-cli-deb.yml` stops without one and prints the command that starts it.
 
@@ -378,7 +379,7 @@ red for each finding whose key the baseline does not list.
 The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
 The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
 A param that picks a named number or a named `Vec3` is a slider here too, at each of its options.
-`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 80 random programs. After a
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs one small machine and 80 random programs. After a
 change to the evaluator, a material, a pattern or a joint, also run every example and 1,200 programs:
 
 ```bash
