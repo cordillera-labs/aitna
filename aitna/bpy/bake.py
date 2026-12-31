@@ -405,9 +405,7 @@ def write_box_uvs(objs):
         _co, tex = _positions(me)
         lo, span = _tex_frame(ob, tex)
         lo, span = np.asarray(lo, dtype=float), np.asarray(span, dtype=float)
-        loop_vert = np.empty(len(me.loops), dtype=np.int64)
-        me.loops.foreach_get("vertex_index", loop_vert)
-        at = tex[loop_vert]
+        at = tex
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
         turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
@@ -882,17 +880,23 @@ def _tex_frame(ob, tex):
 
 
 def _positions(me):
-    """`(co, tex)`: the vertex positions of a mesh, and its texture-space positions."""
-    nv = len(me.vertices)
-    co = np.empty(nv * 3)
+    """`(co, tex)` of each corner of a mesh: its position, and its texture-space position."""
+    co, at = np.empty(len(me.vertices) * 3), np.empty(len(me.loops), dtype=np.int64)
     me.vertices.foreach_get("co", co)
-    co = co.reshape(nv, 3)
+    me.loops.foreach_get("vertex_index", at)
+    co = co.reshape(-1, 3)[at]
     a = me.attributes.get("aitna_tex")
-    if a is None or a.domain != "POINT" or len(a.data) != nv:
+    if a is None or a.domain != "CORNER":
         return co, co
-    tex = np.empty(nv * 3)
+    tex = np.empty(len(me.loops) * 3)
     a.data.foreach_get("vector", tex)
-    return co, tex.reshape(nv, 3)
+    return co, tex.reshape(-1, 3)
+
+
+def _turned(me):
+    """For each polygon: is its texture space a mirror image of its place?"""
+    a = me.attributes.get("aitna_tex_turned")
+    return [False] * len(me.polygons) if a is None else [d.value for d in a.data]
 
 
 def bake_pending(objs, pixels=True):
@@ -924,16 +928,8 @@ def bake_pending(objs, pixels=True):
             co, tex = _positions(me)
             lo, span = _tex_frame(ob, tex)
             part_of[oi] = len(parts)
-            near = {}               # the neighbours of a vertex, for `_face_normal`
-            for e in () if np.array_equal(co, tex) else me.edges:
-                a, b = e.vertices
-                near.setdefault(a, []).append(b)
-                near.setdefault(b, []).append(a)
-            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span, "near": near,
-                          "framed": any(n[0] == "leaf" and n[1].get("frame")
-                                        for j in gjobs for n in _walk(j["tree"]))})
-            loop_vert = np.empty(len(me.loops), dtype=np.int64)
-            me.loops.foreach_get("vertex_index", loop_vert)
+            parts.append({"ob": ob, "tex": tex, "lo": lo, "span": span})
+            turned = _turned(me)
             tris_of = {}
             for lt in me.loop_triangles:
                 tris_of.setdefault(lt.polygon_index, []).append(tuple(lt.loops))
@@ -944,11 +940,10 @@ def bake_pending(objs, pixels=True):
                 loops = list(p.loop_indices)
                 where = {li: k for k, li in enumerate(loops)}
                 tris = [(where[a], where[b], where[c]) for a, b, c in tris_of.get(p.index, [])]
-                pos = [tuple(co[loop_vert[li]]) for li in loops]
+                pos = [tuple(co[li]) for li in loops]
                 polys.append((oi, p.index))
                 recs.append({"part": part_of[oi], "pos": pos, "tris": tris,
-                             "n": tuple(p.normal), "loops": loops,
-                             "verts": [int(loop_vert[li]) for li in loops]})
+                             "n": tuple(p.normal), "loops": loops, "turned": turned[p.index]})
         if not recs:
             continue
         strips, gjobs = _split_strips(gjobs, parts)
@@ -1052,7 +1047,7 @@ def _write_strips(strips, recs, polys, meshes, parts):
     for (oi, _), r in zip(polys, recs):
         me = meshes[oi].data
         tex = parts[r["part"]]["tex"]
-        ps = [tex[v] for v in r["verts"]]
+        ps = [tex[li] for li in r["loops"]]
         e1, e2 = ps[1] - ps[0], ps[2] - ps[0]
         d = TF.strip_dir(tuple(np.cross(e1, e2)))
         for scale, name in names.items():
@@ -1061,32 +1056,14 @@ def _write_strips(strips, recs, polys, meshes, parts):
                 uvl.data[li].uv = TF.strip_uv(p, d, scale)
 
 
-def _face_normal(tri, part, verts):
-    """The outward unit normal in texture space of the triangle `tri` of the polygon
-    `verts` (`texbake::face_normal`), or zero for no area.
-
-    The texture-space map of a mirrored copy reverses the orientation, and the mesh does not
-    keep the map. An edge that leaves the plane of the polygon shows it: the edge is on the
-    same side of the polygon in both spaces, or the map is a mirror. A flat sheet has no
-    such edge, and no inside."""
+def _face_normal(tri, turned):
+    """The outward unit normal in texture space of the triangle `tri` (`texbake::face_normal`), or
+    zero for no area. `turned` says that the texture space of its face is a mirror image."""
     n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
     size = math.sqrt(float(n @ n))
     if size <= 0.0:
         return np.zeros(3)
-    n = n / size
-    if np.abs(n).max() < TF.ACROSS and not part["framed"]:
-        return n                        # no lattice axis is near, so the side has no use
-    co, tex = part["co"], part["tex"]
-    a, b, c = (co[verts[k]] for k in (0, 1, 2))
-    m = np.cross(b - a, c - a)
-    t = np.cross(tex[verts[1]] - tex[verts[0]], tex[verts[2]] - tex[verts[0]])
-    best = 0.0
-    for v in verts:
-        for w in part["near"].get(v, ()):
-            s, u = float((co[w] - co[v]) @ m), float((tex[w] - tex[v]) @ t)
-            if abs(s * u) > abs(best):
-                best = s * u
-    return -n if best < 0.0 else n
+    return n / (-size if turned else size)
 
 
 def _bake_group(gjobs, recs, parts, lay):
@@ -1131,10 +1108,9 @@ def _bake_group(gjobs, recs, parts, lay):
     for ti, (pi, t) in enumerate(zip(tri_poly, tri_k)):
         r = recs[pi]
         pr = parts[r["part"]]
-        vs = [r["verts"][k] for k in t]
-        tex[ti] = pr["tex"][vs]
+        tex[ti] = pr["tex"][[r["loops"][k] for k in t]]
         lo[ti], span[ti] = pr["lo"], pr["span"]
-        normal[ti] = _face_normal(tex[ti], pr, r["verts"])
+        normal[ti] = _face_normal(tex[ti], r["turned"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
     for sj in range(sv):

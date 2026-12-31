@@ -3049,16 +3049,10 @@ lists = shape {
         nodes = by["whole"].data.materials[0].node_tree.nodes
         tiled = [n for n in nodes if n.type == "TEX_IMAGE" and n.extension == "REPEAT"]
         me = by["twins"].data
-        co, tex = BK._positions(me)
-        near = {}
-        for e in me.edges:
-            a, b = e.vertices
-            near.setdefault(a, []).append(b)
-            near.setdefault(b, []).append(a)
-        part, inward = {"co": co, "tex": tex, "near": near, "framed": False}, 0
+        (co, tex), turned, inward = BK._positions(me), BK._turned(me), 0
         for p in me.polygons:
-            vs = list(p.vertices)
-            n = BK._face_normal(tex[vs[:3]], part, vs)
+            vs = list(p.loop_indices)
+            n = BK._face_normal(tex[vs[:3]], turned[p.index])
             # each copy is a cube, so the outward normal points away from its own centre
             own = [v for v in range(len(co)) if (co[v][0] > 0) == (co[vs[0]][0] > 0)]
             inward += float(n @ (tex[vs].mean(axis=0) - tex[own].mean(axis=0))) <= 0.0
@@ -7349,8 +7343,8 @@ def test_boolean_texture_space():
         def tex_err(o, want):
             a = Rz._tex_attr(o)
             worst = 0.0
-            for v, d in zip(o.data.vertices, a.data):
-                w = want(v.co)
+            for l, d in zip(o.data.loops, a.data):
+                w = want(o.data.vertices[l.vertex_index].co)
                 worst = max(worst, max(abs(w[i] - d.vector[i]) for i in range(3)))
             return worst
 
@@ -7374,20 +7368,20 @@ def test_boolean_texture_space():
             o.name = name
             Rz._ensure_tex(o)
             a = Rz._tex_attr(o)
-            for v, d in zip(o.data.vertices, a.data):
-                d.vector = (v.co.x + shift, v.co.y, v.co.z)
+            for l, d in zip(o.data.loops, a.data):
+                x, y, z = o.data.vertices[l.vertex_index].co
+                d.vector = (x + shift, y, z)
             return o
         a = cube("ta", (0, 0, 0), 2.0, 0.0)
         b = cube("tb", (0.5, 0.5, 0.5), 1.0, 10.0)
         Rz._boolean(a, b, "union")
-        # a vertex of `a` keeps shift 0; a vertex of `b` keeps shift 10; a cut vertex takes a's map
-        bad = 0
-        for v, d in zip(a.data.vertices, Rz._tex_attr(a).data):
-            sh = d.vector[0] - v.co.x
-            if not (abs(sh) < 1e-4 or abs(sh - 10.0) < 1e-4):
-                bad += 1
+        # a face of `a` keeps shift 0 at each corner, and a face of `b` keeps shift 10
+        bad, tex = 0, Rz._tex_attr(a).data
+        for p in a.data.polygons:
+            sh = [tex[i].vector[0] - a.data.vertices[a.data.loops[i].vertex_index].co.x for i in p.loop_indices]
+            bad += not any(all(abs(s - want) < 1e-4 for s in sh) for want in (0.0, 10.0))
         if bad:
-            FAIL.append(f"boolean-tex: {bad} vertices of a cut of two DIFFERENT maps "
+            FAIL.append(f"boolean-tex: {bad} faces of a cut of two DIFFERENT maps "
                         "carry neither operand's map")
         else:
             PASS.append("boolean texture space: two different maps stay per operand through a cut")
