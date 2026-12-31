@@ -6,19 +6,18 @@
       "name": "strike_craft",
       "source": "aitna/gallery/strike_craft.aitna",
       "title": "Strike craft",
-      "text": "A ship for space that opens its wings to fly in air. Every truss, tie rod, ram and lock bolt is a working linkage. Pick a livery, a squadron, a gun and an antenna, or stretch the neck until it is a giraffe.",
+      "text": "A ship for space that opens its wings to fly in air. Every truss, tie rod, ram and lock bolt is a working linkage. Pick a livery, a gun and an antenna, or stretch the neck until it is a giraffe.",
       "alt": "A slender orange and white spacecraft with an arch of wings above its hull.",
       "view": [-6.2, 8.4, 3.4],
       "choices": {
         "livery": ["Survey", "Rescue", "Harbor", "Courier", "Dusk"],
         "condition": ["New", "Worn", "Rust", "Decay"],
-        "squadron": ["None", "Comets", "Swifts", "Moths", "Beacons", "Rams"],
         "tip_fold": ["Tips meet", "On the hull"],
         "mast": ["Array", "Dish", "Sensor"],
         "turret": ["Twin cannon", "Railgun", "Missile box"]
       },
-      "labels": { "character": "Calm to sharp", "tip_fold": "Fold of the wing tips", "neck": "Length of the neck", "number": "Hull number", "mast": "Antenna", "turret": "Gun" },
-      "first": ["livery", "squadron", "number", "character", "neck", "mast", "turret", "tip_fold", "condition"]
+      "labels": { "character": "Calm to sharp", "tip_fold": "Fold of the wing tips", "neck": "Length of the neck", "mast": "Antenna", "turret": "Gun" },
+      "first": ["livery", "character", "neck", "mast", "turret", "tip_fold", "condition"]
     },
     {
       "name": "stewart_platform",
