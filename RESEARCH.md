@@ -7883,3 +7883,9 @@ mark. A mesh in front of another one needs a distance that also covers `size / 6
 
 A second trap: a small mark in the `layers` file looks paler from far away than in the baked file. The marks have mipmaps, and the baked
 atlas has none, so it drops texels in place of a mean. Close to the camera the two are equal.
+
+## The length of the buffer was the length before the clips (2026-12-31)
+
+`build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
+a clip that the merge pass did not write again declared a buffer that was too short. three.js reads the chunk and shows no fault. The glTF validator reports
+`BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it. Run the validator on a file with a clip too.

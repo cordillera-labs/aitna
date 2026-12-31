@@ -5201,6 +5201,8 @@ fn build_glb(
             write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid, &mut report);
         }
     }
+    // the clips added their keys to the buffer
+    doc["buffers"][0]["byteLength"] = bin.len().into();
     report.materials_animated.sort();
     report.materials_animated.dedup();
     report.profile = prof.name;
