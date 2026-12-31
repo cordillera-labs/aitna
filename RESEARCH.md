@@ -7922,3 +7922,6 @@ took 13 minutes, and with several open up to 48: a job waited for a machine for 
 - **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
   to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
 - **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.
+- **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
+  10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
+  core. Read the first run of each change in CI.
