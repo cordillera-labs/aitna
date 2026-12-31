@@ -8,7 +8,7 @@
         {
           "area": 1.81746128,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "pod_panel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 3.78046921,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

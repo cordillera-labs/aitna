@@ -1246,11 +1246,24 @@ BOUNDARY = [
     # `check_animate` name gate specifically.
     ("anim_name_undeclared",
      "s = shape {\n  part b = cube(1)\n  animate nope loop period: 1\n}\n", "E-NAME"),
-    # E-ANIM (a param fed into a GEOMETRY argument — baked at build time, so it can't
-    # be a runtime channel). `r` drives `sphere(r)`'s radius directly.
+    # E-ANIM (a size that moves under an operation that makes other triangles). A size
+    # of a primitive on its own is a motion that a GLB holds, as morph targets.
     ("anim_feeds_geometry",
-     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r)\n"
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = sphere(r) ∪ cube(0.2)\n"
      "  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_moves_a_size",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  let c = quad(r, 1) |> round(0.1 * r)\n"
+     "  part p = loft([c, disc(r) |> move((0, 0, 1))])\n"
+     "  animate r loop period: 1\n}\n", "CLEAN"),
+    ("anim_moves_an_operand",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  let b = sphere(1) |> move((r, 0, 0))\n"
+     "  part p = cube(1) ∪ b\n  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_rounds_a_solid",
+     "s = shape {\n  param r: length in 0.1..1 = 0.5\n  part p = cube(r) |> round(0.01)\n"
+     "  animate r loop period: 1\n}\n", "E-ANIM"),
+    ("anim_moves_a_count",
+     "s = shape {\n  param n: count in 3..9 = 5\n  part p = prism(n, 1, 1)\n"
+     "  animate n loop period: 1\n}\n", "E-ANIM"),
     # W-DETACH (a param `move`-driving a REPLICATED assembly — the whole limb, mount
     # and all, slides off the body). `mirror(<solid>)` yields geometry (not a bare
     # frameset, so no W-FRAMESET-PART co-fires) and is a replication head.

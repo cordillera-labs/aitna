@@ -343,6 +343,12 @@ export const LANGUAGE_PAGES = [
   "also": "module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to"
  },
  {
+  "name": "motion/moving-size",
+  "title": "A size that moves",
+  "summary": "A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.",
+  "also": "morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize"
+ },
+ {
   "name": "motion/one-param-many-joints",
   "title": "One knob, many joints",
   "summary": "Joints that follow one `param` move together and stay in step.",
