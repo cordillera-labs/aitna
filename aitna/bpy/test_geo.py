@@ -1383,6 +1383,16 @@ CLASH_SWING = """t = shape {{
   joint sweep = hinge arm to:hip.normal -> a = swing
   animate swing loop
 }}"""
+# two arms that meet only when both are out (`clash.rs::two_clips_never_play_together`)
+CLASH_ARMS = """
+t = shape {
+  part left = box((-0.12, 0, 0), (-0.06, 0.05, 0.05))
+  part right = box((0.06, 0, 0), (0.12, 0.05, 0.05))
+  joint l = slide left to: (segment((0, 0, 0), (0.1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint r = slide right to: (segment((0, 0, 0), (-0.1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  LINES
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1800,6 +1810,19 @@ def test_clash_baseline():
           CLASH_SEATED.format(h=0.16, z=0.08), "animation", present=("W-CLASH",))
     check("motion clash: a round wheel that turns in its beam is silent",
           CLASH_WHEEL, "mechanism", absent=("W-CLASH",))
+    for name, lines, tier, hits in (
+            ("two lines outside the clips play together",
+             "animate l once period: 2\n  animate r once period: 2", "animation", True),
+            ("two clips never play together",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "animation", False),
+            ("each axis is free at the mechanism tier",
+             "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }", "mechanism", True),
+            ("a loop outside runs under a clip, also while the clip holds its end",
+             "clip a = { animate l once period: 0.1 }\n  animate r loop period: 4", "animation", True),
+            ("a `once` line outside does not run under a clip",
+             "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
+        check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
+              **{"present" if hits else "absent": ("W-CLASH",)})
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",
@@ -7039,6 +7062,37 @@ def test_bevel_cuts():
             f"{op}: {len(seen)} directions of the normals, want {want}")
 
 
+def test_bevel_ends():
+    """A cut that ends at a corner between edges with no cut leaves a closed solid (AF-469).
+    `rust/aitna-core/tests/bevel_ends.rs` holds the same table."""
+    import bmesh
+    bulge, hollow = ((0.8, 0), (1.1, 0.5), (1.3, 2)), ((0.8, 0), (0.9, 0.5), (1.75, 2))
+    steep = ((0.9, 0), (1.1, 0.5), (1.15, 2))
+    four, five = bulge + ((1.4, 3.5),), bulge + ((1.1, 3.5), (0.8, 4))
+    ops = ("bevel(0.03)", "bevel(0.001)", "bevel(0.12)", "bevel(0.03, segments: 3)", "round(0.03)")
+    for sections, volumes in (
+            (bulge, (10.1098426, 10.1199883, 9.9610932, 10.1146997, 10.1152172)),
+            (hollow, (11.9730518, 11.9816572, 11.8481648, 11.9772426, 11.977608)),
+            (steep, (9.2300703, 9.2416539, 9.0630927, 9.2355491, 9.2362024)),
+            (four, (20.775621, 20.7899832, 20.5634781, 20.7825763, 20.7832366)),
+            (five, (20.2281529, 20.2399865, 20.049531, 20.2340737, 20.2344377))):
+        for op, want in zip(ops, volumes):
+            Rnd.clear_scene()
+            octs = ", ".join(f"oct({a}, {z})" for a, z in sections)
+            objs, _ = Rnd.build(_parse_src(
+                "fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), "
+                "(a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), "
+                "(0.3 - a, -a)]) |> move((0, 0, z))\n"
+                f"t = shape {{\n  part p = loft([{octs}], ruled: true) |> {op}\n}}"), {})
+            bm = bmesh.new()
+            bm.from_mesh(objs[0].data)
+            opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+            got = bm.calc_volume(signed=True)
+            bm.free()
+            (PASS if not opened and abs(got - want) < 1e-5 * want else FAIL).append(
+                f"{op} of the loft {sections}: {opened} open edges, volume {got}, want {want}")
+
+
 def test_faces_normal():
     """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
     `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
@@ -7320,6 +7374,7 @@ def main():
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
     test_edge_selectors()
+    test_bevel_ends()
     test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()

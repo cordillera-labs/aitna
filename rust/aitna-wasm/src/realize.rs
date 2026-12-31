@@ -1143,16 +1143,17 @@ fn assemble(
     // `material_once` is the clip of the `once` channels.
     if report.pointer_channels > 0 {
         for mc in mat_clips {
-            let key = if mc.once {
-                "material_once_clip"
-            } else {
-                "material_clip"
-            };
-            review["target"][key] = serde_json::json!({
+            let row = serde_json::json!({
                 "channels": mc.channels,
                 "duration": mc.duration,
                 "keys": mc.times.len(),
             });
+            match (&mc.clip, mc.once) {
+                // it is a part of the animation of that clip
+                (Some(name), _) => review["target"]["material_clips"][name] = row,
+                (None, true) => review["target"]["material_once_clip"] = row,
+                (None, false) => review["target"]["material_clip"] = row,
+            }
         }
     }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
@@ -1198,7 +1199,8 @@ fn assemble(
             // animation by name, so the names and what each one drives are the
             // facts it needs. `animation` above stays the first clip's, so a
             // reader of the single-loop envelope sees no change.
-            if named_clips || animated.len() > 1 {
+            let own = |c: &&GltfClip| !["loop", "once"].contains(&c.name.as_str());
+            if named_clips || animated.len() > 1 || animated.iter().any(own) {
                 review["animation"]["clips"] = serde_json::json!(animated
                     .iter()
                     .map(|c| serde_json::json!({
@@ -1234,7 +1236,16 @@ fn assemble(
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
-        notes.extend(c.advisories.iter().map(
+        // a target that reads material motion can hold a clip that moves no node
+        let painted = |a: &str| {
+            let has = |m: &&MaterialClip| m.clip.as_deref() == Some(a);
+            report.pointer_channels > 0 && mat_clips.iter().any(|m| has(&m))
+        };
+        let told = c
+            .advisories
+            .iter()
+            .filter(|a| a.code != "W-ANIM-CLIP" || !painted(&a.channel));
+        notes.extend(told.map(
             |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
         ));
         let limited = clips.iter().filter_map(|c| c.limited.as_ref());
@@ -2949,7 +2960,7 @@ impl SolidAsk {
 /// else the coordinate `uv` of the chart, as the texel of a tile does.
 fn solid_at(
     boxes: &[([f64; 3], [f64; 3])],
-    n: &aitna_core::texbake::TexNode,
+    n: &aitna_core::texbake::Shared,
     t: &aitna_core::atlas::Tri,
     p: [f64; 3],
     uv: [f64; 2],
@@ -2957,19 +2968,16 @@ fn solid_at(
 ) -> [f64; 3] {
     use aitna_core::texbake;
     let (lo, span) = boxes[t.part];
-    texbake::sample_node_at(
-        n,
-        &texbake::Sample {
-            uv,
-            puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
-            solid: space.then_some(texbake::SolidAt {
-                p,
-                lo,
-                span,
-                n: t.normal,
-            }),
-        },
-    )
+    n.at(&texbake::Sample {
+        uv,
+        puv: if space { uv } else { [uv[0], 1.0 - uv[1]] },
+        solid: space.then_some(texbake::SolidAt {
+            p,
+            lo,
+            span,
+            n: t.normal,
+        }),
+    })
 }
 
 /// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
@@ -3217,16 +3225,17 @@ impl SolidPlan {
         let fields = |acc: &SolidAcc, ask: &SolidAsk, g: &mut dyn FnMut(rb::Field)| {
             for key in ["base_colour", "emission"] {
                 if let Some(n) = ask.tree(acc, key) {
+                    let n = &texbake::Shared::new(n);
                     g(rb::Field::Colour(&|t, p, uv| {
                         acc.over(key, t, p, solid_at(boxes, n, t, p, uv, acc.space))
                     }));
                 }
             }
-            let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k));
+            let mr = ["roughness", "metallic"].map(|k| ask.tree(acc, k).map(texbake::Shared::new));
             if mr.iter().any(Option::is_some) {
                 g(rb::Field::Data(&|t, p, uv| {
-                    let [r, m] = mr.map(|n| {
-                        n.map_or(1.0, |n| {
+                    let [r, m] = mr.each_ref().map(|n| {
+                        n.as_ref().map_or(1.0, |n| {
                             texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                         })
                     });
@@ -3234,14 +3243,17 @@ impl SolidPlan {
                 }));
             }
             if let Some(n) = ask.tree(acc, "normal") {
+                let n = &texbake::Shared::new(n);
+                let shine = ["roughness", "metallic"].map(|key| {
+                    let tree = acc.trees.iter().find(|(k, _)| *k == key);
+                    tree.map(|(_, n)| texbake::Shared::new(n))
+                });
                 let height = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                 };
                 let gloss = |t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                     [0, 1].map(|i| {
-                        let mut it = acc.trees.iter();
-                        let tree = it.find(|(k, _)| *k == ["roughness", "metallic"][i]);
-                        tree.map_or(acc.gloss[i], |(_, n)| {
+                        shine[i].as_ref().map_or(acc.gloss[i], |n| {
                             texbake::luminance(solid_at(boxes, n, t, p, uv, acc.space))
                         })
                     })
@@ -3257,10 +3269,11 @@ impl SolidPlan {
             let _t = aitna_core::timings::span_labelled(aitna_core::timings::Stage::Bake, || {
                 format!("size:{name}")
             });
+            let surface = rb::Surface::new(&acc.tris);
             let level = |lay: &atlas::Atlas| {
                 let (mut loss, mut images) = (0.0f64, 0);
                 fields(acc, &ask, &mut |f| {
-                    loss = loss.max(rb::loss(&acc.tris, &lay.texel, pixel, f));
+                    loss = loss.max(rb::loss(&surface, &lay.texel, pixel, f));
                     images += 1;
                 });
                 rb::Level {
@@ -3272,8 +3285,9 @@ impl SolidPlan {
             };
             let axes = ask.axes(self, acc, atlas::density_axes);
             let need = ask.need(&axes);
+            let charts = atlas::Unwrap::new(&acc.tris);
             let mut lay = atlas::Atlas::layout_sketch(
-                &acc.tris,
+                &charts,
                 &ask.density,
                 None,
                 self.texture_size.limit(texbake::AUTO_MAX_PX),
@@ -3289,7 +3303,7 @@ impl SolidPlan {
                 && px <= texbake::FINE_MAX_PX
             {
                 let mut lay = atlas::Atlas::grown(
-                    &acc.tris,
+                    &charts,
                     &axes,
                     &ask.density,
                     px,
@@ -3310,9 +3324,10 @@ impl SolidPlan {
             for r in &mut rows {
                 let acc = &self.pending[r.name];
                 let ask = SolidAsk::new(self, acc);
+                let surface = rb::Surface::new(&acc.tris);
                 for (l, lay) in r.levels.iter_mut().zip(&r.layouts) {
                     fields(acc, &ask, &mut |f| {
-                        l.file += rb::file_bytes(&acc.tris, &lay.texel, f);
+                        l.file += rb::file_bytes(&surface, &lay.texel, f);
                     });
                 }
             }
@@ -3454,12 +3469,13 @@ impl SolidPlan {
                 None => n.clone(),
             };
             let boxes = &self.boxes;
-            let at = |n: &texbake::TexNode, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+            let at = |n: &texbake::Shared, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
                 solid_at(boxes, n, t, p, uv, acc.space)
             };
             let colour = |key: &str| {
                 ask.tree(&acc, key).map(|n| {
                     let n = &fold(n);
+                    let n = &texbake::Shared::new(n);
                     let lin = layout
                         .bake_linear(&acc.tris, |t, p, uv| acc.over(key, t, p, at(n, t, p, uv)));
                     atlas::encode(&lin, layout.size, true)
@@ -3469,10 +3485,14 @@ impl SolidPlan {
             emission = colour("emission");
             let (rn, mn) = (ask.tree(&acc, "roughness"), ask.tree(&acc, "metallic"));
             let (rn, mn) = (rn.map(fold), mn.map(fold));
+            let (rn, mn) = (
+                rn.as_ref().map(texbake::Shared::new),
+                mn.as_ref().map(texbake::Shared::new),
+            );
             let (rn, mn) = (rn.as_ref(), mn.as_ref());
             mr = (rn.is_some() || mn.is_some()).then(|| {
                 let lin = layout.bake_linear(&acc.tris, |t, p, uv| {
-                    let l = |n: Option<&texbake::TexNode>| {
+                    let l = |n: Option<&texbake::Shared>| {
                         n.map_or(1.0, |n| texbake::luminance(at(n, t, p, uv)))
                     };
                     acc.over("mr", t, p, [0.0, l(rn), l(mn)])
@@ -3481,6 +3501,7 @@ impl SolidPlan {
             });
             normal = ask.tree(&acc, "normal").map(|n| {
                 let n = &fold(n);
+                let n = &texbake::Shared::new(n);
                 let host =
                     layout.bake_normal(&acc.tris, |t, p, uv| texbake::luminance(at(n, t, p, uv)));
                 let Some(d) = &acc.sheet else {
@@ -5742,20 +5763,47 @@ fn write_material_animation(
         }
     }
     buf.flush(doc);
+    report.pointer_channels += channels.len();
+    // The lines of one `clip` are one animation, whatever they move.
+    let all = doc["animations"].as_array_mut().into_iter().flatten();
+    let same = mc
+        .clip
+        .as_ref()
+        .and_then(|c| all.into_iter().find(|a| a["name"] == **c));
+    if let Some(anim) = same {
+        let first = anim["samplers"].as_array().map_or(0, Vec::len);
+        for c in &mut channels {
+            c["sampler"] = (first + c["sampler"].as_u64().unwrap_or(0) as usize).into();
+        }
+        for (key, new) in [("samplers", samplers), ("channels", channels)] {
+            if let Some(list) = anim[key].as_array_mut() {
+                list.extend(new);
+            }
+        }
+        declare_pointers(report, uses_transform);
+        return;
+    }
     let mut anim = serde_json::json!({
-        "name": if mc.once { MATERIAL_ONCE } else { "material" },
+        "name": match &mc.clip {
+            Some(name) => name,
+            None if mc.once => MATERIAL_ONCE,
+            None => "material",
+        },
         "samplers": samplers,
         "channels": channels,
     });
     if mc.once {
         mark_once(&mut anim);
-        report.material_once = true;
+        report.material_once |= mc.clip.is_none();
     }
     match doc["animations"].as_array_mut() {
         Some(a) => a.push(anim),
         None => doc["animations"] = serde_json::json!([anim]),
     }
-    report.pointer_channels += channels.len();
+    declare_pointers(report, uses_transform);
+}
+
+fn declare_pointers(report: &mut ExportReport, uses_transform: bool) {
     let mut declare = |e: &str| {
         if !report.extensions.iter().any(|x| x == e) {
             report.extensions.push(e.into());

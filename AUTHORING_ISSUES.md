@@ -8575,13 +8575,15 @@ A shape of an imported file loses its parts in the same way: the compile gets th
 disk changes. The same model in two files: 6.0 s, now 1.6 s.
 
 **Left.** A corner of the motion (`min`, `max`) in a part with no joint still makes the
-clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
+clip dense: 96 keys for 0.4 s, where a key at each corner is enough. AF-471 has it.
 
 ## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
 
 **Kind:** an open solid, and the next boolean loses the part · Rust kernel · found with a large model (2026-12-31)
 
-**STATUS — OPEN, in work on its own branch.** The plan for AF-312 (`agent-plans/2026-12-30-exact-offset-of-a-cut.md`) does not cover it.
+**STATUS — FIXED (2026-12-31).** The fill of a corner took its side from the mean normal of the faces round it. Where the corner sticks
+out, that points the wrong way. The walk round the corner gives the side now. Blender's cut was right. A cut that opens a closed solid
+is an error now. No mesh of the corpus moves.
 
 ```aitna
 fn oct(a: Scalar, z: Scalar): Surface = polygon([(a - 0.3, -a), (a, 0.3 - a), (a, a - 0.3), (a - 0.3, a), (0.3 - a, a), (-a, a - 0.3), (-a, 0.3 - a), (0.3 - a, -a)]) |> move((0, 0, z))
@@ -8697,8 +8699,8 @@ animate swing_left over 2.4..0 once period: 1
 `check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
 joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
 `animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
-count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
-and a program cannot name its clips yet.
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips:
+`clip lower = { animate swing_left once period: 2 }`. The rule compares lines of one clip, or lines outside the clips.
 
 ## AF-475 — `--params` does not take the name of an option when the param is a number
 
@@ -8739,3 +8741,55 @@ it has the parts that a joint needs and no more, after the same comparisons with
 
 **Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
 parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.
+
+## AF-471 — a corner in the size of a part stops the export, and in its place it makes the clip dense
+
+**Kind:** a refusal with no cause in the model, and too many keys · Rust exporter · found with AF-468 (2026-12-31)
+
+**STATUS — FIXED for the size (2026-12-31), OPEN for the place: it waits for a ruling.** A quick phase such as
+`min(1, max(0, (q - 0.2) / 0.3))` starts and ends with a corner: the speed changes at once. No straight way between two even keys follows it.
+
+- **The size of a part.** The fit of the morph targets halves the spans that are too far off, three times at most. A corner needs more
+  rounds, and each one costs one key there. So the fit goes on while the number of such spans does not grow. Before, the export stopped
+  with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
+- **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
+  such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
+  of the corpus has such a part.
+
+## AF-476 — a pattern has a cut where two charts of a baked raster meet
+
+**Kind:** a visible artifact · the GLB and the bake of the Blender backend · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `atlas.rs::the_margin_of_a_chart_holds_the_field_past_the_edge`.
+
+The unwrap gives each direction of a surface its own chart, so on a rounded body two charts meet in a line. A viewer reads the
+raster with a filter, and at the edge of a chart the filter mixes in the texels of the margin. The margin held a copy of the last
+texels, and not the pattern. So a patch of rust that crosses the line showed a straight cut, one or two texels wide.
+
+Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
+`Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
+
+**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
+plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
+other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
+(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
+AF-259: the separate pieces of a part as charts of their own.
+
+## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
+
+**Kind:** time · the GLB writer · measured on the worn strike craft (`condition: 3`, one core, 2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `texbake.rs::a_shared_expression_gives_the_same_bits`. No byte of a file changes.
+
+A `let` that a design uses in three layers is three equal subtrees after the design runs. The worn hull had 36 pattern leaves, and
+19 of them were different, but the bake found the value of each of the 36 for each sample. `texbake::Shared` finds each distinct
+subtree once. Where a mask is 0, `mix` reads its first operand only.
+
+The search tries the sizes of a raster from the smallest. For each one it made the charts again, with their fold test, and it sorted
+the triangles again. `atlas::Unwrap` and `raster_budget::Surface` hold both for all the sizes. The points of the search now go to all
+the cores, as the texels of a bake do.
+
+| One core | before | after |
+|---|---|---|
+| the search | 3.5 s | 1.8 s |
+| the whole export | 48.4 s | 37.8 s |

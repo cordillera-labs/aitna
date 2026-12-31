@@ -24,7 +24,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `source`       | provenance: source file path (when the caller passes it)            |
 | `param_values` | the param binding this asset was compiled at                        |
 | `params`       | declared param metas `{kind, domain, default}`; a choice set of numbers adds `choice_labels`. A param that picks a named thing has `{kind, domain: null, default, options}`: `kind` is `Material`, `Vec3`, `Solid` or `Shape`, `options` lists the names of the options in the order of the source, and `default` is one of them. A consumer that reads `domain` or a number in `default` must accept this form. |
-| `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
+| `channels`     | `animate` channels: name, mode, domain, period, ease *label*, clip  |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
@@ -187,6 +187,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
     constant, so a reader must take the length by the arc-length law and not by the angle. An
     8.x reader takes the angle, and the follower is at a wrong place of the right curve.
+  - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
+    line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
+    gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
   - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
     declared range that reads a param has its value in this build;
@@ -642,6 +645,12 @@ datum lives, and the field-by-field table are in
   `material_once`. A material property that both kinds drive is in both clips. The two exporters
   (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
   material clips.
+  A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
+  order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
+  and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
+  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
+  animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

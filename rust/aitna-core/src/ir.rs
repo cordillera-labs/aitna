@@ -306,10 +306,10 @@ pub struct JointNode {
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
     pub(crate) dof_scale: f64,
-    /// Not wire data. The `animate` line that the shape of this joint has for it. An
-    /// instance keeps it at each level, so the clip of the outermost shape has it.
+    /// Not wire data. The `animate` lines that the shape of this joint has for it: one, or
+    /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
-    pub(crate) animate: Option<Stamp>,
+    pub(crate) animate: Vec<Stamp>,
     /// Not wire data. The clocks of instances ([`crate::anim::Clock`]) that move the DOF.
     /// `drivers` has the params of the outermost shape only.
     #[serde(skip)]
@@ -327,8 +327,17 @@ pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
 
 impl PartialEq for Stamp {
     fn eq(&self, other: &Stamp) -> bool {
-        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period);
+        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period, s.0.clip.clone());
         of(self) == of(other)
+    }
+}
+
+impl Stamp {
+    /// The line in the host of the instance `name`: its clip has the name of the instance too.
+    pub(crate) fn of_instance(&self, name: &str) -> Stamp {
+        let Some(clip) = &self.0.clip else { return self.clone() };
+        let clip = std::iter::once(name.to_string()).chain(clip.iter().cloned()).collect();
+        Stamp(std::rc::Rc::new(crate::anim::RawAnim { clip: Some(clip), ..(*self.0).clone() }))
     }
 }
 
@@ -554,6 +563,9 @@ pub struct ChannelRec {
     pub period: Option<f64>,
     #[serde(default)]
     pub ease: Option<String>,
+    /// The `clip` that holds the line. The key is absent for a line outside each clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
 }
 
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
