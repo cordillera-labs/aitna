@@ -136,6 +136,21 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   await page.close();
 });
 
+test("another livery of the strike craft shows with no build", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open("strike_craft");
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+  const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
+  const first = await picture();
+  for (const livery of [2, 0]) {
+    await page.evaluate((k) => set("Livery", k), livery);
+    await page.waitForTimeout(1000);
+    assert.equal(await picture() === first, livery === 0, `livery ${livery}`);
+  }
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the crate opens in pieces, and another number of pieces breaks it again", async () => {
   const { page, errors } = await open("breakable_crate");
   const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart")?.textContent.replace(/.*apart/, "").trim())?.[1],
