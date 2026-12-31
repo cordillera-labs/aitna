@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "bored",
+    "free",
+    "solid",
+    "stuck"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/slide_out_of_solid.aitna",
+  "shape": "slide_out_of_solid",
+  "tier": "standard"
+}
