@@ -3451,6 +3451,41 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   every key, so the clip describes the design that the build realizes. The
   channel binding wins over a build value for the same param name.
 
+### 9.3.1 `clip`: the lines that play together
+
+```
+clip wave = {
+  animate shoulder once period: 2
+  animate wrist    pingpong period: 0.5
+}
+clip nod = { animate neck once period: 1 }
+animate fan loop period: 1
+```
+
+(RULED by the user, 2026-12-31.) Let `Q` be the set of all values of the channels, and `q₀` the rest value of
+each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip at a time.
+
+- **At rest.** A channel that `c` does not name stays at `q₀`, for a clip that plays alone.
+- **The time.** With a `once` line, the clip plays ONE time: `T_c` is the longest period of its `once` lines, a shorter
+  `once` line holds its end, and a line that repeats runs until `T_c`, also in the middle of its cycle. A clip with no
+  `once` line repeats, and `T_c` is the common period of its lines. All lines count, whatever they move. A line with no
+  period in a clip that plays one time has `rigmath.DEFAULT_PERIOD`.
+- **The lines outside** give two more motions, `loop` for those that repeat and `once` for the others. `loop` runs under each
+  clip, on its own clock. `once` is a motion of its own and does not run under a clip.
+- **One motion for each joint.** A joint that moves in a clip and outside the clips is `E-ANIM`: the player would give it
+  two motions. That is a joint that both lines name, a param that both name, or a joint whose coupled DOF follows such a param.
+  One joint can have a line in each of many clips.
+- **Names.** The clips of a shape have a namespace of their own. Two clips with one name are `E-NAME`, and so are the names `loop`,
+  `once`, `material` and `material_once`, which the exported file uses for the lines outside.
+- **An instance brings its clips.** The clip `grab` of `part tool = gripper()` is `tool__grab` in the host, at each depth. The
+  copies of one layout share the name, so they play together. A clip of the host that does not name a joint of the instance holds it at
+  rest. As for a line outside a clip, the line of a joint rides the instance, and the line of a param does not. When two
+  clips of the assembly get one name in this way, the build refuses the shape with `E-NAME`.
+- **A `spin` that a clip animates** gets no automatic loop.
+- **What reads them.** The export writes one animation for each clip. The review plays each clip with `loop` under it (`W-CLASH` names the clip).
+  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
+  `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
+
 ### 9.4 Presets are modules, not a feature
 
 There is no preset system: a preset is a named `Ease` value or an animation `fn`

@@ -1434,6 +1434,18 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         triangles, and a count.
         A baked clip (GLB export, tracks) uses the slider values of the build for every OTHER
         param, so `-> az = swivel * k` with `k` at 2 bakes twice the turn.
+clip    clip wave = {                          # one animation of the GLB, with this name
+          animate shoulder once period: 2      # one `animate` on each line, and nothing else
+          animate wrist pingpong period: 0.5
+        }
+        Stands in the body of a shape. One joint can move in many clips, each time in another way:
+        `clip open = { animate lid once period: 1 }`, `clip shut = { animate lid over 1..0 once period: 1 }`
+        (with no `over`: the full range; a range can go down). A joint that a clip does not name is at
+        rest in it. With one `once` line the clip plays one time, and its `loop`/`pingpong` lines run until
+        the longest `once` ends. An `animate` OUTSIDE the clips runs under each of them (`loop`): use it for a
+        fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
+        `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
+        meet in two different clips are no clash. `clip` is no reserved word.
         MATERIAL (appearance) channels ARE animatable in a Blender render and the live view, but NOT in a
         GLB: the export keeps the value at rest and says `W-ANIM-MATERIAL` — a `param` fed into a `finish` material's
         base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
@@ -2118,7 +2130,7 @@ arm = shape {
 `animate NAME` drives the joint NAME, else the param NAME, else the joint whose DOF has
 that name. Write the JOINT name: two joints can have one DOF name, and that is `E-NAME`.
 The name of a coupled DOF (`-> s = grip`) is `E-NAME` too — animate its param.
-Declare an `animate` per channel; all of them play simultaneously. **`over <range>`
+Declare an `animate` per channel; all of them play simultaneously, except in two different `clip` blocks. **`over <range>`
 is OPTIONAL everywhere** — omit it and the channel uses its own declared domain (a
 param's `in lo..hi`, or a joint's DOF range). Use `over` *only* to drive a
 SUB-range; repeating the declared domain earns `I-ANIM-OVER` (drop it).

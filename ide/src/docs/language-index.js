@@ -159,7 +159,7 @@ export const LANGUAGE_PAGES = [
  {
   "name": "export/clips",
   "title": "Clips",
-  "summary": "Put the motion into one clip or into several with their own names, and set how many keys they get.",
+  "summary": "`clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.",
   "also": "animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation"
  },
  {

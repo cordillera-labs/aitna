@@ -1,4 +1,4 @@
-"""The clips of a program: `clip NAME = { animate … }` (operational semantics §9.4).
+"""The clips of a program: `clip NAME = { animate … }` (operational semantics §9.3.1).
 
 A channel is `(name, meta)`, as in `render.resolve_channels`. The `meta` of a line in a clip has
 `clip`, the PATH of the clip: the instances from the root and its name. The Rust twin is

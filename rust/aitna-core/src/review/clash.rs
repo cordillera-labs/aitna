@@ -1174,6 +1174,45 @@ mod tests {
   animate a over 0..0.6 pingpong
 }";
 
+    /// Two arms that meet only when both are out.
+    fn arms(lines: &str) -> String {
+        format!(
+            "t = shape {{
+  part left = box((-0.12, 0, 0), (-0.06, 0.05, 0.05))
+  part right = box((0.06, 0, 0), (0.12, 0.05, 0.05))
+  joint l = slide left to: (segment((0, 0, 0), (0.1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint r = slide right to: (segment((0, 0, 0), (-0.1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  {lines}
+}}"
+        )
+    }
+
+    /// A player runs one clip at a time, with the `loop` lines outside the clips under it.
+    #[test]
+    fn two_clips_never_play_together() {
+        let both = "animate l once period: 2\n  animate r once period: 2";
+        assert_eq!(pairs(&run(&arms(both), Tier::Animation, true)), [("left", "right")]);
+        let apart = "clip a = { animate l once period: 2 }\n  clip b = { animate r once period: 2 }";
+        let r = run(&arms(apart), Tier::Animation, true);
+        assert_eq!((pairs(&r), reasons(&r)), (vec![], vec![]));
+        // each axis of the box is free at the `mechanism` tier
+        assert_eq!(pairs(&run(&arms(apart), Tier::Mechanism, true)), [("left", "right")]);
+
+        for lines in [
+            "clip a = {\n  animate l once period: 2\n  animate r once period: 2\n  }",
+            // the clip is short, and the loop goes on while it holds its end
+            "clip a = { animate l once period: 0.1 }\n  animate r loop period: 4",
+        ] {
+            let r = run(&arms(lines), Tier::Animation, true);
+            assert_eq!(pairs(&r), [("left", "right")], "{lines}");
+            let msg = &r.advisories.iter().find(|a| a.code == "W-CLASH").unwrap().msg;
+            assert!(msg.contains(" in the clip `a`, penetrating"), "{msg}");
+        }
+        // `once` outside the clips does not run under them
+        let alone = "clip a = { animate l once period: 2 }\n  animate r once period: 2";
+        assert_eq!(pairs(&run(&arms(alone), Tier::Animation, true)), []);
+    }
+
     #[test]
     fn an_arm_that_sweeps_through_the_post_fires() {
         for tier in [Tier::Animation, Tier::Mechanism] {

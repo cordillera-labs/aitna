@@ -1795,6 +1795,9 @@ seconds only in the two export bakers (`aitna/bpy/export.py`,
 `anim.rs::build_glb`), whose emitted glTF durations no committed golden
 grades. A wrong periodless duration ships silently.
 
+**Half closed 2026-12-31:** `rust/aitna-wasm/tests/named_clips.rs` reads the key times and the duration of each animation from the GLB of
+the Rust writer, for `clip_probe`. The Blender writer (`aitna/bpy/export.py`) stays without a check.
+
 **Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
 the P-anim-inst report and again at the named-clip landing) grades emitted
 keyframe TIMES — land it when clip work resumes, and this entry closes.

@@ -201,7 +201,7 @@ is normative.
 
 ### export/
 
-- [Clips](export/clips.md): Put the motion into one clip or into several with their own names, and set how many keys they get.
+- [Clips](export/clips.md): `clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
