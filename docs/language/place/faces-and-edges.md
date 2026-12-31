@@ -44,7 +44,7 @@ named_edges = shape {
 - `edges(raw, direction: (0, 0, 1))` is all edges that go that way, and `faces(raw, normal: (0, 0, 1))` all faces that look that way.
 - `faces(part, made: bevel)` is the new faces that a `bevel` made. This gives a worn edge its own [finish](../materials/finish.md).
 - Select on the solid before the cut: `raw |> bevel(edges(raw, …), …)`.
-- **`normal:` in a `map` takes flat faces only.** The wall of a cylinder has no single normal, so `map(faces(rod, normal: (1, 0, 0)))` is an error. A `finish` paints the part of a round wall that looks that way.
+- **`normal:` takes flat faces in a `map`, and pieces of a round wall in a `finish`.** A `map` takes each flat face within 15° of the direction, and no such face is an error. A `finish` paints each piece of the mesh within 33°, so on a cylinder it paints a strip of the wall.
 - `boundary(face)` is the same as `∂ face`.
 
 See also: [Round or bevel the edges](../combine/round-the-edges.md), [Put a part on a face](on-a-face.md).
