@@ -1,17 +1,12 @@
 //! `aitna` — the command-line front-end for the Rust language core.
 //!
 //! The same `aitna-core` crate powers this native binary and the wasm module
-//! (`aitna-wasm`); this is the CLI half of the "drops into both" target. It
-//! currently exposes the front stage (parse); `check` and `ir` land as those
-//! stages are ported.
+//! (`aitna-wasm`); this is the CLI half of the "drops into both" target.
 //!
-//! Usage:
-//!   aitna parse <file>...        parse each file, report OK / the parse error
-//!   aitna parse --json <file>    print the AST as JSON (serde form)
-//!   aitna check <file>...        parse + run the semantic checker
-//!   aitna check --json <file>    one JSON envelope per file (parse + diags)
+//! `help.rs` has the page of each command, and `args.rs` its options.
 
 mod args;
+mod help;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -83,30 +78,16 @@ impl<'a> LineIndex<'a> {
     }
 }
 
+/// The help on stderr, for a command line that names no command.
 fn usage() -> ExitCode {
-    eprintln!(
-        "usage:\n  \
-         aitna parse [--json] <file>...   parse Aitna source (--json: dump the AST)\n  \
-         aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles;\n                                          returns 1 on an error, but 0 with --json: read the envelope)\n  \
-         aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
-         aitna compile [--json] [--params JSON] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
-         aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
-         aitna realize --json [--params JSON] <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n  \
-         aitna measure [--json] [--part NAME]... [--params JSON] <file.aitna>   print where each part is\n                                          (more: aitna measure --help)\n  \
-         aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
-         aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
-         aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
-         aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
-         aitna review --json [--tier=T] [--params JSON] [--timings[=PATH]] <file|dir>   run the build-time geometry review\n                                          (its advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism;\n                                          --clash-samples=N[,M] and --clash-ceiling=V tune W-CLASH)\n  \
-         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--timings[=PATH]]\n  \
-                               export glTF 2.0 with geometry, materials, and animation\n  \
-                               (a part that cannot be written is an error and no file is\n  \
-                               written; --allow-partial writes the other parts)\n  \
-                               (--timings: the stage times as JSON, on stderr or in PATH)\n  \
-         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n  \
-         aitna --version                  print the version\n"
-    );
+    eprint!("{}", help::TOP);
     ExitCode::from(2)
+}
+
+/// A page of the help on stdout: that of the first word that has one, or the first page.
+fn print_help(command: &str) -> ExitCode {
+    print!("{}", help::page(command).unwrap_or_else(|| help::TOP.into()));
+    ExitCode::SUCCESS
 }
 
 /// The stack of the thread that runs a command. The compiler descends once for each nested
@@ -166,27 +147,28 @@ fn run() -> ExitCode {
             println!("aitna {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         },
-        "-h" | "--help" | "help" => |_| {
-            let _ = usage();
-            ExitCode::SUCCESS
+        // `aitna help review` is `aitna review --help`
+        "-h" | "--help" | "help" => |args| match args.files.first() {
+            Some(word) if help::page(word).is_none() => unknown_command(word),
+            word => print_help(word.map_or("", String::as_str)),
         },
-        other => {
-            eprintln!("aitna: unknown command {other:?}");
-            return usage();
-        }
+        other => return unknown_command(other),
     };
     match Args::read(cmd, rest) {
         Err(code) => code,
-        Ok(args) if args.help && cmd == "measure" => {
-            print!("{MEASURE_HELP}");
-            ExitCode::SUCCESS
-        }
-        Ok(args) if args.help => {
-            let _ = usage();
-            ExitCode::SUCCESS
+        Ok(args) if args.help => print_help(cmd),
+        Ok(args) if args.files.is_empty() && !args.has("--tree") && help::page(cmd).is_some() => {
+            eprintln!("aitna {cmd}: name a file, for example `aitna {cmd} model.aitna`. See `aitna {cmd} --help`");
+            ExitCode::from(2)
         }
         Ok(args) => run(&args),
     }
+}
+
+fn unknown_command(word: &str) -> ExitCode {
+    let near = aitna_core::nearest_name(word, help::WORDS).map_or(".".to_string(), |n| format!("; did you mean `{n}`?"));
+    eprintln!("aitna: unknown command {word:?}{near} See `aitna --help`");
+    ExitCode::from(2)
 }
 
 /// `aitna ir <wire.json>...` — read an `aitna_ir` wire file and re-emit it in
@@ -194,9 +176,6 @@ fn run() -> ExitCode {
 fn cmd_ir(args: &Args) -> ExitCode {
     let check = args.has("--check");
     let files = &args.files;
-    if files.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in files {
         let text = match std::fs::read_to_string(path) {
@@ -273,9 +252,6 @@ fn cmd_compile(args: &Args) -> ExitCode {
         return ExitCode::from(2);
     }
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -463,9 +439,6 @@ fn cmd_realize(args: &Args) -> ExitCode {
         return ExitCode::from(2);
     }
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -497,40 +470,10 @@ fn cmd_realize(args: &Args) -> ExitCode {
     }
 }
 
-const MEASURE_HELP: &str = "\
-Print where each part of a model is: its box in the world, what moves it, and where it sits.
-
-usage: aitna measure [--part NAME]... [--params JSON] [--json] <file.aitna>
-
-  --part NAME     only this part. NAME is a part (`flag`), an instance with all its parts (`arm`),
-                  or a part of an instance (`arm.tip`). Give it again for more parts.
-  --params JSON   measure at these values. A name is a param of the shape, or the free value of
-                  a joint (`t`, or `arm.t` in an instance). With no value, it is the model at rest.
-  --json          one JSON object, for a program
-
-examples:
-  aitna measure rig.aitna
-  aitna measure rig.aitna --part arm.tip
-  aitna measure rig.aitna --params '{\"lift\": 0.2, \"arm.t\": 1.5}'
-
-The first table has a row for each part:
-  min, max, size   the box, along the axes of the world
-  moves with       the joint that moves the part
-  sits on          the part that its `attach` or its joint puts it on
-The second table has a row for each `attach`, and for each joint that places a part:
-  at               the point where the part landed
-  faces            the direction that the surface faces there
-  line             the line of the statement in the file
-It leaves out the statements inside an instance.
-
-All lengths are in metres. The boxes come from the mesh, so a round part is a little smaller
-here than its exact shape. The points of the second table are exact.
-";
-
 /// `aitna measure <file.aitna>`: where did each part land?
 fn cmd_measure(args: &Args) -> ExitCode {
     let [file] = args.files.as_slice() else {
-        eprintln!("aitna measure: name one file, for example `aitna measure rig.aitna`. See `aitna measure --help`");
+        eprintln!("aitna measure: name one file and no more. See `aitna measure --help`");
         return ExitCode::from(2);
     };
     let values = match aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")) {
@@ -629,9 +572,6 @@ fn cmd_review(args: &Args) -> ExitCode {
     }
     let mut sink = args.all("--timings").next_back().map(TimingsSink::new);
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     // The envelope is the same bytes with and without `--timings`: the record
     // goes to its own sink, never into the envelope.
     let mut one = |file: &Path, rel: &str| {
@@ -930,9 +870,6 @@ fn realize_file_envelope_impl(path: &Path, rel: &str, params: &str, checked: boo
 /// numbers itself, so there is ONE arithmetic implementation of the metric.
 fn cmd_materials(args: &Args) -> ExitCode {
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -976,9 +913,6 @@ fn cmd_textures(args: &Args) -> ExitCode {
         return cmd_texture_trees(Path::new(file));
     }
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -1492,9 +1426,6 @@ fn materials_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
 /// renames each back to `parts` when it splits the dump.
 fn cmd_dump(args: &Args) -> ExitCode {
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -1940,9 +1871,6 @@ fn cmd_module_info(args: &Args) -> ExitCode {
     // `--json` is required (there is no human-readable form) but accepted as a
     // flag for symmetry with the other subcommands.
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -1984,9 +1912,6 @@ fn cmd_module_info(args: &Args) -> ExitCode {
 /// `animate` channel at all prints nothing — it is not part of the differential.
 fn cmd_anim(args: &Args) -> ExitCode {
     let paths = &args.files;
-    if paths.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in paths {
         let p = Path::new(path);
@@ -2186,9 +2111,6 @@ fn cmd_check(args: &Args) -> ExitCode {
         spec.unwrap_or("all").split(',').map(|s| s.trim().to_string()).collect()
     });
     let files = &args.files;
-    if files.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in files {
         let src = match std::fs::read_to_string(path) {
@@ -2314,9 +2236,6 @@ fn cmd_check(args: &Args) -> ExitCode {
 fn cmd_parse(args: &Args) -> ExitCode {
     let as_json = args.has("--json");
     let files = &args.files;
-    if files.is_empty() {
-        return usage();
-    }
     let mut had_error = false;
     for path in files {
         let src = match std::fs::read_to_string(path) {
@@ -2402,8 +2321,11 @@ fn check_errors(src: &str, path: &str) -> Vec<serde_json::Value> {
 }
 
 fn cmd_export(args: &[String]) -> ExitCode {
+    if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
+        return print_help("export glb");
+    }
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]");
+        eprintln!("aitna export: write the format too: `aitna export glb model.aitna`. See `aitna export glb --help`");
         return ExitCode::from(2);
     }
     let args = match Args::read("export glb", &args[1..]) {
@@ -2411,35 +2333,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     if args.help {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048|4096 | --texel-size LENGTH] [--clip NAME=chan,...] [--keys-per-second N | --keys N] [--params JSON] [--geometry-detail low|standard|high] [--texture-detail low|standard|high] [--merge parts|all|none] [--force] [--allow-partial] [--json] [--timings[=PATH]]\n\n\
-             The export stops when an image that the model uses does not load, when a\n\
-             part cannot be written, and when the source has an error.\n  \
-             --force          export without the images (the missing-texture marker shows), or\n                   \
-             without the exact motion that a GLB cannot show\n  \
-             --allow-partial  export the other parts. It covers lost parts only.\n\
-             No option permits an error in the source.\n\n\
-             --geometry-detail says how near the mesh is to the exact curves. `standard` is the\n\
-             default. `low` lets a facet be 0.02 % of the size of the model away from its curve, and `high`\n\
-             0.005 %. The size is the diagonal of the box around the WHOLE model, so a part that\n\
-             you export alone has another mesh than the same part in a large scene. A part keeps\n\
-             `standard`, and the report names it, when the detail would open or split it, press it\n\
-             into another part by more than that error, or make it flicker against another part.\n\
-             It changes no texture. A `bevel`, a `prism` and the marks of `emboss`, `engrave` and a decal\n\
-             have the same points at each detail.\n\n\
-             --texture-detail says how much of a pattern the textures may lose, in a view where the\n\
-             model is 1500 pixels long. `standard` is the default, `low` gives a smaller file, and\n\
-             `high` larger textures inside the same budget of the file. The report names each material\n\
-             that the budget holds back. It changes no mesh, no picture, and no pattern that repeats on\n\
-             a surface (`uv: chart`). With --texture-size N it chooses each size up to N. --texel-size\n\
-             gives each size, so the two together are an error.\n\n\
-             --merge says which parts of the model share one mesh, so that an engine gets few\n\
-             draws. A part never merges across a joint, and equal materials become one.\n  \
-             parts  the copies inside one named part (the default). A large copy stays apart,\n         \
-             because the copies share their vertices.\n  \
-             all    also the named parts that move together.\n  \
-             none   a node for each part and each copy.\n\
-             A merged node lists its parts in `extras.aitna_merged_parts`.");
-        return ExitCode::SUCCESS;
+        return print_help("export glb");
     }
     let refuse = |why: String| {
         eprintln!("aitna export glb: {why}");
@@ -2527,7 +2421,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         None => texture_size.into(),
     };
     let Some(source) = source else {
-        eprintln!("aitna export glb: source .aitna file required");
+        eprintln!("aitna export glb: name a file, for example `aitna export glb model.aitna`. See `aitna export glb --help`");
         return ExitCode::from(2);
     };
     let output = output.map(str::to_string).unwrap_or_else(|| {

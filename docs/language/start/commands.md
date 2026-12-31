@@ -36,7 +36,7 @@ shelf = shape {
 - The boxes of `measure` come from the mesh, so a round part is a little smaller there than its exact shape. The place of a seat is exact.
 - `--params '{"boards": 5}'` gives other values to the knobs, in the review, in `measure` and in the export.
 - `aitna check --styles` adds advice about names and clear writing.
-- `aitna --version` prints the version, and `aitna --help` all commands.
+- `aitna --version` prints the version, and `aitna --help` all commands. `aitna review --help` explains one command, with its options and examples.
 
 **You got a code that you do not know?** Search the pages of `errors/`: `grep -rl "W-OVERLAP" docs/language/errors`.
 
