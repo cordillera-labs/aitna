@@ -74,6 +74,8 @@ export function realizeReply(out) {
       advisories,
       target: review.target || null,
       animation: review.animation || null,
+      // At `low` and `high`: the error, and each part that keeps the mesh of `standard`.
+      quality: review.quality || null,
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
       // Each image that does not load, with the parts and channels that use it.
