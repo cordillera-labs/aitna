@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cabin",
+    "cable"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hung_from_curve_probe.aitna",
+  "shape": "hung_from_curve_probe",
+  "tier": "mechanism"
+}

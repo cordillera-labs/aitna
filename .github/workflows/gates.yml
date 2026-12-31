@@ -13,9 +13,13 @@ on:
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
+      - 'docs/language/together/**'   # their programs are in the fixed set
+      - 'giwri.toml'
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 

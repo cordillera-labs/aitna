@@ -373,6 +373,28 @@ fn the_programs_that_lose_a_part_are_refused() {
     }
 }
 
+/// A mark beside its face is a warning of the export, and not only of the review (AF-463).
+#[test]
+fn a_mark_on_no_face_is_never_silent() {
+    let src = |at: &str| {
+        format!(
+            "a = shape {{\n  part p = cube(1)\n  surface m = disc(0.1) on (planar(normal: (0, 0, 1)) on p) \
+             @ {at}\n  finish m with: material(base_colour: (1, 0, 0))\n}}"
+        )
+    };
+    let (ok, said, glb) = export_source("mark_beside", &src("(1.4, 0.5)"), &[]);
+    assert!(
+        ok && glb.is_some(),
+        "a warning does not stop the export: {said}"
+    );
+    assert!(
+        said.contains("warning W-FINISH-EMPTY: the mark on 'p' lies on no face"),
+        "{said}"
+    );
+    let (_, said, _) = export_source("mark_on", &src("center"), &[]);
+    assert!(!said.contains("warning"), "{said}");
+}
+
 /// The checker does not know the sort of a closure binder. The export still refuses a moved
 /// point there, and does not leave it in its place (AF-221).
 #[test]
@@ -1435,6 +1457,24 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     );
     assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // Two equal materials share one raster. Each one has the loss of it, and no warning.
+    let two = text.replace("let steel:", "let iron: Material = STEEL\n let steel:");
+    let steel = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("let steel: Material = "));
+    let two = two.replace("STEEL", steel.unwrap()).replacen(
+        "finish body with: steel",
+        "part copy = cube((0.4, 0.3, 0.01)) |> move((1, 0, 0))
+           finish body with: steel
+           finish copy with: iron",
+        1,
+    );
+    std::fs::write(&source, two).unwrap();
+    let (ok, copies, err) = export(&[]);
+    assert!(ok && !err.contains("W-TEX-DENSITY"), "{err}");
+    let rows = copies["texture_bake"]["atlases"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{copies}");
+    assert!(rows.iter().all(|r| r["loss"].is_number()), "{copies}");
     // A noise with contrast on 12 plates: no raster holds it, and the export says it.
     let plates: String = (0..12)
         .map(|i| {

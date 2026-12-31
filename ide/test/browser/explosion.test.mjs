@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openCup, type } from "./design.mjs";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openModel, siteModel, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -83,7 +83,7 @@ test("an edit makes the pieces again, and no break has no slider", async (t) => 
 
 test("another paint is on the pieces at once, and the exact build breaks nothing again", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "breakable_crate.aitna", "breakable_crate");
+  await openModel(page, "crate", siteModel("crate"));
   const ready = () => page.waitForFunction(() => {
     const t = window.__ideTest;
     return t.instantTest().sliders.includes("paint") && !t.instantTest().shown && !t.isBuilding()

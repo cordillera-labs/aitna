@@ -1,0 +1,6 @@
+{
+  "in": [
+    "assets"
+  ],
+  "rel": "aitna/eval/programs/clock_in_nested_paint_probe.aitna"
+}

@@ -1,0 +1,10 @@
+# A pattern on a small part: by the chart of a round wall, and by box on a cap and on a bevelled foot. The patterns are cheap
+# ones: the comparison calculates each texel in Python, and a noise takes five times as long. `texture_equiv.py` has a case for each pattern.
+baked_paint_probe = shape {
+  part tank = cyl(0.05, 0.1)
+  part cap = sphere(0.05) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0)) |> move((0, 0, 0.05))
+  part foot = cube(0.06) |> bevel(0.01) |> move((0.2, 0, 0))
+  finish tank with: material(base_colour: (0.6, 0.61, 0.63), roughness: 0.55)
+  finish (cylindrical on tank) with: material(base_colour: texture(pattern: wave, scale: 6, range: (0.42, 0.78)), roughness: 0.5) uv:chart
+  finish [cap, foot] with: material(base_colour: texture(pattern: checker, pitch: 0.02, colours: [(0.55, 0.55, 0.55), (0.3, 0.3, 0.3)]), roughness: 0.95) uv:box
+}

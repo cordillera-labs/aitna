@@ -1,0 +1,33 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/no_copies_on_face_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "p": {
+      "slots": [
+        {
+          "area": 6.0,
+          "area_fraction": 1.0,
+          "name": "p_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.200000003,
+              0.200000003,
+              0.200000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 6.0
+    }
+  },
+  "shape": "no_copies_on_face_probe"
+}

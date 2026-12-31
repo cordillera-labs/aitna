@@ -1,8 +1,0 @@
-{
-  "baked": "1953c5f3b9737ec9:9ccd1c71c8cb9e70716bf0935064041f6668186c8cb1d48ee5d53fcd15262797",
-  "in": [
-    "assets"
-  ],
-  "input_hash": "9ccd1c71c8cb9e70716bf0935064041f6668186c8cb1d48ee5d53fcd15262797",
-  "rel": "aitna/eval/programs/offset_probe.aitna"
-}

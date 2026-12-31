@@ -11,8 +11,8 @@ Two rules keep it honest:
     kernel fails on it. The lane (`grammar_freeze/generative.py`) pins such a gap.
   * `@` with a point and with a range occurs on each value that has a length or a chart.
 
-`fuzz.generate` gives the odd seeds to this module. `fuzz.COVERAGE_OPS` is derived from
-`vocab.py`, so a new word that neither generator writes makes the coverage audit red.
+`fuzz.generate` gives the odd seeds to this module. A statement that needs more than one value
+of a sort is a row of the table in `fuzz_forms`. `fuzz_coverage` finds a word that no program has.
 """
 from __future__ import annotations
 
@@ -100,7 +100,8 @@ def pose(r) -> str:
     """One transform, with its pipe, or none."""
     return r.choice(["", "", f" |> move({vec(r)})", f" |> rotx({angle(r)})",
                      f" |> rotz({angle(r)})", f" |> rotate({angle(r)}, (1, 1, 0))",
-                     f" |> roty({angle(r)}, about: center)"])
+                     f" |> rot{r.choice('xyz')}({angle(r)}, about: {r.choice(['center', 'origin', '(0.1, 0.2, 0)'])})",
+                     f" |> rotate({angle(r)}, (0, 1, 1), about: center)"])
 
 
 # --------------------------------------------------------------------------------- paths
@@ -110,20 +111,23 @@ def open_path(r) -> str:
         lambda: f"polyline([(0, 0, 0), ({lit(r, 0.3, 0.6)}, 0, 0.1), ({lit(r, 0.7, 1.2)}, {lit(r, 0.2, 0.6)}, 0.3)])",
         lambda: f"catmull([(0, 0, 0), ({lit(r, 0.3, 0.6)}, 0.1, 0.2), ({lit(r, 0.8, 1.2)}, 0, {lit(r, 0.2, 0.6)})])",
         lambda: f"arc((0, 0, 0), {num(r, 0.4, 0.8)}, 0, {angle(r, 40, 250)})",
+        lambda: f"elbow(from: (0, 0, 0), via: ({lit(r, 0.3, 0.6)}, 0, 0.1), to: ({lit(r, 0.7, 1)}, {lit(r, 0.3, 0.6)}, 0.3)"
+                f"{r.choice(['', f', fillet: {lit(r, 0.05, 0.15)}'])})",
     ])()
 
 
 def closed_path(r) -> str:
     return r.choice([lambda: f"circle({num(r, 0.3, 0.6)})",
-                     lambda: f"rect({num(r, 0.4, 0.9)}, {num(r, 0.4, 0.9)})"])()
+                     lambda: f"rect({num(r, 0.4, 0.9)}, {num(r, 0.4, 0.9)})",
+                     lambda: f"boundary({simple_region(r)})"])()
 
 
 def solid_edge(r, host: str) -> str:
     """An edge set of the solid `host`."""
     n, m = r.sample(["(0, 0, 1)", "(1, 0, 0)", "(0, 1, 0)"], 2)
     face = f"(planar(normal: {n}) on {host})"
-    return r.choice([f"edges({host}, normal: {n})", f"edges({host}, direction: {n})",
-                     f"∂ {face}", f"((∂ {face}) ∩ (∂ (planar(normal: {m}) on {host})))"])
+    return r.choice([f"edges({host}, normal: {n})", f"(edges(normal: {n}) from {host})", f"edges({host}, direction: {n})",
+                     f"∂ {face}", f"boundary({face})", f"((∂ {face}) ∩ (∂ (planar(normal: {m}) on {host})))"])
 
 
 def path(r) -> str:
@@ -193,12 +197,12 @@ def eased(r) -> str:
     if k < 0.3:
         return f"({host} |> {op}({w}))"
     if k < 0.4:
-        return f"({host} |> bevel({w}, segments: {r.randint(1, 4)}))"
+        return f"({host} |> bevel({w}, {r.choice(['segments', 'cuts'])}: {r.randint(1, 4)}))"
     edge = solid_edge(r, host)
     if k < 0.6:
         a, b = band(r)
         edge = f"({edge} @ {a}..{b})"
-    return f"({host} |> {op}({edge}, radius: {w}))"
+    return f"({host} |> {op}({edge}, {r.choice(['radius', 'radius', 'fillet'])}: {w}))"
 
 
 def boolean(a: str, op: str, b: str) -> str:
@@ -213,7 +217,8 @@ def solid(r, d=2) -> str:
         lambda: prim(r),
         lambda: boolean(solid(r, d - 1), r.choice(["∪", "∖", "∩", "union", "difference", "intersect"]),
                         solid(r, d - 1)),
-        lambda: f"weld([{solid(r, 0)}, {solid(r, 0)} |> move({vec(r)})], fillet: {lit(r, 0.08, 0.15)})",
+        lambda: f"{r.choice(['weld', 'fuse'])}([{solid(r, 0)}, {solid(r, 0)} |> move({vec(r)})]"
+                f"{r.choice(['', f', fillet: {lit(r, 0.08, 0.15)}'])})",
         lambda: f"hull([{solid(r, 0)}, {solid(r, 0)}{pose(r)}, ({lit(r, 0.5, 1)}, 0, 0.5)])",
         lambda: loft_n(r),
         lambda: eased(r),
@@ -223,7 +228,7 @@ def solid(r, d=2) -> str:
         lambda: f"(sweep(disc({lit(r, 0.02, 0.06)})) along {path(r)})",
         lambda: f"(sweep(disc(0.02)) along {solid_edge(r, edged(r))})",
         lambda: f"(quad({lit(r, 0.1, 0.3)}, {lit(r, 0.2, 0.6)}) |> rotx(90°) |> move(({lit(r, 0.4, 0.7)}, 0, 0)) |> revolve({angle(r, 60, 360)}))",
-        lambda: f"({solid(r, d - 1)} ∩ halfspace(plane(normal: {vec(r, 1)}, at: {vec(r, 0.1)})))",
+        lambda: f"({solid(r, d - 1)} ∩ halfspace({r.choice(['plane(normal: {}, at: {})', 'normal: {}, at: {}']).format(vec(r, 1), vec(r, 0.1))}))",
         lambda: f"(map(faces({edged(r)}, normal: (0, 0, 1))) of {{ f -> f |> thicken({lit(r, 0.02, 0.08)}) }})",
         lambda: f"({solid(r, 0)}{pose(r)})",
         lambda: f"({prim(r)} ∪ ∅)",
@@ -257,7 +262,8 @@ def patch(r) -> str:
 def frame(r) -> str:
     """A Frame, from each value that gives one."""
     return r.choice([
-        lambda: f"pivot({vec(r)}, about: (0, 1, 1))",
+        lambda: f"pivot({vec(r)}, {r.choice(['about', 'normal'])}: (0, 1, 1))",
+        lambda: f"frame(origin: {r.choice([vec(r), 'point(0.1, 0.2, 0.3)'])}, normal: {vec(r, 1)}{r.choice(['', ', up: (0.2, 0.3, 1)'])})",
         lambda: f"({patch(r)} @ ({lit(r, 0.2, 0.8)}, {lit(r, 0.2, 0.8)}))",
         lambda: f"({patch(r)} @ center)",
         lambda: f"({path(r)} @ {lit(r, 0.1, 0.9)})",
@@ -332,7 +338,7 @@ def linked(r, depth: int) -> str:
 # ---------------------------------------------------------------------------- appearance
 def field(r) -> str:
     """A scalar texture."""
-    leaf = f"pattern({r.choice(['checker', 'grid', 'noise', 'dots', 'wave'])}, scale: {r.randint(3, 9)})"
+    leaf = f"pattern({r.choice(['checker', 'grid', 'noise', 'dots', 'wave', 'voronoi', 'gradient'])}, scale: {r.randint(3, 9)})"
     return r.choice([leaf, f"smoothstep({leaf}, 0.3, 0.7)", f"clamp({leaf}, 0.2, 0.8)",
                      f"remap({leaf}, 1, 0)", f"0.5 * {leaf}"])
 
@@ -477,7 +483,9 @@ def generate(seed: int) -> tuple[str, str]:
         word = "turn" if kind in ("hinge", "spin") else "slip"
         out.append(f"joint j = {kind} arm to:({to}) -> {dof}")
         if kind != "spin":
-            out.append(f"animate {word} {r.choice(['loop', 'pingpong', 'once'])} period: {lit(r, 1, 4)}")
+            from .fuzz_forms import ease
+            how = r.choice(["", f" ease: {ease(r)}"])
+            out.append(f"animate {word} {r.choice(['loop', 'pingpong', 'once'])} period: {lit(r, 1, 4)}{how}")
     if r.random() < 0.4:                                    # finishes, on a part or a face
         out.append(f"finish p0 with: {paint(r)}")
         if r.random() < 0.5:
@@ -490,5 +498,8 @@ def generate(seed: int) -> tuple[str, str]:
     finish_lists(seed, out)
     picks(seed, head, out)
     defaults(seed, head, out)
+    from .fuzz_forms import forms
+    forms(seed, head, out)
+    head.sort(key=lambda h: not h.startswith("import "))        # the imports come first
     body = "\n".join(out).replace("\n", "\n  ")
     return name, "\n\n".join([*head, f"{name} = shape {{\n  {body}\n}}"]) + "\n"

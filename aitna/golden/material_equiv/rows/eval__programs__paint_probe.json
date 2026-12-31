@@ -1,0 +1,8 @@
+{
+  "baked": "72cff3045ceadc79:597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "72cff3045ceadc79:597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
+  "rel": "aitna/eval/programs/paint_probe.aitna"
+}
