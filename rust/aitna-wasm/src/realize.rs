@@ -40,9 +40,11 @@ use aitna_core::anim::{
     MAX_KEYS, PREVIEW_KEYS,
 };
 use aitna_core::ast::StmtKind;
+use aitna_core::detail::Quality;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::{Mesh, Placed};
+use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::rigmath::{Joint, JointKind};
 use aitna_core::shape_motion::Morph;
 use wasm_bindgen::prelude::*;
@@ -208,6 +210,7 @@ pub fn realize_glb(
             prof,
             aitna_core::texbake::TexRes::Auto,
             keys,
+            Quality::Standard,
         )
     })
 }
@@ -263,6 +266,7 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
+            Quality::Standard,
         )
     })
 }
@@ -300,6 +304,7 @@ fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
 /// source directory for local image paths and a bounded procedural bake size.
 /// Browser-facing APIs remain unchanged (and do not gain host filesystem I/O).
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(clippy::too_many_arguments)]
 pub fn realize_glb_native(
     src: &str,
     path: &str,
@@ -308,6 +313,7 @@ pub fn realize_glb_native(
     profile: Option<String>,
     texture_size: impl Into<aitna_core::texbake::TexRes>,
     keys_json: Option<String>,
+    quality: Quality,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -345,6 +351,7 @@ pub fn realize_glb_native(
             prof,
             texture_size,
             keys,
+            quality,
         )
     })
 }
@@ -466,11 +473,13 @@ fn realize_envelope(
     prof: &'static Profile,
     texture_size: aitna_core::texbake::TexRes,
     keys: KeyRate,
+    quality: Quality,
 ) -> RealizeOut {
     let build = match aitna_core::picks::open(src, path, None, params_json, base_dir, resolver) {
         Ok(b) => b,
         Err(e) => return fail(e.to_string()),
     };
+    let asked = resolver;
     let (prog, params, resolver) = (build.program, &build.params, &build.resolver);
     let Some(entry) = entry_index(&prog, path) else {
         return fail(NO_ENTRY.into());
@@ -480,24 +489,81 @@ fn realize_envelope(
         Ok(ir) => ir,
         Err(msg) => return fail(msg),
     };
-    let real = realize_parts(&ir, body, src, base_dir, realize_shaded);
-    let anim = bake_animation(
-        name,
-        body,
-        src,
-        path,
-        params,
-        &prog,
-        base_dir,
-        resolver,
-        &ir,
-        clip_specs,
-        keys,
-        prof.morph_targets,
-    );
+    // The quality of the mesh and the size of the textures are two options. An automatic size reads
+    // the mesh, so `low` and `high` take the sizes that `standard` has.
+    let sized = quality != Quality::Standard
+        && texture_size.chooses()
+        && ir.finishes.iter().any(has_texture);
+    // a program does not go to another thread, so that one reads the source again
+    let (root, overlays, library) = (&asked.import_root, &asked.overlays, &asked.library);
+    let plain_columns = move || {
+        let resolver = aitna_core::modules::Resolver {
+            import_root: root.clone(),
+            overlays: overlays.clone(),
+            library: *library,
+            ..Default::default()
+        };
+        let build =
+            aitna_core::picks::open(src, path, None, params_json, base_dir, &resolver).ok()?;
+        let (name, body) = shape_at(&build.program, entry_index(&build.program, path)?);
+        let ir = compile_entry(
+            name,
+            body,
+            src,
+            path,
+            &build.params,
+            &build.program,
+            base_dir,
+            &build.resolver,
+        )
+        .ok()?;
+        mesh_cache::begin_build();
+        let plain = realize_parts(
+            &ir,
+            body,
+            src,
+            base_dir,
+            mesh_cache::realize_part_cached,
+            &Fineness::default(),
+        );
+        Some(solid_plan(&plain.parts, base_dir, texture_size, prof.textures).columns())
+    };
+    let ((anim, real), fixed) = beside(sized, plain_columns, || {
+        let anim = bake_animation(
+            name,
+            body,
+            src,
+            path,
+            params,
+            &prog,
+            base_dir,
+            resolver,
+            &ir,
+            clip_specs,
+            keys,
+            prof.morph_targets,
+        );
+        let sizes = anim
+            .clips
+            .iter()
+            .flat_map(|c| &c.shapes)
+            .map(|t| t.morph.part.as_str())
+            .collect();
+        let at = Fineness { quality, sizes };
+        let real = realize_parts(&ir, body, src, base_dir, realize_shaded, &at);
+        (anim, real)
+    });
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
+    let warm = fixed.flatten().map(|fixed| {
+        let plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
+        BakeWarm {
+            plan: SolidPlan { fixed, ..plan },
+            uv_unit: uv_units(&real.parts),
+            memo: HashMap::new(),
+        }
+    });
     assemble(
         &ir.shape,
         &real,
@@ -507,8 +573,55 @@ fn realize_envelope(
         prof,
         texture_size,
         !clip_specs.is_empty(),
-        None,
+        warm,
     )
+}
+
+/// Does a channel of a material in `v` have a pattern or a picture? A plain value is no object.
+fn has_texture(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Object(m) => {
+            let channels = ["base_colour", "metallic", "roughness", "emission", "normal"];
+            channels
+                .iter()
+                .any(|k| m.get(*k).is_some_and(serde_json::Value::is_object))
+                || m.values().any(has_texture)
+        }
+        serde_json::Value::Array(a) => a.iter().any(has_texture),
+        _ => false,
+    }
+}
+
+/// `main()`, and `side()` when `wanted`, on another core where there is one.
+fn beside<A, B: Send>(
+    wanted: bool,
+    side: impl FnOnce() -> B + Send,
+    main: impl FnOnce() -> A,
+) -> (A, Option<B>) {
+    if !wanted {
+        return (main(), None);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // the realizer goes down one level for each nested value
+        const STACK: usize = 256 << 20;
+        std::thread::scope(|s| {
+            let side = std::thread::Builder::new()
+                .stack_size(STACK)
+                .spawn_scoped(s, side)
+                .expect("a thread starts");
+            let main = main();
+            (
+                main,
+                Some(side.join().unwrap_or_else(|e| std::panic::resume_unwind(e))),
+            )
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let side = side();
+        (main(), Some(side))
+    }
 }
 
 /// The refusal for a program with no shape to realize.
@@ -586,6 +699,8 @@ struct Realized {
     parts: Vec<PartOut>,
     finish_notes: Vec<serde_json::Value>,
     review_parts: Vec<serde_json::Value>,
+    /// The error of `--quality low` or `high`, and the parts that took `standard`.
+    detail: ExportDetail,
     /// The `# aitna-ignore` directives of the source.
     sup: aitna_core::suppress::Suppressions,
 }
@@ -605,10 +720,69 @@ fn realize_shaded(
     curves: &[aitna_core::geo::Curve],
 ) -> Result<Option<Shaded>, String> {
     let placed = aitna_core::realize::realize_part_in(geo, curves, &mut |_, make| make())?;
-    Ok(placed.map(|p| {
-        let normals = aitna_core::shade::corner_normals(&p.mesh);
-        (p, normals)
-    }))
+    Ok(placed.map(shaded))
+}
+
+fn shaded(p: Placed) -> Shaded {
+    let normals = aitna_core::shade::corner_normals(&p.mesh);
+    (p, normals)
+}
+
+/// The quality of an export, and the parts whose size moves in a clip.
+#[derive(Default)]
+struct Fineness<'a> {
+    quality: Quality,
+    sizes: BTreeSet<&'a str>,
+}
+
+/// The meshes of an export at `low` or `high`, one for each part that takes its own. The others
+/// take `standard`, and [`ExportDetail`] has the reason. Empty at `standard`.
+#[allow(clippy::type_complexity)]
+fn export_meshes(
+    ir: &aitna_core::ir::AssetIR,
+    body: &[aitna_core::ast::Stmt],
+    at: &Fineness<'_>,
+) -> (ExportDetail, Vec<Option<Result<Option<Shaded>, String>>>) {
+    // The bundle of `<aitna-view>` makes `standard` only. The comparison needs the review, which is
+    // 70 kB of that bundle (brotli).
+    if cfg!(not(feature = "editor")) {
+        return Default::default();
+    }
+    let Some(plain) = Plain::of(ir, at.quality) else {
+        return Default::default();
+    };
+    // Equal shapes are made one time, which pays for a part of the comparison. The narrowest cut of
+    // a shape belongs to each copy.
+    let mut known: HashMap<Vec<u8>, (aitna_core::realize::Realized, Cut)> = HashMap::new();
+    let mut made = Vec::with_capacity(ir.parts.len());
+    for p in &ir.parts {
+        let mut cut = None;
+        let shaded = std::panic::AssertUnwindSafe(|| {
+            let placed =
+                aitna_core::realize::realize_part_in(&p.geo, &p.curves, &mut |key, make| {
+                    let key = key();
+                    let kept = known.entry(key).or_insert_with(|| with_cut(make));
+                    cut = kept.1;
+                    kept.0.clone()
+                })?;
+            Ok(placed.map(shaded))
+        });
+        let mesh = aitna_core::detail::run(Some(plain.detail), || std::panic::catch_unwind(shaded));
+        made.push((mesh, cut));
+    }
+    let mut meshes = Vec::with_capacity(made.len());
+    for (made, cut) in &made {
+        meshes.push(match made {
+            Ok(Ok(Some((placed, _)))) => Some((&placed.mesh, *cut)),
+            _ => None,
+        });
+    }
+    let detail = plain.compare(ir, body, &meshes, &at.sizes);
+    let mut meshes = Vec::with_capacity(made.len());
+    for (p, (made, _)) in ir.parts.iter().zip(made) {
+        meshes.push(made.ok().filter(|_| detail.of(&p.id).is_some()));
+    }
+    (detail, meshes)
 }
 
 /// Realize every part of `ir` and apply its finishes. `body` and `src` are
@@ -619,6 +793,7 @@ fn realize_parts(
     src: &str,
     base_dir: Option<&Path>,
     realize_part: RealizePart,
+    at: &Fineness<'_>,
 ) -> Realized {
     // The rig's REST pose is no longer baked into the vertices: it rides the
     // glTF node tree instead (see [`build_glb`]), which is what lets an
@@ -639,23 +814,31 @@ fn realize_parts(
         })
         .collect();
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    let (detail, mut meshes) = export_meshes(ir, body, at);
     // Realize in the part's OWN frame first. Every finish selector resolves on
     // the LOCAL mesh — the reference paints before the rig poses anything — so
     // the rest-pose transform lands only after `apply_finishes` has run.
-    for p in &ir.parts {
+    for (i, p) in ir.parts.iter().enumerate() {
         let name = p.id.replace("::", "__");
-        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _t =
-                aitna_core::timings::span_labelled(aitna_core::timings::Stage::Realize, || {
-                    p.id.clone()
-                });
-            realize_part(&p.geo, &p.curves)
-        }))
-        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
-        .and_then(|got| match &got {
-            Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
-            _ => Ok(got),
-        });
+        let made = meshes.get_mut(i).and_then(Option::take);
+        let realized = made
+            .map(Ok)
+            .unwrap_or_else(|| {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _t = aitna_core::timings::span_labelled(
+                        aitna_core::timings::Stage::Realize,
+                        || p.id.clone(),
+                    );
+                    aitna_core::detail::run(detail.of(&p.id), || realize_part(&p.geo, &p.curves))
+                }))
+            })
+            .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
+            .and_then(|got| match &got {
+                Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => {
+                    Err(NO_NUMBER.into())
+                }
+                _ => Ok(got),
+            });
         match realized {
             Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
@@ -776,6 +959,7 @@ fn realize_parts(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup: aitna_core::suppress::Suppressions::scan(src),
     }
 }
@@ -1077,6 +1261,7 @@ fn assemble(
         parts,
         finish_notes,
         review_parts,
+        detail,
         sup,
     } = real;
     let Animation {
@@ -1104,6 +1289,14 @@ fn assemble(
         "shape": shape,
         "parts": review_parts,
     });
+    if let Some(d) = detail.detail {
+        let plain: Vec<_> = detail
+            .plain
+            .iter()
+            .map(|(p, why)| serde_json::json!({ "part": p, "reason": why }))
+            .collect();
+        review["quality"] = serde_json::json!({ "error": d.eps, "standard_parts": plain });
+    }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
     // DECISIONS contract). `extensions` is what the file declares in
     // `extensionsUsed`; `pointer_channels` counts the animation channels only a
@@ -2849,7 +3042,13 @@ struct SolidPlan {
     budget: aitna_core::raster_budget::Budget,
     /// The automatic sizes, once they are chosen ([`SolidPlan::choose`]).
     chosen: Option<Chosen>,
+    /// The columns that a slot must take, by name ([`SolidPlan::columns`] of `standard`).
+    fixed: HashMap<String, Columns>,
 }
+
+/// The columns of an automatic raster, whether they are over the first size that
+/// [`SolidPlan::choose`] tries, and the loss at that size.
+type Columns = (u32, bool, f64);
 
 /// The automatic sizes of the SOLID rasters of one file ([`SolidPlan::choose`]).
 struct Chosen {
@@ -2857,6 +3056,7 @@ struct Chosen {
     layouts: HashMap<String, aitna_core::atlas::Atlas>,
     /// The loss of each slot at its size, by name.
     loss: BTreeMap<String, f64>,
+    columns: HashMap<String, Columns>,
     /// The slots that the budget holds below the size they ask for, by name: the columns
     /// and the rows of that size.
     refused: BTreeMap<String, (u32, u32)>,
@@ -3183,6 +3383,7 @@ fn solid_plan(
             .sqrt(),
         budget,
         chosen: None,
+        fixed: HashMap::new(),
     }
 }
 
@@ -3270,10 +3471,13 @@ impl SolidPlan {
                 format!("size:{name}")
             });
             let surface = rb::Surface::new(&acc.tris);
+            let fixed = self.fixed.get(name).copied();
             let level = |lay: &atlas::Atlas| {
-                let (mut loss, mut images) = (0.0f64, 0);
+                let (mut loss, mut images) = (fixed.map_or(0.0f64, |f| f.2), 0);
                 fields(acc, &ask, &mut |f| {
-                    loss = loss.max(rb::loss(&surface, &lay.texel, pixel, f));
+                    if fixed.is_none() {
+                        loss = loss.max(rb::loss(&surface, &lay.texel, pixel, f));
+                    }
                     images += 1;
                 });
                 rb::Level {
@@ -3289,19 +3493,11 @@ impl SolidPlan {
             let mut lay = atlas::Atlas::layout_sketch(
                 &charts,
                 &ask.density,
-                None,
+                fixed.filter(|f| !f.1).map(|f| f.0),
                 self.texture_size.limit(texbake::AUTO_MAX_PX),
             );
             lay.pattern_held = (lay.scale / need).min(1.0);
-            let mut row = Row {
-                name,
-                levels: vec![level(&lay)],
-                layouts: vec![lay],
-            };
-            let mut px = 2 * row.layouts[0].size;
-            while row.levels.last().is_some_and(|l| l.loss > budget.loss)
-                && px <= texbake::FINE_MAX_PX
-            {
+            let grown = |px: u32| {
                 let mut lay = atlas::Atlas::grown(
                     &charts,
                     &axes,
@@ -3310,6 +3506,22 @@ impl SolidPlan {
                     px.min(texbake::FINE_MAX_ROWS),
                 );
                 lay.pattern_held = (lay.scale / need).min(1.0);
+                lay
+            };
+            if let Some((px, true, _)) = fixed {
+                lay = grown(px);
+            }
+            let mut row = Row {
+                name,
+                levels: vec![level(&lay)],
+                layouts: vec![lay],
+            };
+            let mut px = 2 * row.layouts[0].size;
+            while fixed.is_none()
+                && row.levels.last().is_some_and(|l| l.loss > budget.loss)
+                && px <= texbake::FINE_MAX_PX
+            {
+                let lay = grown(px);
                 row.levels.push(level(&lay));
                 row.layouts.push(lay);
                 px *= 2;
@@ -3337,6 +3549,7 @@ impl SolidPlan {
         let mut out = Chosen {
             layouts: HashMap::new(),
             loss: BTreeMap::new(),
+            columns: HashMap::new(),
             refused: BTreeMap::new(),
             memory: spent.memory,
             file: spent.file,
@@ -3349,9 +3562,27 @@ impl SolidPlan {
                     .insert(r.name.clone(), (r.layouts[j].size, r.layouts[j].rows));
             }
             let lay = r.layouts.into_iter().nth(at).expect("a level has a layout");
+            out.columns
+                .insert(r.name.clone(), (lay.size, at > 0, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
         self.chosen = Some(out);
+    }
+
+    /// The columns that [`SolidPlan::choose`] gives each slot. A slot has the ones of the first
+    /// slot of its group, which pays for the bake.
+    fn columns(&mut self) -> HashMap<String, Columns> {
+        self.choose();
+        let Some(chosen) = &self.chosen else {
+            return HashMap::new();
+        };
+        let of = |n: &String| self.group.get(n);
+        let payer = |n: &String| self.pending.keys().find(|p| of(p) == of(n));
+        let size = |n: &String| chosen.columns.get(payer(n)?).copied();
+        self.pending
+            .keys()
+            .filter_map(|n| Some((n.clone(), size(n)?)))
+            .collect()
     }
 
     /// Bake every slot that still waits.
@@ -6019,7 +6250,7 @@ mini = shape {{
             &resolver,
         )
         .unwrap();
-        let real = realize_parts(&ir, body, src, None, realize_shaded);
+        let real = realize_parts(&ir, body, src, None, realize_shaded, &Fineness::default());
         let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto, budget);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();
