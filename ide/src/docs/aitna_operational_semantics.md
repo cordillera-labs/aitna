@@ -542,7 +542,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       at most 40°, and no cut on it) are one wall, and the cut moves the outline of the
                       whole wall. A step of a curve in the outline can vanish. That is no limit. Two cases keep
                       the outline of each flat facet: a wall where the new outline does not fit, and
-                      a cut that ends at an edge that stays sharp. Then the message also says if a facet
+                      a cut that ends inside a wall (at the end of a selection, or where a seam gets
+                      flatter than 40°). Then the message also says if a facet
                       of a curve is the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in

@@ -7264,8 +7264,8 @@ source now has the width that is built.
 **Kind:** a wrong surface · both kernels · found with a picture of AF-310 (2026-12-30)
 
 **STATUS — FIXED (2026-12-31), in both kernels,** by the same change as AF-310. 240 random levers have the whole width on both sides of
-the seam, with no fold and no message. Before, 15 of 240 had it. One limit stays: a cut of selected edges that ends at an edge that stays
-sharp keeps the old rule and its message (AF-482).
+the seam, with no fold and no message. Before, 15 of 240 had it. One limit stays: a cut that ends inside a curved wall, at the end of a
+selection or where a seam gets flatter than 40°, keeps the old rule and its message (AF-482).
 
 **What happens.** The bar is lower than the hub, so its corner ends inside the wall:
 
@@ -8376,7 +8376,7 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
-## AF-482 — a cut of selected edges beside a curved wall keeps the old rule
+## AF-482 — a cut that ends inside a curved wall keeps the old rule
 
 **Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
 AF-312 (2026-12-31)
@@ -8391,11 +8391,25 @@ t = shape {
 ```
 
 The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
-middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. The same must occur with no selector where
-the angle of a seam goes through 40° on its way. Of 600 random solids with a random cut, 460 still give a message. How many of them have
-this cause, and how many have no room, is not measured.
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. 
 
-**Way round it.** Cut all edges of the part, or cut each solid before the union.
+**It also occurs with a plain `bevel` or `round` of a whole solid.** A cut takes the edges that turn by more than 40°. The seam of two
+curved bodies that touch at a flat angle goes through 40° on its way. There the cut ends, and beyond that point the two bodies are ONE wall,
+with a cut inside it. Measured on 600 random solids (two or three bodies, turned at random, a random cut of 1 to 20 mm):
+
+| solids | the review |
+|---|---|
+| 44 | gave no message before, and gives none now |
+| 96 | gave a message before, and gives none now: repaired by AF-312 |
+| 178 | gives a message, and a smaller cut of the same solid fits: no room for the size |
+| 181 | gives a message, because the seam ends inside one wall: this entry |
+| 89 | gives a message, because the outline of a wall turns back at a point, with an angle near 360° or near 0°. No width fits. This entry too, except where the tip is too thin for any cut |
+| 12 | gives a message for another reason: a flat region with no area, a step under 0.1 mm, or not found |
+
+So about half of these solids still have a cut that is not what the source says. The levers and pipes that people draw meet at steep angles,
+and none of the 240 levers is in this group.
+
+**Way round it.** With a selector, cut all edges of the part. Else cut each solid before the union.
 
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.

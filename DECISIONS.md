@@ -6914,4 +6914,5 @@ built, and a thin strip that floats over the hub.
 - **One pull request, not two (Q2).** The plan wanted the lever first and the crossing pipes later, because edges of the outline can vanish
   there. A lever with a cut of 20 mm needs that too, and it is one rule: a step of a curve can vanish, a straight edge cannot.
 - **The new cut runs only where the plain cut has trouble** with a facet of a curve. Everywhere else the mesh is the one of before, to the bit.
-- **When the new outline does not fit,** the old cut and its message stay.
+- **When the new outline does not fit,** the old cut and its message stay. They stay also where a cut ENDS inside a curved wall. That is
+  common where two curved bodies touch at a flat angle: 270 of 600 random solids (AF-482).

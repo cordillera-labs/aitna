@@ -46,7 +46,7 @@ lever = shape {
 ## Where it stops
 
 - When the message says that the kernel causes the limit, the shape can have room. This occurs beside a round wall when the
-  cut has only some of the edges. Cut all edges, or cut the solids first, as above.
+  cut has only some of the edges, and where two round bodies touch at a flat angle. Cut the solids first, as above.
 
 ## Mistakes
 

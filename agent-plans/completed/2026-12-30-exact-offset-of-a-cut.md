@@ -9,7 +9,8 @@ What came out differently from the text below:
   flat without a map of the whole wall"). So a cone works, and a part of a ball works while the cut is small beside its facets.
 - Edges that vanish are not a second step. A lever with a wide cut has them, on the flat top of its bar.
 - `join_facets` / `_pass_facets` stay, as the fallback for a wall where the new outline does not fit.
-- A cut of selected edges that ends at an edge that stays sharp keeps the old rule and its message.
+- A cut that ends inside a curved wall keeps the old rule and its message: at the end of a selection, or where a seam gets flatter than
+  40° (AF-482).
 
 ## 1. The problem
 
