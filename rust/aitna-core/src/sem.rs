@@ -2515,6 +2515,14 @@ at,
         // insertion-ordered dict) so the emitted member set is deterministic.
         // key, the span of the first joint, (joint, DOF) of each joint
         type Group<'a> = (String, Span, Vec<(&'a str, &'a str)>);
+        let stated: HashSet<&String> = body
+            .iter()
+            .filter_map(|st| match &st.kind {
+                StmtKind::Rangeset { axes, .. } => Some(axes.iter().map(|a| &a.name)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
         let mut groups: Vec<Group> = Vec::new();
         for st in body {
             let StmtKind::Joint { name, kind, of, dof, .. } = &st.kind else {
@@ -2529,6 +2537,10 @@ at,
             else {
                 continue;
             };
+            // a `rangeset` says with which joints it moves
+            if stated.contains(name) || stated.contains(dof_name) {
+                continue;
+            }
             let ExprKind::Name(of_name) = &of.kind else {
                 continue;
             };
