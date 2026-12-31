@@ -8916,7 +8916,8 @@ In this program the post is 1.8 mm from the edge of the block. The message gives
 
 **Kind:** a selector that names the mesh and not the shape · both kernels · found with a lever at `--geometry-detail high` (2026-12-31)
 
-**STATUS — OPEN.** It waits for a ruling of the user.
+**STATUS — FIXED (2026-12-31),** DECISIONS "`edges(s)` names real edges only". No part of the corpus moves: the three programs that use an
+unfiltered `edges(s)` have flat faces only.
 
 ```
 lever = shape {
@@ -8932,13 +8933,8 @@ At `--geometry-detail high` the facets are too narrow for a cut on both sides. T
 that 0.454 mm fits. Since AF-482 it builds the 0.454 mm with no fold. `round(0.004)` has its whole width at `high`. The export keeps the mesh
 of `standard` for this part, and says so.
 
-**The question.** `edges(s)` is also a rail of a `sweep` and a target of `map`. With the edges of the shape only, a wire frame of a cylinder
-loses its upright lines and keeps the two rims. The user ruled for paint and for `faces(normal:)` that a facet is the precision of the mesh
-and that the language does not name it.
-
-**Proposed fix.** `whole_edges` for `edges(s)` too, in both kernels. Measure first which programs of the corpus change.
-
-**Way round it.** `round(0.004)` with no selector cuts each edge of the shape.
+**The repair.** Both kernels leave out a line where the two facets lie on one smooth surface (`Reader::one_wall`), with a filter and without.
+The needle triangles of a boolean go away first, because one of them breaks a seam into parts.
 
 ## AF-487 — a flat face of a mirrored solid reads the pattern in the mirrored space, and the solid beside it does not
 

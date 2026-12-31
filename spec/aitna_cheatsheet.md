@@ -430,6 +430,11 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
+edges(s)                          the edges of the SHAPE: a cylinder has two, its rims. The lines between the
+                                  facets of a round wall are no edges, so a wire frame of it has no upright
+                                  lines. A solid that is smooth all round has no edge (E-ARG). A real edge can
+                                  be flat: `s |> round(edges(s), radius: 0.01)` also cuts a seam that is under
+                                  40° over its whole length, and `s |> round(0.01)` does not
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
                                   taken whole or not at all, so `direction:` never takes a round rim. The
                                   rim of a rounded slot is one smooth edge too: `normal:` takes it whole
