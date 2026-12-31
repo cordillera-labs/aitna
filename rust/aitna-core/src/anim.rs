@@ -1172,7 +1172,7 @@ impl Motion {
     /// `ir` is the compile with `a.params`. `samples` is the size of a track and
     /// `keys` the size of the clip.
     pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
-        let channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
+        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
         let mut jumps = Vec::new();
@@ -1923,7 +1923,8 @@ pub fn bake(
         env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, &ir);
-    let channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
+    // One record has one line for a joint, so it holds what a view plays.
+    let channels = in_view(resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps));
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2200,7 +2201,7 @@ pub fn channel_tracks_shared(
     memo.learn(a, ir);
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
-    let mut channels = resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir);
+    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, KeyRate::Preview, m));
     mark_carries(&mut channels, &plan);
     let parts = memo.with_parts(a, ir, |m| part_tables(&channels, &plan, samples, m));
@@ -2505,6 +2506,19 @@ fn sets_of(channels: Vec<&Channel>) -> Vec<ClipSet<'_>> {
         }
     }
     sets
+}
+
+/// The channels of a view that plays one thing: the first clip of the program, with the `loop`
+/// lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
+fn in_view(channels: Vec<Channel>) -> Vec<Channel> {
+    let Some(first) = channels.iter().find_map(|c| c.clip.as_ref()).map(|c| c.name.clone()) else {
+        return channels;
+    };
+    let shown = |c: &Channel| match &c.clip {
+        Some(clip) => clip.name == first,
+        None => !plays_once(c),
+    };
+    channels.into_iter().filter(shown).collect()
 }
 
 /// One channel of a [`Show`].
@@ -3257,6 +3271,9 @@ fn part_ctx<'i>(
     memo: &mut PhaseMemo,
 ) -> ClipCtx<'i> {
     let mut ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
+    if keys == KeyRate::Preview {
+        ctx.channels = in_view(ctx.channels); // the live view plays no other clip
+    }
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, keys, m));
     mark_carries(&mut ctx.channels, &plan);
     // A channel that a node holds in full is not a motion that the file lacks.

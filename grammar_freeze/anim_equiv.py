@@ -219,6 +219,7 @@ from grammar_freeze.mesh_equiv import (   # noqa: E402
     REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
 )
 
+from aitna import clips as CL
 from aitna import ast as A                      # noqa: E402
 from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
@@ -297,6 +298,7 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
+    chans = CL.view(chans)               # one record has one line for a joint
     if requested:
         chans = [c for c in chans if c[0] == requested]
         if not chans:
