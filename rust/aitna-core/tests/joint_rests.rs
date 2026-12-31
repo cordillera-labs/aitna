@@ -19,6 +19,8 @@ struct Asset<'a> {
     prog: &'a [Stmt],
     dir: Option<&'a Path>,
     params: Params,
+    /// The files of a slim shape. `None` reads the disk.
+    resolver: Option<&'a Resolver>,
 }
 
 type Rests = Result<Vec<BTreeMap<String, u64>>, String>;
@@ -29,8 +31,9 @@ impl Asset<'_> {
         let one = |v: &Num| {
             let mut b = self.params.clone();
             b.insert(param.to_string(), v.clone());
-            let r = Resolver::default();
-            let ir = compile_static_with_params(self.shape, self.body, self.src, None, &b, self.prog, self.dir, &r)?;
+            let disk = Resolver::default();
+            let r = self.resolver.unwrap_or(&disk);
+            let ir = compile_static_with_params(self.shape, self.body, self.src, None, &b, self.prog, self.dir, r)?;
             Ok(ir.joints.iter().map(|j| (j.id.clone(), j.rest.to_bits())).collect())
         };
         values.iter().map(one).collect()
@@ -38,9 +41,10 @@ impl Asset<'_> {
 
     /// The function under test, and the number of compiles that it ran.
     fn sampled(&self, param: &str, values: &[Num]) -> (Rests, u32) {
-        let r = Resolver::default();
+        let disk = Resolver::default();
+        let r = self.resolver.unwrap_or(&disk);
         let (out, t) = collect(native_clock, || {
-            joint_rests(self.shape, self.body, self.src, None, &self.params, self.prog, self.dir, &r, param, values)
+            joint_rests(self.shape, self.body, self.src, None, &self.params, self.prog, self.dir, r, param, values)
         });
         let bits = |m: HashMap<String, f64>| m.into_iter().map(|(k, v)| (k, v.to_bits())).collect();
         (out.map(|v| v.into_iter().map(bits).collect()), t.stage_calls(Stage::Evaluate))
@@ -107,7 +111,7 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
         animated += 1;
         for st in &prog {
             let StmtKind::Shape { name, body } = &st.kind else { continue };
-            let a = Asset { shape: name, body, src: &src, prog: &prog, dir: path.parent(), params: Params::new() };
+            let a = Asset { shape: name, body, src: &src, prog: &prog, dir: path.parent(), params: Params::new(), resolver: None };
             let r = Resolver::default();
             let Ok(ir) = compile_static_with_params(name, body, &src, None, &a.params, &prog, a.dir, &r) else {
                 continue;
@@ -117,8 +121,8 @@ fn the_corpus_has_the_same_rests_bit_for_bit() {
                 let (got, compiles) = a.sampled(param, &values);
                 assert_eq!(got, a.full(param, &values), "{}::{name} at {param}", path.display());
                 // The bake compares one value and then trusts the body with no geometry.
-                if let (Some(slim), Ok(_)) = (joints_only(body, &prog, &[param.as_str()]), &got) {
-                    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), ..a };
+                if let (Some(slim), Ok(_)) = (joints_only(body, &prog, a.dir, &r, &[param.as_str()]), &got) {
+                    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), resolver: Some(&slim.resolver), ..a };
                     assert_eq!(b.sampled(param, &values).0, got, "{}::{name} at {param}, slim", path.display());
                     slims += 1;
                 }
@@ -177,6 +181,49 @@ fn the_bake_of_tower_crane_runs_one_compile_per_coupled_channel() {
     assert_eq!(t.stage_calls(Stage::Evaluate), 2);
 }
 
+/// A machine with two arms, one a mirror image, and a `fn` that reads the clock (AF-481).
+/// One compile gives the joints at all keys, also with a mount that the clock turns.
+#[test]
+fn the_clip_of_a_machine_with_two_sides_runs_one_compile_for_the_joints() {
+    let hinge = "to:(axis(segment((0, 0, 0), (0, 1, 0))))";
+    let file = |tilt: &str, right: &str| {
+        format!(
+            "let shoulder: Vec3 = (4.1, 0, 0.05)\narm = shape {{\n  param bend: angle = 0\n  param tilt: angle = 0\n  part base = cube(0.1){tilt}\n  \
+             part fore = cyl(0.05, 0.4)\n  part plate = cube(0.05)\n  joint swing = hinge base {hinge} -> t = bend / 2\n  \
+             joint elbow = hinge fore {hinge} -> t = bend\n}}\n\
+             machine = shape {{\n  param t: ratio in 0..1 = 0\n  let a: Scalar = min(max((t + shoulder.z) / 0.4, 0), 1)\n  \
+             fn side_at(x: Scalar): Scalar = x + 0.3 * a\n  part body = cube(1)\n  \
+             part right = arm(bend: side_at(0.2){right}) |> move((0.6, 0, 0.5))\n  \
+             part left = arm(bend: side_at(0.1)) |> scale((-1, 1, 1)) |> move((-0.6, 0, 0.5))\n  \
+             part lid = cube(0.1)\n  joint turn = hinge lid {hinge} -> r = side_at(0.2)\n  \
+             animate t loop period: 4\n}}\n"
+        )
+    };
+    let r = Resolver::default();
+    let clip = |src: &str| {
+        let prog = prog_of(src);
+        let (body, base) = (shape_of(&prog, "machine"), Params::new());
+        let ir = compile_static_with_params("machine", body, src, None, &base, &prog, None, &r).unwrap();
+        let (clip, t) = collect(native_clock, || {
+            aitna_core::anim::bake_clip("machine", body, src, None, &base, &prog, None, &r, &ir, aitna_core::anim::KeyRate::Count(192))
+        });
+        assert!(clip.unwrap().animates());
+        (t.stage_calls(Stage::Evaluate), t.joint_rests)
+    };
+    let (compiles, rests) = clip(&file("", ""));
+    // One gives all the keys. The compile of the caller reads the exact number of the author,
+    // so a last bit can differ from it, and one more full compile then gives the comparison.
+    assert!(compiles == rests.alone && compiles <= 2, "{rests:?}");
+    // The joints take two: their own and one more full compile to compare. The mount is a
+    // part that moves, so it needs the others.
+    let (_, joints) = clip(&file(" |> rotx(tilt)", ", tilt: a"));
+    assert!(joints.alone <= 3, "{joints:?}");
+    // A comparison is a blocker, so each key needs a compile. It has the parts that a joint
+    // needs, and no more.
+    let (_, joints) = clip(&file("", "").replace("t + shoulder.z", "(t < 0.2) * t + shoulder.z"));
+    assert!(joints.alone > 100 && joints.alone - joints.reduced <= 2, "{joints:?}");
+}
+
 /// A shape with one driven slide. `{…}` marks the places a case fills in.
 fn program(file: &str, body: &str, dof: &str) -> String {
     format!(
@@ -195,7 +242,7 @@ fn prog_of(src: &str) -> Vec<Stmt> {
 fn verdict(src: &str, params: &Params) -> (Result<Vec<String>, Blocker>, u32) {
     let prog = aitna_core::parse(src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
     let body = shape_of(&prog, "s");
-    let a = Asset { shape: "s", body, src, prog: &prog, dir: None, params: params.clone() };
+    let a = Asset { shape: "s", body, src, prog: &prog, dir: None, params: params.clone(), resolver: None };
     let values = probe_values();
     let (got, compiles) = a.sampled("p", &values);
     assert_eq!(got, a.full("p", &values), "{src}");
@@ -213,7 +260,7 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
     let n = probe_values().len();
     let distinct = |src: &str, params: &Params| {
         let prog = aitna_core::parse(src).unwrap();
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src, prog: &prog, dir: None, params: params.clone() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src, prog: &prog, dir: None, params: params.clone(), resolver: None };
         let rests = a.full("p", &probe_values()).unwrap();
         rests.iter().map(|m| m["run"]).collect::<std::collections::BTreeSet<_>>().len()
     };
@@ -229,6 +276,16 @@ fn a_param_that_moves_dofs_alone_needs_one_compile() {
         // `fn`s: of the shape, with a block, with the name of the param as a parameter
         ("fn f(x: Scalar): Scalar = x * q\n  fn g(p: Scalar): Scalar = { let m = f(p)  result m * m }", "g(p) + f(x: p)", &[]),
         ("let k = { let m = p  result m * 2 }", "k", &["k"]),
+        // `fn`s that read the param, or a `let` of it, or another such `fn`
+        ("fn f(x: Scalar): Scalar = x * p\n  let k = f(2)", "p + k", &["k"]),
+        ("let k = p * p\n  fn f(x: Scalar): Scalar = { let m = x + 0.3 * k  result m }\n  \
+          fn g(x: Scalar): Scalar = f(x) + q", "g(0.2)", &["k"]),
+        ("fn f(x: Scalar): Scalar = 3 + x * p\n  \
+          finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: f(1))", "p", &[]),
+        // what reads no param is a constant, whatever it is; a vector and its component
+        ("let sh: Vec3 = (4.1, 0, 5)\n  let w = p - sh.z", "atan2(w, -sh.x) + (q < 0.4) * 2", &["w"]),
+        ("let v: Vec3 = (p, 0, 2 * p) - (0, q, 1)\n  let w = v.z", "w + (p, 0, q).x", &["v", "w"]),
+        ("fn f(v: Vec3): Scalar = v.x * 2\n  let w = f((p, 1, 1))", "w", &["w"]),
         // materials: in the `finish`, through `let`s, in a cycle, from a scalar `let`
         ("finish cart with:material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + p * p)", "p", &[]),
         ("let g = p * p\n  let m = material(name: \"m\", base_colour: (0.5, 0, 0), emission_strength: 3 + g)\n  let n = m\n  \
@@ -254,7 +311,7 @@ fn another_thing_with_the_name_of_the_param_is_no_read() {
     let one = |file: &str, body: &str| {
         let src = program(file, body, "sweep").replace("param p:", "param sweep:");
         let prog = prog_of(&src);
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let full = a.full("sweep", &probe_values());
         assert!(full.is_ok(), "{full:?}\n{src}");
         let (got, compiles) = a.sampled("sweep", &probe_values());
@@ -286,7 +343,7 @@ fn a_dof_that_fails_at_one_value_moves_at_the_next() {
         assert!(v.is_ok(), "{src}");
         assert_eq!(compiles, 1, "{src}");
         let prog = aitna_core::parse(&src).unwrap();
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let rests = a.full("p", &probe_values()).unwrap();
         // 0.37 moves, a zero or a negative value freezes, 1.0 moves again
         assert!(rests[0]["run"] != 0 && rests[3]["run"] != 0, "{src}");
@@ -311,7 +368,6 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Geometry, "", "anchor a = p.f(1)".into(), "p"),
         // beside the argument of an instance: its pose, the frames of its copies, a
         // local that hides a name
-        (Geometry, sub, "part g = sub(x: p) |> move((p, 0, 0))".into(), "p"),
         (Geometry, sub, "part g = ring(count: 2, radius: 1 + p) of { i -> sub(x: p * i) }".into(), "p"),
         (Geometry, sub, "part g = ring(count: 2, radius: 1) of { i -> let q = p\n  let q = i\n  result sub(x: q) }".into(), "p"),
         (Relief, "", format!("surface m = disc(0.1) on {face}\n  emboss m depth:(0.01 + p * 0.001)"), "p"),
@@ -327,7 +383,12 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         (Finish, "", "finish (planar(normal: (p, 0, 1)) on cart) with:material(name: \"m\", base_colour: (1, 0, 0))".into(), "p"),
         // a material that something else than a `finish` reads
         (Arithmetic, "", "let m = material(name: \"m\", base_colour: (p, 0, 0))".into(), "m"),
-        (Fn, "", "fn f(x: Scalar): Scalar = x * p\n  let k = f(2)".into(), "p + k"),
+        // a `fn` that reads the param, where its call is no DOF and no argument
+        (Geometry, "", "fn f(x: Scalar): Scalar = x * p\n  part g = cube((f(2) + 1, 1, 1))".into(), "p"),
+        (Attach, "", on(&format!("fn f(x: Scalar): Scalar = x * p\n  attach arm to:{face} at:(f(1), 0.5)")), "p"),
+        (FreeDof, "", on("fn f(x: Scalar): Scalar = x * p\n  joint j = hinge arm to:(segment((0, 0, 0), (0, 0, 1))) -> t: angle in 0..1 rest: f(1)"), "p"),
+        (Arithmetic, "", "fn f(x: Scalar): Scalar = (p < 0.5) * x\n  let k = f(2)".into(), "p + k"),
+        (Declaration, "", "fn f(x: Scalar): Scalar = x * p\n  fn f(x: Scalar): Scalar = x".into(), "f(1)"),
         (Animate, "", "animate q loop period:(1 + p)".into(), "p"),
         (Arithmetic, "", "fn f(x: Scalar): Scalar = (x < 0.5) * 2".into(), "f(p)"),
         (Arithmetic, "fn f(x: Scalar): Scalar = clamp(x, 0, 1)", String::new(), "f(p)"),
@@ -348,7 +409,7 @@ fn each_other_read_of_the_param_needs_a_compile_per_value() {
         let (v, compiles) = verdict(&src, &Params::new());
         assert_eq!(v, Err(*want), "{src}");
         let prog = prog_of(&src);
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         assert!(a.full("p", &probe_values()).is_ok(), "{:?}\n{src}", a.full("p", &probe_values()));
         assert_eq!(compiles as usize, probe_values().len(), "{src}");
     }
@@ -378,7 +439,7 @@ fn an_error_is_the_error_of_the_compile() {
     ] {
         let src = program(file, body, "p");
         let prog = aitna_core::parse(&src).unwrap();
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let full = a.full("p", &probe_values());
         assert!(full.is_err(), "the program fails: {src}");
         assert_eq!(a.sampled("p", &probe_values()), (full, compiles), "{src}");
@@ -407,6 +468,14 @@ arm = shape {
   joint out = slide leaf to:(segment((0, 0, 0), (0.6, 0, 0))) -> d = wave(half)
   joint run = travel rider to:(arc((0, 0, 0), 0.5, 0, 1)) -> s = x
 }
+tilt = shape {
+  param z: distance = 0
+  part foot = cube(0.1)
+  part mount = cube(0.1) |> rotx(z) |> move((0, z, 0))
+  part end = tip(y: 0.5) |> rotx(z)
+  joint spin = hinge mount to:(segment((0, 0, 0), (1, 0, 0))) -> t = z
+  finish mount with:material(base_colour: (1, 0, 0))
+}
 ";
 
 /// The joints of an instance, through each form that the harvest takes.
@@ -417,6 +486,10 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
         ("part g = arm(x: p)".to_string(), 8),
         ("part g = arm(p)".into(), 8),
         ("let k = p * 2\n  part g = arm(x: k + q)".into(), 8),
+        // a `fn` that reads the param, in an argument and in a block
+        ("fn at(y: Scalar): Scalar = y + p\n  part g = arm(x: at(q))".into(), 8),
+        ("fn at(y: Scalar): Scalar = y + p\n  \
+          part g = map(count: 2) of { i -> let a = at(i)  result arm(x: a * a) }".into(), 16),
         // a pose, a mirror, and a scale that stretches each slide
         ("part g = arm(x: p) |> rotz(0.3) |> move((1, q, 0))".into(), 8),
         ("part g = arm(x: p) |> scale(2)".into(), 8),
@@ -433,13 +506,18 @@ fn a_param_that_moves_the_dofs_of_an_instance_needs_one_compile() {
         ("part g = map(count: 2) of { i -> let a = p + i\n  let b = a * a\n  result arm(x: b) }".into(), 16),
         ("part g = map(count: 2) of { i -> let a = p * i  result ring(count: 2, radius: 1) of { j -> \
           let b = a + j  result arm(x: a + b) } }".into(), 32),
+        // the param moves the instance as one body, and a part inside it
+        ("part g = arm(x: p) |> rotz(p) |> move((p, 0, q))".into(), 8),
+        ("let far = (0, p, 0)\n  part g = arm(x: q) |> scale(2) |> move(far)".into(), 8),
+        ("part g = tilt(z: p)".into(), 3),
+        ("part g = ring(count: 2, radius: 1) of { i -> tilt(z: p * i) }".into(), 6),
         // a subject that an `attach` or a `by:` seats
         (format!("attach arm(x: p) to:({face} @ center) by:foot"), 8),
         (format!("joint j = spin arm(x: p) to:({face} @ center) by:foot -> t = p"), 9),
     ] {
         let src = program(ARM, &body, "p");
         let prog = aitna_core::parse(&src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let values = probe_values();
         let full = a.full("p", &values);
         let first = &full.as_ref().unwrap_or_else(|e| panic!("{e}\n{src}"))[0];
@@ -458,6 +536,18 @@ fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
                  joint j = hinge leaf to:(segment((0, 0, 0), (0, 0, 1))) -> t = x\n}\n";
     for body in [
         "part g = arm(x: 0, size: 0.1 + p * p)",
+        // a size that the param changes stretches the slides, under a turn too
+        "part g = arm(x: 0.1) |> scale(1 + p * p)",
+        "part g = arm(x: 0.1) |> rotz(p) |> scale((1, 2, 3))",
+        // the place of the posed part is read: by a segment, by a seat, through the instance
+        "part g = cube(0.1) |> move((0, p, 0))\n  surface face = planar(normal: (0, 0, 1)) on g\n  \
+         part hat = cube(0.1)\n  attach hat to:(face @ center)",
+        "part g = tilt(z: p)\n  surface face = planar(normal: (0, 0, 1)) on g\n  \
+         part hat = cube(0.1)\n  attach hat to:(face @ center)",
+        "part g = arm(x: 0.1) |> rotate(p, (0, 0, 1), about: center)",
+        // a pose that fails at one value: the part and its joint are not there
+        "part g = cube(0.1) |> move((1 / p, 0, 0))\n  \
+         joint j = hinge g to:(segment((0, 0, 0), (0, 0, 1))) -> t = q",
         "part g = mid(z: p)",
         "part g = ring(count: 2, radius: 1) of { i -> mid(z: p * i) }",
         // the default of the sub-shape reads the param that the call moves
@@ -467,7 +557,7 @@ fn an_instance_whose_param_moves_more_than_dofs_needs_a_compile_per_value() {
     ] {
         let src = program(&format!("{ARM}{shell}"), body, "p");
         let prog = aitna_core::parse(&src).unwrap_or_else(|e| panic!("{e:?}\n{src}"));
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let values = probe_values();
         let full = a.full("p", &values);
         assert!(full.is_ok(), "{full:?}\n{src}");
@@ -481,7 +571,7 @@ fn the_record_counts_the_compiles() {
     let count = |body: &str| {
         let src = program(ARM, body, "p");
         let prog = aitna_core::parse(&src).unwrap();
-        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new() };
+        let a = Asset { shape: "s", body: shape_of(&prog, "s"), src: &src, prog: &prog, dir: None, params: Params::new(), resolver: None };
         let r = Resolver::default();
         let (_, t) = collect(native_clock, || {
             joint_rests(a.shape, a.body, a.src, None, &a.params, a.prog, a.dir, &r, "p", &probe_values()).unwrap()
@@ -516,7 +606,7 @@ fn the_joints_alone_need_few_statements() {
                finish arm with:material(base_colour: (1, 0, 0))\n}\n";
     let prog = prog_of(src);
     let body = shape_of(&prog, "s");
-    let slim = joints_only(body, &prog, &["a"]).expect("the crowd goes");
+    let slim = joints_only(body, &prog, None, &Resolver::default(), &["a"]).expect("the crowd goes");
     let names: Vec<&str> = slim
         .body
         .iter()
@@ -529,7 +619,7 @@ fn the_joints_alone_need_few_statements() {
         .collect();
     assert_eq!(names, ["post", "top", "arm", "rider", "one", "pair", "attach"]);
     // `k` reaches geometry, so one comparison is not enough
-    assert!(!slim.touches && joints_only(body, &prog, &["k"]).expect("the crowd goes").touches);
+    assert!(!slim.touches && joints_only(body, &prog, None, &Resolver::default(), &["k"]).expect("the crowd goes").touches);
 }
 
 /// The parts of the shape `name` of a slim file.
@@ -557,7 +647,7 @@ fn a_nested_shape_keeps_what_the_compile_is_read_for() {
         let src = file(top);
         let prog = prog_of(&src);
         let body = shape_of(&prog, "s");
-        let s = if joints { joints_only(body, &prog, &["a"]) } else { parts_only(body, &prog, &["a"]) };
+        let s = if joints { joints_only(body, &prog, None, &Resolver::default(), &["a"]) } else { parts_only(body, &prog, None, &Resolver::default(), &["a"]) };
         parts_of(&s.expect("`other` goes"), "leg")
     };
     let all = ["foot", "shin", "still", "grow"];
@@ -572,7 +662,80 @@ fn a_nested_shape_keeps_what_the_compile_is_read_for() {
     let read = "  part one = leg(q: a)\n  anchor top = planar(normal: (0, 0, 1)) on one\n  part hat = cube(0.1)\n  \
                 joint turn = hinge hat to:(top @ center) -> t = a";
     assert_eq!(slim(read, true), all);
+    // a pose is a matrix, and a size that no param reaches is one too: both sides of a machine
+    for pose in ["scale((-1, 1, 1)) |> move((1, 0, 0))", "scale(size) |> rotz(1)", "scale(wide(2))"] {
+        let sides = format!(
+            "  let size = 2\n  fn wide(x: Scalar): Vec3 = (x, 1, 1)\n  part one = leg(q: a)\n  \
+             part two = leg(q: a) |> {pose}\n  let made = leg(q: a) |> {pose}\n  part three = made"
+        );
+        assert_eq!(slim(&sides, true), ["shin"], "{pose}");
+        assert_eq!(slim(&sides, false), ["shin", "grow"], "{pose}");
+    }
+    // these measure the instance
+    for pose in ["rotate(1, (0, 0, 1), about: center)", "align(z: min)"] {
+        assert_eq!(slim(&format!("  part one = leg(q: a) |> {pose}"), true), all, "{pose}");
+    }
     // the channel moves the instance as one body, so each part of it moves
     let moved = "  part one = leg(q: a) |> move((a, 0, 0))";
     assert_eq!(slim(moved, false), all);
+}
+
+/// The default of a param can read another param, and the channel goes on into a deeper shape
+/// through it: `gun(size: 1 + a)` moves `flex`, and `flex` moves the barrel.
+#[test]
+fn a_default_carries_the_channel_into_a_deeper_shape() {
+    let src = "barrel = shape {\n  param f: ratio in 0..4 = 0\n  part pipe = cube(0.1)\n  part still = cube(0.3)\n  \
+               part grow = cube(0.1 + f)\n  joint kick = hinge pipe to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> k = f\n}\n\
+               gun = shape {\n  param size: ratio in 0..4 = 1\n  param flex: ratio in 0..4 = size / 2\n  \
+               part one = barrel(f: flex)\n}\n\
+               s = shape {\n  param a: ratio in 0..1 = 0\n  part other = cube(1)\n  part arm = gun(size: 1 + a)\n}\n";
+    let prog = prog_of(src);
+    let (body, r) = (shape_of(&prog, "s"), Resolver::default());
+    let parts = parts_only(body, &prog, None, &r, &["a"]).expect("`other` goes");
+    assert_eq!(parts_of(&parts, "barrel"), ["pipe", "grow"]);
+    let slim = joints_only(body, &prog, None, &r, &["a"]).expect("`other` goes");
+    assert_eq!(parts_of(&slim, "barrel"), ["pipe"]);
+    let values = inside(&serde_json::json!({ "domain": [0.0, 1.0] }), &probe_values());
+    let a = Asset { shape: "s", body, src, prog: &prog, dir: None, params: Params::new(), resolver: None };
+    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), resolver: Some(&slim.resolver), ..a };
+    let full = a.full("a", &values);
+    assert_eq!(b.sampled("a", &values).0, full);
+    let moves: std::collections::BTreeSet<u64> = full.unwrap().iter().flat_map(|m| m.values().copied()).collect();
+    assert!(moves.len() > 3, "the kick follows the channel");
+}
+
+/// The shape of an imported file loses its parts in the same way, and the file on the disk
+/// stays as it is. An import with no `as` has the name of its file (AF-468).
+#[test]
+fn an_imported_shape_loses_its_parts_too() {
+    let mut r = Resolver::confined(Path::new("/ws"));
+    let kit = "leg = shape {\n  param q: ratio in 0..1 = 0\n  part shin = cube(0.2)\n  part still = cube(0.3)\n  \
+               part grow = cube(0.1 + q)\n  \
+               joint knee = hinge shin to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> k = 2 * q\n}\n";
+    r.add_overlay(Path::new("/ws"), "kit", kit);
+    r.add_overlay(Path::new("/ws"), "mid", "import \"kit\" as k\nhip = shape {\n  param h: ratio in 0..1 = 0\n  \
+                  part bone = cube(0.4)\n  part leg = k.leg(q: h)\n}\n");
+    let src = "import \"mid\"\ns = shape {\n  param a: ratio in 0..1 = 0\n  part other = cube(1)\n  \
+               part one = mid.hip(h: a)\n}\n";
+    let (prog, dir) = (prog_of(src), Some(Path::new("/ws")));
+    let body = shape_of(&prog, "s");
+    let slim = joints_only(body, &prog, dir, &r, &["a"]).expect("`other` goes");
+    let parts = |file: &str, shape: &str| {
+        let m = &slim.resolver.prepared[&PathBuf::from(format!("/ws/{file}.aitna"))];
+        let part = |st: &Stmt| match &st.kind {
+            StmtKind::Named { tag: aitna_core::ast::NamedTag::Part, name, .. } => Some(name.clone()),
+            _ => None,
+        };
+        shape_of(&m.nodes, shape).iter().filter_map(part).collect::<Vec<_>>()
+    };
+    assert_eq!(parts("mid", "hip"), ["leg"]);
+    assert_eq!(parts("kit", "leg"), ["shin"]);
+    let values = probe_values();
+    let values = inside(&serde_json::json!({ "domain": [0.0, 1.0] }), &values);
+    let a = Asset { shape: "s", body, src, prog: &prog, dir, params: Params::new(), resolver: Some(&r) };
+    let b = Asset { body: &slim.body, prog: &slim.program, params: Params::new(), resolver: Some(&slim.resolver), ..a };
+    let (rests, compiles) = b.sampled("a", &values);
+    assert_eq!(rests, a.full("a", &values));
+    assert_eq!(compiles, 1);
+    assert!(rests.unwrap()[0].len() == 1, "the knee");
 }

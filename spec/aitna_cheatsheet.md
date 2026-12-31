@@ -525,7 +525,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 ### Combinators
 
-One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
+One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`. `count: 0` makes none.
 A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
 `floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole, and so is `v.x` of `(2, 0.5, 0)`. A helper `fn` whose result is
 used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
@@ -1057,6 +1057,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   finish tag with:texture(pattern:checker, scale:10, colours:[c1,c2])  # a patterned decal
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
+  `alpha: 0.5` in the material of a decal lets half of the host show through.
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
   face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
@@ -1430,7 +1431,7 @@ param   param n: count in <3,4,6> = 4             interface param, set at build 
 animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt 0..1 once
         marks a param OR a joint as a RUNTIME animation channel (the renderer/exporter drive it
         over time). `over <range>` optional (defaults to the channel's domain / a full turn for an
-        angle); mode loop|pingpong|once. Joints are channels by default; `animate` overrides drive.
+        angle); mode loop|pingpong|once. ONE line per joint or param: a second one is E-ANIM. Joints are channels by default; `animate` overrides drive.
         A param channel may feed a transform (rot*/move/scale), a `material` channel, or a SIZE of a
         primitive, a flat region, an `extrude` or a `loft`. Hard E-ANIM: a piece that moves or changes
         its size under a boolean, a `weld`, a `bevel` of a solid or another operation that makes new
@@ -1480,7 +1481,8 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         `animate` of a pick is E-ANIM: it has no value between two options.
         Pass one on by name: `cab.drawer(handle: cab.lever)`, or `drawer(handle: lever)` in the same file.
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
-        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS.
+        From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
+        and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
