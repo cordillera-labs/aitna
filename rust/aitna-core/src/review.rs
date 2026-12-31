@@ -1430,6 +1430,9 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
+    } else if long == 0.0 || long.is_nan() {
+        "A wider cut folds that face. Write the width that is built, make the part thicker there, \
+         or make the hole or the join after the cut."
     } else {
         "A wider cut makes a face or an edge of the part vanish. Write the width that is built, \
          or make the part thicker."

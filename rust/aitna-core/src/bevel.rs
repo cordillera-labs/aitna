@@ -209,9 +209,16 @@ pub fn bevel(
         // the old cut keeps its result where it has the whole width
         let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
         let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
-        let sheets = if ends.is_empty() && !done { run(Way::Sheets { search: !wide || now.0.is_some() }) } else { (Ok(None), (None, None, was.2)) };
+        let sheets = if ends.is_empty() && !done { run(Way::Sheets) } else { (Ok(None), (None, None, was.2)) };
         let fits = matches!(sheets.0, Ok(Some(_)));
-        (out, now) = if fits && (wide && now.0.is_none() || sheets.1 .0.is_none()) {
+        // the old cut knows where it folds a face
+        let mut sheets = sheets;
+        if let (Some(cut), Some(at)) = (&mut sheets.1 .0, now.1.and_then(|c| c.at)) {
+            if cut.at[0].is_nan() {
+                (cut.at, cut.long) = (at, 0.0);
+            }
+        }
+        (out, now) = if fits && sheets.1 .0.is_none() {
             sheets
         } else {
             let joined = joined.unwrap_or_else(|| run(Way::Joined));
@@ -250,10 +257,7 @@ enum Way {
     /// [`Way::Joined`], and `None` when the solid has no room for the width.
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
-    Sheets {
-        /// Take the largest width that fits, when the whole one does not.
-        search: bool,
-    },
+    Sheets,
 }
 
 /// [`bevel`], in one [`Way`].
@@ -268,7 +272,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets { .. });
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -281,7 +285,7 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
-    let flipped = if matches!(way, Way::Sheets { .. }) { flip_needles(m) } else { None };
+    let flipped = if matches!(way, Way::Sheets) { flip_needles(m) } else { None };
     let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -368,10 +372,10 @@ fn cut(
 
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
-    if let Way::Sheets { search } = way {
+    if way == Way::Sheets {
         let Some(s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
         let size = extent(m);
-        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size, search) else { return Ok(None) };
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size) else { return Ok(None) };
         if let Some(low) = low {
             let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
             let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));

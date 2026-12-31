@@ -7033,6 +7033,7 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
