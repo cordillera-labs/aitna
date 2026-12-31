@@ -840,6 +840,62 @@ fn default_filter() -> String {
     "linear".to_string()
 }
 
+/// The points of a JSON list of triples. A missing number is 0.
+pub(crate) fn points(v: &Value) -> Vec<[f64; 3]> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_array())
+                .map(|p| {
+                    [
+                        p.first().and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                    ]
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The reference's type name for a geo node, the discriminant the provenance hash mixes
+/// (`crate::select`).
+pub(crate) fn geo_kind(g: &Geo) -> &'static str {
+    match g {
+        Geo::Mat4 { .. } => "Mat4",
+        Geo::Prim { .. } => "Prim",
+        Geo::Xf { .. } => "Xf",
+        Geo::Group { .. } => "Group",
+        Geo::Weld { .. } => "Weld",
+        Geo::Hull { .. } => "Hull",
+        Geo::Smin { .. } => "Smin",
+        Geo::Offset { .. } => "Offset",
+        Geo::Bevel { .. } => "Bevel",
+        Geo::Op { .. } => "Op",
+        Geo::Extrude { .. } => "Extrude",
+        Geo::Path { .. } => "Path",
+        Geo::Sweep { .. } => "Sweep",
+        Geo::Revolve { .. } => "Revolve",
+        Geo::Loft { .. } => "Loft",
+        Geo::LoftN { .. } => "LoftN",
+        Geo::Bridge { .. } => "Bridge",
+        Geo::Edges { .. } => "Edges",
+        Geo::Fracture { .. } => "Fracture",
+        Geo::Shell { .. } => "Shell",
+        Geo::MeshData { .. } => "MeshData",
+        Geo::MaterialDef { .. } => "MaterialDef",
+        Geo::TextureDef { .. } => "TextureDef",
+        Geo::TexOp { .. } => "TexOp",
+        Geo::Finish { .. } => "Finish",
+        Geo::SurfaceSel { .. } => "SurfaceSel",
+        Geo::SubSurf { .. } => "SubSurf",
+        Geo::SideRef { .. } => "SideRef",
+        Geo::Faces { .. } => "Faces",
+        Geo::Fill { .. } => "Fill",
+        Geo::Section { .. } => "Section",
+    }
+}
+
 #[cfg(test)]
 mod decode_tests {
     use super::*;

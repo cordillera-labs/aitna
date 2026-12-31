@@ -1,0 +1,508 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/together_flower_that_opens.aitna",
+  "eval_skips": [],
+  "parts": {
+    "heart": {
+      "slots": [
+        {
+          "area": 0.000610818629,
+          "area_fraction": 1.0,
+          "name": "gold",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.419999987,
+              0.0299999993,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000610818629
+    },
+    "petals__0__0__blade": {
+      "slots": [
+        {
+          "area": 0.00432819141,
+          "area_fraction": 1.0,
+          "name": "pink",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819141
+    },
+    "petals__0__1__blade": {
+      "slots": [
+        {
+          "area": 0.00432819113,
+          "area_fraction": 1.0,
+          "name": "pink.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819113
+    },
+    "petals__0__2__blade": {
+      "slots": [
+        {
+          "area": 0.00432819135,
+          "area_fraction": 1.0,
+          "name": "pink.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819135
+    },
+    "petals__0__3__blade": {
+      "slots": [
+        {
+          "area": 0.00432819151,
+          "area_fraction": 1.0,
+          "name": "pink.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819151
+    },
+    "petals__0__4__blade": {
+      "slots": [
+        {
+          "area": 0.00432819137,
+          "area_fraction": 1.0,
+          "name": "pink.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819137
+    },
+    "petals__0__5__blade": {
+      "slots": [
+        {
+          "area": 0.00432819128,
+          "area_fraction": 1.0,
+          "name": "pink.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819128
+    },
+    "petals__0__6__blade": {
+      "slots": [
+        {
+          "area": 0.00432819109,
+          "area_fraction": 1.0,
+          "name": "pink.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00432819109
+    },
+    "petals__1__0__blade": {
+      "slots": [
+        {
+          "area": 0.0030539725,
+          "area_fraction": 1.0,
+          "name": "pink.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0030539725
+    },
+    "petals__1__1__blade": {
+      "slots": [
+        {
+          "area": 0.00305397256,
+          "area_fraction": 1.0,
+          "name": "pink.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00305397256
+    },
+    "petals__1__2__blade": {
+      "slots": [
+        {
+          "area": 0.00305397245,
+          "area_fraction": 1.0,
+          "name": "pink.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00305397245
+    },
+    "petals__1__3__blade": {
+      "slots": [
+        {
+          "area": 0.0030539725,
+          "area_fraction": 1.0,
+          "name": "pink.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0030539725
+    },
+    "petals__1__4__blade": {
+      "slots": [
+        {
+          "area": 0.00305397256,
+          "area_fraction": 1.0,
+          "name": "pink.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00305397256
+    },
+    "petals__1__5__blade": {
+      "slots": [
+        {
+          "area": 0.00305397245,
+          "area_fraction": 1.0,
+          "name": "pink.012",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00305397245
+    },
+    "petals__2__0__blade": {
+      "slots": [
+        {
+          "area": 0.00200135584,
+          "area_fraction": 1.0,
+          "name": "pink.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00200135584
+    },
+    "petals__2__1__blade": {
+      "slots": [
+        {
+          "area": 0.00200135575,
+          "area_fraction": 1.0,
+          "name": "pink.014",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00200135575
+    },
+    "petals__2__2__blade": {
+      "slots": [
+        {
+          "area": 0.00200135589,
+          "area_fraction": 1.0,
+          "name": "pink.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00200135589
+    },
+    "petals__2__3__blade": {
+      "slots": [
+        {
+          "area": 0.0020013559,
+          "area_fraction": 1.0,
+          "name": "pink.016",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0020013559
+    },
+    "petals__2__4__blade": {
+      "slots": [
+        {
+          "area": 0.00200135585,
+          "area_fraction": 1.0,
+          "name": "pink.017",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.75,
+              0.0799999982,
+              0.159999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00200135585
+    },
+    "stem": {
+      "slots": [
+        {
+          "area": 0.00474621375,
+          "area_fraction": 1.0,
+          "name": "leaf",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.200000003,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00474621375
+    }
+  },
+  "shape": "flower"
+}

@@ -10,7 +10,7 @@
 
 use super::ANGLE_LIMIT;
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{FaceEdge, Regions};
 use crate::shade::{scale_of, Reader};
 use std::collections::HashMap;

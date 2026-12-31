@@ -1,0 +1,67 @@
+//! Stated numbers for the small programs of the conformance set.
+//!
+//! A comparison of two kernels is blind to a defect that both have. So where a program has a number that geometry
+//! gives without a kernel, that number stands here. Each one is calculated below, and none comes from a build.
+use std::collections::BTreeMap;
+
+use aitna_core::ast::StmtKind;
+use aitna_core::compile::compile_static;
+use aitna_core::realize::{realize_value, Mesh};
+
+/// The parts of `aitna/eval/programs/<name>.aitna`, by name.
+fn parts(name: &str) -> BTreeMap<String, Mesh> {
+    let path = format!("{}/../../aitna/eval/programs/{name}.aitna", env!("CARGO_MANIFEST_DIR"));
+    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let prog = aitna_core::parse(&src).expect("the source parses");
+    let StmtKind::Shape { body, .. } = &prog[prog.len() - 1].kind else { panic!("a shape") };
+    let ir = compile_static(name, body, &src, None, &BTreeMap::new(), &prog).expect("it compiles");
+    ir.parts.iter().filter_map(|p| Some((p.id.clone(), realize_value(&p.geo).expect("it builds")?))).collect()
+}
+
+/// The area of a disc of radius `r`: a polygon with 48 sides.
+fn disc(r: f64) -> f64 {
+    24.0 * r * r * (std::f64::consts::TAU / 48.0).sin()
+}
+
+/// AF-311: a drum of radius 0.1 and height 0.2, and an arm of 0.1 by 0.16 that ends at x = 0.15. The arm leaves the drum
+/// at the corners of the polygon at 30°, so the drum fills eight whole steps of the arm.
+fn arm_and_drum() -> f64 {
+    let at = |k: i32| (f64::from(k) * std::f64::consts::TAU / 48.0).sin_cos();
+    let filled: f64 = (-4..4).map(|k| (at(k + 1).0 - at(k).0) * (at(k).1 + at(k + 1).1) / 2.0 * 0.01).sum();
+    disc(0.1) * 0.2 + (0.15 * 0.1 - filled) * 0.16
+}
+
+/// What a bevel of width `w` takes from the four edges of an end face of `a` by `b`.
+fn framed(a: f64, b: f64, w: f64) -> f64 {
+    (a + b) * w * w - 4.0 * w * w * w / 3.0
+}
+
+#[test]
+fn the_volumes_are_those_of_geometry() {
+    for (program, part, want) in [
+        // AF-393: a plate with a bore, less four chamfers of 0.8 mm on its long edges
+        ("edges_beside_bore_probe", "block", 0.06 * 0.04 * 0.03 - disc(0.004) * 0.03 - 4.0 * 0.0008 * 0.0008 / 2.0 * 0.06),
+        ("flat_faces_only_probe", "p", arm_and_drum() - framed(0.1, 0.16, 0.008)),
+        ("soft_offset_probe", "zero", 0.4 * 0.4 * 0.4),
+        // the cube, and the two ends of the rod that stand out of it
+        ("soft_weld_probe", "zero", 0.4 * 0.4 * 0.4 + disc(0.15) * 0.3),
+    ] {
+        let got = parts(program)[part].signed_volume();
+        assert!((got - want).abs() < 1e-6 * want, "{program}, {part}: volume {got}, want {want}");
+    }
+}
+
+#[test]
+fn a_cut_keeps_its_width_past_the_facets_of_a_curve() {
+    // AF-310: the flat face is a chord at 0.06 of a circle of 0.1, so it ends at 0.08. The cut takes 0.015 of it. The wall
+    // is a polygon, and that moves the edge by less than 0.0003. A cut that stops at a facet leaves 0.0679.
+    let cut = &parts("cut_past_facets_probe")["p"];
+    let edge = cut.pos.iter().filter(|p| (p[0] - 0.06).abs() < 1e-6).map(|p| p[1].abs()).fold(0.0, f64::max);
+    assert!((edge - 0.065).abs() < 3e-4, "the flat face ends at {edge}");
+}
+
+#[test]
+fn a_layout_of_no_copies_makes_no_part() {
+    let made = parts("no_copies_on_face_probe");
+    assert_eq!(made.keys().collect::<Vec<_>>(), ["p"], "AF-459");
+}

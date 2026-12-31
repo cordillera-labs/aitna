@@ -612,7 +612,7 @@ pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
     };
     match g {
         Geo::Prim { kind, params, .. } if kind == "polygon" => {
-            Some(crate::realize::points(params.get("pts")?))
+            Some(crate::geo::points(params.get("pts")?))
         }
         Geo::Prim { kind, params, x } if kind == "annulus" => {
             let r = params.get("outer").cloned().unwrap_or_else(|| 0.5.into());

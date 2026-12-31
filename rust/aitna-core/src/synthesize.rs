@@ -9,7 +9,8 @@
 use crate::geo::Geo;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{realize_value, Mesh};
+use crate::mesh::Mesh;
+use crate::realize::realize_value;
 use crate::select;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, PartialEq)]

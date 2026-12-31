@@ -1,8 +1,8 @@
 {
-  "baked": "cadecca39341b445:2387f48e286de27871012b20652725d4f039c5faf8edcd7c1814c6d3b5197e9c",
+  "baked": "f502a06ccdda829d:2387f48e286de27871012b20652725d4f039c5faf8edcd7c1814c6d3b5197e9c",
   "in": [
     "assets"
   ],
-  "input_hash": "2387f48e286de27871012b20652725d4f039c5faf8edcd7c1814c6d3b5197e9c",
+  "input_hash": "f502a06ccdda829d:2387f48e286de27871012b20652725d4f039c5faf8edcd7c1814c6d3b5197e9c",
   "rel": "aitna/eval/programs/walker_bot.aitna"
 }

@@ -1346,6 +1346,14 @@ t = shape {
   LINES
 }
 """
+CLASH_SWINGS = """
+t = shape {
+  part left = box((-0.27, -0.02, 0), (-0.23, 0.45, 0.03))
+  part right = box((0.23, -0.02, 0), (0.27, 0.45, 0.03))
+  joint l = hinge left to: (axis(segment((-0.25, 0, 0.03), (-0.25, 0, 0)))) -> a: angle in -90°..90° rest: 0
+  joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1776,6 +1784,9 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    # both arms turn inward: 13 % of the box, and no end of one joint shows it
+    check("motion clash: the samples reach the combinations of two joints",
+          CLASH_SWINGS, "mechanism", present=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",
@@ -2548,6 +2559,25 @@ def test_planar_csg_dispatch():
                         f"flat={flat2}) solid3d={solid_3d}")
     except Exception as exc:
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
+
+
+def test_planar_csg_pieces():
+    # AF-497: each separate piece of a flat boolean is filled by itself, with its own holes. `tessellate_polygon` took
+    # the corners of one piece for another when the pieces have different numbers of points.
+    from aitna.parser_postfreeze import parse as _parse
+    plate, dot = "quad(0.04, 0.01)", "(disc(0.004) |> move((0.06, 0, 0)))"
+    ring = "(disc(0.02) ∖ disc(0.01))"
+    polygon = lambda r: 24 * r * r * math.sin(math.tau / 48)          # noqa: E731  (a disc has 48 sides)
+    ringed = polygon(0.02) - polygon(0.01)
+    for name, text, want in (
+            ("a quad and a disc", f"{plate} ∪ {dot}", 0.0004 + polygon(0.004)),
+            ("a disc and a quad", f"{dot} ∪ {plate}", 0.0004 + polygon(0.004)),
+            ("a ring and a disc", f"{ring} ∪ {dot}", ringed + polygon(0.004)),
+            ("a disc in the hole of a ring", f"{ring} ∪ disc(0.004)", ringed + polygon(0.004))):
+        Rnd.clear_scene()
+        obj = Rnd.build(_parse(f"t = shape {{\n  part p = {text}\n}}"), {})[0][0]
+        got = sum(f.area for f in obj.data.polygons)
+        (PASS if abs(got - want) < 1e-3 * want else FAIL).append(f"planar CSG, {name}: area {got:.6g}, want {want:.6g}")
 
 
 def test_loft_sheet_and_chart():
@@ -7544,6 +7574,7 @@ def main():
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
+    test_planar_csg_pieces()
     test_annulus_subsumed_by_csg()
     test_loft_sheet_and_chart()
     test_realizer_ops()
@@ -7694,6 +7725,18 @@ def main():
           "standard", present=["W-FINISH-EMPTY"])
     check("finish-empty silenced in the off tier", FINISH_OFFAXIS, "off",
           absent=["W-FINISH-EMPTY"])
+    for name, mark, want in (
+            ("a mark on its face", "disc(0.1) on top @ center", []),
+            ("a mark beside its face", "disc(0.1) on top @ (1.4, 0.5)", [["p"]]),
+            ("a mark that the edge cuts", "disc(0.1) on top @ (1.02, 0.5)", []),
+            ("a mark above the wall", "disc(0.1) on (cylindrical on c) @ (0.5, 1.3)", [["c"]]),
+            ("a mark on the seam of a wall", "disc(0.1) on (cylindrical on c) @ (0, 0.5)", []),
+            ("a layout of no copy", "linear(count: 0, offset: 1) on top of { disc(0.1) }", [])):
+        check_finish_rows(f"finish-empty: {name}", "t = shape {\n  part p = cube(1)\n"
+                          "  part c = cyl(0.3, 1) |> move((3, 0, 0))\n"
+                          "  surface top = planar(normal: (0, 0, 1)) on p\n"
+                          f"  surface m = {mark}\n"
+                          "  finish m with: material(base_colour: (1, 0, 0))\n}", want)
     check_finish_rows("finish-empty silent when one copy has the face", FINISH_COPIES_SOME, [])
     check_finish_rows("finish-empty speaks once for the authored finish", FINISH_COPIES_NONE,
                       [["bank__0__body", "bank__1__body", "bank__2__body"]])

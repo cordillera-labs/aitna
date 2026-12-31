@@ -8986,9 +8986,13 @@ face between two spaces is stretched.
 
 ## AF-463 — a mark vanishes from a turned part that a boolean trims, with no message
 
-**Kind:** a silent error · Rust kernel; the reference is not tested · found with the marks of the strike craft (2026-12-31)
+**Kind:** a silent error · both kernels · found with the marks of the strike craft (2026-12-31)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-31).** The face of `planar(normal: N) on s` now comes from the shape that is turned, and not from its turned box
+(`geom::face_aabb`, `Env._reach`). It is exact for the moves, turns, unions, hulls, extrudes, lofts and revolves of boxes, round primitives and
+polygons. A region from `fill` has bounds too: a union with one took the place of its other operand. `mark_place_probe` pins the cases.
+**A mark that paints no triangle is never silent**: `W-FINISH-EMPTY` in the review, and now a warning of the export. Before, a mark beside its
+face gave no row at all. AF-495 has what is left.
 
 ```aitna
 a = shape {
@@ -9008,14 +9012,15 @@ which is just above the real top, the mark is there.
 turns the box of the wedge and not the wedge, so it is 0.1 too high here. `select::on_plane` then finds no triangle near the plane. A smaller
 error moves the mark from its place, or drops it from some of the triangles.
 
-**Proposed fix.** Take the plane and the extent from the real vertices of the part. Until then, a mark that paints no triangle must be a warning.
-
 ## AF-474 — a `∪` with an empty shape loses the sort, and the mark vanishes
 
-**Kind:** a silent error in a layout, an export error in the other form · Rust kernel; the reference is not tested · found with the marks of
+**Kind:** a silent error in a layout, an export error in the other form · both kernels · found with the marks of
 the strike craft (2026-12-31)
 
-**STATUS — OPEN, untriaged.**
+**STATUS — FIXED (2026-12-31).** `∅ ∪ x = x`, as op-sem §1 says. Only an empty `Group` counted as ∅, and an empty `weld` did not. The layout
+then had no mark, and the finish took the owner of the face: it painted the WHOLE part. Now a bundle or a `weld` of no copy is ∅, also when it
+is moved or inside another bundle (`loft::is_empty`). A copy of ∅ is no mark, and a mark of ∅ paints nothing with no message, as `count: 0`
+does. A `finish` of a layout of solids on a face is `E-SORT` in the build.
 
 ```aitna
 fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })
@@ -9030,9 +9035,6 @@ a = shape {
 `surface m = (some(0) ∪ disc(0.2)) on s @ center` passes `check` too, and the export stops with "`… on …` has no meaning in this
 position". `disc(0.2) ∖ some(0)` is correct, and so is the union when `some` has one copy. A `let empty: Surface = …` in the body of
 the shape repairs it, and a `let` in the body of a `fn` does not.
-
-**Proposed fix.** An empty `weld` has the sort that its place asks for, so `∅ ∪ x = x`. A layout of a shape that is no flat shape must
-be an error, as in the other form.
 
 ## AF-493 — the loss of a texture does not know that the surface is dark or behind glass
 
@@ -9051,3 +9053,47 @@ or far, I find no difference: the felt is almost black, and it lies behind glass
 **Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
 now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
 ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.
+
+## AF-497 — two flat shapes that do not touch give a wrong mesh in the reference
+
+**Kind:** wrong geometry with no message · the reference (Blender) only, Rust is right · found by the first program of
+`docs/language/together/border-round-an-edge.md`, in a comparison of the two kernels (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `test_geo.py::test_planar_csg_pieces`.
+
+```aitna
+s = shape {
+  part p = (quad(0.04, 0.01) ∪ (disc(0.0045) |> move((0.062, 0.013, 0)))) |> extrude(0.004)
+}
+```
+
+The disc got 15 times its area, and the quad got almost none. A boolean of flat shapes takes the outlines of the result and
+fills them again with `mathutils.geometry.tessellate_polygon`. That function takes one outline and its holes. With two separate
+outlines it can give the indices of another order of the points. Two discs with the same number of points came out right, so the
+defect was easy to miss. Each separate piece is now filled by itself, with its own holes (`realize.py::_fill_contours`).
+
+## AF-494 — `annulus(inner, outer)` takes an inner radius that is larger than the outer one
+
+**Kind:** a silent error · both checkers · found with the bounds of AF-463 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** `annulus(0.2, 0.1) |> extrude(-0.5)` passed `check`. The face of the ring was then upside down, so the extrude
+went up and not down. For two constants, `inner >= outer` is `E-ARG` in both checkers. For a value that the build calculates, `inner > outer` is the same
+error there. A ring that a param closes (`inner = outer`) is an empty shape, and the build takes it.
+
+## AF-495 — `planar(normal: N) on s` is not on the shape where a boolean cut the farthest point away
+
+**Kind:** a part that floats with no message · both kernels · what is left of AF-463 (2026-12-31)
+
+**STATUS — OPEN.** The bounds of `a ∩ b` are what the bounds of `a` and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut
+removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
+
+```aitna
+part p = (sphere(0.4) |> scale((1, 2, 1)) |> rotz(0.5)) ∩ (polygon([(0, 0), (1, 0), (0.4, 1)]) |> extrude(0.7) |> rotx(1))
+part q = disc(0.02) |> move(planar(normal: (0, 1, 0)) on p @ center)
+```
+
+A turned `prism` or `ngon` has the bounds of its circle, so it is a little too wide. A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
+mount on it is not.
+
+**Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
+mount with the mesh of the host, and warn when no triangle lies in it.
