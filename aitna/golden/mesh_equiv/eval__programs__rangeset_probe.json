@@ -1,6 +1,6 @@
 {
   "_": "Blender-baked METRIC vector, NOT a mesh. Regenerate with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference realizer denotes. `ref_tris`/`ref_verts` are recorded for context and are NEVER gated.",
-  "asset": "aitna/eval/programs/poses_probe.aitna",
+  "asset": "aitna/eval/programs/rangeset_probe.aitna",
   "eval_skips": [],
   "parts": {
     "bench": {
@@ -550,5 +550,5 @@
       "volume": 0.000479999896
     }
   },
-  "shape": "poses_probe"
+  "shape": "rangeset_probe"
 }

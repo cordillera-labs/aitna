@@ -1,8 +1,8 @@
 {
-  "baked": "cadecca39341b445:1ad446d8010cf6fafc1cca8f23c93262146e4fde74e13ca710d1dd83b435e53f",
+  "baked": "f502a06ccdda829d:1ad446d8010cf6fafc1cca8f23c93262146e4fde74e13ca710d1dd83b435e53f",
   "in": [
     "assets"
   ],
-  "input_hash": "1ad446d8010cf6fafc1cca8f23c93262146e4fde74e13ca710d1dd83b435e53f",
+  "input_hash": "f502a06ccdda829d:1ad446d8010cf6fafc1cca8f23c93262146e4fde74e13ca710d1dd83b435e53f",
   "rel": "aitna/eval/programs/tower_crane.aitna"
 }

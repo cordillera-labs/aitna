@@ -304,9 +304,9 @@ def gen_program(rng):
     if rng.random() < 0.3:
         def axis():
             end = rng.randrange(3)
-            return A.PoseAxis(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
+            return A.RangesetAxis(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
                               if end == 1 else None, value=gen_operand(rng, depth) if end == 2 else None)
-        body.append(A.PosesStmt(name=pick(rng, NAMES), axes=[axis() for _ in range(rng.randrange(1, 4))]))
+        body.append(A.RangesetStmt(name=pick(rng, NAMES), axes=[axis() for _ in range(rng.randrange(1, 4))]))
     stmts.append(A.ShapeDef(name=pick(rng, HEADS), body=body))
     return stmts
 

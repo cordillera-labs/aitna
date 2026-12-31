@@ -937,9 +937,9 @@ ASSETS = [
         "clip_probe",
     ),
     (
-        "aitna/eval/programs/poses_probe.aitna",
-        "rust/aitna-core/tests/corpus/eval__programs__poses_probe.aitna",
-        "poses_probe",
+        "aitna/eval/programs/rangeset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
+        "rangeset_probe",
     ),
     # The key `steps` of a channel: the line that a `sequence` makes for one joint.
     (

@@ -6550,7 +6550,16 @@ chest and got four equal reviews. Only the equal text showed that no setting was
 
 **Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+**STATUS — FIXED (2026-12-31), in both kernels.** A chart whose pieces lie apart is cut at the empty strips between
+them, and the cut stays only when the raster gets finer or smaller by it. The repro below has texels of 0.22 mm now, as the two
+parts have. A cut never goes through a face, so it makes no seam. Held by `far_pieces_of_a_part_are_charts_of_their_own`
+(`atlas.rs`) and `rp_far_pieces` (render parity).
+
+One chart also held two surfaces that do not touch and that lie side by side in its plane, and a filter read one in the other
+(AF-476). One chart now holds two surfaces only when the margins of both fit between them. Triangles that share a corner of the mesh are
+one surface. Held by `surfaces_that_do_not_touch_keep_their_margins`.
+
+The finding: the two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
 groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
 chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
 its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
@@ -6563,7 +6572,7 @@ as two parts: 0.22 mm.
 The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
 changes `aitna/bpy/bake.py` too. No lint is necessary then.
 
-**Work-around.** Make a part for each piece.
+**Work-around in 0.2.0.** Make a part for each piece.
 
 ---
 
@@ -8630,11 +8639,11 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
-## AF-485 — the record of a copy has no arguments when the copy has a name
+## AF-485 — the record of a copy has no call when the copy has a name
 
 **Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
 
-**STATUS — OPEN.** Pinned as `KNOWN` in `rust/aitna-core/tests/instance_records_equiv.rs`.
+**STATUS — FIXED (2026-12-31), Python.**
 
 ```aitna
 u = shape {
@@ -8647,32 +8656,33 @@ rec = shape {
 }
 ```
 
-The instance records (`spec/aitna_asset_ir.md`) give the callee and the arguments of each copy. For `of { u(w: 0.2) }` both
-kernels write `u` and `w = 0.2` for each copy. For `of { one }` Rust writes the same, and Python writes it for copy 0 alone:
-copy 1 has `callee: null` and no arguments. The geometry and the default wire are equal. Rust is right: a name does not change
-the result. Python evaluates the `let` when copy 0 reads it, and copy 1 takes the kept value, so no call runs while its record
-is open. The fix belongs in `aitna/instance_records.py`.
+Rust gave `callee: u` and `w = 0.2` for each copy, and Python gave them for copy 0 alone. Python keeps the value of a `let`, so the
+second copy ran no call. A named row, `let line = linear(…) of { … }`, lost more: the second part that reads `line` had no records at
+all. Now a kept `let` that holds instances of a shape runs again for its records when a collector is open (`Env._record_again`). The value,
+the material ids and the default wire do not change.
 
-## AF-486 — only the reference reports the pair of `chain_probe` that crosses at rest
+A named row of plain solids still has its records under the first part that reads it, in both kernels.
 
-**Kind:** a difference between the kernels in the review, tier `animation` · found by a full bake of the fixed set (2026-12-31)
+## AF-486 — two links that bend at rest go into each other, and the review measures too little
 
-**STATUS — OPEN.** Pinned as `rest-pose-clash` in `grammar_freeze/geo_review_equiv.py`.
+**Kind:** a report that is not made, in both kernels · found by a full bake of the test programs (2026-12-31)
 
-`chain_probe` turns three bars by 0, 0.2 and 0.4 with no `animate`. `W-CLASH` compares the pose at rest with the parts as drawn since
-AF-423. The reference reports `spine__1__bar` and `spine__2__bar` at 0.00974, and 0 as drawn. The Rust review reports nothing and says
-that the tier does not sweep the range. In the tier `mechanism` both kernels report both pairs.
+**STATUS — FIXED (2026-12-31), both kernels.** The rest pose takes its true depth.
 
-**Neither kernel is right.** By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier is 0.0066, so both belong in
-the report. `overlap_depth` reads the corners and the midpoints of the pieces of an edge between its proper crossings. The bars share a base,
-so the diagonal of the end face crosses the other face exactly at an edge or a corner. Rust sees no proper crossing there and has no
-midpoint. Python has float32 noise there, and a midpoint at 0.0097 appears. With one bar moved by 13 mm to the side, Rust reports the pair too.
-A repair can take the true depth from `rest_depth`, which both kernels have. It changes the rule, so it can add reports on other models.
+`chain_probe` turns three bars by 0, 0.2 and 0.4. By geometry the pairs overlap by 0.0084 and 0.0149, and the allowance of the tier
+`animation` is 0.0066. Rust reported no pair, and Python reported the second one with 0.0097. `overlap_depth` reads the corners and the
+midpoints of the pieces of an edge between its proper crossings. The bars share a base, so the diagonal of the end face crosses the other
+face exactly at an edge. Rust saw no proper crossing there, and Python had float32 noise. With one bar moved by 13 mm to the side, Rust
+reported the second pair too.
 
-**Why no gate saw it.** The golden of this tier was older than the reference kernel: a change of the reference recorded new hashes with
-`--seed-cache` and did not bake this program. Two things prevent it now. Each row of a golden index has `baked`, the hash of the inputs
-that the golden was really baked from, and `--seed-cache` does not move it: `corpus.py --check` counts the rows where it is old. The
-daily run ignores the recorded hash of such a row and bakes the program.
+## AF-488 — only the Rust review reports that link 0 of `chain_tentacle` goes deeper into the root
+
+**Kind:** a difference between the kernels in `W-CLASH`, tier `animation` · older than AF-486, and pinned as `clash-cap-diagonal`
+
+**STATUS — OPEN.** Rust is right. `arm__0__link` and `root` overlap by 0.0400 at rest, and motion drives them to 0.0541. The allowance is
+0.0070. A pose in motion reads the midpoints of the diagonals of a mesh, and the kernels cut a cap into other triangles: Rust reads 0.0494,
+and Python 0.0443. AF-486 repaired the pose at rest alone. The exit is the true depth in motion too (TECH_DEBT, "`W-CLASH` reads a lower
+bound in motion"), and its cost for each pose is not measured.
 
 ## AF-459 — a layout of 0 marks paints one, and `linear(count: 0)` on a face makes one part
 
@@ -8833,11 +8843,10 @@ texels, and not the pattern. So a patch of rust that crosses the line showed a s
 Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
 `Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
 
-**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
-plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
-other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
-(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
-AF-259: the separate pieces of a part as charts of their own.
+**What a margin cannot repair.** One chart held all triangles of a part that face one way and do not overlap in the plane, also of
+surfaces that do not touch. Where the outline of one lay beside the other there was no margin, and a filtered read took a texel of the other
+surface. On the worn strike craft this left faint marks of one texel at the seams of the hull. AF-259 repairs that: such surfaces have charts of
+their own.
 
 ## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
 
@@ -8953,3 +8962,46 @@ and that the language does not name it.
 **Proposed fix.** `whole_edges` for `edges(s)` too, in both kernels. Measure first which programs of the corpus change.
 
 **Way round it.** `round(0.004)` with no selector cuts each edge of the shape.
+
+## AF-487 — a flat face of a mirrored solid reads the pattern in the mirrored space, and the solid beside it does not
+
+**Kind:** a visible seam in a pattern, and a kernel divergence · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — OPEN. RULED 2026-12-31, and not built.** The wall of a cut shows the grain of the solid that is cut, also where the tool is a turned or a
+mirrored copy. Two mirrored halves keep the mirrored pattern, and Blender gets the repair. The coordinating session relayed the ruling of the user. A
+plain `|> move` or turn keeps the rule of today (RULED 2026-12-31).
+
+```aitna
+halves = shape {
+  part a = weld(mirror(axis:x) of { box((0.1, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-0.3, -0.1, 0.2), (0.3, 0.5, 0.5))
+  finish a with: material(base_colour: pattern(noise, pitch: 0.2), roughness: 0.7)
+}
+```
+
+The cut makes a wall at `x = -0.3` in the mirrored half. The top of that half meets the wall in one edge. The table has the point of
+the texture space that each face reads there, and at the outer edge of the same top.
+
+| place | face | Rust | Blender |
+|---|---|---|---|
+| `(-0.3, y, 0.4)` | the top, of the mirrored box | `x = 0.3` | `x = -0.3` |
+| `(-0.3, y, 0.4)` | the wall, of the tool | `x = -0.3` | `x = -0.3` |
+| `(-0.5, y, 0.4)` | the top, of the mirrored box | `x = 0.5` | `x = 0.5` |
+
+- **Rust** gives each face the space of the operand that it comes from. The pattern jumps at the edge: 0.393 on the top and 0.447 on the wall.
+- **Blender** keeps the space for each vertex, and the top and the wall share one. There is no jump. But the top then runs from `0.5` to `-0.3` over
+  0.2 m, so its pattern is four times as dense as it should be.
+
+**What the documents say.** DECISIONS, "A texture follows the part's object space" (R13): a `mirror` copy shows mirrored grain, and "a modelling
+operation inside the part's definition (`|> scale`, a boolean) makes new geometry in the same frame and leaves the grain alone, as a longer cut from
+the same stock would". That supports a third reading, which no kernel has: the wall of a cut shows the grain of the solid that is CUT. The top and the wall
+then both read `x = 0.3`, with no jump and no squeeze. R18 marks the transform of the copy and says nothing on which operand gives the space of a cut wall. For `∪`
+two solids with different spaces meet, and a jump is then right.
+
+**Where it shows.** On the hull of the strike craft at `condition: 3`: 5 of the 20 largest colour jumps at an edge were checked by their coordinates, and each
+one is this.
+
+**Counts (63 programs with a pattern).** The wall of a cut with the grain of the solid that is cut changes 5 (`strike_craft` at `condition: 3`, `inlaid_table`,
+`night_runner`, `planetary_gearbox`, `stewart_platform`). One pattern through two mirrored halves would change 8. A plain `|> move` or turn that carries its
+grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
+face between two spaces is stretched.
+

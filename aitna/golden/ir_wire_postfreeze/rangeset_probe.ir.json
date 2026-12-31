@@ -185,7 +185,7 @@
         "kind": "joint",
         "line": 19,
         "name": "lift",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
@@ -207,7 +207,7 @@
         "kind": "joint",
         "line": 19,
         "name": "lift",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       },
       "x": {
         "axis": [
@@ -296,7 +296,7 @@
         "kind": "joint",
         "line": 20,
         "name": "slide_out",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       },
       "x": {
         "axis": [
@@ -383,7 +383,7 @@
         "kind": "joint",
         "line": 21,
         "name": "grip",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       },
       "x": {
         "axis": [
@@ -514,7 +514,7 @@
         "kind": "part",
         "line": 12,
         "name": "bench",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     },
     {
@@ -576,7 +576,7 @@
         "kind": "part",
         "line": 13,
         "name": "post",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       },
       "placement_target": null,
       "placement_up_x_source_ref": null,
@@ -605,7 +605,7 @@
         "kind": "part",
         "line": 13,
         "name": "post",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     },
     {
@@ -681,7 +681,7 @@
         "kind": "part",
         "line": 14,
         "name": "boom",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     },
     {
@@ -757,7 +757,7 @@
         "kind": "part",
         "line": 15,
         "name": "blade",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     },
     {
@@ -833,7 +833,7 @@
         "kind": "part",
         "line": 16,
         "name": "rack",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     },
     {
@@ -909,11 +909,11 @@
         "kind": "part",
         "line": 17,
         "name": "vise",
-        "path": "aitna/eval/programs/poses_probe.aitna"
+        "path": "aitna/eval/programs/rangeset_probe.aitna"
       }
     }
   ],
-  "poses": [
+  "rangesets": [
     {
       "axes": [
         {
@@ -957,7 +957,7 @@
       "name": "park"
     }
   ],
-  "shape": "poses_probe",
+  "shape": "rangeset_probe",
   "skips": [],
-  "source": "aitna/eval/programs/poses_probe.aitna"
+  "source": "aitna/eval/programs/rangeset_probe.aitna"
 }

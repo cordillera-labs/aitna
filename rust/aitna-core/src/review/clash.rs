@@ -63,6 +63,11 @@
 //! is no seat (AF-423). So the plan starts with the rest pose, and its baseline is the
 //! parts as drawn: each DOF at 0. It does not need an animation.
 //!
+//! Its depth is the TRUE one, by the search of [`rest_depth`], and not the points of `pen`. Two
+//! links that share a base bend into each other at a corner, and no corner and no midpoint of an
+//! edge lies at the deepest point (AF-486). A pose in motion keeps `pen`: many poses pass the
+//! deepest one, and the search costs too much for each.
+//!
 //! One case is silent: the poses move the pair, and no pose changes the overlap ([`kept`]).
 //! A wheel that a `rest:` presses into the road and that then turns has no fault to see.
 //!
@@ -82,9 +87,10 @@
 //!    phase `i / n` of the shared loop. Every channel moves together.
 //! 2. `mechanism` only: the box of DOF domains. Each domained driver param and
 //!    each domained joint with no driver is one axis. Each axis goes to its two
-//!    ends with the others at rest, and then [`ClashSamples::domain`] points of a
-//!    Kronecker sequence with the golden ratio fill the box. An axis of a `count` or
-//!    an `index` takes the nearest whole number.
+//!    ends with the others at rest. Then each two axes take their four combinations of
+//!    ends ([`rigmath::end_rows`]), and [`ClashSamples::domain`] points of
+//!    [`rigmath::spread`] fill the box. An axis of a `count` or an `index` takes the
+//!    nearest whole number.
 //!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
 //! verdict at ANY count, so a new default is a tuning choice.
@@ -138,13 +144,14 @@ pub struct ClashSamples {
     /// The least number of samples of the declared animation over one shared
     /// loop. At least 2: one pose holds no motion.
     pub path: usize,
-    /// Interior samples of the DOF domain box (`mechanism` only).
+    /// Samples inside the box of the DOF domains (`mechanism` only). A clash that fills the
+    /// share `s` of the box needs about `1 / s` of them.
     pub domain: usize,
 }
 
 impl Default for ClashSamples {
     fn default() -> Self {
-        ClashSamples { path: 12, domain: 16 }
+        ClashSamples { path: 12, domain: 64 }
     }
 }
 
@@ -160,6 +167,8 @@ pub struct Clash {
     pub rest: f64,
     /// The pose of `depth`, as the channel values the author can type.
     pub at: String,
+    /// The params and the joints that the pose sets.
+    pub values: Vec<(String, f64)>,
     /// `at` is the rest pose, and `rest` is the penetration of the parts as drawn.
     pub still: bool,
 }
@@ -168,6 +177,8 @@ pub struct Clash {
 struct Pose {
     dofs: HashMap<String, f64>,
     label: String,
+    /// The params and the joints that the pose sets.
+    values: Vec<(String, f64)>,
     /// The model of this pose: an index of [`Plan::sizes`] plus one, or 0 for the
     /// model of the review.
     size: usize,
@@ -185,13 +196,21 @@ fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
     ir.joints.iter().map(|j| (j.id.clone(), at(j))).collect()
 }
 
+/// The values of the params that build the parts again, over all samples of the box: a mesh
+/// costs far more than a pose.
+const MODELS: usize = 16;
+
 /// The poses, and the models that a param of the sweep builds in another shape.
 pub(super) struct Plan {
     poses: Vec<Pose>,
-    /// The poses of the box of ALL axes, for a shape with `poses`. Nobody promised them
+    /// The poses of the box of ALL axes, for a shape with `rangeset`. Nobody promised them
     /// ([`reach_advisories`]).
     reach: Vec<Pose>,
     sizes: Vec<AssetIR>,
+    /// The params of the sweep that build the parts again.
+    sized: BTreeSet<String>,
+    /// The poses that move two or more axes of the box together.
+    pub(super) mixed: usize,
 }
 
 impl Plan {
@@ -334,7 +353,8 @@ impl Planner<'_> {
             rest.push(rests(&self.motion.compile(&held)?));
         }
         rest.push(rests(self.ir));
-        self.plan.poses.push(Pose { dofs, label, size, rest, still: false });
+        let values = drivers.iter().chain(joints).map(|(n, v)| (n.to_string(), *v)).collect();
+        self.plan.poses.push(Pose { dofs, label, values, size, rest, still: false });
         Ok(())
     }
 }
@@ -348,7 +368,7 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let plan = Plan { poses: Vec::new(), reach: Vec::new(), sizes: Vec::new() };
+    let plan = Plan { poses: Vec::new(), reach: Vec::new(), sizes: Vec::new(), sized: BTreeSet::new(), mixed: 0 };
     let mut out = Planner { ir, motion, plan, known: HashMap::new() };
 
     let (now, was) = (rests(ir), drawn(ir));
@@ -356,6 +376,7 @@ pub(super) fn plan(
         out.plan.poses.push(Pose {
             dofs: now,
             label: "the rest pose".into(),
+            values: Vec::new(),
             size: 0,
             rest: vec![was],
             still: true,
@@ -389,7 +410,8 @@ pub(super) fn plan(
         return Ok(out.plan);
     }
 
-    const GOLDEN: f64 = 0.6180339887498949;
+    /// A place in a range that is no end, no middle and no simple fraction of it.
+    const INSIDE: f64 = 0.6180339887498949;
     let axes = domain_box(ir);
     let promised = std::mem::take(&mut out.plan.poses);
     let mut sizes: HashSet<&str> = HashSet::new();
@@ -406,33 +428,53 @@ pub(super) fn plan(
     // A periodic size has the model of the rest at both ends.
     for (name, a) in axes.iter().filter(|(_, a)| a.driver) {
         if !sizes.contains(name.as_str())
-            && !same_model(ir, &motion.compile(&[(name, a.at(GOLDEN))])?)
+            && !same_model(ir, &motion.compile(&[(name, a.at(INSIDE))])?)
         {
             sizes.insert(name);
         }
     }
-    for i in 0..if axes.is_empty() { 0 } else { samples.domain } {
+    let names: Vec<&str> = axes.keys().map(String::as_str).collect();
+    let rows = mixed(&names, &sizes, samples.domain);
+    out.plan.mixed = if axes.len() < 2 { 0 } else { rows.len() };
+    for (n, u) in rows {
         let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
-        for (k, (name, a)) in axes.iter().enumerate() {
-            let u = ((i + 1) as f64 * ((k + 1) as f64 * GOLDEN)) % 1.0;
+        for ((name, a), u) in axes.iter().zip(u) {
             let v = a.at(u);
             if a.driver { &mut drivers } else { &mut joints }.push((name.as_str(), v));
-            label.push(format!("{name}≈{v:.2}"));
+            label.push(format!("{name}{n}{v:.2}"));
         }
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
     }
     let all = std::mem::replace(&mut out.plan.poses, promised);
-    if ir.poses.is_empty() {
+    if ir.rangesets.is_empty() {
         out.plan.poses.extend(all);
-        return Ok(out.plan);
+    } else {
+        out.plan.reach = all;
+        out.promised(&axes, samples, &mut sizes)?;
     }
-    out.plan.reach = all;
-    out.promised(&axes, samples, &mut sizes)?;
+    out.plan.sized = sizes.iter().map(|s| s.to_string()).collect();
     Ok(out.plan)
 }
 
+/// The rows of shares that move the axes `names` together: each two of them at their four
+/// combinations of ends (`=`), and `inside` points of the box (`≈`).
+fn mixed(names: &[&str], sizes: &HashSet<&str>, inside: usize) -> Vec<(&'static str, Vec<f64>)> {
+    let ends = rigmath::end_rows(names.len()).into_iter().map(|r| ("=", r.into_iter().map(f64::from).collect()));
+    let inside = (0..if names.is_empty() { 0 } else { inside }).map(|i| {
+        let mut u = rigmath::spread(i, names.len());
+        // a size builds the parts again, so it goes round the first MODELS values
+        for ((u, name), held) in u.iter_mut().zip(names).zip(rigmath::spread(i % MODELS, names.len())) {
+            if sizes.contains(name) {
+                *u = held;
+            }
+        }
+        ("≈", u)
+    });
+    ends.chain(inside).collect()
+}
+
 impl<'a> Planner<'a> {
-    /// The poses that the `poses` of the shape promise: the box of each set, and each axis in no set
+    /// The poses that the `rangeset` of the shape promise: the box of each set, and each axis in no set
     /// alone, over its range. The axes that a set does not name are at rest.
     fn promised(
         &mut self,
@@ -440,9 +482,9 @@ impl<'a> Planner<'a> {
         samples: ClashSamples,
         sizes: &mut HashSet<&'a str>,
     ) -> Result<(), String> {
-        const GOLDEN: f64 = 0.6180339887498949;
+        const INSIDE: f64 = 0.6180339887498949;
         let ir = self.ir;
-        let named: HashSet<&str> = ir.poses.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
+        let named: HashSet<&str> = ir.rangesets.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
         for (name, a) in axes.iter().filter(|(n, _)| !named.contains(n.as_str())) {
             for i in 0..=samples.path {
                 let v = a.at(i as f64 / samples.path as f64);
@@ -451,7 +493,7 @@ impl<'a> Planner<'a> {
                 self.pose(d, j, format!("{name}={v:.2}"), sizes)?;
             }
         }
-        for set in &ir.poses {
+        for set in &ir.rangesets {
             // (name, the axis, its value while the others move)
             let mut own: Vec<(&str, Axis, f64)> = Vec::new();
             for a in &set.axes {
@@ -466,7 +508,7 @@ impl<'a> Planner<'a> {
                 let hold = rest.max(lo.min(hi)).min(lo.max(hi));
                 // a param that drives no joint can build another model too
                 if driver && !axes.contains_key(&a.name) && !sizes.contains(a.name.as_str()) {
-                    for v in [axis.at(GOLDEN), hold] {
+                    for v in [axis.at(INSIDE), hold] {
                         if !same_model(ir, &self.motion.compile(&[(&a.name, v)])?) {
                             sizes.insert(&a.name);
                         }
@@ -487,10 +529,11 @@ impl<'a> Planner<'a> {
             if moving.is_empty() {
                 at.push(hold.clone());
             } else {
-                for i in 0..samples.domain {
+                let names: Vec<&str> = moving.iter().map(|&k| own[k].0).collect();
+                for (_, u) in mixed(&names, sizes, samples.domain) {
                     let mut pose = hold.clone();
-                    for (n, &k) in moving.iter().enumerate() {
-                        pose[k] = own[k].1.at(((i + 1) as f64 * ((n + 1) as f64 * GOLDEN)) % 1.0);
+                    for (u, &k) in u.into_iter().zip(&moving) {
+                        pose[k] = own[k].1.at(u);
                     }
                     at.push(pose);
                 }
@@ -501,7 +544,7 @@ impl<'a> Planner<'a> {
                     if axis.driver { &mut drivers } else { &mut joints }.push((*name, v));
                     label.push(format!("{name}≈{v:.2}"));
                 }
-                self.pose(&drivers, &joints, format!("{} in `poses {}`", label.join(", "), set.name), sizes)?;
+                self.pose(&drivers, &joints, format!("{} in `rangeset {}`", label.join(", "), set.name), sizes)?;
             }
         }
         Ok(())
@@ -545,7 +588,7 @@ pub(super) fn open_domains(ir: &AssetIR) -> Option<NotRun> {
         .keys()
         .filter(|d| ir.params.get(*d).is_none_or(|p| p.get("choice_labels").is_none()))
         .chain(ir.joints.iter().filter(|j| j.drivers.is_empty()).map(|j| &j.id))
-        .filter(|n| !axes.contains_key(*n) && ir.poses.iter().flat_map(|s| &s.axes).all(|a| a.name != **n))
+        .filter(|n| !axes.contains_key(*n) && ir.rangesets.iter().flat_map(|s| &s.axes).all(|a| a.name != **n))
         .map(String::as_str)
         .collect();
     open.sort_unstable();
@@ -593,6 +636,8 @@ struct Group {
     eps: f64,
     rel0: Mat4,
     poses: Vec<(usize, Mat4)>,
+    /// The pose of `poses` that is the rest pose. It takes the TRUE depth ([`rest_depth`]).
+    still: Option<usize>,
 }
 
 /// One pair with motion, and the poses the box test admits.
@@ -775,6 +820,19 @@ fn rest_depth(a: &Island, b: &Island, floor: f64, enough: f64, slack: f64) -> f6
     best
 }
 
+/// The true depth of a pair that holds still, within `slack`, or `floor` when it is not deeper.
+/// Each round of [`rest_depth`] asks for a point that is deeper than the last one.
+fn true_depth_over(a: &Island, b: &Island, floor: f64, slack: f64) -> f64 {
+    let mut best = floor;
+    loop {
+        let next = rest_depth(a, b, best, best + slack, slack);
+        if next < best + slack {
+            return best.max(next);
+        }
+        best = next;
+    }
+}
+
 /// The models of the plan, their meshes, and the parts that do not build. A mesh is
 /// realized once for each shape of a part, whatever the number of models that hold it.
 fn models<'a>(
@@ -878,7 +936,7 @@ pub(super) fn sweep(
     sweep_of(ir, locals, plan, &plan.poses, &|_, _| true, tier, ceiling, shapes)
 }
 
-/// The pairs that meet only in a pose that no `poses` states. `told` are the pairs that `W-CLASH`
+/// The pairs that meet only in a pose that no `rangeset` states. `told` are the pairs that `W-CLASH`
 /// has, or that it did not measure.
 pub(super) fn reach(
     ir: &AssetIR,
@@ -910,7 +968,7 @@ fn sweep_of(
         .map(|p| {
             let m = &models[p.size];
             let worlds = |dofs| rigmath::part_worlds(&m.joints, &m.owner, dofs);
-            Placed { model: m, now: worlds(&p.dofs), rest: p.rest.iter().map(worlds).collect() }
+            Placed { model: m, now: worlds(&p.dofs), rest: p.rest.iter().map(worlds).collect(), still: p.still }
         })
         .collect();
 
@@ -954,8 +1012,8 @@ fn sweep_of(
                         }
                     }
                 }
-                let (at, still) = (pose.label.clone(), pose.still);
-                hits.push(Clash { parts: j.parts, depth, rest, at, still });
+                let (at, values, still) = (pose.label.clone(), pose.values.clone(), pose.still);
+                hits.push(Clash { parts: j.parts, depth, rest, at, values, still });
             }
             None => {}
         }
@@ -970,6 +1028,7 @@ struct Placed<'a> {
     model: &'a Model<'a>,
     now: HashMap<String, Mat4>,
     rest: Vec<HashMap<String, Mat4>>,
+    still: bool,
 }
 
 /// The map from the frame of `a` to the frame of `b`. A part with no joint is
@@ -1018,7 +1077,7 @@ fn kept(
             continue;
         }
         for (rel0, pose) in [(&rel, (s, rest.clone())), (&rest, (t, rel.clone()))] {
-            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose] };
+            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose], still: None };
             if measure(&g, &bodies[a], &bodies[b], eps, work, ceiling)?.is_some() {
                 return Ok(false);
             }
@@ -1057,12 +1116,15 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
         };
         let g = groups.iter().position(|g| (g.a, g.b) == (sa.body, sb.body) && g.rel0.m == rel0.m);
         let g = g.unwrap_or_else(|| {
-            groups.push(Group { a: sa.body, b: sb.body, eps, rel0, poses: Vec::new() });
+            groups.push(Group { a: sa.body, b: sb.body, eps, rel0, poses: Vec::new(), still: None });
             groups.len() - 1
         });
         // A pose that repeats a relative map repeats its depth.
         if !groups[g].poses.iter().any(|(_, r)| r.m == rel.m) {
             groups[g].poses.push((s, rel));
+            if w.still {
+                groups[g].still = Some(s);
+            }
             moved += (pa.solid.tris.len() + pb.solid.tris.len()) as u64;
         }
     }
@@ -1102,7 +1164,11 @@ fn measure(
             if *work >= ceiling {
                 return Err(Refused);
             }
-            let d = depth(mover, still, &turn(rel), worst, confirm, work);
+            let at_rest = j.still == Some(*s);
+            let mut d = depth(mover, still, &turn(rel), worst, confirm || at_rest, work);
+            if at_rest {
+                d = true_depth_over(&moved(mover, &turn(rel)), still, d, j.eps / 16.0);
+            }
             if d > worst {
                 worst = d;
                 best = Some((d, *s, rel));
@@ -1114,7 +1180,7 @@ fn measure(
     // first sweep takes every witness, and only its answer is confirmed. A
     // refuted answer costs a second sweep that confirms each witness.
     let Some((mut worst, mut pose, rel)) = deepest(false)? else { return Ok(None) };
-    if depth(mover, still, &turn(rel), j.eps, true, &mut 0) < worst {
+    if j.still != Some(pose) && depth(mover, still, &turn(rel), j.eps, true, &mut 0) < worst {
         let Some((d, s, _)) = deepest(true)? else { return Ok(None) };
         (worst, pose) = (d, s);
     }
@@ -1169,31 +1235,112 @@ pub(super) fn advisory(c: &Clash, tier: Tier) -> Advisory {
     }
 }
 
-/// `I-REACH`: the pairs of [`reach`]. One row with their number, or with `list` one row for each.
-pub(super) fn reach_advisories(hits: &[Clash], list: bool) -> Vec<Advisory> {
-    const WHY: &str = "No `poses` and no clip states that pose, so nobody promised it";
-    if list {
-        let row = |c: &Clash| Advisory {
-            code: "I-REACH".into(),
-            parts: c.parts.to_vec(),
-            msg: format!(
-                "'{}' can reach '{}' (at {}, penetrating ~{:.3}). {WHY}. If the joints can be there together, write them \
-                 in one set",
-                c.parts[0], c.parts[1], c.at, c.depth
-            ),
-        };
-        return hits.iter().map(row).collect();
+/// The pairs that two joints bring together.
+struct Meet<'c> {
+    /// The joint nearest to the ground on each side that does not move the other side. `None`: only
+    /// the other side moves.
+    joints: [Option<&'c str>; 2],
+    /// The deepest pair first, and then the others by name.
+    pairs: Vec<&'c Clash>,
+    /// The pose of the deepest pair: the joints and params that move the two parts against each other.
+    at: String,
+}
+
+impl Meet<'_> {
+    fn who(&self) -> String {
+        match self.joints {
+            [Some(a), Some(b)] => format!("`{a}` and `{b}`"),
+            [Some(a), None] | [None, Some(a)] => format!("`{a}`"),
+            _ => "the sizes".into(),
+        }
     }
-    let Some(first) = hits.iter().min_by(|a, b| b.depth.total_cmp(&a.depth)) else { return Vec::new() };
-    let [a, b] = &first.parts;
-    let n = if hits.len() == 1 { "1 pair of parts".into() } else { format!("{} pairs of parts", hits.len()) };
+
+    fn count(&self) -> String {
+        if self.pairs.len() == 1 { "1 pair of parts".into() } else { format!("{} pairs of parts", self.pairs.len()) }
+    }
+}
+
+/// The pairs of [`reach`], in one group for each two joints that part their chains, by the names of
+/// the joints. So the fingers of two hands are one entry, and two runs have the same order.
+fn meets<'c>(ir: &'c AssetIR, plan: &Plan, hits: &'c [Clash]) -> Vec<Meet<'c>> {
+    let owner: HashMap<String, &str> =
+        ir.parts.iter().filter_map(|p| Some((obj_name(&p.id), p.owner.as_deref()?))).collect();
+    let joints: HashMap<&str, &JointNode> = ir.joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    // from the ground to the part
+    let chain = |part: &str| {
+        let up = |j: &&'c JointNode| joints.get(j.parent.as_deref()?).copied();
+        let mut out: Vec<&JointNode> =
+            std::iter::successors(owner.get(part).and_then(|j| joints.get(j)).copied(), up).collect();
+        out.reverse();
+        out
+    };
+    let mut out: BTreeMap<[Option<&str>; 2], (Vec<&Clash>, BTreeSet<&str>)> = BTreeMap::new();
+    for c in hits {
+        let (a, b) = (chain(&c.parts[0]), chain(&c.parts[1]));
+        let both = a.iter().zip(&b).take_while(|(x, y)| x.id == y.id).count();
+        let mut key = [a.get(both), b.get(both)].map(|j| j.map(|j| j.id.as_str()));
+        key.sort();
+        let group = out.entry(key).or_default();
+        group.0.push(c);
+        for j in a[both..].iter().chain(&b[both..]) {
+            group.1.insert(&j.id);
+            group.1.extend(j.drivers.iter().map(String::as_str));
+        }
+    }
+    let meet = |(joints, (mut pairs, moved)): ([Option<&'c str>; 2], (Vec<&'c Clash>, BTreeSet<&str>))| {
+        pairs.sort_by(|a, b| b.depth.total_cmp(&a.depth).then_with(|| a.parts.cmp(&b.parts)));
+        pairs[1..].sort_by(|a, b| a.parts.cmp(&b.parts));
+        let named = |(n, _): &&(String, f64)| moved.contains(n.as_str()) || plan.sized.contains(n);
+        let at: Vec<String> = pairs[0].values.iter().filter(named).map(|(n, v)| format!("{n}≈{v:.2}")).collect();
+        Meet { joints, pairs, at: at.join(", ") }
+    };
+    out.into_iter().map(meet).collect()
+}
+
+/// `I-REACH`: the pairs of [`reach`]. One row with their number, or with `list` one row for each
+/// group of [`meets`] with all its pairs.
+pub(super) fn reach_advisories(ir: &AssetIR, plan: &Plan, hits: &[Clash], list: bool) -> Vec<Advisory> {
+    const WHY: &str = "No `rangeset` and no clip states that pose, so nobody promised it";
+    let groups = meets(ir, plan, hits);
+    if list {
+        let row = |m: &Meet<'_>| {
+            let [a, b] = &m.pairs[0].parts;
+            let more: Vec<String> = m.pairs[1..].iter().map(|c| format!("'{}'+'{}'", c.parts[0], c.parts[1])).collect();
+            Advisory {
+                code: "I-REACH".into(),
+                parts: m.pairs[0].parts.to_vec(),
+                msg: format!(
+                    "{} can bring {} together, the deepest one '{a}' and '{b}' at {} (penetrating ~{:.3}). {WHY}. If \
+                     the joints can be there together, write them in one set{}",
+                    m.who(),
+                    m.count(),
+                    m.at,
+                    m.pairs[0].depth,
+                    if more.is_empty() { String::new() } else { format!(". The other pairs: {}", more.join(", ")) }
+                ),
+            }
+        };
+        return groups.iter().map(row).collect();
+    }
+    // the first of the largest ones
+    let Some(top) = groups.iter().rev().max_by_key(|m| m.pairs.len()) else { return Vec::new() };
+    let [a, b] = &top.pairs[0].parts;
+    let msg = if let [one] = &groups[..] {
+        format!("{} can bring {} together", one.who(), one.count())
+    } else {
+        format!(
+            "{} pairs of parts can meet in a pose that the model does not state, in {} groups. The largest one: {} can \
+             bring {} together",
+            hits.len(), groups.len(), top.who(), top.count()
+        )
+    };
     vec![Advisory {
         code: "I-REACH".into(),
         parts: Vec::new(),
         msg: format!(
-            "{n} can meet in a pose that the model does not state, the deepest one '{a}' and '{b}' at {}. {WHY}. \
-             `aitna review --json --tier=mechanism --list-reach` gives each pair",
-            first.at
+            "{msg}, the deepest one '{a}' and '{b}' at {}. {WHY}. `aitna review --json --tier=mechanism --list-reach` \
+             gives each group and its pairs",
+            top.at
         ),
     }]
 }
@@ -1336,6 +1483,20 @@ mod tests {
         )
     }
 
+    /// Two arms that meet when BOTH turn inward, in 13 % of the box. No end of one joint shows
+    /// it. With steps that are multiples of one number the two joints keep one relation, and
+    /// 1000 samples do not show it.
+    #[test]
+    fn the_samples_reach_the_combinations_of_two_joints() {
+        let src = "t = shape {
+  part left = box((-0.27, -0.02, 0), (-0.23, 0.45, 0.03))
+  part right = box((0.23, -0.02, 0), (0.27, 0.45, 0.03))
+  joint l = hinge left to: (axis(segment((-0.25, 0, 0.03), (-0.25, 0, 0)))) -> a: angle in -90°..90° rest: 0
+  joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
+}";
+        assert_eq!(pairs(&run(src, Tier::Mechanism, true)), [("left", "right")]);
+    }
+
     /// A player runs one clip at a time, with the `loop` lines outside the clips under it.
     #[test]
     fn two_clips_never_play_together() {
@@ -1363,25 +1524,47 @@ mod tests {
     }
 
     #[test]
-    fn a_set_of_poses_is_a_promise_and_the_rest_is_reach() {
+    fn a_rangeset_is_a_promise_and_the_rest_is_reach() {
         let codes = |r: &Review| -> Vec<String> {
             let mine = |c: &str| c == "W-CLASH" || c == "I-REACH";
             r.advisories.iter().filter(|a| mine(&a.code)).map(|a| a.code.clone()).collect()
         };
         for (lines, code) in [
-            ("poses a = [l, r = 0]\n  poses b = [r]", "I-REACH"),
-            ("poses both = [l, r]", "W-CLASH"),
-            ("poses a = [l, r = 1]", "W-CLASH"),
-            ("poses both = [l over 0..0.1, r over 0..0.1]", "I-REACH"),
-            ("poses a = [l]", "I-REACH"),
+            ("rangeset a = [l, r = 0]\n  rangeset b = [r]", "I-REACH"),
+            ("rangeset both = [l, r]", "W-CLASH"),
+            ("rangeset a = [l, r = 1]", "W-CLASH"),
+            ("rangeset both = [l over 0..0.1, r over 0..0.1]", "I-REACH"),
+            ("rangeset a = [l]", "I-REACH"),
         ] {
             let r = run(&arms(lines), Tier::Mechanism, true);
             assert_eq!((codes(&r), reasons(&r)), (vec![code.to_string()], vec![]), "{lines}");
             let msg = &r.advisories.iter().find(|a| a.code == code).unwrap().msg;
-            assert_eq!(msg.contains("in `poses "), code == "W-CLASH", "{msg}");
+            assert_eq!(msg.contains("in `rangeset "), code == "W-CLASH", "{msg}");
             // the `animation` tier plays the clips, and there is none
             assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
         }
+    }
+
+    /// Two arms with a tip each are ONE entry of the list, and its pose names no joint that does
+    /// not move the pair.
+    #[test]
+    fn the_list_of_reach_has_one_entry_for_two_arms() {
+        let src = arms("part tip = box((-0.06, 0, 0), (-0.05, 0.05, 0.05))
+  part flag = box((0, 0, 0.5), (0.1, 0.1, 0.6))
+  joint n = slide tip on l to: (segment((0, 0, 0), (0, 0, 0.001))) -> c: ratio in 0..1 rest: 0
+  joint w = hinge flag to: (axis(segment((0, 0, 0.5), (0, 0, 0.6)))) -> d: angle in 0..1 rest: 0
+  rangeset one = [l, n]
+  rangeset two = [r]");
+        let rows = |list_reach: bool| -> Vec<Advisory> {
+            let opts = Options { list_reach, ..Default::default() };
+            let r = run_with(&src, Tier::Mechanism, true, opts);
+            r.advisories.into_iter().filter(|a| a.code == "I-REACH").collect()
+        };
+        let (one, list) = (rows(false), rows(true));
+        assert_eq!((one.len(), list.len()), (1, 1), "{list:?}");
+        assert!(one[0].msg.starts_with("`l` and `r` can bring 2 pairs of parts together"), "{}", one[0].msg);
+        assert!(list[0].msg.contains("The other pairs: '"), "{}", list[0].msg);
+        assert!(!list[0].msg.contains("w≈"), "{}", list[0].msg);
     }
 
     #[test]
@@ -1457,6 +1640,28 @@ mod tests {
         assert_eq!(pairs(&run(&src("0.5", "(0, 0.4, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0.02", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+    }
+
+    /// AF-486: two bars share a base. The corner of the upper one goes `y sin b` deep, where
+    /// `y (sin b + cos b)` is half the width. No corner and no midpoint of an edge is that deep, so
+    /// the rest pose takes the true depth, and a move to the side does not change it.
+    #[test]
+    fn an_elbow_at_rest_has_its_true_depth() {
+        for side in [0.0, 0.013] {
+            for (bend, hits) in [(0.08_f64, 0), (0.2, 1), (0.4, 1)] {
+                let src = format!(
+                    "t = shape {{
+  part low = cube((0.1, 0.1, 0.3)) |> move(({side}, 0, -0.15))
+  part high = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  joint flex = hinge high to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in 0..1 rest: {bend}
+}}"
+                );
+                let r = run(&src, Tier::Animation, true);
+                assert_eq!(r.clashes.len(), hits, "{side} {bend}");
+                let want = 0.05 * bend.sin() / (bend.sin() + bend.cos());
+                assert!(r.clashes.iter().all(|c| (c.depth - want).abs() < 5e-4), "{want} {:?}", r.clashes);
+            }
+        }
     }
 
     /// A wheel that lies in the road and turns: no motion changes the overlap. As drawn, it

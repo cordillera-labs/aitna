@@ -1346,6 +1346,14 @@ t = shape {
   LINES
 }
 """
+CLASH_SWINGS = """
+t = shape {
+  part left = box((-0.27, -0.02, 0), (-0.23, 0.45, 0.03))
+  part right = box((0.23, -0.02, 0), (0.27, 0.45, 0.03))
+  joint l = hinge left to: (axis(segment((-0.25, 0, 0.03), (-0.25, 0, 0)))) -> a: angle in -90°..90° rest: 0
+  joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1777,15 +1785,18 @@ def test_clash_baseline():
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
     for name, lines, clash in (
-            ("two sets state that the arms never work together", "poses a = [l, r = 0]\n  poses b = [r]", False),
-            ("a set of both arms is a promise", "poses both = [l, r]", True),
-            ("a held value is a promise", "poses a = [l, r = 1]", True),
-            ("a smaller range is all that the set promises", "poses both = [l over 0..0.1, r over 0..0.1]", False),
-            ("an arm in no set is tested alone", "poses a = [l]", False)):
+            ("two sets state that the arms never work together", "rangeset a = [l, r = 0]\n  rangeset b = [r]", False),
+            ("a set of both arms is a promise", "rangeset both = [l, r]", True),
+            ("a held value is a promise", "rangeset a = [l, r = 1]", True),
+            ("a smaller range is all that the set promises", "rangeset both = [l over 0..0.1, r over 0..0.1]", False),
+            ("an arm in no set is tested alone", "rangeset a = [l]", False)):
         src = CLASH_ARMS.replace("LINES", lines)
-        check(f"poses: {name}", src, "mechanism", present=("W-CLASH" if clash else "I-REACH",),
+        check(f"rangeset: {name}", src, "mechanism", present=("W-CLASH" if clash else "I-REACH",),
               absent=("I-REACH" if clash else "W-CLASH",))
-        check(f"poses: {name} (the `animation` tier plays clips)", src, "animation", absent=("I-REACH", "W-CLASH"))
+        check(f"rangeset: {name} (the `animation` tier plays clips)", src, "animation", absent=("I-REACH", "W-CLASH"))
+    # both arms turn inward: 13 % of the box, and no end of one joint shows it
+    check("motion clash: the samples reach the combinations of two joints",
+          CLASH_SWINGS, "mechanism", present=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",
@@ -1928,6 +1939,23 @@ def test_rest_clash():
   part shin = bone ∪ box((0.196, -0.12, 0.01), (0.364, 0.12, 0.06))
   joint knee = hinge shin to:(axis(segment((0.2, 0, 0.4), (0.36, 0, 0.4)))) -> bend: angle in 0..1.2 rest: 0.55
 }""", "animation", absent=("W-CLASH",))
+
+
+# --- AF-486: two bars share a base, so the diagonal of the end face crosses the other face at an edge.
+ELBOW = """t = shape {{
+  part low = cube((0.1, 0.1, 0.3)) |> move(({side}, 0, -0.15))
+  part high = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  joint flex = hinge high to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in 0..1 rest: {bend}
+}}"""
+
+
+def test_elbow_at_rest():
+    # the corner goes 0.0084 deep at 0.2 and 0.0036 at 0.08, and the allowance is 0.0066
+    for side in (0, 0.013):
+        check(f"rest pose: an elbow of 0.2, {side} to the side", ELBOW.format(side=side, bend=0.2),
+              "animation", present=("W-CLASH",))
+        check(f"rest pose: an elbow of 0.08, {side} to the side", ELBOW.format(side=side, bend=0.08),
+              "animation", absent=("W-CLASH",))
 
 
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
@@ -7550,6 +7578,7 @@ def main():
     test_param_with_the_name_of_a_dof()
     test_seat_line()
     test_rest_clash()
+    test_elbow_at_rest()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

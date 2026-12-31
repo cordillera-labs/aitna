@@ -88,7 +88,7 @@ fn block_start(stmt: &Stmt, members: &[Stmt]) -> Option<u32> {
 fn section(stmt: &Stmt) -> &'static str {
     match stmt.kind {
         StmtKind::Finish { .. } => "finish",
-        StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Poses { .. } => "anim",
+        StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => "anim",
         _ => "geo",
     }
 }

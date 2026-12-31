@@ -184,7 +184,7 @@ def _binds(st, name: str) -> bool:
         return st.alias == name
     if isinstance(st, A.JointStmt) and st.dof_name == name:
         return True
-    return not isinstance(st, (A.AnimateStmt, A.PosesStmt)) and getattr(st, "name", None) == name
+    return not isinstance(st, (A.AnimateStmt, A.RangesetStmt)) and getattr(st, "name", None) == name
 
 
 def bound_inside(stmt, at, name: str) -> bool:

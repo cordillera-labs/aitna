@@ -1,3 +1,3 @@
 s = shape {
-  animate a.j once
+  rangeset q = [a.j]
 }

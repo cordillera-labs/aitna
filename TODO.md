@@ -30,11 +30,17 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
+
+BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). Next, the
+strong form: sample for each PAIR of parts only the joints that move that pair. A cheap test of the boxes can read thousands of poses, and
+the meshes are measured only where the boxes meet. Measure the cost first.
+
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
 
 BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
-the kernels and not the models"). Open: the first run with an empty store takes the longest, and its times say how many parts the matrix
-needs. The recorded times in `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones. AF-485.
+the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
+`grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
 ## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
 
@@ -86,9 +92,9 @@ of an option names no line.
 BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
 the viewer and the editor; two steps that overlap.
 
-BUILT on `feat/poses`: `poses NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
 (`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
-group of sliders for each set.
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
