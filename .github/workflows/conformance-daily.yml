@@ -157,8 +157,33 @@ jobs:
           cargo nextest run --release --locked --no-fail-fast --run-ignored only -p aitna-core -p aitna-cli -p aitna-wasm \
             -E 'not (binary(models) | test(corpus_dump))'
 
+  # A pull request tests the pages on three small models, unless it changes the pages or the viewer.
+  site:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: the demo pages of the real models
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 40
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Install prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/demo-pages
+      - name: Test the pages
+        run: node --test ide/site/pages.test.mjs
+
   report:
-    needs: [compare, sources]
+    needs: [compare, sources, site]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -184,11 +209,15 @@ jobs:
       - name: The report
         env:
           SOURCES: ${{ needs.sources.result }}
+          SITE: ${{ needs.site.result }}
         run: |
           rc=0
           python3 grammar_freeze/daily.py report report.md parts/part-*/verdict.json > /dev/null || rc=1
           if [ "$SOURCES" != success ]; then
             printf '\nA job of `sources` (names, the checks with no golden, or the tests of the models) is %s.\n' "$SOURCES" >> report.md; rc=1
+          fi
+          if [ "$SITE" != success ]; then
+            printf '\nThe job of the demo pages is %s.\n' "$SITE" >> report.md; rc=1
           fi
           cat report.md; head -c 900000 report.md >> "$GITHUB_STEP_SUMMARY"
           exit $rc
