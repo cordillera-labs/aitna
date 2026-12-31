@@ -1,6 +1,6 @@
 # Named clips and modes: which movements belong together
 
-**Status:** direction RULED 2026-12-31, spelling in the eval. Ruled by the user: the eval tests blocks (B) against lists (A),
+**Status:** direction RULED 2026-12-31, spelling tested (6.1) and not yet ruled. Ruled by the user: the eval tests blocks (B) against lists (A),
 and the user likes the look of blocks; `loop` motions play under each `once` clip in the review; `I-REACH` is one line with
 a count, and the list comes on request; the editor AND the viewer get a selector of the animations (section 4.1).
 Nothing is built.
@@ -200,12 +200,52 @@ Haiku and Sonnet, cold, one shot, as for `break` and named choices.
 The words are part of the test: `mode` against `motion` and `range`, because `loop` and `once` are also called modes in
 the spec.
 
+### 6.1 Results (round r59, 2026-12-31)
+
+Two Haiku or Sonnet authors for each cell, cold, one shot, no checker. The feature is not built, so each clip was
+rewritten to the syntax of today and given to `check`. Nobody played the clips.
+
+**The harness gave a hint to 14 authors.** It copies the last message of the user into each subagent, and that message
+said "test blocks against lists. I personally like the look of blocks". The four "guess" results of those authors do not
+count. The ten "use" results have the same hint in both arms. Four new "guess" authors ran as separate cloud sessions
+that saw only the task.
+
+Use (the docs name one spelling):
+
+| | blocks (B) | lists (A) |
+|---|---|---|
+| gripper: "close, then lift" and the reverse | 2 of 2 | 2 of 2, one with a workaround |
+| robot with two arms: the two clips and the two modes | 2 of 2 | 2 of 2 |
+| crane: no mode is needed, none written | 2 of 2 | not tested |
+
+- Each program parses after the rewrite, and each clip passes `check`.
+- With a list, a joint has one `ease:` for all clips. The Sonnet author added two params and the inverse formulas to give
+  `grab` and `drop` their own order. In a block each clip has its own `ease: stops(…)`.
+
+Guess (the clean authors, no description of the feature):
+
+| author | a clip | a set of joints that move freely |
+|---|---|---|
+| Sonnet, gripper | `clip grab { animate … }` | not asked |
+| Haiku, gripper | `clip grab = sequence { animate … }` | not asked |
+| Haiku, robot | `clip wave { animate … }` | `motion left_work = [waist, left_shoulder, left_elbow]` |
+| Sonnet, robot | `animate … clip: wave` | `motion left_arm_work = [waist, left_shoulder, left_elbow]` |
+
+- Three of four wrote a block, one a label (C), none a list. All four chose the word `clip`.
+- Both robot authors wrote the list for the mode, with the entries of section 3 and with the word `motion`.
+- Two blocks of three have no `=`.
+
+Found on the way, for each spelling: no construct says "A, then B" inside a clip; the blink of a material does not reach
+the GLB (AF-66), so two authors moved the lamp instead; the docs must say that joints outside a clip stay at rest.
+
+Step 3 of the eval (repair) did not run. It needs the messages, so it runs with step 3 of section 7.
+
 ## 7. The steps
 
 | step | content | needs |
 |---|---|---|
 | 0 | AF-478: a second `animate` of one joint is an error, in both kernels | nothing |
-| 1 | the eval | a choice of the spellings |
+| 1 | the eval: guess and use DONE (6.1) | nothing |
 | 2 | `clip` in both parsers, both checkers, the IR and the export; the animation tier plays each clip alone | the ruling |
 | 3 | `mode`, `I-REACH`, `--only` in both kernels | step 2 |
 | 4 | the selector in the viewer, the editor, its variants, the share link and the export panel, with a `once` clip that holds | step 2 |
@@ -213,4 +253,7 @@ the spec.
 
 ## 8. Open questions for the user
 
-1. The spelling, after the eval.
+1. The spelling. Recommended after the eval: `clip NAME = { animate … }` and `mode NAME = [ … ]`. The `=` stays because
+   `part`, `joint` and `let` have it; `clip NAME {` is an error whose text gives the repair.
+2. The word for the set of joints: `mode` (recommended: next to `clip`, the word `motion` reads as an animation) or
+   `motion` (the word of both clean authors).
