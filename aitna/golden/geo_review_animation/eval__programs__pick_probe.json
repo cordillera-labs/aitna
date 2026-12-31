@@ -1,0 +1,156 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "feet",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "handle",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "side_named__arm",
+        "side_named__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "side_passed__arm",
+        "side_passed__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "side_plain__arm",
+        "side_plain__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "table",
+        "wheel_tool__foot_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "wheel_tool__foot_ring",
+        "wheel_tool__pin"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "table",
+          "handle",
+          0.05
+        ]
+      ],
+      "parts": [
+        "handle",
+        "table"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "side_named__arm",
+          "side_named__tip",
+          0.055
+        ]
+      ],
+      "parts": [
+        "side_named__arm",
+        "side_named__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "side_passed__arm",
+          "side_passed__tip",
+          0.0673105
+        ]
+      ],
+      "parts": [
+        "side_passed__arm",
+        "side_passed__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "side_plain__arm",
+          "side_plain__tip",
+          0.0673105
+        ]
+      ],
+      "parts": [
+        "side_plain__arm",
+        "side_plain__tip"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel_tool__foot_ring",
+          "wheel_tool__pin",
+          0.02
+        ]
+      ],
+      "parts": [
+        "wheel_tool__foot_ring",
+        "wheel_tool__pin"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "feet",
+    "handle",
+    "side_named__arm",
+    "side_named__tip",
+    "side_passed__arm",
+    "side_passed__tip",
+    "side_plain__arm",
+    "side_plain__tip",
+    "table",
+    "wheel_tool__foot_ring",
+    "wheel_tool__pin",
+    "wheel_tool__wheel"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/pick_probe.aitna",
+  "shape": "pick_probe",
+  "tier": "animation"
+}

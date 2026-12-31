@@ -1,0 +1,19 @@
+# `break`: one set of cracks through two parts, with the material of the inside on the cut faces.
+let pine: Material = material(base_colour: (0.6, 0.4, 0.2), density: 510)
+break_probe = shape {
+  param pieces: count in 2..8 = 5
+  part board = cube((0.4, 0.3, 0.05)) ∖ cyl(0.05, 0.2)
+  part batten = cube((0.4, 0.05, 0.03)) |> move((0, 0.08, 0.04))
+  part rim = annulus(0.2, 0.25) |> extrude(0.04) |> move((0.6, 0, 0))
+  # bars that cross in one part: the volume where they cross counts one time in the weight
+  part cross = map(count: 2) of { i: index -> cube((0.4, 0.06, 0.06)) |> rotz(i * 90°) |> move((0, 0.6, 0)) }
+  # a mark: its place on the part stays with each piece
+  part plate = cube((0.3, 0.3, 0.04)) |> move((0.6, 0.6, 0))
+  surface mark = quad(0.12, 0.08) on (planar(normal: (0, 0, 1)) on plate) @ center
+  finish all with: material(base_colour: (0.1, 0.3, 0.2), roughness: 0.5) inside: pine
+  finish mark with: texture(pattern: checker, scale: 4, colours: [(0.8, 0.8, 0.7), (0.1, 0.1, 0.1)])
+  break [board, batten] with: fracture(count: pieces, seed: 3)
+  break rim with: fracture(nx: 3, ny: 2)
+  break cross with: fracture(count: 4)
+  break plate with: fracture(count: 4)
+}

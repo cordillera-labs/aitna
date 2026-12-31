@@ -1,0 +1,8 @@
+{
+  "baked": "1953c5f3b9737ec9:a43cd4366fd046cc87c847ac7ce29053349e599985ddbfd29561e9a5ca8a841e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a43cd4366fd046cc87c847ac7ce29053349e599985ddbfd29561e9a5ca8a841e",
+  "rel": "aitna/eval/programs/turnstile.aitna"
+}

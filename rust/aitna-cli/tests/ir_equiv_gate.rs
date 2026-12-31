@@ -1,7 +1,7 @@
 //! Python↔Rust IR-WIRE differential gate (the count RATCHET).
 //!
-//! Runs `grammar_freeze.ir_equiv --gate`, which compiles every asset under
-//! `aitna/eval/programs/`, `aitna/gallery/` and `aitna/assets/lib/` twice — once
+//! Runs `grammar_freeze.ir_equiv --gate`, which compiles each program of the fixed set
+//! (`grammar_freeze/corpus.py`) and of `aitna/assets/lib/` twice — once
 //! through the Python reference's `compile_ir`, once through this CLI's
 //! `aitna compile --json` over the same source copied into a tempdir — and buckets each shape
 //! PASS / PROV-ONLY / SKIP / FAIL / ref-fail.

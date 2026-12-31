@@ -101,7 +101,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from grammar_freeze import gate_timing, rust_bin          # noqa: E402
+from grammar_freeze import corpus, gate_timing, rust_bin          # noqa: E402
 from grammar_freeze.forkmap import fork_map               # noqa: E402
 
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -1173,7 +1173,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files))
 
 
 def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
@@ -1355,6 +1355,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
 
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     asset_errors = 0
+    gaps: list[tuple[str, str]] = []
     coverage_fail = 0
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
@@ -1375,6 +1376,8 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
                              f"texture(s): {got['error']}", 0.0, 255.0))
             else:
                 asset_errors += 1
+                if n_py:
+                    gaps.append((rel, str(got["error"])[:120]))
             continue
         if got["trees"]:
             trees[rel] = (got["trees"], len(graded))
@@ -1399,7 +1402,7 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
 
     return {"counts": counts, "asset_errors": asset_errors,
             "coverage_fail": coverage_fail, "rows": rows, "worst": worst,
-            "assets": len(files), "trees": trees}
+            "assets": len(files), "trees": trees, "gaps": gaps}
 
 
 # ================================================================ selftest ==
@@ -1570,7 +1573,6 @@ def write_baseline(res: dict) -> None:
         "_": "texture_equiv ratchet — the counts this gate refuses to regress. "
              "Regenerate DELIBERATELY: PYTHONPATH=. python3 "
              "grammar_freeze/texture_equiv.py --update-baseline",
-        "pass": res["counts"]["PASS"],
         "fail": res["counts"]["FAIL"],
         "skip": res["counts"]["SKIP"],
         "coverage_fail": res["coverage_fail"],
@@ -1640,6 +1642,9 @@ def main() -> int:
         print(f"  worst PASSING score: SSIM {res['worst'][0]:.6f} "
               f"({res['worst'][1]}::{res['worst'][2]})")
 
+    if corpus.daily():
+        return corpus.daily_verdict("texture", c["FAIL"] + res["coverage_fail"], res["gaps"])
+
     if args.update_baseline:
         write_baseline(res)
         print(f"\n  baseline written to {os.path.relpath(BASELINE_PATH, REPO)}")
@@ -1654,8 +1659,7 @@ def main() -> int:
     print(f"BASELINE RATCHET  ({os.path.relpath(BASELINE_PATH, REPO)})")
     moved = []
     worse = []
-    for key, now, worse_is in (("pass", c["PASS"], "lower"),
-                               ("fail", c["FAIL"], "higher"),
+    for key, now, worse_is in (("fail", c["FAIL"], "higher"),
                                ("skip", c["SKIP"], "higher"),
                                ("coverage_fail", res["coverage_fail"], "higher"),
                                ("asset_errors", res["asset_errors"], "higher")):

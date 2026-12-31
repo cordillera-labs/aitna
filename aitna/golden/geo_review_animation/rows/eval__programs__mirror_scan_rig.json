@@ -1,0 +1,8 @@
+{
+  "baked": "cadecca39341b445:bfe3136713a1c40e9097711e8dc065970dc03be4d386bd1d3a58e0b6aedc23f3",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bfe3136713a1c40e9097711e8dc065970dc03be4d386bd1d3a58e0b6aedc23f3",
+  "rel": "aitna/eval/programs/mirror_scan_rig.aitna"
+}

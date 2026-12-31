@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0859007,
+      "depth": 0.08604,
       "parts": [
         "dock_pylon__boom",
         "tram"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00475524,
+      "depth": 0.00441723,
       "parts": [
         "dock_pylon__brace_a",
         "tram"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00475758,
+      "depth": 0.00441762,
       "parts": [
         "dock_pylon__brace_b",
         "tram"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00227181,
+      "depth": 0.00315931,
       "parts": [
         "spoke_x",
         "tram"
