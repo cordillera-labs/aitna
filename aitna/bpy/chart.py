@@ -1113,7 +1113,8 @@ def _revolve_end_cap(ev, rev, which):
     ang = getattr(rev, "angle", TAU) or TAU
     if ang >= TAU - 1e-6:
         return None
-    mer = _meridian_pts(ev, rev.profile)          # (r, z) meridian samples
+    # (r, z) meridian samples, or the corners of the bounds of a region with no one outline
+    mer = _meridian_outline(ev, rev.profile) or _meridian_box(ev, rev.profile)
     if len(mer) < 2:
         return None
     rs = [m[0] for m in mer]; zs = [m[1] for m in mer]
@@ -1131,10 +1132,9 @@ def _revolve_end_cap(ev, rev, which):
     radial, zc = (cs, sn, 0.0), (0.0, 0.0, 1.0)
     o = (r_c * cs, r_c * sn, z_c)
     if which == "start":
-        n_out, t_u, t_v = (sn, -cs, 0.0), radial, zc      # −θ̂(0) = radial × Z
-    else:
-        n_out, t_u, t_v = (-sn, cs, 0.0), zc, radial      # +θ̂(angle) = Z × radial
-    return _cap_chart_from(o, n_out, E_u, E_v, t_u, t_v)
+        return _cap_chart_from(o, (sn, -cs, 0.0), E_u, E_v, radial, zc)   # −θ̂(0) = radial × Z
+    # +θ̂(angle) = Z × radial: u runs along Z here, so the two extents change places too
+    return _cap_chart_from(o, (-sn, cs, 0.0), E_v, E_u, zc, radial)
 
 
 def _extrude_end_cap(ev, ext, which):
@@ -1401,7 +1401,7 @@ def _meridian_exact(ev, prof, mer):
     ends. The half-plane claim is then VERIFIED, not assumed: the perpendicular
     functional's range must vanish and the radial range must stay
     non-negative."""
-    got = ev._geo_path_pieces(prof)
+    got = _meridian_pieces(ev, prof)
     rd = _curve.exact_read(got)
     if rd is None:
         return None
@@ -1883,11 +1883,42 @@ def _revolve_shell(ev, rev, facing="outward"):
                  seat=seat, seat_reason=seat_reason)
 
 
+def _meridian_pieces(ev, prof):
+    """The exact curve of a revolve profile. A filled path and a `polygon` have no spine
+    (`_geo_path_pieces`), so their curve is the outline that `loft` reads."""
+    got = ev._geo_path_pieces(prof)
+    if got is None:
+        got = _loft.section(prof)
+    return None if isinstance(got, str) else got
+
+
+def _meridian_outline(ev, prof):
+    """(r, z) samples of the outline of a revolve profile, `[]` where it has not one outline."""
+    pts = ev._geo_path_pts(prof)
+    if not pts:
+        got = _meridian_pieces(ev, prof)
+        pts = [got[1].xform_point(p) for p in _curve.sample_pieces(got[0])] if got else []
+    return [(math.hypot(p[0], p[1]), p[2]) for p in pts]
+
+
+def _meridian_box(ev, prof):
+    """Two opposite corners (r, z) of the bounds of a revolve profile that has not one
+    outline, such as a region with a hole. The profile lies in a half-plane of the Z axis,
+    so the least and the largest |x| and |y| belong to the least and the largest radius."""
+    bb = ev._geo_aabb(prof)
+    if not bb:
+        return []
+    (x0, y0, z0), (x1, y1, z1) = bb
+    near = [0.0 if a <= 0.0 <= b else min(abs(a), abs(b)) for a, b in ((x0, x1), (y0, y1))]
+    far = [max(abs(a), abs(b)) for a, b in ((x0, x1), (y0, y1))]
+    return [(math.hypot(*near), z0), (math.hypot(*far), z1)]
+
+
 def _meridian_pts(ev, prof):
     """(r, z) meridian samples of a revolve profile (distance from Z axis, height)."""
-    pts = ev._geo_path_pts(prof)
+    pts = _meridian_outline(ev, prof)
     if pts:
-        return [(math.hypot(p[0], p[1]), p[2]) for p in pts]
+        return pts
     bb = ev._geo_aabb(prof)
     if bb:
         (x0, _, z0), (x1, _, z1) = bb

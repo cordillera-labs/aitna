@@ -40,6 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::compile::Params;
+use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
 use crate::dof_reach::{part_reach, PartReach};
 use crate::easing::{self, Ease};
@@ -502,11 +503,11 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
 /// absent range lets the param's declared domain survive; a present one wins). It is
 /// the `over` range as the author writes it; a joint gives its own ([`JointNode::sweep`]).
 #[derive(Clone)]
-struct RawAnim {
-    name: String,
-    mode: String,
-    domain: Option<(f64, f64)>,
-    period: Option<f64>,
+pub(crate) struct RawAnim {
+    pub(crate) name: String,
+    pub(crate) mode: String,
+    pub(crate) domain: Option<(f64, f64)>,
+    pub(crate) period: Option<f64>,
     ease: Option<Ease>,
 }
 
@@ -540,7 +541,7 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
 }
 
 /// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
-fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
+pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     let mut out = Vec::new();
     for st in body {
         let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
@@ -609,7 +610,8 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let fns = crate::sem::fnmap(body);
     for st in body {
-        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+        let StmtKind::Finish { material, inside, .. } = &st.kind else { continue };
+        for m in [material, inside].into_iter().flatten() {
             for n in crate::sem::ref_closure_thru_fns(body, m, &fns) {
                 if params.contains(&n) {
                     out.insert(n);
@@ -620,153 +622,27 @@ fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
     out
 }
 
-/// Every shape this body INSTANCES, by the name the source spells it with — a
-/// bare `wheel_arm`, a call `leg(phase: drive)`, or an imported `radar.scanner`.
+/// The `animate` lines of the instances in the assembly, at each depth —
+/// `evaluator.py::assembly_animations`.
 ///
-/// A shape name in value position is an instancing reference; nothing else in
-/// the language reads one. The walk covers every part/anchor/surface value
-/// expression, including the closure bodies a stamping combinator carries
-/// (`mirror(axis: y) of { wheel_arm |> move(…) }`).
-fn instanced_shape_refs(body: &[Stmt]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for st in body {
-        if let StmtKind::Named { value, .. } = &st.kind {
-            collect_shape_refs(value, &mut out);
-        }
-    }
-    out
-}
-
-fn collect_shape_refs(e: &Expr, out: &mut BTreeSet<String>) {
-    match &e.kind {
-        ExprKind::Name(n) => {
-            out.insert(n.clone());
-        }
-        ExprKind::Field(base, member) => {
-            if let ExprKind::Name(alias) = &base.kind {
-                out.insert(format!("{alias}.{member}"));
-            }
-            collect_shape_refs(base, out);
-        }
-        ExprKind::Call { head, pos, named } => {
-            collect_shape_refs(head, out);
-            for p in pos {
-                collect_shape_refs(p, out);
-            }
-            for (_, v) in named {
-                collect_shape_refs(v, out);
-            }
-        }
-        ExprKind::Unary(_, a) => collect_shape_refs(a, out),
-        ExprKind::Bin(_, a, b)
-        | ExprKind::Range(a, b)
-        | ExprKind::At(a, b)
-        | ExprKind::Pipe(a, b)
-        | ExprKind::Subscript(a, b) => {
-            collect_shape_refs(a, out);
-            collect_shape_refs(b, out);
-        }
-        ExprKind::Clause { head, arg, .. } => {
-            collect_shape_refs(head, out);
-            collect_shape_refs(arg, out);
-        }
-        ExprKind::Vec(xs) | ExprKind::List(xs) => {
-            for x in xs {
-                collect_shape_refs(x, out);
-            }
-        }
-        ExprKind::Closure { body, .. } => {
-            for st in &body.locals {
-                if let StmtKind::Let { value, .. } | StmtKind::Named { value, .. } = &st.kind {
-                    collect_shape_refs(value, out);
-                }
-            }
-            collect_shape_refs(&body.result, out);
-        }
-        _ => {}
-    }
-}
-
-fn find_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
-    program.iter().find_map(|st| match &st.kind {
-        StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
-        _ => None,
-    })
-}
-
-/// The INSTANCE-STAMPED `animate` channels — `evaluator.py::assembly_animations`.
-///
-/// A sub-shape's own `animate` rides its instance: a clock hand keeps turning
-/// and an idling beacon keeps bobbing when the HOST shape is the build target.
-/// The channel is keyed by the COPY's namespaced joint id, so one sub-shape
-/// stamped four times yields four independent channels.
-///
-/// A DRIVEN joint is skipped. The parent's coupling owns that motion, and
-/// keying both would fight over the same DOF. The test here is the compiled
-/// assembly joint's own `drivers` list, which the harvest has already remapped
-/// from the sub-shape's params to the parent params its arguments reference.
-fn assembly_animations(
-    body: &[Stmt],
-    program: &[Stmt],
-    imports: &crate::compile::Imports<'_>,
-    ir: &AssetIR,
-) -> Vec<(String, RawAnim)> {
-    let mut out: Vec<(String, RawAnim)> = Vec::new();
-    for r in instanced_shape_refs(body) {
-        // The sub-shape's body, and the FILE scope its own names resolve in — an
-        // imported shape reads its own module's siblings, never the caller's.
-        let local;
-        let (sub_body, sub_program, sub_mod) = match r.split_once('.') {
-            None => match find_shape(program, &r) {
-                Some(b) => (b, program, None),
-                None => continue,
-            },
-            Some((alias, member)) => {
-                let Some(m) = imports.module(alias) else { continue };
-                local = m;
-                match find_shape(&local.nodes, member) {
-                    Some(b) => (b, local.nodes.as_slice(), Some(local)),
-                    None => continue,
-                }
-            }
-        };
-        let mut env = Env::from_body(sub_body);
-        env.add_file_lets(sub_program);
-        match sub_mod {
-            None => {
-                for (alias, m) in imports.iter() {
-                    env.add_import(alias, m);
-                }
-            }
-            Some(m) => {
-                for (alias, child) in &m.imports {
-                    env.add_import(alias, child);
-                }
-            }
-        }
-        let anims = shape_animations(sub_body, &mut env);
-        if anims.is_empty() {
-            continue;
-        }
-        for a in &anims {
-            let Some(jname) = animated_joint(sub_body, &a.name) else { continue };
-            for j in &ir.joints {
-                if !j.drivers.is_empty() {
-                    continue;
-                }
-                if !(j.id.ends_with(&format!("::{jname}")) || j.id.ends_with(&format!("__{jname}")))
-                {
-                    continue;
-                }
-                let mut stamped = a.clone();
-                stamped.name = j.id.clone();
-                stamped.domain = j.sweep(a.domain);
-                out.retain(|(id, _)| id != &j.id);
-                out.push((j.id.clone(), stamped));
-            }
-        }
-    }
-    out
+/// A sub-shape's own `animate` rides its instance: a clock hand keeps turning when the
+/// HOST shape is the build target. The compile puts the line on the joint
+/// ([`crate::ir::JointNode::animate`]), and each instance copies its joints, so the joint
+/// of each copy is a channel of its own. The joints of `body` itself have declared lines.
+fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
+    let own: BTreeSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Joint { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let stamp = |j: &JointNode| {
+        let a = &j.animate.as_ref()?.0;
+        (!own.contains(j.id.as_str()))
+            .then(|| RawAnim { name: j.id.clone(), domain: j.sweep(a.domain), ..(**a).clone() })
+    };
+    ir.joints.iter().filter_map(stamp).collect()
 }
 
 /// The joint records the pose math reads, off a compiled IR.
@@ -806,7 +682,7 @@ fn resolve_channels(
     env: &mut Env,
     joints: &[JointNode],
     drivers: &BTreeMap<String, Vec<String>>,
-    stamps: Vec<(String, RawAnim)>,
+    stamps: Vec<RawAnim>,
 ) -> Vec<Channel> {
     let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
@@ -816,12 +692,7 @@ fn resolve_channels(
         a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
     }
     let declared: BTreeSet<String> = anims.iter().map(|a| a.name.clone()).collect();
-    anims.extend(
-        stamps
-            .into_iter()
-            .filter(|(n, _)| !declared.contains(n))
-            .map(|(_, a)| a),
-    );
+    anims.extend(stamps.into_iter().filter(|a| !declared.contains(&a.name)));
     let mut out = Vec::with_capacity(anims.len());
     for a in anims {
         let (kind, pdom) = params.get(&a.name).cloned().unwrap_or((None, None));
@@ -1932,7 +1803,7 @@ pub fn bake(
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, program, &imports, &ir);
+    let stamps = assembly_animations(body, &ir);
     let channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
 
     let mut buckets = Buckets::default();
@@ -2918,7 +2789,7 @@ pub(crate) fn resolved_channels(
     for (alias, m) in imports.iter() {
         env.add_import(alias, m);
     }
-    let stamps = assembly_animations(body, program, &imports, ir);
+    let stamps = assembly_animations(body, ir);
     resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps)
 }
 
@@ -3033,9 +2904,9 @@ fn channel_at(c: &Channel, cycles: f64, m: Moment) -> (f64, u64) {
 /// The node pose of the joint of each DOF that `c` drives, at one value of `c`.
 struct Poses<'a> {
     by: HashMap<&'a str, &'a Joint>,
-    /// The sampled rail of each `travel` joint. [`rigmath::joint_local_trs`] samples it
-    /// at each call, and the search for the jumps makes thousands of calls.
-    rails: HashMap<&'a str, Vec<[f64; 3]>>,
+    /// The rail of each `travel` joint. [`rigmath::joint_local_trs`] measures it at each
+    /// call, and the search for the jumps makes thousands of calls.
+    rails: HashMap<&'a str, PathRead>,
 }
 
 impl<'a> Poses<'a> {
@@ -3043,7 +2914,7 @@ impl<'a> Poses<'a> {
         let rails = joints
             .iter()
             .filter(|j| j.kind == JointKind::Travel)
-            .filter_map(|j| Some((j.id.as_str(), crate::curve::sample_pieces(j.path_pieces.as_deref()?))))
+            .filter_map(|j| Some((j.id.as_str(), PathRead::rail(j.path_pieces.as_deref())?)))
             .collect();
         Poses { by: joints.iter().map(|j| (j.id.as_str(), j)).collect(), rails }
     }
@@ -3052,9 +2923,7 @@ impl<'a> Poses<'a> {
     fn trs(&self, joint: &str, dof: f64) -> Option<([f64; 3], rigmath::Quat)> {
         let j = self.by.get(joint).copied()?;
         let parent = j.parent.as_deref().and_then(|p| self.by.get(p).copied());
-        let Some((at, tangent)) =
-            self.rails.get(joint).and_then(|r| crate::pathmath::sample_polyline(r, dof))
-        else {
+        let Some((at, tangent)) = self.rails.get(joint).map(|r| r.at(dof)) else {
             return Some(node_local_trs(j, dof, parent));
         };
         // the parent moves every point of the rail by one amount, so no comparison of

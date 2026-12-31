@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "pole"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "cloth",
@@ -35,24 +28,42 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "pole",
-          "uprights",
-          0.044903702992593955
-        ],
-        [
-          "uprights",
-          "finials",
-          0.015000105129652237
-        ],
-        [
           "cloth",
           "pole",
-          0.001995544039784124
+          0.00199554
         ]
       ],
       "parts": [
         "cloth",
+        "pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "uprights",
+          "finials",
+          0.0150001
+        ]
+      ],
+      "parts": [
         "finials",
+        "uprights"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pole",
+          "uprights",
+          0.0449037
+        ]
+      ],
+      "parts": [
         "pole",
         "uprights"
       ],

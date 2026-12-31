@@ -1,8 +1,8 @@
 name: Aitna gates
 
 # The gates that no other workflow runs (AF-152). Each one is a job of its own, so the time of
-# the slowest job is the time of the workflow. Measured on 4 cores: material 5 min, texture
-# 5 min, animation 0.5 min, the Python gate 4 min. The build comes on top.
+# the slowest job is the time of the workflow. Each gate uses every core (`forkmap`): on 4 cores
+# the texture gate takes 2 min and the material gate 0.5 min. The build comes on top.
 # The Debian workflow runs the mesh, review and IR gates.
 # The paths are those that can reach a gate: a change in `ide/` or in a text cannot.
 
@@ -88,11 +88,25 @@ jobs:
             echo "::group::gen_$g"; python3 -m grammar_freeze.gen_$g || red=1; echo "::endgroup::"
           done
           python3 grammar_freeze/gen_signatures.py --check || red=1
+          python3 -m grammar_freeze.canon_completeness || red=1
           git status --porcelain; test -z "$(git status --porcelain)" || red=1
           exit "${red:-0}"
+      # GIWRI runs a suite again only when a file that the suite can read changed
+      # (`tools/ci/python-gate.toml`). The store of the last run is in the cache: the one of
+      # this pull request, else the one of `main` (`build-cache.yml`).
+      - name: Install GIWRI
+        if: always()
+        run: bash tools/ci/install-giwri.sh
+      - uses: actions/cache@v4
+        if: always()
+        with:
+          path: .giwri
+          key: giwri-python-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: giwri-python-gate-
       - name: The Python gate
         if: always()
-        run: python3 -m aitna.tests --no-geo
+        run: >-
+          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
 
   core:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository

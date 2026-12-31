@@ -3,31 +3,31 @@
 A typed, declarative 3D geometry language where **a file denotes a bounded parameter search space of composable form**—compiled natively to **glTF/GLB** in pure Rust and runnable in the browser via **WebAssembly**.
 
 <p align="center">
-  <a href="docs/hypercar-sheet.md"><img src="docs/images/hypercars.webp" width="830" alt="Four different hypercars from one Aitna file. On light: a short yellow coupe and a long blue car with a tail fin. On dark: a red racer with tiger stripes and a high wing, and a violet car with green light lines."></a>
+  <a href="https://cordillera-labs.github.io/aitna/night_runner/"><img src="docs/images/hypercars.webp" width="830" alt="Four different hypercars from one Aitna file. On light: a short yellow coupe and a long blue car with a tail fin. On dark: a red racer with tiger stripes and a high wing, and a violet car with green light lines."></a>
   <br>
-  <sub>Every car is <a href="aitna/gallery/night_runner.aitna">one Aitna file</a> with different parameters. <a href="docs/hypercar-sheet.md">See 24 of them, on light and on dark</a></sub>
+  <sub>Every car is <a href="aitna/gallery/night_runner.aitna">one Aitna file</a> with different parameters. <a href="https://cordillera-labs.github.io/aitna/night_runner/">Change one in your browser</a>, or <a href="docs/hypercar-sheet.md">see 24 of them, on light and on dark</a></sub>
 </p>
 
 <p align="center">
-  <a href="aitna/gallery/planetary_gearbox.aitna"><img src="docs/images/planetary-gearbox.webp" width="640" alt="Animation: a planetary gearbox. A steel sun gear drives four bronze planet gears round the inside of a toothed ring."></a>
+  <a href="https://cordillera-labs.github.io/aitna/planetary_gearbox/"><img src="docs/images/planetary-gearbox.webp" width="640" alt="Animation: a planetary gearbox. A steel sun gear drives four bronze planet gears round the inside of a toothed ring."></a>
   <br>
-  <sub>One page of source: <a href="aitna/gallery/planetary_gearbox.aitna">a planetary gearbox</a>. Choose two counts, and every tooth, bearing and bolt follows.</sub>
+  <sub>One page of source: <a href="aitna/gallery/planetary_gearbox.aitna">a planetary gearbox</a>. Choose two counts, and every tooth, bearing and bolt follows. <a href="https://cordillera-labs.github.io/aitna/planetary_gearbox/">Try it live</a>.</sub>
 </p>
 
 <table align="center">
   <tr>
     <td align="center" valign="top" width="50%">
-      <a href="aitna/eval/programs/hexapod.aitna"><img src="docs/images/hexapod.webp" width="400" alt="Animation: an orange six-legged robot walks on a moving track and turns its head."></a>
-      <br><sub><a href="aitna/eval/programs/hexapod.aitna">A six-legged walker</a>. One clock moves every leg, and each leg solves its own joints.</sub>
+      <a href="https://cordillera-labs.github.io/aitna/hexapod/"><img src="docs/images/hexapod.webp" width="400" alt="Animation: an orange six-legged robot walks on a moving track and turns its head."></a>
+      <br><sub><a href="aitna/eval/programs/hexapod.aitna">A six-legged walker</a>. One clock moves every leg, and each leg solves its own joints. <a href="https://cordillera-labs.github.io/aitna/hexapod/">Try it live</a>.</sub>
     </td>
     <td align="center" valign="top" width="50%">
-      <a href="aitna/eval/programs/iris_hatch.aitna"><img src="docs/images/iris-hatch.webp" width="400" alt="Animation: a round hatch in a floor. Curved steel blades turn outward and open the hole over a lit shaft, then they close again."></a>
-      <br><sub><a href="aitna/eval/programs/iris_hatch.aitna">An iris hatch</a>. One parameter opens it, and the blades never meet.</sub>
+      <a href="https://cordillera-labs.github.io/aitna/iris_hatch/"><img src="docs/images/iris-hatch.webp" width="400" alt="Animation: a round hatch in a floor. Curved steel blades turn outward and open the hole over a lit shaft, then they close again."></a>
+      <br><sub><a href="aitna/eval/programs/iris_hatch.aitna">An iris hatch</a>. One parameter opens it, and the blades never meet. <a href="https://cordillera-labs.github.io/aitna/iris_hatch/">Try it live</a>.</sub>
     </td>
   </tr>
 </table>
 
-<p align="center"><b><a href="docs/showcase.md">See the showcase</a></b>: a harbor crane, a solar plant, a sensor tower and more, each with its source.</p>
+<p align="center"><b><a href="docs/showcase.md">See the showcase</a></b>: a harbor crane, a solar plant, a sensor tower and more, each with its source.<br><b><a href="https://cordillera-labs.github.io/aitna/">Try ten of them in your browser</a></b>, with nothing to install.</p>
 
 You write what the parts are and how they relate. Aitna computes where they go, checks how they move, and writes a GLB.
 
@@ -272,6 +272,10 @@ aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_widt
 
 # Export with a named animation clip
 aitna export glb aitna/assets/lib/ball_socket.aitna --clip loop=wobble -o ball_socket.glb
+
+# The copies inside one named part become one mesh. `all` also joins named parts that
+# move together, and `none` keeps a node for each copy.
+aitna export glb aitna/gallery/night_runner.aitna --merge all -o night_runner.glb
 
 # How densely a clip samples the motion. The default is 24 keys for each second of
 # the clip, and 24 at least. `--keys N` is an exact count for each clip.

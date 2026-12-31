@@ -89,13 +89,12 @@ pub fn topology(a: &[Vec3], b: &[Vec3]) -> Result<Kind, &'static str> {
 // --------------------------------------------------------------------------- //
 
 /// The arc-length read of one section: the joint fractions, and the piece
-/// parameter at a fraction. When the exact read is refused (a curved piece under
-/// a non-uniform scale, §3.7.1) it measures the canonical samples instead.
+/// parameter at a fraction.
 struct Measure<'a> {
+    /// `split` cuts these, with the parameters of the ones that `param` reads.
     pieces: &'a [Piece],
-    /// `Some(similarity scale)` when the exact read is allowed.
-    exact: Option<Option<f64>>,
-    runs: Vec<Vec<f64>>,
+    read: Vec<Piece>,
+    k: f64,
     lens: Vec<f64>,
     total: f64,
     start: Vec<f64>,
@@ -105,22 +104,10 @@ struct Measure<'a> {
 
 impl<'a> Measure<'a> {
     fn new(sec: &'a Section) -> Self {
-        let (pieces, mat) = (&sec.0[..], &sec.1);
-        let exact = curve::exact_read(Some(sec.clone())).map(|(_, _, s)| s);
-        let mut runs = Vec::new();
-        let lens: Vec<f64> = match exact {
-            Some(s) => curve::piece_lengths(pieces, mat, s),
-            None => {
-                for pc in pieces {
-                    let s: Vec<Vec3> = curve::sample_piece(pc, curve::canonical_steps(pc))
-                        .into_iter()
-                        .map(|p| mat.xform_point(p))
-                        .collect();
-                    runs.push(s.windows(2).map(|w| dist3(w[0], w[1])).collect::<Vec<f64>>());
-                }
-                runs.iter().map(|r| neumaier_sum(r.iter().copied())).collect()
-            }
-        };
+        let pieces = &sec.0[..];
+        let (read, _, k) =
+            curve::exact_read(Some(sec.clone())).unwrap_or_else(|| (Vec::new(), Mat4::IDENT, 1.0));
+        let lens = curve::piece_lengths(&read, k);
         let total = neumaier_sum(lens.iter().copied());
         let n = lens.len();
         let mut start = Vec::with_capacity(n);
@@ -140,7 +127,7 @@ impl<'a> Measure<'a> {
                 }
             })
             .collect();
-        Measure { pieces, exact, runs, lens, total, start, end }
+        Measure { pieces, read, k, lens, total, start, end }
     }
 
     /// The own parameter of piece `j` at arc-length fraction `frac`.
@@ -150,22 +137,7 @@ impl<'a> Measure<'a> {
             return 0.0;
         }
         let s = (frac * self.total - self.start[j]).min(d).max(0.0);
-        match self.exact {
-            Some(None) | Some(Some(0.0)) => curve::piece_invert(&self.pieces[j], s, d),
-            Some(Some(k)) => curve::piece_invert(&self.pieces[j], s / k, d / k),
-            None => {
-                let run = &self.runs[j];
-                let mut acc = 0.0;
-                for (i, &e) in run.iter().enumerate() {
-                    if acc + e >= s {
-                        let f = if e > 0.0 { (s - acc) / e } else { 0.0 };
-                        return (i as f64 + f) / run.len() as f64;
-                    }
-                    acc += e;
-                }
-                1.0
-            }
-        }
+        curve::piece_invert(&self.read[j], s / self.k, d / self.k)
     }
 }
 
@@ -415,41 +387,6 @@ fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
     }
 }
 
-/// The pieces in the frame of the loft. Every kind is closed under an affine map
-/// here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
-/// then neither unit nor perpendicular.
-pub(crate) fn baked(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
-    if let Some(out) = curve::transform_pieces(pieces, mat) {
-        return out;
-    }
-    let o = mat.xform_point([0.0; 3]);
-    let (point, dir) = (|p: Vec3| mat.xform_point(p), |v: Vec3| sub(mat.xform_point(v), o));
-    pieces
-        .iter()
-        .map(|pc| match pc {
-            Piece::Line { a, b } => Piece::Line { a: point(*a), b: point(*b) },
-            Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc {
-                center: point(*center),
-                radius: *radius,
-                a0: *a0,
-                a1: *a1,
-                u: dir(*u),
-                v: dir(*v),
-            },
-            Piece::QuadBez { p0, p1, p2 } => {
-                Piece::QuadBez { p0: point(*p0), p1: point(*p1), p2: point(*p2) }
-            }
-            Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic {
-                c0: point(*c0),
-                c1: dir(*c1),
-                c2: dir(*c2),
-                c3: dir(*c3),
-                end: point(*end),
-            },
-        })
-        .collect()
-}
-
 /// The pieces of each section after each one is split at the arc-length fractions of
 /// the joints of all the others. Equal piece counts are not split.
 fn split(secs: &[Section]) -> Vec<Vec<Piece>> {
@@ -674,7 +611,7 @@ pub(crate) fn is_rounded(geo: &Geo) -> bool {
 /// The outline that `round` of the region `child` rounds, in the frame of its node.
 fn sharp(child: &Geo) -> Result<Vec<Piece>, &'static str> {
     let (p, m) = section(child).map_err(|_| NO_ROUND)?;
-    let mut out = baked(&p, &m);
+    let mut out = curve::transform_pieces(&p, &m);
     out.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
     Ok(out)
 }
@@ -766,7 +703,7 @@ fn round_parts(
 /// The ring of a region of lines and arcs.
 fn ring(geo: &Geo) -> Result<Ring, &'static str> {
     let (p, m) = section(geo).map_err(|_| BOOLEAN)?;
-    let pieces = baked(&p, &m);
+    let pieces = curve::transform_pieces(&p, &m);
     let mut off = 0.0f64;
     for pc in &pieces {
         match pc {
@@ -986,10 +923,10 @@ fn misfit(p: &Section, q: Section, limit: f64) -> f64 {
 /// `p` along `u` and `v`. So the best start is `δ = atan2(B, A)`, with no search.
 fn phase(p: &Section, q: Section) -> Section {
     use core::f64::consts::TAU;
-    let pieces = baked(&p.0, &p.1);
+    let pieces = curve::transform_pieces(&p.0, &p.1);
     let lens: Vec<f64> = pieces.iter().map(curve::piece_length).collect();
     let total = neumaier_sum(lens.iter().copied());
-    let arc = baked(&q.0, &q.1);
+    let arc = curve::transform_pieces(&q.0, &q.1);
     let (Piece::Arc { center: c, u: bu, v: bv, .. }, Piece::Arc { center, radius, a0, a1, u, v }) =
         (&arc[0], &q.0[0])
     else {
@@ -1080,7 +1017,7 @@ fn line_up(secs: Vec<Section>, kinds: &[Kind], corners: bool) -> Vec<Section> {
 
 /// The matched pieces of `secs`, in the frame of the loft.
 fn joined(secs: &[Section]) -> Vec<Vec<Piece>> {
-    split(secs).iter().zip(secs).map(|(p, s)| baked(p, &s.1)).collect()
+    split(secs).iter().zip(secs).map(|(p, s)| curve::transform_pieces(p, &s.1)).collect()
 }
 
 /// The matched pieces of three or more sections, in the frame of the loft. `secs`

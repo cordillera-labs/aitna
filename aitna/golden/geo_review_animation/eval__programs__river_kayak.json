@@ -63,17 +63,17 @@
           "body_shell",
           "coaming_wall",
           0.02500003580932735
-        ],
-        [
-          "seat_pan",
-          "seat_back",
-          0.018470063761532027
-        ],
-        [
-          "coaming_wall",
-          "coaming_lip",
-          0.01399162381114956
-        ],
+        ]
+      ],
+      "parts": [
+        "body_shell",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "body_shell",
           "seat_pan",
@@ -82,8 +82,35 @@
       ],
       "parts": [
         "body_shell",
+        "seat_pan"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "coaming_wall",
+          "coaming_lip",
+          0.01399162381114956
+        ]
+      ],
+      "parts": [
         "coaming_lip",
-        "coaming_wall",
+        "coaming_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "seat_pan",
+          "seat_back",
+          0.018470063761532027
+        ]
+      ],
+      "parts": [
         "seat_back",
         "seat_pan"
       ],

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { Orbit } from "../../src/view/orbit.js";
-import { PoseTable } from "../../src/view/pose-table.js";
+import * as THREE from "three";
+import { ChangedParts, changedParts, glowAt, shapesOf } from "../../shared/changed-parts.js";
 import { panelParams, valueText } from "../../src/view/panel.js";
 
 test("the panel leaves the clocks out and keeps the order of the source", () => {
@@ -35,21 +37,60 @@ test("a released turn runs out", () => {
   assert.ok(steps > 10 && steps < 120 && orbit.speed === 0);
 });
 
-test("a pose table gives the exact joints at its places, and close ones between them", () => {
-  const law = (v) => [{ id: "a", kind: "slide", rest: Math.sin(v) }, { id: "b", kind: "hinge", rest: Math.cos(v) }];
-  const table = new PoseTable("x", { y: 2, x: 0.1 }, [-0.2, 0.2]);
-  while (!table.complete) table.add(law(table.next().x));
-  assert.deepEqual(table.next().y, 2);
-  assert.ok(Math.abs(table.at(0.2)[0] - Math.sin(0.2)) < 1e-15);
-  assert.ok(Math.abs(table.at(0.13)[1] - Math.cos(0.13)) < 1e-6);
-  assert.equal(PoseTable.keyOf("x", { x: 1, y: 2 }), PoseTable.keyOf("x", { y: 2, x: 9 }));
+test("only a part with another geometry counts as changed", () => {
+  const mesh = (geometry) => ({ geometry });
+  const a = {}, b = {}, c = {};
+  const before = shapesOf(new Map([["top", [mesh(a)]], ["leg", [mesh(b), mesh(c)]]]));
+  assert.deepEqual(changedParts(before, new Map([["top", [mesh(a)]], ["leg", [mesh(b), mesh({})]]])), ["leg"]);
+  assert.deepEqual(changedParts(before, new Map([["top", [mesh(a)]], ["leg", [mesh(b)]], ["new", [mesh(a)]]])), ["leg", "new"]);
 });
 
-test("a pose table takes the short way over the jump of atan2", () => {
-  const table = new PoseTable("x", {}, [3, 3.4]);
-  while (!table.complete) {
-    const v = table.next().x;
-    table.add([{ kind: "hinge", rest: Math.atan2(Math.sin(v), Math.cos(v)) }]);
+const parts = (...names) => new Map(names.map((name) => [name, [new THREE.Mesh(new THREE.BufferGeometry())]]));
+
+test("a glow flashes two times and always ends", () => {
+  const at = Array.from({ length: 200 }, (_, i) => glowAt(i / 100));
+  const peaks = at.filter((v, i) => v === 1 && at[i + 1] < 1).length;
+  assert.deepEqual([peaks, at.at(-1), Math.max(...at)], [2, 0, 1]);
+  assert.ok(at.every((v, i) => !i || glowAt(i / 100, true) <= glowAt((i - 1) / 100, true)), "the calm glow flashes");
+  const scene = new THREE.Scene();
+  const glow = new ChangedParts(scene);
+  for (const frame of [1 / 60, 0.05, 2]) {                 // the last one is a frame of a slow machine
+    glow.show(["a"], parts("a", "b"));
+    let seconds = 0, frames = 0;
+    // a new build of the same model each few frames holds nothing and cuts nothing
+    while (glow.step(frame)) { seconds += Math.min(0.1, frame); if (++frames % 5 === 0) glow.follow(parts("a", "b")); }
+    assert.ok(Math.abs(seconds - 1.8) < 0.11, `${frame}: ${seconds}`);
+    assert.equal(scene.children.length, 0);
   }
-  assert.ok(Math.abs(table.at(3.27)[0] - 3.27) < 1e-9);
+});
+
+test("a glow stands where its part stands, in each frame", () => {
+  const scene = new THREE.Scene();
+  const glow = new ChangedParts(scene);
+  const model = parts("drawer");
+  const [mesh] = model.get("drawer");
+  glow.show(["drawer"], model);
+  for (const x of [1, 2]) {
+    mesh.matrixWorld.makeTranslation(x, 0, 0);
+    glow.step(0.016);
+    assert.equal(scene.children[0].matrixWorld.elements[12], x);
+  }
+  const next = parts("drawer");
+  next.get("drawer")[0].matrixWorld.makeTranslation(3, 0, 0);
+  glow.follow(next);
+  assert.deepEqual([scene.children.length, scene.children[0].matrixWorld.elements[12]], [1, 3]);
+});
+
+test("the shared files need nothing of the editor or of the viewer", () => {
+  const dir = new URL("../../shared/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => /\.m?js$/.test(f)))
+    for (const [, from] of readFileSync(new URL(file, dir), "utf8").matchAll(/^(?:import|export)[^;]*?from "([^"]+)"/gm))
+      assert.ok(from === "three" || from.startsWith("three/") || /^\.\/[^/]+$/.test(from), `${file} imports ${from}`);
+});
+
+test("the viewer takes nothing of the editor", () => {
+  const dir = new URL("../../src/view/", import.meta.url);
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".js")))
+    for (const [, from] of readFileSync(new URL(file, dir), "utf8").matchAll(/(?:from |import\()"([^"]+)"/g))
+      assert.ok(!from.startsWith(".") || /^(\.\/|\.\.\/\.\.\/shared\/|\.\.\/wasm-viewer\/)/.test(from), `${file} imports ${from}`);
 });

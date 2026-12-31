@@ -2,7 +2,7 @@
  * The banner that says which saved values the editor did not use. It stays until the user
  * closes it or another design opens.
  */
-import { droppedText } from "./picks.js";
+import { droppedText } from "../../shared/picks.js";
 
 export function createPickNotice(anchor) {
   const banner = document.createElement("div");

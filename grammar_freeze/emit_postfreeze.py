@@ -392,7 +392,9 @@ def emit_stmt(s: A.Node) -> str:
         ann = f': {s.ann}' if s.ann else ''
         return f'let {s.name}{ann} = {emit(s.expr)}'
     if isinstance(s, A.FnStmt):
-        ps = ', '.join(p if st is None else f'{p}: {st}' for p, st in s.params)
+        ps = ', '.join((p if st is None else f'{p}: {st}')
+                       + (f' = {emit(s.defaults[p])}' if p in s.defaults else '')
+                       for p, st in s.params)
         ret = f': {s.ret}' if s.ret else ''
         body = _emit_braced('', s.body) if isinstance(s.body, A.Block) else emit(s.body)
         return f'fn {s.name}({ps}){ret} = {body}'
@@ -427,7 +429,10 @@ def emit_stmt(s: A.Node) -> str:
         return _emit_attach(s)
     if isinstance(s, A.FinishStmt):
         uv = f' uv:{s.uv}' if s.uv else ''
-        return f'finish {emit(s.target, P_POSTFIX)} with:{emit(s.material, P_POSTFIX)}{uv}'
+        inside = f' inside:{emit(s.inside, P_POSTFIX)}' if s.inside is not None else ''
+        return f'finish {emit(s.target, P_POSTFIX)} with:{emit(s.material, P_POSTFIX)}{inside}{uv}'
+    if isinstance(s, A.BreakStmt):
+        return f'break {emit(s.target, P_POSTFIX)} with:{emit(s.fracture, P_POSTFIX)}'
     if isinstance(s, A.ReliefStmt):
         mat = f' with:{emit(s.material, P_POSTFIX)}' if s.material is not None else ''
         return f'{s.kind} {emit(s.target, P_POSTFIX)} depth:{emit(s.depth, P_POSTFIX)}{mat}'

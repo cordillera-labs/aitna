@@ -104,7 +104,7 @@ fn contours(geo: &Geo, mat: &Mat4, n: usize, out: &mut Loops) -> Result<Tree, &'
         }
         _ => {
             let (pieces, m) = loft::section(geo).map_err(|_| NO_OUTLINE)?;
-            let pieces = loft::baked(&pieces, &mat.matmul(&m));
+            let pieces = crate::curve::transform_pieces(&pieces, &mat.matmul(&m));
             let mut pts: Vec<Vec3> = Vec::new();
             for (j, pc) in pieces.iter().enumerate() {
                 let s = sample_piece(pc, steps(pc, n));

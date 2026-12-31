@@ -1359,7 +1359,7 @@ fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
 /// radial range must stay non-negative.
 #[allow(clippy::type_complexity)]
 fn meridian_exact(prof: &Geo) -> Option<(f64, (f64, f64), (f64, f64))> {
-    let got = geo_path_pieces(prof);
+    let got = meridian_pieces(prof);
     let (pieces, mat, _s) = curve::exact_read(got.clone())?;
     // n̂ is the endpoint furthest from the Z axis, searched over every piece's
     // START in piece order FOLLOWED BY every piece's END in piece order, with
@@ -1421,8 +1421,8 @@ fn seat_piece_coeffs(pc: &crate::geo::Piece) -> Vec<V3> {
 /// half-plane meets the same geometry through a rotation, but no float test of
 /// that rotation is exact, so tier 2 declines it — silently, to §E.
 fn revolve_seat(prof: Option<&Geo>, sigma: f64) -> Option<crate::seat::SeatHost> {
-    let (pieces, mat, _s) = curve::exact_read(geo_path_pieces(prof?))?;
-    let pieces = curve::transform_pieces(&pieces, &mat)?;
+    let (pieces, mat, _s) = curve::exact_read(meridian_pieces(prof?))?;
+    let pieces = curve::transform_pieces(&pieces, &mat);
     if pieces.is_empty() {
         return None;
     }
@@ -1885,15 +1885,44 @@ fn closed_loop2(pts: &[[f64; 2]]) -> bool {
     pts.len() >= 3 && dist2(pts[0], pts[pts.len() - 1]) < 1e-6
 }
 
+/// The exact curve of a revolve profile. A filled path and a `polygon` have no spine
+/// ([`geo_path_pieces`]), so their curve is the outline that `loft` reads.
+fn meridian_pieces(prof: &Geo) -> Option<(Vec<Piece>, Mat4)> {
+    geo_path_pieces(prof).or_else(|| crate::loft::section(prof).ok())
+}
+
+/// `(r, z)` samples of the outline of a revolve profile, empty where it has not one outline.
+fn meridian_outline(prof: &Geo) -> Vec<[f64; 2]> {
+    geo_path_pts(prof)
+        .filter(|pts| !pts.is_empty())
+        .or_else(|| {
+            let (pieces, mat) = meridian_pieces(prof)?;
+            Some(curve::sample_pieces(&pieces).iter().map(|p| mat.xform_point(*p)).collect())
+        })
+        .unwrap_or_default()
+        .iter()
+        .map(|p| [hypot2(p[0], p[1]), p[2]])
+        .collect()
+}
+
+/// Two opposite corners `(r, z)` of the bounds of a revolve profile that has not one
+/// outline, such as a region with a hole. The profile lies in a half-plane of the Z axis,
+/// so the least and the largest |x| and |y| belong to the least and the largest radius.
+fn meridian_box(prof: &Geo) -> Vec<[f64; 2]> {
+    let Some((lo, hi)) = geom::geo_aabb(prof) else { return Vec::new() };
+    let near = |i: usize| if lo[i] <= 0.0 && hi[i] >= 0.0 { 0.0 } else { lo[i].abs().min(hi[i].abs()) };
+    let far = |i: usize| lo[i].abs().max(hi[i].abs());
+    vec![[hypot2(near(0), near(1)), lo[2]], [hypot2(far(0), far(1)), hi[2]]]
+}
+
 /// `_meridian_pts` (`chart.py:894`): `(r, z)` samples of a revolve profile —
 /// `r = math.hypot(x, y)` (distance from the Z axis, `vector_norm`), `z`. Falls
 /// back to the `_geo_aabb` (already in `geom`) when the profile has no path spine:
 /// a vertical segment at the max |x| of the bbox.
 fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
-    if let Some(pts) = geo_path_pts(prof) {
-        if !pts.is_empty() {
-            return pts.iter().map(|p| [hypot2(p[0], p[1]), p[2]]).collect();
-        }
+    let pts = meridian_outline(prof);
+    if !pts.is_empty() {
+        return pts;
     }
     if let Some((lo, hi)) = geom::geo_aabb(prof) {
         let r = lo[0].abs().max(hi[0].abs());
@@ -2254,7 +2283,10 @@ fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Cha
     if ang >= TAU - 1e-6 {
         return None;
     }
-    let mer: Vec<[f64; 2]> = profile.map(meridian_pts).unwrap_or_default();
+    // the corners of the bounds stand for a region with no one outline
+    let mer: Vec<[f64; 2]> = profile
+        .map(|p| Some(meridian_outline(p)).filter(|m| !m.is_empty()).unwrap_or_else(|| meridian_box(p)))
+        .unwrap_or_default();
     if mer.len() < 2 {
         return None;
     }
@@ -2288,12 +2320,12 @@ fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Cha
     let radial: V3 = [cs, sn, 0.0];
     let zc: V3 = [0.0, 0.0, 1.0];
     let o: V3 = [r_c * cs, r_c * sn, z_c];
-    let (n_out, t_u, t_v) = if which == "start" {
-        ([sn, -cs, 0.0], radial, zc) // −θ̂(0) = radial × Z
+    Some(if which == "start" {
+        cap_chart_from(o, [sn, -cs, 0.0], e_u, e_v, radial, zc) // −θ̂(0) = radial × Z
     } else {
-        ([-sn, cs, 0.0], zc, radial) // +θ̂(angle) = Z × radial
-    };
-    Some(cap_chart_from(o, n_out, e_u, e_v, t_u, t_v))
+        // +θ̂(angle) = Z × radial: u runs along Z here, so the two extents change places too
+        cap_chart_from(o, [-sn, cs, 0.0], e_v, e_u, zc, radial)
+    })
 }
 
 /// `_extrude_end_cap` (`chart.py:412`): the profile at the base (start, −axis) and

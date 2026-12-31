@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { DirectScene } from "../../src/three-target.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const CLAY = { pbr: { name: "clay", pbrMetallicRoughness: {
   baseColorFactor: [0.5, 0.25, 0.1, 1], metallicFactor: 0.1, roughnessFactor: 0.8 } } };
@@ -17,7 +17,7 @@ function snapshot(parts, { materials = { clay: CLAY }, textures = [], known = []
     return at;
   };
   const manifest = {
-    aitna_three: 3, shape: "mini", kernels: "", materials,
+    aitna_three: 4, shape: "mini", kernels: "", materials,
     textures: textures.map((t) => (known.includes(t.key) ? t
       : { ...t, offset: push(new Uint8Array([137, 80, 78, 71])), length: 4 })),
     parts: parts.map(({ id, size = 1, material = "clay", extra = [] }) => {
@@ -156,7 +156,7 @@ test("a malformed snapshot is refused and releases what it made", async () => {
     change(s);
     await assert.rejects(() => scene.build(s), why);
   };
-  await refuse((s) => { s.manifest.aitna_three = 2; }, /unsupported scene manifest/);
+  await refuse((s) => { s.manifest.aitna_three = 3; }, /unsupported scene manifest/);
   await refuse((s) => { s.manifest.parts[1].id = "a"; }, /duplicate/);
   await refuse((s) => { s.manifest.parts[1].geometry.index = 1e6; }, /buffer range/);
   await refuse((s) => { s.manifest.parts[1].geometry.vertices = 2; }, /invalid index/);
@@ -180,8 +180,11 @@ test("a snapshot with no raster keeps the raster on screen where the UV fits", a
   const parts = [{ id: "a", size: 2, material: "painted", extra: [uv] },
     { id: "b", size: 2, material: "painted" }];
   const input = { materials: { painted: bare } };
-  const live = await scene.build(snapshot(parts, input), { keepRasters: true });
+  const next = snapshot(parts, input);
+  next.manifest.parts[0].inside = [{ start: 0, count: 3, material: "painted" }];
+  const live = await scene.build(next, { keepRasters: true });
   assert.equal(meshOf(live, "a").material, old);
+  assert.equal(meshOf(live, "a").userData.inside[0].material, old, "the cut face of the x-ray keeps it too");
   assert.notEqual(meshOf(live, "b").material, old, "a part with no UV cannot show the raster");
   scene.commit(live);
   assert.equal(closed, 0);

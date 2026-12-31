@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as THREE from "three";
-import { InstantSliders } from "../../src/instant.js";
-import { followed, program, SliderLink } from "../../src/slider-link.mjs";
-import { DirectScene } from "../../src/three-target.js";
+import { InstantSliders } from "../../shared/instant.js";
+import { followed, program, SliderLink } from "../../shared/slider-link.mjs";
+import { DirectScene } from "../../shared/three-target.js";
 
 const link = (over = {}) => ({
-  version: 1, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
+  version: 2, picks: {}, sliders: ["p"], channels: ["t"], baked: [], joints: ["m::j"],
   program: { params: ["p", "t"], tables: [], guards: [], outputs: [3, 4],
     steps: [["param", 0], ["param", 1], ["const", 2], ["mul", 0, 2], ["add", 1, 3]] },
   materials: { paint: { pbr: [[["pbrMetallicRoughness", "baseColorFactor", 1], 0]],
@@ -37,7 +37,7 @@ test("an unknown program is refused", () => {
   const p = link().program;
   assert.throws(() => program({ ...p, steps: [["warp", 0, 0]] }));
   assert.throws(() => program({ ...p, steps: [["add", 0, 1]] }), "a step reads a later step");
-  assert.throws(() => new SliderLink(link({ version: 2 })));
+  assert.throws(() => new SliderLink(link({ version: 1 })));
 });
 
 test("a guard and a number that is not finite give no value", () => {
@@ -81,6 +81,19 @@ test("the exact motion of a build follows the clock, and then the sliders of the
   assert.equal(second.own, own.follow);
   assert.equal(second.follow(() => 0.25)["m::j"], 8.25);
   assert.equal(first.follow(() => 0.25)["m::j"], 6.25, "the older pose stays");
+});
+
+const tint = { ...link().program, params: ["p", "t", "tint.0", "tint.2"],
+  steps: [["param", 0], ["param", 2], ["param", 3], ["mul", 0, 1], ["mul", 0, 2]], outputs: [3, 4] };
+const picks = { tint: { dusk: [0.25, 7, 0.5], "lib.sand": [0.5, 7, 0.125] } };
+
+test("a pick gives the numbers of its option, and an unknown option gives none", () => {
+  const l = new SliderLink(link({ sliders: ["p", "tint"], channels: [], joints: [], program: tint, picks,
+    materials: { paint: { pbr: [], constants: [[0, 0, 0], [0, 2, 1]] } } }));
+  const at = (option) => l.at((n) => ({ p: 2, t: 0, tint: option })[n])?.materials[0].constants;
+  assert.deepEqual(at("dusk"), [[0, 0, 0.5], [0, 2, 1]]);
+  assert.deepEqual(at("lib.sand"), [[0, 0, 1], [0, 2, 0.25]]);
+  for (const unknown of ["mud", "constructor", undefined, 1]) assert.equal(at(unknown), undefined);
 });
 
 // ---- the controller ------------------------------------------------------------
@@ -137,6 +150,26 @@ test("another slider, a pick, and an edit end the link", () => {
   }
 });
 
+test("a pick that the link follows keeps the link, and shows its option", () => {
+  const { state, sliders } = ide({ sliders: ["p", "style"], joints: [], picks: { style: { plain: [1, 0, 0], wide: [4, 0, 0] } },
+    program: { ...tint, params: ["p", "t", "style.0"], steps: [["param", 0], ["param", 2], ["mul", 0, 1]], outputs: [2] },
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+  state.overrides = { style: "wide" };
+  sliders.change();
+  sliders.frame();
+  assert.ok(sliders.shown);
+  assert.deepEqual(state.shows.at(-1).materials[0].constants, [[0, 0, 4]]);
+  sliders.built({});
+  assert.ok(sliders.shown, "the build of the other option does not take the picture back");
+  sliders.built({ style: "wide" });
+  assert.equal(sliders.shown, false);
+  assert.ok(sliders.holds);
+  state.overrides = { style: "mud" };
+  sliders.change();
+  sliders.frame();
+  assert.equal(sliders.shown, false, "an option that the link does not know waits for the build");
+});
+
 test("a link that ends while the screen is ahead says so one time", () => {
   for (const end of [(s) => s.change(), (s) => s.built({}), (s) => s.take(null)]) {
     const { state, sliders } = ide();
@@ -159,6 +192,26 @@ test("a number that the viewport cannot write waits for the build", () => {
   assert.equal(sliders.shown, false);
 });
 
+test("the link names the materials that it paints, while the screen has the newest numbers", () => {
+  const { state, sliders } = ide({ joints: [], program: { ...link().program, outputs: [0] },
+    materials: { paint: { pbr: [], constants: [[0, 0, 0]] } } });
+  assert.deepEqual(sliders.painted, ["paint"]);
+  state.overrides = { p: 2 };
+  assert.equal(sliders.painted, null, "the next frame writes it");
+  sliders.change();
+  assert.equal(sliders.frame(), true);
+  assert.equal(sliders.frame(), false);
+  assert.deepEqual(sliders.painted, ["paint"]);
+  sliders.built({ p: 2 });
+  assert.deepEqual(sliders.painted, ["paint"], "the build has the same numbers");
+  state.refuse = true;
+  state.overrides = { p: 3 };
+  sliders.change();
+  assert.equal(sliders.frame(), false);
+  assert.equal(sliders.painted, null, "the viewport refused it");
+  assert.equal(ide().sliders.painted, null, "a slider of this link moves a joint too");
+});
+
 // ---- the viewport ----------------------------------------------------------------
 
 async function painted() {
@@ -170,7 +223,7 @@ async function painted() {
   data.set(new Uint8Array(pos.buffer), 0);
   data.set(new Uint8Array(normal.buffer), 36);
   data.set(new Uint8Array(new Uint32Array([0, 1, 2]).buffer), 72);
-  const snapshot = { data, manifest: { aitna_three: 3, shape: "m", kernels: "", textures: [],
+  const snapshot = { data, manifest: { aitna_three: 4, shape: "m", kernels: "", textures: [],
     materials: { paint: material },
     parts: [{ id: "m::a", name: "m__a", materials: ["paint"], geometry: { key: "g", vertices: 3,
       indices: 3, index: 72, groups: [{ start: 0, count: 3, material: 0 }],

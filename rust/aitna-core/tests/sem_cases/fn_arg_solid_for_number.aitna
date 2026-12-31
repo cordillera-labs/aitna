@@ -1,0 +1,4 @@
+fn twice(n: Scalar): Scalar = 2 * n
+s = shape {
+  part a = cube(twice(sphere(1)))
+}

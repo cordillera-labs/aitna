@@ -1158,20 +1158,22 @@ mod tests {
             let node = texbake::TexNode::Leaf(texbake::region_spec_from_def(&v, false).unwrap());
             density_axes(&node, [1.0; 3])
         };
-        let full = 12.0 / 0.01;
-        let near = |got: [f64; 3], want: [f64; 3]| {
+        // 12 texels for each unit of the scale of the leaf
+        let near_of = |kind: &str, got: [f64; 3], want: [f64; 3]| {
+            let full = 12.0 * texbake::pitch_scale(Some(kind), 0.01);
             let ok = got.iter().zip(want).all(|(g, w)| (g - w * full).abs() < 1e-6 * full);
             assert!(ok, "{got:?} for {want:?} of {full}");
         };
+        let near = |got, want| near_of("rings", got, want);
         let up = [[0.0; 3], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
         // a wave changes along the normal of its frame only, and `X` is the default
         let wave = |f: serde_json::Value, stretch: f64| {
             axes(serde_json::json!({"pattern": "wave", "pitch": 0.01, "colours": [],
                 "frame": f, "stretch": stretch}))
         };
-        near(wave(serde_json::Value::Null, 1.0), [1.0, 0.0, 0.0]);
-        near(wave(serde_json::json!(up), 1.0), [0.0, 0.0, 1.0]);
-        near(wave(serde_json::json!(up), 4.0), [0.0, 0.0, 0.25]);
+        near_of("wave", wave(serde_json::Value::Null, 1.0), [1.0, 0.0, 0.0]);
+        near_of("wave", wave(serde_json::json!(up), 1.0), [0.0, 0.0, 1.0]);
+        near_of("wave", wave(serde_json::json!(up), 4.0), [0.0, 0.0, 0.25]);
         // a rounded right angle leaves no pattern on the other axes
         let turned = [[0.0; 3], [6e-17, 0.0, 1.0], [0.0, 1.0, 0.0]];
         assert_eq!(wave(serde_json::json!(turned), 1.0)[0], 0.0);

@@ -921,6 +921,22 @@ impl Sheet {
         if keep < 1.0 - 1e-6 { paint[0] / (1.0 - keep) } else { 0.0 }
     }
 
+    /// The sheet as RGBA bytes: `paint` as sRGB, and `1 - keep` as the alpha. So a viewer
+    /// shows `rgb + (1 - alpha) · host`, and the host can change with no new raster.
+    fn rgba(&self) -> Vec<u8> {
+        let mut px = Vec::with_capacity(4 * self.texels.len());
+        for (paint, keep) in &self.texels {
+            px.extend(paint.map(srgb));
+            px.push(((1.0 - keep).clamp(0.0, 1.0) * 255.0).round() as u8);
+        }
+        px
+    }
+
+    /// The bytes of [`Sheet::rgba`] as a file.
+    pub fn png(&self) -> Vec<u8> {
+        crate::png::encode_rgba8(self.w as u32, self.h as u32, &self.rgba())
+    }
+
     /// All numbers of the sheet.
     pub fn values(&self) -> impl Iterator<Item = f64> + '_ {
         self.texels.iter().flat_map(|(p, k)| [p[0], p[1], p[2], *k])
@@ -1241,6 +1257,28 @@ mod tests {
         assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
         assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
         assert_eq!(im.at(1.1, 0.0).1, 0.0);
+    }
+
+    /// The marks alone, over a host that comes later, give the raster of that host.
+    #[test]
+    fn a_sheet_of_decals_shows_each_host() {
+        let d = [
+            decal([0.95, 0.72, 0.06], 0.0, Value::Null, &[("disc", [0.0, 0.0, 0.0, 0.2, 0.2])]),
+            decal(HOST, 0.0, Value::Null, &[("quad", [0.05, 0.0, 0.4, 0.11, 0.06])]),
+        ];
+        let (stack, size) = (Stack::new(&d), (64, 64));
+        let paint = |k: usize, _, _| (d[k].color, 1.0);
+        let sheet = stack.sheet(size, paint).rgba();
+        for host in [[0.02, 0.085, 0.06], [0.24, 0.028, 0.014], [1.0; 3]] {
+            let want = color_image(size, &stack.bake(size, host, paint));
+            for (px, want) in sheet.chunks(4).zip(want.rgb.chunks(3)) {
+                for k in 0..3 {
+                    let keep = 1.0 - f64::from(px[3]) / 255.0;
+                    let got = srgb(Decode::Srgb.value(px[k]) + keep * host[k]);
+                    assert!(got.abs_diff(want[k]) <= 2, "{got} is not {}", want[k]);
+                }
+            }
+        }
     }
 
     /// The grid of [`Field`] is only a shortcut: near the outline it is [`distance`] itself.

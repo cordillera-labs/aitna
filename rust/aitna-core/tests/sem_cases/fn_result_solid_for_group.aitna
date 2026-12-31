@@ -1,0 +1,4 @@
+fn f(): Group = cube(1)
+s = shape {
+  part a = f()
+}

@@ -33,7 +33,7 @@ if SKILL not in sys.path:
 import re                                            # noqa: E402
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
-from aitna.checker import unsuppressed               # noqa: E402
+from aitna.checker import unsuppressed, unused_rows               # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -320,7 +320,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     # Either way the factor is applied ONCE: pattern nodes carry it on their own
     # Scale input; the mapping node scales only sources without one (images,
     # gradient). Applying it in both places squared the repeat count.
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
+    s = TF.pitch_scale(tex.pattern, pitch) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
     # Both coordinate paths read the TEXTURE-SPACE position (R13, R18), so a
@@ -525,7 +525,7 @@ def _tex_record(t, bdir=None):
     if isinstance(t, G.TexOp):
         return {"kind": "tree", "scale": None, "colors": None}
     pitch = t.pitch if t.pitch else None
-    s = (1.0 / max(pitch, 1e-6)) if pitch else max(float(t.scale), 1e-4)
+    s = TF.pitch_scale(t.pattern, pitch) if pitch else max(float(t.scale), 1e-4)
     cols = [list(map(float, c)) for c in (t.colours or [])]
     base, accent = ((cols[0], cols[1]) if len(cols) >= 2
                     else ([0.75, 0.75, 0.75], [0.18, 0.18, 0.18]))
@@ -1439,7 +1439,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         mask, uv, parts = _tube_pixel(nt, marks, uv_name) if "cells" in rep \
             else _decal_pixel(nt, marks, axis)
         picture = (parts, {"hw": 1.0, "hh": 1.0})
-    _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv, fp)
+    # `alpha:` belongs to the mask: it says how much of the host the decal covers
+    decal_mdef = G.complete(decal_mdef)
+    _write_bsdf_channels(nt, decal_bsdf, dataclasses.replace(decal_mdef, alpha=1.0), bdir, "decal",
+                         None, uv, fp)
     bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         col, alpha = _decal_image_nodes(nt, bc, picture[1], picture[0], bdir)
@@ -1449,6 +1452,10 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
             m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
             nt.links.new(mask, m.inputs[0]); nt.links.new(alpha, m.inputs[1])
             mask = m.outputs[0]
+    if decal_mdef.alpha < 1.0:
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"
+        nt.links.new(mask, m.inputs[0]); m.inputs[1].default_value = max(0.0, decal_mdef.alpha)
+        mask = m.outputs[0]
     mix = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(mask, mix.inputs["Fac"])
     nt.links.new(base_shader, mix.inputs[1])        # mask 0 → the existing material
@@ -1820,6 +1827,21 @@ def _copy_idx(objname, array):
     return int(head) if head.isdigit() else None
 
 
+def _below(objname, array, sub):
+    """The copy index of an object that `array.sub` holds, or None: `sub` is a path of part names
+    (`inner__cap`), and an array on the way puts the number of a copy between two of them
+    (`bank__3__inner__0__cap`). The index is the first number, or 0."""
+    rest = objname.split("__")
+    names, first = array.split("__") + sub.split("__"), None
+    for name in names:
+        while rest and rest[0] != name and rest[0].isdigit():
+            copy = int(rest.pop(0))
+            first = copy if first is None else first
+        if not rest or rest.pop(0) != name:
+            return None
+    return first or 0
+
+
 def _perp_axis(N):
     """A stable unit axis in the plane ⟂ N (deterministic: project world X, else Y)."""
     ref = Vector((1.0, 0.0, 0.0)) if abs(N.x) < 0.9 else Vector((0.0, 1.0, 0.0))
@@ -2044,6 +2066,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                              if ci is not None)
             if not matches:                # a plain instance has no copy index
                 matches = [(0, ob) for ob in owned(f"{array}__{sub}")]
+            if not matches:                # a part of a part, with copies on the way
+                matches = sorted((ci, ob) for ci, ob in
+                                 ((_below(n, array, sub), ob) for n, ob in by_name.items())
+                                 if ci is not None)
             if not matches:
                 print(f"  ! finish: no sub-part '{sub}' under '{array}' — a "
                       f"single-part instance flattens to one solid, so finish "
@@ -2053,8 +2079,9 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             continue
         if kind == "part":                # whole-object recolour (cycle = per COPY)
             objs_for = owned(f.target[1])
-            if not objs_for:
-                # a `finish <name>` whose name is no realized part — usually a
+            if not objs_for and f.target[1] not in (geos or {}):
+                # a `finish <name>` whose name is no part (a part that `optional` leaves
+                # out is one, with nothing to paint) — usually a
                 # double_sided side-handle (use `<part>.front`/`.back`) or a typo.
                 print(f"  ! finish: '{f.target[1]}' is not a part — no faces painted "
                       f"(a double_sided side is `part.front`/`part.back`, not its handle)")
@@ -2097,7 +2124,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
                 # a mark may DISTRIBUTE (`<layout> on S of {…}`) → several footprints
                 marks = decal.get("marks") or []
                 axis = decal.get("axis")
-                if not marks:
+                if not marks:             # a layout with no copy: there is nothing to paint
+                    painted += len(idxs)
                     continue
                 uv_name = f"aitna_decal_{decal_seq[0]}"; decal_seq[0] += 1
                 if _reads_uv(marks, axis):
@@ -3318,18 +3346,39 @@ GEO_TIERS = {"off": 0, "standard": 1, "intensive": 2, "animation": 2,
 NOT_RUN = []
 
 
+def _form(raw, name, picked):
+    """The compiled asset without what no rule of the review reads: the materials and the
+    values of the params. Two options with one form have one review. `None` when the option
+    does not compile."""
+    try:
+        nodes, numbers = PK.prepare(raw, BASE_DIR, name, picked)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name)
+        wire = IR.asset_to_json(IR.compile_ir(sd, dict(numbers), program=nodes, base_dir=BASE_DIR))
+    except Exception:  # noqa: BLE001 — the build of the option states the reason
+        return None
+    wire.pop("param_values", None)
+    for f in wire.get("finishes", []):
+        f.pop("material", None)
+    return json.dumps(wire, sort_keys=True)
+
+
 def option_advisories(src, mode, name, base):
     """The review of each OPTION that the build does not have, for each pick of the shape
     `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
     the builds is the sum of the options and not their product. A row of `base`, the review of
-    the build itself, is not repeated. The Rust twin is `review/options.rs`.
+    the build itself, is not repeated. An option that changes materials alone adds nothing,
+    so it is not built (`_form`). The Rust twin is `review/options.rs`.
 
     IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
     global PROGRAM
     kept, raw, out = PROGRAM, parse(src), []
     told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
     try:
-        for param, option in PK.other_options(raw, name):
+        others = PK.other_options(raw, name)
+        form = _form(raw, name, {}) if others else None
+        for param, option in others:
+            if form is not None and _form(raw, name, {param: option}) == form:
+                continue
             PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
             sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
             clear_scene()
@@ -3352,6 +3401,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    coplanar faces — a visible defect, motion or not) +
                    W-LOFT-CROSS (a loft that passes through itself) +
                    W-CUT-WIDE (a bevel that goes through a hole) +
+                   W-CUT-NARROW (a cut that is built narrower than written) +
                    W-CUT-MISS (an edge that a selective cut did not find).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
@@ -3373,7 +3423,10 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     if tier == 0:
         return out
 
+    raw = []
+
     def keep(advs):
+        raw.extend(advs)
         out.extend(unsuppressed(advs, src))
 
     # THE FULL JOINT SET, at every nesting depth. `E.eval_joints` resolves the
@@ -3392,8 +3445,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
         if anim_target:
             chan |= ({anim_target} if isinstance(anim_target, str) else set(anim_target))
-        joints = [j for j in joints
-                  if j["name"] in chan or j.get("dof") in chan]
+        named = {_direct_joint(sd, all_joints, c) for c in chan}
+        joints = [j for j in joints if j["name"] in named]
     keep(R.empty_advisories(objs))                    # all tiers — a part built nothing
     keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
     keep(R.carry_advisories(objs, joints, mounted=_explicit_hosts(sd),
@@ -3404,10 +3457,12 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.loft_cross_advisories(graph.assembly_parts))  # all tiers — W-LOFT-CROSS
     keep(rail_scale_advisories(all_joints))            # all tiers — W-RAIL-SCALE
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
+    keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier == 1:
+        _unasked_clash(sd, all_joints, objs, swept=False)
         _unasked_overlap(sd, objs)
     if tier >= 2:
         keep(R.hidden_advisories(objs))
@@ -3419,19 +3474,13 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
             # deepest first, and each pair NAMES ITS DEPTH: a hair's overshoot on a
             # recess reads nothing like a part buried in another, and the remedy differs.
             op = sorted(op, key=lambda pr: -pr[2])
-            named = ", ".join(f"'{a}'+'{b}' (~{d:.4f})" for a, b, d in op[:4]) \
-                + (", …" if len(op) > 4 else "")
-            out.append({"code": "W-OVERLAP",
-                        "parts": sorted({p for pr in op for p in pr[:2]}),
-                        # EVIDENCE, like W-FINISH-AMBIGUOUS's `components`: the
-                        # advisory names a UNION of parts, but the claim is about
-                        # PAIRS. `grammar_freeze/geo_review_equiv.py` grades the
-                        # pair set and logs the depth.
-                        "pairs": [[a, b, d] for a, b, d in op],
-                        "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
-                                f"volumes overlap by the depth shown (flush contact "
-                                f"doesn't count); trim with a boolean, bore a real "
-                                f"clearance, or re-anchor.")})
+            # One row for each pair, so that a `# aitna-ignore` on a part hides the rows of
+            # that part and no other (DECISIONS). `pairs` is EVIDENCE: the differential
+            # `grammar_freeze/geo_review_equiv.py` logs the depth.
+            keep([{"code": "W-OVERLAP", "parts": [a, b], "pairs": [[a, b, d]],
+                   "msg": (f"parts '{a}' and '{b}' overlap: their volumes share a depth of "
+                           f"~{d:.4f} (flush contact doesn't count); trim with a boolean, "
+                           f"bore a real clearance, or re-anchor.")} for a, b, d in op])
         # I-SEAM — a STATIC part hand-aligned a tiny gap off another's face with no
         # relation (the "attach, don't raw-move" footgun). Skip articulated parts
         # (rig-governed; I-CARRY/W-DETACH cover them) and already-attached pairs.
@@ -3446,8 +3495,13 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         except Exception:
             pass
         keep(R.seam_advisories(static_objs, related))
+        if tier == 2:
+            _unasked_clash(sd, all_joints, objs, swept=True)
         keep(clash_advisories(sd, objs,               # motion-swept pass-through:
                               reachable=(tier >= 3)))  # mech = the whole DOF box
+    if not E.EVAL_SKIPS and not PK.has_picks(parse(src)):     # a row can be of another option
+        ran = {"standard", "animation"} if tier >= 2 else {"standard"}
+        out.extend(unused_rows(raw, src, ran, {n["code"] for n in NOT_RUN}))
     return out
 
 
@@ -3470,9 +3524,9 @@ def detach_advisories(sd, nodes, params=None, samples=8):
     params = dict(params or {})
     _, joints, _ = E.eval_assembly(sd, params, PROGRAM, BASE_DIR)
     drivers = E.assembly_drivers(sd, params, PROGRAM, BASE_DIR)
-    skip = (set(_direct_joints(joints, drivers)) | set(drivers)
-            | set(E.material_drivers(sd, PROGRAM, BASE_DIR)))
-    channels = [(nm, m) for nm, m in _declared_channels(sd) if nm not in skip]
+    skip = set(drivers) | set(E.material_drivers(sd, PROGRAM, BASE_DIR))
+    channels = [(nm, m) for nm, m in _declared_channels(sd)
+                if nm not in skip and _direct_joint(sd, joints, nm) is None]
     if not channels:
         return []
 
@@ -3633,7 +3687,10 @@ def _overlap_depth(xsoup, ybvh, ysoup, ybox, band, floor=0.0, confirm=False):
         belongs to the measure and not to one kernel's ray."""
         if any(c[k] < ymn[k] or c[k] > ymx[k] for k in range(3)):
             return False
-        return (R.bvh_parity_inside(ybvh, c)
+        # `shin_bone` of `strider_mech` lies in `shin` as drawn, and +Z runs along the
+        # edge where bone and pad meet: all four corners read as outside.
+        return ((R.bvh_parity_inside(ybvh, c)
+                 or (confirm and R.bvh_parity_inside(ybvh, c, R.SKEW)))
                 and not R.on_surface(ysoup, tuple(c), rad)
                 and (not confirm or R.winds(ysoup, c)))
 
@@ -3881,6 +3938,45 @@ def overlap_pairs(objs, artic=(), comp=None):
     return out
 
 
+def _unasked_clash(sd, joints, objs, swept):
+    """The `NOT_RUN` row of `W-CLASH` below the `mechanism` tier: the DOFs with a range
+    that this review does not sweep. With `swept` the review poses the declared
+    animation, so a DOF that a channel moves is no subject. The Rust port is
+    `review/clash.rs::unasked`."""
+    doms, _open = _dof_box(sd, joints, E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR))
+    for nm, _meta in _declared_channels(sd) if swept else ():
+        doms.pop(_direct_joint(sd, joints, nm) or nm, None)
+    if doms and len(objs) > 1:
+        n = len(doms)
+        what = "1 joint or param" if n == 1 else f"{n} joints or params"
+        NOT_RUN.append({
+            "code": "W-CLASH", "reason": "tier", "pairs": [],
+            "msg": f"{what} can move ({', '.join(sorted(doms)[:4])}{', …' if n > 4 else ''}), "
+                   f"and this tier does not sweep the range. The `mechanism` tier does"})
+
+
+def _dof_box(sd, joints, drivers):
+    """`({channel: (lo, hi, joint or None)}, [a DOF with no domain, …])`: the domained
+    driver params and the domained undriven joints."""
+    doms, open_ = {}, []
+    params = E.shape_params(sd, PROGRAM, BASE_DIR)
+    for pname in drivers:
+        d = (params.get(pname) or {}).get("domain")
+        if isinstance(d, tuple):
+            doms[pname] = (float(d[0]), float(d[1]), None)
+        elif not isinstance(d, list):   # a choice set is a list of designs
+            open_.append(pname)
+    for j in joints:
+        if j.get("drivers"):
+            continue
+        if j.get("domain") is not None:
+            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
+                               j["name"])
+        else:
+            open_.append(j["name"])
+    return doms, open_
+
+
 def _unasked_overlap(sd, objs):
     """The `NOT_RUN` row of `W-OVERLAP` at the `standard` tier, which does not run the
     rule: the unrelated pairs whose surfaces cross. A pair that crosses nothing is no
@@ -3969,17 +4065,22 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     hi = [min(ahi[d], bhi[d]) for d in range(3)]
     if any(lo[d] >= hi[d] for d in range(3)):
         return floor
-    best = floor
+    best, shared = floor, (lo, hi)
 
     def climb(p, v, step):
+        # In the shared box only, and at most 256 steps (AF-435): a wrong ray says
+        # "inside" out there, and the distance grows without end.
         nonlocal best
-        while step > 0.25 * slack:
+        for _ in range(256):
+            if step <= 0.25 * slack:
+                break
             top = None
             for k in range(6):
                 q = p.copy()
                 q[k // 2] += step if k % 2 == 0 else -step
                 d, _deep, both = value(q)
-                if both and d > v and (top is None or d > top[0]):
+                if both and d > v and (top is None or d > top[0]) \
+                        and all(shared[0][i] <= q[i] <= shared[1][i] for i in range(3)):
                     top = (d, q)
             if top is None:
                 step *= 0.5
@@ -4072,6 +4173,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
     def relative(w, a, b):
         return w.get(b, still_at).inverted() @ w.get(a, still_at)
 
+    def tolerance(da, db, reachable=reachable):
+        """The penetration threshold: the game-asset allowance, or surface tolerance
+        at the mechanism tier (any real penetration is a fail)."""
+        small = min(da, db)
+        return max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+
     def pair_groups(a, b):
         """`[[body a, body b, eps, rest map, [(pose, map), …]], …]`: the poses that
         can fire, by the meshes and the baseline they share."""
@@ -4089,10 +4196,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                 for i in range(4) for k in range(4))), None)
             if rel0 is None:
                 continue                # still at each rest
-            small = min(da, db)
-            # penetration threshold: the game-asset allowance, or surface
-            # tolerance at the mechanism tier (any real penetration is a fail)
-            eps = max(1e-5, 5e-4 * small) if reachable else max(2e-4, 0.02 * small)
+            eps = tolerance(da, db)
             g = groups.setdefault((ba, bb, tuple(x for row in rel0 for x in row)),
                                   [ba, bb, eps, rel0, {}])
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
@@ -4127,6 +4231,27 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
 
+    def kept(a, b, s):
+        """Do the poses move the pair, and does each one keep the overlap of the rest
+        pose `s`? A change is a `measure` that fires from the rest pose to the other, or
+        back, over the surface tolerance: the corners of a bent arm change by 1 to 2 % of
+        the part. A pose with another mesh is a change."""
+        slot, now, _ = at[s]
+        ba, bb, rest = slot[a][0], slot[b][0], relative(now, a, b)
+        eps, seen = tolerance(solids[ba][2], solids[bb][2], True), [rest]
+        for t, (slot, now, _) in enumerate(at):
+            if a not in slot or b not in slot or (slot[a][0], slot[b][0]) != (ba, bb):
+                return False
+            rel = relative(now, a, b)
+            if any(all(abs(r[i][k] - rel[i][k]) < 1e-6 for i in range(4) for k in range(4))
+                   for r in seen):
+                continue
+            if (measure(ba, bb, eps, rel, {0: (s, rest)}, eps)
+                    or measure(ba, bb, eps, rest, {0: (t, rel)}, eps)):
+                return False
+            seen.append(rel)
+        return len(seen) > 1
+
     out = []
     names = sorted({n for slot in slots for n in slot})
     for i, a in enumerate(names):
@@ -4138,6 +4263,17 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
             if found is None:
                 continue                # the motion creates no penetration
             worst, pose, base = found
+            if poses[pose][1] == REST_POSE:
+                if kept(a, b, pose):
+                    continue            # a wheel that turns in the road
+                drawn = f", against ~{base:.3f} as drawn" if base >= 5e-4 else ""
+                out.append({
+                    "code": "W-CLASH", "parts": [a, b], "depth": worst, "rest": base, "still": True,
+                    "msg": (f"the rest values of the joints put '{a}' and '{b}' through each "
+                            f"other (penetrating ~{worst:.3f}{drawn}) — the still model shows "
+                            f"it. Change a `rest:` value or the default of its param, move the "
+                            f"pivot, or reshape the parts to clear.")})
+                continue
             span = ("somewhere in their DOF range" if reachable
                     else "during the declared animation")
             at_rest = f", against ~{base:.3f} at rest" if base >= 5e-4 else ""
@@ -4149,8 +4285,12 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16):
                         f"~{worst:.3f}{at_rest}) — a real mechanism never sweeps one part "
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
-    return out + lean_advisories(models[0], rails, poses, slots[0], solids,
-                                 [set(a["parts"]) for a in out])
+    # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
+    moving = [a for a in out if not a.get("still")]
+    lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
+                           slots[0], solids, [set(a["parts"]) for a in moving])
+    return [a for a in out if not a.get("still")
+            or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4335,6 +4475,9 @@ def _clash_solids(models, objs):
     return slots, solids
 
 
+REST_POSE = "the rest pose"
+
+
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
@@ -4344,11 +4487,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
     if not joints:
         return models, []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
-    to_joint = _direct_joints(joints, drivers)
     movers = []                         # (channel, meta, joint or None)
     for nm, meta in _declared_channels(sd):
-        if nm in to_joint:
-            movers.append((nm, meta, to_joint[nm]))
+        joint = _direct_joint(sd, joints, nm)
+        if joint is not None:
+            movers.append((nm, meta, joint))
         elif nm in drivers:
             movers.append((nm, meta, None))
     movers.sort(key=lambda m: m[0])
@@ -4378,6 +4521,11 @@ def _clash_poses(sd, samples, reachable, box_samples):
                     label, size, rests))
         return size
 
+    # 0. the rest pose, against the parts AS DRAWN: each DOF at 0, and a `travel` at its
+    #    rest, because its part has no other place (AF-423, the module note of clash.rs)
+    drawn = {j["name"]: rest[j["name"]] if j["kind"] == "travel" else 0.0 for j in joints}
+    if drawn != rest:
+        out.append((dict(rest), REST_POSE, 0, [drawn]))
     # 1. the declared-animation path (both tiers)
     for i in range(n if movers else 0):
         pose([(nm, t[i], j) for (nm, _, j), t in zip(movers, tracks)],
@@ -4387,22 +4535,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
-    doms, open_ = {}, []                # channel → (lo, hi, joint or None)
-    params = E.shape_params(sd, PROGRAM, BASE_DIR)
-    for pname in drivers:
-        d = (params.get(pname) or {}).get("domain")
-        if isinstance(d, tuple):
-            doms[pname] = (float(d[0]), float(d[1]), None)
-        elif not isinstance(d, list):   # a choice set is a list of designs
-            open_.append(pname)
-    for j in joints:
-        if j.get("drivers"):
-            continue
-        if j.get("domain") is not None:
-            doms[j["name"]] = (float(j["domain"][0]), float(j["domain"][1]),
-                               j["name"])
-        else:
-            open_.append(j["name"])
+    doms, open_ = _dof_box(sd, joints, drivers)
     if open_:
         NOT_RUN.append({
             "code": "W-CLASH", "reason": "no-domain", "pairs": [],
@@ -4462,14 +4595,15 @@ def _declared_channels(sd):
                   if a["name"] not in seen]
 
 
-def _direct_joints(joints, drivers):
-    """channel name → the joint it keys directly: the joint of that name, else the
-    joint whose DOF has it. A name that DRIVES a coupled joint is a driver, also
-    when a joint of a sub-shape has a DOF of the same name."""
-    out = {j["dof"]: j["name"] for j in joints
-           if j.get("dof") and j["dof"] not in drivers}
-    out.update({j["name"]: j["name"] for j in joints})
-    return out
+def _direct_joint(sd, joints, name):
+    """The joint of the assembly that the channel `name` keys directly, or None: the joint
+    of that name, else the joint that `E.animated_joint` finds by the name of its DOF. A
+    param comes before a DOF of the same name (AF-419)."""
+    names = {j["name"] for j in joints}
+    if name in names:
+        return name
+    joint = E.animated_joint(sd, name)
+    return joint if joint in names else None
 
 
 def keyframe_joint(info, vals):
@@ -4477,10 +4611,7 @@ def keyframe_joint(info, vals):
     axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
     pivot = info["pivot"]
     empty.rotation_mode = "QUATERNION"
-    # the joint carries its EXACT curve; the realizer samples it by the canonical
-    # law (spec §3.7.1) ONCE per joint, then rides that polyline per frame.
-    _pcs = info.get("path_pieces")
-    pts = _curve.sample_pieces(_pcs) if _pcs else None
+    rail = _curve.PathRead.rail(info.get("path_pieces"))
     # Seed compatibility from the realized rest rotation as well as chaining
     # the animated keys. Named clips then choose the same sign at their first
     # key, so a cross-fade cannot meet equivalent rest/clip quaternions in
@@ -4495,9 +4626,8 @@ def keyframe_joint(info, vals):
             # there with +Z along the tangent — the same curve `@ t` samples.  The
             # frame law is OWNED by rigmath (pure, shared with every backend);
             # Blender only records the keyframes.
-            s = E.sample_polyline(pts or [], val)
-            if s is not None:
-                pt, tang = s
+            if rail is not None:
+                pt, tang = rail.at(val)
                 empty.location = Vector(pt)
                 q = Quaternion(_rigmath.travel_turn(info.get("rail_turn"), tang))
                 if previous_quaternion is not None:

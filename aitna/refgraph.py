@@ -135,6 +135,15 @@ def finish_entries(target, material, lets):
     return [(t, mats[i % len(mats)]) for i, t in enumerate(items.items)]
 
 
+def field_path(e) -> list:
+    """`p.inner.lid` as `["p", "inner", "lid"]`; `[]` for an expression that is no such chain."""
+    path = []
+    while isinstance(e, A.FieldAcc):
+        path.insert(0, e.name)
+        e = e.base
+    return [e.id, *path] if isinstance(e, A.Name) and path else []
+
+
 def last_name(name: str, dm: dict) -> str:
     """The last name of the chain `let a = b`, `let b = …` from `name`: two names
     of one value have the same last name. `dm` maps a name to its expression."""

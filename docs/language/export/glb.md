@@ -28,6 +28,7 @@ gate = shape {
 | in the program | in the file |
 |---|---|
 | `part arm` | a node `arm` with one mesh |
+| 8 copies of a shape with a `part leaf`, under the name `row` | one node `row__leaf`: see "Few draws" |
 | `joint open` | a node `open` above the node of the part. Its origin is the pivot, so a script can turn the gate |
 | `material(name: "ArmRed", …)` | a material `ArmRed`. With no `name:`, it gets a number |
 | `animate` | the clip `loop`, and `once` for what plays one time: see [Clips](clips.md) |
@@ -37,11 +38,31 @@ gate = shape {
 
 - **`+Y` is up in the file**, as glTF wants. The front of the model, `+Y` in Aitna, is `-Z` there. The unit stays the metre.
 - **Give each material a `name:` that a person will look for**, and each part a name that a script can use.
-- **All that one `part` holds is one mesh.** The copies of a `linear` in one part are one mesh too. If a script must move each copy alone, give each copy a joint.
+- **All that one `part` holds is one mesh.** The copies of a `linear` in one part are one mesh too. If a script must move each copy alone, give each copy a joint,
+  or export with `--merge none`.
 - A pattern becomes a picture in the file: see [Textures in the file](textures.md).
 - The export stops when the source has an error, when a part is empty, or when a picture does not load. `--allow-partial` writes the other parts, and `--force`
   writes the file with a pink pattern in place of the picture.
 - A GLB holds no colour or light that changes with the time: see [Light that blinks](../motion/blink-and-pulse.md).
+
+## Few draws
+
+A graphics card draws one mesh in one material at a time, and a game wants few of these draws. So the export merges, and
+**`--merge`** says how far:
+
+| option | what becomes one mesh | use it for |
+|---|---|---|
+| `--merge parts`, the default | the copies inside one named part | almost all models: each name of the program stays a node |
+| `--merge all` | also different named parts that move together | a prop with many parts that no script touches |
+| `--merge none` | nothing | a tool that must find each copy, as `row__3__leaf` |
+
+- Nothing merges across a joint, and a part that `animate` moves with no joint stays alone. The motion is the same in each file.
+- Transparent parts stay apart, because an engine sorts them by their distance.
+- A copy of more than 32 KB stays apart. The copies share one mesh in the file, and a merged mesh would hold each one again.
+- With `parts` and `all`, materials with equal values become one, also when their names differ. The material that stays lists the other
+  names in `extras.aitna_merged_materials`.
+- A merged node lists its parts, and the triangles of each one, in `extras.aitna_merged_parts`.
+- The pieces of a `break` never merge. The "export glb" button of the editor does not merge.
 
 **`--target`** says who reads the file: `generic`, `three`, `babylon`, `unity`, `unreal`, `godot` or `blender`. The export then leaves out what that program cannot read, and
 the three game engines get smaller textures. With no `--target`, the file works in all of them.

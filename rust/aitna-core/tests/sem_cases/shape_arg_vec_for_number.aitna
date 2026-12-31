@@ -1,0 +1,7 @@
+arm = shape {
+  param len: distance in 0.5..2 = 1
+  part p = cube(len)
+}
+s = shape {
+  part a = arm(len: (1,2,3))
+}

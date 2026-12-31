@@ -163,8 +163,8 @@ HEADS = {
               "part body = connect(a, b) with {e}", {"thickness": ("0.1", "0.2")}),
     "panel": (_S, "s", "rows: 2, cols: 3", "on (" + _UP + ")", _PART,
               {"rows": ("2", "3"), "cols": ("2", "3"), "gap": ("0.02", "0.05"),
-               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": None,
-               "seed": None}),
+               "depth": ("0.02", "0.05"), "dist": ("voronoi", "poisson"), "count": ("8", "9"),
+               "seed": ("1", "2")}),
     "inset": (_S, "s", "size: (0.5, 0.5)", "on (" + _UP + ")", _PART,
               {"size": ("(0.5, 0.5)", "(0.6, 0.5)"), "border": ("0.02", "0.05"),
                "depth": ("0.02", "0.05")}),
@@ -174,7 +174,8 @@ HEADS = {
     "material": ("", "", "base_colour: (1, 0, 0)", "", _MAT,
                  {"name": ('"a"', '"b"'), "base_colour": ("(1, 0, 0)", "(0, 1, 0)"),
                   "emission": ("(1, 0, 0)", "(0, 1, 0)"), "ior": ("1.4", "1.5"),
-                  "normal": ('texture(image: "a.png")', 'texture(image: "b.png")')}),
+                  "normal": ('texture(image: "a.png")', 'texture(image: "b.png")'),
+                  "inside": ("material(density: 510)", "material(density: 7850)")}),
     "texture": ("", "", "pattern: checker", "", _TEX,
                 {"image": None, "pattern": ("checker", "noise"),
                  "colours": ("[(1, 0, 0), (0, 0, 1)]", "[(1, 0, 0), (0, 1, 0)]"),
@@ -214,7 +215,8 @@ def render():
         rows.append(f"    ({_s(head)}, Signature {{ operands: {_list(s.operands)}, "
                     f"options: {_list(s.options)}, clauses: {_list(s.clauses)}, "
                     f"blocks: {_list(s.blocks)}, form: {_s(s.form)}, "
-                    f"either: &[{', '.join(_list(g) for g in s.either)}] }}),")
+                    f"either: &[{', '.join(_list(g) for g in s.either)}], "
+                    f"distances: {_list(s.distances)} }}),")
     rows += ["];", ""]
     for name, table, doc in (("RENAMED_ARGS", vocab.RENAMED_ARGS, "old name -> present name"),
                              ("ARG_HINTS", vocab.ARG_HINTS, "wrong word -> what to write")):
@@ -230,6 +232,14 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
     rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
              for i, name in table]
+    rows += ["];", "", "/// `vocab.SLOT_SORTS`: (head, the slot of an argument, the kind that it reads).",
+             "#[rustfmt::skip]", "pub(crate) static SLOT_SORTS: &[(&str, &str, char)] = &["]
+    rows += [f"    ({_s(h)}, {_s(slot)}, '{kind}')," for h, table in sorted(vocab.SLOT_SORTS.items())
+             for slot, kind in table]
+    rows += ["];", "", "/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).",
+             "#[rustfmt::skip]", "pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &["]
+    rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.VECTOR_ARGS.items())
+             for i, name in table]
     rows += ["];", ""]
     rows += ["/// `vocab.WORD_ARGS`: (head, argument, the words that it takes).", "#[rustfmt::skip]",
              "pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &["]
@@ -238,9 +248,20 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static NAME_ALIASES: &[(&str, &str)] = &["]
     rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.NAME_ALIASES.items())]
     rows += ["];", ""]
+    rows += ["/// `vocab.SORT_NAMES`: each name that can stand after `:`.", "#[rustfmt::skip]",
+             f"pub(crate) static SORT_NAMES: &[&str] = {_list(vocab.SORT_NAMES)};", "",
+             "/// `vocab.SORT_ALIASES`: a word that is no sort, and the sort that its author wants.",
+             "#[rustfmt::skip]", "pub(crate) static SORT_ALIASES: &[(&str, &str)] = &["]
+    rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.SORT_ALIASES.items())]
+    rows += ["];", ""]
     for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
         rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
                  f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
+    codes = sorted({c for cs in vocab.CODES.values() for c in cs})
+    rows += ["/// `vocab.CODES`: (code, the places that can emit it), sorted by code.", "#[rustfmt::skip]",
+             "pub(crate) static CODES: &[(&str, &[&str])] = &["]
+    rows += [f"    ({_s(c)}, {_list(vocab.code_places(c))})," for c in codes]
+    rows += ["];", ""]
     rows += ["/// `vocab.COUNT_OPERANDS`: (head, how many of its first operands are counts).",
              "pub(crate) static COUNT_OPERANDS: &[(&str, usize)] = &["]
     rows += [f"    ({_s(h)}, {n})," for h, n in sorted(vocab.COUNT_OPERANDS.items())]
@@ -370,6 +391,12 @@ def cases():
             out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
                         "src": f"{top}d = shape {{\n  param g: scale in 0.1..0.9 = 0.2\n"
                                f"  animate g loop\n{body}"})
+            # a count in the same place: E-SORT if the place is a distance
+            slot = name.removeprefix("operand ")
+            on_face = clause.split(" ")[:1]
+            out.append({"head": head, "kind": "count", "name": name,
+                        "distance": slot in vocab.distance_slots(head, on_face),
+                        "src": f"{top}d = shape {{\n  param g: count in 1..9 = 2\n{body}"})
 
         for piped in (False, True) if pos and head not in NO_PIPE else (False,):
             for i, p in enumerate(pos):
@@ -390,6 +417,8 @@ def cases():
             if pair is None:
                 continue
             rivals = {name} | {n for g in sig.either if name in g for n in g}
+            if head in vocab.GRID_CELLS and name not in ("gap", "depth"):      # the cells of one `dist:`
+                rivals |= {*vocab.GRID_CELLS[head], *vocab.ORGANIC_CELLS}
             keep = [n for n in named if n.split(":")[0] not in rivals]
             at = names.index(name) if name in names else None
             srcs = []

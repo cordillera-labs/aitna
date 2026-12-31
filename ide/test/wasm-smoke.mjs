@@ -9,7 +9,8 @@
  *     node ide/test/wasm-smoke.mjs
  */
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,10 +33,17 @@ const ASSETS = [
 ];
 
 // The CLI builds of the assets run beside the checks below: one of them takes half a
-// minute, and the wasm build of it takes as long.
+// minute, and the wasm build of it takes as long. Each asset is alone in a directory: for a
+// FILE the CLI asks the checker first, and the checker refuses `cap_probe` (`cap` on an open
+// surface). A directory is the batch of the parity gates, which compares the realizers only.
 const cliRuns = new Map(ASSETS.map((asset) => [asset, new Promise((done, fail) => {
-  execFile(CLI, ["realize", "--json", join(CORPUS, asset)], { encoding: "utf8", maxBuffer: 1 << 28 },
-    (error, stdout) => (error ? fail(error) : done(stdout)));
+  const dir = mkdtempSync(join(tmpdir(), "aitna-smoke-"));
+  copyFileSync(join(CORPUS, asset), join(dir, asset));
+  execFile(CLI, ["realize", "--json", dir], { encoding: "utf8", maxBuffer: 1 << 28 },
+    (error, stdout) => {
+      rmSync(dir, { recursive: true });
+      if (error) fail(error); else done(stdout);
+    });
 })]));
 
 initSync({ module: readFileSync(join(HERE, "..", "src", "wasm", "aitna_wasm_bg.wasm")) });
@@ -169,7 +177,7 @@ check("the compile-loop exports are present",
   };
   const drawn = snapshot("rest", [], true);
   check("three: the first stage draws each pattern, with no raster to wait for",
-    drawn.manifest.aitna_three === 3 && drawn.manifest.textures.length === 0
+    drawn.manifest.aitna_three === 4 && drawn.manifest.textures.length === 0
     && drawn.manifest.review.omits.length === 0
     && Object.values(drawn.manifest.materials).some((m) => m.shader));
   const keys = drawn.manifest.parts.map((p) => p.geometry.key);

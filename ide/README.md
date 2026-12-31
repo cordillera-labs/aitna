@@ -493,6 +493,50 @@ clip. The line under it states the count for the open design, from the core that
 writes the file. The browser remembers the choice. The live view does not read it.
 The export runs on a worker of its own, so the view stays usable during a long one.
 
+The button does not merge: its file has a node for each copy, as `aitna export glb --merge none`. The merge
+is in the command only (`rust/aitna-wasm/src/realize/draws.rs`).
+
+A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
+once if the page can save more than one file.
+
+## The pieces of a `break`
+
+A design with a `break` shows the slider `pieces` in the viewport. At 0 the model is whole. As the value goes up, each piece
+moves from the middle of its break, along the line to its own centre. The slider belongs to the view: it changes no
+program and no export, and the history does not record it.
+
+`shared/explosion.js` holds all of it. The pieces come from the file that the export writes (`pieces_glb_with_overlays`), on a worker
+of their own. The work starts when a build is complete and the author does nothing, so the first pull finds them.
+An edit stops it. While the pieces are apart, the old ones stay on screen until the new ones are ready. A fast
+slider of a param shows the pieces of some of its values on the way, and then those of the last one.
+
+The pieces ride on the first part of the break, so a joint and the clock move them. A click on a piece selects the
+part that it comes from.
+
+## The x-ray view
+
+The button with the hand opens a cut through the model. The bar has the shape (a plane or a corner), the direction, the
+position, the ghost of the removed side, and `whole`: with it on, a click on a part keeps that part whole. The cut face
+shows the material that fills the part. The cut belongs to the view: it changes no program and no export.
+
+`src/xray.js` holds all of it, and it loads when the tool opens for the first time. The kernel says which parts are
+closed. An open part shows no cut face. The method and its limits are in
+[the plan](../agent-plans/2026-12-30-xray-view.md).
+
+## Pictures and films
+
+The export menu saves what the viewport shows, with the cut of the x-ray if it is on.
+
+| Button | File |
+|---|---|
+| `screenshot .png` | one picture. `no background` gives the model alone, and glass and a ghost stay translucent |
+| `capture .gif` | one cycle of the animation, 24 frames, at most 480 px |
+| `motion .webm` | one cycle of the animation, 30 frames for each second, at most 30 s |
+| `x-ray .webm` | the cut moves from the outside to its place and back, in 4 s; a channel that plays goes on |
+
+`src/film.js` encodes a film frame by frame, so a slow machine gives the same film as a fast one. It needs
+WebCodecs, and a browser without it says so.
+
 ## Share by URL
 
 `share` computes a link that carries the whole design: source, camera pose,
@@ -614,7 +658,7 @@ whole run. A newer build stops a review that still runs.
   mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
   per-stamp copies. Clicking a node selects the first stamp in the scene and
   jumps/highlights the authored statement; scene selection highlights back.
-- **Posing** runs in `src/pose.mjs` — the JS port of `aitna/rigmath.py`,
+- **Posing** runs in `shared/pose.mjs` — the JS port of `aitna/rigmath.py`,
   conformance-tested against `aitna/golden/rigmath_golden.json`
   (`npm test`). Coupled drivers (a param feeding joint DOF expressions)
   interpolate the DOF tables the wasm `channel_tracks` export bakes — the port
@@ -626,6 +670,8 @@ whole run. A newer build stops a review that still runs.
 
 ## Layout
 
+- `shared/` — what the editor and the embeddable viewer both use ([shared/README.md](shared/README.md)).
+- `site/` and `src/view/` — the demo pages and the viewer `<aitna-view>` ([site/README.md](site/README.md)).
 - `src/main.js` — app: editor (CodeMirror 6), viewport (three), controls.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
   compile worker and the build worker. A variation sheet starts more, for itself.
@@ -641,8 +687,8 @@ whole run. A newer build stops a review that still runs.
 - `src/view/live-views.js` — several live models on ONE canvas, under one camera. The page has one more
   WebGL context for all of them, and equal parts are shared. It draws only the cells that changed. When a turn is slow
   it draws fewer pixels, and it draws sharp again at the end of the turn. The viewport stands still
-  behind the dialog. `src/clip.js` (pure) gives the place of each part at a time of the one clock, and
-  `src/cell-stage.js` holds the light, the ground and the framing, which the pictures use too.
+  behind the dialog. `shared/clip.js` (pure) gives the place of each part at a time of the one clock, and
+  `shared/cell-stage.js` holds the light, the ground and the framing, which the pictures use too.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node
@@ -650,7 +696,7 @@ whole run. A newer build stops a review that still runs.
 - `src/examples/` — the bundled showcase, copied by `tools/sync-examples.mjs`.
 - `src/docs/` — the two bundled reference documents, copied by
   `tools/sync-docs.mjs`, lazy-loaded per tab (`import.meta.glob`, not eager).
-- `src/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
+- `shared/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
 - `src/lang.js` — Aitna CodeMirror language (keep word sets in sync with
   `aitna/vocab.py` / the cheatsheet).
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).

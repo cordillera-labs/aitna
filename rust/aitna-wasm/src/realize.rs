@@ -33,7 +33,7 @@
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use aitna_core::anim::{
     bake_clips_shared, bake_material_clips, bake_named_clips, GltfClip, KeyRate, MaterialClip,
@@ -46,10 +46,13 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod draws;
 mod link;
 mod merge;
 mod mesh_cache;
 mod pack;
+mod pieces_glb;
 mod session;
 mod share;
 mod three;
@@ -245,24 +248,10 @@ pub fn realize_glb_with_overlays(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
-        let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
-            HashMap::new()
-        } else {
-            match serde_json::from_str(overlays_json) {
-                Ok(o) => o,
-                Err(e) => return fail(format!("overlays: {e}")),
-            }
+        let (base_dir, resolver) = match workspace(path, overlays_json) {
+            Ok(w) => w,
+            Err(e) => return fail(e),
         };
-        // A virtual workspace root; every overlay path is taken relative to it —
-        // the same convention `check_module` uses, so the IDE's ONE overlay map
-        // serves both the check path and this one unchanged.
-        let root = Path::new("/ws");
-        let mut resolver = aitna_core::modules::Resolver::confined(root);
-        for (rel, contents) in &overlays {
-            resolver.add_overlay(root, rel, contents);
-        }
-        let base_dir = root.join(path);
-        let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
         realize_envelope(
             src,
             path,
@@ -275,6 +264,27 @@ pub fn realize_glb_with_overlays(
             keys,
         )
     })
+}
+
+/// The virtual workspace root `/ws` with its files: the directory of `path`, and the resolver.
+/// Every overlay path is relative to the root, the same convention that `check_module` uses, so
+/// the ONE overlay map of the IDE serves the check and each export.
+fn workspace(
+    path: &str,
+    overlays_json: &str,
+) -> Result<(PathBuf, aitna_core::modules::Resolver), String> {
+    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(overlays_json).map_err(|e| format!("overlays: {e}"))?
+    };
+    let root = Path::new("/ws");
+    let mut resolver = aitna_core::modules::Resolver::confined(root);
+    for (rel, contents) in &overlays {
+        resolver.add_overlay(root, rel, contents);
+    }
+    let base = root.join(path).parent().unwrap_or(root).to_path_buf();
+    Ok((base, resolver))
 }
 
 /// The refusal of a fixed raster side that no export takes.
@@ -337,6 +347,11 @@ pub fn realize_glb_native(
         )
     })
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use draws::{merge_glb_native, MergeLevel, MergedGlb};
+#[cfg(not(target_arch = "wasm32"))]
+pub use pieces_glb::pieces_glb_native;
 
 /// The `--target` word → its capability row. `None` or an empty string is
 /// `generic` (plan Q2, RATIFIED): an export whose consumer nobody named must
@@ -624,7 +639,11 @@ fn realize_parts(
                 });
             realize_part(&p.geo, &p.curves)
         }))
-        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
+        .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))))
+        .and_then(|got| match &got {
+            Some((placed, _)) if !fits(placed.mesh.pos.iter().flatten()) => Err(NO_NUMBER.into()),
+            _ => Ok(got),
+        });
         match realized {
             Ok(Some((placed, normals))) => parts.push(PartOut {
                 name,
@@ -695,7 +714,11 @@ fn realize_parts(
     for (k, &i) in live.iter().enumerate() {
         if let Some(pm) = resolved.get(k) {
             match &pm.error {
-                None => parts[i].mats = Some(pm.clone()),
+                None => {
+                    let mut pm = pm.clone();
+                    pm.slots.iter_mut().for_each(|s| settle(s, base_dir));
+                    parts[i].mats = Some(pm);
+                }
                 Some(why) => {
                     finish_notes.push(dropped_finish_note(&parts[i].name, why, body, src, &li))
                 }
@@ -777,6 +800,84 @@ impl<'a> Skip<'a> {
         };
         Skip::Part { name, why }
     }
+}
+
+/// Why a part with a vertex that is no number is lost.
+const NO_NUMBER: &str = "a coordinate of it is no number, or it is too large for a file (a 32-bit \
+     float holds numbers up to 3.4e38)";
+
+/// Is each value a number that a 32-bit float holds?
+fn fits<'a>(mut values: impl Iterator<Item = &'a f64>) -> bool {
+    values.all(|v| (*v as f32).is_finite())
+}
+
+/// The refusal of a file for the place that [`no_number`] found.
+fn no_number_text(place: &str) -> String {
+    format!(
+        "E-CONSTR: a value of the file is no number, or it is too large for a 32-bit float ({place}). \
+         Look for a division by a very small number, a root or an angle function of a computed \
+         value, or a very large size. No file is written"
+    )
+}
+
+/// The LAST GUARD of a file: the place of the first value in it that is no number. A NaN or an
+/// infinity in the JSON chunk is `null`, because JSON has no spelling for one. In the binary chunk
+/// it is a float of an accessor. No expression is known here, and none is necessary: a file with
+/// such a value is never written, whatever made it.
+fn no_number(doc: &serde_json::Value, bin: &[u8]) -> Option<String> {
+    fn in_json(v: &serde_json::Value, path: &str) -> Option<String> {
+        use serde_json::Value;
+        match v {
+            Value::Null => Some(path.to_string()),
+            Value::Number(n) => {
+                let ok = n.as_f64().is_some_and(|x| (x as f32).is_finite());
+                (!ok).then(|| path.to_string())
+            }
+            Value::Array(items) => items
+                .iter()
+                .enumerate()
+                .find_map(|(i, x)| in_json(x, &format!("{path}[{i}]"))),
+            // `extras` holds the record of the author, where `null` is an argument not given
+            Value::Object(map) => {
+                let mut read = map.iter().filter(|(k, _)| *k != "extras");
+                read.find_map(|(k, x)| in_json(x, &format!("{path}.{k}")))
+            }
+            _ => None,
+        }
+    }
+    let found = in_json(doc, "file");
+    if found.is_some() {
+        return found;
+    }
+    let size = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as usize;
+    let floats = |(i, a): (usize, &serde_json::Value)| {
+        let view = a.get("bufferView").filter(|_| a["componentType"] == 5126)?;
+        let view = &doc["bufferViews"][size(view)];
+        let wide = match a["type"].as_str() {
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4") => 4,
+            Some("MAT4") => 16,
+            _ => 1,
+        };
+        let step = view.get("byteStride").map_or(4 * wide, size);
+        let start = size(&view["byteOffset"]) + size(&a["byteOffset"]);
+        let bad = |k: usize| {
+            let row = bin.get(start + k * step..start + k * step + 4 * wide);
+            row.is_none_or(|row| {
+                let (words, _) = row.as_chunks::<4>();
+                !words.iter().all(|w| f32::from_le_bytes(*w).is_finite())
+            })
+        };
+        (0..size(&a["count"]))
+            .any(bad)
+            .then(|| format!("file.accessors[{i}]"))
+    };
+    doc["accessors"]
+        .as_array()?
+        .iter()
+        .enumerate()
+        .find_map(floats)
 }
 
 /// Does `geo` denote ∅ because the AUTHOR wrote ∅ (`if on { … } else { ∅ }`)? A boolean
@@ -975,6 +1076,9 @@ fn assemble(
         texture_size,
         warm,
     );
+    if let Some(place) = &report.no_number {
+        return fail(no_number_text(place));
+    }
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
@@ -1323,6 +1427,9 @@ struct TexBank {
     top_sampler: usize,
     /// Baked PNG bytes by the exact bake input (see [`TexBank::baked`]).
     memo: HashMap<String, MemoRaster>,
+    /// Does the raster of a decal over a plain colour hold the marks alone? The viewport adds
+    /// the host (`three.rs`).
+    marks_alone: bool,
 }
 
 #[cfg(test)]
@@ -1755,12 +1862,13 @@ fn tree_channel(
             .and_then(serde_json::Value::as_f64)
             .is_some_and(|p| p != 0.0)
     });
-    // A SOLID bake reads metres for a `pitch:` leaf, so only a tile reports.
-    if has_pitch && !solid {
-        sets.tex_units_slots.push(label.to_string());
-    }
     match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
         Ok(built) => {
+            // A SOLID bake reads metres for a `pitch:` leaf, and a constant tree has no leaf,
+            // so only a tile reports.
+            if has_pitch && !solid && built.node.constant().is_none() {
+                sets.tex_units_slots.push(label.to_string());
+            }
             for n in built.notes {
                 sets.failed_images.push((label.to_string(), n.clone()));
                 sets.tree_notes.push((label.to_string(), n));
@@ -2206,6 +2314,39 @@ fn solid_trees(
     solid.then_some(out)
 }
 
+/// Write each composed texture with one value of a slot with decals as a number. A host with no
+/// texture needs no atlas, so it stays small.
+fn settle(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
+    use aitna_core::texbake;
+    if slot.decal.is_empty() {
+        return;
+    }
+    let pbr = &mut slot.pbr;
+    slot.tex.retain(|(key, v)| {
+        if !texbake::is_tree(v) {
+            return true;
+        }
+        let built = texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg));
+        let built = built.ok().filter(|b| b.notes.is_empty());
+        let Some(c) = built.and_then(|b| b.node.constant()) else {
+            return true;
+        };
+        match key.as_str() {
+            "base_colour" => {
+                let c = c.map(|c| c.clamp(0.0, 1.0));
+                pbr["base_color"] = serde_json::json!([c[0], c[1], c[2], 1.0]);
+            }
+            "roughness" | "metallic" => {
+                pbr[key] = texbake::luminance(c).clamp(0.0, 1.0).into();
+            }
+            // a height with no pattern and no image has no slope
+            "normal" => pbr[key] = serde_json::Value::Null,
+            _ => return true,
+        }
+        false
+    });
+}
+
 /// The base colour of a slot that has no base-colour texture.
 fn plain_colour(slot: &aitna_core::finish::Slot) -> [f64; 3] {
     let rgb = slot.pbr.get("base_color").and_then(|v| v.as_array());
@@ -2261,20 +2402,35 @@ impl DecalPaints {
         }
     }
 
-    /// How much the layer `k` covers: the alpha of a picture cuts the whole decal, not its
-    /// colour alone.
+    /// How much the layer `k` covers: `alpha:` and the alpha of a picture cut the whole decal,
+    /// not its colour alone.
     fn alpha(&self, k: usize, part: (f64, f64)) -> f64 {
         let p = self.pictures[k].as_ref();
-        p.map_or(1.0, |p| p.at(part.0, part.1).1)
+        self.layers[k].alpha * p.map_or(1.0, |p| p.at(part.0, part.1).1)
+    }
+
+    /// The base colour of the layer `k`, and how much it covers.
+    fn base(&self, k: usize, at: (f64, f64), part: (f64, f64)) -> ([f64; 3], f64) {
+        let l = &self.layers[k];
+        match &self.pictures[k] {
+            Some(p) => {
+                let (c, a) = p.at(part.0, part.1);
+                (c, a * l.alpha)
+            }
+            None => (l.color.at(at, part), l.alpha),
+        }
     }
 
     /// The composite of the base colours over `host`.
     fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
         self.stack
-            .bake(self.size, host, |k, at, part| match &self.pictures[k] {
-                Some(p) => p.at(part.0, part.1),
-                None => (self.layers[k].color.at(at, part), 1.0),
-            })
+            .bake(self.size, host, |k, at, part| self.base(k, at, part))
+    }
+
+    /// The base colours without their host.
+    fn colours(&self) -> aitna_core::decal::Sheet {
+        self.stack
+            .sheet(self.size, |k, at, part| self.base(k, at, part))
     }
 
     /// The layers of one channel without their host.
@@ -2309,10 +2465,7 @@ impl DecalSheets {
         // the writer reports the textures of the layers
         let mut quiet = MetricSets::default();
         let p = DecalPaints::new(slot, base_dir, texbake::TexRes::Auto, &mut quiet);
-        let colour = p.stack.sheet(p.size, |k, at, part| match &p.pictures[k] {
-            Some(i) => i.at(part.0, part.1),
-            None => (p.layers[k].color.at(at, part), 1.0),
-        });
+        let colour = p.colours();
         let mr = p.sheet(|l, at, part| {
             [
                 0.0,
@@ -2469,15 +2622,45 @@ fn uv_units(parts: &[PartOut]) -> HashMap<String, f64> {
         .collect()
 }
 
-/// `v` on a grid of 2^-24 (about 6e-8), as bytes. The texture-space map of a
-/// copy is the inverse of its placement, so two copies of one part differ in
-/// the last bits of an f64 (about 1e-16), and a coordinate that is 0 in one copy
-/// is 1e-17 in the next. The grid folds that noise away. It is finer than the
-/// float32 step of any coordinate above 0.5 and far below a texel, so two
-/// triangles that share a key bake to the same raster. A pair that straddles a
-/// grid line only fails to share; it never shares wrongly.
+/// `v` on a grid of 2^-24 (about 6e-8), as bytes, for a size of a decal: a copy computes it
+/// again, with other last bits. A slot has some of these and not thousands, so a value on a
+/// grid line is rare. It only fails to share.
 fn key_bits(v: f64) -> [u8; 8] {
     ((v * 16_777_216.0).round() as i64).to_le_bytes()
+}
+
+/// Do two SOLID slots of one [`SolidAcc::key`] have the same inputs, up to the rounding of
+/// the copies? Then one bake serves both.
+///
+/// The texture-space map of a copy is the inverse of its placement, so two copies of one
+/// part differ by that rounding. A copy that a mirror makes is realized in place, so its
+/// positions are f32 numbers of the scene: the step is `reach · 2^-24`, and the bound is 8
+/// steps, which is far below a texel. A grid cannot say this. A part with thousands of
+/// coordinates always has one that is on the other side of a grid line.
+fn same_inputs(a: &SolidAcc, b: &SolidAcc, boxes: &[([f64; 3], [f64; 3])]) -> bool {
+    let reach = a.reach.max(b.reach).max(0.125);
+    let tol = reach / 2_097_152.0;
+    let near = |x: &[f64; 3], y: &[f64; 3], tol: f64| (0..3).all(|k| (x[k] - y[k]).abs() <= tol);
+    a.tris.len() == b.tris.len()
+        && (a.ratio() - b.ratio()).abs() <= 1e-4
+        && a.tris.iter().zip(&b.tris).all(|(s, t)| {
+            let (p, q) = (&boxes[s.part], &boxes[t.part]);
+            // a `generated` coordinate is a position divided by the span of the part
+            let thin =
+                p.1.iter()
+                    .filter(|w| **w > tol)
+                    .fold(1.0f64, |m, w| m.min(*w));
+            near(&p.0, &q.0, tol)
+                && near(&p.1, &q.1, 2.0 * tol)
+                // the normal of a sliver is rounding, and no texel shows it
+                && (near(&s.normal, &t.normal, 0.1) || tri_area(&s.tex) <= tol * reach)
+                && (0..3).all(|c| {
+                    near(&s.tex[c], &t.tex[c], tol)
+                        && (0..2).all(|k| (s.uv[c][k] - t.uv[c][k]).abs() <= 4.0 * tol / thin)
+                        // a decal coordinate is a fraction of its raster
+                        && (0..2).all(|k| (s.decal[c][k] - t.decal[c][k]).abs() <= 3e-5)
+                })
+        })
 }
 
 /// The area of a triangle.
@@ -2499,7 +2682,8 @@ struct SolidAcc {
     trees: Vec<(&'static str, aitna_core::texbake::TexNode)>,
     tris: Vec<aitna_core::atlas::Tri>,
     index: HashMap<(usize, usize), usize>,
-    /// The exact inputs of the bake, as bytes (see [`SolidPlan::cache`]).
+    /// The inputs of the bake that have no rounding, as bytes: the trees, the modes and the
+    /// triangle count of each part. [`same_inputs`] compares the rest.
     key: Vec<u8>,
     /// Part ordinal of the last triangle, and the ordinal count.
     last_part: usize,
@@ -2508,6 +2692,8 @@ struct SolidAcc {
     area: (f64, f64),
     /// The roughness and the metallic value, where the slot has no texture for them.
     gloss: [f64; 2],
+    /// The largest coordinate of the placed triangles.
+    reach: f64,
     /// The decals of the slot, which the atlas paints over the host.
     sheet: Option<DecalSheets>,
     /// Does a leaf read the position? On a chart it reads the chart coordinate.
@@ -2515,6 +2701,16 @@ struct SolidAcc {
 }
 
 impl SolidAcc {
+    /// The logarithm of the placed area over the texture-space area: it keeps a scaled copy,
+    /// which has another texel density, apart.
+    fn ratio(&self) -> f64 {
+        if self.area.0 > 0.0 && self.area.1 > 0.0 {
+            (self.area.0 / self.area.1).ln()
+        } else {
+            0.0
+        }
+    }
+
     /// Must the atlas hold the channel with the tree `n`? A constant is a factor, but not below
     /// a decal.
     fn holds(&self, n: &aitna_core::texbake::TexNode) -> bool {
@@ -2543,15 +2739,16 @@ impl SolidAcc {
 struct SolidPlan {
     /// The slots that wait for their bake, by name.
     pending: BTreeMap<String, SolidAcc>,
-    /// The slot that pays for the bake of each key: the first in name order.
-    payer: HashMap<Vec<u8>, String>,
+    /// The group of each slot: the slots of one group have the same inputs
+    /// ([`same_inputs`]), and the first one in name order gives the group its name.
+    group: HashMap<String, String>,
     /// The texture-space box of each part: its low corner and its span.
     boxes: Vec<([f64; 3], [f64; 3])>,
     spans: Vec<[f64; 3]>,
     n_parts: usize,
     texture_size: aitna_core::texbake::TexRes,
-    /// The bakes by their exact inputs: slots with identical inputs share one.
-    cache: HashMap<Vec<u8>, std::sync::Arc<SolidCore>>,
+    /// The bake of each group.
+    cache: HashMap<String, std::sync::Arc<SolidCore>>,
     /// The finished bakes, by slot name.
     out: HashMap<String, SolidBake>,
     /// The diagonal of the placed model, in metres.
@@ -2796,6 +2993,7 @@ fn solid_plan(
                                 last_part: usize::MAX,
                                 ord: 0,
                                 area: (0.0, 0.0),
+                                reach: 0.0,
                             },
                         );
                     }
@@ -2849,46 +3047,41 @@ fn solid_plan(
                 acc.last_part = pi;
                 acc.ord += 1;
                 acc.key.extend_from_slice(&acc.ord.to_le_bytes());
-                for v in boxes[pi].0.iter().chain(boxes[pi].1.iter()) {
-                    acc.key.extend_from_slice(&key_bits(*v));
-                }
+                acc.key.extend_from_slice(&acc.tris.len().to_le_bytes());
             }
-            for v in tri.tex.iter().flatten().chain(tri.uv.iter().flatten()) {
-                acc.key.extend_from_slice(&key_bits(*v));
-            }
-            acc.key.push(u8::from(turned));
-            if acc.sheet.is_some() {
-                for v in tri.decal.iter().flatten() {
-                    acc.key.extend_from_slice(&key_bits(*v));
-                }
-            }
+            acc.reach = tri
+                .pos
+                .iter()
+                .flatten()
+                .fold(acc.reach, |m, x| m.max(x.abs()));
             acc.area.0 += tri_area(&tri.pos);
             acc.area.1 += tri_area(&tri.tex);
             acc.tris.push(tri);
         }
     }
     let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
-    // Finish the key of each slot, then name the slot that pays for each key:
-    // the first one in name order, which is the order of `SolidPlan::bake_all`.
-    let mut payer: HashMap<Vec<u8>, String> = HashMap::new();
-    for (name, acc) in accs.iter_mut() {
-        if acc.tris.is_empty() {
-            continue;
-        }
-        let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
-            ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
-        } else {
-            i64::MIN
-        };
-        acc.key.extend_from_slice(&ratio.to_le_bytes());
+    // Finish the key of each slot, then compare it with the first slot of each group.
+    let mut group: HashMap<String, String> = HashMap::new();
+    for acc in accs.values_mut() {
         for (k, n) in &acc.trees {
             acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
         }
-        payer.entry(acc.key.clone()).or_insert_with(|| name.clone());
+    }
+    let mut firsts: HashMap<&[u8], Vec<(&String, &SolidAcc)>> = HashMap::new();
+    for (name, acc) in accs.iter().filter(|(_, a)| !a.tris.is_empty()) {
+        let known = firsts.entry(&acc.key).or_default();
+        let first = known
+            .iter()
+            .find(|(_, f)| same_inputs(f, acc, &boxes))
+            .map(|f| f.0);
+        if first.is_none() {
+            known.push((name, acc));
+        }
+        group.insert(name.clone(), first.unwrap_or(name).clone());
     }
     SolidPlan {
         pending: accs,
-        payer,
+        group,
         boxes,
         spans,
         n_parts: parts.len(),
@@ -2930,9 +3123,14 @@ impl SolidPlan {
             levels: Vec<rb::Level>,
         }
         let mut rows: Vec<Row> = Vec::new();
-        let paid = |(name, acc): &(&String, &SolidAcc)| {
-            !acc.tris.is_empty() && self.payer.get(&acc.key).is_none_or(|p| p == *name)
-        };
+        // the slot of each group that pays for its bake: the first one that waits
+        let mut met = std::collections::HashSet::new();
+        let payers: std::collections::HashSet<&String> = self
+            .pending
+            .keys()
+            .filter(|n| self.group.get(*n).is_some_and(|g| met.insert(g)))
+            .collect();
+        let paid = |(name, _): &(&String, &SolidAcc)| payers.contains(name);
         let boxes = &self.boxes;
         // the rasters of one slot, each with its field, to `g`
         let fields = |acc: &SolidAcc, ask: &SolidAsk, g: &mut dyn FnMut(rb::Field)| {
@@ -3068,16 +3266,12 @@ impl SolidPlan {
         }
     }
 
-    /// Bake the slot `name`, unless it has no bake or it is done. Slots with
-    /// identical inputs bake once. A copy of a part has the same
-    /// texture-space triangles, the same image coordinates and the same trees
-    /// (R13, R18: the texture rides the object space), so the bake is one
-    /// function of that key and every copy reads the first copy's rasters and
-    /// layout. The key holds the exact bits; the placed-to-texture area ratio,
-    /// rounded, keeps a scaled copy (a different texel density) apart. The
-    /// grid of the key folds away the last bits of a coordinate, so two slots
-    /// of one key can differ in those bits, and the core is the bake of the
-    /// slot that pays. The payer is the first slot in name order, so the
+    /// Bake the slot `name`, unless it has no bake or it is done. Slots of one group bake
+    /// once. A copy of a part has the same texture-space triangles, the same image
+    /// coordinates and the same trees (R13, R18: the texture rides the object space), so
+    /// every copy reads the rasters and the layout of the first copy. Two slots of one group
+    /// can differ by the rounding of [`same_inputs`], and the core is the bake of the slot
+    /// that pays. The payer is the first slot of the group in name order that waits, so the
     /// result does not depend on the order of the calls.
     fn bake(&mut self, name: &str) {
         use aitna_core::{atlas, texbake};
@@ -3089,13 +3283,16 @@ impl SolidPlan {
         if acc.tris.is_empty() {
             return;
         }
-        // The slot that pays for the bake of this key comes first. This is the
-        // slot that the order of `bake_all` meets first, whatever order the
-        // caller bakes in.
-        if let Some(payer) = self.payer.get(&acc.key).filter(|p| **p != name).cloned() {
-            self.bake(&payer);
+        // The slot that pays for the bake of this group comes first. This is the slot that
+        // the order of `bake_all` meets first, whatever order the caller bakes in.
+        let group = self.group[&name].clone();
+        if !self.cache.contains_key(&group) {
+            let waits = |n: &&String| **n < name && self.group.get(*n) == Some(&group);
+            if let Some(payer) = self.pending.keys().find(waits).cloned() {
+                self.bake(&payer);
+            }
         }
-        if let Some(core) = self.cache.get(&acc.key) {
+        if let Some(core) = self.cache.get(&group) {
             let index = if core.atlas.is_some() {
                 acc.index
             } else {
@@ -3237,7 +3434,7 @@ impl SolidPlan {
         } else {
             acc.index
         };
-        self.cache.insert(acc.key, core.clone());
+        self.cache.insert(group, core.clone());
         self.out.insert(name, SolidBake { core, index });
     }
 }
@@ -3336,6 +3533,8 @@ struct DecalLayer {
     emission: DecalPaint,
     /// The height of a `normal:` texture.
     normal: Option<DecalPaint>,
+    /// How much of the host it covers.
+    alpha: f64,
 }
 
 impl DecalLayer {
@@ -3362,7 +3561,7 @@ fn decal_layers(
             let v = d
                 .mat
                 .get(key)
-                .filter(|v| aitna_core::finish::is_texture(v))?;
+                .filter(|v| aitna_core::finish::is_texture(v) || aitna_core::texbake::is_tree(v))?;
             let label = format!("{}.decal.{key}", slot.name);
             // `true`: the footprint coordinate is in metres, so a `pitch:` is a true length
             Some(DecalPaint::Tex(
@@ -3390,6 +3589,8 @@ fn decal_layers(
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
             normal: tex("normal"),
+            alpha: (pbr.get("alpha").and_then(serde_json::Value::as_f64))
+                .map_or(1.0, |a| a.clamp(0.0, 1.0)),
         });
     }
     layers
@@ -3634,6 +3835,7 @@ fn gltf_material(
             let png = bank.solid_png(b, "strip.base_colour", &st.img);
             (bank.add(png, "image/png", false, bin, views), st.scale)
         });
+    let alone = bank.marks_alone && three::on_a_number(slot);
     let base_tex = if base_strip.is_some() {
         None
     } else if let Some(img) = solid.and_then(|b| b.base.as_ref()) {
@@ -3657,10 +3859,14 @@ fn gltf_material(
         raster("base_colour", true, bank, bin, views)
     } else {
         let p = DecalPaints::new(slot, base_dir, texture_size, sets);
-        let img = aitna_core::decal::color_image(p.size, &p.colour(plain_colour(slot)));
+        let png = if alone {
+            p.colours().png()
+        } else {
+            aitna_core::decal::color_image(p.size, &p.colour(plain_colour(slot))).png()
+        };
         cover = decal_maps(slot, &p, &mut |png| bank.add_decal(png, bin, views));
         // A decal must NOT tile: the footprint is one place on the host.
-        Some((bank.add_decal(img.png(), bin, views), None))
+        Some((bank.add_decal(png, bin, views), None))
     };
     let mut base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
@@ -3671,7 +3877,7 @@ fn gltf_material(
             serde_json::json!([1.0, 1.0, 1.0, 1.0])
         }
         // an untextured decal: the raster still carries the colour.
-        None if !slot.decal.is_empty() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+        None if !slot.decal.is_empty() && !alone => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         Some(t) => t
             .get("colors")
             .and_then(|c| c.get(0))
@@ -4845,9 +5051,14 @@ fn build_glb(
         doc["extensionsUsed"] = serde_json::json!(report.extensions);
     }
 
-    // GLB container: 12-byte header, JSON chunk padded with spaces, BIN chunk
-    // padded with zeros, both to 4-byte multiples.
-    let mut json = serde_json::to_vec(&doc).expect("a Value serializes");
+    report.no_number = no_number(&doc, &bin);
+    (container(&doc, bin), report)
+}
+
+/// The GLB container: a 12-byte header, the JSON chunk padded with spaces, and the BIN chunk
+/// padded with zeros, both to 4-byte multiples.
+fn container(doc: &serde_json::Value, mut bin: Vec<u8>) -> Vec<u8> {
+    let mut json = serde_json::to_vec(doc).expect("a Value serializes");
     while !json.len().is_multiple_of(4) {
         json.push(b' ');
     }
@@ -4865,7 +5076,7 @@ fn build_glb(
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
-    (out, report)
+    out
 }
 
 /// The buffer views and accessors one animation pass appends, and where they
@@ -5148,6 +5359,8 @@ struct MatRec {
 #[derive(Default)]
 struct ExportReport {
     profile: &'static str,
+    /// The place of a value in the file that is no number ([`no_number`]).
+    no_number: Option<String>,
     extensions: Vec<String>,
     pointer_channels: usize,
     materials_animated: Vec<String>,
@@ -5549,6 +5762,26 @@ mini = shape {{
         let images = doc["images"].as_array().unwrap().len();
         assert!(images >= 1, "the material carries a texture");
         assert_eq!(pngs, images, "one PNG per raster");
+    }
+
+    /// A mirrored copy is realized in place, so its coordinates carry the rounding of the
+    /// scene. A curved part has many coordinates, and each pair of the ring still shares.
+    #[test]
+    fn mirrored_pairs_on_a_ring_bake_one_atlas() {
+        let src = format!(
+            "{SOLID_SKIN}\
+unit = shape {{
+  part slab = sphere(0.1) |> scale((1, 0.6, 0.3)) |> move((0.713, 0.0917, 0))
+  finish slab with:skin
+}}
+
+mini = shape {{
+  part field = place(ring(count: 7, radius: 0)) of {{ mirror(axis: y) of {{ unit() }} }}
+}}
+"
+        );
+        let (_, bakes, _) = solid_cost(&src);
+        assert_eq!(bakes, 1, "one atlas bake for seven mirrored pairs");
     }
 
     /// The other side of the key: two parts whose texture-space triangles

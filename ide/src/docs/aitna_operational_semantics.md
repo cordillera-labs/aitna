@@ -163,7 +163,16 @@ high as they are wide. To keep a length, write it after the `scale`.
 Each transform requires its arguments: `rotate` takes two, each other transform takes
 one, and `scale` takes one factor or one VECTOR of factors. `extrude` requires its
 height. The checker refuses a missing argument, and the evaluator refuses it with the
-same text (`E-ARG`).
+same text (`E-ARG`). The axis of `rotate` is a VECTOR or a `Frame`. Another sort is
+`E-SORT`, and so is the word `x`, `y` or `z` when no declaration has that name.
+
+Each ARGUMENT of a built-in head has a sort, and another sort is `E-SORT`: a solid is no
+vector (`move(lump)`), a vector is no number (`count: step`), and a material is no shape
+(`steel |> move(v)`). `vocab.SLOT_SORTS` lists the arguments. A call of a value is `E-CALL`,
+also with no arguments (`lump()`). A pipe makes no instance of a `shape` (`E-CALL`).
+
+One number is no VECTOR: `move(1)`, `frame(normal: 1)` and `segment(1, p)` are `E-SORT`. One
+number is a uniform size or step only in `scale`, in the size of a `cube` and in the `gap:` of a `grid`.
 
 **Rotation pivot (ratified DECISIONS.md 2026-08-15).** `rotx`/`roty`/`rotz`/
 `rotate` rotate about the world origin. `about: p` names a pivot POINT `p` and
@@ -411,6 +420,12 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       selector, carries the face with it. `edges(s, direction:|normal:)` and
       `faces(s, normal:)` read v in the frame of the text that writes them, and a later
       transform carries the selection too.
+    † A filter of `edges` takes an edge of the shape WHOLE or not at all: each point of the
+      edge must pass. The round rim of a bore is one edge, so `direction:` does not take it,
+      although the mesh holds short segments of it along v. Two pieces that meet with one
+      tangent are one edge (the rim of a rounded slot). A seam between two facets of one
+      smooth surface is no edge. The realizer reads the tangent from the exact normals of the
+      two faces, never from an angle between facets.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -456,7 +471,8 @@ f(x, …) = x |> f(…)   for every head that a pipe takes: move, scale, rotx/y/
                       with a subject. The operands of `f` stay: x |> weld(b) = weld(x, b)
 an argument that the signature of f does not list ⇒ E-ARG, in the checker and in the build:
                       an unknown name, a surplus operand, an unknown clause, one value given twice.
-                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`
+                      `vocab.SIGNATURES` is the table; the same rule holds for a user `fn` and `shape`,
+                      also for one of an import
 a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in the checker and in
                       the build (`vocab.NEEDS`): `ring`, `radial`, `linear`, `map` and `chain` need
                       `count:`; `map`, `chain`, `place`, `mirror` and `scatter` need `of { … }`;
@@ -464,6 +480,39 @@ a call that can only draw nothing, or put each copy in one place ⇒ E-ARG, in t
                       `on`; `elbow` needs `from:`, `via:` and `to:`
 a radius, a height, a width, a thickness or an angle that is no number ⇒ E-SORT; a `revolve`
                       takes a Path or a Surface{Planar}, and a `sweep` a Path or a Surface
+an argument of a user fn or shape that has no meaning for its param ⇒ E-SORT, in the checker.
+                      The rule compares families: a number, a vector, a place, a shape, a material, a
+                      texture, an easing curve, a text. So a `Group` for `s: Solid` is legal, and so is
+                      a number for a `Texture` (a constant). A `Solid` for `n: Scalar` is not, and
+                      one number for a `Vec`, `Vec2` or `Vec3` is not: write `(1, 1, 1)`. An argument of
+                      the sort `Any` is not checked. A built-in slot that takes one number or a vector
+                      (`scale`, `cube`, the `gap:` of `grid`) says so in its own rule.
+                      One pair of numbers is refused, a `Count` for a distance: next rule
+the body of a `fn` with a sort that does not fit its result ⇒ E-SORT, at the `fn`, also with no
+                      call: `fn f(): Solid = 3`. `Solid`, `Surface`, `Path`, `Frame`, `FrameSet` and
+                      `Group` are six sorts, as in a `let`. A number of one kind for a number of another
+                      kind is a conversion that the author declares: `fn row(n: count): distance = n`
+a word after `:` that is no sort ⇒ E-SORT, in a `let`, a `fn` and a binder. The case has no meaning:
+                      `Solid` = `solid`. `vocab.SORT_NAMES` is the list
+a constant for which a function has no value ⇒ E-CONSTR, in the checker: `sqrt(-1)`, `acos(2)`,
+                      `asin(2)`, `x / 0`, `mod(x, 0)`. For a computed value the build of the part stops
+a file with a value that is no number, or that a 32-bit float does not hold ⇒ the export stops and
+                      writes no file, whatever expression made the value
+a `Count` for a distance ⇒ E-SORT, in the checker. A distance is a param of the sort `distance` or
+                      `length`, a size, a radius, a gap, a pitch, a depth or a place of a built-in
+                      head, and a component of its vector. The column `distances` of
+                      `vocab.SIGNATURES` is the list. On a face, `at:` of a layout is a fraction and
+                      not a distance. The default of a param is an argument for this rule.
+                      A plain number fits a distance, and it fits a `count:` too.
+kind of `n op x`, n a `Count` (is the result a number of things?):
+                      Count : `n + m`, `n - m`, `n * m` with a count m; `n + k`, `n - k` with a plain
+                              integer k; `-n`; `min`, `max`, `mod`, `abs` of counts and plain
+                              integers with a count; `floor(n)`, `ceil(n)`
+                      plain : `x * n`, `n / x` with each number x, also `2 * n`; `n / m`; `n * 50%`;
+                              `n * d` with a distance d; `n + 0.5`; `floor(n / 2)`
+                      A plain integer is an integer literal, `+`, `-`, `*` of plain integers, `floor`
+                      and `ceil` of a plain number, and a `let` with no sort that holds one: a name
+                      for a value never changes its kind. `let w: distance = n` declares a conversion
 bevel sel? r [segments:n] : Solid → Solid{Faces}  (chamfer; global needs Edges, OR a Path|Group sel)
                       n flat faces with sharp edges for each edge (default 1). They touch the
                       arc of `round(r)` at n + 1 points at equal angles. No setting changes n.
@@ -477,7 +526,13 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
                       correct face. The build continues, and the review gives `W-CUT-WIDE` with the
-                      largest width that fits.
+                      largest width that fits. The same holds for a width that takes a corner of a
+                      face through another edge of that face.
+                      A width at which an edge of a face vanishes is the limit of ALL cuts of the
+                      call. The kernel builds a wider cut at that width. When this takes more than
+                      2 % of the width, the review gives `W-CUT-NARROW` with the width that is
+                      built and the place of that edge. It also says if the edge is a facet of a curve: then the kernel
+                      causes the limit, and a wider cut can fit.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -529,8 +584,6 @@ that the realizer samples.
 2. Otherwise each section is split at the arc-length fractions of the joints of the
    other one. Two joints whose fractions differ by at most 1e-9 are one joint. The
    sections then have equal piece counts, and rule 1 applies.
-3. A curved piece under a non-uniform scale has no exact length read (§3.7.1). Its
-   split point is measured on its canonical samples.
 
 The sheet has two profile edges and two side edges. It has no edge from the last point
 of a section to its first point.
@@ -568,7 +621,7 @@ C¹ across it. With `ruled: true` it is `(1 − s)·C_i + s·C_{i+1}`: ONE surfa
 solid, with an edge at each section and no cap inside. The spacing in `v` is uniform,
 so sections with very unequal distances can overshoot.
 
-*Which points correspond.* Rules 1 to 3 above apply to all sections together. When all
+*Which points correspond.* Rules 1 and 2 above apply to all sections together. When all
 sections have the same number of pieces, piece `j` goes with piece `j`. Otherwise the
 evaluator splits every section at the arc-length fractions of the joints of all the
 others. It does this ONCE, and it bakes the transform of each section into its pieces.
@@ -704,7 +757,7 @@ comment at the sweep typing rule in the checker).
 `radial/grid/linear/place/connect/mirror` preserve the element row and return a
 `Group{Uniform}` (for the array family) or `Group` (`mirror`). `ring` →
 `FrameSet`. `place fs of {e}` → `Group(τ_e){Uniform}`. `connect ra rb with strut`
-→ `Group(Solid){Uniform}`. Detail ops (`panelize`/`greeble`/`inset`) require a
+→ `Group(Solid){Uniform}`; an operand that is no `FrameSet` is `E-SORT`. Detail ops (`panelize`/`greeble`/`inset`) require a
 `Surface{Planar}` host and return `Group(Solid)`; the host row is unchanged.
 
 A list `of [a, b, …]` gives copy *i* the element `i mod len`. The elements are all shapes or
@@ -763,7 +816,7 @@ hull  : Group | value… → Solid{Faces,Edges}   (one or more operands)
   `z = c`. A flat primitive, `circle` and `rect` have the level 0. A point has the level `z`,
   and a list, a `Group`, a `weld`, a boolean, a path through points and a `hull` have the level
   that all their items share. `move((x, y, z))` adds `z`. `rotz`, `round`, `bevel`, `offset`,
-  `double_sided` and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
+  `double_sided` (of a Surface; another sort is `E-SORT`) and `fill` keep the level, and `scale` multiplies it. `radial`, `grid`, `map`,
   `mirror(axis: x | y)` and a `linear` with no z step keep the level of their body. A `let`, a
   block and a `fn` of the file are read through. Each z must be a number that the text states,
   or arithmetic on such numbers. A `param`, a DOF and a binder are not such numbers. Every
@@ -828,7 +881,9 @@ parameter `t ∈ [0, 1]`.
 | `QuadBez` | `(1−t)²·p0 + 2(1−t)t·p1 + t²·p2` | `2·(A + B·t)`, `A = p1 − p0`, `B = p2 − 2·p1 + p0` |
 | `Cubic` | `c0 + c1·t + c2·t² + c3·t³` (power basis) | `c1 + 2·c2·t + 3·c3·t²` |
 
-`û` and `v̂` are ORTHONORMAL — every constructor mints `û = +X`, `v̂ = +Y`.
+Every constructor mints `û = +X`, `v̂ = +Y`. An `Arc` is a CIRCLE when `|û·û − 1|`,
+`|v̂·v̂ − 1|` and `|û·v̂|` are at most `1e-8`. Any other `Arc` is an ELLIPSE, which an uneven
+scale of a circle gives. The formulas of the table hold for both.
 `Line`, `QuadBez` and `Cubic` PIN their endpoints: at `t = 0.0` and `t = 1.0`
 they return the stored point (`a`/`b`, `p0`/`p2`, `c0`/`end`), not the rounding
 of their own polynomial there. `Arc` evaluates its formula at every `t`.
@@ -844,7 +899,9 @@ length below — defined this way so the whole and the partial cannot disagree a
 the upper end.
 
 - `Line`: `F = math.dist(a, b) · t`.
-- `Arc`: `F = radius · |a1 − a0| · t` (the speed is constant because `û ⟂ v̂`).
+- `Arc`, a circle: `F = radius · |a1 − a0| · t` (the speed is constant).
+- `Arc`, an ellipse: the quadrature of `Cubic` below with `K = 48`. The worst relative error
+  of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
 - `QuadBez`: the closed form. With `a = B·B`, `b = A·B`, `S(τ) = |A + B·τ|` and
   `Δ = |A × B|²`:
 
@@ -862,7 +919,7 @@ the upper end.
     ON a line, and `S(τ) = √a·|τ − τ*|` with `τ* = −b/a`. Writing
     `s₀ = √a·|0 − τ*|` and `s₁ = √a·|T − τ*|`: `F(T) = (s₀² + s₁²)/√a` when
     `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
-    `F(T) = s₀ + s₁` otherwise.
+    `F(T) = (s₀ + s₁)·T` otherwise, which is `|s₁² − s₀²|/√a`.
 
 - `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
   `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
@@ -890,19 +947,23 @@ the upper end.
   `24` → 3.5e-12, `32` → 2.4e-13.
 
 **Arc-length inversion inside one piece.** Given `s ∈ [0, L]`, the parameter `t`
-with `F(pc, t) = s`. `Line` and `Arc` travel at constant speed, so `t = s/L`
-exactly. `QuadBez` and `Cubic` use SAFEGUARDED NEWTON:
+with `F(pc, t) = s`. A `Line` and a circle travel at constant speed, so `t = s/L`
+exactly. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON:
 
 ```
 lo, hi ← 0.0, 1.0 ;  t ← s/L
-repeat NEWTON_STEPS = 8 times, with no early exit:
+repeat NEWTON_STEPS = 8 times:
     f  ← F(pc, t) − s
     if f > 0 then hi ← t else lo ← t
     d  ← |p′(t)|
+    stop if d ≤ 1e-6·L and |f| ≤ 1e-15·L
     nt ← t − f/d          if d > 0, else (lo + hi)/2
     if not (lo ≤ nt ≤ hi) then nt ← (lo + hi)/2
     t  ← nt
 ```
+
+The one early exit is for a point where the curve turns back. The speed is zero there, and
+a step from a residual that is only rounding goes far away.
 
 The bracket test is NON-STRICT and that is load-bearing. Once Newton converges
 `f` is exactly 0, so the next candidate EQUALS the current `t`, which the bracket
@@ -928,23 +989,14 @@ an arc.
 pairwise orthogonal to a relative tolerance of `1e-9`. This is a classification
 of a float matrix, so it cannot be tolerance-free; the constant is normative.
 
-**When the exact read is REFUSED.** Two structural cases, and in both the
-consumer keeps the sampled-polyline answer that was already shipping — a refusal
-is never a diagnostic:
+**Any other matrix** — a non-uniform scale, a shear — changes the arc-length fractions. The
+reader then bakes the matrix into the pieces ("Baking a transform" below) and reads the
+result with the identity and `s = 1`. So `@ t` on `circle(r) |> scale((1, k, 1))` is a point
+of the ellipse.
 
-1. the value carries no pieces (today only the `sweep … along <rim>` rail bake,
-   `evaluator.py::_call_sweep`, which bakes world points);
-2. a CURVED piece under a NON-similarity matrix. A non-uniform scale takes an
-   `Arc` to an ELLIPSE and no piece kind holds one. A piece list of `Line`s only
-   is closed under every affine map and passes, measured between its transformed
-   endpoints.
-
-Measured 2026-08-02 over 294 corpus files and 458 spine reads: every denotation
-consumer — `@ t`, the chart extents, the joint axis, the mount basis — sees an
-identity or a similarity, never a non-uniform scale or a shear. The single
-non-uniform site in the corpus is the taught ellipse-rail idiom
-(`circle(r) |> scale((1, k, 1))`, cheatsheet "Paths"), and it reaches case 1
-first: `_call_sweep` bakes that rail, so no piece survives to be misread.
+**When the exact read is REFUSED.** One case: the value carries no pieces (today only the
+`sweep … along <rim>` rail bake, `evaluator.py::_call_sweep`, which bakes world points). The
+consumer then reads the sampled polyline. A refusal is never a diagnostic.
 
 **`@ t` over a whole piece list.** Structurally `pathmath.sample_polyline` with
 pieces where it had segments. Per-piece lengths in the READ frame; the total is
@@ -957,16 +1009,22 @@ closed path WRAPS `t` (`t mod 1`), an open one CLAMPS it to `[0, 1]`. The walk
 takes the FIRST piece whose accumulated length reaches `t·total`, inverts the
 remaining local length inside it, and returns
 `(mat·p(t), unit(M·p′(t)))` — the tangent by the TRUE VECTOR law (§3.2.1), since
-a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
-matching `sample_polyline`.
+a path tangent is a displacement direction. Where `p′(t)` is zero the curve turns back, as
+`catmull([a, b, a])` does at `b`. The tangent there is `unit(M·p″(t))`, the way that the
+curve leaves, and `−p″(1)` at `t = 1`, the way that it arrives. When `p″` is zero too, it is
+`(0, 0, 1)`, matching `sample_polyline`.
+
+A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
+identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and
+`pose.mjs::railAt`.
 
 **Canonical sampling.** A piece list denotes a curve, not a polyline. A backend
-that needs ONE agreed polyline — a wire reader posing a `travel` joint, a runtime
-port, a diff tool — takes the CANONICAL sampling defined here. It is a published
+that needs ONE agreed polyline — a diff tool, a mesh, a manifest for a reader with no
+curves — takes the CANONICAL sampling defined here. It is a published
 consistency target, not a resolution: a realizer tessellates at whatever
 resolution it chooses, and the canonical polyline stays what every reader agrees
-the curve reduces to. Implementations: `curve.sample_pieces` /
-`curve::sample_pieces`, ported to JS as `pose.mjs::samplePieces`.
+the curve reduces to. It is never the source of a pose (DECISIONS, "Motion follows the
+exact curve"). Implementations: `curve.sample_pieces` / `curve::sample_pieces`.
 
 The count is a pure function of the piece, so a reader with no source reproduces
 it:
@@ -1021,19 +1079,15 @@ the surface that the sweep makes, at the seam too. Implementations: `_section_fr
 
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
-emission rather than at read time. Every kind is closed under a SIMILARITY: a
-`Line`, `QuadBez` or `Cubic` is a polynomial and rides on its coefficients; an
-`Arc` keeps its orthonormal `(û, v̂)` because a similarity scales both by the same
-`s`, and the scale moves into `radius`. Directions transform by the TRUE VECTOR
+emission rather than at read time. Every kind is closed under every affine map: a
+`Line`, `QuadBez` or `Cubic` is a polynomial and rides on its coefficients. Under a
+SIMILARITY an `Arc` keeps its orthonormal `(û, v̂)`, because a similarity scales both by the
+same `s`, and the scale moves into `radius`. Under any other map it is an ELLIPSE: `û` and
+`v̂` take the matrix, and `radius` stays. Directions transform by the TRUE VECTOR
 law taken as tip minus origin, matching the point-by-point spelling the sampled
 polyline used, so a baked piece samples to the same bits.
 
-The refusal is the same §E.6 case as the exact read: a CURVED piece under a
-non-similarity is an ELLIPSE and no kind holds one. The emitter then writes the
-SAMPLED polyline in the piece vocabulary — one `Line` per span. That is exact for
-what it says, because the realized curve IS that polyline, and it is loud,
-because a reader sees a chain of `Line`s where it expected one `Arc`. An emitter
-never writes a wrong arc.
+A rail with no pieces goes to the wire as its polyline, one `Line` per span.
 
 **Extremes of a linear functional.** Every EXTENT this reads is the range of some
 `f(p) = n·p` over the curve: a revolve meridian's radius takes `n` = the
@@ -1197,6 +1251,9 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**No copies (AF-459).** A count of 0 makes no copy: `linear`, `ring`, `radial` and `grid` on a face
+then make no part and no mark, and a `finish` of such a mark paints nothing.
+
 **The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
 `rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
 the arrays inside a copy count too. The checker refuses a constant count over the limit
@@ -1285,8 +1342,8 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 | `remap(t, lo, hi)` | the payload of `t` | — |
 
 `S ∘ U = U` because the grey embedding `g(s) = (s, s, s)` is linear, so the consuming slot
-still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
-`-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
+still resolves the sum either way. The `mix` ends follow the `+` row. `-t` is `t * -1`, and
+`t / k` is `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
 other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
 number or a Vec3 in first position is one value, so the map of it is a constant, and the
@@ -1390,8 +1447,9 @@ the kernel takes its fraction, so `φ = 1` is one whole band and gives `l` again
 field or a number, and it reads the same sample as `l`. A coloured field is `E-SORT`, and
 `phase:` on another pattern or on an image is `E-ARG`.
 
-*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = 1 / max(d, 10⁻⁶)`:
-one repeat every `d` metres. With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
+*The units of a solid leaf.* With `pitch: d`, `q = local(p)·k` with `k = b / max(d, 10⁻⁶)`. `b` is the
+length of one repeat of the pattern at scale 1: `π²/10` for `wave`, and 1 for each other kind. So each
+pattern repeats every `d` metres (`texbake::pitch_scale`). With `scale: s`, `q = s·local(g)` with `s = max(s, 10⁻⁴)` and
 `g_a = (p_a − lo_a) / span_a` per object axis `a`, where `lo` and `span` are the bounding box
 of the part's texture-space positions; `g_a = ½` on an axis with `span_a ≤ 10⁻¹²`. So
 `scale: s` is `s` repeats across the part's bounding box.
@@ -1441,7 +1499,7 @@ and the last bit of a coordinate decides nothing. No other face changes
 | `rings` | `frac(√(q_x² + q_y²) + φ)` |
 | `gradient` | `clamp(q_z, 0, 1)` |
 
-The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `1 / pitch`):
+The 2-D reading at `(x, y)`, with the repeat count `s` (`scale:`, or `b / pitch` with the `b` above):
 
 | Kind | 2-D reading |
 |---|---|
@@ -1464,6 +1522,11 @@ five kinds take `base` and `accent` from `colours:`, and with fewer than two the
 `(0.75, 0.75, 0.75)` and `(0.18, 0.18, 0.18)`. `range: (lo, hi)` remaps the field once at
 the leaf output, `lo + (hi − lo)·c` per component; with no `colours:` on the five two-tone
 kinds the range REPLACES the grey ends and is not applied again (R14).
+
+**A constant factor.** A realizer folds a tree first: `0 · t` is 0, `1 · t` and `t ± 0` are `t`,
+`mix(a, b, mask: 0)` is `a`, and an operation on constants is a constant. No sample changes. So an option
+that is off (`aged * wear` with `aged = 0`) costs no raster, and a channel with no pattern left is a
+factor of the material (`texbake::TexNode::folded`, `texfield.folded`).
 
 **Realization.** A realizer evaluates the tree of a channel at each texel's OWN surface
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
@@ -1521,7 +1584,7 @@ normal of the face. Under a transform the shading normal follows the covector la
 *The strip.* A tree whose leaves are all `wave` leaves with a `pitch:`, and no `frame:`,
 `stretch:` or `phase:`, is a function of the texture-space X alone (the wave kernel above). Let `p` be the shortest pitch of which
 the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. The tree then
-has one period of `t = x·10/(π²·p)`. An
+has one period of `t = x / p`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
 pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
@@ -1702,6 +1765,10 @@ Its consumers are:
   `n̂` → boolean `∪` into the host part. **`engrave`** — recess, via `∖`.
   A relief is **constructive** (it edits the host part's mesh) and a **topology
   change** — `depth` reading an animated param is `E-ANIM`.
+- **`finish <inst>.<part> with:m`** paints the part `<part>` of an instance, or of each copy of an array.
+  If the text shows what `<inst>` builds and it has no such part, the statement is `E-NAME`, and the
+  message lists the parts. `<part>` can be a path, `finish desk.lamp.lid with:m`: a part of a part. An array
+  on the path stands for each of its copies. The target on the wire is `["subpart", inst, "lamp__lid"]`.
 - **`finish <mark> with:m`** — dispatches on whether the mark is RAISED:
   - *raised* (some `emboss`/`engrave` targets it): paints the RELIEF's faces,
     resolved by the relief solid's **boolean provenance** (prov ids are a pure
@@ -1719,7 +1786,8 @@ Its consumers are:
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
-    bump. Where the mask is 0 the base shows through unchanged. The host is a flat
+    bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
     face, or the wall of a cylinder, a cone, a sphere or a swept tube. Another host is
     `E-CAP`, as it is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
@@ -1843,7 +1911,7 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
 | Form | Legal RHS sort | Emitted | In Γ as | Extra rule |
 |---|---|---|---|---|
 | `let x [: T] = e` | any | no | `let` | RHS sort must match `: T` if given |
-| `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated; body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
+| `fn f(a:T,…): R = e` | — | no | `fn` | every param annotated, and `a: T = d` gives a default (§4.3); body : `R`. `e` is an expr OR a block `{ (let\|fn)* result e' }` — locals then `result <expr>`; shape-level stmts (`part`/`emit`/`anchor`/`surface`/`joint`/`attach`) are rejected inside (a fn denotes a value, not a node — emit stays shape-scoped). `result` is reserved only inside a block body. Closures share the same block grammar. |
 | `part x = e` | any geometry sort or `Group` | **yes** | `part` | identity node |
 | `param x: K in D = v` | — | no | `param` | `K` a param kind; `D` a domain; `v ∈ D` |
 | `param x: S in <o₁, …> = oₖ` | — | no | `param` | a pick: `S ∈ {Material, Vec3, Solid, Shape}`, each `oᵢ : S` (§4.2) |
@@ -1891,6 +1959,9 @@ import std "M" as a        -- the same, for the module `M` of the standard libra
   scope (it closes over its own siblings), not the importer's — arguments are
   still evaluated at the call site. (This is the general closure rule; for a
   same-file fn the two scopes coincide.)
+- **Checks.** A use of `alias.member` gets each check that the same use of a local
+  name gets: the kind of the thing (`E-CALL`), the arguments (`E-ARG`), their sorts
+  and the sort of the result (`E-SORT`), the domain of a param (`E-CONSTR`).
 - **Errors.** Unknown member → `E-NAME` (names the export surface). Missing
   file, parse failure of the target, or an import cycle → `E-IMPORT`. An
   imported module that is itself invalid surfaces one `E-IMPORT` at the import
@@ -1934,6 +2005,29 @@ one pass on the AST before the checker and the evaluator (`aitna/picks.py`, `pic
   shape, and not of the chosen option.
 
 ---
+
+### 4.3 The default value of a `fn` param
+
+    fn walnut(trunk: Frame = along_x, r: ratio = 0.5): Material = …
+
+**Meaning.** A call `f(…)` that leaves out the params `p, q, …` is the body of `f` with `p := d_p`,
+`q := d_q`, …, where `d_p` is the default of `p`. A default is an expression in the scope of the body of
+`f`: it reads each param of `f`, in any order, and each name around `f`. It does not read a name of the
+caller. A `param` of a shape has the same rule. There is no value of a new sort, and the IR does not change.
+
+- **A bare name.** The name of a `fn` where a value is wanted is the call with no arguments, if each param
+  has a default. A `fn` with no params is one of these. If a param has none, the name is `E-ARG`, and the
+  message shows the call. A `fn` is not a value, so a bare name is the function itself in one place only:
+  at the right side of a pipe, `x |> f` is `f(x)`.
+- **An import.** `m.f` and `m.f(…)` have the same rules, and a default reads the names of `m`.
+- **A missing argument.** A call that leaves out a param with no default is `E-ARG`, and it names the param.
+- **Where a fault is reported.** At the `fn`, also when no call uses the default: an unknown name
+  (`E-NAME`), a value that has no meaning for the sort of the param (`E-SORT`: a `Solid` for a
+  `distance`), and defaults that read each other in a circle (`E-CONSTR`).
+
+The implementation is one pass on the AST after the picks and before the checker and the evaluator
+(`aitna/fn_defaults.py`, `fn_defaults.rs`). It writes a variant of the `fn` beside the `fn`:
+`f‹0›(a) = { let b = d_b  result … }` for a call that gives param 0 only.
 
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
 
@@ -2007,7 +2101,8 @@ undecidable       → historic default (slide: absolute, travel: fraction) + W-D
 The kind is read from the DOF annotation (independent form), else inferred from
 the coupled expression's numeric-kind arithmetic (a bare driver param carries its
 kind; unitless literals coerce, so `drive + 0.02` stays ratio; ratio × distance
-is a distance; distance / distance is a ratio; anything opaque — fn calls, mixed
+is a distance; distance / distance is a ratio; a count times a number is a plain
+number, §3.4; anything opaque — fn calls, mixed
 kinds — is undecidable). The decider is SINGLE-SOURCED (`aitna.units`), consumed
 by both the checker's W-DOF-UNITS and the evaluator, so the warning and the
 behavior cannot disagree. Scaling happens at the joint-row source (fraction
@@ -2035,8 +2130,7 @@ Path) — NOT a Frame/axis (E-DOF; for a straight axis use `slide`). Its DOF is 
 [0,1] kind reused (no new vocabulary). Reparameterization-robust: resize the path
 and the domain stays `0..1` (the path-DOF analogue of the derived `@`-anchors —
 this is why it's a fraction, not a distance). At fraction t the part is posed onto
-`sample_polyline(path, t)` → point + tangent (the SAME parameterization `@ t`
-samples — one module-level function), local **+Z aligned to the tangent**
+the point and the tangent of the EXACT curve, `path @ t` (§3.7.1), local **+Z aligned to the tangent**
 (cyl/spine forward convention). An **open** path clamps t at the ends; a **closed**
 path (first ≈ last point) **wraps** (t mod 1) and is reported `cyclic` — the travel
 analogue of `spin`, so an instanced chain on a closed loop circulates off one
@@ -2085,7 +2179,8 @@ length), and either takes a **Frame** (`frame`/`pivot`/`@center`/`path @ t`/
 never a silent subtype. A Frame
 supplies **pivot = origin, axis = normal** (the default DOF axis). `frame.normal`/
 `.up`/`.right` select a specific basis axis (each a 1-D directed line through the
-origin), so a **2-DOF construction on one part = two hinges sharing ONE frame**
+origin). Where a VECTOR is needed, such a member gives its direction, a unit vector: `move(f.up * 0.1)`,
+`f.normal.z`, `frame(normal: f.up)`. The value is the f64 lowering. So a **2-DOF construction on one part = two hinges sharing ONE frame**
 (origin auto-shared, two orthogonal axes). `pivot (p) about:(v)` is sugar for
 `frame origin:(p) normal:(v)`. Both build a Frame value — the renderer reads the
 same `(pivot, axis)` from either anchor form.
@@ -2103,6 +2198,10 @@ into the other is a keyword change, not a placement change. A joint then frees i
 DOF about pivot = the target frame's origin, axis = its normal, with the DOF zero
 at the default — the SAME `(pivot, axis)` the pre-seat reading gave, so a part
 authored at its own origin articulates exactly as before, after being placed.
+
+An `inst.q` in a value reads the port `q` of the part or the `let` `inst`. If the text shows what `inst`
+builds and it has no port `q`, the read is `E-PORT-MISSING`, and the message lists the ports. Plain geometry
+has none, but a surface has its sides (`.front`, `.back`) and its named edges.
 
 Four joint targets are **pivot geometry** and never seat. Each keeps the part
 exactly where it was built:
@@ -3049,6 +3148,74 @@ lowering and the chains in both kernels (`aitna/test_exactnum.py`,
 
 ---
 
+### 7.2 The weight of a part
+
+A finish fills a solid and covers a face. For a part `P`, let `m` be the material of the last
+finish, in the order of specificity, whose target is a solid that holds `P` whole: `all`, the part,
+or a part of an instance. A finish of a side or of a region covers faces and adds no weight.
+
+- `finish P with: a inside: b` is two finishes with the target `P`: `b` fills `P`, then `a` covers its
+  faces. The second gives the look and adds no weight. `P` is a part, all parts, or a part of an
+  instance; on a face, the clause is `E-ARG`.
+  The cover has the specificity of `P`, so a more specific finish wins on its faces, in each order of the
+  lines. With `finish (faces from door) with: red` before `finish chest with: paint inside: oak`, the door
+  is red, the other faces are painted, and the chest weighs what oak weighs.
+- A material can name what is under it: `material(…, inside: b)`. On a part, `finish P with: a` is then
+  `finish P with: a inside: b`. On a face, `a` gives its look. A clause `inside:` replaces the key.
+- `uv:` belongs to the look. A `with: […]` or an `inside: […]` on an array gives entry `i % len` to copy `i`.
+- On a list of parts, `with:` and `inside:` each count the entries of the list of parts:
+  `finish [t₀ … tₙ₋₁] with: a inside: [b₀ … bₖ₋₁]` ≡ `finish tᵢ with: a inside: b_(i mod k)`.
+- An `inside:` under an `inside:` is `E-ARG`, because a part has one body. So is a material with both
+  `inside:` and `density:`, because a cover has no weight.
+- The mass of `P` is `ρ · V`. `ρ` is the `density:` of `m`, in kg/m³, and `V` is the volume that the
+  realized mesh of `P` encloses. A round part has the volume of its mesh, a little less than that of
+  the curve. The centre of mass and the inertia are the integrals over the same mesh.
+- A `with: […]` list on an array gives each copy the density of its own entry.
+- `density:` must be more than 0 (`E-ARG`). There is no default. A part whose material has no density
+  has no mass, and neither has a sum that contains it: a producer says which part, and does not guess.
+- An open mesh encloses nothing, so a `Surface` part has no mass.
+- Two copies in one part can overlap. The mesh has both, so `V` counts the overlap twice. A producer
+  says how much, or that it did not check. The mass of that part is then not known.
+
+`aitna review --json` writes this as `mass`: `parts` by name, and `total`. The unit is kg, m, m³ and
+kg·m². `inertia` is about the centre of mass, in the axes of the asset at the rest pose:
+`[xx, yy, zz, xy, yz, zx]`, the entries of the tensor.
+
+### 7.3 The pieces of a break
+
+`break T with: fracture(…)`: `T` is a part of the shape, a list of parts, or `all`. The statement
+changes no part. It says how the parts break, for a consumer that can use the pieces.
+
+- Let `B` be the box of all parts of `T` together, in the frame of the shape before a joint moves
+  them. `fracture(…)` gives its cells `C₁ … Cₙ` over `B`, as for one solid with the box `B`.
+- Piece `i` is `{ P ∩ Cᵢ : P in T }` without the empty ones: one rigid body. A cell with no solid in
+  it gives no piece. At `gap: 0` the pieces of `P` fill `P`, so their masses add up to the mass of `P`.
+- A face of a piece that lies on `P` keeps the finish that it has on `P`. A face that the cut makes
+  shows the material that fills `P` (§7.2). A face that the author cuts belongs to `P`.
+- The mass, the centre and the inertia of a piece are those of its solids together. A solid whose
+  material has no density gives the piece no mass.
+- All parts of one `break` have the same owner in the rig. Else it is `E-ARG`: one body cannot hold
+  two parts that move against each other. A part breaks one time (`E-ARG`).
+- A name of an instance stands for all its parts. A `break` in a sub-shape goes with each instance.
+  If the outer shape breaks the same part, the outer one replaces it.
+- A `fracture` or a `panel` with no `dist:` is `voronoi` if it has `count:` or `seed:`, else `grid`. A setting
+  that the `dist:` does not read is `E-ARG`. `grid` reads `nx:`, `ny:`, `nz:` (for a `panel` `rows:`, `cols:`),
+  and `voronoi` and `poisson` read `count:` and `seed:`.
+- `map` over the pieces of a `fracture` is `E-ARG`: they exist only in the mesh. A boolean `∖` or `∩`
+  of a `fracture` is the boolean of each piece, so pieces that touch can be cut.
+
+`aitna review --json` writes `breaks`: for each `break` its `parts` and its `pieces`, each with
+`parts`, `volume`, `mass`, `centre` and `inertia`, or `why` there is no mass.
+
+`aitna export glb` writes the pieces to a second file, `NAME.pieces.glb` beside `NAME.glb`. The scene has
+one node for each piece, with its origin at the centre of mass (of the volume, with no density) and at
+its place at rest. The node has the dynamic body of `OMI_physics_body`: the mass, the principal moments and
+their turn, and as the shape the convex hull of the piece (`OMI_physics_shape`). `extras.mass` has the mass
+too, for a reader that does not know the extension. Each mesh node below a piece is what one part gives
+to it, and `extras.aitna_inside` names the material that fills it: copy `i` of an array takes entry `i mod n`
+of a list. No earlier version wrote that key. The x-ray view of the editor reads it. The whole model has no body. If one file cannot be
+made, no file is written.
+
 ## 8. Diagnostics contract
 
 Every rejection is one of a closed set of **codes**, each localized (line, col)
@@ -3140,7 +3307,8 @@ for agents (an agent-forward language), ASCII twins serve human keyboards and
 autoreplace. SCOPING: constants resolve LAST, at
 the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
-CONSTS), so a program means what its author declared. Creating such a shadow is
+CONSTS), so a program means what its author declared. One file, one shape and one
+block declare each name ONE time (`E-BIND`); only the joints have names of their own. Creating such a shadow is
 itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
 An operation head is never captured (E-SHADOW-HEAD, RATIFIED by Alex 2026-10-21):
 a CALLABLE binding may not take a head's name. The callable forms are a `fn` (a
