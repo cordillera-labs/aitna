@@ -90,8 +90,9 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 BOUNDARY = [
     # E-NAME (name resolution)
     ("unresolved_name", "d = wibble\n", "E-NAME"),
-    # no `# aitna-ignore` directive silences an error
-    ("ignored_error", "# aitna-ignore-file\nd = wibble  # aitna-ignore: E-NAME\n", "E-NAME"),
+    # `rust/aitna-core/tests/ignore_cases.json` has the rest of the `# aitna-ignore` cases
+    ("ignore_with_no_code", "d = 1  # aitna-ignore\n", "E-IGNORE"),
+    ("ignore_of_nothing", "d = 1  # aitna-ignore: I-LET\n", "W-IGNORE"),
     ("bare_builtin_head_as_value", "d = cyl\n", "E-NAME"),
     ("unknown_head", "d = frobnicate(1)\n", "E-NAME"),
     ("stmt_keyword_as_expr", "d = attach(x)\n", "E-NAME"),
@@ -107,9 +108,11 @@ BOUNDARY = [
     ("angle_unit_solid", "d = (cube(1))°\n", "E-SORT"),
     ("turns_solid", "d = turns(cube(1))\n", "E-SORT"),
     # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
-    # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
+    # `*`, `+`, `-`, and `/` stays E-SORT. `-t` is `t * -1`.
     ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),
-    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "CLEAN"),
+    ("arith_material_neg", "d = -material(roughness: 0.3)\n", "E-SORT"),
+    ("arith_solid_neg", "d = -cube(1)\n", "E-SORT"),
     ("arith_material_plus",
      "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
     ("let_ann_texture_solid",
@@ -404,6 +407,20 @@ BOUNDARY = [
     ("mirror_word_beside_a_dof_named_x",
      "d = shape {\n  part a = cube(0.1)\n  part p = mirror(axis: x) of { cube(0.1) |> move((1, 0, 0)) }\n"
      "  joint j = hinge a to:axis(segment((0, 0, 0), (0, 0, 1))) -> x: angle in 0..1 rest: 0\n}\n", "CLEAN"),
+    # What the build refuses late, both checkers refuse (AF-399).
+    ("rotate_about_an_axis_word", "d = shape {\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "E-SORT"),
+    ("rotate_about_a_number", "d = shape {\n  part a = cube(1) |> rotate(0.25◌, 1)\n}\n", "E-SORT"),
+    ("rotate_about_a_let_named_x",
+     "d = shape {\n  let x = (0, 0, 1)\n  part a = cube(1) |> rotate(0.25◌, x)\n}\n", "CLEAN"),
+    ("minus_of_a_vector", "d = shape {\n  part a = cube(1) |> move(-(1, 0, 0))\n}\n", "CLEAN"),
+    ("move_by_a_number", "d = shape {\n  part a = cube(1) |> move(1)\n}\n", "E-SORT"),
+    ("segment_from_a_number",
+     "d = shape {\n  part a = sweep(disc(0.05)) along segment(1, (0, 0, 2))\n}\n", "E-SORT"),
+    ("mirror_axis_is_a_number", "d = shape {\n  part a = mirror(1) of { cube(0.1) }\n}\n", "E-ARG"),
+    ("one_number_scales", "d = shape {\n  part a = cube(1) |> scale(2)\n}\n", "CLEAN"),
+    ("double_sided_solid", "d = shape {\n  part a = cube(1) |> double_sided\n}\n", "E-SORT"),
+    ("connect_of_two_points",
+     "d = shape {\n  part a = connect(point(0, 0, 0), point(0, 0, 1)) with strut(box, 0.1)\n}\n", "E-SORT"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
@@ -1016,6 +1033,49 @@ BOUNDARY = [
     ("superfrustum_is_not_built", "s = shape {\n  part a = superfrustum(1)\n}\n", "E-UNBUILT"),
     ("field_is_retired", "s = shape {\n  part a = field(sphere(1))\n}\n", "E-NAME"),
     ("mesh_is_not_built", "s = shape {\n  part a = mesh(sphere(1))\n}\n", "E-UNBUILT"),
+    # a weight is in kg/m³ and more than nothing
+    ("a_density_in_kg_per_m3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 510)\n}\n", "CLEAN"),
+    ("a_density_in_g_per_cm3", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 7.85)\n}\n", "W-RANGE"),
+    ("a_density_of_nothing", "s = shape {\n  part a = cube(1)\n  finish a with: material(density: 0)\n}\n", "E-ARG"),
+    # a setting that the cells of `dist:` do not read
+    *((f"cells_{n}", f"s = shape {{\n  part a = cube(1)\n  part b = a |> ({op})\n}}\n", code) for n, op, code in (
+        ("by_count", "fracture(count: 8)", "CLEAN"),
+        ("by_axis", "fracture(nx: 3, gap: 0.01)", "CLEAN"),
+        ("poisson", "fracture(dist: poisson, count: 8, seed: 2)", "CLEAN"),
+        ("count_of_a_grid", "fracture(dist: grid, count: 8)", "E-ARG"),
+        ("seed_of_a_grid", "fracture(dist: grid, nx: 2, seed: 8)", "E-ARG"),
+        ("axis_of_voronoi", "fracture(dist: voronoi, nx: 3)", "E-ARG"),
+        ("axis_of_poisson", "fracture(dist: poisson, nz: 3)", "E-ARG"),
+        ("count_and_axis", "fracture(count: 8, ny: 3)", "E-ARG"),
+        ("panel_by_count", "panel(count: 8) on (planar(normal: (0, 0, 1)) on a)", "CLEAN"),
+        ("panel_count_and_rows", "panel(count: 8, rows: 3) on (planar(normal: (0, 0, 1)) on a)", "E-ARG"),
+        ("panel_rows_of_voronoi", "panel(dist: voronoi, rows: 3) on (planar(normal: (0, 0, 1)) on a)", "E-ARG"))),
+    # the pieces of a break
+    *((f"break_{n}", "s = shape {\n  let c = cube(1)\n  part a = cube(1)\n  part b = c |> move((2, 0, 0))\n"
+       f"  part d = disc(1) |> move((0, 0, 3))\n  {line}\n}}\n", code) for n, line, code in (
+        ("of_a_part", "break a with: fracture(count: 3)", "CLEAN"),
+        ("of_a_list", "break [a, b] with: fracture(nx: 2, gap: 0.01)", "CLEAN"),
+        ("with_no_setting", "break a with: fracture()", "CLEAN"),
+        ("of_a_let", "break c with: fracture(count: 3)", "E-ARG"),
+        ("with_a_solid", "break a with: fracture(b, count: 3)", "E-ARG"),
+        ("with_a_bevel", "break a with: bevel(0.1)", "E-ARG"),
+        ("with_a_wrong_setting", "break a with: fracture(pieces: 3)", "E-ARG"),
+        ("with_a_setting_not_read", "break a with: fracture(count: 3, nx: 2)", "E-ARG"),
+        ("two_times", "break [a, a] with: fracture(count: 3)", "E-ARG"),
+        ("of_a_sheet", "break d with: fracture(count: 3)", "E-SORT"),
+        ("map_over_pieces", "part m = map(c |> fracture(count: 3)) of { p: Solid -> p }", "E-ARG"))),
+    # what fills a part, under the look
+    *((f"inside_{n}", "s = shape {\n  let pine = material(density: 510)\n  let skin = material(metallic: 1, inside: pine)\n"
+       f"  part a = cube(1)\n  {line}\n}}\n", code) for n, line, code in (
+        ("by_the_clause", "finish a with: skin inside: pine", "CLEAN"),
+        ("on_a_face_gives_the_look", "finish (faces(a)) with: skin", "CLEAN"),
+        ("of_a_face", "finish (faces(a)) with: skin inside: pine", "E-ARG"),
+        ("of_a_list_of_parts", "part b = cube(1) |> move((3, 0, 0))\n  finish [a, b] with: skin inside: [pine, pine]", "CLEAN"),
+        ("of_a_face_in_a_list", "finish [a, (faces(a))] with: skin inside: pine", "E-ARG"),
+        ("under_an_inside", "finish a with: pine inside: skin", "E-ARG"),
+        ("under_an_inside_key", "finish a with: material(inside: skin)", "E-ARG"),
+        ("with_a_density", "finish a with: material(density: 510, inside: pine)", "E-ARG"),
+        ("of_a_number", "finish a with: skin inside: 3", "E-SORT"))),
     # a bare vector is a position or a direction, so a transform of it has no one meaning
     ("a_transform_of_a_point",
      "s = shape {\n  let v: Point = (0.3, 0, 0) |> move((0, 0, 1))\n"
@@ -1086,7 +1146,7 @@ BOUNDARY = [
     # W-FRAMESET-PART (a part whose sort is a FrameSet — a bare `ring`/`grid`/
     # `radial`/`linear` makes POSES, no geometry, so it renders nothing).
     ("frameset_part_ring",
-     "s = shape {\n  part b = ring(count:6)\n}\n", "W-FRAMESET-PART"),
+     "s = shape {\n  part b = ring(count:6, radius: 1)\n}\n", "W-FRAMESET-PART"),
     # W-PATH-PART (a part whose sort is a Path — an outline renders to zero
     # geometry). Two message variants pinned as separate boundary fixtures: the
     # outline→Surface sibling steer (`circle`→`disc`, `rect`→`quad`) and the
@@ -1235,7 +1295,7 @@ BOUNDARY = [
      "  joint j2 = hinge w2 on j1 to:pin -> c: angle in 0..tau\n"
      "  attach w to:seat\n}\n", "E-REL-OVERRIDE"),
     # E-REL-AMBIG (a surviving attach whose target frame is derived from TWO host
-    # parts — `frame(a, normal: b)` unions hosts {a, b}, so there is no single
+    # parts — `frame(a @ center, normal: b @ center)` unions hosts {a, b}, so there is no single
     # clear parent). The `I-ARRAY` info row co-fires but is advisory.
     #
     # NOT boundary-able (pinned by sem.rs unit tests instead): E-REL-CSG co-fires
@@ -1246,18 +1306,18 @@ BOUNDARY = [
     # `place(seat) of {…}` — and each REJECTS the other's spelling).
     ("rel_ambig_frame_two_hosts",
      "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  part w = cube(1)\n"
-     "  attach w to: frame(a, normal: b)\n}\n", "E-REL-AMBIG"),
+     "  attach w to: frame(a @ center, normal: b @ center)\n}\n", "E-REL-AMBIG"),
     # E-REL-CYCLE (two surviving attaches whose single-host parents form a loop:
     # a parents to b, b parents to a). Each `frame(part)` resolves to exactly one
     # host, so `attach_parent` is {a: b, b: a} — an acyclic-membership violation.
     ("rel_cycle_two_attaches",
      "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n"
-     "  attach a to: frame(b)\n  attach b to: frame(a)\n}\n", "E-REL-CYCLE"),
+     "  attach a to: frame(b @ center)\n  attach b to: frame(a @ center)\n}\n", "E-REL-CYCLE"),
     # W-REL-OPAQUE (a surviving attach whose target has NO direct host but exactly
     # one host reachable through an opaque user function — membership won't carry
     # through the wrapper). `wrap(a)` hides host `a` behind a user fn.
     ("rel_opaque_userfn_wrapper",
-     "s = shape {\n  fn wrap(x: Solid) = frame(x)\n  part a = cube(1)\n"
+     "s = shape {\n  fn wrap(x: Solid) = frame(x @ center)\n  part a = cube(1)\n"
      "  part w = cube(1)\n  attach w to: wrap(a)\n}\n", "W-REL-OPAQUE"),
     # W-WHERE-REST (`check_where_rest` 2643 + `_scalar_folder` 2352): a `where`
     # constraint that folds to FALSE at the param defaults — the shape built by
@@ -1330,6 +1390,127 @@ BOUNDARY = [
     ("port_missing_bare_by",
      "s = shape {\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
      "  attach b to:seat by:nope\n}\n", "E-PORT-MISSING"),
+    # E-PORT-MISSING (read): `inst.port` in a value, a port that the instance lacks.
+    ("port_missing_read",
+     "arm = shape {\n  part p = cube(1)\n  anchor tip = frame(origin: (0,0,1), normal: (0,0,1))\n}\n"
+     "s = shape {\n  part a = arm()\n  part b = cube(0.2)\n  attach b to:a.nope\n}\n", "E-PORT-MISSING"),
+    # E-CONSTR: a literal that no param of the kind can have (AF-398).
+    ("param_count_default_fraction", "s = shape {\n  param n: count = 2.5\n  part a = cube(0.5 * n)\n}\n", "E-CONSTR"),
+    ("param_bool_default_two", "s = shape {\n  param lit: bool = 2\n  part a = cube(1 + lit)\n}\n", "E-CONSTR"),
+    # E-ARG: an `of` that is no block and no list (AF-428).
+    ("of_a_name", "w = shape {\n  part b = cube(1)\n}\ns = shape {\n"
+     "  part a = linear(count: 2, offset: (2,0,0)) of w\n}\n", "E-ARG"),
+    ("map_of_a_list", "s = shape {\n  part a = map(count: 2) of [cube(1), sphere(1)]\n}\n", "E-ARG"),
+    # the default of a param: its sort, and a circle.
+    ("param_default_solid", "s = shape {\n  param n: distance = sphere(1)\n  part a = cube(n)\n}\n", "E-SORT"),
+    ("param_default_circle",
+     "s = shape {\n  param n: distance = 2 * k\n  param k: distance = n\n  part a = cube(n)\n}\n", "E-CONSTR"),
+    # E-NAME: a `finish` of a part that the instance lacks (AF-398).
+    ("finish_member_missing",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part body = cube(1)\n}\n"
+     "s = shape {\n  part a = unit()\n  finish a.nothing with: red\n}\n", "E-NAME"),
+    ("finish_list_member_missing",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part body = cube(1)\n}\n"
+     "s = shape {\n  part a = unit()\n  finish [a.body, a.nothing] with: red\n}\n", "E-NAME"),
+    ("finish_list_of_members",
+     "red = material(base_colour: (1,0,0))\nunit = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\n"
+     "s = shape {\n  part a = unit()\n  let lid = a.lid\n  let both = [lid, a.base]\n  finish both with: red\n}\n",
+     "CLEAN"),
+    # E-SORT: an argument that the param of a `fn` or a shape cannot read.
+    ("fn_arg_solid_for_number",
+     "fn twice(n: Scalar): Scalar = 2 * n\ns = shape {\n  part a = cube(twice(sphere(1)))\n}\n",
+     "E-SORT"),
+    ("fn_arg_number_for_solid",
+     "fn soft(s: Solid): Solid = s |> bevel(0.01)\ns = shape {\n  part a = soft(3)\n}\n", "E-SORT"),
+    ("shape_arg_vec_for_number",
+     "arm = shape {\n  param len: distance in 0.5..2 = 1\n  part p = cube(len)\n}\n"
+     "s = shape {\n  part a = arm(len: (1,2,3))\n}\n", "E-SORT"),
+    # a part of a part: `p.top.lid`, also with an array on the way
+    ("finish_part_of_a_part",
+     "red = material(base_colour: (1,0,0))\nlamp = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\nunit = shape {\n  part body = cube(1)\n  part top = lamp()\n  part row = linear(count: 2, offset: (3, 0, 0)) of { lamp() }\n}\n"
+     "s = shape {\n  part p = unit()\n  part q = linear(count: 2, offset: (9, 0, 0)) of { unit() }\n"
+     "  finish p.top.lid with: red\n  finish [q.top, q.row.base, p.row.lid] with: red\n}\n", "CLEAN"),
+    ("finish_part_of_a_part_missing",
+     "red = material(base_colour: (1,0,0))\nlamp = shape {\n  part lid = cube(1)\n  part base = cube(2)\n}\nunit = shape {\n  part body = cube(1)\n  part top = lamp()\n  part row = linear(count: 2, offset: (3, 0, 0)) of { lamp() }\n}\n"
+     "s = shape {\n  part p = unit()\n  finish p.top.lamp with: red\n}\n", "E-NAME"),
+    # a thick sheet is one piece: `cover` is a name of its side, and only `p.front` paints it
+    ("finish_part_of_a_thick_sheet",
+     "red = material(base_colour: (1,0,0))\ns = shape {\n  part p = quad(0.1) |> double_sided(front: cover, back: inside) |> thicken(0.002)\n"
+     "  finish p.cover with: red\n}\n", "E-NAME"),
+    ("finish_side_of_a_thick_sheet",
+     "red = material(base_colour: (1,0,0))\ns = shape {\n  part p = quad(0.1) |> double_sided |> thicken(0.002)\n"
+     "  finish p.front with: red\n}\n", "CLEAN"),
+    # E-SORT: the body of a `fn` against its result. A number for a number is a conversion.
+    ("fn_result_number_for_solid", "fn f(): Solid = 3\ns = shape {\n  part a = cube(1)\n}\n", "E-SORT"),
+    ("fn_result_number_for_vector",
+     "fn f(): Vec = 1\ns = shape {\n  part a = cube(1) |> move(f())\n}\n", "E-SORT"),
+    ("fn_result_surface_for_solid",
+     "fn f(): Solid = revolve(polyline([(1, 0, 0), (1, 0, 1)]))\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("fn_result_solid_for_group", "fn f(): Group = cube(1)\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("inset_size_one_number",
+     "s = shape {\n  let b = cube(1)\n  part a = b |> inset(size: 0.4) on (planar(normal: (0, 0, 1)) on b)\n}\n", "E-SORT"),
+    ("inset_size_a_pair",
+     "s = shape {\n  let b = cube(1)\n  part a = b |> inset(size: (0.4, 0.4)) on (planar(normal: (0, 0, 1)) on b)\n}\n", "CLEAN"),
+    ("fn_result_converts",
+     "fn row(n: count): distance = n\nfn all(): Group = group([cube(1), cube(2)])\ns = shape {\n  part a = cube(row(2))\n  part b = all()\n}\n",
+     "CLEAN"),
+    # E-SORT: a word after `:` that is no sort. The case of a sort has no meaning.
+    ("sort_name_unknown",
+     "let tan: Colour = (1, 0.5, 0)\ns = shape {\n  part a = cube(1)\n  finish a with: material(base_colour: tan)\n}\n", "E-SORT"),
+    ("sort_name_unknown_in_a_fn", "fn f(n: Foo): Solid = cube(1)\ns = shape {\n  part a = f(1)\n}\n", "E-SORT"),
+    ("sort_name_in_any_case",
+     "fn f(n: DISTANCE, s: solid): SOLID = s |> move((n, 0, 0))\ns = shape {\n  let k: scalar = 2\n"
+     "  let a: Axis = axis((0, 0, 1))\n  part b = f(k, cube(1))\n  part c = cyl(0.1, 3) |> align(frame(origin: a.origin))\n}\n", "CLEAN"),
+    ("sort_in_small_letters_is_checked", "s = shape {\n  let a: solid = 3\n  part b = cube(1)\n}\n", "E-SORT"),
+    # E-CONSTR: a constant for which the function has no value.
+    ("root_of_a_negative", "s = shape {\n  part a = cube(sqrt(-1))\n}\n", "E-CONSTR"),
+    ("acos_beyond_one", "s = shape {\n  part a = cube(1) |> rotz(acos(1 + 1))\n}\n", "E-CONSTR"),
+    ("divisor_zero", "s = shape {\n  part a = cube(1 / (2 - 2))\n}\n", "E-CONSTR"),
+    ("functions_at_their_limits",
+     "s = shape {\n  part a = cube(1 + sqrt(0) + acos(1) + asin(-1) + acos(-1) + mod(3, 2) / 4)\n}\n", "CLEAN"),
+    # E-SORT: one number is no vector, at a call and at a default. `cube` and `scale` take both.
+    ("fn_arg_number_for_vector",
+     "fn f(v: Vec): Solid = cube(1) |> move(v)\ns = shape {\n  part a = f(1)\n}\n", "E-SORT"),
+    ("fn_arg_count_for_vec2",
+     "fn f(v: Vec2): Solid = cube(1)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = f(v: n)\n}\n", "E-SORT"),
+    ("fn_default_number_for_vector",
+     "fn f(v: Vec3 = 1): Solid = cube(1) |> move(v)\ns = shape {\n  part a = f()\n}\n", "E-SORT"),
+    ("fn_arg_vector",
+     "fn f(v: Vec): Solid = cube(v) |> move(2 * v)\ns = shape {\n  part a = f((1, 1, 1))\n  part b = f(3 * (1, 1, 1))\n"
+     "  part c = cube(2) |> scale(2) |> move((9, 0, 0))\n}\n", "CLEAN"),
+    # E-SORT: a count is no distance. A count times a number is a plain number, and it fits a
+    # distance and a count. A name for a number changes nothing.
+    ("fn_arg_count_for_distance",
+     "fn rod(r: distance): Solid = cube(r)\ns = shape {\n  param n: count in 1..4 = 2\n  part a = rod(n + 1)\n}\n",
+     "E-SORT"),
+    ("count_times_a_number",
+     "fn rod(r: distance): Solid = cube(r)\nfn row(m: count): Group = linear(count: m, offset: (1, 0, 0)) of { cube(0.1) }\n"
+     "teeth = shape {\n  param m: count in 1..9 = 2\n  part t = ring(count: m, radius: 1) of { cube(0.1) }\n}\n"
+     "s = shape {\n  param n: count in 1..4 = 2\n  let k = 2\n  let step: distance = 0.5\n"
+     "  part a = rod(6 * n)\n  part b = rod(n * k) |> move((n / 2, 1.0 * n, n * step))\n"
+     "  part c = ring(count: 2 * n, radius: 1) of { cube(0.1) }\n  part d = row(2 * n)\n"
+     "  part e = grid(rows: n * k, cols: 2 * n, gap: 1) of { cube(0.1) }\n  part f = teeth(m: 2 * n)\n"
+     "  part g = rod(floor(n / 2) + 1)\n  part h = map(count: 2 * n + 1) of { i: index -> cube(0.1) |> move((i, 0, 0)) }\n}\n",
+     "CLEAN"),
+    ("param_default_count",
+     "s = shape {\n  param n: count in 1..4 = 2\n  param w: distance = n\n  part a = cube(w)\n}\n", "E-SORT"),
+    ("count_in_a_vector",
+     "s = shape {\n  param n: count in 1..4 = 2\n  let k = 1\n  let v = (n - k, 0, 0)\n  part a = cube(1) |> move(v)\n}\n",
+     "E-SORT"),
+    ("count_times_a_count",
+     "s = shape {\n  param n: count in 1..4 = 2\n  part a = cube(n * n)\n}\n", "E-SORT"),
+    ("count_of_max", "s = shape {\n  param n: count in 1..4 = 2\n  part a = sphere(max(n, 3))\n}\n", "E-SORT"),
+    # found by `fuzz_sem` (2026-12-30): one mistake gives one message
+    ("weld_operand_with_an_error",
+     "s = shape {\n  part a = weld(annulus(0.5, 1), arc(1, 0, 1))\n}\n", "E-ARG"),
+    ("dof_read_above_its_joint",
+     "s = shape {\n  part arm = cube(1)\n  part c = cube(swing)\n"
+     "  joint j = hinge arm to: axis(segment((0, 0, 0), (0, 0, 1))) -> swing: angle in 0..1\n}\n",
+     "E-DOF-DRIVER"),
+    # `diag_surface_gate` compares the I- rows of this one in both checkers
+    ("closed_lathe_of_a_fn",
+     "fn wheel(r: distance): Surface = polyline([(0, 0, 0), (r, 0, 0), (r, 0, 0.1), (0, 0, 0.1)]) |> revolve(tau)\n"
+     "s = shape {\n  part a = wheel(0.5)\n}\n", "CLEAN"),
     # E-PORT-SUBJECT: a part-dotted `by:` head naming a DIFFERENT part than the
     # subject (`by:` is the subject's own mount; relative positioning is `to:`'s job).
     ("port_subject_other_part",

@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "lower_axle"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-HIDDEN",
-      "parts": [
-        "upper_axle"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "hook",
@@ -45,7 +31,17 @@
           "lower_axle",
           "lower_block",
           0.01
-        ],
+        ]
+      ],
+      "parts": [
+        "lower_axle",
+        "lower_block"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "upper_block",
           "upper_axle",
@@ -53,8 +49,6 @@
         ]
       ],
       "parts": [
-        "lower_axle",
-        "lower_block",
         "upper_axle",
         "upper_block"
       ],

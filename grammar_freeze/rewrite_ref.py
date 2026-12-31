@@ -156,16 +156,17 @@ s = shape {
   part g = linear(count: 2, offset: (9, 0, 0)) of { i: index -> cube(1) |> move((0, 0, d)) }
 }
 fn h(d: length): Solid = cube(1) |> move((0, 0, d))
+fn k(d: length, s: Solid = cube(1) |> move((0, 0, d))): Solid = s
 """
 
 
 def scope_cases():
     """The scope rule: a value reads the names of the place it is written in."""
     want = {"a": CLASH.replace("d = 5", "d = 5.25"), "b": CLASH.replace("d = 0.3", "d = 0.55"),
-            "c": None, "f": None, "g": CLASH.replace("d = 0.3", "d = 0.55"), "h": None}
+            "c": None, "f": None, "g": CLASH.replace("d = 0.3", "d = 0.55"), "h": None, "k": None}
     nodes = parse(CLASH)
     out = []
-    for st in [*next(n for n in nodes if isinstance(n, A.ShapeDef)).body, nodes[-1]]:
+    for st in [*next(n for n in nodes if isinstance(n, A.ShapeDef)).body, *nodes[-2:]]:
         if st.name not in want:
             continue
         body = {"source_ref": ref(st), "axis": "z", "delta": 0.25}

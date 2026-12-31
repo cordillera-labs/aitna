@@ -30,11 +30,13 @@ directions = shape {
 
 ## Rules
 
-- **A length is in metres.** 5 mm is `0.005`, and 2 cm is `0.02`. There is no unit for a length in the text.
+- **A length is in metres.** 5 mm is `0.005`, and 2 cm is `0.02`. There is no unit for a length in the text. A very small or large
+  number can have an exponent: `1e-05` is `0.00001`.
 - **An angle is in radians.** Write `45°` for degrees and `0.25◌` for a part of a full turn. A bare `45` is 45 radians.
 - **`+Z` is up, and `z = 0` is the ground.**
 - **The front of a model looks along `+Y`.** So the face of a clock, the door of a car and the drawers of a cupboard are on the `+Y` side.
-- Look at the front: `+X` is on your left.
+- **Look at the front, and `+X` is on your LEFT, `-X` on your right.** The back is the `-Y` side: the hinge of a lid is there, and the wall behind a
+  cupboard.
 - A turn goes by the right hand: the thumb along the axis, and the fingers show the direction. `rotz(90°)` takes `+X` to `+Y`.
 - A colour is three numbers from 0 to 1 of light, not of a screen: see [Colour](../materials/colour.md).
 - A `ratio` is from 0 to 1. You can write `50%` for `0.5`.

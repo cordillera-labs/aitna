@@ -1,0 +1,4 @@
+s = shape {
+  param lit: bool = 2
+  part a = cube(1 + lit)
+}

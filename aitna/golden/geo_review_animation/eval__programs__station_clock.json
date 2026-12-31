@@ -63,23 +63,41 @@
       "pairs": [
         [
           "pillar_post",
-          "clock_head__drum",
-          0.03143255453920522
-        ],
-        [
-          "pillar_post",
-          "clock_head__rim",
-          0.027441122334246264
-        ],
-        [
-          "pillar_post",
           "clock_head__dial",
           0.02544540445761851
         ]
       ],
       "parts": [
         "clock_head__dial",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pillar_post",
+          "clock_head__drum",
+          0.03143255453920522
+        ]
+      ],
+      "parts": [
         "clock_head__drum",
+        "pillar_post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pillar_post",
+          "clock_head__rim",
+          0.027441122334246264
+        ]
+      ],
+      "parts": [
         "clock_head__rim",
         "pillar_post"
       ],

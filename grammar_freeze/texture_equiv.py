@@ -102,6 +102,7 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 from grammar_freeze import gate_timing, rust_bin          # noqa: E402
+from grammar_freeze.forkmap import fork_map               # noqa: E402
 
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "texture_equiv_baseline.json")
@@ -1118,7 +1119,7 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
     out.append(("bump_relief_m", "PASS" if got == TF.BUMP_RELIEF_M else "FAIL",
                 "" if got == TF.BUMP_RELIEF_M else
                 f"Rust {got!r} metres per unit of height, Python {TF.BUMP_RELIEF_M!r}"))
-    by_name = {}
+    by_name, built = {}, []
     for c in cases:
         py_node = py_err = None
         notes: list[str] = []
@@ -1130,11 +1131,17 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
                 py_err = f"{len(notes)} note(s) from Python, wanted {c['notes']}"
         except ValueError as e:
             py_err = str(e)
-        verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
-        if c.get("strip") and verdict == "PASS":
-            verdict, why = grade_strip(c, recs[c["name"]], py_node)
         by_name[c["name"]] = (py_node, recs.get(c["name"]))
-        out.append((c["name"], verdict, why))
+        built.append((c, py_node, py_err))
+
+    def grade(item):
+        c, py_node, py_err = item
+        rec = recs.get(c["name"])
+        verdict, why = grade_tree_case(c, rec, py_node, py_err)
+        if c.get("strip") and verdict == "PASS":
+            verdict, why = grade_strip(c, rec, py_node)
+        return c["name"], verdict, why
+    out += fork_map(grade, built)
     out += seam_cases()
     # Two laws, each between two cases that must be equal on EACH side, not
     # only across the two. The coherence law (plan §2.7): a two-tone leaf is the
@@ -1330,13 +1337,21 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
         print(f"candidate textures from {from_file} "
               f"(AITNA_TEXTURE_EQUIV_RUST_JSON), not from the Rust CLI")
     else:
-        envs = rust_textures(binary, files)
+        envs = None             # each asset has a Rust process of its own
 
-    if timing is not None:
-        for rel, env in envs.items():
-            ms = env.get("ms") if isinstance(env, dict) else None
-            if isinstance(ms, (int, float)):
-                timing.rust_ms[rel] = float(ms)
+    # The raster of the reference is Python on one core, and no asset needs another one. So
+    # each core takes an asset, and runs the two sides of it.
+    def grade(rel):
+        env = (rust_textures(binary, [rel]) if envs is None else envs).get(rel)
+        env = env or {"error": "no envelope"}
+        t0 = time.perf_counter()
+        pyd, pyerr = python_texture_defs(rel)
+        recs = env.get("textures", [])
+        graded = [] if "error" in env else [
+            (f"{r.get('kind')}[{r.get('channel')}]", *grade_one(r)) for r in recs]
+        return {"error": env.get("error"), "trees": env.get("trees"), "ms": env.get("ms"),
+                "n_py": len(pyd), "py_error": pyerr, "graded": graded,
+                "compare_ms": (time.perf_counter() - t0) * 1000.0}
 
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     asset_errors = 0
@@ -1344,39 +1359,36 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
     trees: dict[str, tuple[int, int]] = {}      # asset -> (texture trees, graded textures)
-    for rel in files:
-        with contextlib.ExitStack() as stack:
-            if timing is not None:
-                stack.enter_context(timing.time_compare(rel))
-            env = envs.get(rel) or {"error": "no envelope"}
-            pyd, pyerr = python_texture_defs(rel)
-            if "error" in env:
-                # A front end that ALSO refuses the asset is not a texture
-                # failure: nothing to rasterize, `ir_equiv` owns the disagreement.
-                if pyerr is None and pyd:
-                    coverage_fail += 1
-                    rows.append((rel, "-", "COVERAGE",
-                                 f"the Rust side refused an asset with {len(pyd)} "
-                                 f"texture(s): {env['error']}", 0.0, 255.0))
-                else:
-                    asset_errors += 1
-                continue
-            recs = env.get("textures", [])
-            if env.get("trees"):
-                trees[rel] = (env["trees"], len(recs))
-            if pyerr is None and len(recs) != len(pyd):
+    for rel, got in zip(files, fork_map(grade, files)):
+        if timing is not None:
+            if isinstance(got["ms"], (int, float)):
+                timing.rust_ms[rel] = float(got["ms"])
+            timing.compare_ms[rel] = got["compare_ms"]
+        n_py, graded = got["n_py"], got["graded"]
+        if got["error"] is not None:
+            # A front end that ALSO refuses the asset is not a texture
+            # failure: nothing to rasterize, `ir_equiv` owns the disagreement.
+            if got["py_error"] is None and n_py:
                 coverage_fail += 1
                 rows.append((rel, "-", "COVERAGE",
-                             f"the Python harvest found {len(pyd)} texture(s), the "
-                             f"Rust envelope carries {len(recs)}", 0.0, 255.0))
-            for rec in recs:
-                verdict, why, s, m = grade_one(rec)
-                counts[verdict] += 1
-                name = f"{rec.get('kind')}[{rec.get('channel')}]"
-                if verdict != "PASS" or verbose:
-                    rows.append((rel, name, verdict, why, s, m))
-                if verdict == "PASS" and s < worst[0]:
-                    worst = (s, rel, name)
+                             f"the Rust side refused an asset with {n_py} "
+                             f"texture(s): {got['error']}", 0.0, 255.0))
+            else:
+                asset_errors += 1
+            continue
+        if got["trees"]:
+            trees[rel] = (got["trees"], len(graded))
+        if got["py_error"] is None and len(graded) != n_py:
+            coverage_fail += 1
+            rows.append((rel, "-", "COVERAGE",
+                         f"the Python harvest found {n_py} texture(s), the "
+                         f"Rust envelope carries {len(graded)}", 0.0, 255.0))
+        for name, verdict, why, s, m in graded:
+            counts[verdict] += 1
+            if verdict != "PASS" or verbose:
+                rows.append((rel, name, verdict, why, s, m))
+            if verdict == "PASS" and s < worst[0]:
+                worst = (s, rel, name)
 
     # The texture trees and the image leaves: one Rust process, one table.
     if only is None or "tree" in only:

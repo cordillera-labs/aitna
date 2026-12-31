@@ -137,6 +137,27 @@ CASES = {
         "param p: Shape in <pod, rod(0.4)> = pod\npart hull = cube(1)\npart gun = p\n"
         "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot",
         [("E-PORT-MISSING", "the option `rod(0.4)` has no port `foot`, and `by: foot` reads it")]),
+    "a pick for a number": (
+        "param p: Solid in <knob, lever> = knob\npart a = cube(1 + when_is(p, 1))",
+        [("E-SORT", "fn `when_is` needs a number for `option: Scalar`, and this argument is a Solid")]),
+    "a port of an import": (
+        "part a = radar.drawer()\npart b = cube(0.1)\nattach b to: a.nope",
+        [("E-PORT-MISSING", "`a.nope`: 'a' has no port")]),
+    "an argument of an imported shape": (
+        "part a = radar.drawer(width: sphere(1))",
+        [("E-SORT", "shape `radar.drawer` needs a number for `width: distance`, and this argument is a Solid")]),
+    "one number for a vector": (
+        "part a = spin(1)\nfn spin(v: Vec): Solid = cube(1) |> move(v)",
+        [("E-SORT", "fn `spin` needs a vector for `v: Vec`, and this argument is one number: write `(1, 1, 1)`")]),
+    "a count for a distance": (
+        "param n: count in 1..4 = 2\npart a = radar.drawer(width: n + 1)",
+        [("E-SORT", "shape `radar.drawer` needs a distance for `width: distance`, and this argument is a count")]),
+    "a count that becomes a distance": (
+        "param n: count in 1..4 = 2\nlet step: distance = 0.1\nlet wide: distance = n\n"
+        "fn row(m: count): distance = 0.1 * m\npart a = radar.drawer(width: n * step)\n"
+        "part b = radar.drawer(width: wide) |> move((0, 2, 0))\n"
+        "part c = radar.drawer(width: row(n)) |> move((0, 4, 0))\n"
+        "part d = radar.drawer(width: 0.1 * n) |> move((0, 6, 0))", []),
     "one option": ("param p: Solid in <knob> = knob\npart a = p", [("W-CONST", "one-element choice set")]),
     "an argument by name": (
         "part a = unit(handle: lever)\npart b = unit(lever, 3) |> move((0, 1, 0))\n"
@@ -181,6 +202,14 @@ LAWS = {
         "finish b with: material(base_colour: tint)", {"tint": "sand", "skin": "radar.red"},
         "part a = cube(1)\npart b = knob |> move((0, 0, 1))\nfinish a with: radar.red\n"
         "finish b with: material(base_colour: sand)"),
+    "the material inside": (
+        "param tint: Vec3 in <navy, sand> = navy\nparam core: Material in <steel, fresh> = steel\n"
+        "part a = cube(1)\nfinish a with: material(base_colour: tint) inside: core",
+        {"tint": "sand", "core": "fresh"},
+        "part a = cube(1)\nfinish a with: material(base_colour: sand) inside: fresh"),
+    "a part that breaks": (
+        "param p: Solid in <knob, lever> = knob\npart a = p\nbreak a with: fracture(count: 5)", {"p": "lever"},
+        "part a = lever\nbreak a with: fracture(count: 5)"),
     "an assembly": (
         "param p: Shape in <pod, twin(len: 0.9)> = pod\npart hull = cube(1)\npart gun = p\n"
         "attach gun to: ((planar(normal: (0, 0, 1)) on hull) @ center) by: foot", {"p": "twin(len: 0.9)"},

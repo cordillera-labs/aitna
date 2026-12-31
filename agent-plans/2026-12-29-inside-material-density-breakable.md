@@ -1,7 +1,10 @@
 # The inside of a material: density, inside and surface, breakable exports
 
 **Status:** RATIFIED (Alex, 2026-12-29: "yes, approve the wording and both defaults, start building").
-The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Not built.
+The ruling is in `DECISIONS.md`, "A finish fills a solid and covers a face". Steps 1 (`density:`), 2
+(`inside:`) and 3 (`break`, with the list of section 8) of section 6 are BUILT, and so is
+the file of the pieces (step 4); the slider of section 7 too; the library of step 5 is not. A cover keeps the
+specificity of the part, so a finish of a face still wins on that face, in any order of the lines.
 
 Today a solid has one material, and a solid texture (wood) makes its cut faces correct.
 
@@ -124,12 +127,32 @@ the old faces of the pieces (yes); if a break works on a hollow part.
    file) needs a test in Godot and Unity first, and a ruling.
 5. **The standard library:** metals and woods with real densities, finished materials with an `inside:`.
 
+### Step 4, measured (2026-12-30)
+
+Test files with two boxes, imported with Godot 4.5 (the import of the editor) and Blender 5.2:
+
+| place of the pieces | Godot | Blender |
+|---|---|---|
+| a second scene | gone, with no message | in a hidden collection |
+| hidden nodes (`KHR_node_visibility`) | the extension is ignored: the pieces show on the whole model | the same |
+| a second file | correct | correct |
+
+| place of the mass | Godot | Blender |
+|---|---|---|
+| `extras.mass` | metadata | custom property |
+| `OMI_physics_body` | a `RigidBody3D` with mass, centre, inertia and convex shape | ignored |
+| `KHR_physics_rigid_bodies` | ignored | ignored |
+
+**RATIFIED 2026-12-30, BUILT** (DECISIONS, "A model that breaks exports as two files"): `crate.glb` stays as it is, and `crate.pieces.glb` holds the pieces at their places, with
+`OMI_physics_body` and `extras.mass`. Unity and Unreal are not tested.
+
 ## 7. How a person sees the break in the IDE (idea of Alex, 2026-12-29)
 
 **The explosion slider.** For a design with a `break`, the viewport shows a slider from 0 to 1. At 0 the
 pieces fit together. As the value goes up, each piece moves from the centre of its part, along the line to its
 own centre. It needs no physics and no rebuild: one offset for each piece. It is a control of the VIEW, not a
-`param`, so it changes no program and no export. It comes with step 3.
+`param`, so it changes no program and no export. **BUILT 2026-12-30** (`ide/src/view/explosion.js`), with the
+second file in the export of the IDE. A change of the break makes all the pieces again: no cache holds the whole part.
 
 **The settings of a break are expressions.** `break crate with: fracture(count: pieces, seed: pattern)` takes a
 `param` in each place, as the shape `fracture(…)` does today (measured: three settings, three meshes). So a

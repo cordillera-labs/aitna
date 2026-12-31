@@ -195,6 +195,8 @@ fn untextured(pm: &PartMaterials) -> PartMaterials {
         tri_slot: pm.tri_slot.clone(),
         uv: Vec::new(),
         slot_uv: HashMap::new(),
+        density: pm.density.clone(),
+        body: pm.body.clone(),
         error: pm.error.clone(),
     };
     for s in &mut out.slots {

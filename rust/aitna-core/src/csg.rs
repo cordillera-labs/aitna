@@ -34,6 +34,7 @@ use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
+use num_rational::BigRational;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -391,7 +392,7 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
         let inside = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
             .iter()
             .all(|&(u, v)| dot3(n, cross3(sub3(v, u), sub3(x, u))) > 0.0);
-        if inside {
+        if inside && goes_through(a, b, t) {
             // The least move that undoes the crossing: pull the nearer end back to
             // the plane, or move the edge across the nearest side of the triangle.
             let to_side = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
@@ -407,6 +408,36 @@ fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> Option<f64> {
         }
     }
     deepest
+}
+
+/// Does the edge from `a` to `b` go through the inside of the triangle `t`, in exact arithmetic?
+///
+/// A bevel puts corners on the line of an edge of another face. The two only touch, and the
+/// rounding of [`edge_through`] can make a touch a crossing, so a hit needs this proof (AF-424).
+fn goes_through(a: Vec3, b: Vec3, t: [Vec3; 3]) -> bool {
+    let [a, b, u, v, w] = [a, b, t[0], t[1], t[2]].map(|p| p.map(BigRational::from_float));
+    let exact = |p: [Option<BigRational>; 3]| -> Option<[BigRational; 3]> {
+        let [x, y, z] = p;
+        Some([x?, y?, z?])
+    };
+    let (Some(a), Some(b), Some(u), Some(v), Some(w)) = (exact(a), exact(b), exact(u), exact(v), exact(w)) else {
+        return true; // a coordinate that is not finite: the float answer stays
+    };
+    // the sign of the volume of the tetrahedron `o p q r`
+    let side = |o: &[BigRational; 3], p: &[BigRational; 3], q: &[BigRational; 3], r: &[BigRational; 3]| {
+        let d = |m: &[BigRational; 3]| -> [BigRational; 3] { std::array::from_fn(|k| &m[k] - &o[k]) };
+        let (p, q, r) = (d(p), d(q), d(r));
+        let minor = |i: usize, j: usize| &q[i] * &r[j] - &q[j] * &r[i];
+        let det = &p[0] * minor(1, 2) - &p[1] * minor(0, 2) + &p[2] * minor(0, 1);
+        det.cmp(&BigRational::from_integer(0.into()))
+    };
+    let (from, to) = (side(&u, &v, &w, &a), side(&u, &v, &w, &b));
+    let turn = side(&a, &b, &u, &v);
+    from.is_ne()
+        && to == from.reverse()
+        && turn.is_ne()
+        && side(&a, &b, &v, &w) == turn
+        && side(&a, &b, &w, &u) == turn
 }
 
 fn sub3(a: Vec3, b: Vec3) -> Vec3 {
@@ -848,6 +879,100 @@ fn island_volume(m: &Mesh, isl: &[usize]) -> f64 {
             + a[2] * (b[0] * c[1] - b[1] * c[0]);
     }
     vol / 6.0
+}
+
+/// More work than this is not done: the pieces that can meet, and their triangles.
+const TWICE_CAP: (usize, usize) = (400, 200_000);
+
+/// The volume that the signed volume of `m` counts more than once, because closed pieces of it
+/// overlap (two copies of an array). `None` when the answer costs more than [`TWICE_CAP`] or
+/// the kernel gives none. A cavity belongs to the piece around it.
+pub(crate) fn counted_twice(m: &Mesh) -> Option<f64> {
+    type Bounds = (Vec3, Vec3);
+    struct Piece {
+        bounds: Bounds,
+        tris: Vec<usize>,
+        volume: f64,
+    }
+    let boxed = |isl: &[usize]| -> Bounds {
+        let points = isl.iter().flat_map(|&i| m.tris[i]).map(|v| m.pos[v as usize]);
+        points.fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), p| {
+            (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
+        })
+    };
+    let islands = tri_islands(m);
+    if islands.len() < 2 {
+        return Some(0.0);
+    }
+    let whole: f64 = islands.iter().map(|i| island_volume(m, i)).sum();
+    let outward = whole.signum();
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut cavities = Vec::new();
+    for isl in islands {
+        let v = island_volume(m, &isl) * outward;
+        (if v > 0.0 { &mut pieces } else { &mut cavities }).push(Piece { bounds: boxed(&isl), tris: isl, volume: v });
+    }
+    for c in cavities {
+        let holds = |p: &Piece| {
+            (0..3).all(|k| p.bounds.0[k] <= c.bounds.0[k] && c.bounds.1[k] <= p.bounds.1[k])
+        };
+        let host = pieces.iter_mut().filter(|p| holds(p)).min_by(|a, b| a.volume.total_cmp(&b.volume));
+        if let Some(host) = host {
+            host.tris.extend(c.tris);
+            host.volume += c.volume;
+        }
+    }
+    // the clusters of pieces whose boxes share an inside
+    let n = pieces.len();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(r: &mut [usize], mut i: usize) -> usize {
+        while r[i] != i {
+            r[i] = r[r[i]];
+            i = r[i];
+        }
+        i
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&a, &b| pieces[a].bounds.0[0].total_cmp(&pieces[b].bounds.0[0]));
+    for (at, &i) in order.iter().enumerate() {
+        for &j in &order[at + 1..] {
+            let ((alo, ahi), (blo, bhi)) = (pieces[i].bounds, pieces[j].bounds);
+            if blo[0] >= ahi[0] {
+                break;
+            }
+            let size = (0..3).map(|k| ahi[k] - alo[k]).fold(0.0, f64::max);
+            if (0..3).all(|k| ahi[k].min(bhi[k]) - alo[k].max(blo[k]) > 1e-9 * size) {
+                let (a, b) = (find(&mut root, i), find(&mut root, j));
+                root[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut clusters: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for i in 0..n {
+        clusters.entry(find(&mut root, i)).or_default().push(i);
+    }
+    clusters.retain(|_, c| c.len() > 1);
+    let members: Vec<usize> = clusters.values().flatten().copied().collect();
+    if members.len() > TWICE_CAP.0 || members.iter().map(|&i| pieces[i].tris.len()).sum::<usize>() > TWICE_CAP.1 {
+        return None;
+    }
+    let mut twice = 0.0;
+    for c in clusters.values() {
+        let meshes: Vec<Mesh> = c
+            .iter()
+            .map(|&i| {
+                let mut one = Mesh { pos: m.pos.clone(), tris: pieces[i].tris.iter().map(|&t| m.tris[t]).collect(), ..Mesh::default() };
+                if outward < 0.0 {
+                    one.flip();
+                }
+                weld(&one)
+            })
+            .collect();
+        let union = fold_union(&meshes).ok()??;
+        twice += c.iter().map(|&i| pieces[i].volume).sum::<f64>() - union.signed_volume();
+    }
+    // the kernel places a cut to about 1e-7 of the size
+    Some(if twice > 1e-6 * whole.abs() { twice } else { 0.0 })
 }
 
 /// Restore cavity winding after the kernel repair (ruling B) — the port of
