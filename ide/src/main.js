@@ -1789,7 +1789,11 @@ async function downloadGlb(r, broken = null) {
   const keys = r.review?.animation ? `, ${r.review.animation.keys - 1} keys` : "";
   const lost = r.review?.failedImages?.length;
   const still = lostMotion(r.review).length;
-  pill("pill-build", `exported ${stem}.glb${second} (${profile}${keys})`
+  // a part that this quality would damage has the mesh of `standard`, and the visitor sees which
+  const same = r.review?.quality?.standard_parts || [];
+  const quality = r.review?.quality ? `, ${r.review.quality.name} quality` : "";
+  pill("pill-build", `exported ${stem}.glb${second} (${profile}${quality}${keys})`
+    + (same.length ? `; at standard quality: ${same.map((p) => `${p.part} (${p.reason})`).join("; ")}` : "")
     + (lost ? ` WITHOUT ${lost} image(s)` : "")
     + (still ? " WITHOUT the exact motion" : ""), lost || still ? "warn" : "ok");
 }
@@ -4708,6 +4712,19 @@ function setExportTextureSize(size) {
     if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
   }
 }
+// The QUALITY option of an export (the CLI's `--quality`): how near the mesh is to the exact curves.
+// It does not change the textures, and the live view stays at `standard`.
+const QUALITY_KEY = "aitna-ide-export-quality";
+const QUALITIES = ["low", "standard", "high"];
+let exportQuality = "standard";
+function setExportQuality(quality) {
+  exportQuality = QUALITIES.includes(quality) ? quality : "standard";
+  localStorage.setItem(QUALITY_KEY, exportQuality);
+  for (const id of ["quality-select", "mobile-quality-select"]) {
+    const select = $(id);
+    if (select) select.value = exportQuality;
+  }
+}
 try {
   const saved = JSON.parse(localStorage.getItem(KEYS_KEY));
   const mode = KEY_MODES.find((m) => Number.isFinite(saved?.[m]));
@@ -4884,20 +4901,21 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, size, quality } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, size, quality,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
 }
 
-// The build that an EXPORT writes: the key and texture options of the visitor, on a worker of its
-// own. The staged preview shows this file too.
+// The build that an EXPORT writes: the key, texture and quality options of the visitor, on a worker
+// of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
-  wasmRealize(source, path, overlays, target, { keys, client: exportClient, size: exportTextureSize });
+  wasmRealize(source, path, overlays, target,
+    { keys, client: exportClient, size: exportTextureSize, quality: exportQuality });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
@@ -9179,6 +9197,11 @@ for (const prefix of ["", "mobile-"]) {
   mode.onchange = () => setExportKeys(mode.value, 24);
 }
 syncKeyControls();
+setExportQuality(localStorage.getItem(QUALITY_KEY));
+for (const id of ["quality-select", "mobile-quality-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => setExportQuality(select.value);
+}
 setExportTextureSize(exportTextureSize);
 for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
   const select = $(id);

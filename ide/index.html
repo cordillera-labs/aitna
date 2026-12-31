@@ -38,6 +38,13 @@
           <option value="godot">Godot</option>
           <option value="blender">Blender</option>
         </select>
+        <label for="quality-select">Mesh quality</label>
+        <!-- The CLI's `--quality`. -->
+        <select id="quality-select" title="how near the mesh is to the exact curves; low has fewer triangles, high has more; the textures do not change">
+          <option value="low">low</option>
+          <option value="standard" selected>standard</option>
+          <option value="high">high</option>
+        </select>
         <label for="texture-size-select">Texture size</label>
         <!-- The CLI's `--texture-size`. Automatic follows the detail, up to a limit of the target. -->
         <select id="texture-size-select" title="size of the baked pattern textures in the exported GLB; automatic has a lower limit for a game engine">
@@ -131,6 +138,13 @@
     <button id="mobile-export-history-btn" type="button">export with history</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>
+    </label>
+    <label class="mobile-target-label">Mesh quality
+      <select id="mobile-quality-select" title="how near the mesh is to the exact curves; low has fewer triangles, high has more; the textures do not change">
+        <option value="low">low</option>
+        <option value="standard" selected>standard</option>
+        <option value="high">high</option>
+      </select>
     </label>
     <label class="mobile-target-label">Texture size
       <select id="mobile-texture-size-select" title="size of the baked pattern textures in the exported GLB">

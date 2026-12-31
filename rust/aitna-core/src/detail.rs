@@ -87,6 +87,15 @@ fn swap(new: Option<State>) -> Back {
 }
 
 impl Detail {
+    /// The word of `--quality`.
+    pub fn name(self) -> &'static str {
+        if self.high {
+            "high"
+        } else {
+            "low"
+        }
+    }
+
     /// Run `f`, which makes a mesh, at this detail.
     pub fn run<R>(self, f: impl FnOnce() -> R) -> R {
         run(Some(self), f)

@@ -18,6 +18,7 @@ const UNIT: &str = "u = shape {
 fn moved(src: &str, overlays: &str) -> BTreeMap<String, u64> {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", "", overlays, None, None, None, None,
+        None,
     );
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
@@ -135,6 +136,7 @@ fn a_unit_with_no_line_stands_still() {
 fn tracks(src: &str, overlays: &str) -> (BTreeMap<String, Vec<f32>>, String) {
     let out = aitna_wasm::realize_glb_with_overlays(
         src, "s.aitna", "", overlays, None, None, None, None,
+        None,
     );
     let b = out.glb();
     assert!(b.len() > 20, "{src}\n{}", out.review());
