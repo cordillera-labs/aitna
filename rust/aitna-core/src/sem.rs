@@ -1567,6 +1567,7 @@ impl Sem {
         for (at, code, msg) in crate::symmetry::lints(body, &|h| self.is_stamp_head(h, true)) {
             self.err_at(at, code, msg);
         }
+        self.check_clips(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -3957,10 +3958,9 @@ at,
         }
         // The animate channels that hand-drive a rigid transform (and aren't a
         // native joint channel), in source order.
-        let mut geom: Vec<&str> = Vec::new();
-        let mut spans: Vec<Span> = Vec::new();
+        let mut geom: Vec<(&str, Option<&crate::ast::Clip>, Span)> = Vec::new();
         for s in body {
-            let StmtKind::Animate { name, .. } = &s.kind else {
+            let StmtKind::Animate { name, clip, .. } = &s.kind else {
                 continue;
             };
             if joint_chan.contains(name) || coupled.contains(name) {
@@ -3968,14 +3968,17 @@ at,
             }
             let (mv, rot) = param_rigid_drives(body, name);
             if mv || rot {
-                spans.push(s.span);
-                geom.push(name);
+                geom.push((name, clip.as_ref(), s.span));
             }
         }
-        if geom.len() >= 2 {
-            let names = geom.join(", ");
+        // two lines of two clips never play together
+        let both = |a: Option<&crate::ast::Clip>, b: Option<&crate::ast::Clip>| a.is_none() || b.is_none() || a == b;
+        let late = (0..geom.len()).find(|&i| geom[..i].iter().any(|t| both(geom[i].1, t.1)));
+        if let Some((_, clip, span)) = late.map(|i| geom[i]) {
+            geom.retain(|g| both(clip, g.1));
+            let names = geom.iter().map(|g| g.0).collect::<Vec<_>>().join(", ");
             self.err_at(
-                spans[1],
+                span,
                 "W-ANIM-MULTI",
                 format!(
                     "{} animated params ({names}) each drive a rigid transform, not a \
@@ -4054,9 +4057,15 @@ at,
         // two lines for one joint or param: the build keeps one of them (AF-478)
         let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
         let mine = channel(st_name);
-        let first = body.iter().take_while(|s| s.span.start < self.cur_span.start).find(
-            |s| matches!(&s.kind, StmtKind::Animate { name, .. } if channel(name) == mine),
-        );
+        let at = self.cur_span.start;
+        let here = body.iter().find_map(|s| match &s.kind {
+            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref(),
+            _ => None,
+        });
+        let first = body.iter().take_while(|s| s.span.start < at).find(|s| {
+            matches!(&s.kind, StmtKind::Animate { name, clip, .. }
+                if clip.as_ref() == here && channel(name) == mine)
+        });
         if let Some(first) = first {
             let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
             self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
@@ -4540,6 +4549,79 @@ dom.span,
         );
     }
 
+    /// `_moved_by`: what `animate name` moves, each with its text. It is the joint that it names,
+    /// or the param and each joint whose DOF follows the param.
+    fn moved_by(body: &[Stmt], name: &str) -> Vec<(String, String)> {
+        let rel = relations::analyze_shape_relations(body);
+        let joints: Vec<(&String, Option<&Dof>)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name, dof.as_ref()))
+                }
+                _ => None,
+            })
+            .collect();
+        let row = |j: &str| (j.to_string(), format!("the joint `{j}`"));
+        if joints.iter().any(|(j, _)| *j == name) {
+            return vec![row(name)];
+        }
+        if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) {
+            let fns = fnmap(body);
+            let follows = |dof: &Option<&Dof>| match dof {
+                Some(Dof::Coupled { expr, .. }) => ref_closure_thru_fns(body, expr, &fns).contains(name),
+                _ => false,
+            };
+            let mut out = vec![(format!("param {name}"), format!("the param `{name}`"))];
+            out.extend(joints.iter().filter(|(_, d)| follows(d)).map(|(j, _)| row(j)));
+            return out;
+        }
+        let has = |dof: &Option<&Dof>| match dof {
+            Some(Dof::Coupled { name: d, .. } | Dof::Param { name: d, .. }) => d == name,
+            None => false,
+        };
+        joints.iter().filter(|(_, d)| has(d)).map(|(j, _)| row(j)).collect()
+    }
+
+    /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
+    /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
+    fn check_clips(&mut self, body: &[Stmt]) {
+        type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
+        let lines: Vec<Row<'_>> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Animate { name, clip, .. } => Some((name, clip.as_ref(), s.span)),
+                _ => None,
+            })
+            .collect();
+        let mut first: HashMap<&str, u32> = HashMap::new();
+        for clip in lines.iter().filter_map(|l| l.1) {
+            let at = Span { start: clip.at, end: clip.at + 4 };
+            if crate::vocab::CLIP_NAMES.contains(&clip.name.as_str()) {
+                self.err_at(at, "E-NAME", crate::vocab::clip_name_error(&clip.name));
+            }
+            if *first.entry(&clip.name).or_insert(clip.at) != clip.at {
+                self.err_at(at, "E-NAME", crate::vocab::clip_again(&clip.name));
+            }
+        }
+        if first.is_empty() {
+            return;
+        }
+        let outside: Vec<_> =
+            lines.iter().filter(|l| l.1.is_none()).map(|l| (l.0, Self::moved_by(body, l.0))).collect();
+        for (name, clip, span) in &lines {
+            let Some(clip) = clip.filter(|_| !outside.is_empty()) else { continue };
+            let moved = Self::moved_by(body, name);
+            let both = outside.iter().find_map(|(other, its)| {
+                let same = moved.iter().find(|m| its.iter().any(|i| i.0 == m.0))?;
+                Some((other, &same.1))
+            });
+            if let Some((other, what)) = both {
+                self.err_at(*span, "E-ANIM", crate::vocab::clip_and_outside(name, &clip.name, other, what));
+            }
+        }
+    }
+
     /// `check_anim_timebase` (checker.py 2992) — I-ANIM-LCM. Every animate
     /// channel plays inside one shared seamless loop of T = lcm(periods) seconds
     /// (over rationals). Nearly-equal-but-incommensurate periods make T tens of
@@ -4553,10 +4635,32 @@ dom.span,
     /// zero-lint path short of a blanket ignore (DECISIONS.md, "Zero-lint is an
     /// achievable goal").
     fn check_anim_timebase(&mut self, body: &[Stmt]) {
+        // The lines of one clip share a loop, and so do the lines outside. A clip with a `once`
+        // line plays one time and needs no common period.
+        let mut sets: Vec<(Option<&crate::ast::Clip>, bool, Vec<&Stmt>)> = Vec::new();
+        for st in body {
+            let StmtKind::Animate { name, mode, domain, clip, .. } = &st.kind else { continue };
+            let clip = clip.as_ref();
+            let once = clip.is_some()
+                && self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body) == "once";
+            match sets.iter_mut().find(|s| s.0 == clip) {
+                Some(s) => {
+                    s.1 |= once;
+                    s.2.push(st);
+                }
+                None => sets.push((clip, once, vec![st])),
+            }
+        }
+        for (_, _, lines) in sets.into_iter().filter(|s| !s.1) {
+            self.check_timebase_of(&lines);
+        }
+    }
+
+    fn check_timebase_of(&mut self, lines: &[&Stmt]) {
         // (name, period_seconds) over the qualifying animate stmts, in order.
         let mut chans: Vec<(String, f64)> = Vec::new();
         let mut last = Span::default();
-        for st in body {
+        for st in lines {
             let StmtKind::Animate { name, period, rate, .. } = &st.kind else {
                 continue;
             };
@@ -6201,7 +6305,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
-            StmtKind::Animate { name, mode, domain, period, rate, ease } => {
+            StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
                 }

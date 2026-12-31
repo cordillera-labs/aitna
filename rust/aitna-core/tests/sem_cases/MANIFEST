@@ -30,6 +30,7 @@ anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 anim_rounds_a_solid.aitna E-ANIM
 animate_twice.aitna E-ANIM
+animate_twice_in_a_clip.aitna E-ANIM
 arg_named_head_captures_nothing.aitna CLEAN
 arith_material_neg.aitna E-SORT
 arith_material_plus.aitna E-SORT
@@ -92,6 +93,17 @@ charted_at_let_distance.aitna E-SORT
 charted_grid_3tuple_gap.aitna E-ARG
 charted_linear_3tuple_offset.aitna E-ARG
 clamp_shadow_head.aitna E-SHADOW-HEAD
+clip_and_another_outside.aitna CLEAN
+clip_and_outside_joint.aitna E-ANIM
+clip_and_outside_param.aitna E-ANIM
+clip_bad_name_inside.aitna E-NAME
+clip_lcm_across.aitna CLEAN
+clip_lcm_inside.aitna I-ANIM-LCM
+clip_lcm_once.aitna CLEAN
+clip_name_loop.aitna E-NAME
+clip_name_twice.aitna E-NAME
+clip_one_joint_two_clips.aitna CLEAN
+clip_word_is_free.aitna CLEAN
 closed_lathe_of_a_fn.aitna CLEAN
 closure_arg_receiving_a_fn_named_after_head.aitna E-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG

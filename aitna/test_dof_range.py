@@ -8,6 +8,8 @@
 4. One range for all builds: `domain` is the same with each option of each pick and at the ends
    of each param, also in an instance, and it holds `rest`. The rows of the table with a `shape`
    are these programs, so the Rust test proves the same law on the same programs.
+5. The cost: each name of a shape is read one time for all its joints, and not again at each
+   node of a formula. An evaluation of `hexapod` took 1.6 times as long before this rule.
 
 Run:  python3 -m aitna.test_dof_range [--update]
 """
@@ -19,7 +21,7 @@ import os
 import random
 import sys
 
-from . import ast as A, picks
+from . import ast as A, dof_range, picks
 from .bpy import evaluator as E
 from .parser_postfreeze import parse
 
@@ -177,6 +179,27 @@ def picked_row(formula):
     return {"program": src, "shape": "t", "domain": dom}, fault
 
 
+def names_read(lets, joints):
+    """How many definitions the ranges of `joints` formulas read, over a chain of `lets`."""
+    chain = "".join(f"  let m{i + 1}: Scalar = m{i} + a * 0.1\n" for i in range(lets))
+    parts = "".join(f"  part p{i} = cube(0.1)\n  joint k{i} = hinge p{i} to:(axis(segment((0, 0, 0), (0, 0, 2))))"
+                    f" -> x{i} = m{lets} * 0.5 + m{lets // 2}\n" for i in range(joints))
+    src = f"t = shape {{\n{HEAD}  let m0: Scalar = a\n{chain}  part base = cube(1)\n{parts}}}\n"
+    count, real = [0], dof_range.Names._next
+
+    def counted(self, key):
+        count[0] += 1
+        return real(self, key)
+    dof_range.Names._next = counted
+    try:
+        nodes = parse(src)
+        rows = E.eval_assembly(nodes[-1], {}, program=nodes, strict=True)[1]
+    finally:
+        dof_range.Names._next = real
+    assert all(j["domain"] for j in rows) and len(rows) == joints
+    return count[0]
+
+
 def main(argv):
     rows = [{"program": program(f, more), "domain": joint(program(f, more))[2]["domain"]}
             for f, more in CASES]
@@ -200,6 +223,9 @@ def main(argv):
         print(f"  FAIL  {with_range} of {len(picked)} programs with picks have a range"); bad += 1
     if json.loads(json.dumps(rows)) != want:
         print("  FAIL  the table golden/dof_range_cases.json differs"); bad += 1
+    one, twelve = names_read(20, 1), names_read(20, 12)
+    if not one or twelve != one:
+        print(f"  FAIL  one joint reads {one} definitions, and 12 joints read {twelve}"); bad += 1
     ranged = 0
     for (f, more), row in zip(CASES, rows):
         if row["domain"] is None:

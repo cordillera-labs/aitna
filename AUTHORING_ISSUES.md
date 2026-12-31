@@ -8562,7 +8562,7 @@ A shape of an imported file loses its parts in the same way: the compile gets th
 disk changes. The same model in two files: 6.0 s, now 1.6 s.
 
 **Left.** A corner of the motion (`min`, `max`) in a part with no joint still makes the
-clip dense: 96 keys for 0.4 s, where a key at each corner is enough. That changes the clip, so it needs a ruling.
+clip dense: 96 keys for 0.4 s, where a key at each corner is enough. AF-471 has it.
 
 ## AF-469 — `bevel` leaves a solid open where a cut edge ends at a corner with no other cut edge
 
@@ -8686,8 +8686,8 @@ animate swing_left over 2.4..0 once period: 1
 `check` accepted the two lines, and the GLB had only the second motion, in a clip with the length of the first. The rule asks which
 joint or param a line moves, so `animate swing` and `animate a` are one motion where `a` is the DOF of `swing`. A `spin` with an
 `animate` is legal as before: the line replaces the loop of the `spin`. The rule reads one shape, so the lines of an instance do not
-count for its host. No program of the corpus had two lines. Two motions of one joint need two clips,
-and a program cannot name its clips yet.
+count for its host. No program of the corpus had two lines. Two motions of one joint need two clips:
+`clip lower = { animate swing_left once period: 2 }`. The rule compares lines of one clip, or lines outside the clips.
 
 ## AF-475 — `--params` does not take the name of an option when the param is a number
 
@@ -8728,6 +8728,20 @@ it has the parts that a joint needs and no more, after the same comparisons with
 
 **Left.** A part that the channel moves with no joint needs a compile for each key and one between each two keys. The compile has only the
 parts that move. One compile could give those poses at all keys too, because each is a matrix of the arguments of `move` and `rotx`.
+
+## AF-471 — a corner in the size of a part stops the export, and in its place it makes the clip dense
+
+**Kind:** a refusal with no cause in the model, and too many keys · Rust exporter · found with AF-468 (2026-12-31)
+
+**STATUS — FIXED for the size (2026-12-31), OPEN for the place: it waits for a ruling.** A quick phase such as
+`min(1, max(0, (q - 0.2) / 0.3))` starts and ends with a corner: the speed changes at once. No straight way between two even keys follows it.
+
+- **The size of a part.** The fit of the morph targets halves the spans that are too far off, three times at most. A corner needs more
+  rounds, and each one costs one key there. So the fit goes on while the number of such spans does not grow. Before, the export stopped
+  with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
+- **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
+  such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
+  of the corpus has such a part.
 
 ## AF-482 — a cut that ends inside a curved wall keeps the old rule
 
