@@ -42,7 +42,7 @@ the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_char
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
 BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
-the limit of 32 KiB for a copy; the "export glb" button of the editor, which does not merge; one palette for all plain colours of a moving
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
 group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
 
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)

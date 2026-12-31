@@ -1224,3 +1224,34 @@ test("the quality of an export changes its triangles, and names a part that keep
   await page.waitForFunction(() => document.getElementById("quality-select").value === "low"
     && document.getElementById("mobile-quality-select").value === "low");
 });
+
+// ---------------------------------------------------- the draws of a file --
+test("an export merges the copies inside a named part, and says its draws", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const src = `peg = shape {
+  part pin = cyl(0.02, 0.1)
+}
+row = shape {
+  part pegs = grid(rows: 1, cols: 4, gap: (0.1, 0.1)) of { peg() }
+  part base = box((-0.3, -0.1, -0.05), (0.3, 0.1, -0.01))
+}
+`;
+  await page.evaluate((text) => window.__ideTest.importDesign("row.aitna", text), src);
+  await page.evaluate(() => window.__ideTest.openFile("row.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("row.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  const said = async (merge) => {
+    if (merge) await page.locator("#merge-select").selectOption(merge);
+    await Promise.all([page.waitForEvent("download"), page.locator("#export-glb-btn").click()]);
+    await page.waitForFunction(() => document.getElementById("pill-build").textContent.startsWith("exported row.glb"));
+    return page.locator("#pill-build").textContent();
+  };
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  assert.equal(await page.locator("#merge-select").inputValue(), "parts", "the default of the command");
+  assert.match(await said(), /, [\d,]+ triangles, 2 draws\)/);
+  assert.match(await said("none"), /, 5 draws\)/);
+  assert.match(await said("all"), /, 1 draw\)/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("merge-select").value === "all"
+    && document.getElementById("mobile-merge-select").value === "all");
+});
