@@ -3035,9 +3035,10 @@ class Env:
                     nj["dof_value"] = float(j.get("dof_value", 0.0)) * k
                     nj["domain"] = _scaled(j.get("domain"), k)
                     nj["dof_scale"] = j.get("dof_scale", 1.0) * k
-                    if (j.get("animate") or {}).get("domain") is not None:
-                        nj["animate"] = {**j["animate"],
-                                         "domain": _scaled(j["animate"]["domain"], k)}
+                    if j.get("animate"):
+                        nj["animate"] = [
+                            {**a, "domain": _scaled(a["domain"], k)} if a.get("domain") is not None else a
+                            for a in j["animate"]]
                     # the exact stretch |M a| / |a|, when both lengths are exact
                     rx = nx.pop("rest", None)
                     if rx is not None and "axis" in jx and "axis" in nx:
@@ -4214,7 +4215,7 @@ class Env:
             jn = animated_joint(sub, a["name"])
             for j in joints:
                 if j["name"] == jn and not j.get("drivers"):
-                    j["animate"] = {k: v for k, v in a.items() if k != "name"}
+                    j["animate"] = [*j.get("animate", ()), {k: v for k, v in a.items() if k != "name"}]
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
         # expanded to per-part so it namespaces with the copy prefix.
@@ -7156,6 +7157,9 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                 nj["parent"] = local_parent if par else host_owner or None
                 if j.get("dof"):
                     nj["dof"] = ns(j["dof"])
+                if j.get("animate"):        # a clip of the instance has its name too
+                    nj["animate"] = [{**a, "clip": (st_name, *a["clip"])} if a.get("clip") else a
+                                     for a in j["animate"]]
                 joints.append(nj)
                 edges.append(_AssemblyEdge(
                     kind="joint-parent",
@@ -8411,13 +8415,11 @@ def assembly_animations(sd: A.ShapeDef, params: Dict[str, float],
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     out = []
     for j in joints:
-        a = j.get("animate")
-        if not a:
-            continue
-        entry = {"name": j["name"], **a}
-        if "domain" not in entry and j.get("domain") is not None:
-            entry["domain"] = j["domain"]
-        out.append(entry)
+        for a in j.get("animate", ()):
+            entry = {"name": j["name"], **a}
+            if "domain" not in entry and j.get("domain") is not None:
+                entry["domain"] = j["domain"]
+            out.append(entry)
     return out
 
 
@@ -8630,6 +8632,8 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
     for st in sd.body:
         if isinstance(st, A.AnimateStmt):
             entry = {"name": st.name, "mode": st.mode or ""}
+            if st.clip:
+                entry["clip"] = (st.clip,)
             dom_r = _domain_range(env, st.domain)
             if dom_r is not None:
                 k = rows[st.name]["dof_scale"] if st.name in rows else 1.0
@@ -8718,18 +8722,19 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     params = params or {}
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     drivers = assembly_drivers(sd, params, program, base_dir)
-    elabel = {st.name: _ease_label(st.ease)
-              for st in sd.body if isinstance(st, A.AnimateStmt)}
+    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for a in shape_animations(sd, program, base_dir, joints):
+    for st, a in zip(lines, shape_animations(sd, program, base_dir, joints)):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
         if a.get("period") is not None:
             c["period"] = a["period"]
-        lbl = elabel.get(a["name"])
+        lbl = _ease_label(st.ease)
         if lbl:
             c["ease"] = lbl
+        if st.clip:
+            c["clip"] = st.clip
         channels.append(c)
 
     def _jrow(j):

@@ -142,6 +142,25 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 /// The texts of the errors of `break` (`vocab.py`).
 pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
      `clip wave = { animate swing once period: 2 }`";
+/// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
+pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
+pub(crate) fn clip_name_error(name: &str) -> String {
+    format!(
+        "the name `{name}` belongs to the motion outside each clip in the exported file. Give \
+         this clip another name"
+    )
+}
+pub(crate) fn clip_again(name: &str) -> String {
+    format!("two clips have the name `{name}`. Put their lines in one block, or rename one of them")
+}
+/// A line of a clip, and a line outside each clip that moves the same thing.
+pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside \
+         the clips moves it too. A player runs the lines outside under each clip, so it would get two \
+         motions. Put that line in each clip that needs it, or remove it"
+    )
+}
 /// Two clips of the assembly whose names in the file are equal. A path is the instances from the
 /// root and the clip.
 pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {

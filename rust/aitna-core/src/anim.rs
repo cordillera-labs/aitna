@@ -790,9 +790,11 @@ fn resolve_channels(
         let mut lines: Vec<&mut Channel> =
             out.iter_mut().filter(|c| named(c).as_ref() == Some(&name)).collect();
         // One `once` line makes the clip play one time. It ends with its longest `once` line,
-        // and a line that repeats runs until then.
-        let ends = lines.iter().filter(|c| plays_once(c)).map(|c| c.period.unwrap_or(DEFAULT_PERIOD));
-        let end = ends.reduce(f64::max);
+        // and a line that repeats runs until then. There a line with no period has its own.
+        if lines.iter().any(|c| plays_once(c)) {
+            lines.iter_mut().for_each(|c| c.period = c.period.or(Some(DEFAULT_PERIOD)));
+        }
+        let end = lines.iter().filter(|c| plays_once(c)).filter_map(|c| c.period).reduce(f64::max);
         let t = end.or_else(|| loop_secs(&lines.iter().map(|c| &**c).collect::<Vec<_>>()));
         for c in &mut lines {
             c.clip = Some(ClipOf { name: name.clone(), t, once: end.is_some() });
