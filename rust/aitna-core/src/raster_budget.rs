@@ -11,7 +11,7 @@
 //! Every function here is a pure function of the design. The points are fixed, no clock is
 //! read, and `libm` gives the powers, so the command and the browser choose the same sizes.
 
-use crate::atlas::{area2, bary, group_of, interp2, interp3, project, Tri};
+use crate::atlas::{self, area2, bary, group_of, interp2, interp3, project, Tri};
 use crate::texbake;
 use std::collections::HashMap;
 
@@ -218,8 +218,24 @@ fn spread(i: usize, step: f64) -> f64 {
     v - v.floor()
 }
 
-/// The triangles in an order that their places give, so that no result depends on the order of
-/// the parts, and the running total of their areas in that order.
+/// The surface that [`loss`] and [`file_bytes`] take their points from. No size of a raster
+/// changes it, so a search makes it once.
+pub struct Surface<'a> {
+    tris: &'a [Tri],
+    /// The triangles in an order that their places give, so that no result depends on the order
+    /// of the parts.
+    order: Vec<usize>,
+    /// The running total of their areas in that order.
+    sums: Vec<f64>,
+}
+
+impl<'a> Surface<'a> {
+    pub fn new(tris: &'a [Tri]) -> Surface<'a> {
+        let (order, sums) = areas(tris);
+        Surface { tris, order, sums }
+    }
+}
+
 fn areas(tris: &[Tri]) -> (Vec<usize>, Vec<f64>) {
     let mut order: Vec<usize> = (0..tris.len()).collect();
     order.sort_by(|&a, &b| {
@@ -249,26 +265,25 @@ fn areas(tris: &[Tri]) -> (Vec<usize>, Vec<f64>) {
 }
 
 /// How much a raster loses of `f` for a viewer whose pixel covers `pixel` metres of the
-/// surface: the RMS difference, over the area of `tris`, between the field and the bilinear reading of
+/// surface: the RMS difference, over the area of `on`, between the field and the bilinear reading of
 /// its raster, each averaged over the pixel. `texel[i]` is the size in metres of a texel on
 /// triangle `i`. The unit is one step of an 8-bit channel. A height counts by the
 /// light that its normals send back, so a height in itself has no weight.
-pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
-    let (order, sums) = areas(tris);
+pub fn loss(on: &Surface, texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
+    let Surface { tris, order, sums } = on;
     if sums.last().is_none_or(|s| *s <= 0.0) {
         return 0.0;
     }
     let step = [pixel / 3.0; 2];
-    let mut acc = 0.0;
-    for i in 0..POINTS {
-        let (at, [u, v]) = point(&sums, i, POINTS);
+    let at_point = |i: usize| -> f64 {
+        let (at, [u, v]) = point(sums, i, POINTS);
         let at = order[at];
         let t = texel[at];
         if t[0].max(t[1]) <= 0.05 * pixel {
-            continue; // the pixel averages hundreds of texels
+            return 0.0; // the pixel averages hundreds of texels
         }
         let Some(face) = Face::new(&tris[at]) else {
-            continue;
+            return 0.0;
         };
         let p = interp2(&face.flat, [1.0 - u - v, u, v]);
         // the place of the point in the grid of texels
@@ -325,15 +340,21 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
         let d = (0..3)
             .map(|k| (code(truth[k]) - code(shown[k])).abs())
             .fold(0.0, f64::max);
-        acc += d * d;
-    }
-    255.0 * (acc / POINTS as f64).sqrt()
+        d * d
+    };
+    let mut each = vec![0.0; POINTS];
+    atlas::each_block(&mut each, 32, |j, block| {
+        for (k, d) in block.iter_mut().enumerate() {
+            *d = at_point(32 * j + k);
+        }
+    });
+    255.0 * (each.iter().sum::<f64>() / POINTS as f64).sqrt()
 }
 
 /// An estimate of the bytes of the raster of `f` in the file: a few small tiles of it, as PNG,
 /// times the texels that the surface covers.
-pub fn file_bytes(tris: &[Tri], texel: &[[f64; 2]], f: Field) -> u64 {
-    let (order, sums) = areas(tris);
+pub fn file_bytes(on: &Surface, texel: &[[f64; 2]], f: Field) -> u64 {
+    let Surface { tris, order, sums } = on;
     if sums.last().is_none_or(|s| *s <= 0.0) {
         return 0;
     }
@@ -342,28 +363,30 @@ pub fn file_bytes(tris: &[Tri], texel: &[[f64; 2]], f: Field) -> u64 {
         let (axis, _) = group_of(tri);
         covered += 0.5 * area2(&tri.pos.map(|p| project(p, axis))).abs() / (t[0] * t[1]);
     }
-    let mut rgb = Vec::with_capacity(3 * TILES * TILE * TILE);
+    let mut rgb: Vec<u8> = Vec::with_capacity(3 * TILES * TILE * TILE);
     for i in 0..TILES {
-        let (at, [u, v]) = point(&sums, i, TILES);
+        let (at, [u, v]) = point(sums, i, TILES);
         let at = order[at];
         let (t, face) = (texel[at], Face::new(&tris[at]));
         let Some(face) = face else { continue };
         let p = interp2(&face.flat, [1.0 - u - v, u, v]);
-        for y in 0..TILE {
-            for x in 0..TILE {
+        let from = rgb.len();
+        rgb.resize(from + 3 * TILE * TILE, 0);
+        atlas::each_block(&mut rgb[from..], 3 * TILE, |y, row| {
+            for (x, out) in row.chunks_mut(3).enumerate() {
                 let half = 0.5 * TILE as f64;
                 let q = [
                     p[0] + (x as f64 - half) * t[0],
                     p[1] + (y as f64 - half) * t[1],
                 ];
                 let c = face.texel(f, q, t);
-                rgb.extend_from_slice(&match f {
+                out.copy_from_slice(&match f {
                     Field::Colour(_) => c.map(texbake::srgb),
                     Field::Data(_) => c.map(texbake::linear8),
                     Field::Height(..) => c.map(|v| texbake::linear8(0.5 * v + 0.5)),
                 });
             }
-        }
+        });
     }
     let rows = rgb.len() / (3 * TILE);
     if rows == 0 {
@@ -492,7 +515,7 @@ mod tests {
     }
 
     fn of(tris: &[Tri], texel: f64, pixel: f64, f: Field) -> f64 {
-        loss(tris, &vec![[texel; 2]; tris.len()], pixel, f)
+        loss(&Surface::new(tris), &vec![[texel; 2]; tris.len()], pixel, f)
     }
 
     #[test]
@@ -566,7 +589,7 @@ mod tests {
             let lay = Atlas::layout_texel(&t, &[[500.0; 3]], 1024, 1024);
             let raster = lay.bake_linear(&t, |t, p, uv| f(t, p, uv));
             let real = crate::atlas::encode(&raster, lay.size, true).png().len() as f64;
-            let guess = file_bytes(&t, &lay.texel, Field::Colour(f)) as f64;
+            let guess = file_bytes(&Surface::new(&t), &lay.texel, Field::Colour(f)) as f64;
             // a tile cannot show that a pattern repeats, so the estimate can be too high
             assert!(guess > 0.8 * real && guess < over * real, "{guess} {real}");
         }
@@ -578,7 +601,7 @@ mod tests {
         let base = Atlas::layout(&t, &[4000.0, 9000.0], None, 1024);
         // Part 1 has a pattern along X only, and part 0 one that is tight along Y.
         let axes = [[1000.0, 90_000.0, 0.0], [5000.0, 0.0, 0.0]];
-        let next = Atlas::grown(&t, &axes, &[4000.0, 9000.0], 2048, 2048);
+        let next = Atlas::grown(&crate::atlas::Unwrap::new(&t), &axes, &[4000.0, 9000.0], 2048, 2048);
         assert_eq!((next.size, next.rows), (2048, 2048));
         for (i, (a, b)) in base.texel.iter().zip(&next.texel).enumerate() {
             assert!(b[0] <= 0.55 * a[0], "triangle {i}: {a:?} {b:?}");
