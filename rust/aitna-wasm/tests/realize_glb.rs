@@ -46,6 +46,12 @@ fn parse_glb(bytes: &[u8]) -> Glb {
     assert_eq!(&bytes[bin_hdr + 4..bin_hdr + 8], b"BIN\0", "second chunk type");
     let bin = bytes[bin_hdr + 8..bin_hdr + 8 + bin_len].to_vec();
     assert_eq!(bin_hdr + 8 + bin_len, bytes.len(), "BIN chunk ends the file");
+    let declared = doc["buffers"][0]["byteLength"].as_u64().expect("the length of the buffer") as usize;
+    for view in doc["bufferViews"].as_array().expect("buffer views") {
+        let end = view["byteOffset"].as_u64().unwrap_or(0) + view["byteLength"].as_u64().unwrap();
+        assert!(end as usize <= declared, "a view ends at {end}, and the buffer has {declared} bytes");
+    }
+    assert!(declared <= bin.len(), "the buffer has {declared} bytes, and the chunk {}", bin.len());
     Glb { doc, bin }
 }
 

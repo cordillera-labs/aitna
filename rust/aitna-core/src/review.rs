@@ -95,6 +95,7 @@ mod solids;
 pub use shapes::Shapes;
 use solids::{Measure, Solid};
 mod lean;
+mod sheet;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};
@@ -1027,11 +1028,9 @@ struct Face {
 fn world_faces(mesh: &Mesh) -> Vec<Face> {
     let mut out = Vec::with_capacity(mesh.tris.len());
     for t in &mesh.tris {
-        let tri = [
-            mesh.pos[t[0] as usize],
-            mesh.pos[t[1] as usize],
-            mesh.pos[t[2] as usize],
-        ];
+        // What a renderer reads: the GLB holds f32.
+        let at = |i: u32| mesh.pos[i as usize].map(|c| f64::from(c as f32));
+        let tri = [at(t[0]), at(t[1]), at(t[2])];
         let Some(key) = face_plane(&tri) else { continue };
         let c = [
             (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
@@ -1117,9 +1116,15 @@ fn inside(solid: &Island, p: Vec3) -> bool {
 
 /// `W-ZFIGHT` — both faces of the rule. Returns the advisories in no particular
 /// order; the driver sorts.
-fn zfight_advisories(parts: &[(String, Mesh)], solids: &[Arc<Solid>]) -> Vec<Advisory> {
+/// `advice` gives the last sentence of a row, for the parts at two indices, the normal of
+/// the shared plane and its area ([`sheet::advice`]).
+fn zfight_advisories(
+    parts: &[(String, Mesh)],
+    solids: &[Arc<Solid>],
+    advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
+) -> Vec<Advisory> {
     let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(m)).collect();
-    let mut out = cross_part_zfight(parts, &faces, solids);
+    let mut out = cross_part_zfight(parts, &faces, solids, advice);
     out.extend(doubled_face_advisories(parts, &faces, solids));
     out
 }
@@ -1138,6 +1143,7 @@ fn cross_part_zfight(
     parts: &[(String, Mesh)],
     faces: &[Vec<Face>],
     solids: &[Arc<Solid>],
+    advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
 ) -> Vec<Advisory> {
     // Grouped by the EXACT plane, then by part. `BTreeMap` rather than a hash
     // map so the walk is deterministic — the verdict is a SET and does not
@@ -1180,6 +1186,9 @@ fn cross_part_zfight(
                 let (a, b) = (&parts[pa].0, &parts[pb].0);
                 let mut pair = [a.clone(), b.clone()];
                 pair.sort();
+                let remedy = advice(pa, pb, n, area).unwrap_or_else(|| {
+                    "Offset one by a hair, merge them, or trim with a boolean.".into()
+                });
                 let off = n[0] * hit[0] + n[1] * hit[1] + n[2] * hit[2];
                 out.push(Advisory {
                     code: "W-ZFIGHT".into(),
@@ -1187,8 +1196,7 @@ fn cross_part_zfight(
                     msg: format!(
                         "parts '{}' and '{}' have coincident coplanar faces exposed to \
                          view — they will z-fight. The shared plane faces ({:.3}, {:.3}, \
-                         {:.3}) at offset {:.4}, over {:.5} of shared area. Offset one by \
-                         a hair, merge them, or trim with a boolean.",
+                         {:.3}) at offset {:.4}, over {:.5} of shared area. {remedy}",
                         pair[0], pair[1], n[0], n[1], n[2], off, area
                     ),
                 });
@@ -3119,7 +3127,10 @@ pub fn review_with(
         tier,
     ));
     advisories.extend(seat_advisories(ir, &rotor_locals, tier));
-    advisories.extend(zfight_advisories(&parts, &solids));
+    advisories.extend(zfight_advisories(&parts, &solids, &|a, b, n, area| {
+        let part = |i: usize| (parts[i].0.as_str(), &parts[i].1);
+        sheet::advice(part(a), part(b), n, area, ir, motion)
+    }));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir, shapes));
     advisories.extend(rail_scale_advisories(ir));
@@ -4398,7 +4409,7 @@ mod tests {
         let floor = bm_box([0.0, 0.0, 0.0], [2.0, 2.0, 0.1]);
         let stripe = bm_box([0.5, 0.5, 0.05], [1.5, 1.5, 0.1]);
         let parts = vec![("floor".to_string(), floor), ("stripe".to_string(), stripe)];
-        let out = zfight_advisories(&parts, &solids(&parts));
+        let out = zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "W-ZFIGHT");
         assert_eq!(out[0].parts, vec!["floor".to_string(), "stripe".to_string()]);
@@ -4415,7 +4426,7 @@ mod tests {
         let lower = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         let upper = bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0]);
         let parts = vec![("lower".to_string(), lower), ("upper".to_string(), upper)];
-        assert!(zfight_advisories(&parts, &solids(&parts)).is_empty());
+        assert!(zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None).is_empty());
     }
 
     #[test]
@@ -4425,7 +4436,7 @@ mod tests {
         // exposed.
         let doubled = concat(bm_box([0.0; 3], [1.0, 1.0, 1.0]), bm_box([0.0; 3], [1.0, 1.0, 1.0]));
         let parts = vec![("twin".to_string(), doubled)];
-        let out = zfight_advisories(&parts, &solids(&parts));
+        let out = zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].parts, vec!["twin".to_string()]);
     }
@@ -4433,7 +4444,7 @@ mod tests {
     #[test]
     fn one_body_alone_has_no_doubled_face() {
         let parts = vec![("solo".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        assert!(zfight_advisories(&parts, &solids(&parts)).is_empty());
+        assert!(zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None).is_empty());
     }
 
     #[test]

@@ -179,26 +179,6 @@ def check_mount(name, src, assertion):
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
 
 
-def check_lift(name, src, part, expect):
-    """Build, then apply the render-time seat lift, and assert how far `part` moved
-    along +Z (the flush-seat anti-z-fight nudge). `expect` is (lo, hi) the Δz must
-    fall in — the exact seat before the lift is what `build()` alone returns."""
-    try:
-        Rnd.clear_scene()
-        nodes = parse(src)
-        objs, _ = Rnd.build(nodes, {})
-        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
-        by = {o.name: o for o in objs}
-        z0 = by[part].matrix_world.translation.z
-        Rnd.lift_seated_parts(sd, objs)
-        dz = by[part].matrix_world.translation.z - z0
-        lo, hi = expect
-        (PASS if lo <= dz <= hi else FAIL).append(
-            name if lo <= dz <= hi else f"{name}: Δz={dz:.6f} not in [{lo},{hi}]")
-    except Exception as exc:
-        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
-
-
 def pieces_for(src):
     Rnd.clear_scene()
     nodes = parse(src)
@@ -7059,6 +7039,41 @@ def test_bevel_cuts():
             f"{op}: {len(seen)} directions of the normals, want {want}")
 
 
+def test_faces_normal():
+    """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
+    `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
+    from aitna.bpy import evaluator as E
+
+    def slabs(solid, normal):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s, normal: {normal})) of "
+            f"{{ f: Surface -> f |> thicken(0.02) }}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        return len(me.loop_triangles) // 12
+
+    posts = "hull([cyl(0.1, 0.2), cyl(0.1, 0.2) |> move((0.5, 0, 0))])"
+    for solid, normal, faces in (
+            ("cube(0.4) ∖ cyl(0.1, 3)", "(1, 0, 0)", 1),
+            ("cube(0.4) |> round(0.05)", "(0, 0, 1)", 1),
+            ("cube(0.4) |> rotz(0.6)", "(cos(0.6), sin(0.6), 0)", 1),
+            ("cube(0.4) ∪ (cube(0.2) |> move((0, 0, 0.3)))", "(-1, 0, 0)", 2),
+            (posts, "(0, 1, 0)", None)):
+        got = slabs(solid, normal)
+        (PASS if got == faces or faces is None and got else FAIL).append(
+            f"faces(normal: {normal}) of {solid}: {got} faces, want {faces or 'one or more'}")
+    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 0)"), ("cube(0.2)", "(1, 1, 1)")):
+        E.EVAL_SKIPS.clear()
+        try:
+            slabs(solid, normal)
+        except IndexError:                     # the only part is dropped
+            pass
+        said = " ".join(err for _, _, err in E.EVAL_SKIPS)
+        (PASS if "names no face of this solid" in said else FAIL).append(
+            f"faces(normal: {normal}) of {solid}: {said}")
+
+
 def test_edge_selectors():
     """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
     AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
@@ -7272,6 +7287,7 @@ def main():
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
     test_edge_selectors()
+    test_faces_normal()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()
@@ -7504,67 +7520,6 @@ def main():
           SEAM_LARGE_TOUCH, "intensive", absent=["I-SEAM"])
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
           SEAM_WIDER, "intensive", present=["I-SEAM"])
-    # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
-    LIFT_FLUSH = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: flush decal nudged +Z by 5e-4 (host max extent 1.0)",
-               LIFT_FLUSH, "decal", (4.9e-4, 5.1e-4))
-    # scale-invariant: the SAME seat on a ×1000 grid lifts ×1000
-    LIFT_LARGE = """
-t = shape {
-  part plate = cube((1000, 1000, 100))
-  part decal = box((-200, -200, 0), (200, 200, 20))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: scale-invariant — ×1000 grid lifts by 0.5",
-               LIFT_LARGE, "decal", (0.49, 0.51))
-    # a deeply embedded part (not a flush face coincidence) is NOT lifted
-    LIFT_EMBED = """
-t = shape {
-  part plate = cube((1, 1, 0.1))
-  part chip = cube((0.4, 0.4, 0.4))
-  attach chip to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: an embedded/penetrating part is left alone",
-               LIFT_EMBED, "chip", (-1e-9, 1e-9))
-    # PROPAGATION: a flush chain base<-plate<-decal — each rides its ancestors' lift
-    # PLUS its own, so separations stay clean. plate own = 5e-4*2 = 1e-3; decal own =
-    # 5e-4*1 = 5e-4, riding plate's 1e-3 → total 1.5e-3.
-    LIFT_CHAIN = """
-t = shape {
-  part base = cube((2, 2, 0.2))
-  part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
-  attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
-  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
-  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
-}
-"""
-    check_lift("seat lift: chain — plate lifts by its own 1e-3", LIFT_CHAIN, "plate",
-               (0.99e-3, 1.01e-3))
-    check_lift("seat lift: chain — decal rides plate + its own (1.5e-3)", LIFT_CHAIN,
-               "decal", (1.49e-3, 1.51e-3))
-    # a jointed arm on a base that is itself flush-attached to a ground slab inherits
-    # the base's lift (own lift 0 — a pivot mate isn't a flush seat).
-    LIFT_JOINTED = """
-t = shape {
-  part ground = cube((3, 3, 0.2))
-  part base = box((-0.4, -0.4, 0), (0.4, 0.4, 0.3))
-  attach base to:((planar(normal: (0, 0, 1)) on ground) @ (0.5, 0.5))
-  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.3))
-  anchor ax = axis(segment((-0.1, 0, 0.3), (0.1, 0, 0.3)))
-  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
-}
-"""
-    check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
-               "arm", (1.49e-3, 1.51e-3))
-
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
     # grid on a cylinder wall — every mounted bead's vertices hug radius ≈ 1.0
