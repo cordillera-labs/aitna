@@ -47,7 +47,7 @@ The file has two animations of 3 seconds, `extend` and `retract`.
   stand in a list two times.
 - To wait, make a step that moves nothing: `{ animate door_hinge over 80°..80° once period: 0.5 }`.
 - Two steps cannot overlap. Put lines that run together in one step.
-- **Do not repeat a sequence.** It plays one time, as a clip with a `once` line, and holds its end.
+- **Do not repeat a sequence.** It plays one time, as a clip with a `once` line, and holds its end. The export says in `I-ANIM-ONCE` if a repeat would jump.
 
 ```aitna warns W-ANIM-JUMP
 sequence jumps = [{ animate leg_hinge once period: 1 }, { animate leg_hinge once period: 1 }]    # write `over 90°..0` in step 2

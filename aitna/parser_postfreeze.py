@@ -518,6 +518,11 @@ class Parser:
             raise bad
         return out
 
+    def _no_member(self, name, t):
+        """`left.shoulder` names no axis of this shape."""
+        if self.at_sym(".") and self.peek(1).kind == "IDENT":
+            raise ParseError(vocab.axis_of_instance(name, self.peek(1).val), t.line, t.col)
+
     def parse_poses(self) -> A.Node:
         """`poses NAME = [axis, axis over lo..hi, axis = value]`."""
         t = self.next()  # poses
@@ -532,6 +537,7 @@ class Parser:
             if at.kind != "IDENT":
                 raise bad
             axis = A.PoseAxis(at.line, at.col, name=self.next().val)
+            self._no_member(axis.name, at)
             if self.at_word("over"):
                 self.next()
                 axis.over = self.parse_range()
@@ -581,7 +587,9 @@ class Parser:
     def parse_animate(self) -> A.Node:
         # animate <name> [over] [<range>] [loop|pingpong|once]
         t = self.next()  # animate
-        nm = self.expect_kind("IDENT").val
+        at = self.expect_kind("IDENT")
+        nm = at.val
+        self._no_member(nm, at)
         saw_over = self.at_word("over")
         if saw_over:
             self.next()

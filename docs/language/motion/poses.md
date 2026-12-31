@@ -57,5 +57,6 @@ poses bad = [lift over 0..120°]        # E-ARG: `lift` stops at 90°
 poses bad = [lift, lift = 45°]         # E-ARG: one range or one value for each joint
 poses bad = [arm]                      # E-NAME: no joint has this name
 poses cut = [lift]                     # E-NAME: a set with this name exists
+poses bad = [left.shoulder]            # E-PARSE: this shape cannot name a joint of the shape in `left`; give that joint a param
 poses bad = lift                       # E-PARSE: write a list, `[lift]`
 ```

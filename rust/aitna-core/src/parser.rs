@@ -243,6 +243,9 @@ impl ParseError {
         if let Some(span) = sequence_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::SEQUENCE_SYNTAX.into() };
         }
+        if let Some((span, message)) = member_axis(e.location, toks, spans) {
+            return ParseError::Refused { span, message };
+        }
         if let Some(span) = poses_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::POSES_SYNTAX.into() };
         }
@@ -554,6 +557,24 @@ fn sequence_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span>
         }
     }
     None
+}
+
+/// The failure is at the `.` of `animate left.shoulder`, or of an entry `left.shoulder` of a `poses`.
+fn member_axis(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(Span, String)> {
+    let (Some(Tok::Op { op: Op::Dot, .. }), Some(Tok::Name(axis))) = (toks.get(at), toks.get(at + 1)) else {
+        return None;
+    };
+    let [.., before, Tok::Name(part)] = &toks[..at] else { return None };
+    let entry = matches!(before, Tok::Op { op: Op::LBrack | Op::Comma, .. }) && {
+        let line = toks[..at].iter().rposition(|t| matches!(t, Tok::Newline)).map_or(0, |i| i + 1);
+        let first = toks[line..at].iter().position(|t| matches!(t, Tok::Name("poses")));
+        first.is_some_and(|i| i == 0 || matches!(toks[line + i - 1], Tok::Op { op: Op::LBrace, .. }))
+    };
+    if !entry && !matches!(before, Tok::Name("animate")) {
+        return None;
+    }
+    let (start, end) = spans[at - 1];
+    Some((Span { start, end }, crate::vocab::axis_of_instance(part, axis)))
 }
 
 /// The failure is in a `poses` and between its entries, not in the expression of one: the span of

@@ -1220,15 +1220,26 @@ fn assemble(
                 }
             }
         }
-        let once = animated.iter().filter(|c| c.once).map(|c| c.name.as_str());
-        for name in once.chain(report.material_once.then_some(MATERIAL_ONCE)) {
+        // What a player shows that repeats the clip. The clip of materials moves no node.
+        let repeat = |c: &GltfClip| match c.open_ends()[..] {
+            [] => ". Its last pose is its first one, so a repeat shows no jump".to_string(),
+            [node] => format!(": a repeat jumps back to the first pose (`{node}`)"),
+            [node, ..] => format!(": a repeat jumps back to the first pose (`{node}` and others)"),
+        };
+        let once = animated
+            .iter()
+            .filter(|c| c.once)
+            .map(|c| (c.name.as_str(), repeat(c)));
+        for (name, repeat) in
+            once.chain(report.material_once.then(|| (MATERIAL_ONCE, String::new())))
+        {
             notes.push(serde_json::json!({
                 "code": "I-ANIM-ONCE",
                 "channel": name,
                 "message": format!(
                     "the clip `{}` plays one time and holds its last pose. glTF has no field \
                      for this, so the file states it in the `extras` of the animation \
-                     (`aitna_playback: once`), and the player must not repeat the clip",
+                     (`aitna_playback: once`), and the player must not repeat the clip{repeat}",
                     name
                 ),
             }));

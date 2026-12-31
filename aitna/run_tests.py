@@ -2453,6 +2453,12 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE a set of poses names no joint of an instance"] = ("E-PARSE", """
+s = shape {
+  part a = cube(1)
+  poses q = [a.j]
+}
+""")
 NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
 thing = shape {
   part jib = box(0.02, 0.3, 0.02)

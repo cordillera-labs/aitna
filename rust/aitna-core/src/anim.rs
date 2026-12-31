@@ -3175,6 +3175,32 @@ impl GltfClip {
     pub fn animates(&self) -> bool {
         !self.tracks.is_empty() || !self.parts.is_empty() || !self.shapes.is_empty()
     }
+
+    /// The joints and the parts whose last pose is not their first one: a player that repeats the
+    /// clip shows a jump there. The poses count, and not the values of the channels.
+    pub fn open_ends(&self) -> Vec<&str> {
+        fn apart<const N: usize>(a: &[f64; N], b: &[f64; N]) -> bool {
+            a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6 * x.abs().max(y.abs()).max(1.0))
+        }
+        // `q` and `-q` are one turn
+        let turned = |a: &rigmath::Quat, b: &rigmath::Quat| apart(a, b) && apart(a, &b.map(|x| -x));
+        fn ends<T>(v: &[T]) -> Option<(&T, &T)> {
+            v.first().zip(v.last())
+        }
+        let joints = self.tracks.iter().filter(|t| {
+            t.translation.as_deref().and_then(ends).is_some_and(|(a, b)| apart(a, b))
+                || t.rotation.as_deref().and_then(ends).is_some_and(|(a, b)| turned(a, b))
+        });
+        let parts = (self.parts.iter())
+            .filter(|p| ends(&p.poses).is_some_and(|(a, b)| apart(&a.t, &b.t) || turned(&a.q, &b.q) || apart(&a.s, &b.s)));
+        let shapes = self.shapes.iter().filter(|s| {
+            ends(&s.weights).is_some_and(|(a, b)| a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6))
+        });
+        let mut out: Vec<&str> = joints.map(|t| t.joint.as_str()).collect();
+        out.extend(parts.map(|p| p.part.as_str()));
+        out.extend(shapes.map(|s| s.morph.part.as_str()));
+        out
+    }
 }
 
 /// The node-LOCAL translation + rotation of `j` at DOF `dof`, INCLUDING the

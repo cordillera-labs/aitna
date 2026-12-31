@@ -649,7 +649,7 @@ datum lives, and the field-by-field table are in
   A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
   order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
   and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
-  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  mark `aitna_playback`, and `I-ANIM-ONCE` says if its last pose is its first one. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
   So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
   animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
