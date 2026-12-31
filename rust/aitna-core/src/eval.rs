@@ -5564,7 +5564,7 @@ impl<'a> Env<'a> {
                 let emission_strength = self.mat_num(g("emission_strength"))?;
                 let transmission = self.mat_num(g("transmission"))?;
                 let ior = self.mat_num(g("ior"))?;
-                let alpha = self.mat_num(g("alpha"))?;
+                let alpha = self.mat_scal(g("alpha"))?;
                 let normal = self.mat_tex(g("normal"))?;
                 let flow = self.mat_num(g("flow"))?;
                 let flow_width = self.mat_num(g("flow_width"))?;

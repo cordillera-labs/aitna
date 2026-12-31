@@ -2748,6 +2748,8 @@ fn plain_colour(slot: &aitna_core::finish::Slot) -> [f64; 3] {
     [at(0), at(1), at(2)]
 }
 
+use aitna_core::decal::Place;
+
 /// The decals of a slot, ready to paint: their channels, their pictures, and the raster that
 /// holds them.
 struct DecalPaints {
@@ -2798,43 +2800,39 @@ impl DecalPaints {
 
     /// How much the layer `k` covers: `alpha:` and the alpha of a picture cut the whole decal,
     /// not its colour alone.
-    fn alpha(&self, k: usize, part: (f64, f64)) -> f64 {
-        let p = self.pictures[k].as_ref();
-        self.layers[k].alpha * p.map_or(1.0, |p| p.at(part.0, part.1).1)
+    fn alpha(&self, k: usize, p: &Place) -> f64 {
+        let l = &self.layers[k];
+        let own = self.pictures[k].as_ref();
+        l.scalar(&l.alpha, p) * own.map_or(1.0, |i| i.at(p.part.0, p.part.1).1)
     }
 
     /// The base colour of the layer `k`, and how much it covers.
-    fn base(&self, k: usize, at: (f64, f64), part: (f64, f64)) -> ([f64; 3], f64) {
+    fn base(&self, k: usize, p: &Place) -> ([f64; 3], f64) {
         let l = &self.layers[k];
+        let cover = l.scalar(&l.alpha, p);
         match &self.pictures[k] {
-            Some(p) => {
-                let (c, a) = p.at(part.0, part.1);
-                (c, a * l.alpha)
+            Some(i) => {
+                let (c, a) = i.at(p.part.0, p.part.1);
+                (c, a * cover)
             }
-            None => (l.color.at(at, part), l.alpha),
+            None => (l.at(&l.color, p), cover),
         }
     }
 
     /// The composite of the base colours over `host`.
     fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
-        self.stack
-            .bake(self.size, host, |k, at, part| self.base(k, at, part))
+        self.stack.bake(self.size, host, |k, p| self.base(k, p))
     }
 
     /// The base colours without their host.
     fn colours(&self) -> aitna_core::decal::Sheet {
-        self.stack
-            .sheet(self.size, |k, at, part| self.base(k, at, part))
+        self.stack.sheet(self.size, |k, p| self.base(k, p))
     }
 
     /// The layers of one channel without their host.
-    fn sheet(
-        &self,
-        f: impl Fn(&DecalLayer, (f64, f64), (f64, f64)) -> [f64; 3],
-    ) -> aitna_core::decal::Sheet {
-        self.stack.sheet(self.size, |k, at, part| {
-            (f(&self.layers[k], at, part), self.alpha(k, part))
-        })
+    fn sheet(&self, f: impl Fn(&DecalLayer, &Place) -> [f64; 3]) -> aitna_core::decal::Sheet {
+        self.stack
+            .sheet(self.size, |k, p| (f(&self.layers[k], p), self.alpha(k, p)))
     }
 }
 
@@ -2860,17 +2858,10 @@ impl DecalSheets {
         let mut quiet = MetricSets::default();
         let p = DecalPaints::new(slot, base_dir, texbake::TexRes::Auto, &mut quiet);
         let colour = p.colours();
-        let mr = p.sheet(|l, at, part| {
-            [
-                0.0,
-                l.roughness.scalar(at, part),
-                l.metallic.scalar(at, part),
-            ]
-        });
+        let mr = p.sheet(|l, p| [0.0, l.scalar(&l.roughness, p), l.scalar(&l.metallic, p)]);
         let bumps = p.layers.iter().any(|l| l.normal.is_some());
-        let height = bumps.then(|| {
-            p.sheet(|l, at, part| [l.normal.as_ref().map_or(0.0, |n| n.scalar(at, part)); 3])
-        });
+        let height =
+            bumps.then(|| p.sheet(|l, p| [l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p)); 3]));
         let peak = |c: [f64; 3]| c[0].max(c[1]).max(c[2]);
         let lit = |l: &DecalLayer| match &l.emission {
             DecalPaint::Flat(c) => peak(*c),
@@ -2881,7 +2872,7 @@ impl DecalSheets {
         let textured = slot.tex.iter().any(|(k, _)| k == "emission");
         let emission = (textured || bright > 0.0).then(|| {
             let strength = bright.max(1.0);
-            let light = p.sheet(|l, at, part| l.emission.at(at, part).map(|c| c / strength));
+            let light = p.sheet(|l, p| l.at(&l.emission, p).map(|c| c / strength));
             (light, strength)
         });
         let mut key = Vec::new();
@@ -3285,6 +3276,7 @@ fn solid_at(
             lo,
             span,
             n: t.normal,
+            mark: false,
         }),
     })
 }
@@ -3954,37 +3946,6 @@ enum DecalPaint {
     Tex(aitna_core::texbake::TexNode),
 }
 
-impl DecalPaint {
-    /// The value at the footprint point `at`, in metres. A pattern reads the metres, so its
-    /// `scale:` is repeats for each metre, and an image fills the box of the mark and its
-    /// margin (`bake.py::footprint_socket`). `part` is the point as a part of the half extents.
-    fn at(&self, at: (f64, f64), part: (f64, f64)) -> [f64; 3] {
-        use aitna_core::texbake::{sample_node_at, Sample};
-        let along = |p: f64| 0.5 + 0.5 * p / aitna_core::decal::MARGIN;
-        match self {
-            DecalPaint::Flat(c) => *c,
-            DecalPaint::Tex(n) => {
-                let uv = [along(part.0), along(-part.1)];
-                sample_node_at(
-                    n,
-                    &Sample {
-                        uv,
-                        puv: [at.0, at.1],
-                        solid: None,
-                    },
-                )
-            }
-        }
-    }
-    /// The same on a scalar channel: the luminance of a texture (the slot law, plan §2.5).
-    fn scalar(&self, at: (f64, f64), part: (f64, f64)) -> f64 {
-        match self {
-            DecalPaint::Flat(c) => c[0],
-            tex => aitna_core::texbake::luminance(tex.at(at, part)).clamp(0.0, 1.0),
-        }
-    }
-}
-
 /// The material of one decal, channel by channel. It covers each channel of its host.
 struct DecalLayer {
     color: DecalPaint,
@@ -3993,19 +3954,52 @@ struct DecalLayer {
     emission: DecalPaint,
     /// The height of a `normal:` texture.
     normal: Option<DecalPaint>,
-    /// How much of the host it covers.
-    alpha: f64,
+    /// `alpha:`, how much of the host it covers.
+    alpha: DecalPaint,
+    /// The part below, for a pattern with a `frame:`.
+    below: Option<aitna_core::decal::Below>,
 }
 
 impl DecalLayer {
+    /// The value of the channel `c` at a sample. A pattern reads the metres of the footprint, so
+    /// its `scale:` is repeats for each metre, and an image fills the box of the mark and its
+    /// margin (`bake.py::footprint_socket`). A pattern with a `frame:` reads the part below.
+    fn at(&self, c: &DecalPaint, p: &Place) -> [f64; 3] {
+        use aitna_core::texbake::{sample_node_at, Sample};
+        let along = |p: f64| 0.5 + 0.5 * p / aitna_core::decal::MARGIN;
+        match c {
+            DecalPaint::Flat(c) => *c,
+            DecalPaint::Tex(n) => sample_node_at(
+                n,
+                &Sample {
+                    uv: [along(p.part.0), along(-p.part.1)],
+                    puv: [p.at.0, p.at.1],
+                    solid: self.below.as_ref().map(|b| b.sample(p.below())),
+                },
+            ),
+        }
+    }
+
+    /// The same on a scalar channel: the luminance of a texture (the slot law, plan §2.5).
+    fn scalar(&self, c: &DecalPaint, p: &Place) -> f64 {
+        match c {
+            DecalPaint::Flat(c) => c[0],
+            tex => aitna_core::texbake::luminance(self.at(tex, p)).clamp(0.0, 1.0),
+        }
+    }
+
     fn nodes(&self) -> impl Iterator<Item = &aitna_core::texbake::TexNode> {
-        [&self.color, &self.metallic, &self.roughness, &self.emission]
-            .into_iter()
-            .chain(&self.normal)
-            .filter_map(|p| match p {
-                DecalPaint::Tex(n) => Some(n),
-                DecalPaint::Flat(_) => None,
-            })
+        let all = [
+            &self.color,
+            &self.metallic,
+            &self.roughness,
+            &self.emission,
+            &self.alpha,
+        ];
+        all.into_iter().chain(&self.normal).filter_map(|p| match p {
+            DecalPaint::Tex(n) => Some(n),
+            DecalPaint::Flat(_) => None,
+        })
     }
 }
 
@@ -4049,7 +4043,8 @@ fn decal_layers(
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
             normal: tex("normal"),
-            alpha: d.alpha,
+            alpha: tex("alpha").unwrap_or(DecalPaint::Flat([d.alpha; 3])),
+            below: d.part.clone(),
         });
     }
     layers
@@ -4087,7 +4082,7 @@ fn decal_maps(
 ) -> DecalMaps {
     use aitna_core::decal::{color_image, data_image};
     let (layers, stack, size) = (&paints.layers, &paints.stack, paints.size);
-    let alpha = |k: usize, part: (f64, f64)| paints.alpha(k, part);
+    let alpha = |k: usize, p: &Place| paints.alpha(k, p);
     let same = |p: &DecalPaint, c: [f64; 3]| matches!(p, DecalPaint::Flat(v) if *v == c);
     let host_tex = |key: &str| slot.tex.iter().any(|(k, _)| k == key);
     let num = |key: &str, dflt: f64| {
@@ -4100,15 +4095,11 @@ fn decal_maps(
     let mut maps = DecalMaps::default();
     let differ = |l: &DecalLayer| !same(&l.metallic, [metal; 3]) || !same(&l.roughness, [rough; 3]);
     if !host_tex("metallic") && !host_tex("roughness") && layers.iter().any(differ) {
-        let px = stack.bake(size, [0.0, rough, metal], |k, at, part| {
+        let px = stack.bake(size, [0.0, rough, metal], |k, p| {
             let l = &layers[k];
             (
-                [
-                    0.0,
-                    l.roughness.scalar(at, part),
-                    l.metallic.scalar(at, part),
-                ],
-                alpha(k, part),
+                [0.0, l.scalar(&l.roughness, p), l.scalar(&l.metallic, p)],
+                alpha(k, p),
             )
         });
         maps.mr = Some(add(data_image(size, &px).png()));
@@ -4116,11 +4107,9 @@ fn decal_maps(
     if !host_tex("normal") && layers.iter().any(|l| l.normal.is_some()) {
         let img = stack.bake_normal(
             size,
-            |k, at, part| {
-                layers[k]
-                    .normal
-                    .as_ref()
-                    .map_or(0.0, |n| n.scalar(at, part))
+            |k, p| {
+                let l = &layers[k];
+                l.normal.as_ref().map_or(0.0, |n| l.scalar(n, p))
             },
             alpha,
         );
@@ -4138,11 +4127,9 @@ fn decal_maps(
                 DecalPaint::Flat(c) => m.max(peak(*c)),
                 DecalPaint::Tex(_) => m,
             });
-        let px = stack.bake(size, host.map(|c| c / strength), |k, at, part| {
-            (
-                layers[k].emission.at(at, part).map(|c| c / strength),
-                alpha(k, part),
-            )
+        let px = stack.bake(size, host.map(|c| c / strength), |k, p| {
+            let l = &layers[k];
+            (l.at(&l.emission, p).map(|c| c / strength), alpha(k, p))
         });
         maps.emission = Some((add(color_image(size, &px).png()), strength));
     }

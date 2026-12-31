@@ -7,6 +7,9 @@ a_scale_of_a_number.aitna E-SORT
 a_solid_named_z.aitna CLEAN
 a_transform_of_a_point.aitna E-SORT
 acos_beyond_one.aitna E-CONSTR
+alpha_texture_on_a_decal.aitna CLEAN
+alpha_texture_on_a_part.aitna E-SORT
+alpha_texture_on_a_raised_mark.aitna E-SORT
 anchor_named_head_captures_nothing.aitna CLEAN
 anchor_port_closed_shell.aitna E-CAP
 angle_unit_solid.aitna E-SORT
@@ -199,7 +202,7 @@ fn_value_ret_sort_toplevel.aitna E-SORT
 frame_is_a_tuple.aitna E-SORT
 frame_of_a_texture.aitna CLEAN
 frame_of_an_image.aitna E-ARG
-frame_on_a_decal.aitna E-ARG
+frame_on_a_decal.aitna CLEAN
 frame_on_a_raised_mark.aitna CLEAN
 frame_under_a_chart.aitna E-ARG
 frameset_part_ring.aitna W-FRAMESET-PART
@@ -399,6 +402,7 @@ square_and_plane_name_their_size.aitna CLEAN
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
 stretch_is_zero.aitna E-ARG
+stretch_on_a_decal.aitna E-ARG
 stretch_under_a_chart.aitna E-ARG
 strut_of_a_call.aitna E-ARG
 strut_of_a_named_call.aitna E-ARG
