@@ -1019,6 +1019,10 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
     missing.map(|p| format!("fn `{name}` needs `{p}`. {takes}"))
 }
 
+/// The E-ARG text of a ring that is inside out (`vocab.RING_RADII`).
+pub const RING_RADII: &str = "the inner radius of an `annulus` must be smaller than the \
+    outer one: write `annulus(inner, outer)`";
+
 /// The texts of the errors of `inside:` (`vocab.py`).
 pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \
      A part has one body: write the material that fills it, one with no `inside:`";

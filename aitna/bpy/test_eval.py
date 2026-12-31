@@ -8192,7 +8192,16 @@ def test_bounds_of_a_turned_part():
         ok(f"the top of `{solid}`", abs(got - want) < 1e-9, f"{got} for {want}")
 
 
+def test_annulus_inside_out():
+    """`inner > outer` that the build calculates is E-ARG, and a closed ring is not (AF-494)."""
+    for w, bad in (("0.1", True), ("0.2", False), ("0.3", False)):
+        nodes = parse(f"a = shape {{ param w: length in 0..1 = {w}\n part r = annulus(0.2, w) |> extrude(1) }}")
+        got = IR.compile_ir(nodes[-1], {}, program=nodes).skips
+        ok(f"annulus(0.2, {w})", any("E-ARG" in s for s in got) == bad, str(got))
+
+
 CASES = (
+    test_annulus_inside_out,
     test_mark_of_an_empty_shape,
     test_bounds_of_a_turned_part,
     test_parser,

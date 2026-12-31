@@ -1770,6 +1770,8 @@ class Env:
 
     def _call_annulus(self, n: A.Call):
         a = self._pargs(n, "annulus")
+        if a["inner"] > a["outer"]:          # the face is upside down
+            raise EvalError(f"E-ARG: {_vocab.RING_RADII}")
         return self._prim("annulus", {"inner": self._sx(a["inner"]),
                                       "outer": self._sx(a["outer"])})
 

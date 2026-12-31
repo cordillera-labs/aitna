@@ -101,3 +101,14 @@ fn a_mark_that_paints_nothing_is_not_silent() {
         assert_eq!(lost, want, "{mark}");
     }
 }
+
+/// `inner > outer` that the build calculates is `E-ARG`, and a closed ring is not (AF-494).
+#[test]
+fn an_annulus_is_not_inside_out() {
+    for (w, bad) in [("0.1", true), ("0.2", false), ("0.3", false)] {
+        let got = build(&format!(
+            "a = shape {{ param w: length in 0..1 = {w}\n part r = annulus(0.2, w) |> extrude(1) }}"
+        ));
+        assert_eq!(got.is_err_and(|e| e.contains("E-ARG")), bad, "{w}");
+    }
+}

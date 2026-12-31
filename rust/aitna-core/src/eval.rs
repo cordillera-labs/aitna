@@ -4807,6 +4807,9 @@ impl<'a> Env<'a> {
             "annulus" => {
                 let i = self.parg(pos, named, 0, "inner")?.as_num()?;
                 let o = self.parg(pos, named, 1, "outer")?.as_num()?;
+                if i.f() > o.f() {
+                    return Err(format!("E-ARG: {}", crate::signatures::RING_RADII)); // the face is upside down
+                }
                 prim("annulus", vec![("inner", P::S(i)), ("outer", P::S(o))])
             }
             // `sector radius [a0] [a1]` — a filled pie wedge (`_call_sector`,

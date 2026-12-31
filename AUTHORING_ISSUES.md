@@ -9051,10 +9051,9 @@ ray for each point. The first one is a small change and answers this case. It al
 
 **Kind:** a silent error · both checkers · found with the bounds of AF-463 (2026-12-31)
 
-**STATUS — OPEN.** `annulus(0.2, 0.1) |> extrude(-0.5)` passes `check`. The face of the ring is then upside down, so the extrude goes up and not
-down. An author who writes the outer radius first gets this.
-
-**Proposed fix.** `E-ARG` for two numbers with `inner >= outer`, with the order of the arguments in the message. For a param, the build says it.
+**STATUS — FIXED (2026-12-31).** `annulus(0.2, 0.1) |> extrude(-0.5)` passed `check`. The face of the ring was then upside down, so the extrude
+went up and not down. For two constants, `inner >= outer` is `E-ARG` in both checkers. For a value that the build calculates, `inner > outer` is the same
+error there. A ring that a param closes (`inner = outer`) is an empty shape, and the build takes it.
 
 ## AF-495 — `planar(normal: N) on s` is not on the shape where a boolean cut the farthest point away
 
