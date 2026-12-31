@@ -442,7 +442,7 @@ pub fn mid_depth() -> usize {
 
 /// Is `src` the text of the file that the outermost open compile reads?
 pub(crate) fn in_entry_file(src: &str) -> bool {
-    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| **first == *src))
+    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| std::ptr::eq(&**first, src) || **first == *src))
 }
 
 /// Drop the mint table. The top-level compile entry calls this, so the same
@@ -497,7 +497,7 @@ impl MidScope {
             reset_material_ids();
         }
         MID_DEPTH.with(|d| d.set(d.get() + 1));
-        MID_SRC.with(|s| s.borrow_mut().push(std::rc::Rc::from(src)));
+        MID_SRC.with(|s| s.borrow_mut().push(crate::source_text::shared(src)));
         if let Some(k) = key {
             let scope = MID_KEY.with(|s| {
                 let mut s = s.borrow_mut();

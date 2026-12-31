@@ -144,6 +144,7 @@ mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+mod source_text;
 pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;

@@ -90,7 +90,7 @@ pub(crate) struct FileScope;
 pub(crate) fn push_file(src: &str, path: Option<&str>) -> FileScope {
     FILES.with(|f| {
         f.borrow_mut().push(AuthoringFile {
-            src: std::rc::Rc::from(src),
+            src: crate::source_text::shared(src),
             path: path.map(std::rc::Rc::from),
         })
     });

@@ -7941,3 +7941,14 @@ point of a ball or at the tip of a cone the facets do not lie flat, so two ways 
 missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
 hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
 count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
+## Two worktrees with one `CARGO_TARGET_DIR` can give the wasm of the other tree (2026-12-31)
+
+`build-wasm.sh` copies `$CARGO_TARGET_DIR/wasm32-unknown-unknown/<profile>/aitna_wasm.wasm`. Two worktrees with one folder write the same file there. When cargo
+finds a tree unchanged, it can leave the file of the other tree in that place, with no message. Two bundles with one size to the byte, from two different sources, were the
+sign. Give each worktree a folder of its own, or compare `md5sum` of the two bundles before you compare their times.
+
+## wasm has no fused multiply-add (2026-12-31)
+
+`f64::mul_add` is one instruction on a desktop and a slow function in wasm. `vecnorm::vector_norm` needs the error of a product, and it is in the arc length of each curve. So the
+animation of `speedway` took 10.3 s in wasm and 2.8 s in the command. `vecnorm::product_error` gives the same bits with Dekker's product.
