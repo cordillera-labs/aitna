@@ -1,0 +1,12 @@
+# What a GIWRI run may read from this repository (https://github.com/cordillera-labs/giwri).
+# `tools/ci/python-gate.toml` is the one ritual. A path that is not here is absent in every sandbox.
+giwri_schema = "0.6.0"
+
+[project]
+id = "019b7234-7c1e-7a50-9d55-3f0c1e6a4b21"
+name = "aitna"
+
+[capture]
+include = ["aitna/", "grammar_freeze/", "rust/", "spec/", "ide/test/fixtures/", "tools/ci/"]
+exclude = ["rust/target/"]
+unmapped = "warn"

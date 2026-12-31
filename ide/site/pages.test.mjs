@@ -72,6 +72,21 @@ test("an inner part of the chest says that it changed, and a drawer slides with 
   await page.close();
 });
 
+test("a picture that stands has all its pixels, also when the machine was too slow for them", { timeout: 120_000 }, async () => {
+  const { page, errors } = await open("inlaid_table");
+  const width = () => page.evaluate(() => view().querySelector("canvas").width);
+  const play = (word) => page.evaluate((w) => { const b = view().querySelector(".play"); if (b.getAttribute("aria-label") === w) b.click(); }, word);
+  const all = await page.evaluate(() => Math.round(view().querySelector("canvas").clientWidth * Math.min(2, devicePixelRatio)));
+  await play("Play");
+  // No graphics card draws this page in a test, so the table turns slowly. A fast machine keeps its pixels.
+  await page.waitForTimeout(8000);
+  assert.ok(await width() <= all);
+  await play("Pause");
+  await page.waitForFunction((w) => view().querySelector("canvas").width === w, all, { timeout: 20_000 });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the crate opens in pieces, and another number of pieces breaks it again", async () => {
   const { page, errors } = await open("breakable_crate");
   const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart")?.textContent.replace(/.*apart/, "").trim())?.[1],
@@ -104,6 +119,51 @@ test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120
   let last = 1;
   for (let i = 0; i < 40 && last > 0.01; i++) { await page.waitForTimeout(250); last = off(await picture()); }
   assert.ok(last < 0.01, `${last} of the picture differs: a drawer moved, or the glow stays`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a slider that changes each part gives the glow too", { timeout: 60_000 }, async () => {
+  const { page, built, errors } = await open("bombe_chest");
+  // the share of the picture with the color of the glow
+  const glow = () => page.evaluate(() => {
+    const d = document.querySelector("aitna-view").snapshot(320, 200, "#fff").getContext("2d").getImageData(0, 0, 320, 200).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) n += d[i] - d[i + 2] > 130 && d[i] > 200;
+    return n / (d.length / 4);
+  });
+  const before = await glow();
+  await page.evaluate(() => set("Bulge", 1));
+  await built();
+  let most = 0, last = 1;
+  for (let i = 0; i < 40 && !(most > before + 0.03 && last < before + 0.01); i++) {
+    most = Math.max(most, last = await glow());
+    await page.waitForTimeout(150);
+  }
+  assert.ok(most > before + 0.03, `no glow: ${before} before, ${most} at most`);
+  assert.ok(last < before + 0.01, `the glow stays: ${last}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("the seed of the cracks is a number with its own button", { timeout: 60_000 }, async () => {
+  const { page, errors } = await open("breakable_crate");
+  const row = () => page.evaluate(() => {
+    const el = view().querySelector(".row.seed");
+    return { title: el.querySelector("label").textContent, value: Number(el.querySelector("input").value), rows: view().querySelectorAll(".row.seed").length };
+  });
+  const first = await row();
+  assert.equal(first.rows, 1);
+  const seen = new Set([first.value]);
+  let last = first.value;
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => view().querySelector(".row.seed button").click());
+    const { value } = await row();
+    assert.ok(Number.isInteger(value) && value !== last, `${last} then ${value}`);
+    seen.add(last = value);
+  }
+  await page.waitForFunction(() => /^Broken again in /.test(view().querySelector(".status").textContent), null, { timeout: 40_000 });
+  assert.ok(seen.size > 2);
   assert.deepEqual(errors, []);
   await page.close();
 });

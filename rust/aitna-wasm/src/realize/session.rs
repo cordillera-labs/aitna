@@ -524,6 +524,9 @@ impl BuildSession {
                     }
                 }
             };
+            if let Some(Ok(program)) = &self.prog {
+                env = crate::with_seeds(env, program);
+            }
             crate::relativize_paths(&mut env);
             Ok(env)
         })

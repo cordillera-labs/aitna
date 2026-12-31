@@ -179,10 +179,10 @@ async function open(model, params, current) {
   generation++;
   opened = null;
   const reply = await call("session_open", { source: model.source, path: model.path, params, overlays: {} });
-  if (reply.ok) opened = { model, key, asset: reply.value.asset, moves: false };
+  if (reply.ok) opened = { model, key, asset: { ...reply.value.asset, seeds: reply.value.seeds }, moves: false };
   if (!current()) return null;
   if (!reply.ok) { refuse(model, reply.error); return null; }
-  return reply.value.asset;
+  return opened.asset;
 }
 
 // Make the motion of the session, one message for each compile.
