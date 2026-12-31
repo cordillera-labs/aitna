@@ -2991,6 +2991,10 @@ A param or a result that is declared `Scalar` is not known to be whole: declare 
 computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there, and the build
 refuses a count with a fraction. No count is rounded.
 
+**A seed is a whole number too.** `seed:` of `fracture`, `panel` and `scatter` follows the same rule: `seed: r` with a `ratio` r is
+`E-ARG`, and so are `seed: 0.5` and `seed: -1`. For a param the first repair is its sort, `r: index`, because `floor(r)` of a share
+is one seed. The build uses a computed seed below 0 as it is.
+
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.
 `atan2` and `mod` take exactly two, `hash` one or two, `rand` three or four, and every other

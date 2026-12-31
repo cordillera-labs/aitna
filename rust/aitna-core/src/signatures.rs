@@ -499,14 +499,14 @@ pub(crate) fn number_for_vector(what: &str) -> String {
     )
 }
 
-/// The arguments that count things: `(name, positional slot)` (`vocab.WHOLE_ARGS`).
+/// The arguments that take a whole number, a count or a seed: `(name, positional slot)` (`vocab.WHOLE_ARGS`).
 pub(crate) fn whole_args(head: &str) -> &'static [(&'static str, Option<usize>)] {
     match head {
         "linear" | "ring" | "radial" | "map" | "chain" => &[("count", Some(0))],
-        "scatter" => &[("count", None)],
+        "scatter" => &[("count", None), ("seed", None)],
         "grid" => &[("rows", Some(0)), ("cols", Some(1))],
-        "panel" => &[("rows", None), ("cols", None), ("count", None)],
-        "fracture" => &[("count", None), ("nx", None), ("ny", None), ("nz", None)],
+        "panel" => &[("rows", None), ("cols", None), ("count", None), ("seed", None)],
+        "fracture" => &[("count", None), ("nx", None), ("ny", None), ("nz", None), ("seed", None)],
         "bevel" => &[("segments", None), ("cuts", None)],
         "prism" | "ngon" => &[("sides", Some(0))],
         "steps" => &[("", Some(0))],

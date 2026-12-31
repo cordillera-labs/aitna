@@ -9287,6 +9287,11 @@ m.span,
     /// count. The sorts `count` and `index` are the proof, so each value that gets one is checked
     /// too. `ty` is the type of `e`, if the caller has it.
     fn check_whole(&mut self, said: &str, e: &Expr, ty: Option<&Type>) {
+        self.check_whole_or(said, e, ty, None);
+    }
+
+    /// `own` is the declaration that repairs `e`, if the caller knows it.
+    fn check_whole_or(&mut self, said: &str, e: &Expr, ty: Option<&Type>, own: Option<Loose>) {
         let msg = match self.plain_number(e, 0) {
             Some(v) => not_whole(said, v),
             None => {
@@ -9294,7 +9299,7 @@ m.span,
                 if units::integral(&ty) || ty.sort != ANY && !is_numeric(&ty.sort) {
                     return;
                 }
-                let loose = self.loose(e, 0);
+                let loose = own.or_else(|| self.loose(e, 0));
                 if ty.sort == ANY && loose.is_none() {
                     return; // another error
                 }
@@ -9468,7 +9473,14 @@ m.span,
             self.check_distances(h, head.span, pos, named, &words);
             for &(name, i) in whole_args(h) {
                 let Some(e) = named_get(named, name).or_else(|| pos.get(i?)) else { continue };
-                self.check_whole(&whole_slot(h, name), e, None);
+                // `floor` of a share is one seed, so the repair of a param is its sort
+                let own = match &e.kind {
+                    ExprKind::Name(id) if name == "seed" => {
+                        self.lookup(id).filter(|(form, _)| matches!(*form, "param" | "arg")).map(|_| Loose::Param(id.clone()))
+                    }
+                    _ => None,
+                };
+                self.check_whole_or(&whole_slot(h, name), e, None, own);
             }
         }
         // The stamping family's `by:` seat selector (§C) takes a BARE port name:

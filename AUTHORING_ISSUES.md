@@ -8095,3 +8095,13 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 
 Eight programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding.
+
+## AF-456 — a seed with a fraction passes the checker
+
+**Kind:** a check that is not made · both checkers · found 2026-12-31
+
+**STATUS — FIXED (RULED 2026-12-31).** See DECISIONS, "A seed is a whole number".
+
+`param r: ratio in 0..1` with `fracture(count: 4, seed: r)` passed `aitna check`, and each value of the slider gave an unrelated pattern.
+`seed:` of `fracture`, `panel` and `scatter` now follows the rule of a count (AF-447). One program needed an edit: `fracture_probe` had
+`seed: 2.5`, a test that the fraction stays, and it has `seed: 2` now. No program has a seed below 0.

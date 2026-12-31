@@ -2425,7 +2425,8 @@ x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → s
 so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index -> … }` for
 per-copy variation: `cube(rand(0.1, 0.25, i, 2)) |> move((rand(-0.5, 0.5, i, 0), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
-NOT an animatable channel.
+NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
+and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
 **Mesh quality is a RENDER flag, not source.** `blender -P render.py -- FILE OUT
 --quality preview|standard|fine [--tess-scale F]` (and `transpile.py`'s

@@ -1514,6 +1514,21 @@ BOUNDARY = [
     ("fn_param_with_no_whole_sort",
      "fn row(n: Scalar): Group = linear(count: 2 * n, offset: (1, 0, 0)) of { cube(0.1) }\n"
      "s = shape {\n  part a = row(3)\n}\n", "E-ARG"),
+    ("whole_seeds",
+     "fn part_of(x: ratio): Group = cube(1) |> fracture(count: 4, seed: x)\n"
+     "s = shape {\n  param r: ratio in 0..1 = 0\n  param n: count in 1..9 = 5\n  param a: angle in 0..1 = 0\n"
+     "  let block: Solid = cube(1)\n"
+     "  part b = block |> fracture(count: 4, seed: r)\n  part c = block |> fracture(count: 4, seed: 0.5)\n"
+     "  part d = block |> fracture(count: 4, seed: n / 2)\n  part e = block |> fracture(count: 4, seed: -1)\n"
+     "  part f = block |> panel(dist: voronoi, count: 4, seed: a) on (planar(normal: (0, 0, 1)) on block)\n"
+     "  part g = scatter(count: 4, seed: 2 * r) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }\n"
+     "  break b with: fracture(count: 4, seed: r)\n}\n", "E-ARG"),
+    ("whole_seeds_accepted",
+     "s = shape {\n  param k: index in 0..9 = 0\n  param n: count in 1..9 = 5\n  param r: ratio in 0..1 = 0\n"
+     "  let block: Solid = cube(1)\n"
+     "  part b = block |> fracture(count: 4, seed: k)\n  part c = block |> fracture(count: 4, seed: 2 * n + 1)\n"
+     "  part d = block |> fracture(count: 4, seed: floor(9 * r))\n  part e = block |> fracture(count: 4, seed: 7)\n"
+     "  part g = scatter(count: 4, seed: k + 1) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }\n}\n", "CLEAN"),
     ("whole_counts_accepted",
      "fn when(a: index, k: index): count = max(0, 1 - abs(a - k))\n"
      "fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1 * k) }\n"

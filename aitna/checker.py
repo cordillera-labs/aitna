@@ -2827,12 +2827,15 @@ class Checker:
         for name, i in vocab.WHOLE_ARGS.get(h, ()):
             n = e.named.get(name) or (e.pos[i] if i is not None and i < len(e.pos) else None)
             if n is not None:
-                self._check_whole(vocab.whole_slot(h, name), n)
+                b = self.lookup(n.id) if name == "seed" and isinstance(n, A.Name) else None
+                # `floor` of a share is one seed, so the repair of a param is its sort
+                self._check_whole(vocab.whole_slot(h, name), n,
+                                  loose=("param", n.id) if b is not None and b[0] in ("param", "arg") else None)
 
-    def _check_whole(self, said: str, n, t=None):
+    def _check_whole(self, said: str, n, t=None, loose=None):
         """E-ARG for an expression that is not known to be whole, where `said` expects a count.
         The sorts `count` and `index` are the proof, so each value that gets one is checked too.
-        `t` is the type of `n`, if the caller has it."""
+        `t` is the type of `n`, if the caller has it, and `loose` the declaration that repairs it."""
         v = self._plain_number(n)
         if v is None and t is None:
             t = self._infer_quiet(n)
@@ -2841,7 +2844,7 @@ class Checker:
         elif _units.integral(t) or t.sort not in (*NUMERIC, "Any"):
             return
         else:
-            loose = self._loose(n)
+            loose = loose or self._loose(n)
             if t.sort == "Any" and loose is None:
                 return                      # another error
             msg = vocab.maybe_fraction(said, _picks.text_of(n), loose)
