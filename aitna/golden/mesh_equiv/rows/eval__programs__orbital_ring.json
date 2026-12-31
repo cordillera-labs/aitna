@@ -1,0 +1,8 @@
+{
+  "baked": "249a44106338c8d9:ded778bee6df6a72d5c9a0be5087d298c37f41463c9175b553aef8665fcedac0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ded778bee6df6a72d5c9a0be5087d298c37f41463c9175b553aef8665fcedac0",
+  "rel": "aitna/eval/programs/orbital_ring.aitna"
+}

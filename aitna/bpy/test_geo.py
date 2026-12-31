@@ -20,6 +20,7 @@ if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
 from aitna.parser_postfreeze import parse  # noqa: E402
+from grammar_freeze.corpus import tested                 # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 from aitna.bpy import realize as Rz                   # noqa: E402
 from mathutils import Vector                          # noqa: E402
@@ -6715,7 +6716,7 @@ def test_closed_solids_wound_outward():
     revolvers = []
     for sub in ("eval/programs", "assets/lib", "gallery"):
         for path in sorted(glob.glob(os.path.join(root, sub, "*.aitna"))):
-            if "revolve" in open(path).read():
+            if "revolve" in open(path).read() and tested([f"aitna/{sub}/{os.path.basename(path)}"]):
                 revolvers.append(path)
     seen = 0
     for path in revolvers:

@@ -1,0 +1,24 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "feet",
+    "handle",
+    "side_named__arm",
+    "side_named__tip",
+    "side_passed__arm",
+    "side_passed__tip",
+    "side_plain__arm",
+    "side_plain__tip",
+    "table",
+    "wheel_tool__foot_ring",
+    "wheel_tool__pin",
+    "wheel_tool__wheel"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/pick_probe.aitna",
+  "shape": "pick_probe",
+  "tier": "mechanism"
+}
