@@ -378,6 +378,8 @@ class Parser:
                 raise ParseError("unterminated shape body", t.line, t.col)
             if self._at_clip():
                 body += self.parse_clip()
+            elif self.at_word("sequence") and self.peek(1).kind == "IDENT":
+                body += self.parse_sequence()
             else:
                 body.append(self.parse_shape_stmt())
             self._end_stmt()
@@ -461,10 +463,45 @@ class Parser:
         if self.peek().kind != "IDENT":
             raise bad
         name = self.next().val
-        for sym in "={":
+        if not self.at_sym("="):
+            raise bad
+        self.next()
+        return self._clip_lines(name, t, bad)
+
+    def parse_sequence(self) -> List[A.Node]:
+        """`sequence NAME = [clip, { animate … }]`: the lines of the steps with no name, and the statement."""
+        t = self.next()  # sequence
+        bad = ParseError(vocab.SEQUENCE_SYNTAX, t.line, t.col)
+        out, st = [], A.SequenceStmt(t.line, t.col, name=self.next().val)
+        for sym in "=[":
             if not self.at_sym(sym):
                 raise bad
             self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if self.at_sym("{"):
+                name = vocab.step_name(len(st.steps) + 1, st.name)
+                out += self._clip_lines(name, at, bad)
+            elif at.kind == "IDENT":
+                name = self.next().val
+            else:
+                raise bad
+            st.steps.append(name)
+            st.steps_at.append((at.line, at.col))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not st.steps:
+            raise bad
+        return [*out, self._finish(st)]
+
+    def _clip_lines(self, name, t, bad) -> List[A.Node]:
+        """`{ animate … }`: the lines of the clip `name`, which starts at the token `t`."""
+        if not self.at_sym("{"):
+            raise bad
+        self.next()
         out = []
         self._skip_newlines()
         while not self.at_sym("}"):

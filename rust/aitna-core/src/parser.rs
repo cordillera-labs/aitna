@@ -240,6 +240,9 @@ impl ParseError {
         if let Some(span) = clip_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::CLIP_SYNTAX.into() };
         }
+        if let Some(span) = sequence_fault(e.location, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::SEQUENCE_SYNTAX.into() };
+        }
         if let Some(span) = cracks_missing(&e, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
         }
@@ -513,6 +516,41 @@ fn clip_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
         }
     }
     (at < toks.len() && !matches!(toks[line], Tok::Name("animate"))).then_some(span)
+}
+
+/// The lines of `clip`.
+fn in_clip(mut lines: Vec<Stmt>, clip: &crate::ast::Clip) -> Vec<Stmt> {
+    for st in &mut lines {
+        if let StmtKind::Animate { clip: c, .. } = &mut st.kind {
+            *c = Some(clip.clone());
+        }
+    }
+    lines
+}
+
+/// The failure is in a `sequence`, and not in one of its `animate` lines: the span of the word.
+fn sequence_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let mut depth = 0;
+    let mut line = at;
+    for i in (0..at.min(toks.len())).rev() {
+        match &toks[i] {
+            Tok::Op { op: Op::RBrack | Op::RBrace, .. } => depth += 1,
+            Tok::Op { op: Op::LBrack | Op::LBrace, .. } => {
+                if depth == 0 && line == at {
+                    line = i + 1;
+                }
+                depth -= 1;
+            }
+            Tok::Newline if depth == 0 && line == at => line = i + 1,
+            _ => {}
+        }
+        let head = i == 0 || matches!(toks[i - 1], Tok::Newline | Tok::Op { op: Op::LBrace, .. });
+        if head && depth <= 0 && matches!(toks[i], Tok::Name("sequence")) && matches!(toks.get(i + 1), Some(Tok::Name(_))) {
+            let (start, end) = spans[i];
+            return (!matches!(toks.get(line), Some(Tok::Name("animate"))) || line == i + 4).then_some(Span { start, end });
+        }
+    }
+    None
 }
 
 /// The failure is in a statement that starts with `breakable`, or with a `break` that has no
@@ -809,6 +847,7 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<(u32, Misplaced)>) {
                 walk_dof_for_applied_value(d, hits);
             }
         }
+        StmtKind::Sequence { .. } => {}
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
@@ -1502,21 +1541,37 @@ peg::parser! {
             / part_stmt() / anchor_stmt() / surface_stmt()
             / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
-        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:shape_stmt() { vec![s] }
+        rule shape_item() -> Vec<Stmt> = clip_stmt() / sequence_stmt() / s:shape_stmt() { vec![s] }
 
         // `clip` is no reserved word. Its lines are statements of the body (`ast::Clip`).
         rule clip_stmt() -> Vec<Stmt> =
-            lo:position!() kw("clip") name:name_t() op(Op::Eq) op(Op::LBrace) nls()
-            lines:(animate_stmt() ++ nl1()) nls() op(Op::RBrace) {
+            lo:position!() kw("clip") name:name_t() op(Op::Eq) lines:clip_lines() {
                 let clip = crate::ast::Clip { name: name.to_string(), at: span_of(spans, lo, lo + 1).start };
-                let mut lines = lines;
-                for st in &mut lines {
-                    if let StmtKind::Animate { clip: c, .. } = &mut st.kind {
-                        *c = Some(clip.clone());
-                    }
-                }
-                lines
+                in_clip(lines, &clip)
             }
+
+        rule clip_lines() -> Vec<Stmt> =
+            op(Op::LBrace) nls() lines:(animate_stmt() ++ nl1()) nls() op(Op::RBrace) { lines }
+
+        // `sequence` is no reserved word.
+        rule sequence_stmt() -> Vec<Stmt> =
+            lo:position!() kw("sequence") name:name_t() op(Op::Eq) op(Op::LBrack)
+            list:(step() ++ op(Op::Comma)) op(Op::Comma)? op(Op::RBrack) hi:position!() {
+                let mut body = Vec::new();
+                let mut steps = Vec::new();
+                for (k, (at, clip, lines)) in list.into_iter().enumerate() {
+                    let clip = clip.unwrap_or_else(|| crate::vocab::step_name(k + 1, name));
+                    let step = crate::ast::Clip { name: clip, at: span_of(spans, at, at + 1).start };
+                    body.extend(in_clip(lines, &step));
+                    steps.push(step);
+                }
+                body.push(StmtKind::Sequence { name: name.to_string(), steps }.spanned(span_of(spans, lo, hi)));
+                body
+            }
+
+        rule step() -> (usize, Option<String>, Vec<Stmt>) =
+            at:position!() name:name_t() { (at, Some(name.to_string()), Vec::new()) }
+            / at:position!() lines:clip_lines() { (at, None, lines) }
 
         rule shape_def() -> Stmt =
             lo:position!() name:name_t() op(Op::Eq) kw("shape") op(Op::LBrace) nls()

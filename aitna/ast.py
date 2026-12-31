@@ -167,6 +167,15 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
 
 
 @dataclass
+class SequenceStmt(Node):          # sequence NAME = [clip, { animate … }, …]
+    name: str = ""
+    # The name of the clip of each step. The lines of a step with no name stand in the body
+    # before this statement, and their clip is `vocab.step_name(k, name)`.
+    steps: List[str] = field(default_factory=list)
+    steps_at: List[Tuple[int, int]] = field(default_factory=list)   # the line and column of each step
+
+
+@dataclass
 class PartStmt(Node):
     name: str = ""
     expr: Node = None

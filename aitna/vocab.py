@@ -781,7 +781,7 @@ CODES = {
         I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
         I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
         N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
-        W-ALTERNATE W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
+        W-ALTERNATE W-ANIM-DEAD W-ANIM-JUMP W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
     "standard": """
@@ -1207,22 +1207,63 @@ def arg_sort_error(kind, name, param, ann, sort):
 CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
                "`clip wave = { animate swing once period: 2 }`")
 
+SEQUENCE_SYNTAX = ("a sequence is `sequence NAME = [ … ]`, a list of clips that play one after the other. A step is the "
+                   "name of a clip or a block of `animate` lines: `sequence grab = [close, { animate arm once period: 1 }]`")
+
+
+def step_name(k, sequence):
+    """The clip of the lines of step `k` (from 1) of `sequence`, when the step has no name. The name of
+    a clip has no space, so the two are never mixed up."""
+    return f"step {k} of {sequence}"
+
+
+def clip_words(clip):
+    """A clip in a message: "the clip `lift`", or "step 2 of `extend`"."""
+    head, of, sequence = clip.rpartition(" of ")
+    return f"{head}{of}`{sequence}`" if of else f"the clip `{clip}`"
+
+
 # The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 CLIP_NAMES = ("loop", "once", "material", "material_once")
 
 
 def clip_name_error(name):
     return (f"the name `{name}` belongs to the motion outside each clip in the exported file. Give "
-            f"this clip another name")
+            f"it another name")
 
 
 def clip_again(name):
     return f"two clips have the name `{name}`. Put their lines in one block, or rename one of them"
 
 
+def sequence_again(name):
+    return f"a clip or a sequence of this shape has the name `{name}` already. Give this one another name"
+
+
+def sequence_in_sequence(name):
+    return f"`{name}` is a sequence, and a step is a clip. Write the clips of `{name}` in this list"
+
+
+def no_clip(name, clips):
+    """A step names no clip of the shape."""
+    have = f" The clips are {', '.join(f'`{c}`' for c in clips)}" if clips else ""
+    return f"no clip of this shape has the name `{name}`.{have}"
+
+
+def step_without_end(clip):
+    return (f"{clip_words(clip)} repeats, so it has no end and the next step never starts. Write `once` on the line "
+            f"that ends the step")
+
+
+def sequence_jump(sequence, channel, k0, held, k, start):
+    """W-ANIM-JUMP: step `k` starts `channel` at another value than step `k0` left it at."""
+    return (f"in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held:g}, and step {k} starts it at "
+            f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}")
+
+
 def clip_and_outside(name, clip, other, what):
     """A line of a clip, and a line outside each clip that moves the same thing."""
-    return (f"animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside "
+    return (f"animate '{name}' in {clip_words(clip)} moves {what}, and the line `animate {other}` outside "
             f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
             f"motions. Put that line in each clip that needs it, or remove it")
 

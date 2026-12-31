@@ -224,6 +224,10 @@ impl PartialEq for Clip {
     }
 }
 
+/// One step of a `sequence`: the clip that it plays. The lines of a step with no name stand in the
+/// body before the statement, and their clip is `vocab::step_name`.
+pub type Step = Clip;
+
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
@@ -313,6 +317,11 @@ pub enum StmtKind {
         /// The clip that holds the line, or `None` outside each clip.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clip: Option<Clip>,
+    },
+    /// `sequence NAME = [clip, { animate … }]`: clips that play one after the other.
+    Sequence {
+        name: String,
+        steps: Vec<Step>,
     },
     Import {
         path: String,

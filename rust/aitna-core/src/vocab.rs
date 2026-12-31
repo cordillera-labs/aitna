@@ -161,23 +161,67 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 /// The texts of the errors of `break` (`vocab.py`).
 pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
      `clip wave = { animate swing once period: 2 }`";
+pub(crate) const SEQUENCE_SYNTAX: &str = "a sequence is `sequence NAME = [ … ]`, a list of clips that play one after \
+     the other. A step is the name of a clip or a block of `animate` lines: \
+     `sequence grab = [close, { animate arm once period: 1 }]`";
+/// The clip of the lines of step `k` (from 1) of `sequence`, when the step has no name. The name of a
+/// clip has no space, so the two are never mixed up.
+pub(crate) fn step_name(k: usize, sequence: &str) -> String {
+    format!("step {k} of {sequence}")
+}
+/// A clip in a message: "the clip `lift`", or "step 2 of `extend`".
+pub(crate) fn clip_words(clip: &str) -> String {
+    match clip.rsplit_once(" of ") {
+        Some((step, sequence)) => format!("{step} of `{sequence}`"),
+        None => format!("the clip `{clip}`"),
+    }
+}
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
 pub(crate) fn clip_name_error(name: &str) -> String {
     format!(
         "the name `{name}` belongs to the motion outside each clip in the exported file. Give \
-         this clip another name"
+         it another name"
     )
 }
 pub(crate) fn clip_again(name: &str) -> String {
     format!("two clips have the name `{name}`. Put their lines in one block, or rename one of them")
 }
+pub(crate) fn sequence_again(name: &str) -> String {
+    format!("a clip or a sequence of this shape has the name `{name}` already. Give this one another name")
+}
+pub(crate) fn sequence_in_sequence(name: &str) -> String {
+    format!("`{name}` is a sequence, and a step is a clip. Write the clips of `{name}` in this list")
+}
+/// A step names no clip of the shape.
+pub(crate) fn no_clip(name: &str, clips: &[&str]) -> String {
+    let have = clips.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ");
+    let have = if clips.is_empty() { have } else { format!(" The clips are {have}") };
+    format!("no clip of this shape has the name `{name}`.{have}")
+}
+pub(crate) fn step_without_end(clip: &str) -> String {
+    format!(
+        "{} repeats, so it has no end and the next step never starts. Write `once` on the line \
+         that ends the step",
+        clip_words(clip)
+    )
+}
+/// W-ANIM-JUMP: step `k` starts `channel` at another value than the step before left it at. `held`
+/// is the number of that step, and the value.
+pub(crate) fn sequence_jump(sequence: &str, channel: &str, held: (usize, &str), k: usize, start: &str) -> String {
+    let (k0, held) = held;
+    format!(
+        "in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held}, and step {k} starts it at \
+         {start}. A clip starts at the first value of its range, so write `over {held}..…` in step {k}"
+    )
+}
 /// A line of a clip, and a line outside each clip that moves the same thing.
 pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
     format!(
-        "animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside \
+        "animate '{name}' in {} moves {what}, and the line `animate {other}` outside \
          the clips moves it too. A player runs the lines outside under each clip, so it would get two \
-         motions. Put that line in each clip that needs it, or remove it"
+         motions. Put that line in each clip that needs it, or remove it",
+        clip_words(clip)
     )
 }
 /// Two clips of the assembly whose names in the file are equal. A path is the instances from the
