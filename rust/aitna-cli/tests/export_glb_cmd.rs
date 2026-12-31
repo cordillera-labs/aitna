@@ -537,7 +537,11 @@ fn an_error_names_the_line_and_holds_no_dump() {
             "cube(pivot((0, 0, 1)))",
             "expected a number, got a Frame",
         ),
-        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+        (
+            "chart",
+            "cube(0.1) |> move(cube(1) @ (0.5, 0.5))",
+            "this is a Solid",
+        ),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");

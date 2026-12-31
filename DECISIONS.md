@@ -6720,6 +6720,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6739,6 +6741,17 @@ the cases that they know, because there the message names the expression.
 - **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
+
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
@@ -6788,3 +6801,19 @@ Draws and size, measured 2026-12-31:
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
 | `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.

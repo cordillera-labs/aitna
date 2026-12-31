@@ -25,6 +25,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from aitna import ast as A
+from aitna.vocab import kind_name
 
 _WORD_OP = {'union': '∪', 'difference': '∖', 'intersect': '∩'}
 
@@ -228,7 +229,7 @@ def _dof_p(d):
         return None
     if d[0] == 'dof-expr':
         return ('dof-expr', d[1], canon_peg(d[2]))
-    return ('dof', d[1], d[2] or None, _dom_p(d[3]), _opt_p(d[4]))
+    return ('dof', d[1], d[2] and kind_name(d[2]) or None, _dom_p(d[3]), _opt_p(d[4]))
 
 
 def canon_peg_stmt(t):
@@ -240,7 +241,7 @@ def canon_peg_stmt(t):
     if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
     if tag == 'fn':     return ('fn', t[1], tuple(
         (p[0], canon_peg(p[2])) if len(p) > 2 else p[0] for p in t[2]), canon_peg(t[-1]))
-    if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
+    if tag == 'param':  return ('param', t[1], t[2] and kind_name(t[2]) or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'animate':
         return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]), _opt_p(t[6]))
