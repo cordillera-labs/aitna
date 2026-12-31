@@ -32,8 +32,8 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 
 ## 2026-12-31 — the quality of an export (branch `feat/export-quality`)
 
-[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI and the
-Blender names are built. Next: the export panel of the editor.
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
+Blender names and the export panel of the editor are built.
 
 **Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
 a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens

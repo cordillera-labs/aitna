@@ -234,6 +234,7 @@ pub fn realize_glb_with_overlays(
     profile: Option<String>,
     keys_json: Option<String>,
     texture_size: Option<u32>,
+    quality: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -252,6 +253,15 @@ pub fn realize_glb_with_overlays(
             Ok(k) => k,
             Err(e) => return fail(e),
         };
+        let quality = quality.as_deref().unwrap_or("standard");
+        let Some(quality) = Quality::of(quality) else {
+            return fail(format!(
+                "the quality must be low, standard, or high, not {quality:?}"
+            ));
+        };
+        if cfg!(not(feature = "editor")) && quality != Quality::Standard {
+            return fail("this bundle makes the quality standard only".into());
+        }
         let (base_dir, resolver) = match workspace(path, overlays_json) {
             Ok(w) => w,
             Err(e) => return fail(e),
@@ -266,7 +276,7 @@ pub fn realize_glb_with_overlays(
             prof,
             texture_size,
             keys,
-            Quality::Standard,
+            quality,
         )
     })
 }
@@ -1295,7 +1305,8 @@ fn assemble(
             .iter()
             .map(|(p, why)| serde_json::json!({ "part": p, "reason": why }))
             .collect();
-        review["quality"] = serde_json::json!({ "error": d.eps, "standard_parts": plain });
+        review["quality"] =
+            serde_json::json!({ "name": d.name(), "error": d.eps, "standard_parts": plain });
     }
     // The CAPABILITY REPORT: what this output requires of its consumer (the
     // DECISIONS contract). `extensions` is what the file declares in

@@ -69,6 +69,8 @@ A curve in the program is exact, and a mesh has flat triangles. **`--quality`** 
 - The form stays. A part keeps the mesh of `standard` when the other one would have a hole, fall into other pieces, get a narrower `round`,
   go into another part by more than the error of the quality, or come into one plane with a face of another part. So does a part whose size moves in a clip. The command names each one and says why.
 - `low` and `high` compare the new mesh with `standard`, so they take more time than `standard`.
+- The export panel of the editor has the same choice: **Mesh quality**. A browser gives the export one core, so `low` and `high` take about two times
+  as long there. The view on the screen stays at `standard`.
 
 ## Few draws
 

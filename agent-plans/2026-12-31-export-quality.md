@@ -1,8 +1,7 @@
 # Quality of an export: one visible error, `low`, `standard` and `high`
 
-**Status: BUILT for the kernel, the CLI and the Blender names (2026-12-31).** The names, the default and "one error, not a
-count" are RULED (§1). The two numbers of R1 are RULED: they are two constants in `detail.rs`. The export panel of the
-editor is not built. §3 has the measurements of the prototype, and §9 the ones of the build.
+**Status: BUILT (2026-12-31).** The names, the default and "one error, not a
+count" are RULED (§1). The two numbers of R1 are RULED: they are two constants in `detail.rs`. §3 has the measurements of the prototype, and §9 the ones of the build.
 
 This plan is Part 2 of [2026-12-28-engine-ready-export.md](2026-12-28-engine-ready-export.md). The rule that a form
 does not depend on its samples is in [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md).
