@@ -8783,15 +8783,14 @@ parts that move. One compile could give those poses at all keys too, because eac
 
 **Kind:** a refusal with no cause in the model, and too many keys · Rust exporter · found with AF-468 (2026-12-31)
 
-**STATUS — FIXED for the size (2026-12-31), OPEN for the place: it waits for a ruling.** A quick phase such as
+**STATUS — FIXED (2026-12-31).** A quick phase such as
 `min(1, max(0, (q - 0.2) / 0.3))` starts and ends with a corner: the speed changes at once. No straight way between two even keys follows it.
 
 - **The size of a part.** The fit of the morph targets halves the spans that are too far off, three times at most. A corner needs more
   rounds, and each one costs one key there. So the fit goes on while the number of such spans does not grow. Before, the export stopped
   with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
-- **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
-  such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
-  of the corpus has such a part.
+- **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
+  such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".
 
 ## AF-483 — the paint on the round wall of a turned part goes to the caps
 
@@ -8977,6 +8976,56 @@ one is this.
 `night_runner`, `planetary_gearbox`, `stewart_platform`). One pattern through two mirrored halves would change 8. A plain `|> move` or turn that carries its
 grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
 face between two spaces is stretched.
+
+## AF-463 — a mark vanishes from a turned part that a boolean trims, with no message
+
+**Kind:** a silent error · Rust kernel; the reference is not tested · found with the marks of the strike craft (2026-12-31)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+a = shape {
+  # a wedge that is turned until its top is level
+  part p = (polygon([(0, 0), (2, 0), (2, 0.2), (0, 0.3)]) |> extrude(1) |> rotx(0.25◌) |> roty(-atan2(0.05, 1), about: origin)) ∩ box((0.3, -0.9, -1), (1.9, -0.1, 1))
+  surface top = planar(normal: (0, 0, 1)) on p
+  surface m = quad(0.3, 0.3) on top @ center
+  finish p with: material(base_colour: (0.2, 0.4, 0.2))
+  finish m with: material(base_colour: (0.8, 0.02, 0.02))
+}
+```
+
+`check` gives no diagnostic, the export succeeds, and the GLB has no mark. With `0.2997` in place of the last `1` of the box,
+which is just above the real top, the mark is there.
+
+**The cause.** `planar_on_solid` (`chart.rs`) puts the plane of the face at the side of the box round the part. That box is an estimate: it
+turns the box of the wedge and not the wedge, so it is 0.1 too high here. `select::on_plane` then finds no triangle near the plane. A smaller
+error moves the mark from its place, or drops it from some of the triangles.
+
+**Proposed fix.** Take the plane and the extent from the real vertices of the part. Until then, a mark that paints no triangle must be a warning.
+
+## AF-474 — a `∪` with an empty shape loses the sort, and the mark vanishes
+
+**Kind:** a silent error in a layout, an export error in the other form · Rust kernel; the reference is not tested · found with the marks of
+the strike craft (2026-12-31)
+
+**STATUS — OPEN, untriaged.**
+
+```aitna
+fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })
+a = shape {
+  part p = box((-0.05, 0, 0), (0.05, 6, 2))
+  surface s = planar(normal: (1, 0, 0)) on p
+  surface m = linear(count: 1, offset: 0.1) on s of { some(0) ∪ disc(0.2) }      # no mark in the GLB, and no message
+  finish m with: material(base_colour: (0.8, 0.02, 0.02))
+}
+```
+
+`surface m = (some(0) ∪ disc(0.2)) on s @ center` passes `check` too, and the export stops with "`… on …` has no meaning in this
+position". `disc(0.2) ∖ some(0)` is correct, and so is the union when `some` has one copy. A `let empty: Surface = …` in the body of
+the shape repairs it, and a `let` in the body of a `fn` does not.
+
+**Proposed fix.** An empty `weld` has the sort that its place asks for, so `∅ ∪ x = x`. A layout of a shape that is no flat shape must
+be an error, as in the other form.
 
 ## AF-493 — the loss of a texture does not know that the surface is dark or behind glass
 
