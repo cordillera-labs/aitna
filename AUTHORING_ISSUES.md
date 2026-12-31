@@ -6553,7 +6553,16 @@ chest and got four equal reviews. Only the equal text showed that no setting was
 
 **Kind:** a trap in the export · found with `bombe_chest` (2026-12-29)
 
-**STATUS — OPEN.** The two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
+**STATUS — FIXED (2026-12-31), in both kernels.** A chart whose pieces lie apart is cut at the empty strips between
+them, and the cut stays only when the raster gets finer or smaller by it. The repro below has texels of 0.22 mm now, as the two
+parts have. A cut never goes through a face, so it makes no seam. Held by `far_pieces_of_a_part_are_charts_of_their_own`
+(`atlas.rs`) and `rp_far_pieces` (render parity).
+
+One chart also held two surfaces that do not touch and that lie side by side in its plane, and a filter read one in the other
+(AF-476). One chart now holds two surfaces only when the margins of both fit between them. Triangles that share a corner of the mesh are
+one surface. Held by `surfaces_that_do_not_touch_keep_their_margins`.
+
+The finding: the two sides of a drawer were one part: two boards of 12 mm, 0.77 m apart. `Atlas::layout`
 groups the triangles by the part and by the axis of the normal. So the faces of the two boards that point up share one
 chart, and that chart spans the empty 0.77 m. With `--texel-size 0.2mm` the raster stopped at 4096 px, and
 its texels were 0.59 mm. With a part for each board, and the same surface, they are 0.24 mm.
@@ -6566,7 +6575,7 @@ as two parts: 0.22 mm.
 The texture work takes this as a change of its own, after the repair of Blender's atlas and the budget rule. It
 changes `aitna/bpy/bake.py` too. No lint is necessary then.
 
-**Work-around.** Make a part for each piece.
+**Work-around in 0.2.0.** Make a part for each piece.
 
 ---
 
@@ -8843,11 +8852,10 @@ texels, and not the pattern. So a patch of rust that crosses the line showed a s
 Each margin texel now takes the triangle beside it, and the bake evaluates the pattern in the plane of that triangle, past its edge.
 `Atlas::skirt` and `bake.py::_skirt` are the twins. The layout, the sizes and each texel inside a chart stay as they were.
 
-**What stays.** One chart can hold two surfaces that do not touch: all triangles of a part that face one way and do not overlap in the
-plane. Where the outline of one lies beside the other, there is no margin between them, and a filtered read at the edge takes a texel of the
-other surface. On the worn strike craft this leaves faint marks of one texel at the seams of the hull (`coat_aged_finish`, 2048 px: the texel
-(1216, 103) is 97 and the texel above it 196). A finer raster makes them smaller and does not remove them. The repair is in the unwrap, and it is
-AF-259: the separate pieces of a part as charts of their own.
+**What a margin cannot repair.** One chart held all triangles of a part that face one way and do not overlap in the plane, also of
+surfaces that do not touch. Where the outline of one lay beside the other there was no margin, and a filtered read took a texel of the other
+surface. On the worn strike craft this left faint marks of one texel at the seams of the hull. AF-259 repairs that: such surfaces have charts of
+their own.
 
 ## AF-477 — the search for the size of a raster repeats its work, and a bake reads one pattern many times
 
@@ -8963,3 +8971,46 @@ and that the language does not name it.
 **Proposed fix.** `whole_edges` for `edges(s)` too, in both kernels. Measure first which programs of the corpus change.
 
 **Way round it.** `round(0.004)` with no selector cuts each edge of the shape.
+
+## AF-487 — a flat face of a mirrored solid reads the pattern in the mirrored space, and the solid beside it does not
+
+**Kind:** a visible seam in a pattern, and a kernel divergence · found on the worn hull of the strike craft (2026-12-31)
+
+**STATUS — OPEN. RULED 2026-12-31, and not built.** The wall of a cut shows the grain of the solid that is cut, also where the tool is a turned or a
+mirrored copy. Two mirrored halves keep the mirrored pattern, and Blender gets the repair. The coordinating session relayed the ruling of the user. A
+plain `|> move` or turn keeps the rule of today (RULED 2026-12-31).
+
+```aitna
+halves = shape {
+  part a = weld(mirror(axis:x) of { box((0.1, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-0.3, -0.1, 0.2), (0.3, 0.5, 0.5))
+  finish a with: material(base_colour: pattern(noise, pitch: 0.2), roughness: 0.7)
+}
+```
+
+The cut makes a wall at `x = -0.3` in the mirrored half. The top of that half meets the wall in one edge. The table has the point of
+the texture space that each face reads there, and at the outer edge of the same top.
+
+| place | face | Rust | Blender |
+|---|---|---|---|
+| `(-0.3, y, 0.4)` | the top, of the mirrored box | `x = 0.3` | `x = -0.3` |
+| `(-0.3, y, 0.4)` | the wall, of the tool | `x = -0.3` | `x = -0.3` |
+| `(-0.5, y, 0.4)` | the top, of the mirrored box | `x = 0.5` | `x = 0.5` |
+
+- **Rust** gives each face the space of the operand that it comes from. The pattern jumps at the edge: 0.393 on the top and 0.447 on the wall.
+- **Blender** keeps the space for each vertex, and the top and the wall share one. There is no jump. But the top then runs from `0.5` to `-0.3` over
+  0.2 m, so its pattern is four times as dense as it should be.
+
+**What the documents say.** DECISIONS, "A texture follows the part's object space" (R13): a `mirror` copy shows mirrored grain, and "a modelling
+operation inside the part's definition (`|> scale`, a boolean) makes new geometry in the same frame and leaves the grain alone, as a longer cut from
+the same stock would". That supports a third reading, which no kernel has: the wall of a cut shows the grain of the solid that is CUT. The top and the wall
+then both read `x = 0.3`, with no jump and no squeeze. R18 marks the transform of the copy and says nothing on which operand gives the space of a cut wall. For `∪`
+two solids with different spaces meet, and a jump is then right.
+
+**Where it shows.** On the hull of the strike craft at `condition: 3`: 5 of the 20 largest colour jumps at an edge were checked by their coordinates, and each
+one is this.
+
+**Counts (63 programs with a pattern).** The wall of a cut with the grain of the solid that is cut changes 5 (`strike_craft` at `condition: 3`, `inlaid_table`,
+`night_runner`, `planetary_gearbox`, `stewart_platform`). One pattern through two mirrored halves would change 8. A plain `|> move` or turn that carries its
+grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
+face between two spaces is stretched.
+
