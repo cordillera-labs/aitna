@@ -527,6 +527,34 @@ type Export = HashMap<String, Type>;
 /// params are baked at build time and never cross as drivable knobs).
 type ModSig = HashMap<String, HashSet<String>>;
 
+/// What a call of a declared name reads, for a local name and for an imported one.
+enum Callee {
+    /// The signature and the type of the result.
+    Fn(Option<FnSig>, Type),
+    Shape {
+        params: FnParams,
+        /// The names of the params and joints that an instance can drive.
+        drivable: HashSet<String>,
+        /// The text for a constant argument outside the domain of its param.
+        wrong_value: Option<String>,
+    },
+    /// The form of the binding (`let`, `param`, `part`) and its type.
+    Value(&'static str, Type),
+}
+
+impl Callee {
+    fn shape(
+        h: &str,
+        body: &[Stmt],
+        drivable: HashSet<String>,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Callee {
+        let wrong_value = shape_values_fault(h, body, pos, named);
+        Callee::Shape { params: shape_params(body), drivable, wrong_value }
+    }
+}
+
 /// One intrinsic DOF handle of a rigged shape's `Rigged` interface
 /// (`checker._rig_interface`, checker.py 905). The four fields are the
 /// reference's four, in the reference's order, so the serialized manifest the
@@ -8996,6 +9024,13 @@ m.span,
                 self.piped_head = true;
                 self.infer_call_expr(right, std::slice::from_ref(left), &[], &[])
             }
+            // `a |> alias.f`: the call of an imported name with one argument
+            ExprKind::Field(base, _)
+                if matches!(&base.kind, ExprKind::Name(a) if self.modules.contains_key(a)) =>
+            {
+                self.piped_head = true;
+                self.infer_call(right, std::slice::from_ref(left), &[], &[])
+            }
             _ => {
                 self.infer(left);
                 self.infer(right)
@@ -9241,55 +9276,16 @@ m.span,
         let h = match &head.kind {
             ExprKind::Name(h) => h.as_str(),
             _ => {
-                // An imported shape INSTANCE — `r.scanner(az:…)`: the head is a
-                // field access off an import alias. Validate its driver keys
-                // against the imported shape's authoring signature (params +
-                // independent joint DOFs), symmetric with the local `shape`
-                // branch's `shape_sigs` check. Degrades silently when the alias /
-                // member isn't a resolved imported shape.
-                if let ExprKind::Field(base, mname) = &head.kind {
+                // `alias.f(…)`: an imported name gets each check of a local one.
+                if let ExprKind::Field(base, member) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
-                        if let Some(sig) =
-                            self.module_sigs.get(alias).and_then(|m| m.get(mname))
-                        {
-                            let sig = sig.clone();
-                            for (k, _) in named {
-                                if !sig.contains(k) {
-                                    let mut avail: Vec<String> = sig.iter().cloned().collect();
-                                    avail.sort();
-                                    let list = if avail.is_empty() {
-                                        "none".to_string()
-                                    } else {
-                                        avail.join(", ")
-                                    };
-                                    self.err_at(
-                                        head.span,
-                                        "E-NAME",
-                                        format!(
-                                            "'{k}' is not a param/DOF of shape \
-                                             '{alias}.{mname}' (drivable: {list})"
-                                        ),
-                                    );
-                                }
-                            }
-                        }
-                        let why = self
-                            .module_shape_def(alias, mname)
-                            .and_then(|body| shape_values_fault(mname, body, pos, named));
-                        if let Some(why) = why {
-                            self.err_at(head.span, "E-CONSTR", why);
-                        }
-                        let name = format!("{alias}.{mname}");
-                        if let Some(sig) = self.module_fn(alias, mname) {
-                            self.infer_fn_call(&name, Some(sig), pos, named, clauses, head.span);
-                        } else {
+                        let Some(callee) = self.member_callee(alias, member, pos, named) else {
                             self.infer(head);
-                            let body = self.module_shape_def(alias, mname);
-                            let params = body.map(shape_params).unwrap_or_default();
-                            let who = ("shape", name.as_str());
-                            self.infer_user_args(who, &params, pos, named, clauses, head.span);
-                        }
-                        return Type::new(ANY);
+                            self.infer_call_args(pos, named, clauses, &[]);
+                            return Type::new(ANY);
+                        };
+                        let name = format!("{alias}.{member}");
+                        return self.user_call(&name, callee, pos, named, clauses, head.span);
                     }
                 }
                 self.infer(head);
@@ -9323,7 +9319,6 @@ m.span,
         // THE GATE: what the signature of a built-in head does not list is E-ARG
         // (`vocab.SIGNATURES`).
         let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
-        let given: Vec<&str> = named.iter().map(|(k, _)| k.as_str()).collect();
         if !shadowed {
             if let Some(msg) = signature_error(h, pos.len(), named, &words)
                 .or_else(|| word_error(h, named))
@@ -9724,80 +9719,19 @@ m.span,
 
         // A bound name: user fn, shape instance, or a non-callable value.
         if let Some((form, ty)) = self.lookup(h) {
-            if form == "shape" {
-                if let Some(body) = self.shape_defs.get(h) {
-                    let params = param_names(body);
-                    let args = named;
-                    let named: Vec<&str> = given.iter().copied().filter(|k| params.contains(k)).collect();
-                    let call = UserCall {
-                        kind: "shape", name: h, params: &params, npos: pos.len(), named: &named,
-                        words: &words, by_name: &[], optional: &[],
-                    };
-                    if let Some(msg) = fn_args_error(&call) {
-                        self.err_at(head.span, "E-ARG", msg);
-                    } else if let Some(why) = shape_values_fault(h, body, pos, args) {
-                        self.err_at(head.span, "E-CONSTR", why);
-                    }
+            let callee = match form {
+                "shape" => {
+                    let body = self.shape_defs.get(h).map(Vec::as_slice).unwrap_or_default();
+                    let drivable = self.shape_sigs.get(h).cloned().unwrap_or_default();
+                    Callee::shape(h, body, drivable, pos, named)
                 }
-                // per-instance DOF/param binding — a bad key is E-NAME.
-                let drivable = self.shape_sigs.get(h).cloned().unwrap_or_default();
-                for (k, _) in named {
-                    if !drivable.contains(k) {
-                        self.err_at(
-                            head.span,
-                            "E-NAME",
-                            format!("'{k}' is not a param/DOF of shape '{h}'"),
-                        );
-                    }
+                "fn" => {
+                    self.fn_arg_shadow(h, pos, named, head.span);
+                    Callee::Fn(self.fn_params(h), ty)
                 }
-                let params = self.shape_defs.get(h).map(|b| shape_params(b)).unwrap_or_default();
-                self.infer_user_args(("shape", h), &params, pos, named, clauses, head.span);
-                return group_of(Type::new(ANY), &[]);
-            }
-            // fn: a genuine call — recurse args, return the binding's type.
-            if form == "fn" {
-                self.fn_arg_shadow(h, pos, named, head.span);
-                let params = self.fn_params(h);
-                if let Some(sig) = &params {
-                    for (i, (p, ann)) in sig.params.iter().enumerate() {
-                        let arg = named_get(named, p).or_else(|| pos.get(i));
-                        if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
-                            self.lint_plain_angle(&format!("`{p}` of `{h}`"), e);
-                        }
-                    }
-                }
-                self.infer_fn_call(h, params, pos, named, clauses, head.span);
-                return ty;
-            }
-            self.infer_call_args(pos, named, clauses, &[]);
-            // a non-callable binding (let / param) applied to
-            // arguments: the evaluator has no head for it — a guaranteed silent
-            // part drop, so it is E-CALL. The classic trigger is UNSPACED
-            // subtraction: after an identifier `-x` reads as a juxtaposed
-            // (negative) call argument, so `height-wall` parses as `height
-            // (-wall)`. (`faces from notch axis:(0,0,1)` nests the filter arg under the
-            // name, and the `faces` arm reads that operand.)
-            if !(pos.is_empty() && named.is_empty() && clauses.is_empty()) {
-                let neg = pos.len() == 1
-                    && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
-                let hint = if neg {
-                    format!(
-                        " Unspaced subtraction parses as a call — `{h}-x` reads as \
-                         `{h} (-x)`; space it: `{h} - x`."
-                    )
-                } else {
-                    String::new()
-                };
-                self.err_at(
-                    head.span,
-                    "E-CALL",
-                    format!(
-                        "'{h}' is a {form}, not a function or shape — it cannot \
-                         take arguments.{hint}"
-                    ),
-                );
-            }
-            return ty;
+                _ => Callee::Value(form, ty),
+            };
+            return self.user_call(h, callee, pos, named, clauses, head.span);
         }
 
         // A statement keyword used in expression position → E-NAME (specific).
@@ -12000,6 +11934,115 @@ m.span,
         }
         let params = sig.map(|s| s.params).unwrap_or_default();
         self.infer_user_args(("fn", h), &params, pos, named, clauses, span);
+    }
+
+    /// What the import `alias` exports under `member`, for a call (`_member_binding`). `None`
+    /// for an import that was not read, and for a member that the module does not have.
+    fn member_callee(
+        &self,
+        alias: &str,
+        member: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Option<Callee> {
+        let ty = self.modules.get(alias)?.get(member)?.clone();
+        if let Some(sig) = self.module_fn(alias, member) {
+            return Some(Callee::Fn(Some(sig), ty));
+        }
+        let Some(body) = self.module_shape_def(alias, member) else {
+            return Some(Callee::Value("let", ty));
+        };
+        let sigs = self.module_sigs.get(alias).and_then(|m| m.get(member));
+        let label = format!("{alias}.{member}");
+        Some(Callee::shape(&label, body, sigs.cloned().unwrap_or_default(), pos, named))
+    }
+
+    /// The call of a name that a person declared, in this file or in an imported one
+    /// (`_inf_user_call`). Both kinds of name end here, so a check cannot forget one of them.
+    fn user_call(
+        &mut self,
+        h: &str,
+        callee: Callee,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        clauses: &[(String, Expr)],
+        span: Span,
+    ) -> Type {
+        match callee {
+            Callee::Fn(sig, ty) => {
+                if let Some(sig) = &sig {
+                    for (i, (p, ann)) in sig.params.iter().enumerate() {
+                        let arg = named_get(named, p).or_else(|| pos.get(i));
+                        if let (Some(e), true) = (arg, ann_type(ann.as_deref()).sort == crate::types::ANGLE) {
+                            self.lint_plain_angle(&format!("`{p}` of `{h}`"), e);
+                        }
+                    }
+                }
+                self.infer_fn_call(h, sig, pos, named, clauses, span);
+                ty
+            }
+            Callee::Shape { params, drivable, wrong_value } => {
+                let names: Vec<&str> = params.iter().map(|(p, _)| p.as_str()).collect();
+                let given: Vec<&str> =
+                    named.iter().map(|(k, _)| k.as_str()).filter(|k| names.contains(k)).collect();
+                let words: Vec<&str> = clauses.iter().map(|(w, _)| w.as_str()).collect();
+                let call = UserCall {
+                    kind: "shape", name: h, params: &names, npos: pos.len(), named: &given,
+                    words: &words, by_name: &[], optional: &[],
+                };
+                if let Some(msg) = fn_args_error(&call) {
+                    self.err_at(span, "E-ARG", msg);
+                } else if let Some(why) = wrong_value {
+                    self.err_at(span, "E-CONSTR", why);
+                }
+                // per-instance DOF/param binding — a bad key is E-NAME.
+                for (k, _) in named {
+                    if !drivable.contains(k) {
+                        let mut all: Vec<&str> = drivable.iter().map(String::as_str).collect();
+                        all.sort_unstable();
+                        let all = if all.is_empty() { "none".to_string() } else { all.join(", ") };
+                        self.err_at(
+                            span,
+                            "E-NAME",
+                            format!("'{k}' is not a param/DOF of shape '{h}' (drivable: {all})"),
+                        );
+                    }
+                }
+                self.infer_user_args(("shape", h), &params, pos, named, clauses, span);
+                group_of(Type::new(ANY), &[])
+            }
+            Callee::Value(form, ty) => {
+                self.infer_call_args(pos, named, clauses, &[]);
+                // a non-callable binding (let / param) applied to
+                // arguments: the evaluator has no head for it — a guaranteed silent
+                // part drop, so it is E-CALL. The classic trigger is UNSPACED
+                // subtraction: after an identifier `-x` reads as a juxtaposed
+                // (negative) call argument, so `height-wall` parses as `height
+                // (-wall)`. (`faces from notch axis:(0,0,1)` nests the filter arg under the
+                // name, and the `faces` arm reads that operand.)
+                if !(pos.is_empty() && named.is_empty() && clauses.is_empty()) {
+                    let neg = pos.len() == 1
+                        && matches!(&pos[0].kind, ExprKind::Unary(op, _) if op == "-" || op == "neg");
+                    let hint = if neg {
+                        format!(
+                            " Unspaced subtraction parses as a call — `{h}-x` reads as \
+                             `{h} (-x)`; space it: `{h} - x`."
+                        )
+                    } else {
+                        String::new()
+                    };
+                    self.err_at(
+                        span,
+                        "E-CALL",
+                        format!(
+                            "'{h}' is a {form}, not a function or shape — it cannot \
+                             take arguments.{hint}"
+                        ),
+                    );
+                }
+                ty
+            }
+        }
     }
 
     /// Infer each argument one time (`_infer_args`). An argument that has no meaning for its
