@@ -49,7 +49,7 @@ struct Built {
 fn built(s: &mut BuildSession) -> Option<Built> {
     let ir: Value = serde_json::from_str(&s.ir_wire().ok()?).unwrap();
     ir["asset"].as_object()?;
-    let three = s.realize_three("rest", 64, "[]", true).ok()?;
+    let three = s.realize_three("preview", 64, "[]", true).ok()?;
     let tracks = serde_json::from_str(&s.channel_tracks(24).ok()?).unwrap();
     Some(Built {
         asset: ir["asset"].clone(),
@@ -220,9 +220,20 @@ impl Linked {
                 let at = |k: usize| p[k].as_u64().unwrap() as usize;
                 got[name]["shader"]["constants"][at(0)][at(1)] = give(&p[2]);
             }
+            for p in places["marks"].as_array().unwrap() {
+                let at = |k: usize| p[k].as_u64().unwrap() as usize;
+                got[name]["marks"]["rows"][at(0)][at(1)] = give(&p[2]);
+            }
         }
         if let Some(d) = difference(&got, &want.scene["materials"], "materials") {
             return Err(d);
+        }
+        let rasters = |b: &Built| -> Vec<Value> {
+            let all = b.scene["textures"].as_array().unwrap();
+            all.iter().map(|t| t["key"].clone()).collect()
+        };
+        if rasters(&self.base) != rasters(&want) {
+            return Err("the rasters differ".into());
         }
         let still = |b: &Built| -> Value {
             (b.scene["parts"].as_array().unwrap().iter())
@@ -476,10 +487,9 @@ fn what_a_program_cannot_say_refuses_the_slider() {
     }
 }
 
-/// The viewport holds the colour below a decal as a number, and the other channels that a decal
-/// covers as rasters with the host in them.
+/// The viewport holds each channel below a decal as a number, and the decal is a mask.
 #[test]
-fn only_the_colour_below_a_decal_is_instant() {
+fn each_channel_below_a_decal_is_instant() {
     let l = linked(
         "thing = shape {\n param p: ratio in 0.2..1 = 0.4\n param q: ratio in 0..1 = 0.5\n \
          part base = cube((1, 1, 0.2))\n \
@@ -488,8 +498,9 @@ fn only_the_colour_below_a_decal_is_instant() {
          finish base with: material(base_colour: (q, 0.5, 0.5), metallic: 0, roughness: p)\n}",
     )
     .expect("it builds");
-    assert_eq!(l.sliders(), ["q"], "{:?}", l.refused);
-    assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true));
+    assert_eq!(l.sliders(), ["p", "q"], "{:?}", l.refused);
+    let at = BTreeMap::from([("q".to_string(), 0.9), ("p".into(), 0.8)]);
+    assert_eq!(l.check(&at), Ok(true));
 }
 
 /// A channel can move a part that has no joint. A slider beside it stays right, and a
@@ -779,6 +790,89 @@ fn a_livery_goes_through_an_instance_and_a_wear_pattern() {
                 assert_eq!(l.check(&at), Ok(holds), "{own}: {livery}, {condition}");
             }
         }
+    }
+}
+
+/// A worn wing with an emblem of two colours below a bar, and a triangle that glows. The
+/// choice `livery` tints each of them, and `squadron` picks the emblem.
+const MARKED: &str = "fn is(a: Scalar, k: Scalar): Scalar = max(0, 1 - abs(a - k))
+    fn coat(k: Scalar): Vec = is(k, 0) * (0.7, 0.66, 0.56) + is(k, 1) * (0.02, 0.2, 0.21) + is(k, 2) * (0.8, 0.36, 0.01)
+    fn ink(k: Scalar): Vec = is(k, 0) * (0.5, 0.02, 0.03) + is(k, 1) * (0.9, 0.9, 0.85) + is(k, 2) * (0.03, 0.03, 0.04)
+    let badge: Vec3 = (0.95, 0.72, 0.06)
+    let mint: Vec3 = (0.1, 0.6, 0.4)
+    thing = shape {
+      param livery: index in <0, 1, 2> = 0
+      param squadron: Vec3 in <badge, mint> = badge
+      param gloss: ratio in 0..1 = 0.4
+      part wing = cube((2, 1, 0.2))
+      surface top = planar(normal: (0, 0, 1)) on wing
+      surface plate = (disc(0.3) on top) @ (40%, 50%)
+      surface star = (disc(0.18) on top) @ (45%, 50%)
+      surface bar = (quad(0.5, 0.08) on top) @ (40%, 50%)
+      surface tag = (ngon(3, 0.15) on top) @ (75%, 50%)
+      finish wing with: HOST
+      finish plate with: material(base_colour: ink(livery), metallic: 0, roughness: gloss)
+      finish star with: material(base_colour: squadron, metallic: 0.2, roughness: 0.3)
+      finish bar with: material(base_colour: 0.5 * coat(livery), metallic: 0, roughness: 0.5)
+      finish tag with: material(base_colour: ink(livery), metallic: 0, roughness: 0.5, emission: squadron, emission_strength: 0.5)
+    }";
+
+/// The host is a number, a pattern that the viewport draws, and one with bumps. The colour of
+/// each mark is a slider on all of them, and so is the look of the host.
+#[test]
+fn the_marks_and_their_host_are_sliders() {
+    let worn = "mix(coat(livery), (0.2, 0.2, 0.2), mask: 0.8 * smoothstep(pattern(noise, pitch: 0.2), 0.5, 0.8))";
+    for (host, shader) in [
+        ("material(base_colour: coat(livery), metallic: 0.1, roughness: gloss)".to_string(), false),
+        (format!("material(base_colour: {worn}, metallic: 0, roughness: gloss)"), true),
+        (format!("material(base_colour: {worn}, metallic: 0, roughness: 0.6, normal: texture(pattern: noise, scale: 8))"), true),
+    ] {
+        let l = linked(&MARKED.replace("HOST", &host)).unwrap();
+        assert_eq!(l.sliders(), ["gloss", "livery", "squadron"], "{host}: {:?}", l.refused);
+        let materials = l.base.scene["materials"].as_object().unwrap();
+        let marked: Vec<&Value> = materials.values().filter(|m| m.get("marks").is_some()).collect();
+        let [m] = marked[..] else { panic!("{host}: one slot has decals") };
+        // two rows for each of four materials: the masks need two textures
+        assert_eq!(m["marks"]["rows"].as_array().unwrap().len(), 8, "{host}");
+        assert_eq!(m["marks"]["masks"].as_array().unwrap().len(), 2, "{host}");
+        assert_eq!(m.get("shader").is_some(), shader, "{host}");
+        assert!(m["pbr"]["pbrMetallicRoughness"].get("baseColorTexture").is_none(), "{host}");
+        for livery in 0..3 {
+            for (squadron, gloss) in [("badge", 0.9), ("mint", 0.1)] {
+                let at = BTreeMap::from([
+                    ("livery".to_string(), json!(livery)),
+                    ("squadron".into(), json!(squadron)),
+                    ("gloss".into(), json!(gloss)),
+                ]);
+                assert_eq!(l.check(&at), Ok(true), "{host}: {at:?}");
+            }
+        }
+    }
+}
+
+/// What a mask cannot say waits for the build: the place of a mark, and a colour in the texture
+/// of a mark. The colour of its host stays a slider.
+#[test]
+fn a_mark_that_needs_a_new_raster_is_refused() {
+    for (what, place, look) in [
+        ("a place", "(q * 100%, 50%)", "material(base_colour: (1, 0, 0), metallic: 0, roughness: 0.5)"),
+        ("a texture", "(50%, 50%)",
+         "material(base_colour: texture(pattern: checker, scale: 8, colours: [(q, 0, 0), (1, 1, 1)]), metallic: 0, roughness: 0.5)"),
+    ] {
+        let l = linked(&format!(
+            "{COLOURS}thing = shape {{
+              param q: ratio in 0.3..0.7 = 0.5
+              param tint: Vec3 in <navy, sand> = navy
+              part wing = cube((2, 1, 0.2))
+              surface top = planar(normal: (0, 0, 1)) on wing
+              surface plate = (disc(0.2) on top) @ {place}
+              finish wing with: material(base_colour: tint, metallic: 0, roughness: 0.5)
+              finish plate with: {look}
+            }}"
+        ))
+        .unwrap();
+        assert_eq!(l.sliders(), ["tint"], "{what}: {:?}", l.refused);
+        assert!(l.refused.contains_key("q"), "{what}");
     }
 }
 

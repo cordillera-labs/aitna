@@ -17,15 +17,17 @@ use aitna_core::profile;
 use aitna_core::texbake::TexRes;
 use serde_json::{json, Value};
 
-use super::three::{boxes_by_slot, on_a_number, shaders_of, shown_slots, ShaderSlot};
-use super::{gltf_material, MetricSets, PartOut, TexBank};
+use super::three::{boxes_by_slot, shaders_of, shown_slots, ShaderSlot};
+use super::{gltf_material, marks, MetricSets, PartOut, TexBank};
 
 /// The version of the wire form. `ide/shared/slider-link.mjs` refuses another one.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
-/// A material as the viewport holds it: the record, and the shader.
+/// A material as the viewport holds it: the record, the shader, and the numbers of its decals
+/// ([`marks::rows`]).
 struct Look {
     pbr: Value,
+    marks: Value,
     shader: Option<ShaderSlot>,
 }
 
@@ -36,6 +38,8 @@ enum Place {
     Pbr(Vec<Value>),
     /// `aitnaK[i][k]`.
     Constant(usize, usize),
+    /// The row and the column of [`marks::rows`].
+    Mark(usize, usize),
 }
 
 /// The bounds of each part that shows one slot.
@@ -61,9 +65,17 @@ impl Scene<'_> {
         defs: &HashMap<String, Value>,
     ) -> (Vec<(String, Look)>, Vec<super::UvSet>) {
         let slots: Vec<Slot> = (slots.iter())
-            .map(|s| match defs.get(&s.mid) {
-                Some(d) => s.with_material(d, self.base_dir),
-                None => (*s).clone(),
+            .map(|s| {
+                let mut slot = match defs.get(&s.mid) {
+                    Some(d) => s.with_material(d, self.base_dir),
+                    None => (*s).clone(),
+                };
+                for d in &mut slot.decal {
+                    if let Some(m) = defs.get(&d.mid) {
+                        *d = d.with_material(m);
+                    }
+                }
+                slot
             })
             .collect();
         let mut sets = MetricSets::default();
@@ -79,6 +91,10 @@ impl Scene<'_> {
             .map(|mut slot| {
                 slot.tex.clear();
                 slot.flow = None;
+                let marks = match marks::split(&slot) {
+                    true => marks::rows(&slot, self.base_dir),
+                    false => Value::Null,
+                };
                 slot.decal.clear();
                 let (mut bank, mut bin, mut views) = Default::default();
                 let bank: &mut TexBank = &mut bank;
@@ -98,7 +114,7 @@ impl Scene<'_> {
                     m.remove("extras");
                 }
                 let shader = shaders.remove(&slot.name);
-                (slot.name, Look { pbr, shader })
+                (slot.name, Look { pbr, marks, shader })
             })
             .collect();
         (looks, tiles)
@@ -187,6 +203,7 @@ fn all_numbers(look: &Look) -> Vec<f64> {
     if let Some(s) = &look.shader {
         out.extend(s.low.constants.iter().flatten().map(|x| f64::from(*x)));
     }
+    each_number(&look.marks, &mut Vec::new(), &mut |_, x| out.push(x));
     out
 }
 
@@ -211,7 +228,7 @@ fn same_form(a: &Look, b: &Look) -> bool {
         }
         _ => false,
     };
-    shader && form(&a.pbr, &b.pbr)
+    shader && form(&a.pbr, &b.pbr) && form(&a.marks, &b.marks)
 }
 
 /// Equal to a float32, which is what the viewport holds.
@@ -312,44 +329,54 @@ pub(super) fn build(
         if found.is_empty() {
             continue;
         }
-        let mut shown = scene.slots.iter().filter(|s| s.mid == *mid).peekable();
-        let decal = (scene.slots.iter())
-            .any(|s| s.decal.iter().any(|d| d.mid == *mid) || s.clear.contains(mid));
-        if shown.peek().is_none() && !decal {
+        let decal =
+            |s: &Slot| s.decal.iter().any(|d| d.mid == *mid) || s.clear.iter().any(|m| m == mid);
+        let mut shown = (scene.slots.iter())
+            .filter(|s| s.mid == *mid || decal(s))
+            .peekable();
+        if shown.peek().is_none() {
             continue; // no triangle has this material
         }
-        // the look of a decal is a raster, and so is a trace that travels. The host of a decal
-        // is a number while it has no texture.
-        let flat = |s: &Slot| s.decal.is_empty() || on_a_number(s);
-        let baked = decal || shown.any(|s| !flat(s) || s.flow.is_some());
+        // a trace that travels is a raster, and so is each decal that is no mask, with its host
+        let baked = shown.any(|s| s.flow.is_some() || !(s.decal.is_empty() || marks::split(s)));
         if def.is_none() || baked {
             for n in found {
                 tape.refuse(n, "a material that the viewport shows as a raster");
             }
             continue;
         }
-        // a decal covers these channels of its host too, and their rasters hold the host
-        if (scene.slots.iter()).any(|s| s.mid == *mid && !s.decal.is_empty()) {
-            let covered = [
-                "metallic",
-                "roughness",
-                "emission",
-                "emission_strength",
-                "normal",
-            ];
-            let mut under = Vec::new();
-            for v in covered.iter().filter_map(|k| def.as_ref()?.get(k)) {
-                nodes_in(&tape, v, &mut under);
+        // a decal is a mask, but its own textures are rasters, and `alpha:` is in the mask
+        if let Some(d) = def
+            .as_ref()
+            .filter(|_| scene.slots.iter().any(|s| decal(s)))
+        {
+            let mut inside = Vec::new();
+            for v in ["base_colour", "metallic", "roughness", "emission", "normal"].map(|k| &d[k]) {
+                if v.is_object() {
+                    nodes_in(&tape, v, &mut inside);
+                }
             }
-            for n in under {
+            nodes_in(&tape, &d["alpha"], &mut inside);
+            for n in inside {
                 tape.refuse(
                     n,
-                    "a channel below a decal, which the viewport shows as a raster",
+                    "the cover or a texture of a decal, which the viewport shows as a raster",
                 );
             }
         }
         moving.insert(mid.clone(), def.clone().expect("checked"));
         nodes.insert(mid.clone(), found);
+    }
+
+    // the place of a decal is in its mask, and no number of the viewport gives it
+    for (key, v) in (far.finishes.iter()).flat_map(|f| f.as_object().into_iter().flatten()) {
+        if key != "material" && key != "cycle" {
+            let mut found = Vec::new();
+            nodes_in(&tape, v, &mut found);
+            for n in found {
+                tape.refuse(n, "the place of a finish");
+            }
+        }
     }
 
     // ---- the lowering of the build, and of the traced compile
@@ -360,30 +387,41 @@ pub(super) fn build(
     let (shown, shown_tiles) = scene.looks(&HashMap::new());
     let (rebuilt, _) = scene.looks(&own);
     let ((marked, tiles), mut tape) = link::resume(tape, || scene.looks(&moving));
-    let mids: Vec<&str> = scene.slots.iter().map(|s| s.mid.as_str()).collect();
-    let refuse = |tape: &mut Tape, mid: &str, why: &str| {
-        for n in nodes.get(mid).into_iter().flatten() {
+    // the materials of each slot that move: its own and those of its decals
+    let mids: Vec<Vec<&str>> = (scene.slots.iter())
+        .map(|s| {
+            let all = std::iter::once(s.mid.as_str()).chain(marks::materials(s));
+            all.filter(|m| moving.contains_key(*m)).collect()
+        })
+        .collect();
+    let refuse = |tape: &mut Tape, mids: &[&str], why: &str| {
+        for n in mids.iter().flat_map(|m| &nodes[*m]) {
             tape.refuse(*n, why);
         }
     };
     if tiles != shown_tiles {
         // a tile length is in the UV of the vertices
-        for mid in moving.keys() {
-            refuse(&mut tape, mid, "the length of a tile, which is in the mesh");
+        for mids in &mids {
+            refuse(
+                &mut tape,
+                mids,
+                "the length of a tile, which is in the mesh",
+            );
         }
     }
     let mut places: Vec<(usize, Place, u32)> = Vec::new();
     for (k, ((_, a), (_, b))) in shown.iter().zip(&marked).enumerate() {
-        if !moving.contains_key(mids[k]) {
+        if mids[k].is_empty() {
             continue;
         }
-        let raster = !scene.slots[k].tex.is_empty() && a.shader.is_none();
+        let own = mids[k].contains(&scene.slots[k].mid.as_str());
+        let raster = own && !scene.slots[k].tex.is_empty() && a.shader.is_none();
         let same = same_form(a, b)
             && (all_numbers(a).iter().zip(all_numbers(&rebuilt[k].1))).all(|(x, y)| near(*x, y));
         if raster || !same {
             refuse(
                 &mut tape,
-                mids[k],
+                &mids[k],
                 "a material that the viewport shows as a raster",
             );
             continue;
@@ -396,6 +434,17 @@ pub(super) fn build(
         for (i, row) in b.shader.iter().flat_map(|s| s.low.nodes.iter().enumerate()) {
             for (j, n) in row.iter().enumerate().filter(|(_, n)| **n != 0) {
                 places.push((k, Place::Constant(i, j), *n));
+            }
+        }
+    }
+
+    for (k, (_, b)) in marked.iter().enumerate() {
+        let row = |i: usize| b.marks.get(i).and_then(Value::as_array);
+        for (i, row) in (0..).map_while(|i| Some((i, row(i)?))) {
+            for (j, x) in row.iter().enumerate() {
+                if let Some(n) = x.as_f64().and_then(|x| tape.node_of(x)) {
+                    places.push((k, Place::Mark(i, j), n));
+                }
             }
         }
     }
@@ -414,7 +463,7 @@ pub(super) fn build(
     // A slot whose record stays has the look that it had. A tile has a place in one list for
     // all slots, so then each slot goes in.
     let asked: Vec<usize> = (0..scene.slots.len())
-        .filter(|k| !shown_tiles.is_empty() || moving.contains_key(mids[*k]))
+        .filter(|k| !shown_tiles.is_empty() || !mids[*k].is_empty())
         .collect();
     let ask: Vec<&Slot> = asked.iter().map(|k| scene.slots[*k]).collect();
     let mut wrong: HashSet<usize> = HashSet::new();
@@ -445,7 +494,7 @@ pub(super) fn build(
                 .insert(position(look_of(*k), place), v);
         }
         for k in 0..scene.slots.len() {
-            if !moving.contains_key(mids[k]) {
+            if mids[k].is_empty() {
                 continue;
             }
             let look = look_of(k);
@@ -461,7 +510,7 @@ pub(super) fn build(
                     tape.refuse_param(&params[p].name, WRONG);
                     wrong.insert(p);
                 }
-                None => refuse(&mut tape, mids[k], WRONG),
+                None => refuse(&mut tape, &mids[k], WRONG),
             }
         }
     }
@@ -510,11 +559,12 @@ pub(super) fn build(
     for (i, (k, place, _)) in places.iter().enumerate() {
         let rec = materials
             .entry(shown[*k].0.clone())
-            .or_insert_with(|| json!({ "pbr": [], "constants": [] }));
+            .or_insert_with(|| json!({ "pbr": [], "constants": [], "marks": [] }));
         let out = joints.len() + i;
         let (list, item) = match place {
             Place::Pbr(path) => ("pbr", json!([path, out])),
             Place::Constant(i, j) => ("constants", json!([i, j, out])),
+            Place::Mark(i, j) => ("marks", json!([i, j, out])),
         };
         rec[list].as_array_mut().expect("a list").push(item);
     }
@@ -558,8 +608,10 @@ fn position(look: &Look, place: &Place) -> usize {
         }
         n += 1;
     });
+    let constants = look.shader.as_ref().map_or(0, |s| s.low.constants.len());
     match place {
         Place::Constant(i, j) => n + 4 * i + j,
+        Place::Mark(i, j) => n + 4 * (constants + i) + j,
         Place::Pbr(_) => at.unwrap_or(usize::MAX),
     }
 }

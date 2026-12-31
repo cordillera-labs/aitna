@@ -48,6 +48,9 @@ pub(super) struct PackSpec<'a> {
     /// For each slot, the UV set its normal map reads, if it has one.
     pub normal_set: &'a [Option<usize>],
     pub solid: &'a HashMap<String, SolidBake>,
+    /// The decals are masks with a coordinate of their own ([`marks`]), so their host has the
+    /// UV that it has with no decal.
+    pub masks: bool,
     /// Pack the vertices in the frame of this shape, and not at the place of the part.
     pub shape: Option<&'a ShapeOf>,
     /// The packed first copy of `shape`, with the same slots. Its positions, normals and
@@ -195,7 +198,10 @@ fn surface_uv(
     for (si, tris) in spec.by_slot.iter().enumerate() {
         // A decal slot reads its own FOOTPRINT coordinates; a charted slot reads
         // the chart bake; everything else takes the box unwrap.
-        let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
+        let own = |s: &aitna_core::finish::Slot| {
+            spec.masks && marks::split(s) && marks::uv_of(s) == marks::ATTRIBUTE
+        };
+        let dec = (pm.filter(|pm| !own(&pm.slots[si]))).and_then(|pm| pm.slot_uv.get(&si));
         let generated = dec.is_none() && pm.is_some_and(|pm| pm.slots[si].uv_mode == "generated");
         if let Some(slot) = pm
             .map(|pm| &pm.slots[si])

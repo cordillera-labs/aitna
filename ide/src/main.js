@@ -92,7 +92,7 @@ import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
-import { DirectScene } from "../shared/three-target.js";
+import { DirectScene, rowsOf } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
 
@@ -5197,6 +5197,8 @@ async function rebuildThree({ pipe, background, session, hash, loadMotion, sourc
     await (together ? loadMotion(show) : show());
     if (swapped === true) instant.built(params);
     if (swapped === "no-shaders") {
+      // the shader of a decal has no bake here
+      if (!patternShaders) return { instead: "this browser refuses the shader of a decal" };
       patternShaders = false;
       at -= 1;            // the same stage again, with a bake for each pattern
       continue;
@@ -8290,7 +8292,7 @@ window.__ideTest = {
       for (const m of o.isMesh ? [o.material].flat() : []) {
         out[m.name] = [m.color?.toArray(), m.metalness, m.roughness, m.opacity,
           m.emissive?.toArray(), m.emissiveIntensity, m.ior, m.transmission,
-          m.userData.aitnaK?.map((v) => v.toArray())];
+          ...Object.values(rowsOf(m)).map((rows) => rows?.map((v) => v.toArray()))];
       }
     });
     return out;

@@ -244,28 +244,18 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
 /// these rasters are periodic, and LZ77 already reads the period straight out
 /// of the unfiltered bytes.
 pub fn encode_rgb8(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
-    encode(w, h, rgb, 3)
-}
-
-/// The same with an alpha: `rgba` holds `w · h · 4` bytes.
-pub fn encode_rgba8(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    encode(w, h, rgba, 4)
-}
-
-fn encode(w: u32, h: u32, px: &[u8], n: usize) -> Vec<u8> {
-    let row = w as usize * n;
-    assert_eq!(px.len(), h as usize * row, "a pixel has {n} bytes");
-    let mut raw = Vec::with_capacity(h as usize * (1 + row));
+    assert_eq!(rgb.len(), (w * h * 3) as usize, "rgb holds w·h·3 bytes");
+    let mut raw = Vec::with_capacity((h * (1 + w * 3)) as usize);
     for y in 0..h as usize {
         raw.push(0u8);
-        raw.extend_from_slice(&px[y * row..(y + 1) * row]);
+        let off = y * w as usize * 3;
+        raw.extend_from_slice(&rgb[off..off + w as usize * 3]);
     }
     let mut out = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&w.to_be_bytes());
     ihdr.extend_from_slice(&h.to_be_bytes());
-    // bit depth 8, and colour type 2 (RGB) or 6 (RGBA)
-    ihdr.extend_from_slice(&[8, if n == 4 { 6 } else { 2 }, 0, 0, 0]);
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]); // bit depth 8, colour type 2 (RGB)
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &zlib(&raw));
     chunk(&mut out, b"IEND", &[]);

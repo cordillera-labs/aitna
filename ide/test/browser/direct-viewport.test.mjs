@@ -73,6 +73,69 @@ test("both viewports show one picture, patterns and glass included", async (t) =
   }
 });
 
+// A worn plate and a plain one: an emblem of two colours below a bar, a picture with a pattern, and a mark that
+// glows. The tint of each comes from a pick.
+const MARKED = `ink = (0.5, 0.02, 0.03)
+sky = (0.05, 0.3, 0.6)
+marked = shape {
+  param tint: Vec3 in <ink, sky> = ink
+  let paint: Vec3 = (0.7, 0.66, 0.56)
+  part worn = cube((1, 1, 0.2)) |> move((-0.55, 0, 0))
+  part plain = cube((1, 1, 0.2)) |> move((0.55, 0, 0))
+  surface a = planar(normal: (0, 0, 1)) on worn
+  surface b = planar(normal: (0, 0, 1)) on plain
+  surface disc_a = (disc(0.3) on a) @ (50%, 50%)
+  surface bar_a = (quad(0.8, 0.12) on a) @ (50%, 55%)
+  surface lamp_a = (disc(0.08) on a) @ (20%, 20%)
+  surface disc_b = (disc(0.3) on b) @ (50%, 50%)
+  surface tiles_b = (quad(0.5, 0.2) on b) @ (50%, 40%)
+  finish worn with: material(base_colour: mix(paint, (0.2, 0.2, 0.2), mask: smoothstep(pattern(noise, pitch: 0.2), 0.5, 0.7)),
+    metallic: 0, roughness: 0.6, normal: texture(pattern: noise, scale: 8))
+  finish plain with: material(base_colour: paint, metallic: 0.3, roughness: 0.4)
+  finish disc_a with: material(base_colour: tint, metallic: 0, roughness: 0.5)
+  finish bar_a with: material(base_colour: 0.5 * paint, metallic: 0, roughness: 0.3)
+  finish lamp_a with: material(base_colour: (0, 0, 0), metallic: 0, roughness: 0.5, emission: tint, emission_strength: 1)
+  finish disc_b with: material(base_colour: tint, metallic: 0, roughness: 0.5)
+  finish tiles_b with: material(base_colour: texture(pattern: checker, scale: 10, colours: [(0.9, 0.7, 0.06), (0.1, 0.1, 0.1)]), metallic: 0, roughness: 0.5)
+}
+`;
+
+test("a decal is a mask over its host: the picture of the GLB, and its colour changes with no build", async (t) => {
+  const page = await harness.newPage(t);
+  await page.evaluate(async (text) => {
+    await window.__ideTest.importDesign("marked.aitna", text);
+    await window.__ideTest.openFile("marked.aitna");
+  }, MARKED);
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "marked", null, { timeout: 90_000 });
+  const shots = {};
+  let empty;
+  for (const mode of ["glb", "three"]) {
+    await useRenderer(page, mode);
+    await settled(page, mode);
+    shots[mode] = await picture(page);
+    empty = await picture(page, false);
+  }
+  const same = await difference(page, [shots.glb, shots.three, empty]);
+  assert.ok(same.pixels > 50_000, `the plates fill the view: ${same.pixels}`);
+  assert.ok(same.mean < 3, `a mean difference of ${same.mean.toFixed(2)} of 255`);
+
+  await page.waitForFunction(() => window.__ideTest.instantTest().sliders.includes("tint"), null, { timeout: 90_000 });
+  await page.evaluate(() => {
+    window.__ideTest.setPaneView("variants", true);
+    window.__ideTest.holdVariantBuildTest(true);
+  });
+  const builds = await page.evaluate(() => window.__ideTest.pipelineTimings().length);
+  await page.click('.pick-option[data-param="tint"][data-option="sky"]');
+  const pick = await picture(page);
+  assert.equal(await page.evaluate(() => window.__ideTest.pipelineTimings().length), builds, "no build ran");
+  assert.ok((await difference(page, [shots.three, pick, empty])).mean > 5, "the emblems have the new colour");
+  await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
+  await page.waitForFunction(() => !window.__ideTest.instantTest().shown, null, { timeout: 90_000 });
+  await settled(page, "three");
+  const exact = await difference(page, [pick, await picture(page), empty]);
+  assert.ok(exact.mean < 0.05, `the build differs by ${exact.mean.toFixed(3)}`);
+});
+
 test("an edit of one part sends that part, and an edit of a pattern sends nothing", async (t) => {
   const page = await harness.newPage(t);
   await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");

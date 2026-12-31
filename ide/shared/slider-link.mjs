@@ -9,7 +9,7 @@
  * It never guesses. A value outside the program (`null`) means: build the model.
  */
 
-const VERSION = 2;
+const VERSION = 3;
 
 const remainder = (a, b) => {
   const m = a % b;
@@ -116,10 +116,11 @@ export class SliderLink {
     const out = this.run(values);
     if (!out) return null;
     const rests = new Map(this.joints.map((id, i) => [id, out[i]]));
-    const materials = Object.entries(this.materials).map(([name, { pbr, constants }]) => ({
+    const materials = Object.entries(this.materials).map(([name, { pbr, constants, marks }]) => ({
       name,
       pbr: pbr.map(([path, i]) => [path, out[i]]),
       constants: constants.map(([row, col, i]) => [row, col, out[i]]),
+      marks: marks.map(([row, col, i]) => [row, col, out[i]]),
     }));
     if (!tracks?.channels || !rests.size) return { rests, materials, tracks };
     const table = {};
