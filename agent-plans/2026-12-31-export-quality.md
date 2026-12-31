@@ -193,3 +193,21 @@ the loss. With a larger limit alone, `low` drops the growth and no more. So `low
 loss is inside the limit.
 
 **What it does not change:** a pattern that repeats along a surface (`uv: chart`), whose loss nobody measures, and a picture of the author.
+
+**The limits.** `low` 10, `standard` 5, `high` 2.5: twice and half, as with ε. The budget of the file and the largest side (4096 pixels) are the same
+at each level. A raster that does not fit keeps its size, and the export names it.
+
+**The numbers** (4 cores, the automatic texture size, the geometry at `standard`; file, graphics memory, time):
+
+| model | low | standard | high |
+|---|---|---|---|
+| bombé chest | 4.9 MB, 11 MB, 3.6 s | 11.9 MB, 80 MB, 12.2 s | 15.3 MB, 117 MB, 20.1 s |
+| inlaid table | 6.2 MB, 5 MB, 8.3 s | 12.5 MB, 75 MB, 14.4 s | 13.9 MB, 91 MB, 18.2 s |
+| strike craft, `condition: 1` | 11.1 MB, 3 MB, 7.5 s | 12.6 MB, 32 MB, 9.9 s | the same as `standard` |
+| Stewart platform | 3.2 MB, 7 MB, 3.0 s | 7.0 MB, 43 MB, 5.4 s | 11.3 MB, 64 MB, 8.2 s |
+| glass paperweight | 0.5 MB, 1 MB, 0.2 s | 2.3 MB, 5 MB, 0.6 s | 9.4 MB, 21 MB, 2.4 s |
+| all 378 programs | 298 MB, 429 MB | 365 MB, 1471 MB | 394 MB, 1919 MB |
+
+46 of the 378 programs have a raster of a solid pattern. At `standard` each of the 378 files is the same as before.
+
+**A known waste.** The loss does not know what the eye can see. The paperweight has four times the file at `high` for black felt under glass.
