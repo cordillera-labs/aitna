@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 128,
+  "ok": true,
+  "parts": [
+    "inlay",
+    "top"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/together_border_round_an_edge.aitna",
+  "shape": "table_top",
+  "tier": "mechanism"
+}

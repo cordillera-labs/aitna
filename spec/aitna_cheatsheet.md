@@ -457,8 +457,9 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edge
                                   (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
-                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits. A cut that is too wide for a
+                                  the wall beside a hole folds the face when it has a selector: the review
+                                  gives `W-CUT-WIDE` with the largest width that fits. With no selector the
+                                  kernel builds that width (`W-CUT-NARROW`). A cut that is too wide for a
                                   thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
                                   gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
@@ -2073,6 +2074,7 @@ asset = shape {
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
+  A flat MARK that lies beside its face gives the same warning, and `aitna export` prints it.
 - **`faces from <operand>` needs a NAMED operand** — a `let`/`part` binding (`let peg:
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still

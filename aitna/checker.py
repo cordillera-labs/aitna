@@ -8683,6 +8683,11 @@ class Checker:
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
             if h == "polygon":
                 self._lint_polygon_flat(e)
+            if h == "annulus":
+                a, b = (self._const(e.named.get(k, e.pos[i] if i < len(e.pos) else None))
+                        for i, k in enumerate(("inner", "outer")))
+                if a is not None and b is not None and a >= b:
+                    self.err("E-ARG", vocab.RING_RADII, e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)

@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "drum"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turned_drum_paint_probe.aitna",
+  "shape": "turned_drum_paint_probe",
+  "tier": "mechanism"
+}
