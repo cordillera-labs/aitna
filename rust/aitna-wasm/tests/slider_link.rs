@@ -465,6 +465,8 @@ fn what_a_program_cannot_say_refuses_the_slider() {
          "part b = cube((p, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (p, 0.5, 0.5), metallic: 0, roughness: 0.4)"),
         ("a random number",
          "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (hash(p), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
+        ("the alpha of a decal that shows nothing now",
+         "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: max(0, p - 0.5))"),
         ("the number of copies",
          "part row = map(count: floor(1 + 3 * p)) of { k: index -> cube((0.1, 0.1, 0.1)) |> move((0.2 * k, 0, 1)) }"),
     ] {
@@ -474,6 +476,22 @@ fn what_a_program_cannot_say_refuses_the_slider() {
         assert_eq!(l.sliders(), ["q"], "{what}");
         assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true), "{what}");
     }
+}
+
+/// The viewport holds the colour below a decal as a number, and the other channels that a decal
+/// covers as rasters with the host in them.
+#[test]
+fn only_the_colour_below_a_decal_is_instant() {
+    let l = linked(
+        "thing = shape {\n param p: ratio in 0.2..1 = 0.4\n param q: ratio in 0..1 = 0.5\n \
+         part base = cube((1, 1, 0.2))\n \
+         surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n \
+         finish m with: material(base_colour: (1, 0, 0), roughness: 0.4)\n \
+         finish base with: material(base_colour: (q, 0.5, 0.5), metallic: 0, roughness: p)\n}",
+    )
+    .expect("it builds");
+    assert_eq!(l.sliders(), ["q"], "{:?}", l.refused);
+    assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true));
 }
 
 /// A channel can move a part that has no joint. A slider beside it stays right, and a

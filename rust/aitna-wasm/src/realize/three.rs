@@ -893,6 +893,7 @@ mod tests {
             tex: Vec::new(),
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         };
         let mut p = part("row", 1.0);
         let mats = aitna_core::finish::PartMaterials {
@@ -955,6 +956,7 @@ mod tests {
             )],
             flow: None,
             decal: Vec::new(),
+            clear: Vec::new(),
         };
         for (mode, sets) in [("tile", 1), ("box", 0)] {
             let mut metric = MetricSets::default();

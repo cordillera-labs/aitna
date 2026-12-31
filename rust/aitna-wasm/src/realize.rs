@@ -3589,8 +3589,7 @@ fn decal_layers(
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
             normal: tex("normal"),
-            alpha: (pbr.get("alpha").and_then(serde_json::Value::as_f64))
-                .map_or(1.0, |a| a.clamp(0.0, 1.0)),
+            alpha: d.alpha,
         });
     }
     layers
