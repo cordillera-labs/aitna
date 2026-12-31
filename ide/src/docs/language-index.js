@@ -445,6 +445,12 @@ export const LANGUAGE_PAGES = [
   "also": "scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement"
  },
  {
+  "name": "shapes/box-of-a-shape",
+  "title": "The box of a shape",
+  "summary": "`bounds(s)` is the smallest box round a shape: use its faces, its edges and its places to fit another part.",
+  "also": "bounds, bounding box, size of a part, extent, dimensions, width, height, how big, fit around, crate, tray, case, packaging, AABB, envelope, measure a shape"
+ },
+ {
   "name": "shapes/cut-with-a-plane",
   "title": "Cut with a plane",
   "summary": "Slice a solid with a half space, or take its flat cross section.",

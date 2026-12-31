@@ -43,6 +43,8 @@ is normative.
 
 ### shapes/
 
+- [The box of a shape](shapes/box-of-a-shape.md): `bounds(s)` is the smallest box round a shape: use its faces, its edges and its places to fit another part.
+  *Also: bounds, bounding box, size of a part, extent, dimensions, width, height, how big, fit around, crate, tray, case, packaging, AABB, envelope, measure a shape.*
 - [Cut with a plane](shapes/cut-with-a-plane.md): Slice a solid with a half space, or take its flat cross section.
   *Also: halfspace, section, plane, fill, split, slice, bisect, clip, trim, half, dome, cross section, projection, slanted cut.*
 - [Extrude](shapes/extrude.md): Raise a flat shape into a plate, a prism or a tube.

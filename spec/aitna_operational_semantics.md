@@ -873,9 +873,17 @@ weld g            : Group(Solid)          → Solid          (∪-fold; exact un
 weld g fillet:r   : Group(Solid)   → Solid    (fillet:r rounds seams via a
                     rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
                     `k:` is E-ARG here. It is the smoothness of `smoothmin`, which is not a radius.)
-bounds g          : Group | shape         → Solid{Faces,Edges}   (AABB box; fit/extent handle)
+bounds g          : Group | shape         → Solid{Faces,Edges}   (the exact axis-aligned box, below)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
+
+**`bounds s`** denotes the least box `[lo, hi]` with sides along the axes of the expression that holds `⟦s⟧`. With the
+support function `h(s, d) = sup { d·x : x ∈ ⟦s⟧ }`, `hi_i = h(s, e_i)` and `lo_i = −h(s, −e_i)`. The value is the node `box` with these
+corners, so its faces, edges and places are those of each other box. A kernel proves each of the six numbers from the exact
+curves, and never reads a mesh. Where it has no proof, `bounds` is an error that names the side. It never gives an
+estimate. Both kernels refuse the same shapes (`extent.rs`, `extent.py`). `bounds ∅ = ∅`. A shape with no thickness along
+an axis is an error, because a box is a Solid. The shape is the value of the expression, as for `@ center`: an
+instance is as its shape builds it, before a joint moves it, and an `attach` that comes later does not move the box.
 
 ### 3.7 Evaluation `@`
 

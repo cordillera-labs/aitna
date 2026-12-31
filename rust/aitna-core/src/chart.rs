@@ -2419,7 +2419,7 @@ mod piece_coherence {
         ] {
             let (pts, _) = parts(&path(&rail));
             let ring = if closed { &pts[..pts.len() - 1] } else { &pts[..] };
-            let mut wall = crate::realize::section_frames(ring, closed);
+            let mut wall = crate::rail_frames::section_frames(ring, closed);
             if closed {
                 wall.push(wall[0]);
             }

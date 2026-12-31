@@ -34,7 +34,6 @@ EXCLUDED: dict[str, str] = {
     "superfrustum": "no kernel builds it (E-UNBUILT)",
     "skin": "retired, and both checkers refuse it",
     "breakable": "no statement: the parser names `break` for it",
-    "bounds": "no kernel builds it, and the checkers accept it",
     "mirror(by:)": "both checkers refuse each value of it",
     "planar(facing:)": "a flat face has one side: the reference refuses the word, and Rust ignores it",
     "map … on": "both checkers refuse it: a `map` has no layout on a face",

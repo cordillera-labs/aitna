@@ -6774,9 +6774,9 @@ def test_fuzz_audits():
         _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
     ok("fuzz: a new option and a new statement word are faults until a program has them",
        {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
-    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    _, faults = _fc.audit(["a = shape {\n  part p = skin(cube(1))\n}"])
     ok("fuzz: an exclusion of a word that a program uses is a fault",
-       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
+       "`EXCLUDED` has `skin`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")

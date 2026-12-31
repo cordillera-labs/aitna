@@ -1143,6 +1143,28 @@ impl<'a> Env<'a> {
         self.defs.get(name).copied()
     }
 
+    /// The text of the shape that a cut or a bevel starts from, in the words of the author
+    /// (`_before`).
+    fn shape_before(&mut self, e: &Expr, no: crate::extent::No) -> Option<String> {
+        use crate::extent::No;
+        let (node, _) = self.follow(e);
+        let from = match &node.kind {
+            ExprKind::Bin(op, a, _) if no == No::Cut && matches!(op.as_str(), "∖" | "difference") => a,
+            ExprKind::Pipe(a, _) if no == No::Bevel => a,
+            ExprKind::Call { head, pos, .. } => {
+                let ExprKind::Name(head) = &head.kind else { return None };
+                let ours = match no {
+                    No::Cut => head == "difference",
+                    No::Bevel => matches!(head.as_str(), "bevel" | "round"),
+                    _ => false,
+                };
+                return crate::ast::text_of(pos.first().filter(|_| ours)?);
+            }
+            _ => return None,
+        };
+        crate::ast::text_of(from)
+    }
+
     /// The expression that `e` stands for, through each `let` (and each `anchor`,
     /// `surface` and `part`) name, and the scope to evaluate its pieces in
     /// ([`Env::in_scope`]). A parameter or a binder has no expression, so the walk
@@ -5092,6 +5114,36 @@ impl<'a> Env<'a> {
                     None => (None, [0.0, 0.0, 1.0]),
                 };
                 Ok(Val::Geo(Box::new(Geo::Section { solid: Some(Box::new(solid)), point, normal })))
+            }
+            // `bounds(s)` (`_call_bounds`): the exact box of a shape, or an error
+            "bounds" => {
+                let e = arg(pos, 0, "bounds")?;
+                let g = self.eval(e)?.geo()?;
+                let what = crate::ast::text_of(e).unwrap_or_else(|| "…".into());
+                let (lo, hi) = match crate::extent::bounds(&g) {
+                    Ok(Some(b)) => b,
+                    Ok(None) => return Ok(Val::Geo(Box::new(g))), // the box of nothing is nothing
+                    Err((axis, sign, no)) => {
+                        let before = self.shape_before(e, no);
+                        return Err(crate::extent::refusal(&what, axis, sign, no, before.as_deref()));
+                    }
+                };
+                let size = (0..3).fold(0.0f64, |m, k| m.max(hi[k] - lo[k]));
+                if let Some(k) = (0..3).find(|k| hi[*k] - lo[*k] <= 1e-9 * size) {
+                    return Err(crate::extent::flat(&what, k));
+                }
+                // an exact value of the same place, where there is one
+                let x = crate::geom::geo_aabb_x(&g);
+                let side = |v: [f64; 3], x: Option<[Exact; 3]>| {
+                    (0..3)
+                        .map(|k| match &x {
+                            Some(x) if (x[k].lower() - v[k]).abs() <= 1e-12 * size => Num::exact(x[k].clone()),
+                            _ => Num::from(v[k]),
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let (xlo, xhi) = x.map_or((None, None), |(a, b)| (Some(a), Some(b)));
+                prim("box", vec![("min", P::V(side(lo, xlo))), ("max", P::V(side(hi, xhi)))])
             }
             // `faces(solid, normal:)` (`_call_faces`). The `from` clause, which can also
             // name the face of a cut, is `faces_from`.

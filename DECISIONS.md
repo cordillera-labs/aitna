@@ -7260,3 +7260,19 @@ pose. A joint that follows a param refuses a value of its own. A name or a value
 for the defaults (AF-258).
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## `bounds(s)` is exact or an error (RULED 2026-12-31)
+
+`bounds(s)` gives the box of the denoted shape as a `box` solid. To use one size, select an edge of the box and take its length. There is no
+`width_of(s)`, because the box already has faces and edges with names.
+
+**It never estimates, and it reads no mesh.** A box that is a little wrong makes a part that nearly fits, with no message. A box from the
+mesh changes with the tessellation, and a value of the language does not. So each of the six sides has a proof, or `bounds` is an error
+that names the side and the repair. The proof is a support function with the points that reach it (`extent.rs`): a cut that leaves one
+of those points leaves the size.
+
+**An instance is as its shape builds it (derived).** `bounds(a)` reads the value that `a @ center`, `planar(…) on a` and `weld(a)` read, and
+that value is before a joint moves it, also when the joint has a `rest:` that is not 0. Two readings of one name would be worse than one.
+
+**`@ center` and the charts still read the old estimate** (`geo_aabb`), which turns a box and not a shape. They move to this function in
+a change of their own, because it moves parts in programs that exist.

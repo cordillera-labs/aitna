@@ -674,7 +674,13 @@ def piece_linear_range(pc, n, offset=0.0):
     def f(t):
         return _dot(n, piece_point(pc, t)) + offset
 
-    cands = [0.0, 1.0]
+    vals = [f(t) for t in [0.0, 1.0] + piece_stationary(pc, n)]
+    return (min(vals), max(vals))
+
+
+def piece_stationary(pc, n):
+    """The `t` inside `(0, 1)` where `n·p(t)` is stationary."""
+    cands = []
     if isinstance(pc, G.Arc):
         # f(θ) = n·c + radius·((n·u)·cos θ + (n·v)·sin θ) = C + R·cos(θ − φ)
         cu = pc.radius * _dot(n, pc.u)
@@ -703,8 +709,7 @@ def piece_linear_range(pc, n, offset=0.0):
         c2 = 2.0 * _dot(n, pc.c2)
         c3 = 3.0 * _dot(n, pc.c3)
         cands.extend(_quadratic_roots_in_unit(c3, c2, c1))
-    vals = [f(t) for t in cands]
-    return (min(vals), max(vals))
+    return cands
 
 
 def _quadratic_roots_in_unit(a, b, c):

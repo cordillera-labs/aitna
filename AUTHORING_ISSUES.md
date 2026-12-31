@@ -5829,10 +5829,10 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+**STATUS — FIXED: `mesh` and `field` (2026-12-29), `bounds` (2026-12-31).** `mesh(s)` is `E-UNBUILT`, as
 `superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
-each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
-cheatsheet recommends it as an anchor.
+each solid has what the tag said. `bounds(g)` had the same defect, and
+both kernels build it now (DECISIONS, \"`bounds(s)` is exact or an error\").
 
 ---
 
@@ -9110,3 +9110,10 @@ mount with the mesh of the host, and warn when no triangle lies in it.
 `(cube(1) ∩ far) ∖ cube(0.5)`. Blender gives nothing for both, as the laws `∅ ∩ x = ∅` and `∅ ∖ x = ∅` say. AF-224 fixed the laws for an
 `∅` that the evaluator can see. An `∅` that a boolean leaves exists only in the mesh, and `realize` returned the operand that had one.
 `empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.
+
+## AF-508 — the checker took `fuse` of two solids for a flat shape
+
+**Kind:** false refusal, both checkers · found by the law BOX of `generative_mesh_laws` · 2027-01-01
+
+**STATUS — FIXED (2027-01-01).** `fuse([sphere(0.5), cube(1)]) ∪ cube(1)` was E-SORT, "mixes a Surface and a Solid". Both kernels build `fuse` as
+`weld`, so the two words have one rule in the checkers now.

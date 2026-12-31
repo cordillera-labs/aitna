@@ -67,6 +67,10 @@ pub mod exact_real;
 pub mod exactnum;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
+/// The exact extent of a boolean of solids on one axis.
+pub mod columns;
+/// The exact box of a shape: `bounds(s)`.
+pub mod extent;
 pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
@@ -103,6 +107,8 @@ pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
+/// The exact outlines of flat regions.
+pub mod outlines;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;
@@ -124,6 +130,8 @@ pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod raster_budget;
 pub mod realize;
+/// The frames along the rail of a sweep.
+pub mod rail_frames;
 mod param_domain;
 pub mod region;
 pub mod relations;

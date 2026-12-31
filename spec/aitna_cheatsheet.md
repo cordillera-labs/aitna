@@ -939,7 +939,10 @@ smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bul
                          Calls can have different `k`, and the form changes smoothly with each `k`.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
-bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
+bounds(s)                the exact box of a shape or a group, as a box Solid. Take its faces and edges:
+                         `let top = planar(normal: (0, 0, 1)) on bounds(rod)`. Use it to FIT another part. It is
+                         the shape as made, before an `attach` or a joint moves it. Where it has no exact answer (a cut, `∩` or `bevel` at the outermost place,
+                         a smooth `loft`), it is an error that names the repair. To look at a size: `aitna measure`.
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
 

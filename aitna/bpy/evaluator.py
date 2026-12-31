@@ -37,6 +37,7 @@ from .. import units as _units
 from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
+from . import extent as _extent
 from . import arrange as _arrange
 from . import outline2 as _outline2
 from .. import exactnum as XN
@@ -3955,6 +3956,42 @@ class Env:
             "Aitna has no subscripting — select by MEANING (`(∂ top) ∩ (∂ front)`, "
             "`faces(s, normal:…)`, `edges(s, direction:…)`) or vary an array copy "
             "by position with `of [a, b, …]`")
+
+    def _call_bounds(self, n: A.Call):
+        """`bounds(s)`: the exact box of a shape, or an error (`extent.py`)."""
+        g = self.eval(n.pos[0])
+        if isinstance(g, tuple) and g and g[0] == "segment":
+            g = G.Path([g[1], g[2]])
+        if not isinstance(g, G.GEO_TYPES):
+            raise EvalError("`bounds(s)` takes a shape")
+        what = _picks.text_of(n.pos[0]) or "…"
+        try:
+            box = _extent.bounds(g)
+        except _extent.No as no:
+            raise EvalError(_extent.refusal(what, no, self._before(n.pos[0], no.why)))
+        if box is None:
+            return g                    # the box of nothing is nothing
+        size = max([0.0] + [b - a for a, b in zip(*box)])
+        for k in range(3):
+            if box[1][k] - box[0][k] <= 1e-9 * size:
+                raise EvalError(_extent.flat(what, k))
+        # an exact value of the same place, where there is one
+        x = self._geo_aabb_x(g) or box
+        side = [tuple(e if abs(float(e) - v) <= 1e-12 * size else v for e, v in zip(ex, vs))
+                for ex, vs in zip(x, box)]
+        return self._prim("box", {"min": side[0], "max": side[1]})
+
+    def _before(self, e, why):
+        """The text of the shape that a cut or a bevel starts from, in the words of the author."""
+        node, _ = self.follow(e)
+        if why == "cut" and isinstance(node, A.Bin) and node.op in ("∖", "difference"):
+            return _picks.text_of(node.left)
+        if why == "bevel" and isinstance(node, A.Pipe):
+            return _picks.text_of(node.left)
+        if isinstance(node, A.Call) and node.pos and node.head in (
+                ("difference",) if why == "cut" else ("bevel", "round") if why == "bevel" else ()):
+            return _picks.text_of(node.pos[0])
+        return None
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])

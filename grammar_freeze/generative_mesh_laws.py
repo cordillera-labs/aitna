@@ -12,6 +12,8 @@ a direction or a side:
   MOVED.  F(X |> D)  =  D · F(X)         for a move `D` of each operand; the words of a
                                          selector are world directions, so a turn of the operand
                                          is another program
+  BOX.    bounds(X) = the box of X       for a random solid `X`, up to the chords of the mesh, or
+                                         an error that says why there is no exact box
   WORKS.  F(X) ≠ X                       a dropped operator agrees with itself in the two
                                          laws above, so the result must differ from the operand
 
@@ -385,8 +387,39 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
                 bad[name, "rust"] = why
                 if verbose:
                     print(f"{name}\n  {why}")
+        said = list(pool.map(lambda s: box_law(binary, tmp, s), range(BOXES)))
+        wrong = next((w for w in said if w), None)
+        if wrong is None and said.count("") * 2 > BOXES:
+            wrong = f"{said.count('')} of {BOXES} random solids have no exact box"
+        if wrong:
+            bad["BOX. bounds(X)", "rust"] = wrong
     return bad
 
 
+def box_law(binary: str, tmp: str, seed: int) -> str | None:
+    """Why `bounds(X)` is not the box of the model of `X`. The empty text is a refusal."""
+    from aitna import fuzz_sorts
+    x = fuzz_sorts.solid(random.Random(f"box {seed}"))
+    model, box = (_export(binary, os.path.join(tmp, f"box{seed}_{k}"), _TWO.format(e))
+                  for k, e in enumerate((x, f"bounds({x})")))
+    if isinstance(box, str):
+        return "" if "prints the size of the mesh" in box or isinstance(model, str) else f"{box}\n{x}"
+    if isinstance(model, str):
+        return ""       # a shape that the realizer refuses, for a reason of its own
+
+    def ends(m):
+        pts = [p for tris in m.values() for t in tris for p in t]
+        return [f(p[i] for p in pts) for i in range(3) for f in (min, max)]
+    a, b = ends(model), ends(box)
+    size = max(b[i + 1] - b[i] for i in (0, 2, 4))
+    # A chord of a round part, and a cut that is oblique to it. The mesh of a blend comes from a lattice,
+    # which rounds off a sharp rim.
+    near = 0.06 if any(w in x for w in ("fillet", "smoothmin", "offset")) else 0.01
+    return None if all(abs(u - v) < near * size for u, v in zip(a, b)) else f"{a} is not {b}\n{x}"
+
+
+BOXES = 48
+
+
 def laws() -> int:
-    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM)
+    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM) + 1

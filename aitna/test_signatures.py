@@ -28,9 +28,6 @@ from . import ir, vocab
 from .checker import check_text
 from .parser_postfreeze import parse
 
-# heads that the checker accepts and no kernel builds; a build of one must say so
-UNBUILT = {"bounds"}
-
 
 def codes(src):
     return sorted({d.code for d in check_text(src).errors if d.code.startswith("E-")})
@@ -84,8 +81,6 @@ def problem(case):
     if kind == "legal":
         if found:
             return f"the checker refuses a legal call: {found}"
-        if case["head"] in UNBUILT:
-            return None if "unsupported head" in said else "an unbuilt head is silent"
         return f"the build refuses a legal call: {said.strip()}" if said.strip() else None
     if not {"E-ARG", "E-CALL", "E-PARSE"} & set(found):
         return f"the checker accepts it: {found}"
@@ -161,7 +156,7 @@ def main():
     cases, calls = gen_signatures.cases(), {}
     for case in cases:
         why = problem(case)
-        if case["kind"] == "legal" and case["head"] not in UNBUILT:
+        if case["kind"] == "legal":
             built = shape_of(build(case["src"])[0])
             if built != calls.setdefault(case["head"], built):
                 why = "`x |> f(a)` is not `f(x, a)`"
