@@ -2507,14 +2507,6 @@ def _bm_loft(a_geo, b_geo, field=None):
         bm.faces.new(list(reversed(vb)))
         edges = [e for e in bm.edges if e.is_boundary]
         band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
-    made = set(band)
-    for f in band:                             # the band goes on from the faces beside it
-        for lp in f.loops:
-            near = next((o for o in lp.vert.link_loops if o.face not in made), None)
-            if near is not None:
-                lp[tex] = near[tex]
-                if turned is not None:
-                    f[turned] = near.face[turned]
     else:                                            # an outline → uncapped tube
         ea = [bm.edges.new((va[i], va[(i + 1) % len(va)])) for i in range(len(va))]
         eb = [bm.edges.new((vb[i], vb[(i + 1) % len(vb)])) for i in range(len(vb))]
