@@ -1,0 +1,6 @@
+s = shape {
+  param r: length in 0.1..1 = 0.5
+  let c = quad(r, 1) |> round(0.1 * r)
+  part p = loft([c, disc(r) |> move((0, 0, 1))])
+  animate r loop period: 1
+}

@@ -1,0 +1,5 @@
+s = shape {
+  param n: count in 3..9 = 5
+  part p = prism(n, 1, 1)
+  animate n loop period: 1
+}

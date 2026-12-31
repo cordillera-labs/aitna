@@ -6,7 +6,7 @@
 
 use crate::ast::{Expr, ExprKind};
 use crate::signature_table::{
-    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
+    ARG_HINTS, CONST_NAMES, COUNT_OPERANDS, KEEPS_THE_MESH, NAME_ALIASES, RENAMED_ARGS, RESIZES, SCALAR_FNS, NEEDS, SLOT_SORTS, VECTOR_ARGS,
     SIGNATURES, SORT_ALIASES, SORT_NAMES, TOPOLOGY_ARGS, WORD_ARGS,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,6 +62,21 @@ pub(crate) fn builds_mesh_operand(head: &str, i: usize) -> bool {
         && signature(head)
             .and_then(|s| s.operands.get(i))
             .is_some_and(|o| !matches!(*o, "" | "*"))
+}
+
+/// Can the argument `name` of the built-in `head` move in a clip (`vocab.resizes`)?
+pub(crate) fn resizes_named(head: &str, name: &str) -> bool {
+    RESIZES.contains(&head) && !TOPOLOGY_ARGS.contains(&name)
+}
+
+/// Can the operand `i` of the built-in `head` move in a clip (`vocab.resizes`)?
+pub(crate) fn resizes_operand(head: &str, i: usize) -> bool {
+    resizes_named(head, operand_names(head).get(i).copied().unwrap_or_default())
+}
+
+/// Does `head` make other triangles when the size of its shape moves?
+pub(crate) fn rebuilds(head: &str) -> bool {
+    signature(head).is_some() && !KEEPS_THE_MESH.contains(&head) && !RESIZES.contains(&head)
 }
 
 /// A call without its trailing clauses: the head, the arguments, and the clause words.

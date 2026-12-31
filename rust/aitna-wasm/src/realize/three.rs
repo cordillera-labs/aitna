@@ -553,6 +553,7 @@ pub(super) fn build_three_scene(
                 solid: &mats.solid,
                 shape: None,
                 first: None,
+                morph: None,
             },
         );
         triplanar.append(&mut packed.triplanar);

@@ -8,6 +8,7 @@
 
 use super::*;
 use aitna_core::realize::ShapeOf;
+use aitna_core::shape_motion::{Morph, Target};
 use aitna_core::texbake;
 
 /// Whether a part writes one vertex for each triangle CORNER (`build_glb`, "A
@@ -54,12 +55,16 @@ pub(super) struct PackSpec<'a> {
     /// indices are those of this copy: only the last bits of a normal could differ,
     /// because each copy computes its normals at its own place.
     pub first: Option<&'a PackedPart>,
+    /// The targets of a part whose shape a clip changes.
+    pub morph: Option<&'a Morph>,
 }
 
 #[derive(Default)]
 pub(super) struct PackedPart {
     pub pos: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    /// For each morph target, the offsets of `pos` and of `normals`.
+    pub targets: Vec<[Vec<[f32; 3]>; 2]>,
     /// `TEXCOORD_0`, then the metric sets. Empty for a part with no texture.
     pub uvs: Vec<Vec<[f32; 2]>>,
     /// Present when a slot reads a normal map.
@@ -88,6 +93,21 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
         let n = p.normals[t][k];
         yup(spec.shape.map_or(n, |s| share::unturn(&s.pose, n))).map(|c| c as f32 + 0.0)
     };
+    let targets = spec.morph.map_or(&[][..], |m| &m.targets);
+    let turned = |v: [f32; 3]| yup(v.map(f64::from)).map(|c| c as f32 + 0.0);
+    // The triangle and the corner behind each written vertex.
+    let mut from: Vec<(usize, usize)> = Vec::new();
+    let offsets = |from: &[(usize, usize)]| {
+        let at = |t: &Target| {
+            let pos = |&(f, k): &(usize, usize)| turned(t.pos[mesh.tris[f][k] as usize]);
+            let normal = |&(f, k): &(usize, usize)| turned(t.normals[f][k]);
+            [
+                from.iter().map(pos).collect(),
+                from.iter().map(normal).collect(),
+            ]
+        };
+        targets.iter().map(at).collect::<Vec<[Vec<[f32; 3]>; 2]>>()
+    };
     if let Some(f) = spec.first {
         (out.pos, out.normals, out.indices) = (f.pos.clone(), f.normals.clone(), f.indices.clone());
     } else if !spec.textured {
@@ -99,12 +119,19 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
                 let (v, n) = (tri[k] as usize, corner_normal(t, k));
                 let same = |&&w: &&u32| {
                     let m = out.normals[w as usize];
+                    // two corners with one normal at rest can part when the shape changes
+                    let (f, c) = from[w as usize];
                     (0..3).all(|i| (m[i] - n[i]).abs() < SAME_NORMAL)
+                        && targets.iter().all(|g| {
+                            let (a, b) = (g.normals[f][c], g.normals[t][k]);
+                            (0..3).all(|i| (a[i] - b[i]).abs() < SAME_NORMAL)
+                        })
                 };
                 let old = seen[v].iter().find(same).copied();
                 old.unwrap_or_else(|| {
                     out.pos.push(at(tri[k]));
                     out.normals.push(n);
+                    from.push((t, k));
                     seen[v].push(out.normals.len() as u32 - 1);
                     out.normals.len() as u32 - 1
                 })
@@ -122,6 +149,7 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
                 for (k, v) in mesh.tris[t].into_iter().enumerate() {
                     out.pos.push(at(v));
                     out.normals.push(corner_normal(t, k));
+                    from.push((t, k));
                 }
             }
             let end = base + 3 * tris.len() as u32;
@@ -129,6 +157,7 @@ pub(super) fn pack_part(p: &PartOut, mesh: &Mesh, spec: &PackSpec) -> PackedPart
             base = end;
         }
     }
+    out.targets = offsets(&from);
     if !spec.textured {
         return out;
     }

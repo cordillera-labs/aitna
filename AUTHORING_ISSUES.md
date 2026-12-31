@@ -6671,8 +6671,9 @@ table of the same values, and it draws the parts at the full frame rate.
 The bake looks at each key with all channels together, and between the keys. So a short phase of a sequence, a
 motion that needs two channels (`q * w`), a quick turn and a step (`floor(4 * q)`) are exact too.
 
-**What stays reported.** `W-ANIM-GEOM` names the channel, the parts and the reason. Examples in the corpus: the
-legs of `millipede` change their shape, and a turning part under a moving scale is a shear.
+**What stays reported.** The export names the channel, the parts and the reason, and since the moving sizes
+(same day) this is the error `E-ANIM-TARGET`. In the corpus it was the walk of `millipede_drone`, whose 20
+limbs were one part (4 morph targets are 1.9 mm off). Each leg now has two joints.
 
 ## AF-304 — `animate` with the name of a DOF moves nothing
 
