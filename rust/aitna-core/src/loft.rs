@@ -475,8 +475,6 @@ const BOOLEAN: &str = "E-CAP: `round` of this boolean of regions has no exact ou
 pub(crate) const NO_ROUND: &str = "E-CAP: `round` of this region has no exact outline. It \
      takes a `quad`, `ngon`, `polygon` or `fill` of a closed Path, moved, turned or scaled \
      (§3.4)";
-pub(crate) const ROUND_MARK: &str = "E-CAP: a distributed charted mark takes a plain `disc` \
-     or `quad`. A rounded region is a planned extension (§3.9)";
 /// `segments` of a `round` node; a region does not read it.
 const ROUND_SEGMENTS: i64 = 4;
 

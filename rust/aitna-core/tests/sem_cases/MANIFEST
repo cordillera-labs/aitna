@@ -226,6 +226,7 @@ inside_with_a_density.aitna E-ARG
 joint_on_a_list.aitna E-REL-SUBJECT
 joint_to_region_port.aitna E-SORT
 lathe_with_both_ends_on_the_axis.aitna CLEAN
+layout_of_marks_on_a_curved_selector.aitna E-CAP
 let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
@@ -242,10 +243,11 @@ loft_unknown_named.aitna E-ARG
 map_of_a_list.aitna E-ARG
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT
+mark_on_a_curved_selector.aitna E-CAP
 mark_on_closed_shell.aitna E-CAP
 mark_on_nonsurface_host.aitna E-SORT
 mark_on_whole_solid.aitna E-SORT
-mark_profile_not_disc_quad.aitna E-CAP
+mark_shape_is_a_path.aitna E-SORT
 material_bare.aitna E-ARG
 material_old_key_base_color.aitna E-ARG
 material_positional.aitna E-ARG

@@ -672,7 +672,7 @@ enum Misplaced {
     Args,
     /// A field of a number: `0.y`.
     Field,
-    /// A clause: `1 of { … }`, `(a + b) on c`.
+    /// A clause: `1 of { … }`, `(a + b) on c`. A shape takes `on`: `(a ∪ b) on c`.
     Clause,
 }
 
@@ -684,12 +684,15 @@ fn is_applicable_head(e: &Expr) -> bool {
 }
 
 /// Can this expression take a clause (`parser_postfreeze.py::parse_app`)? The word of a
-/// boolean has a refusal of its own (`signcall.rs`).
-fn takes_clause(e: &Expr) -> bool {
-    matches!(
-        &e.kind,
-        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Call { .. } | ExprKind::Clause { .. }
-    )
+/// boolean has a refusal of its own (`signcall.rs`). `on` also follows a shape that an operator
+/// or a pipe makes, in parentheses: `(a ∖ b) on face` is a mark (op-sem §3.9).
+fn takes_clause(e: &Expr, word: &str) -> bool {
+    match &e.kind {
+        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Call { .. } | ExprKind::Clause { .. } => true,
+        ExprKind::Pipe(..) => word == "on",
+        ExprKind::Bin(op, ..) => word == "on" && matches!(op.as_str(), "∪" | "∩" | "∖"),
+        _ => false,
+    }
 }
 
 /// Post-parse walk for the retired "value applied like a call" shape: a
@@ -844,8 +847,8 @@ fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<(u32, Misplaced)>) {
                 walk_expr_for_applied_value(v, hits);
             }
         }
-        ExprKind::Clause { head, arg, .. } => {
-            if !takes_clause(head) {
+        ExprKind::Clause { head, arg, word } => {
+            if !takes_clause(head, word) {
                 hits.push((head.span.end, Misplaced::Clause));
             }
             walk_expr_for_applied_value(head, hits);

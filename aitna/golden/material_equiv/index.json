@@ -1,5 +1,5 @@
 {
-  "_": "Index for grammar_freeze/material_equiv.py. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. Same ref_fail/partial/no_shape/input_hash contract as mesh_equiv's index — see that file's index docstring and grammar_freeze/bake_cache.py.",
+  "_": "Index for grammar_freeze/material_equiv.py. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x); re-bake only the moved assets with --bake-goldens --changed. Same ref_fail/partial/no_shape/input_hash contract as mesh_equiv's index \u2014 see that file's index docstring and grammar_freeze/bake_cache.py.",
   "assets": [
     "aitna/eval/programs/access_panel.aitna",
     "aitna/eval/programs/adjustable_rack.aitna",
@@ -184,6 +184,7 @@
     "aitna/eval/programs/made_faces_probe.aitna",
     "aitna/eval/programs/maintenance_gantry.aitna",
     "aitna/eval/programs/map_probe.aitna",
+    "aitna/eval/programs/mark_shapes.aitna",
     "aitna/eval/programs/marker_bollard.aitna",
     "aitna/eval/programs/mast_platform.aitna",
     "aitna/eval/programs/mathfn_probe.aitna",
@@ -455,7 +456,7 @@
     "aitna/eval/programs/dihedral_impeller.aitna": "59983be4d664bf2724d9adcb7721f51327a5a1146eedce3df9d5a78ce21dbe18",
     "aitna/eval/programs/dish_sensor_bowl.aitna": "d6be2ac745d220322fe7fc9bb9385229b22feaf05badaaba5f729dc0b26158c9",
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": "c893db7ec3a465d670cff39c3692ddd253278dc75bd18f8b85a68bf3427a61f0",
-    "aitna/eval/programs/dist_mark_probe.aitna": "8699d0d9a43c214cf2ef1d1e96c690426454ea9b1605c4624c9b711034bd3702",
+    "aitna/eval/programs/dist_mark_probe.aitna": "0b560bc57c0b353f1da67c1cb355b19663abc13b9ad8cd0c2b02b3f26d293fec",
     "aitna/eval/programs/dive_helmet.aitna": "3f51fdbc41fadcc4b4c6a2e24d7534b4012667e331f186275888b77d73a5f50c",
     "aitna/eval/programs/dock_beacon.aitna": "78e86fae01480f19a61651fa39fd4945bad7e34fe4e73f5b5b3ffe6b241df3e1",
     "aitna/eval/programs/door_name_plate.aitna": "16d93fc887e9171cf7f3b86c02ae34753d84bf0ff5858810501c185d80ea3e47",
@@ -553,6 +554,7 @@
     "aitna/eval/programs/made_faces_probe.aitna": "285368191c3cce435958144319576d6ebc10ee620cffb6e19364c68d8c05fca4",
     "aitna/eval/programs/maintenance_gantry.aitna": "bc258206aa5a42fd32d4010b68deb268203435ca4b32b1feac5e16b440e6955b",
     "aitna/eval/programs/map_probe.aitna": "1d1442191f72032ee3dac1017677d65fb6ec21e33e7d79fc3992972bbb95150f",
+    "aitna/eval/programs/mark_shapes.aitna": "dfa94a65b07427be2bfbc0b09057a8ad3f640ca3c97ec7428e4a63cedc9a1a77",
     "aitna/eval/programs/marker_bollard.aitna": "1e56d64e8f4eddb8ae081d8de16baf004f2a670056104a7c5f3d175fbe23bfa7",
     "aitna/eval/programs/mast_platform.aitna": "ba0a0b97a04365e39c139c720d6f7a9823dc1a4b5de6adb4b79d2761b32708c0",
     "aitna/eval/programs/mathfn_probe.aitna": "7543ad183d5b223457aec76ba89ca7453ae6136121285418e946a62583eeadca",
@@ -738,10 +740,10 @@
   ],
   "partial": {
     "aitna/eval/programs/banked_racetrack.aitna": [
-      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) — to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": [
-      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+      ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
     "aitna/eval/programs/parts_drawer.aitna": [
       "chest_body.carcass: EvalError: unsupported head 'height'"

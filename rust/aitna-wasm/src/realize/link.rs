@@ -327,6 +327,26 @@ pub(super) fn build(
             }
             continue;
         }
+        // a decal covers these channels of its host too, and their rasters hold the host
+        if (scene.slots.iter()).any(|s| s.mid == *mid && !s.decal.is_empty()) {
+            let covered = [
+                "metallic",
+                "roughness",
+                "emission",
+                "emission_strength",
+                "normal",
+            ];
+            let mut under = Vec::new();
+            for v in covered.iter().filter_map(|k| def.as_ref()?.get(k)) {
+                nodes_in(&tape, v, &mut under);
+            }
+            for n in under {
+                tape.refuse(
+                    n,
+                    "a channel below a decal, which the viewport shows as a raster",
+                );
+            }
+        }
         moving.insert(mid.clone(), def.clone().expect("checked"));
         nodes.insert(mid.clone(), found);
     }
