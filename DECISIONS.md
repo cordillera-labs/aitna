@@ -6864,6 +6864,19 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
+## An error is for what must not render, and a tier says which poses are checked (RULED by the user, 2026-12-31)
+
+The user, on a jump between two steps of a `sequence`: "Definitely not an error because it's renderable, errors are things which we don't,
+can't, or shouldn't render because they are mathematically incoherent." And: "yes, keep the tiers and mark intended snaps per line with an ignore."
+
+- **An error** is for a program that the kernels do not, cannot or must not render, because it is mathematically incoherent. A program that
+  renders gets a warning at most. This is the rule for a new code. Nobody went through the old codes yet.
+- **A tier says WHICH poses the review checks**: the poses of the clips (`animation`), or the whole range of each joint (`mechanism`). It does
+  not say how strict the review is.
+- **`W-ANIM-JUMP` is one warning, and no tier changes it.** `check` gives it, and `check` has no tiers.
+- **A snap on purpose is marked on its own line**, with `# aitna-ignore: W-ANIM-JUMP` on the line of the step that jumps. A model can be exact
+  inside and snap in a game. The comment hides that one jump, and the text of the warning names it.
+
 ## A `sequence` plays clips one after the other, and each joint starts at its first value (RULED by the user, 2026-12-31)
 
 `sequence extend = [{ animate door once period: 1 }, { animate leg over 90°..0 once period: 2 }]`. Operational semantics §9.3.3 has the rules.
@@ -6876,7 +6889,7 @@ accepted them, and only the export stopped.
 - **The lowering makes one ordinary line for each joint.** Its `ease:` runs the steps. So no reader of the lines, about twelve in each kernel, has a
   case for a sequence, and an instance, a clock and a part that moves worked with no change. The `domain` is the hull of the ranges, because the
   tables of a view and the test for a dead line read it.
-- **A jump is a warning, for now.** A cut can be wanted. The user can make it an error.
+- **A jump is a warning.** A cut can be wanted, and it renders: see the ruling on errors above.
 
 ## A `poses` states which joints move together (RULED by the user, 2026-12-31)
 

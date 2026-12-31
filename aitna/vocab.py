@@ -1267,7 +1267,8 @@ def step_without_end(clip):
 def sequence_jump(sequence, channel, k0, held, k, start):
     """W-ANIM-JUMP: step `k` starts `channel` at another value than step `k0` left it at."""
     return (f"in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held:g}, and step {k} starts it at "
-            f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}")
+            f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}. To keep the "
+            f"jump, write `# aitna-ignore: W-ANIM-JUMP` on the line of step {k}")
 
 
 def poses_again(name):

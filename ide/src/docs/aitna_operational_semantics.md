@@ -3601,7 +3601,8 @@ So the pose is a function of `t` and of the program, and no step reads the pose 
 - **Errors.** A step with no `once` line has no end, and a step that names a sequence, are `E-ANIM`. A step that names no clip is `E-NAME`.
   Sequences and clips share one namespace.
 - **`W-ANIM-JUMP`**: a step starts a joint or a param at another value than the one that it has. The checker reads constant ranges only, and an
-  `ease:` that is a named curve. (Open: an error instead.)
+  `ease:` that is a named curve. It is a warning in every tier, because a jump renders. `# aitna-ignore: W-ANIM-JUMP` on the line of the
+  step keeps that one jump.
 - **Each reader of a clip reads a sequence as a clip**: the export, the review, a view, an instance (`gears__extend`). The lowering is
   `anim.rs::lower_sequence` and `clips.py::lower_sequence`: one `once` line for each axis, whose curve runs the steps. The review takes its
   number of samples for each step.

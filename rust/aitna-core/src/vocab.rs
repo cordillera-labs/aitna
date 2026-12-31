@@ -222,7 +222,8 @@ pub(crate) fn sequence_jump(sequence: &str, channel: &str, held: (usize, &str), 
     let (k0, held) = held;
     format!(
         "in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held}, and step {k} starts it at \
-         {start}. A clip starts at the first value of its range, so write `over {held}..…` in step {k}"
+         {start}. A clip starts at the first value of its range, so write `over {held}..…` in step {k}. To keep the \
+         jump, write `# aitna-ignore: W-ANIM-JUMP` on the line of step {k}"
     )
 }
 pub(crate) fn poses_again(name: &str) -> String {

@@ -53,6 +53,16 @@ The file has two animations of 3 seconds, `extend` and `retract`.
 sequence jumps = [{ animate leg_hinge once period: 1 }, { animate leg_hinge once period: 1 }]    # write `over 90°..0` in step 2
 ```
 
+**A jump on purpose** is a warning and no error, because it renders. Mark the line of the step that jumps. The comment
+hides that one jump, and no other:
+
+```aitna
+sequence snap_shut = [
+  { animate leg_hinge once period: 1 },
+  { animate leg_hinge over 0..0 once period: 0.5 },  # aitna-ignore: W-ANIM-JUMP
+]
+```
+
 See also: [Clips](clips.md), [Start and time a motion](../motion/animate.md).
 
 ## Mistakes
