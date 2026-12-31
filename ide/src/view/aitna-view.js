@@ -351,8 +351,12 @@ class AitnaView extends HTMLElement {
   #breaks = null;
 
   #breakUp() {
-    if (this.#breaks) this.#view?.pieces?.program(this.#breaks, JSON.stringify([this.#live?.values ?? {}]));
+    if (this.#breaks) this.#view?.pieces?.program(this.#breaks, JSON.stringify([this.#live?.values ?? {}]), this.#live?.instant.painted);
   }
+
+  /** For tests: the pieces on screen, and the names of the instant sliders. */
+  piecesTest() { return this.#view?.pieces?.state(); }
+  instantTest() { return [...(this.#live?.instant.sliders ?? [])]; }
 
   /** For the build of the posters and for tests. */
   snapshot(width, height, background) { return this.#view.snapshot(width, height, background); }
