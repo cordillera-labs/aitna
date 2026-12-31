@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | poses_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | rangeset_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -581,11 +581,11 @@ before an IDENT. In the AST the lines of a step with no name stand in the body b
 clip has the name `step K of NAME`, which no source can write. Meaning: operational semantics §9.3.3.
 
 ```
-poses_stmt     ::= 'poses' IDENT '=' '[' pose_axis (',' pose_axis)* ','? ']'
-pose_axis      ::= IDENT ( 'over' range | '=' expr )?
+rangeset_stmt     ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis      ::= IDENT ( 'over' range | '=' expr )?
 ```
 
-**`poses` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
+**`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
 an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
 semantics §9.3.2.
 

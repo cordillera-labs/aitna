@@ -189,7 +189,7 @@ def canon_ast_stmt(s):
         return ('animate', s.name, _dom_a(s.domain), s.mode or None,
                 _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease), s.clip or None)
     if T == 'SequenceStmt': return ('sequence', s.name, tuple(s.steps))
-    if T == 'PosesStmt':  return ('poses', s.name, tuple((a.name, _opt_a(a.over), _opt_a(a.value)) for a in s.axes))
+    if T == 'RangesetStmt':  return ('rangeset', s.name, tuple((a.name, _opt_a(a.over), _opt_a(a.value)) for a in s.axes))
     if T == 'PartStmt':   return ('part', s.name, canon_ast(s.expr))
     if T == 'AnchorStmt': return ('anchor', s.name, canon_ast(s.expr))
     if T == 'SurfaceStmt':return ('surface', s.name, canon_ast(s.expr))
@@ -247,8 +247,8 @@ def canon_peg_stmt(t):
     if tag == 'where':  return ('where', canon_peg(t[1]))
     if tag == 'sequence':
         return t
-    if tag == 'poses':
-        return ('poses', t[1], tuple((n, _opt_p(o), _opt_p(v)) for n, o, v in t[2]))
+    if tag == 'rangeset':
+        return ('rangeset', t[1], tuple((n, _opt_p(o), _opt_p(v)) for n, o, v in t[2]))
     if tag == 'animate':
         return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]),
                 _opt_p(t[6]), t[7] if len(t) > 7 else None)

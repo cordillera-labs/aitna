@@ -18,7 +18,7 @@
     "vise"
   ],
   "pieces": 2,
-  "rel": "aitna/eval/programs/poses_probe.aitna",
-  "shape": "poses_probe",
+  "rel": "aitna/eval/programs/rangeset_probe.aitna",
+  "shape": "rangeset_probe",
   "tier": "mechanism"
 }

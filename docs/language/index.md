@@ -130,7 +130,7 @@ is normative.
   *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
-- [Joints that never move together](motion/poses.md): `poses` says which joints move together, so that the review does not report a clash of two arms that never meet.
+- [Joints that never move together](motion/rangeset.md): `rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.
   *Also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
@@ -140,6 +140,8 @@ is normative.
   *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
   *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
+- [A machine with two arms](motion/two-arms.md): Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.
+  *Also: robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place.*
 
 ### materials/
 

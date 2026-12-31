@@ -228,9 +228,9 @@ impl PartialEq for Clip {
 /// body before the statement, and their clip is `vocab::step_name`.
 pub type Step = Clip;
 
-/// One entry of a `poses`: `NAME`, `NAME over lo..hi` or `NAME = value`.
+/// One entry of a `rangeset`: `NAME`, `NAME over lo..hi` or `NAME = value`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct PoseAxis {
+pub struct RangesetAxis {
     /// A joint, a param or a DOF, as in `animate`.
     pub name: String,
     /// The byte where the entry starts. As the span of a statement, it is not in the JSON and no
@@ -242,13 +242,13 @@ pub struct PoseAxis {
     pub value: Option<Expr>,
 }
 
-impl PartialEq for PoseAxis {
-    fn eq(&self, other: &PoseAxis) -> bool {
+impl PartialEq for RangesetAxis {
+    fn eq(&self, other: &RangesetAxis) -> bool {
         (&self.name, &self.over, &self.value) == (&other.name, &other.over, &other.value)
     }
 }
 
-impl PoseAxis {
+impl RangesetAxis {
     pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
         self.over.iter().chain(&self.value)
     }
@@ -352,10 +352,10 @@ pub enum StmtKind {
         name: String,
         steps: Vec<Step>,
     },
-    /// `poses NAME = [axis, …]`: the axes take each value of their ranges in each combination.
-    Poses {
+    /// `rangeset NAME = [axis, …]`: the axes take each value of their ranges in each combination.
+    Rangeset {
         name: String,
-        axes: Vec<PoseAxis>,
+        axes: Vec<RangesetAxis>,
     },
     Import {
         path: String,

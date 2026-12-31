@@ -4069,7 +4069,7 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
     return best
 
 
-def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list_reach=False):
+def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
     """W-CLASH (animation tier, RIG channels) — parts that pass THROUGH each
     other somewhere in the DECLARED animation range. A real mechanism never
     sweeps one part through another: a hinge arm that clears its post at rest
@@ -4154,8 +4154,9 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
             g[4].setdefault(tuple(x for row in rel for x in row), (s, rel))
         return groups.values()
 
-    def measure(ba, bb, eps, rel0, rels, beat):
-        """`(depth, pose, rest)` when the motion creates more than `beat`."""
+    def measure(ba, bb, eps, rel0, rels, beat, true_at=None):
+        """`(depth, pose, rest)` when the motion creates more than `beat`. The pose `true_at`,
+        which is the rest pose, takes the TRUE depth and not the points of `_overlap_depth`."""
         (sa, xa, _, _), (sb, xb, _, _) = solids[ba], solids[bb]
         swap = len(sa[0]) > len(sb[0])  # move the smaller mesh
         mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
@@ -4164,7 +4165,10 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
         def deepest(confirm):
             worst, pose, best = beat, None, None
             for s, rel in rels.values():
-                d = _pair_depth(mover, still, box, turn(rel), worst, confirm)
+                rest = s == true_at
+                d = _pair_depth(mover, still, box, turn(rel), worst, confirm or rest)
+                if rest:
+                    d = _true_depth_over(_moved_soup(mover, turn(rel)), still, d, eps / 16.0)
                 if d > worst:
                     worst, pose, best = d, s, rel
             return worst, pose, best
@@ -4172,7 +4176,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
         worst, pose, rel = deepest(False)
         if pose is None:
             return None
-        if _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
+        if pose != true_at and _pair_depth(mover, still, box, turn(rel), eps, True) < worst:
             worst, pose, rel = deepest(True)     # a witness was refuted
             if pose is None:
                 return None
@@ -4205,6 +4209,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
         return len(seen) > 1
 
     out, more = [], []
+    rest_at = next((s for s, p in enumerate(poses) if p[1] == REST_POSE), None)
     names = sorted({n for slot in slots for n in slot})
     promised = at
 
@@ -4214,7 +4219,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
         at, found = poses, None
         for ba, bb, eps, rel0, rels in pair_groups(a, b):
             beat = max(eps, found[0] - found[2]) if found else eps
-            found = measure(ba, bb, eps, rel0, rels, beat) or found
+            found = measure(ba, bb, eps, rel0, rels, beat, rest_at if poses is promised else None) or found
         at = promised
         return found
 
@@ -4250,7 +4255,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
     # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
-    out += _reach_advisories(more, list_reach)
+    out += _reach_advisories(more)
     moving = [a for a in out if a["code"] == "W-CLASH" and not a.get("still")]
     lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
                            slots[0], solids, [set(a["parts"]) for a in moving])
@@ -4258,22 +4263,17 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=16, list
             or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
 
 
-def _reach_advisories(hits, every):
-    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `poses` and no
-    clip states. One row with their number, or with `every` one row for each. Rust twin:
-    `clash.rs::reach_advisories`."""
-    why = "No `poses` and no clip states that pose, so nobody promised it"
-    if every:
-        return [{"code": "I-REACH", "parts": [a, b],
-                 "msg": f"'{a}' can reach '{b}' (at {at}, penetrating ~{depth:.3f}). {why}. If the joints can be "
-                        f"there together, write them in one set"} for a, b, depth, at in hits]
+def _reach_advisories(hits):
+    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `rangeset` and no
+    clip states. One row with their number. Rust twin: `clash.rs::reach_advisories`, which has the groups too."""
     if not hits:
         return []
     a, b, _, at = max(hits, key=lambda h: h[2])
     n = "1 pair of parts" if len(hits) == 1 else f"{len(hits)} pairs of parts"
     return [{"code": "I-REACH", "parts": [],
              "msg": f"{n} can meet in a pose that the model does not state, the deepest one '{a}' and '{b}' at "
-                    f"{at}. {why}. `aitna review --json --tier=mechanism --list-reach` gives each pair"}]
+                    f"{at}. No `rangeset` and no clip states that pose, so nobody promised it. `aitna review "
+                    f"--json --tier=mechanism --list-reach` gives each pair"}]
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4408,6 +4408,17 @@ def lean_advisories(model, rails, poses, slot, solids, clashes):
     return out
 
 
+def _true_depth_over(a, b, floor, slack):
+    """The true depth of a pair that holds still, within `slack`, or `floor` when it is not
+    deeper. Each round of `_rest_depth` asks for a point that is deeper than the last one."""
+    best = floor
+    while True:
+        found = _rest_depth(a, b, best, best + slack, slack)
+        if found < best + slack:
+            return max(best, found)
+        best = found
+
+
 def _clash_solids(models, objs):
     """`(slots, solids)`: for each model `{part: (solid, joint)}`, and the solids as
     `(soup, box, diagonal, centre)` in the LOCAL frame of the part. The review's own
@@ -4464,7 +4475,7 @@ REST_POSE = "the rest pose"
 def _clash_poses(sd, samples, reachable, box_samples):
     """`(models, [(dofs, label, model, [rest dofs, …]), …], reach)`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
-    of the sweep builds in another shape (`_clash_model`). For a shape with `poses`, `reach` has
+    of the sweep builds in another shape (`_clash_model`). For a shape with `rangeset`, `reach` has
     the poses of the box of all axes, which nobody promised (`I-REACH`)."""
     base, rest = _clash_model(sd, {})
     models, joints = [base], base["joints"]
@@ -4518,7 +4529,7 @@ def _clash_poses(sd, samples, reachable, box_samples):
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
     doms, open_ = _dof_box(sd, joints, drivers)
-    promises = E.shape_poses(sd, PROGRAM, BASE_DIR, joints)
+    promises = E.shape_rangesets(sd, PROGRAM, BASE_DIR, joints)
     named = {a["name"] for s in promises for a in s["axes"]}
     open_ = [n for n in open_ if n not in named]
     if open_:
@@ -4532,18 +4543,25 @@ def _clash_poses(sd, samples, reachable, box_samples):
         for v in (lo, hi):
             if pose([(nm, v, j)], f"{nm}={v:.2f}"):
                 sizes.add(nm)
-    g = 0.6180339887498949              # low-discrepancy joint-box samples
+    g = 0.6180339887498949              # no end, no middle, no simple fraction of a range
     for nm in box:                      # a periodic size has the rest model at both ends
         if doms[nm][2] is None and nm not in sizes and _clash_model(
                 sd, {nm: _box_at(doms[nm], g)})[0]["key"] != base["key"]:
             sizes.add(nm)
-    for i in range(box_samples if box else 0):
-        vals = [(nm, _box_at(doms[nm], ((i + 1) * ((k + 1) * g)) % 1.0), doms[nm][2])
-                for k, nm in enumerate(box)]
-        pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals), sizes)
+    # each two axes at their four combinations of ends, and then points inside the box. A size
+    # builds the parts again, so it goes round the first 16 values (`clash.rs::MODELS`).
+    def mixed(names):
+        n = len(names)
+        return [("=", r) for r in _rigmath.end_rows(n)] + [
+            ("≈", [h if nm in sizes else u for nm, u, h in
+                   zip(names, _rigmath.spread(i, n), _rigmath.spread(i % 16, n))])
+            for i in range(box_samples if n else 0)]
+    for eq, us in mixed(box):
+        vals = [(nm, _box_at(doms[nm], u), doms[nm][2]) for nm, u in zip(box, us)]
+        pose(vals, ", ".join(f"{nm}{eq}{v:.2f}" for nm, v, _ in vals), sizes)
     if not promises:
         return models, out, []
-    # 3. for a shape with `poses`, the box of all axes is what the parts CAN reach. The promise is
+    # 3. for a shape with `rangeset`, the box of all axes is what the parts CAN reach. The promise is
     #    the box of each set, and each axis in no set alone (`clash.rs::Planner::promised`).
     reach = out[promised:]
     del out[promised:]
@@ -4572,14 +4590,14 @@ def _clash_poses(sd, samples, reachable, box_samples):
         moving = [k for k, (_, x, _) in enumerate(own) if x[0] != x[1]]
         hold = [h for *_, h in own]
         at = [[v if i == k else h for i, h in enumerate(hold)] for k in moving for v in own[k][1][:2]]
-        for i in range(box_samples if moving else 0):
+        for _, us in mixed([own[k][0] for k in moving]):
             vals = list(hold)
-            for n, k in enumerate(moving):
-                vals[k] = _box_at(own[k][1], ((i + 1) * ((n + 1) * g)) % 1.0)
+            for u, k in zip(us, moving):
+                vals[k] = _box_at(own[k][1], u)
             at.append(vals)
         for vals in at or [hold]:
             vals = [(nm, v, x[2]) for (nm, x, _), v in zip(own, vals)]
-            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `poses {s['name']}`", sizes)
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `rangeset {s['name']}`", sizes)
     return models, out, reach
 
 

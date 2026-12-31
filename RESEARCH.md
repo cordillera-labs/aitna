@@ -22,6 +22,35 @@ VARIANT, `drawer‹1›`. Three things follow.
 - **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
   `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
 
+## Steps that are multiples of one number do not fill a box (2026-12-31)
+
+The `mechanism` tier reads poses inside the box of all joint ranges. Axis `k` of sample `i` had the fraction of
+`(i + 1)·(k + 1)·φ⁻¹`. That is `k + 1` times the value of the first axis, so ALL points lie on one curve, for each number of
+samples. Each axis alone looks well spread, and a test of one axis passes. Two arms that cross in 13 % of
+the combinations of their two swings had no `W-CLASH` at 1000 samples.
+
+- **The steps of two axes must have no whole-number relation.** `rigmath.spread` / `rigmath::spread` take `√p_k`, with
+  `p_k` prime number `k`. The square root is exact to the last bit in IEEE arithmetic, so both kernels have the same poses.
+- **Test the pairs of axes, not the axes.** The unit test asks that the points of each two axes meet each cell of a 5 × 5 grid.
+- **The number of samples is a limit too, and it has no knee.** Measured on 300 random machines of 1 to 4 arms with 1 to 4 joints
+  each. The truth is the union with 4096 samples: 1486 pairs of parts that can meet, and 1032 of them at no end of one joint alone.
+
+  | mixed samples | pairs found | with the end rows | with 4 poses for each two joints | time of one review, with the end rows |
+  |---|---|---|---|---|
+  | 0 | 31 % | 39 % | 43 % | 11 ms |
+  | 16 | 53 % | 58 % | 61 % | 14 ms |
+  | 32 | 60 % | 64 % | 67 % | 16 ms |
+  | 64 | 67 % | 70 % | 72 % | 20 ms |
+  | 128 | 75 % | 78 % | 79 % | 28 ms |
+  | 256 | 82 % | 84 % | 85 % | 45 ms |
+
+  The old steps found 53 % at 16 and 74 % at 256. The default is now 64 and the end rows. A clash that fills the share `s` of the box
+  needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
+- **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
+  each two joints would be 3120. The other joints are at an end too, and not at rest.
+- **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -7870,6 +7899,9 @@ changed. Three things decide what that saves.
 - **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
   files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
   that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **A red step does not print its log.** GIWRI names the step and keeps the log in `.giwri`. `tools/ci/python_gate.py` runs the
+  gate and prints the log of each step that failed. It takes the id of the run from the output of `giwri invoke`: CI
+  restores an older store, so `giwri show --latest` can give the log of an older run.
 - **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
   `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
 
@@ -7941,3 +7973,23 @@ point of a ball or at the tip of a cone the facets do not lie flat, so two ways 
 missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
 hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
 count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
+## A pull request waits for machines and not for its tests (2026-12-31)
+
+GitHub ran at most 20 jobs of this repository at one time. A pull request started 27 jobs of 132 machine-minutes in all. Alone it
+took 13 minutes, and with several open up to 48: a job waited for a machine for 6 minutes at the median and 36 at the most.
+
+- **More jobs do not make four pull requests faster.** Their time is at least the machine-minutes of all of them over 20. So count
+  the machine-minutes of a change to a workflow, and not only its longest job.
+- **A short gate must share a machine.** Each release build of the CLI takes 80 to 100 s, and a gate of 20 s had a machine and a
+  build of its own. `gates.yml` runs the short gates on one build.
+- **A cache of the CLI keyed on `rust/` costs more than it gives.** Of 177 merges that reach the gates, 30 changed no Rust. They
+  would save about 210 machine-minutes, and the runs that fill the cache on `main` take about 330.
+- **Look at the longest path first.** The browser tests waited for a build that compressed its result two times, for a size check
+  that no browser test needs. That took 34 s from each of them.
+- **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
+  to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
+- **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.
+- **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
+  10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
+  core. Read the first run of each change in CI.

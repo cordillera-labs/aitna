@@ -3561,15 +3561,16 @@ each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip a
   A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
   `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
 
-### 9.3.2 `poses`: the joints that move together
+### 9.3.2 `rangeset`: the joints that move together
 
 ```
-poses cut  = [blade_out, lift over 45°..90°]
-poses park = [lift, blade_out = 0]
+rangeset cut  = [blade_out, lift over 45°..90°]
+rangeset park = [lift, blade_out = 0]
+rangeset service = [blade_out, lift = 90°]
 ```
 
 (RULED by the user, 2026-12-31.) Let `Q` be the set of all values of the free axes: the joints with a free DOF, and the params that
-a coupled DOF follows. A `poses` `M` states a box `B_M` in `Q`. Its entries take each value of their ranges in each combination, and each axis that
+a coupled DOF follows. A `rangeset` `M` states a box `B_M` in `Q`. Its entries take each value of their ranges in each combination, and each axis that
 it does not name is at rest. It gives no motion and changes no geometry. Only the review reads it.
 
 - **An entry** has the name of an axis, resolved as in `animate`: the joint, else the param, else the one joint whose DOF has the name. A
@@ -3587,8 +3588,9 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
 - **With no set, `R` holds the box of all axes.** An omission makes no fault quiet.
 - **An instance.** The sets of a shape count where that shape is the subject of the review. A host does not read the sets of its
   instances, and a set of the host cannot name an axis of an instance. Such an axis is in no set.
+- **`I-COUPLE` is silent** for a joint that a set names: the author said with which joints it moves.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
-  the low-discrepancy points of the box (`clash.rs::Planner::promised`, `render.py::_clash_poses`).
+  the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
 
 ### 9.3.3 `sequence`: clips one after the other
 

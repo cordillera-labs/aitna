@@ -433,8 +433,8 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     span,
                     ..Member::default()
                 },
-                StmtKind::Poses { name, .. } => Member {
-                    kind: "poses",
+                StmtKind::Rangeset { name, .. } => Member {
+                    kind: "rangeset",
                     name: name.clone(),
                     span,
                     ..Member::default()

@@ -4271,6 +4271,10 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**The depth at rest is the true one (AF-486, 2026-12-31).** The rest pose is one pose, so both kernels search its deepest point by branch
+and bound. The points of `W-OVERLAP` missed the elbow: `chain_probe` has 0.0084 and 0.0149, and Rust read 0.0066 or less. Of 379
+programs, the rule adds the two pairs of `chain_probe` and changes no other verdict.
+
 **An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
 is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
 tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
@@ -5499,8 +5503,8 @@ of `rust/aitna-core/src/review/clash.rs`.
    kernels take the least count from 12 up that shares no factor with any `c`
    (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
    from 9 pairs to 20, because 12 samples held its spreader still.
-4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
-   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 1 600 000 at
+   `mechanism` (400 000 until 2026-12-31, when the samples went from 16 to 64): about twice the heaviest corpus asset. A clock would give two
    answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
 5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
    none before, at any tier. A worker of its own runs it after the final frame, so
@@ -6895,16 +6899,20 @@ can't, or shouldn't render because they are mathematically incoherent." And: "ye
   tables of a view and the test for a dead line read it.
 - **A jump is a warning.** A cut can be wanted, and it renders: see the ruling on errors above.
 
-## A `poses` states which joints move together (RULED by the user, 2026-12-31)
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
 
-`poses cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
 
 - **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
   wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
-- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61). The word `poses` had the right sets in 3 of 3 programs, and
-  nobody read an entry as one pose.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
 - **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
-  one time, with a count, because the pairs outside the sets can be many.
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
 - **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
   with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
 - **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
@@ -7033,8 +7041,12 @@ small program that shows it. The daily run alone holds them, and a small program
 - The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
 
 What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
-A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in
-`aitna/eval/programs` for each such difference, so that the pull request sees the next one. Do not add the model.
+A red daily run opens one issue with the programs and the commits since the last green run.
+
+**The repair of such a defect comes with a small program (RULED 2026-12-31).** The gallery stays in the daily run, because a large
+model is a rich source of edge cases that nobody expects. When the daily run finds a defect on a large model, the repair adds a small
+program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
+not add the model.
 
 A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
 of each known one. A new one makes the run red.

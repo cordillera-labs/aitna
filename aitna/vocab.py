@@ -1222,11 +1222,15 @@ def clip_words(clip):
     head, of, sequence = clip.rpartition(" of ")
     return f"{head}{of}`{sequence}`" if of else f"the clip `{clip}`"
 
-POSES_SYNTAX = ("`poses NAME = [ … ]` lists the joints and params that move together. An entry is `lift`, `lift over 0..1` "
-                "or `lift = 0.5`: `poses work = [turn, reach over 0..0.8, lift = 45°]`")
+
+# The other words that an author can write for a `rangeset`. `WORD NAME = [` is no statement.
+RANGESET_WORDS = ("poses", "motion", "mode", "moveset")
+RANGESET_SYNTAX = ("`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is `lift`, `lift over 0..1` "
+                "or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`")
+
 
 def axis_of_instance(part, axis):
-    """An `animate` or an entry of a `poses` that names a joint of the shape in `part`."""
+    """An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`."""
     return (f"`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params "
             f"only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, "
             f"`part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here")
@@ -1271,22 +1275,22 @@ def sequence_jump(sequence, channel, k0, held, k, start):
             f"jump, write `# aitna-ignore: W-ANIM-JUMP` on the line of step {k}")
 
 
-def poses_again(name):
-    return f"two `poses` have the name `{name}`. Rename one of them"
+def rangeset_again(name):
+    return f"two rangesets have the name `{name}`. Rename one of them"
 
 
-def pose_unknown(name):
-    return (f"no joint and no param of this shape has the name `{name}`. An entry of a `poses` is a joint, the DOF of "
+def rangeset_unknown(name):
+    return (f"no joint and no param of this shape has the name `{name}`. An entry of a `rangeset` is a joint, the DOF of "
             f"a joint or a param")
 
 
-def pose_many(name, joints):
+def rangeset_many(name, joints):
     """Two or more joints have the DOF `name`."""
     return (f"{len(joints)} joints have a DOF with the name `{name}`. Write the one that you mean: "
             f"{', '.join(f'`{j}`' for j in joints)}")
 
 
-def pose_follows(name, joint, params):
+def rangeset_follows(name, joint, params):
     """The entry `name` is a joint, or the DOF of one, that follows a formula."""
     what = f"the joint `{joint}`" if name == joint else f"the DOF of the joint `{joint}`"
     fix = (f"Write the param that it follows: {', '.join(f'`{p}`' for p in params)}" if params else
@@ -1294,25 +1298,25 @@ def pose_follows(name, joint, params):
     return f"`{name}` is {what}, and it follows a formula. {fix}"
 
 
-def pose_twice(axis, name):
+def rangeset_twice(axis, name):
     also = "" if axis == name else f" (`{name}` is its DOF)"
     return f"this set has `{axis}` already{also}. One set gives an axis one range or one value"
 
 
-def pose_no_range(name):
+def rangeset_no_range(name):
     return (f"`{name}` has no range, so nobody can say which poses it takes. Give one here, `{name} over 0..1`, or hold it, "
             f"`{name} = 0`")
 
 
-def pose_outside(name, value, lo, hi):
+def rangeset_outside(name, value, lo, hi):
     return f"`{name}` goes from {lo:g} to {hi:g}, and this set asks for {value:g}. A set cannot leave the range of its axis"
 
 
-def pose_sort(name, what, got):
+def rangeset_sort(name, what, got):
     return f"`{name}`: {what}, got {got}"
 
 
-POSE_OVER, POSE_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
+RANGESET_OVER, RANGESET_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
 
 
 def clip_and_outside(name, clip, other, what):

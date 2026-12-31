@@ -42,7 +42,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.245831,
+      "depth": 0.245828,
       "parts": [
         "cab_shell",
         "yellow_super"
@@ -62,7 +62,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0662289,
+      "depth": 0.115,
       "parts": [
         "hook",
         "pendants"
@@ -72,7 +72,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.119102,
+      "depth": 0.119691,
       "parts": [
         "hook",
         "trolley"
@@ -82,7 +82,17 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0282387,
+      "depth": 0.0113497,
+      "parts": [
+        "hook",
+        "yellow_super"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0321731,
       "parts": [
         "hook_cables",
         "pendants"

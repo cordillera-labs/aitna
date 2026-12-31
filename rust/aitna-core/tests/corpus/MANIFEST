@@ -52,6 +52,7 @@ _neg_44.aitna REJECT
 _neg_45.aitna REJECT
 _neg_46.aitna REJECT
 _neg_47.aitna REJECT
+_neg_48.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -296,7 +297,6 @@ eval__programs__pipe_gate_valve.aitna ACCEPT
 eval__programs__place_pipe_probe.aitna ACCEPT
 eval__programs__planar_cut_probe.aitna ACCEPT
 eval__programs__porch_post.aitna ACCEPT
-eval__programs__poses_probe.aitna ACCEPT
 eval__programs__probe.aitna ACCEPT
 eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT
@@ -305,6 +305,7 @@ eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raked_trail_sign.aitna ACCEPT
+eval__programs__rangeset_probe.aitna ACCEPT
 eval__programs__rare_forms_probe.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
@@ -404,6 +405,7 @@ eval__programs__turned_vase.aitna ACCEPT
 eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
+eval__programs__two_arm_sweep.aitna ACCEPT
 eval__programs__valve_bank.aitna ACCEPT
 eval__programs__valve_stand.aitna ACCEPT
 eval__programs__vent_collar.aitna ACCEPT

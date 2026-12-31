@@ -1,6 +1,6 @@
 {
   "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
-  "asset": "aitna/eval/programs/poses_probe.aitna",
+  "asset": "aitna/eval/programs/rangeset_probe.aitna",
   "eval_skips": [],
   "parts": {
     "bench": {
@@ -234,5 +234,5 @@
       "total_area": 0.0375999952
     }
   },
-  "shape": "poses_probe"
+  "shape": "rangeset_probe"
 }

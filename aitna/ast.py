@@ -176,16 +176,16 @@ class SequenceStmt(Node):          # sequence NAME = [clip, { animate … }, …
 
 
 @dataclass
-class PoseAxis(Node):              # one entry of a `poses`: NAME | NAME over lo..hi | NAME = value
+class RangesetAxis(Node):              # one entry of a `rangeset`: NAME | NAME over lo..hi | NAME = value
     name: str = ""                 # a joint, a param or a DOF, as in `animate`
     over: Node = None              # the range; None takes the full one
     value: Node = None             # the axis is held here
 
 
 @dataclass
-class PosesStmt(Node):             # poses NAME = [axis, …]
+class RangesetStmt(Node):             # rangeset NAME = [axis, …]
     name: str = ""
-    axes: List[PoseAxis] = field(default_factory=list)
+    axes: List[RangesetAxis] = field(default_factory=list)
 
 
 @dataclass
