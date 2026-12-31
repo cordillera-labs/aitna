@@ -1097,24 +1097,51 @@ fn the_wall_of_a_turned_part_has_its_own_axis() {
     };
     let y = "axis: (0, -1, 0)"; // where the turn puts +Z
     for (k, (part, head, args, marks)) in [
-        ("cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))", "cylindrical", "", true),
-        ("cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)", "cylindrical", "", false),
+        (
+            "cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))",
+            "cylindrical",
+            "",
+            true,
+        ),
+        (
+            "cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)",
+            "cylindrical",
+            "",
+            false,
+        ),
         ("cone(0.2, 0.4) |> rotx(0.25◌)", "conical", "", false),
-        ("cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))", "cylindrical", "facing: inward", false),
+        (
+            "cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))",
+            "cylindrical",
+            "facing: inward",
+            false,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         for mark in [false, true].into_iter().filter(|m| !m || marks) {
-            let own = export(&format!("own{k}{mark}"), part, &format!("{head}({args})"), mark);
+            let own = export(
+                &format!("own{k}{mark}"),
+                part,
+                &format!("{head}({args})"),
+                mark,
+            );
             let sep = if args.is_empty() { "" } else { ", " };
             let said = format!("{head}({args}{sep}{y})");
             let want = export(&format!("said{k}{mark}"), part, &said, mark);
             // the turn leaves 6e-17 on the axis, and the UV of a mark reads the axis
             let (a, b) = (glb_json(&own).0, glb_json(&want).0);
-            assert!(if mark { near(&a, &b) } else { own == want }, "{part}, a mark: {mark}");
+            assert!(
+                if mark { near(&a, &b) } else { own == want },
+                "{part}, a mark: {mark}"
+            );
             // the wall has another material than the caps
-            assert_eq!(a["meshes"][0]["primitives"].as_array().unwrap().len(), 2, "{part}");
+            assert_eq!(
+                a["meshes"][0]["primitives"].as_array().unwrap().len(),
+                2,
+                "{part}"
+            );
         }
     }
 }
