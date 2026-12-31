@@ -5053,26 +5053,11 @@ class Env:
         """How many faces `faces s [normal:…]` yields — a build-time measurement
         (lazy realize; only `map (faces …)` pays the bmesh cost, and only in Blender)."""
         from . import realize as R
-        import bmesh, bpy
-        from mathutils import Vector
         # DENOTATION read (a Group's length) despite going through the realizer —
         # pin the topology at "standard" regardless of the active render quality
         # (realize.py::canonical_quality); see its docstring.
         with R.canonical_quality():
-            obj = R.realize(fn.child, G.Mat4())
-        if obj is None:
-            return 0
-        sb = bmesh.new(); sb.from_mesh(obj.data); sb.normal_update()
-        polys = list(sb.faces)
-        if fn.normal is not None:
-            nv = Vector(fn.normal)
-            if nv.length > 1e-9:
-                nv.normalize()
-                polys = [f for f in polys if f.normal.length > 1e-9
-                         and f.normal.normalized().dot(nv) > 0.966]
-        count = len(polys)
-        sb.free(); bpy.data.objects.remove(obj, do_unlink=True)
-        return count
+            return R.face_count(fn)
 
     def _edges_count(self, en: "G.Edges") -> int:
         """How many assembled edge-paths `en` yields — a build-time measurement (lazy

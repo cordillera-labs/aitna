@@ -7079,6 +7079,41 @@ def test_bevel_cuts():
             f"{op}: {len(seen)} directions of the normals, want {want}")
 
 
+def test_faces_normal():
+    """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
+    `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
+    from aitna.bpy import evaluator as E
+
+    def slabs(solid, normal):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(
+            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s, normal: {normal})) of "
+            f"{{ f: Surface -> f |> thicken(0.02) }}\n}}"), {})
+        me = objs[0].data
+        me.calc_loop_triangles()
+        return len(me.loop_triangles) // 12
+
+    posts = "hull([cyl(0.1, 0.2), cyl(0.1, 0.2) |> move((0.5, 0, 0))])"
+    for solid, normal, faces in (
+            ("cube(0.4) ∖ cyl(0.1, 3)", "(1, 0, 0)", 1),
+            ("cube(0.4) |> round(0.05)", "(0, 0, 1)", 1),
+            ("cube(0.4) |> rotz(0.6)", "(cos(0.6), sin(0.6), 0)", 1),
+            ("cube(0.4) ∪ (cube(0.2) |> move((0, 0, 0.3)))", "(-1, 0, 0)", 2),
+            (posts, "(0, 1, 0)", None)):
+        got = slabs(solid, normal)
+        (PASS if got == faces or faces is None and got else FAIL).append(
+            f"faces(normal: {normal}) of {solid}: {got} faces, want {faces or 'one or more'}")
+    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 0)"), ("cube(0.2)", "(1, 1, 1)")):
+        E.EVAL_SKIPS.clear()
+        try:
+            slabs(solid, normal)
+        except IndexError:                     # the only part is dropped
+            pass
+        said = " ".join(err for _, _, err in E.EVAL_SKIPS)
+        (PASS if "names no face of this solid" in said else FAIL).append(
+            f"faces(normal: {normal}) of {solid}: {said}")
+
+
 def test_edge_selectors():
     """An edge selector names an edge of the solid, in each pose and beside each hole (AF-214,
     AF-217). `rust/aitna-core/tests/edge_selectors.rs` holds the same table."""
@@ -7292,6 +7327,7 @@ def main():
     test_bevel_after_flat_boolean()
     test_bevel_cuts()
     test_edge_selectors()
+    test_faces_normal()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()
