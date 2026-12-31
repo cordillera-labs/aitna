@@ -40,6 +40,7 @@ the files must allow requests from the page that embeds them (CORS).
 | `choices` | a label for each option of a choice parameter, or of one that picks a named thing, in the order of the source |
 | `first` | the controls to show at once. "More" shows the others. With no list, all show |
 | `manual` | the parameters that set the clock aside (below) |
+| `poses` | with `manual`: the parameters whose sliders pose the model by hand (below) |
 | `labels` | the words beside a control, for a parameter whose name says too little to a visitor |
 | `apart` | for a model with a `break`: how far apart the pieces stand at first, 0 to 1 |
 
@@ -66,11 +67,16 @@ The compiler starts when the reader goes to the viewer. With a mouse it starts 1
 
 The viewer shows what it does. A line runs along the top while a build works, and the text names the
 control. The parts that changed then glow through the model, because the change can lie inside, as the
-dovetails of a drawer do. The text says how many parts changed, and in what time.
+dovetails of a drawer do. The glow comes, flashes two times and goes, always in the same 1.8 s. The text says how many parts changed, and in what time.
 
 A clock and a slider can move the same joints. The entry in `models.json` then names the
-parameters that set the clock aside, for example `"manual": { "show": 0 }`. The first slider
-pauses the clock and takes the joints. Play gives them back. Those parameters get no control.
+parameters that set the clock aside, for example `"manual": { "show": 0 }`, and `poses`
+names the sliders that move those joints. A slider of `poses` pauses the clock and takes the joints. Play
+and Reset give them back. Any other slider leaves the pose alone, so an open drawer stays open. The parameters
+of `manual` get no control.
+
+On a narrow page the picture keeps the top half of the screen, and the controls scroll below it. Only the
+picture turns and zooms the model: one finger turns it, and two fingers zoom.
 
 A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
 breaks the model again in the browser.
