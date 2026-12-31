@@ -4464,12 +4464,16 @@ class Checker:
                 self.err("E-DELIM",
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
         ptype = T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any"))
         if ptype.sort == SCALAR and isinstance(st.domain, A.ChoiceSet):
             picks = [self._plain_number(it) for it in st.domain.items]
             if None not in picks and all(float(v).is_integer() for v in picks):
                 ptype = ptype.add(INTEGRAL)
         self.bind(st.name, "param", ptype)
+=======
+        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any")))
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
         if st.default is not None and st.kind in PARAM_KINDS - {"choice"}:   # else a row of its own
             msg = vocab.arg_sort_error("param", st.name, st.name, st.kind,
                                        self._infer_quiet(st.default).sort)

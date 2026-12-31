@@ -233,8 +233,9 @@ largest difference over 48 cases is 1.1e-4. A second gate compares a pixel with 
 samples inside it.
 
 **No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal (over a plain colour, see §10.7), a flow
-trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more than 12
-leaves, and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
+trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more work than 12
+leaves (`shader::MAX_WORK`: a `wave`, a `gradient` and `rings` count as a quarter of a leaf, because each is one
+function of one number), and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
 a whole. If the driver refuses a shader, each slot does.
 
 **A number compiles no shader.** The text depends on the shape of the tree, and each number is a
@@ -331,11 +332,17 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 4. **A threshold is a guard.** Where the lowering asks `x > 0`, the program holds only on the side of the
    build. On the other side it gives no value, and the slider waits for the build. The domain of a param of an
    instance is such a threshold too: a value outside it is an `E-CONSTR` of the build, so the program stops at
-   the edge of that domain.
+   the edge of that domain. A param of an instance with a choice set gives the guard "the distance to the nearest
+   choice is 0". A number of copies, and each other number that the code rounds, gives the guard "it rounds to the
+   same whole number" (`link::one_of`, `link::rounds`).
 
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
 travel. What it refuses: a size or a place of a solid, a count, a condition, `where`, `hash`,
+=======
+travel. What it refuses: a size or a place of a solid, a condition, `where`, `hash`,
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
 `frame:`, an image, the look of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
@@ -407,12 +414,11 @@ because the elaboration puts the option in the place of each read (`picks.rs`), 
    pattern goes away. The witness then refuses the material, with each slider of it. So the search runs again with
    no such pick (`Linker::again`, `again` in the reply of `session_link`), and the other sliders stay instant.
 
-A pick stays a build when an option reads a param or another pick, when it reaches a size, a place, a count or a
-condition, and when it picks a material, a solid or a shape. A number that is picked and goes into a param of an
-instance with a choice set is refused too: no guard says "one of these values".
+A pick stays a build when an option reads a param or another pick, when it reaches a size, a place or a
+condition, when each other option changes a count, and when it picks a material, a solid or a shape.
 
-`inlay` of `inlaid_table` is instant now. No other param of it is: `band`, `size_r`, `tall`, `curve` and `lift`
-change or move solids, `pairs` is a count, and `slant` turns the `frame:` of a wood, which the tape does not follow.
+`inlay` of `inlaid_table` is instant now, and so is `lift`, which moves a joint. `band`, `size_r`, `tall` and `curve`
+change solids, `pairs` is a count, and `slant` turns the `frame:` of a wood, which the tape does not follow.
 
 | From the click to the frame with the new wood, `inlaid_table`, median of 5 | |
 | --- | --- |
@@ -424,6 +430,30 @@ This is headless Chromium with a software GPU on a shared machine with 4 cores a
 says something: the pick costs one frame. The search for the link is one compile longer than before (1.3 s
 native for this model, the worst one), and the lowerings of the witness take 1 s.
 
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
+=======
+**A livery** (BUILT 2026-12-31). `livery` of `strike_craft` is an index that functions turn into colours, and
+`condition` is an index that also gives the worn paint its copies. Three things made them wait:
+
+1. The wings are an instance, and its `livery` has a choice set. Now a guard says "one of these values".
+2. `map(count: min(condition, 1))` read the index. Now a guard keeps the count. The search takes only another option
+   that the guards of the first compile allow, so a pick with no such option leaves the search alone.
+3. The worn paint of the hull is a tree of 19 leaves, and 15 of them are a `wave`, so it was a raster. It has a shader
+   now. Two constants that were equal by chance shared one uniform, so one condition had another shader text than
+   the others. Now each constant has its own.
+
+`livery` is instant in each condition. `condition` is instant between worn, rust and decay. From fresh to one of
+these it is a build, because the ship then gets the parts that carry the worn paint.
+
+| From the click to the frame with the new look, page of `strike_craft` | with a build | instant |
+| --- | --- | --- |
+| `livery`, fresh | 1.1 to 1.4 s | 0.23 to 0.27 s |
+| `livery`, worn | 1.0 to 1.2 s | 0.24 to 0.27 s |
+| `condition`, worn to rust or decay | 1.2 s | 0.24 to 0.27 s |
+
+This is headless Chromium with a software GPU, one run for each option. The worn hull as a shader and as a raster
+differ in 0.3 % of the pixels by more than 24 of 255, and the shader is sharper.
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
 ### 10.7 The paint below a decal, and the pieces of a `break` (BUILT 2026-12-31)
 
 `paint` of `breakable_crate` waited for a build, because the raster of its stencil held the paint too.

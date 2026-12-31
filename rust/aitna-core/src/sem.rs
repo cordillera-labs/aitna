@@ -4917,10 +4917,18 @@ dom.span,
             self.flag_binding_shadows(dof_name, "joint DOF");
         }
         match &st.kind {
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
             StmtKind::Param { name, kind, domain, .. } => {
                 let ty = self.param_type(kind.as_deref(), domain.as_ref());
                 self.bind(name, "param", ty)
             }
+=======
+            StmtKind::Param { name, kind, .. } => self.bind(
+                name,
+                "param",
+                Type::new(kind.as_deref().map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY))),
+            ),
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
             }
@@ -5605,7 +5613,11 @@ dom.span,
                 self.bind(
                     name,
                     "param",
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
                     ty,
+=======
+                    Type::new(kind.as_deref().map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY))),
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
                 );
             }
             StmtKind::Fn { name, params, body, ret, defaults } => {

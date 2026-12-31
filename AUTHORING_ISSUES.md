@@ -8205,6 +8205,7 @@ Rust now refuses `-> s: ratio in <0, 1>` too, as the reference does.
 **A DOF with an unknown kind is `E-SORT` too,** as for a `param`, and the message lists the kinds. Before, a slide had only
 `W-DOF-UNITS` and a hinge had no message. `loader_arm` and `loader_arm_v2` wrote the name and the kind in the wrong order,
 `-> angle: shoulder_angle in …`. They have `-> shoulder_angle: angle in …` now, and their GLB files are the same byte for byte.
+<<<<<<< e84b2b7779c92a500bc8e4d3455a886f4687fc80
 
 ## AF-447 — a count that is not whole passes with no message
 
@@ -8223,3 +8224,5 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+=======
+>>>>>>> 9ac3d7704bbe79b6031badf41bb420fbd98663ad
