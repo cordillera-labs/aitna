@@ -431,7 +431,10 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       `normal:` does not take it. The realizer reads that from the exact normals too. A hull
       of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
       normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` reads each facet within 33°.
+      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
+      along v somewhere, within 33° too. The nearest place must not be only the seam where the
+      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
+      beside it. The band of a cut along one smooth rim is one face.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -1257,6 +1260,9 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**No copies (AF-459).** A count of 0 makes no copy: `linear`, `ring`, `radial` and `grid` on a face
+then make no part and no mark, and a `finish` of such a mark paints nothing.
+
 **The copy limit (AF-145).** One array makes at most 10000 copies. `grid` counts
 `rows × cols`; `linear`, `ring`, `radial`, `map`, `chain` and `scatter` count `count`; and
 the arrays inside a copy count too. The checker refuses a constant count over the limit
@@ -1789,7 +1795,8 @@ Its consumers are:
     the host face's CURRENT material (a prior finish, bare clay, or an earlier
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
-    bump. Where the mask is 0 the base shows through unchanged. The host is a flat
+    bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
@@ -3456,11 +3463,20 @@ animate spin  loop          period: 2.8  ease: sine.inOut
 animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
+- **One line for one motion.** A second `animate` of the same joint or param in one shape is `E-ANIM`, also
+  when one line has the name of the joint and the other the name of its DOF. An `animate` of a `spin`
+  replaces the loop of the `spin`.
 - **The name.** `animate NAME` drives the joint NAME; else the param NAME; else the
   one joint whose DOF has the name NAME (`anim.rs::animated_joint`). A DOF name that
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
   param that it follows. Where NAME is a joint or a param and also the DOF of another
   joint, `I-ANIM-NAME` names the joint that does not move.
+- **In an instance.** The `animate` lines of a shape play in each instance of it, at each
+  depth. A param that the shape animates runs on the clock of the shape in each instance
+  that leaves the param out, so these instances show one motion. An instance that gives the
+  param a value has no such line: `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows
+  `q`. A joint that a param of the outer shape drives follows that param (`anim.rs::Clock`,
+  `evaluator.py::assembly_clocks`).
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
 - An easing-family word at an **Ease position** names its curve, whatever binding
   has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
@@ -3520,7 +3536,7 @@ E-ANIM       an animated value changes the triangles of a mesh: an argument of a
              makes a shape, by name or by position (`vocab.builds_mesh`), or a count of parts.
              A size of a head of `vocab.RESIZES` keeps the triangles and is legal. A piece that
              moves or changes its size under a boolean, a weld, a `bevel` of a solid or another
-             head outside that set is E-ANIM too
+             head outside that set is E-ANIM too. A second `animate` line for one joint or param too
 E-ANIM-TARGET  (export) the GLB cannot show a motion of a legal program: it is a shear, the
              triangles change, the axis of a joint moves, or the surface is more than 1e-4 of
              the size of the part from its exact place, at a key or between two keys. The

@@ -17,7 +17,7 @@
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -157,21 +157,15 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// `ChartedMark.positions` (`evaluator.py:58`): `self.anchors if self.anchors
-    /// else [(self.u, self.v)]` — note the PYTHON TRUTHINESS, so an empty anchor
-    /// list falls back to the scalar anchor rather than yielding no positions.
+    /// `ChartedMark.positions`: the anchors of a layout, which can be none, or the one anchor.
     fn positions(&self) -> Vec<(f64, f64)> {
-        match &self.anchors {
-            Some(a) if !a.is_empty() => a.clone(),
-            _ => vec![(self.u, self.v)],
-        }
+        self.anchors.clone().unwrap_or_else(|| vec![(self.u, self.v)])
     }
 
     /// `ChartedMark.instances` (`evaluator.py:60`): one fully-resolved
     /// single-anchor mark per position — `(kind, params, u, v, θ)` all pinned.
     /// A UNIFORM distribution reuses `(kind, params)`; a varying one reads its
-    /// per-anchor `variants`. `thetas`/`variants` are read under the same Python
-    /// truthiness (an empty list behaves as `None`). The turn of the copy — that of its layout,
+    /// per-anchor `variants`. An empty list of these two behaves as `None`. The turn of the copy — that of its layout,
     /// or the one that stands it upright — turns the whole shape, so it turns `at` too.
     pub fn instances(&self, ch: &crate::chart::Chart) -> Vec<Mark> {
         let pos = self.positions();
@@ -446,6 +440,11 @@ pub fn mid_depth() -> usize {
     MID_DEPTH.with(|d| d.get())
 }
 
+/// Is `src` the text of the file that the outermost open compile reads?
+pub(crate) fn in_entry_file(src: &str) -> bool {
+    MID_SRC.with(|s| s.borrow().first().is_none_or(|first| **first == *src))
+}
+
 /// Drop the mint table. The top-level compile entry calls this, so the same
 /// program compiled twice mints the same tokens.
 pub fn reset_material_ids() {
@@ -709,6 +708,8 @@ pub(crate) enum Scope {
     Locals(usize),
     /// The top level of the file, from inside a shape body.
     File,
+    /// The top level of an imported file ([`crate::modules::Module::id`]).
+    Module(usize),
 }
 
 /// An expression that [`Env::follow`] reached: one of the AST, or the kept `let`
@@ -828,6 +829,8 @@ pub struct Env<'a> {
     /// The further values of the shape's params that the harvest evaluates the
     /// arguments of an instance at.
     pub(crate) lanes: Option<Rc<Lanes>>,
+    /// The clocks of the instances that the compile of this shape met.
+    pub(crate) clocks: Vec<crate::anim::Clock>,
 }
 
 /// More values of some params of a shape, one LANE for each. A compile gives the
@@ -841,8 +844,8 @@ pub(crate) struct Lanes {
     pub(crate) more: Vec<Vec<Num>>,
     /// The `let`s of the shape that read one of `params`.
     pub(crate) lets: HashSet<String>,
-    /// `params` and `lets`.
-    pub(crate) names: HashSet<String>,
+    /// `params`, `lets`, and the `fn`s that read one of them.
+    pub(crate) reads: crate::dof_reach::Reads,
 }
 
 /// The angle unit a literal carries: the slot of its value in [`Env::lits`].
@@ -874,6 +877,24 @@ struct ModScope<'a> {
     imports: Option<&'a std::collections::BTreeMap<String, Rc<crate::modules::Module>>>,
     /// The file scopes of the module's own imports, by the MODULE's aliases.
     mods: HashMap<String, ModScope<'a>>,
+}
+
+/// The aliases from the current file to the module `id` ([`crate::modules::Module::id`]).
+fn module_path(mods: &HashMap<String, ModScope<'_>>, id: usize) -> Option<Vec<String>> {
+    fn unread(mods: &BTreeMap<String, Rc<crate::modules::Module>>, id: usize) -> Option<Vec<String>> {
+        mods.iter().find_map(|(alias, m)| {
+            let rest = if m.id() == id { Some(Vec::new()) } else { unread(&m.imports, id) };
+            rest.map(|r| [vec![alias.clone()], r].concat())
+        })
+    }
+    mods.iter().find_map(|(alias, m)| {
+        let rest = if m.nodes.as_ptr() as usize == id {
+            Some(Vec::new())
+        } else {
+            m.imports.and_then(|i| unread(i, id)).or_else(|| module_path(&m.mods, id))
+        };
+        rest.map(|r| [vec![alias.clone()], r].concat())
+    })
 }
 
 impl<'a> Env<'a> {
@@ -944,7 +965,13 @@ impl<'a> Env<'a> {
             fn_ids,
             local_fns: 0,
             lanes: None,
+            clocks: Vec::new(),
         }
+    }
+
+    /// The values that the caller gives to clocks of instances ([`crate::anim::Clock`]).
+    pub(crate) fn clock_values(&self) -> impl Iterator<Item = (&String, &Num)> {
+        self.binding.iter().filter(|(n, _)| crate::anim::Clock::is_name(n))
     }
 
     /// The value of a numeric literal under `unit`, parsed on the first use of
@@ -1260,6 +1287,14 @@ impl<'a> Env<'a> {
                 self.locals.extend(above);
                 out
             }
+            Scope::Module(id) => {
+                let path = module_path(&self.mod_scopes, id).expect("a module that this file imports");
+                let (mut f, mut out) = (Some(f), None);
+                self.in_file_of(&path, &mut |env| {
+                    out = f.take().map(|f| env.in_scope(Scope::File, f));
+                });
+                out.expect("the module scope opens")
+            }
             Scope::File => {
                 self.file_depth += 1;
                 let saved = (
@@ -1275,6 +1310,16 @@ impl<'a> Env<'a> {
                 out
             }
         }
+    }
+
+    /// Run `f` in the file that the aliases `path` lead to.
+    fn in_file_of(&mut self, path: &[String], f: &mut dyn FnMut(&mut Self)) {
+        let Some((alias, rest)) = path.split_first() else { return f(self) };
+        let run = self.in_module(alias, |env| {
+            env.in_file_of(rest, f);
+            Ok(())
+        });
+        debug_assert!(run.is_ok());
     }
 
     /// The value of `e` in the scope `at`.
@@ -3718,10 +3763,9 @@ impl<'a> Env<'a> {
             };
             variants.push(p);
         }
-        // The reference indexes `variants[0]` / `anchors[0]` unguarded — a zero-count
-        // layout is an IndexError there, so refuse rather than invent a wire.
+        // `count: 0`: a mark with no copy
         if variants.is_empty() {
-            return Err("a distributed charted mark needs at least one anchor (§3.9)".into());
+            variants.extend(Self::as_mark_profile(&probe)?);
         }
         let anchors: Vec<(f64, f64)> = coords.iter().map(|&(u, v, _)| (u, v)).collect();
         let thetas: Vec<f64> = coords.iter().map(|&(_, _, t)| t).collect();
@@ -3738,8 +3782,8 @@ impl<'a> Env<'a> {
             shape,
             at,
             host: Box::new(host),
-            u: anchors[0].0,
-            v: anchors[0].1,
+            u: anchors.first().map_or(0.5, |a| a.0),
+            v: anchors.first().map_or(0.5, |a| a.1),
             anchors: Some(anchors),
             variants: if uniform { None } else { Some(variants) },
             thetas: if any_theta { Some(thetas) } else { None },

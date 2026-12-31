@@ -6946,3 +6946,21 @@ The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
   that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
   whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
   at the ends of each param, and it holds `rest`.
+
+## Paint by direction takes a curved face whole (RULED 2026-12-31)
+
+The user: "paint by direction towards the cylinder wall should probably just select the whole cylinder wall. [...] it's meant to be an
+exact denotation, and [...] segments of a cylinder wall are a precision issue, not actually something that the language specifically
+refers to" (AF-311).
+
+- **`finish (faces(s, normal: n))` names faces of the shape.** A flat face looks along its normal, within 33°. A curved face is one face
+  and is taken whole when it looks along `n` somewhere, within the same 33°. So on a block with a bore, a side takes the wall of the
+  bore too, because a part of that wall looks the same way. Before, it took a strip of it.
+- **A touch at a seam does not count.** A rounded edge looks along +Z only where it meets the top. There the face along +Z is the top, so
+  paint on the top does not run over the rounded edges. A direction that is a little off +Z lies inside one rounded edge and takes it.
+- **What one curved face is:** the facets that one operand made, joined where the exact normal goes on. The band of a `bevel` or a
+  `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
+  a rounded cube are one face, and paint on one edge paints all of them.
+- **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
+- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
+  wall there too.

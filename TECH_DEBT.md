@@ -14,6 +14,15 @@ For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the sub
 (`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
 **Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
 
+## A copy of a named instance has no call in the Python instance records
+
+`let one = flap()` and `radial(3, 1.2) of { one }`: the record of copy 0 names `flap`, and copies 1 and 2 name no
+shape. When a part above reads `one` too, no copy names it. The Python evaluator keeps the value of a `let` after the
+first read (`Env.cache`), so a later read makes no call and `instance_records.note_call` does not run. The Rust core
+names the shape in each record, and that is the answer an author needs. The two agree on the geometry. The
+corpus has no such program, because `instance_records_equiv.rs` would fail.
+**Exit:** keep the call beside the value in `Env.cache`, and write it to the record on each later read.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
@@ -1746,33 +1755,6 @@ output triangle the map of the operand triangle under its centroid. And an
 SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
 triangle the identity at its own level in both realizers, so stamped copies
 inside a filleted weld lose their own maps.
-
-## Nested material-channel animation is DISCOVERED but not DRIVEN
-
-`evaluator.assembly_material_animations` (added investigating a "GIF never
-animates" report — RESEARCH.md, "'The GIF never animates' had THREE different
-causes") finds a sub-shape's own `animate` on a param that feeds ONLY a material
-(no joint DOF), at any nesting depth — e.g. `part head = glow_pod |> move(…)`
-where `glow_pod` declares `animate blink loop` and `finish dome with:material(…,
-blink*k)` and nothing else in `glow_pod` references `blink`. `resolve_channels`
-now NAMES this channel (`head::blink`) in an explicit note instead of silently
-producing a static GIF, but it still does not animate: `render.py`'s native
-material path (`drive_materials`) re-evaluates `E.eval_materials(sd, pv, …)` at
-the TOP shape's OWN params — `pv = {"head::blink": v}` binds nothing, since
-`head::blink` is not a param `sd` has. Driving it needs the material equivalent
-of `dof_values` (which already solves this for a coupled JOINT DOF, evaluating
-the DRIVEN sub-shape directly rather than routing a namespaced key through the
-top shape's own param dict) — a `material_values(sd, name, val, …)` that
-re-evaluates the OWNING sub-shape's `eval_materials` at `{leaf_param: val}` and
-re-namespaces the result's targets by the instance prefix, merged into the
-per-frame manifest the same way `dof_values`' targets merge into `drive_rig`.
-
-Exit: build `material_values`, wire it into `drive_materials`'s per-frame loop
-for a channel `assembly_material_animations` finds, and drop the "not supported
-yet" note. Confirmed absent from the shipped corpus today (a sweep of all
-`aitna/eval/programs/*.aitna` finds none), so this is not blocking a real asset
-— filed so the note in `resolve_channels` has a tracked exit rather than being
-the permanent answer.
 
 ## No gate reads DEFAULT_PERIOD — clip durations are ungraded
 

@@ -2948,11 +2948,9 @@ fn finish_advisories(
             if idxs.is_empty() {
                 continue;
             }
-            if let Some(d) = decal {
-                // a flush decal paints its host faces, so it is never an empty match
-                if d.get("marks").and_then(|m| m.as_array()).is_none_or(Vec::is_empty) {
-                    continue;
-                }
+            if decal.is_some() {
+                // a flush decal is never an empty match. A layout with no copy paints nothing,
+                // and its author said so.
                 painted += idxs.len();
                 continue;
             }

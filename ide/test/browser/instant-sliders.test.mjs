@@ -160,7 +160,9 @@ test("a slider that the link does not cover waits for its build, and has no mark
   await reader(page);
   const marked = () => page.evaluate(() => [...document.querySelectorAll(".variant-item.is-instant")]
     .map((e) => e.dataset.param).sort());
-  await page.evaluate(() => window.__ideTest.setChannelPhase("aperture", 0.3));
+  // the fan of the shaft turns by itself, so it stops too
+  assert.deepEqual(await page.evaluate(() => ["aperture", "shaft::fan_turn"]
+    .map((c) => window.__ideTest.setChannelPhase(c, 0.3))), [true, true]);
   await frames(page);
   assert.deepEqual(await marked(), ["lamp_power", "paint_hue", "paint_value", "wear"]);
   const start = await page.evaluate(() => window.read());

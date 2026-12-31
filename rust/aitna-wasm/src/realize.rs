@@ -2615,29 +2615,35 @@ impl DecalPaints {
         }
     }
 
-    /// How much the layer `k` covers: the alpha of a picture cuts the whole decal, not its
-    /// colour alone.
+    /// How much the layer `k` covers: `alpha:` and the alpha of a picture cut the whole decal,
+    /// not its colour alone.
     fn alpha(&self, k: usize, part: (f64, f64)) -> f64 {
         let p = self.pictures[k].as_ref();
-        p.map_or(1.0, |p| p.at(part.0, part.1).1)
+        self.layers[k].alpha * p.map_or(1.0, |p| p.at(part.0, part.1).1)
+    }
+
+    /// The base colour of the layer `k`, and how much it covers.
+    fn base(&self, k: usize, at: (f64, f64), part: (f64, f64)) -> ([f64; 3], f64) {
+        let l = &self.layers[k];
+        match &self.pictures[k] {
+            Some(p) => {
+                let (c, a) = p.at(part.0, part.1);
+                (c, a * l.alpha)
+            }
+            None => (l.color.at(at, part), l.alpha),
+        }
     }
 
     /// The composite of the base colours over `host`.
     fn colour(&self, host: [f64; 3]) -> Vec<[f64; 3]> {
         self.stack
-            .bake(self.size, host, |k, at, part| match &self.pictures[k] {
-                Some(p) => p.at(part.0, part.1),
-                None => (self.layers[k].color.at(at, part), 1.0),
-            })
+            .bake(self.size, host, |k, at, part| self.base(k, at, part))
     }
 
     /// The base colours without their host.
     fn colours(&self) -> aitna_core::decal::Sheet {
         self.stack
-            .sheet(self.size, |k, at, part| match &self.pictures[k] {
-                Some(p) => p.at(part.0, part.1),
-                None => (self.layers[k].color.at(at, part), 1.0),
-            })
+            .sheet(self.size, |k, at, part| self.base(k, at, part))
     }
 
     /// The layers of one channel without their host.
@@ -3771,6 +3777,8 @@ struct DecalLayer {
     emission: DecalPaint,
     /// The height of a `normal:` texture.
     normal: Option<DecalPaint>,
+    /// How much of the host it covers.
+    alpha: f64,
 }
 
 impl DecalLayer {
@@ -3797,7 +3805,7 @@ fn decal_layers(
             let v = d
                 .mat
                 .get(key)
-                .filter(|v| aitna_core::finish::is_texture(v))?;
+                .filter(|v| aitna_core::finish::is_texture(v) || aitna_core::texbake::is_tree(v))?;
             let label = format!("{}.decal.{key}", slot.name);
             // `true`: the footprint coordinate is in metres, so a `pitch:` is a true length
             Some(DecalPaint::Tex(
@@ -3825,6 +3833,7 @@ fn decal_layers(
             roughness: tex("roughness").unwrap_or_else(|| num("roughness", 0.5)),
             emission: tex("emission").unwrap_or_else(|| DecalPaint::Flat(glow(&pbr))),
             normal: tex("normal"),
+            alpha: d.alpha,
         });
     }
     layers

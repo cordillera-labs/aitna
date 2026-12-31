@@ -1,0 +1,41 @@
+# own_clock_probe: a param that a unit animates itself, in copies of the unit (AF-448). The
+# outermost shape has no `animate` line and gives no value to the param.
+#
+# The three things that such a param can move are here: the place of a part (`recoil`), the
+# DOF of a joint (`open`) and a material (`glow`). One gun gets its `recoil` from the call,
+# so it stands still.
+gun = shape {
+  param recoil: ratio in 0..1 = 0
+  part base = box((-0.05, -0.05, 0), (0.05, 0.05, 0.06))
+  part barrel = cyl(0.015, 0.2) |> move((0, 0, 0.2 - 0.04 * recoil))
+  animate recoil pingpong period: 2
+}
+
+hatch = shape {
+  param open: ratio in 0..1 = 0
+  let swing: angle = open * 90°
+  part frame = box((-0.06, -0.06, 0), (0.06, 0.06, 0.02))
+  part lid = box((-0.05, -0.05, 0.02), (0.05, 0.05, 0.03))
+  joint hinge_line = hinge lid to:(axis(segment((-0.05, -0.05, 0.03), (-0.05, 0.05, 0.03)))) -> a = -swing
+  animate open pingpong period: 4
+}
+
+lamp = shape {
+  param glow: ratio in 0..1 = 0
+  let light: Material = material(base_colour: (0.9, 0.2, 0.1), emission: (1, 0.2, 0.1), emission_strength: 0.2 + 5 * glow)
+  part bulb = sphere(0.02) |> move((0, 0, 0.02))
+  finish bulb with: light
+  animate glow loop period: 1
+}
+
+mount = shape {
+  part plate = box((-0.1, -0.1, -0.02), (0.1, 0.1, 0))
+  part weapon = gun()
+}
+
+own_clock_probe = shape {
+  part row = linear(count: 2, offset: (0.3, 0, 0)) of { mount() }
+  part fixed = gun(recoil: 0.5) |> move((0, 0.3, 0))
+  part door = hatch() |> move((0.3, 0.3, 0))
+  part light = lamp() |> move((0.15, 0.3, 0))
+}
