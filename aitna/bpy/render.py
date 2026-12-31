@@ -1778,8 +1778,6 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     paint only those polygons via an extra material slot. `skip` names parts already
     coloured per-element by a cycling list (realize_parts) — leave them untouched.
     `geos` maps a part name to its value: `.front` reads the sheet of the slab there."""
-    _FINISH_MAT_CACHE.clear()
-    _DECAL_MAT_CACHE.clear()
     FINISH_MISS.clear()      # region finishes that resolved to zero faces (W-FINISH-EMPTY)
     skip = skip or set()
     decal_seq = [0]          # unique footprint-UV-layer counter (one per flush decal)
@@ -2075,6 +2073,10 @@ def build(nodes, params):
     sd = main_shape(nodes)
     BK.reset()
     _ASKED.clear()
+    # before the lists of the plain arrays paint: a material that `apply_finishes` uses too is
+    # ONE material (AF-455). The tokens of another program can be equal, so each build clears.
+    _FINISH_MAT_CACHE.clear()
+    _DECAL_MAT_CACHE.clear()
     # one pass: geometry + rig are harvested together off the evaluated value
     # (instanced sub-shape rigs ride their Group{rig}; folds drop them).
     E.EVAL_SKIPS.clear()

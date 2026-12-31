@@ -417,7 +417,7 @@
         {
           "area": 0.0252430213,
           "area_fraction": 1.0,
-          "name": "lit_red.001",
+          "name": "lit_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

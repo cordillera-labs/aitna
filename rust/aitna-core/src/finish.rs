@@ -1519,11 +1519,6 @@ pub fn apply_finishes(
         }
     }
 
-    // `apply_finishes` CLEARS `_FINISH_MAT_CACHE` before it paints, so a material
-    // the pre-join path already built is built AGAIN as a second datablock. The
-    // names stay claimed; only the cache resets.
-    table.cache.clear();
-
     let clay = {
         let i = table.mats.len();
         table.asked.push("aitna_clay".to_string());
@@ -2237,6 +2232,21 @@ mod tests {
         assert_eq!(bank.1, ["bank_finish", "bank_finish.001"]);
         assert!((bank.2[0] - 18.0).abs() < 1e-9, "copies 0, 2, 4: {:?}", bank.2);
         assert!((bank.2[1] - 12.0).abs() < 1e-9, "copies 1, 3: {:?}", bank.2);
+    }
+
+    /// AF-455: a list on a plain array and a finish of a part use one material, so it is one slot.
+    #[test]
+    fn a_material_of_a_list_is_the_same_on_another_part() {
+        let got = resolve_source(
+            "p = shape {\n\
+             \x20 let red = material(base_colour: (1, 0, 0))\n  let blue = material(base_colour: (0, 0, 1))\n\
+             \x20 part row = linear(count: 2, offset: (2, 0, 0)) of { cube(1) }\n\
+             \x20 part a = cube(1) |> move((0, 9, 0))\n\
+             \x20 finish row with:[red, blue]\n  finish a with:red\n}\n",
+            "p",
+        );
+        assert_eq!(got[0].1, ["red", "blue"]);
+        assert_eq!(got[1].1, ["red"]);
     }
 
     /// REGRESSION (AF-384). A list on a FACE of an array used its first entry only. A plain

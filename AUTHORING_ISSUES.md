@@ -8008,7 +8008,7 @@ each later material another number, so no script could find a material. Only `na
 
 **Kind:** a needless copy in the file · both kernels · found with the names of AF-454 (2026-12-31)
 
-**STATUS — OPEN.** The picture is right.
+**STATUS — FIXED (2026-12-31).** Each backend keeps its table of materials from the lists of the arrays to the last finish.
 
 ```aitna
 s = shape {
@@ -8021,8 +8021,6 @@ s = shape {
 }
 ```
 
-The file has `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
-`apply_finishes` clears the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changes `red` changes
+The file had `red`, `blue` and `red.001`, and the program has one `red`. A list on a plain array paints the copies before the join, and
+`apply_finishes` cleared the cache of the materials after that, in `aitna/bpy/render.py` and in `rust/aitna-core/src/finish.rs`. So a script that changed `red` changed
 one of the two.
-
-**Proposed fix.** Clear the cache before the arrays paint, in both backends. The material goldens then move for each such program.
