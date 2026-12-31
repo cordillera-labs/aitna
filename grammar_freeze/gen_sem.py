@@ -1155,6 +1155,16 @@ BOUNDARY = [
      "s = shape {\n  part b = circle(1)\n}\n", "W-PATH-PART"),
     ("path_part_rect_sibling",
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
+    # a part whose value is no geometry (`vocab.part_error`)
+    ("part_number", "s = shape {\n  part b = 2\n}\n", "E-SORT"),
+    ("part_material", "let steel: Material = material(metallic: 1)\ns = shape {\n  part b = steel\n}\n",
+     "E-SORT"),
+    ("part_place", "s = shape {\n  part b = point((0, 0, 1))\n}\n", "E-SORT"),
+    ("part_list", "s = shape {\n  part b = [cube(1), sphere(1)]\n}\n", "E-SORT"),
+    ("part_group_of_numbers", "s = shape {\n  part b = map(count: 3) of { i: index -> i * 0.1 }\n}\n",
+     "E-SORT"),
+    ("part_scalar_of_a_fn", "fn n(a: Scalar): Scalar = a\ns = shape {\n  part b = n(2)\n}\n", "E-SORT"),
+    ("part_no_known_sort", "fn n(a: Scalar) = cube(a)\ns = shape {\n  part b = n(2)\n}\n", "CLEAN"),
     ("path_part_polyline_generic",
      "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
     # I-ANIM-LCM (declared animate periods whose common seamless loop blows up:

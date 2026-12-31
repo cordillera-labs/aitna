@@ -1200,6 +1200,10 @@ impl Sem {
         }
     }
 
+    fn errors(&self) -> usize {
+        self.diags.iter().filter(|d| d.code.starts_with("E-")).count()
+    }
+
     /// `units::declared_kind` of a name of this file, or of an imported one.
     fn outside_kind(&self, alias: Option<&str>, name: &str) -> Option<Option<String>> {
         match alias {
@@ -5417,6 +5421,7 @@ dom.span,
                 self.bind(name, "let", Self::mint_let_sort(&ann, ty));
             }
             StmtKind::Named { tag, name, value } => {
+                let before = self.errors();
                 let ty = self.infer(value);
                 // `check_member` (2076/2082): an anchor/surface member must denote
                 // an anchorable / surface-region sort → else E-SORT.
@@ -5456,6 +5461,12 @@ dom.span,
                         }
                     }
                     NamedTag::Part => {
+                        let is_list = matches!(value.kind, ExprKind::List(_));
+                        let msg = crate::signatures::part_error(name, &ty, is_list);
+                        // one mistake, one message
+                        if let Some(msg) = msg.filter(|_| self.errors() == before) {
+                            self.err("E-SORT", msg);
+                        }
                         if ty.has(crate::types::CHARTED) {
                             self.err(
                                 "E-CAP",
@@ -13061,7 +13072,7 @@ fn ann_sort(ann: &str) -> Option<&'static str> {
         "group" => GROUP,
         "shape" => "Shape",
         "vec3" | "vec2" | "vec" => VEC,
-        "float" | "int" => SCALAR,
+        "scalar" | "float" | "int" => SCALAR,
         "bool" => BOOL,
         "anchor" => ANCHORV,
         "ease" => EASE,

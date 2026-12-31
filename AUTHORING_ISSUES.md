@@ -8160,9 +8160,11 @@ find nothing. `aitna/test_slot_sorts.py` holds the law: the export does not refu
 | `lump()`, `steel()`: a call of a value with no arguments | a `fn` or a `shape` | `E-CALL` |
 | `1 \|> unit`, with a `shape` | the build makes no instance from a pipe | `E-CALL`: write `unit(…)` |
 
-**Still open.** `part b = steel`, `part b = 2`, `part b = step`, `part b = grain`: the value of a `part` that is no
-geometry. The check belongs to `agent-plans/2026-08-16-value-returning-map.md`, which is not ratified. Not checked
-too: a Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
+**The value of a `part`, FIXED 2026-12-31.** The user ruled that a `part` is geometry (`DECISIONS.md`). `part b = steel`,
+`part b = 2`, a place and a list are `E-SORT` (`vocab.part_error`). The annotation `Scalar` was in no table of sorts, so
+`part b = n(2)` with `fn n(…): Scalar` had an unknown sort. It is a number now.
+
+**Still open.** A Solid before `@` (a loft has a wall chart, a cube has none), and the elements of `map([…])`.
 
 ## AF-449 — the seat of a `revolve` reads two different profile curves in the two kernels
 

@@ -370,7 +370,7 @@ class CheckResult:
 ANN_SORT = {
     "Solid": SOLID, "Surface": SURFACE, "Path": PATH, "Point": POINT,
     "Frame": FRAME, "FrameSet": FRAMESET, "Group": GROUP, "Shape": "Shape",
-    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Float": SCALAR, "Int": SCALAR,
+    "Vec3": VEC, "Vec2": VEC, "Vec": VEC, "Scalar": SCALAR, "Float": SCALAR, "Int": SCALAR,
     "Bool": BOOL, "Anchor": "Anchor", "Ease": EASE,
     "Material": MATERIAL, "Texture": TEXTURE, "String": STRING,
     "Distance": DISTANCE, "Angle": ANGLE, "Scale": SCALE, "Ratio": RATIO,
@@ -3031,6 +3031,9 @@ class Checker:
                  f"silhouette → a shell); or `rotx` the profile into the XZ plane first.",
                  call)
 
+    def _errors(self) -> int:
+        return sum(d.code.startswith("E-") for d in self.diags)
+
     def check_member(self, st: A.Node):
         if isinstance(st, A.ParamStmt):
             self.check_param(st)
@@ -3047,8 +3050,12 @@ class Checker:
         elif isinstance(st, A.FnStmt):
             self.check_fn(st)
         elif isinstance(st, A.PartStmt):
+            before = self._errors()
             ty = self.infer(st.expr)
             self.scopes[-1][st.name] = ("part", ty)
+            msg = vocab.part_error(st.name, ty, isinstance(st.expr, A.ListLit))
+            if msg is not None and self._errors() == before:     # one mistake, one message
+                self.err("E-SORT", msg, st)
             if ty.has(CHARTED):
                 self.err("E-CAP",
                          f"part '{st.name}' is a charted mark — it lives in its host "

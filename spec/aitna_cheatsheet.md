@@ -90,7 +90,8 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
-              filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
+              filled sibling `disc`/`quad`). A `part` that is a number, a vector, a material, a place
+              or a list `[…]` is E-SORT: write `let`, `anchor` or `group([…])`. Give a Path a body: `disc`/`quad` for a fill, or
               `sweep <profile> along` it for a tube. Conversely a filled Surface as a sweep
               RAIL (`along (disc …)`) notices N-RAIL-SURFACE (only its rim is used → `circle`).
               Points may be COMPUTED, not just literals: `catmull([(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …])`

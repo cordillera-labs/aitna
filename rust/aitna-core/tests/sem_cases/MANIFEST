@@ -281,7 +281,14 @@ param_count_default_fraction.aitna E-CONSTR
 param_default_circle.aitna E-CONSTR
 param_default_count.aitna E-SORT
 param_default_solid.aitna E-SORT
+part_group_of_numbers.aitna E-SORT
+part_list.aitna E-SORT
+part_material.aitna E-SORT
 part_named_head_captures_nothing.aitna CLEAN
+part_no_known_sort.aitna CLEAN
+part_number.aitna E-SORT
+part_place.aitna E-SORT
+part_scalar_of_a_fn.aitna E-SORT
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
