@@ -1283,7 +1283,8 @@ impl Sem {
         // sub-module, so an importer's `module_rigs` can carry it. Runs after
         // pass 1 so imported rigs (for transitive rigged-detection) and every
         // local shape body are available. Gated like `export_types`.
-        if self.mod_ctx.is_some() || self.want_manifest {
+        // One more run of a pick (`only`) gives its rows alone.
+        if self.only.is_none() && (self.mod_ctx.is_some() || self.want_manifest) {
             for st in stmts {
                 if let StmtKind::Shape { name, body } = &st.kind {
                     self.shapes.push(name.clone());
