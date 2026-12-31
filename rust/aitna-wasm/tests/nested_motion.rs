@@ -272,3 +272,31 @@ fn two_shapes_of_one_name_have_two_clocks() {
     assert!((top("a") - 0.5).abs() < 1e-6, "{}", top("a"));
     assert!((top("b") - 0.2).abs() < 1e-6, "{}", top("b"));
 }
+
+/// A value that an imported file makes from its shapes is an instance, as a call from here is
+/// (AF-451). `span` is another number in the module.
+#[test]
+fn a_ready_made_instance_of_a_module_keeps_its_rig_and_its_names() {
+    let kit = format!(
+        "import \"inner\" as deep\n{UNIT}let span = 0.5\nlet one = u() |> move((span, 0, 0))\n\
+         let row = linear(count: 2, offset: (0, span, 0)) of {{ u }}\nlet far = deep.one |> move((0, 0, 1))\n"
+    );
+    let inner = format!("{UNIT}let one = u()\n");
+    let overlays = serde_json::json!({ "kit.aitna": kit, "inner.aitna": inner }).to_string();
+    let of = |value: &str| {
+        let src = format!("import \"kit\" as kit\nlet span = 9\ns = shape {{\n  part c = {value}\n}}\n");
+        moved(&src, &overlays).into_keys().collect::<Vec<_>>()
+    };
+    assert_eq!(of("kit.one"), ["c::j"]);
+    assert_eq!(of("kit.far"), ["c::j"]);
+    assert_eq!(of("kit.row"), ["c::0__j", "c::1__j"]);
+    assert_eq!(of("linear(count: 2, offset: (0, 0, 1)) of { kit.one }"), ["c::0__j", "c::1__j"]);
+    assert_eq!(of("linear(count: 2, offset: (0, 0, 1)) of { kit.row }").len(), 4);
+
+    let place = |value: &str| {
+        let src = format!("import \"kit\" as kit\nlet span = 9\ns = shape {{\n  part c = {value}\n}}\n");
+        let wire = aitna_wasm::ir_wire(&src, "s.aitna", "", &overlays).expect("a compile");
+        serde_json::from_str::<Value>(&wire).unwrap()["asset"]["joints"][0]["pivot"].clone()
+    };
+    assert_eq!(place("kit.one"), place("kit.u() |> move((0.5, 0, 0))"));
+}

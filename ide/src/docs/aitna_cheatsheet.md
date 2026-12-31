@@ -1660,6 +1660,8 @@ widget = shape {
 - **`alias.member`** must be one of the imported file's exports — an unknown
   member is a hard `E-NAME` that lists what IS exported. A call of a member gets each
   check of a local call: `materials.brushed_steel(0.3)` is `E-CALL`, because it is a value.
+- A `let` of a module can hold a ready-made instance: after `let guard = cannon(yaw: 45°)`,
+  `part gun = kit.guard` is that instance, with its joints and its motion.
 - **No re-export**: a module's surface is exactly its own top-level bindings;
   imports don't leak through. Missing files and **import cycles** are `E-IMPORT`.
 

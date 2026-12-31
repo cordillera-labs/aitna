@@ -7473,6 +7473,27 @@ drives a joint (`-> a = flex`) and for one in a material. AF-416 repaired the li
 
 **Still open:** the live view of the editor plays no channel of a copy, by a joint or by a param.
 
+## AF-451 — a ready-made instance of a module stops the export
+
+**Kind:** `aitna check` accepts it and the build refuses it · Rust; the Blender reference built it · found with the test of
+AF-448 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31).** `eval/programs/ready_made_probe.aitna`, `rust/aitna-wasm/tests/nested_motion.rs`. See
+RESEARCH, "The harvest follows a `let` into the file that holds it".
+
+```aitna
+# kit.aitna
+gun = shape { part barrel = cyl(0.03, 0.2) }
+let g = gun()
+
+# craft.aitna
+import "kit" as kit
+craft = shape { part one = kit.g }
+```
+
+`aitna export glb` stopped with "part `one` is lost: unsupported head 'gun'". It was the same for a layout
+(`let row = linear(…) of { gun() }`), for a pipe on the instance, and for a `let` of a module that a module imports.
+
 ## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)

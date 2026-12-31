@@ -1169,12 +1169,19 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             if isinstance(cur, A.Name) and cur.id not in seen:
                 seen.add(cur.id)
                 nxt = _resolve_name_expr_ref(cur.id)[0] if scope.env is env else None
-                if nxt is None and env.outer is not None:       # a file-level `let`
-                    st = env.outer.defs.get(cur.id)
+                top = env.outer if scope.env is env else scope.env
+                if nxt is None and top is not None:       # a file-level `let`
+                    st = top.defs.get(cur.id)
                     if isinstance(st, A.LetStmt):
-                        nxt, scope = st.expr, E.Scope(env.outer, 0)
+                        nxt, scope = st.expr, E.Scope(top, 0)
                 if nxt is not None:
                     cur = nxt
+                    continue
+            if isinstance(cur, A.FieldAcc) and isinstance(cur.base, A.Name):
+                module = scope.env._find_module(cur.base.id)      # a `let` of an imported file
+                st = module.defs.get(cur.name) if module is not None else None
+                if isinstance(st, A.LetStmt):
+                    cur, scope, seen = st.expr, E.Scope(module, 0), set()
                     continue
             return cur, scope
 
@@ -1183,7 +1190,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         if st is None:
             return None
         expr, scope = _resolved_instance_expr(st.expr)
-        resolved = env._resolved_subshape_call(expr) if expr is not None else None
+        resolved = scope.env._resolved_subshape_call(expr) if expr is not None else None
         if resolved is None:
             return None
         (tgt, named, pos) = resolved

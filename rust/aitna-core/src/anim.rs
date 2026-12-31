@@ -697,7 +697,7 @@ pub(crate) fn own_clocks(body: &[Stmt]) -> impl Iterator<Item = &str> {
 pub(crate) fn clocks_of(
     body: &[Stmt],
     program: &[Stmt],
-    imports: &crate::compile::Imports<'_>,
+    imports: &crate::compile::Imports,
     names: &HashMap<String, String>,
 ) -> Vec<Clock> {
     if names.is_empty() {
@@ -1573,7 +1573,7 @@ fn parts_key(at: &Binding) -> Vec<(String, u64)> {
 /// where it cannot tell.
 fn reach_of(
     a: &PhaseArgs<'_>,
-    modules: &crate::compile::Imports<'_>,
+    modules: &crate::compile::Imports,
     clocks: &HashMap<String, PartReach>,
     c: &Channel,
 ) -> PartReach {

@@ -17,7 +17,7 @@
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -689,6 +689,8 @@ pub(crate) enum Scope {
     Locals(usize),
     /// The top level of the file, from inside a shape body.
     File,
+    /// The top level of an imported file ([`crate::modules::Module::id`]).
+    Module(usize),
 }
 
 /// An expression that [`Env::follow`] reached: one of the AST, or the kept `let`
@@ -856,6 +858,24 @@ struct ModScope<'a> {
     imports: Option<&'a std::collections::BTreeMap<String, Rc<crate::modules::Module>>>,
     /// The file scopes of the module's own imports, by the MODULE's aliases.
     mods: HashMap<String, ModScope<'a>>,
+}
+
+/// The aliases from the current file to the module `id` ([`crate::modules::Module::id`]).
+fn module_path(mods: &HashMap<String, ModScope<'_>>, id: usize) -> Option<Vec<String>> {
+    fn unread(mods: &BTreeMap<String, Rc<crate::modules::Module>>, id: usize) -> Option<Vec<String>> {
+        mods.iter().find_map(|(alias, m)| {
+            let rest = if m.id() == id { Some(Vec::new()) } else { unread(&m.imports, id) };
+            rest.map(|r| [vec![alias.clone()], r].concat())
+        })
+    }
+    mods.iter().find_map(|(alias, m)| {
+        let rest = if m.nodes.as_ptr() as usize == id {
+            Some(Vec::new())
+        } else {
+            m.imports.and_then(|i| unread(i, id)).or_else(|| module_path(&m.mods, id))
+        };
+        rest.map(|r| [vec![alias.clone()], r].concat())
+    })
 }
 
 impl<'a> Env<'a> {
@@ -1248,6 +1268,14 @@ impl<'a> Env<'a> {
                 self.locals.extend(above);
                 out
             }
+            Scope::Module(id) => {
+                let path = module_path(&self.mod_scopes, id).expect("a module that this file imports");
+                let (mut f, mut out) = (Some(f), None);
+                self.in_file_of(&path, &mut |env| {
+                    out = f.take().map(|f| env.in_scope(Scope::File, f));
+                });
+                out.expect("the module scope opens")
+            }
             Scope::File => {
                 self.file_depth += 1;
                 let saved = (
@@ -1263,6 +1291,16 @@ impl<'a> Env<'a> {
                 out
             }
         }
+    }
+
+    /// Run `f` in the file that the aliases `path` lead to.
+    fn in_file_of(&mut self, path: &[String], f: &mut dyn FnMut(&mut Self)) {
+        let Some((alias, rest)) = path.split_first() else { return f(self) };
+        let run = self.in_module(alias, |env| {
+            env.in_file_of(rest, f);
+            Ok(())
+        });
+        debug_assert!(run.is_ok());
     }
 
     /// The value of `e` in the scope `at`.
