@@ -3092,7 +3092,7 @@ that rule removes the limit too.
 
 ## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
 
-A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+A pattern that a pixel cannot resolve fades to its mean. `patterns.rs::mean_of` takes the mean of a `smoothstep` or a
 `clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
 a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
 `livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
