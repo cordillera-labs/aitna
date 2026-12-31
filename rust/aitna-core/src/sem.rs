@@ -4898,7 +4898,7 @@ dom.span,
             StmtKind::Param { name, kind, .. } => self.bind(
                 name,
                 "param",
-                Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                Type::new(kind.as_deref().map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY))),
             ),
             StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
                 self.bind(name, "let", Type::new(ANY))
@@ -5567,7 +5567,7 @@ dom.span,
                 self.bind(
                     name,
                     "param",
-                    Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
+                    Type::new(kind.as_deref().map_or(SCALAR, |k| param_kind_sort_opt(k).unwrap_or(ANY))),
                 );
             }
             StmtKind::Fn { name, params, body, ret, defaults } => {

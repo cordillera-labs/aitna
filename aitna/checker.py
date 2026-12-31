@@ -1494,7 +1494,7 @@ class Checker:
             if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None):
                 self._flag_binding_shadows(st.dof_name, st, "joint DOF")
             if isinstance(st, A.ParamStmt):
-                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+                self.bind(st.name, "param", T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any")))
             elif isinstance(st, A.LetStmt):
                 self.bind(st.name, "let", ANY)
             elif isinstance(st, A.FnStmt):
@@ -4391,7 +4391,7 @@ class Checker:
                 self.err("E-DELIM",
                          f"param '{st.name}' domain must be <a,b,c> (choice) or lo..hi "
                          f"(range) (§16)", st)
-        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(st.kind, SCALAR)))
+        self.bind(st.name, "param", T(PARAM_KIND_SORT.get(self._param_kind_key(st.kind), "Any")))
         if st.default is not None and st.kind in PARAM_KINDS - {"choice"}:   # else a row of its own
             msg = vocab.arg_sort_error("param", st.name, st.name, st.kind,
                                        self._infer_quiet(st.default).sort)
