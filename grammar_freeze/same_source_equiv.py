@@ -272,7 +272,7 @@ def enc_ast(n):
     if T == 'AnimateStmt':
         return ('animate', n.name, enc_ast(getattr(n, 'domain', None)), (n.mode or ''),
                 enc_ast(getattr(n, 'period', None)), enc_ast(getattr(n, 'rate', None)),
-                _ease(getattr(n, 'ease', None)))
+                _ease(getattr(n, 'ease', None)), n.clip)
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
     if T == 'BreakStmt':
@@ -355,7 +355,8 @@ def enc_peg(t):
         return ('attach', enc_peg(t[1]), enc_peg(t[2]), enc_peg(t[3]),
                 enc_peg(t[4]), enc_peg(t[5]), bool(t[6]))
     if tag == 'animate':
-        return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]))
+        return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]),
+                t[7] if len(t) > 7 else '')
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'break':
@@ -502,7 +503,8 @@ def enc_rust(j):
                 enc_rust(v.get('at')), enc_rust(v.get('roll')), bool(v.get('flip')))
     if tag == 'Animate':
         return ('animate', v['name'], enc_rust(v.get('domain')), (v.get('mode') or ''),
-                enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')))
+                enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')),
+                (v.get('clip') or {}).get('name', ''))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
     if tag == 'Break':

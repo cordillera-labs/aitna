@@ -149,8 +149,8 @@ fn selected_regions(sel: &Geo, m: &Mesh, r: &Regions, mat: &Mat4) -> Result<Vec<
         if norm(nv) > 1e-9 {
             let nv = unit(nv);
             let mut facet = vec![false; r.regions.len()];
-            for (&of, curved) in r.of_tri.iter().zip(crate::shade::curved(m)) {
-                facet[of as usize] |= curved;
+            for (&of, piece) in r.of_tri.iter().zip(crate::shade::pieces(m)) {
+                facet[of as usize] |= piece.is_some();
             }
             ids.retain(|&i| !facet[i] && dot(r.regions[i].normal, nv) > 0.966);
             if ids.is_empty() {

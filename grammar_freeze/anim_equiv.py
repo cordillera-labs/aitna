@@ -219,6 +219,7 @@ from grammar_freeze.mesh_equiv import (   # noqa: E402
     REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
 )
 
+from aitna import clips as CL
 from aitna import ast as A                      # noqa: E402
 from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
@@ -297,6 +298,9 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
+    clocks = E.clock_channels(sd, nodes, base_dir)
+    chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
+    chans = CL.view(chans)               # one record has one line for a joint
     if requested:
         chans = [c for c in chans if c[0] == requested]
         if not chans:
@@ -322,8 +326,11 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
                 material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:
             material.append((name, meta))
-        else:
+        elif not E.is_clock(name):
             geom.append((name, meta))
+    left = set(map(CL.key, chans))
+    for own, more in zip((coupled, material, geom), clocks):
+        own += [c for c in more if CL.key(c) in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -709,7 +716,8 @@ def _is_animated(sd: A.ShapeDef, nodes: list, base_dir: str) -> bool:
     stamps) at least one `animate` channel — the S2 §5 corpus filter."""
     if E.shape_animations(sd, nodes, base_dir):
         return True
-    return bool(E.assembly_animations(sd, {}, nodes, base_dir))
+    return bool(E.assembly_animations(sd, {}, nodes, base_dir)
+                or E.assembly_clocks(sd, nodes, base_dir))
 
 
 def bake_goldens(write: bool, verbose: bool, only: str | None = None,

@@ -323,6 +323,19 @@ class Diagnostic:
         return f"{self.line}:{self.col} {self.code} [{self.severity}] {self.msg}"
 
 
+def _face_text(e: A.Node) -> str:
+    """A face as the author wrote it: `(cylindrical(axis: (0, 0, 1)) on hub)`."""
+    if isinstance(e, A.At) and isinstance(e.coord, A.VecLit):
+        at = [f"{_picks.text_of(x.lo)}..{_picks.text_of(x.hi)}" if isinstance(x, A.Range)
+              else str(_picks.text_of(x)) for x in e.coord.items]
+        return f"({_face_text(e.base)} @ ({', '.join(at)}))"
+    if isinstance(e, A.Call) and set(e.clause_expr) == {"on"}:
+        sel = e.head if not e.pos and not e.named else _picks.text_of(replace(e, clause_expr={}))
+        on = _picks.text_of(e.clause_expr["on"])
+        return f"({sel} on {on})" if sel and on else "<the face>"
+    return _picks.text_of(e) or "<the face>"
+
+
 @dataclass
 class CheckResult:
     name: str
@@ -1571,6 +1584,7 @@ class Checker:
         self.check_relation_resolution(sd)
         self.check_instances(sd)
         self.check_symmetry(sd)
+        self.check_clips(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -3437,6 +3451,14 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
+        for s in sd.body:
+            if s is st:
+                break
+            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+                    and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
+                self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
+                return
         if st.name in joint_chan:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
@@ -3504,6 +3526,16 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    @staticmethod
+    def _channel(sd: A.ShapeDef, name: str, params: set, surviving: set) -> str:
+        """The joint or the param that `animate NAME` moves: the joint comes first, then the
+        param, then the DOF of one joint (`evaluator.animated_joint`)."""
+        if name in surviving or name in params:
+            return name
+        named = [s.name for s in sd.body if isinstance(s, A.JointStmt)
+                 and s.name in surviving and s.dof_name == name]
+        return named[0] if len(named) == 1 else name
 
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:
@@ -3611,6 +3643,42 @@ class Checker:
                  f"<cycles/sec>`) to silence this and control the real speed.",
                  st)
 
+    def _moved_by(self, sd: A.ShapeDef, name: str) -> dict:
+        """What `animate name` moves, each with its text: the joint that it names, or the param
+        and each joint whose DOF follows the param."""
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt)
+                  and s.name in relation_resolution.analyze_shape_relations(sd).surviving_joint_names]
+        if any(j.name == name for j in joints):
+            return {name: f"the joint `{name}`"}
+        if any(isinstance(s, A.ParamStmt) and s.name == name for s in sd.body):
+            fns = refgraph.fnmap(sd)
+            out = {f"param {name}": f"the param `{name}`"}
+            for j in joints:
+                if j.dof_expr is not None and name in refgraph.ref_closure(sd, j.dof_expr, None, fns):
+                    out[j.name] = f"the joint `{j.name}`"
+            return out
+        return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
+
+    def check_clips(self, sd: A.ShapeDef):
+        """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
+        clip too (E-ANIM): a player runs the lines outside under each clip."""
+        lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
+        first = {}
+        for st in lines:
+            if not st.clip:
+                continue
+            at = A.Name(*st.clip_at, id=st.clip)
+            if st.clip in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(st.clip), at)
+            if first.setdefault(st.clip, st.clip_at) != st.clip_at:
+                self.err("E-NAME", vocab.clip_again(st.clip), at)
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        for st in lines:
+            moved = self._moved_by(sd, st.name) if st.clip and outside else {}
+            both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
+            if both:
+                self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
         TRANSFORM (not a joint).  Each is a geometry/rebuild channel, and the Blender
@@ -3639,7 +3707,11 @@ class Checker:
             d = self._param_rigid_drives(sd, s.name)
             if d["move"] or d["rot"]:
                 geom.append((s.name, s))
-        if len(geom) >= 2:
+        # two lines of two clips never play together
+        both = lambda a, b: not a.clip or not b.clip or a.clip == b.clip     # noqa: E731
+        late = next((s for i, (_, s) in enumerate(geom) if any(both(s, t) for _, t in geom[:i])), None)
+        if late is not None:
+            geom = [g for g in geom if both(late, g[1])]
             names = ", ".join(n for n, _ in geom)
             self.err("W-ANIM-MULTI",
                      f"{len(geom)} animated params ({names}) each drive a rigid "
@@ -3648,7 +3720,7 @@ class Checker:
                      f"compose); a GLB export carries them as node motion. For "
                      f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
                      f"the rig animates them all at once, in each target.",
-                     geom[1][1])
+                     late)
 
     def _infer_lone_list(self, e, h):
         """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
@@ -3828,6 +3900,15 @@ class Checker:
                     return None
                 return (tuple(min(lo[k], hi[k]) for k in range(3)),
                         tuple(max(lo[k], hi[k]) for k in range(3)))
+            if h == "cube":
+                size = node.named.get("size", node.pos[0] if node.pos else None)
+                v = self._fold_v3(fold, size)
+                if v is None:
+                    w = parg(0, "size")
+                    if w is None:
+                        return None
+                    v = (w, w, w)
+                return tuple(-x / 2 for x in v), tuple(x / 2 for x in v)
             if h in ("cyl", "prism"):
                 i = 1 if h == "prism" else 0
                 r, ht = parg(i, "radius"), parg(i + 1, "height")
@@ -4058,11 +4139,18 @@ class Checker:
         the longest period. The suggestion keeps the longest period and snaps
         the rest to it over powers of two (a divisor chain: L, L/2, L/4 …
         always gives T = L)."""
+        # The lines of one clip share a loop, and so do the lines outside. A clip with a `once`
+        # line plays one time and needs no common period.
+        lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
+        for clip in dict.fromkeys(s.clip for s in lines):
+            of = [s for s in lines if s.clip == clip]
+            if not clip or not any(self._effective_anim_mode(sd, s) == "once" for s in of):
+                self._check_timebase_of(of)
+
+    def _check_timebase_of(self, lines):
         from fractions import Fraction
         chans = []   # (name, period_seconds, stmt)
-        for s in sd.body:
-            if not isinstance(s, A.AnimateStmt):
-                continue
+        for s in lines:
             p = None
             if isinstance(s.period, A.Num):
                 p = float(s.period.val)
@@ -5272,7 +5360,7 @@ class Checker:
             return
         if self._check_port_spellings(st.of, subj_label, st.to, st.by, st):
             return
-        self._lint_by_face_projection(st.to, st.by, st)
+        self._lint_seat_tangent(st)
         if st.on is not None:
             # `on <joint>` — the parent joint this one rides; must be a declared
             # joint (and not itself). Resolves the rig nesting deterministically.
@@ -5843,6 +5931,138 @@ class Checker:
                     return self._decl_expr_is_face_projection(a.expr)
         return False
 
+    def _seat_name(self, e: A.Node, sd, subject: Optional[A.Node] = None):
+        """`(expression, shape, port)` behind the names of `e`: a `let`, a `surface`, an `anchor`, or
+        a port of an instance. `port` is `(instance, port)`, and its expression belongs to the shape
+        that declares it. A bare name in `by:` is a port of the `subject`."""
+        port = None
+        if subject is None or not isinstance(e, A.Name):
+            e = refgraph.follow(e, refgraph.defmap(sd))
+            if sd is self._sd and isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name):
+                port = (e.base.id, e.name)
+        else:
+            port = (subject.id if isinstance(subject, A.Name) else getattr(subject, "head", ""), e.id)
+        if port is not None:
+            sd2 = self.shape_defs.get(port[0]) if isinstance(subject, A.Call) \
+                else self._instance_shape_def(port[0])
+            if sd2 is not None and any(isinstance(s, A.AnchorStmt) and s.name == port[1] for s in sd2.body):
+                dm = refgraph.defmap(sd2)
+                return refgraph.follow(dm[port[1]], dm), sd2, port
+        return e, sd, None
+
+    def _seat_side(self, e: A.Node, subject: Optional[A.Node] = None):
+        """One side of a seat as `(face, shape, place, text, declaration)`: the selected face, the
+        `(u, v)` that a projection `face @ (u, v)` takes from it (None with no projection), and the
+        spelling that keeps the face. `declaration` is the change that a port needs for it."""
+        v, sd, port = self._seat_name(e, self._sd, subject)
+        at = v.coord if isinstance(v, A.At) else None
+        if isinstance(at, A.Name) and at.id in ("center", "centre"):
+            uv = "(0.5, 0.5)"
+        elif isinstance(at, A.VecLit) and len(at.items) == 2 \
+                and not any(isinstance(x, A.Range) for x in at.items):
+            uv = _picks.text_of(at) or "(u, v)"
+        else:
+            return v, sd, None, _face_text(e), ""
+        face = self._seat_name(v.base, sd)
+        text = _face_text(v.base)
+        if port is None:
+            return face[0], face[1], uv, text, ""
+        bare = text[1:-1] if text.startswith("(") else text
+        return (face[0], face[1], uv, port[1] if isinstance(e, A.Name) and subject else ".".join(port),
+                f" with `anchor {port[1]} = {bare}` in the shape of `{port[0]}`")
+
+    def _seat_face_kind(self, face: A.Node, sd) -> Optional[str]:
+        """`"flat"`, `"curved"` (a flat foot sinks into it: a cylinder, a cone, a sphere, or a
+        convex `revolve`), or None when the text does not show which. A bore gives no inset."""
+        dm = refgraph.defmap(sd)
+        e = refgraph.follow(face, dm)
+        while isinstance(e, A.At) or isinstance(e, A.Pipe) and not (
+                isinstance(e.right, A.Call) and e.right.head == "revolve"):
+            if isinstance(e, A.Pipe) and not (isinstance(e.right, A.Call)
+                                              and e.right.head in self._RIGID_HEADS):
+                return None
+            e = refgraph.follow(e.base if isinstance(e, A.At) else e.left, dm)
+        if isinstance(e, A.Pipe):
+            return "curved" if self._convex_meridian(e.left, sd) else None
+        if not isinstance(e, A.Call):
+            return None
+        if e.head in ("planar", "cap"):
+            return "flat"
+        side = e.named.get("facing")
+        out = side is None or isinstance(side, A.Name) and side.id == "outward"
+        return "curved" if out and e.head in ("cylindrical", "conical", "spherical") else None
+
+    _RIGID_HEADS = ("move", "rotx", "roty", "rotz", "rot")
+
+    def _convex_meridian(self, profile: A.Node, sd) -> bool:
+        """Does the seat law give an inset at each place of `profile |> revolve(…)` (opsem §5.4)?
+        Only a `segment` or a `polyline` with points that the checker can read is known. It goes
+        up in the plane y = 0, its radius changes in one sense, and it turns to the axis only."""
+        e = refgraph.follow(profile, refgraph.defmap(sd))
+        if not isinstance(e, A.Call) or e.head not in ("segment", "polyline") or e.named:
+            return False
+        nodes = e.pos[0].items if len(e.pos) == 1 and isinstance(e.pos[0], A.ListLit) else e.pos
+        fold = self._scalar_folder(sd)
+        pts = [self._fold_v3(fold, n) for n in nodes]
+        if len(pts) < 2 or any(p is None or p[0] < 0 or p[1] != 0 for p in pts):
+            return False
+        d = [(b[0] - a[0], b[2] - a[2]) for a, b in zip(pts, pts[1:])]
+        return all(dz > 0 for _, dz in d) \
+            and (all(dr >= 0 for dr, _ in d) or all(dr <= 0 for dr, _ in d)) \
+            and all(a[0] * b[1] >= a[1] * b[0] for a, b in zip(d, d[1:]))
+
+    def _seat_overhangs(self, face, sd, foot, foot_sd, roll) -> bool:
+        """Is the foot so wide that no corner of it is over the host? The inset is 0 then, in each
+        spelling (opsem §5, W2). False when the checker cannot read the two sizes."""
+        turn = 0 if roll is None else self._scalar_folder(self._sd)(roll, set())
+        if turn is None or abs(_math.sin(2 * turn)) > 1e-9:
+            return False
+        dm, on = refgraph.defmap(sd), lambda e: getattr(e, "clause_expr", {}).get("on")
+        while isinstance(face, (A.At, A.Pipe)):
+            face = refgraph.follow(face.base if isinstance(face, A.At) else face.left, dm)
+        host = refgraph.follow(on(face), dm)
+        while isinstance(host, A.Pipe) and getattr(host.right, "head", "") in (*self._RIGID_HEADS, "bevel"):
+            host = refgraph.follow(host.left, dm)
+        fold = self._scalar_folder(sd)
+        if not isinstance(host, A.Call) or host.head not in ("cyl", "sphere") or host.blocks:
+            return False
+        r = fold(host.named.get("radius", host.pos[0] if host.pos else None), set())
+        fold = self._scalar_folder(foot_sd)
+        n = self._fold_v3(fold, foot.named.get("normal")) if isinstance(foot, A.Call) else None
+        box = self._static_aabb(foot_sd, on(foot), fold) if n is not None else None
+        if r is None or box is None or sum(x != 0 for x in n) != 1:
+            return False
+        return min(hi - lo for lo, hi, x in zip(*box, n) if x == 0) > 2 * r
+
+    def _lint_seat_tangent(self, st: A.Node):
+        """I-SEAT-TANGENT for both sides of a seat. The seat inset (opsem §5) needs the HOST from
+        `to:` and the FACE from `by:`. A projection `face @ (u, v)` is a frame, and a frame carries
+        neither, so the part sits tangent. A flat face on a curved host then touches it at one line
+        or one point, and its rim stands off.
+
+        `attach` has the repair `to: <face> at: (u, v)`. A joint takes only a frame, so its inset
+        is always 0, and the repair is a fixed foot. This rule needs a flat `by:` face and a host
+        that is known to give an inset. `_lint_by_face_projection` keeps the other `by:` cases of
+        `attach`."""
+        joint = isinstance(st, A.JointStmt)
+        if st.by is None or st.to is None or self._sd is None:
+            return
+        face, sd, uv, host, host_decl = self._seat_side(st.to)
+        foot, foot_sd, foot_uv, by, by_decl = self._seat_side(st.by, st.of if joint else st.shape)
+        if self._seat_face_kind(face, sd) == "curved" and self._seat_face_kind(foot, foot_sd) == "flat":
+            if self._seat_overhangs(face, sd, foot, foot_sd, None if joint else st.roll):
+                return
+            if uv is not None:
+                fix = f"`to: {host} at: {uv}`{host_decl}"
+                if foot_uv is not None:
+                    fix += f", and `by: {by}`{by_decl}"
+                msg = (vocab.SEAT_TANGENT_JOINT.format(host=host, at=uv, host_decl=host_decl) if joint
+                       else vocab.SEAT_TANGENT.format(fix=fix))
+                self.err("I-SEAT-TANGENT", msg, st)
+                return
+        if not joint:
+            self._lint_by_face_projection(st.to, st.by, st)
+
     def _lint_by_face_projection(self, to: A.Node, by: Optional[A.Node], st: A.Node):
         """I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
         center`/`@ (coord)` — a PROJECTION that collapses the subject's mount
@@ -5967,7 +6187,7 @@ class Checker:
             return
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
-        self._lint_by_face_projection(st.to, st.by, st)
+        self._lint_seat_tangent(st)
         self._check_attach_at(st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
