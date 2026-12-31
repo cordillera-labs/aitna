@@ -930,6 +930,12 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__parts_drawer.aitna",
         "parts_drawer",
     ),
+    # The key `clip` of a channel: absent for a line outside the clips.
+    (
+        "aitna/eval/programs/clip_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
+        "clip_probe",
+    ),
 ]
 
 

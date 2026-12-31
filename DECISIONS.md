@@ -6840,6 +6840,33 @@ accepted them, and only the export stopped.
 - **One mistake has one message.** A part whose value has an error of its own gets no second one.
 - `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
 
+## A clip is a block, and one clip plays at a time (RULED by the user, 2026-12-31)
+
+`clip NAME = { animate … }` names the motions that play together. Operational semantics §9.3.1 has the rules.
+
+- **Why the program names its clips.** Before, only `--clip` did, an option of one command. So the review played all motions
+  at once, and it reported a clash for two arms that no motion moves together. Authors put factors in their formulas to switch
+  one motion off while another one plays. The review and the export now read one list of clips.
+- **Why a block and not a list.** Four cold authors once wrote `clip walk: gait, bob`, a list of channels. In a list a joint has
+  one `animate`, so it has one timing in all clips: "close, then lift" and "lower, then open" have no spelling. In a block each clip has
+  its own range, period and curve. In round r59, three of four authors with no hint wrote a block.
+- **A joint that a clip does not name is at rest.** It is the rest-hold that `--clip` always had ("Animation export: N keys always").
+  A player can then go from any clip to any other one, and no joint keeps a pose. `ide/test/clips-player.mjs` plays the 25 pairs of
+  `clip_probe` in three.js.
+- **One `once` line makes the clip play one time,** and a line that repeats runs until it ends. With the common period of all lines,
+  a wave of 2 s with a breath of 4 s would play the wave two times.
+- **A joint does not move in a clip and outside the clips.** A player starts `loop` with each clip, so such a joint would get two motions.
+  The error can become a rule later. A rule cannot become an error.
+- **`gripper__grab` is the clip of an instance,** and the copies of one layout share it. Nobody named the copies apart. The merge of draws has
+  the same rule.
+- **`clip` is no reserved word.** A part can be a clip. The statement needs a name after the word, so the two are never mixed up.
+- **The body stays flat in the AST.** Each line of the block is an `animate` statement with the name of its clip. The readers of
+  the `animate` lines, about thirty in each kernel, see the lines with no change.
+
+- **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
+  (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
+  give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the

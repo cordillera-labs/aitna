@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import exactnum as _XN
-from . import vocab
+from . import clips, vocab
 from .picks import plain
 from .bpy import geo as G
 
@@ -403,6 +403,8 @@ class ChannelRec:
     domain: Optional[Tuple[float, float]] = None
     period: Optional[float] = None
     ease: Optional[str] = None           # ease LABEL (wire form; callables don't wire)
+    # the `clip` that holds the line; the key is absent for a line outside each clip
+    clip: Optional[str] = None
 
 
 @dataclass
@@ -1567,15 +1569,21 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         for d in j.drivers:
             drivers.setdefault(d, []).append(j.id)
 
-    elabel = {st.name: E._ease_label(st.ease)
-              for st in sd.body if isinstance(st, A.AnimateStmt)}
+    refused = clips.one_clip_for_each_name(
+        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip]
+        + [a["clip"] for j in graph.assembly_joints for a in j.get("animate", ()) if a.get("clip")]
+        + [path for _, path in graph.clip_clocks]) or clips.one_home_for_each_clock(graph.clip_clocks)
+    if refused:
+        raise E.EvalError(refused)
+    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
+    for st, a in zip(lines, E.shape_animations(sd, program, base_dir, graph.assembly_joints)):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
-            period=a.get("period"), ease=elabel.get(a["name"]) or None,
+            period=a.get("period"), ease=E._ease_label(st.ease) or None,
+            clip=st.clip or None,
         ))
 
     part_ids = {flat_name(p.id): p.id for p in parts}
@@ -1803,7 +1811,8 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
-            if f.name in ("rail_turn", "rail_uneven") and not getattr(x, f.name):
+            if (f.name in ("rail_turn", "rail_uneven")
+                    or f.name == "clip" and isinstance(x, ChannelRec)) and not getattr(x, f.name):
                 continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
