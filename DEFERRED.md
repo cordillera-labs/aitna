@@ -181,6 +181,10 @@ A first-class language `clip` construct is deferred; 4 cold blind-author probes 
 unanimous on the spelling `clip walk: gait, bob`, recorded here so the design isn't
 re-derived when it's picked up.
 
+**Picked up 2026-12-31**, with the spelling `clip NAME = { animate … }`:
+[agent-plans/2026-12-31-named-clips-and-modes.md](agent-plans/2026-12-31-named-clips-and-modes.md), sections 8 and 9. This
+entry goes when the construct is on main.
+
 ## Auto `uv:chart` default — deferred
 
 Geometry-following texture UVs (`uv:chart`) are an explicit opt-in today. Making
