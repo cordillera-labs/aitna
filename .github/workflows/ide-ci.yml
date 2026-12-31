@@ -18,9 +18,11 @@ concurrency:
   group: aitna-ide-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# One job builds the editor, and the others test it side by side. The browser tests measure
+# time, so on one machine they run one after the other; four machines share them.
 jobs:
-  browser:
-    name: Build WASM and verify the static IDE
+  build:
+    name: Build WASM and the static IDE
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     container:
@@ -28,17 +30,15 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 75
+    timeout-minutes: 30
     env:
-      CHROMIUM_PATH: /usr/bin/chromium
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
-      - name: Install build and headless-browser prerequisites
+      - name: Install prerequisites
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libssl-dev \
-            python3 chromium brotli
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 brotli
       - uses: actions/checkout@v4
       # The versions of rustc and binaryen are those of
       # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
@@ -60,16 +60,114 @@ jobs:
           version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
           test -n "$version"
           cargo install wasm-bindgen-cli --version "$version" --locked
-      - name: Test atomic LOCK IN source rewrite in native Rust
-        working-directory: rust
-        run: cargo test --locked -p aitna-core --test rewrite_param_defaults
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Install wasm-opt
         run: npm install --global --ignore-scripts binaryen@134.0.0
+      # The build ends with the size check of the bundle.
       - name: Build the real Rust/WASM IDE compiler
         run: rust/aitna-wasm/build-wasm.sh
+      - name: Build the production static IDE
+        working-directory: ide
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ide-build
+          path: |
+            ide/dist
+            ide/src/wasm
+          if-no-files-found: error
+          retention-days: 1
+
+  browser:
+    name: browser tests ${{ matrix.shard }}
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false        # each machine says its own result
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+    steps:
+      - name: Install prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git python3 chromium
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ide-build
+          path: ide
+      - name: Run the browser tests of this machine
+        working-directory: ide
+        run: |
+          npm ci
+          node test/browser/shard.mjs ${{ matrix.shard }}
+
+  checks:
+    name: unit tests and the native CLI
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Install prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3
+      - uses: actions/checkout@v4
+      # The versions of rustc and binaryen are those of
+      # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
+      # differ, because the sizes are then not comparable. Change them together.
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: ide
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ide-build
+          path: ide
+      - name: Unit tests
+        working-directory: ide
+        run: |
+          npm ci
+          npm run test:unit
+      - name: Test atomic LOCK IN source rewrite in native Rust
+        working-directory: rust
+        run: cargo test --locked -p aitna-core --test rewrite_param_defaults
       # The smoke compares the wasm with the native CLI. The settings make the CLI in
       # two thirds of the time of a release build, and it runs as fast.
       - name: Compare the WASM with the native CLI
@@ -79,8 +177,57 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           node ide/test/wasm-smoke.mjs
-      - name: Build and test the production static IDE
-        working-directory: ide
+
+  pages:
+    name: demo pages and their viewer
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 30
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
+    steps:
+      - name: Install prerequisites
         run: |
-          npm ci
-          npm test
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
+      - uses: actions/checkout@v4
+      # The versions of rustc and binaryen are those of
+      # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
+      # differ, because the sizes are then not comparable. Change them together.
+      - uses: dtolnay/rust-toolchain@stable
+        env:
+          RUSTUP_VERSION: '1.29.1'
+        with:
+          toolchain: 1.98.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: ide
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - name: Install lockfile-matched wasm-bindgen CLI
+        run: |
+          set -euo pipefail
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          test -n "$version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install wasm-opt
+        run: npm install --global --ignore-scripts binaryen@134.0.0
+      # The viewer has a bundle of its own, with a size baseline of its own.
+      - name: Build and test the demo pages and their viewer
+        run: |
+          rust/aitna-wasm/build-wasm.sh --viewer
+          (cd ide && npm ci)
+          (cd ide/site && npm ci)
+          node ide/site/build.mjs
+          node --test ide/site/pages.test.mjs

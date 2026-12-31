@@ -26,9 +26,9 @@
  *   host.look(id) · host.continueFrom(id) · host.blocked()   the reason why the person cannot go now, or ""
  *   host.modal            -> { install, show, hide }, the dialog behaviour of the page
  */
-import { rigOf } from "../clip.js";
+import { rigOf } from "../../shared/clip.js";
 import { paintPicks } from "../picks/control.js";
-import { hasPicks } from "../picks/picks.js";
+import { hasPicks } from "../../shared/picks.js";
 import { controlFor, describeVariant, variantParamsOf } from "../variants.js";
 import { createLiveViews } from "../view/live-views.js";
 import { bindInput, Orbit } from "../view/orbit.js";

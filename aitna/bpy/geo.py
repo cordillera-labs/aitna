@@ -433,6 +433,11 @@ class Rig:
     # by:leg.hip …`). Ride the value: namespaced per copy like parts/joints and
     # posed by _pose_rig, so a stamped copy's anchor tracks its geometry.
     anchors: dict = field(default_factory=dict)
+    # The anchors on a part that a `travel` joint carries: name -> (joint, value). The
+    # value is in the frame of the carriage, so a pose moves it as it moves the part
+    # (`evaluator._rig_frames`). `sub.anchor` reads it, because the guest rides the
+    # carriage. A stamped group has none: no expression names an anchor of one copy.
+    mounts: dict = field(default_factory=dict)
 
 
 @dataclass
