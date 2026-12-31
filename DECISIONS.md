@@ -6795,3 +6795,19 @@ Draws and size, measured 2026-12-31:
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
 | `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.

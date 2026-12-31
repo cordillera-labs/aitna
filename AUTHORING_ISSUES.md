@@ -8205,3 +8205,21 @@ Rust now refuses `-> s: ratio in <0, 1>` too, as the reference does.
 **A DOF with an unknown kind is `E-SORT` too,** as for a `param`, and the message lists the kinds. Before, a slide had only
 `W-DOF-UNITS` and a hinge had no message. `loader_arm` and `loader_arm_v2` wrote the name and the kind in the wrong order,
 `-> angle: shoulder_angle in …`. They have `-> shoulder_angle: angle in …` now, and their GLB files are the same byte for byte.
+
+## AF-447 — a count that is not whole passes with no message
+
+**Kind:** a silent error · both checkers · found in a review of AF-445 (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** See DECISIONS, "A count is never rounded".
+
+`radial(count: 1.5, radius: 0.5) of { … }` and `count: 2.4` both built 2 copies. Each head with a count did the same in both kernels:
+`linear`, `ring`, `radial`, `map`, `chain`, `scatter`, `grid`, `panel`, `fracture`, `bevel` (`segments:`, `cuts:`), `prism`, `ngon` and
+`steps`. `steps(4.5)` cut the fraction off, and the others rounded. `fn row(n: count)` accepted `row(2.5)`, and `count: -3` made no
+copies with no message.
+
+An expression that is not known to be whole is now `E-ARG` where a count is expected, with `floor(…)` and `ceil(…)` in the text, or the
+declaration that is the cause. The Rust checker did not follow a `let` at the top of the file in such checks, and now it does.
+
+Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
+`: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
+has `floor(…)` round the three counts that a `Scalar` helper gives.

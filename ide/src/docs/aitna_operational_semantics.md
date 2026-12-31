@@ -2970,10 +2970,24 @@ kernels are `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs`.
   operand and computes in f64.
 
 **Discrete operations decide on the exact value.** A comparison, `floor`,
-`ceil`, a count (`int(round(x))`, round half to even), `min`, `max` and `mod`
+`ceil`, `min`, `max` and `mod`
 decide on the exact values of exact operands. With an INEXACT operand they decide
 on the f64 of the lowered operand. A program whose f64 arithmetic decided
 differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
+
+**A count is a whole number.** `count`, `rows`, `cols`, `nx`, `ny`, `nz`, `sides`, `segments`, `cuts` and the number of `steps(…)`
+expect one, and so does each param, `let`, default and result of a `fn` with the sort `count` or `index`. An expression there that is
+not known to be whole is `E-ARG` at its place: `linear(count: length / pitch, …)`, `ring(count: n / 2, …)`. The repair is `floor(…)` or
+`ceil(…)`. Known to be whole are:
+
+- a whole number in the text, and a constant that comes to one (`0.1 * 30`);
+- a `count`, an `index`, a `bool`, and a param with a choice of whole numbers;
+- `+`, `-`, `*`, a prefix `-`, `abs`, `min`, `max` and `mod` of whole numbers; `floor` and `ceil` of each number;
+- a `let` with no sort that holds one of these.
+
+A param or a result that is declared `Scalar` is not known to be whole: declare it `count` or `index`. A constant below 0 is `E-ARG`; a
+computed count below 0 makes no copies. The element of a list has no declared sort, so the checker is silent there, and the build
+refuses a count with a fraction. No count is rounded.
 
 **The number of arguments.** `min` and `max` take two or more numbers and fold over all of them
 from the left: `max(a, b, c) = max(max(a, b), c)`. On a tie the first argument is the result.

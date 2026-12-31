@@ -12,7 +12,8 @@ the motion of `ratio`.
 
 UNKNOWN (AF-361). A `fn` with no result sort hides the sort of its value. Each argument of the
 calls of `test_slot_sorts` becomes such a `fn`, in each place of `PLACES`. The program then has
-no error and no warning that the visible value does not have."""
+no error and no warning that the visible value does not have. One rule is left out, because it
+asks for a declaration: a count must be known to be whole (AF-447)."""
 from __future__ import annotations
 
 import contextlib
@@ -125,12 +126,17 @@ def hidden() -> list:
     return out
 
 
+def judged(code: str, msg: str) -> str:
+    """`code`, or no code for the rule that a count is known to be whole."""
+    return "" if "takes a whole number, and" in msg and "can have a fraction" in msg else code
+
+
 def codes(rows) -> set:
     return {c for c in rows if c.startswith(("E-", "W-"))}
 
 
 def reference(text: str, root: str) -> list:
-    return sorted(d.code for d in check_text(text, base_dir=root).diagnostics)
+    return sorted(judged(d.code, d.msg) for d in check_text(text, base_dir=root).diagnostics)
 
 
 def rust_checks(paths: list) -> list:
@@ -138,7 +144,7 @@ def rust_checks(paths: list) -> list:
     for i in range(0, len(paths), 500):
         said = subprocess.run([os.environ["AITNA_RUST_BIN"], "check", "--json", *paths[i:i + 500]],
                               capture_output=True, text=True).stdout.splitlines()
-        out += [sorted(d["code"] for d in json.loads(x)["diags"]) for x in said]
+        out += [sorted(judged(d["code"], d["msg"]) for d in json.loads(x)["diags"]) for x in said]
     return out
 
 

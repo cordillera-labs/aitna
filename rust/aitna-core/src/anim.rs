@@ -288,7 +288,7 @@ fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Optio
                     let d = num(env, &pos[3])?;
                     Some(easing::bezier(a, b, c, d))
                 }
-                "steps" => Some(easing::steps(num(env, pos.first()?)? as i64)),
+                "steps" => Some(easing::steps(crate::signatures::built_count("steps", "", num(env, pos.first()?)?).ok()?)),
                 "stops" => {
                     // one list/tuple argument, or the values spread positionally.
                     let items: Vec<Expr> = match pos.first().map(|e| &e.kind) {

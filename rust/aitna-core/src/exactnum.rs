@@ -1276,6 +1276,13 @@ impl Num {
         n
     }
 
+    /// [`Num::round_i64`] for a count of `head`: a value with a fraction is an error.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    pub(crate) fn count(&self, head: &str, name: &str) -> Result<i64, String> {
+        let n = self.round_i64();
+        crate::signatures::built_count(head, name, self.peek()).map(|_| n)
+    }
+
     /// Python `int(x)` (toward zero) as an i64.
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn trunc_i64(&self) -> i64 {
