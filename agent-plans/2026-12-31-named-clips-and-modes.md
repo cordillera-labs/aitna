@@ -278,6 +278,19 @@ can be an expression; `pingpong` is legal in a clip; what a rest pose does to th
    reach in their ranges. Where this plan says "mode", read `poses`; the sections before this one keep the old word.
 3. RULED 2026-12-31: an axis that stands in a `poses` set is tested in its sets and in the clips, and not alone (6.2). An
    axis that no set names is tested alone.
-4. OPEN: four choices of the build of `clip`: a joint that a clip does not name stays at rest; a clip with a `once` line plays
-   one time and its loops run until it ends; one joint in a clip and outside the clips is an error; the clip of an instance
-   is `INSTANCE__CLIP`, and copies play together.
+4. RULED 2026-12-31, four choices of the build of `clip`: a joint that a clip does not name stays at rest; a clip with a
+   `once` line plays one time and its loops run until it ends; one joint in a clip and outside the clips is an error; the
+   clip of an instance is `INSTANCE__CLIP`, and copies play together.
+
+## 9. What the repository already had
+
+- **DEFERRED, "`clip` language construct"**: four cold probes were unanimous on `clip walk: gait, bob`, a list of channels.
+  That entry parks the construct and holds the spelling. The ruling of section 8 replaces it: a list gives one joint one
+  timing in all clips (6.1). The build of step 2 closes the entry and moves the reason to DECISIONS.
+- **DECISIONS, "Animation export: N keys always"** (2026-08-06): each named clip has a rest-hold on every joint that it does
+  not drive. The first choice of item 4 is the same rule.
+- **RESEARCH, "Blender's exporter DROPS the rest-hold"**: the Rust writer keeps it on purpose, and a repeated `--clip NAME`
+  joins its channels.
+- **TECH_DEBT, "A named clip's KEY LAYOUT is not graded"** and "No gate reads DEFAULT_PERIOD": a clip in the source makes
+  both larger. Step 2 says which part it closes.
+- Nothing older exists for a set of joints that move together (`poses`).
