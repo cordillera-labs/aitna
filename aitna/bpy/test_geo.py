@@ -2550,6 +2550,25 @@ def test_planar_csg_dispatch():
         FAIL.append(f"planar csg dispatch: raised {type(exc).__name__}: {exc}")
 
 
+def test_planar_csg_pieces():
+    # AF-497: each separate piece of a flat boolean is filled by itself, with its own holes. `tessellate_polygon` took
+    # the corners of one piece for another when the pieces have different numbers of points.
+    from aitna.parser_postfreeze import parse as _parse
+    plate, dot = "quad(0.04, 0.01)", "(disc(0.004) |> move((0.06, 0, 0)))"
+    ring = "(disc(0.02) ∖ disc(0.01))"
+    polygon = lambda r: 24 * r * r * math.sin(math.tau / 48)          # noqa: E731  (a disc has 48 sides)
+    ringed = polygon(0.02) - polygon(0.01)
+    for name, text, want in (
+            ("a quad and a disc", f"{plate} ∪ {dot}", 0.0004 + polygon(0.004)),
+            ("a disc and a quad", f"{dot} ∪ {plate}", 0.0004 + polygon(0.004)),
+            ("a ring and a disc", f"{ring} ∪ {dot}", ringed + polygon(0.004)),
+            ("a disc in the hole of a ring", f"{ring} ∪ disc(0.004)", ringed + polygon(0.004))):
+        Rnd.clear_scene()
+        obj = Rnd.build(_parse(f"t = shape {{\n  part p = {text}\n}}"), {})[0][0]
+        got = sum(f.area for f in obj.data.polygons)
+        (PASS if abs(got - want) < 1e-3 * want else FAIL).append(f"planar CSG, {name}: area {got:.6g}, want {want:.6g}")
+
+
 def test_loft_sheet_and_chart():
     # A loft of two OPEN Paths is an open sheet, a profile that cannot be lofted is a
     # refusal, and a mark on a loft sits ON the realized mesh (op-sem §3.4).
@@ -7508,6 +7527,7 @@ def main():
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
+    test_planar_csg_pieces()
     test_annulus_subsumed_by_csg()
     test_loft_sheet_and_chart()
     test_realizer_ops()

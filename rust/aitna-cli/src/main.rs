@@ -2664,8 +2664,11 @@ fn cmd_export(args: &[String]) -> ExitCode {
         glb = m.glb;
     }
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
-    let pieces = match aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size) {
-        Ok(p) => p,
+    let pieces = built
+        .breaks()
+        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size));
+    let pieces = match pieces.transpose() {
+        Ok(p) => p.flatten(),
         Err(e) => {
             eprintln!("aitna export glb: {e}");
             return ExitCode::FAILURE;
