@@ -6,7 +6,7 @@
     "beacon_left__foot_ring": {
       "slots": [
         {
-          "area": 0.0574631291,
+          "area": 0.0574631321,
           "area_fraction": 1.0,
           "name": "graphite.001",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0574631291
+      "total_area": 0.0574631321
     },
     "beacon_left__head": {
       "slots": [
@@ -85,7 +85,7 @@
     "beacon_right__foot_ring": {
       "slots": [
         {
-          "area": 0.0574631295,
+          "area": 0.0574631325,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -105,7 +105,7 @@
           }
         }
       ],
-      "total_area": 0.0574631295
+      "total_area": 0.0574631325
     },
     "beacon_right__head": {
       "slots": [
@@ -164,7 +164,7 @@
     "control_box": {
       "slots": [
         {
-          "area": 0.0808145338,
+          "area": 0.0808145345,
           "area_fraction": 1.0,
           "name": "galvanized.001",
           "pbr": {
@@ -184,7 +184,7 @@
           }
         }
       ],
-      "total_area": 0.0808145338
+      "total_area": 0.0808145345
     },
     "cover_set": {
       "slots": [
@@ -351,8 +351,8 @@
     "floor_plate": {
       "slots": [
         {
-          "area": 3.15101967,
-          "area_fraction": 0.911930942,
+          "area": 3.15101968,
+          "area_fraction": 0.911930943,
           "name": "worn",
           "pbr": {
             "alpha": 1.0,
@@ -469,8 +469,8 @@
           }
         },
         {
-          "area": 0.0105939709,
-          "area_fraction": 0.00306598209,
+          "area": 0.0105939666,
+          "area_fraction": 0.00306598085,
           "name": "bright",
           "pbr": {
             "alpha": 1.0,
@@ -495,7 +495,7 @@
       "slots": [
         {
           "area": 11.3375026,
-          "area_fraction": 0.700768305,
+          "area_fraction": 0.7007683,
           "name": "primer",
           "pbr": {
             "alpha": 1.0,
@@ -514,8 +514,8 @@
           }
         },
         {
-          "area": 4.57281758,
-          "area_fraction": 0.282644753,
+          "area": 4.57281756,
+          "area_fraction": 0.28264475,
           "name": "dark_steel",
           "pbr": {
             "alpha": 1.0,
@@ -535,7 +535,7 @@
         },
         {
           "area": 0.218072821,
-          "area_fraction": 0.0134790285,
+          "area_fraction": 0.0134790284,
           "name": "bronze",
           "pbr": {
             "alpha": 1.0,
@@ -554,8 +554,8 @@
           }
         },
         {
-          "area": 0.0209804172,
-          "area_fraction": 0.00129679453,
+          "area": 0.0209804123,
+          "area_fraction": 0.00129679422,
           "name": "bright",
           "pbr": {
             "alpha": 1.0,
@@ -574,8 +574,8 @@
           }
         },
         {
-          "area": 0.0293015065,
-          "area_fraction": 0.00181111906,
+          "area": 0.0293016284,
+          "area_fraction": 0.00181112658,
           "name": "graphite",
           "pbr": {
             "alpha": 1.0,
@@ -594,13 +594,13 @@
           }
         }
       ],
-      "total_area": 16.1786749
+      "total_area": 16.178675
     },
     "iris__0__leaf": {
       "slots": [
         {
-          "area": 0.168465028,
-          "area_fraction": 0.417488787,
+          "area": 0.168464084,
+          "area_fraction": 0.41748478,
           "name": "dark_steel.001",
           "pbr": {
             "alpha": 1.0,
@@ -1095,8 +1095,8 @@
           }
         },
         {
-          "area": 0.178340659,
-          "area_fraction": 0.441962504,
+          "area": 0.17834066,
+          "area_fraction": 0.44196074,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -1123,8 +1123,8 @@
           }
         },
         {
-          "area": 0.0536169372,
-          "area_fraction": 0.132873097,
+          "area": 0.0536194923,
+          "area_fraction": 0.132878899,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -1144,7 +1144,7 @@
         },
         {
           "area": 0.00309726189,
-          "area_fraction": 0.00767561154,
+          "area_fraction": 0.00767558088,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -1163,13 +1163,13 @@
           }
         }
       ],
-      "total_area": 0.403519886
+      "total_area": 0.403521498
     },
     "iris__1__leaf": {
       "slots": [
         {
-          "area": 0.165349316,
-          "area_fraction": 0.412774825,
+          "area": 0.165349301,
+          "area_fraction": 0.412772151,
           "name": "dark_steel.002",
           "pbr": {
             "alpha": 1.0,
@@ -1664,8 +1664,8 @@
           }
         },
         {
-          "area": 0.178390682,
-          "area_fraction": 0.445331038,
+          "area": 0.178390686,
+          "area_fraction": 0.445328205,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -1692,8 +1692,8 @@
           }
         },
         {
-          "area": 0.0536169425,
-          "area_fraction": 0.133848295,
+          "area": 0.0536195113,
+          "area_fraction": 0.133853853,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -1713,7 +1713,7 @@
         },
         {
           "area": 0.00322300294,
-          "area_fraction": 0.00804584204,
+          "area_fraction": 0.00804579063,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -1732,13 +1732,13 @@
           }
         }
       ],
-      "total_area": 0.400579943
+      "total_area": 0.400582502
     },
     "iris__2__leaf": {
       "slots": [
         {
-          "area": 0.165349315,
-          "area_fraction": 0.41277482,
+          "area": 0.165349318,
+          "area_fraction": 0.412772187,
           "name": "dark_steel.003",
           "pbr": {
             "alpha": 1.0,
@@ -2234,7 +2234,7 @@
         },
         {
           "area": 0.178390693,
-          "area_fraction": 0.445331062,
+          "area_fraction": 0.445328214,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -2261,8 +2261,8 @@
           }
         },
         {
-          "area": 0.0536169353,
-          "area_fraction": 0.133848276,
+          "area": 0.0536194943,
+          "area_fraction": 0.133853808,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -2282,7 +2282,7 @@
         },
         {
           "area": 0.00322300312,
-          "area_fraction": 0.0080458424,
+          "area_fraction": 0.00804579093,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -2301,13 +2301,13 @@
           }
         }
       ],
-      "total_area": 0.400579947
+      "total_area": 0.400582509
     },
     "iris__3__leaf": {
       "slots": [
         {
           "area": 0.165349318,
-          "area_fraction": 0.412774811,
+          "area_fraction": 0.412772179,
           "name": "dark_steel.004",
           "pbr": {
             "alpha": 1.0,
@@ -2802,8 +2802,8 @@
           }
         },
         {
-          "area": 0.178390682,
-          "area_fraction": 0.445331016,
+          "area": 0.178390686,
+          "area_fraction": 0.445328188,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -2830,8 +2830,8 @@
           }
         },
         {
-          "area": 0.0536169594,
-          "area_fraction": 0.133848331,
+          "area": 0.053619509,
+          "area_fraction": 0.133853842,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -2851,7 +2851,7 @@
         },
         {
           "area": 0.00322300294,
-          "area_fraction": 0.00804584165,
+          "area_fraction": 0.00804579034,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -2870,13 +2870,13 @@
           }
         }
       ],
-      "total_area": 0.400579962
+      "total_area": 0.400582517
     },
     "iris__4__leaf": {
       "slots": [
         {
-          "area": 0.165349316,
-          "area_fraction": 0.41277482,
+          "area": 0.165349318,
+          "area_fraction": 0.412772186,
           "name": "dark_steel.005",
           "pbr": {
             "alpha": 1.0,
@@ -3371,8 +3371,8 @@
           }
         },
         {
-          "area": 0.178390693,
-          "area_fraction": 0.445331061,
+          "area": 0.178390694,
+          "area_fraction": 0.445328216,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -3399,8 +3399,8 @@
           }
         },
         {
-          "area": 0.0536169356,
-          "area_fraction": 0.133848276,
+          "area": 0.053619494,
+          "area_fraction": 0.133853808,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -3420,7 +3420,7 @@
         },
         {
           "area": 0.00322300312,
-          "area_fraction": 0.00804584237,
+          "area_fraction": 0.00804579094,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -3439,13 +3439,13 @@
           }
         }
       ],
-      "total_area": 0.400579948
+      "total_area": 0.400582509
     },
     "iris__5__leaf": {
       "slots": [
         {
-          "area": 0.165349316,
-          "area_fraction": 0.412774821,
+          "area": 0.165349317,
+          "area_fraction": 0.412772175,
           "name": "dark_steel.006",
           "pbr": {
             "alpha": 1.0,
@@ -3940,8 +3940,8 @@
           }
         },
         {
-          "area": 0.178390682,
-          "area_fraction": 0.445331032,
+          "area": 0.178390686,
+          "area_fraction": 0.445328188,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -3968,8 +3968,8 @@
           }
         },
         {
-          "area": 0.053616947,
-          "area_fraction": 0.133848305,
+          "area": 0.0536195107,
+          "area_fraction": 0.133853846,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -3989,7 +3989,7 @@
         },
         {
           "area": 0.00322300294,
-          "area_fraction": 0.00804584193,
+          "area_fraction": 0.00804579033,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -4008,13 +4008,13 @@
           }
         }
       ],
-      "total_area": 0.400579948
+      "total_area": 0.400582517
     },
     "iris__6__leaf": {
       "slots": [
         {
-          "area": 0.165349315,
-          "area_fraction": 0.412774817,
+          "area": 0.165349319,
+          "area_fraction": 0.412772199,
           "name": "dark_steel.007",
           "pbr": {
             "alpha": 1.0,
@@ -4510,7 +4510,7 @@
         },
         {
           "area": 0.178390693,
-          "area_fraction": 0.445331058,
+          "area_fraction": 0.445328224,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -4537,8 +4537,8 @@
           }
         },
         {
-          "area": 0.0536169381,
-          "area_fraction": 0.133848282,
+          "area": 0.0536194844,
+          "area_fraction": 0.133853786,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -4558,7 +4558,7 @@
         },
         {
           "area": 0.00322300312,
-          "area_fraction": 0.00804584234,
+          "area_fraction": 0.0080457911,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -4577,13 +4577,13 @@
           }
         }
       ],
-      "total_area": 0.400579949
+      "total_area": 0.4005825
     },
     "iris__7__leaf": {
       "slots": [
         {
-          "area": 0.165349316,
-          "area_fraction": 0.412774823,
+          "area": 0.165349313,
+          "area_fraction": 0.41277217,
           "name": "dark_steel.008",
           "pbr": {
             "alpha": 1.0,
@@ -5078,8 +5078,8 @@
           }
         },
         {
-          "area": 0.178390682,
-          "area_fraction": 0.445331036,
+          "area": 0.178390686,
+          "area_fraction": 0.445328192,
           "name": "brushed",
           "pbr": {
             "alpha": 1.0,
@@ -5106,8 +5106,8 @@
           }
         },
         {
-          "area": 0.0536169443,
-          "area_fraction": 0.133848299,
+          "area": 0.053619511,
+          "area_fraction": 0.133853848,
           "name": "galvanized",
           "pbr": {
             "alpha": 1.0,
@@ -5127,7 +5127,7 @@
         },
         {
           "area": 0.00322300294,
-          "area_fraction": 0.008045842,
+          "area_fraction": 0.0080457904,
           "name": "hazard_yellow",
           "pbr": {
             "alpha": 1.0,
@@ -5146,7 +5146,7 @@
           }
         }
       ],
-      "total_area": 0.400579944
+      "total_area": 0.400582514
     },
     "knuckle__bracket": {
       "slots": [
@@ -5430,7 +5430,7 @@
     "shaft__ladder": {
       "slots": [
         {
-          "area": 0.522369524,
+          "area": 0.522369833,
           "area_fraction": 1.0,
           "name": "hazard_yellow.003",
           "pbr": {
@@ -5450,7 +5450,7 @@
           }
         }
       ],
-      "total_area": 0.522369524
+      "total_area": 0.522369833
     },
     "shaft__ribs": {
       "slots": [
@@ -5582,7 +5582,7 @@
     "supply__hoses": {
       "slots": [
         {
-          "area": 0.0127133034,
+          "area": 0.0127133016,
           "area_fraction": 1.0,
           "name": "rubber",
           "pbr": {
@@ -5602,7 +5602,7 @@
           }
         }
       ],
-      "total_area": 0.0127133034
+      "total_area": 0.0127133016
     },
     "supply__tank": {
       "slots": [

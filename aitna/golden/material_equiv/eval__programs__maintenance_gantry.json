@@ -7,7 +7,7 @@
       "slots": [
         {
           "area": 3.15846131,
-          "area_fraction": 0.915807243,
+          "area_fraction": 0.915807241,
           "name": "GantryGraphite",
           "pbr": {
             "alpha": 1.0,
@@ -57,8 +57,8 @@
           }
         },
         {
-          "area": 0.0506268526,
-          "area_fraction": 0.0146794384,
+          "area": 0.0506268591,
+          "area_fraction": 0.0146794403,
           "name": "GantrySteel",
           "pbr": {
             "alpha": 1.0,
@@ -304,8 +304,8 @@
     "upper__arm__service__tool_bracket": {
       "slots": [
         {
-          "area": 0.153075793,
-          "area_fraction": 0.948832525,
+          "area": 0.153124041,
+          "area_fraction": 0.948848012,
           "name": "GantryGraphite.002",
           "pbr": {
             "alpha": 1.0,
@@ -324,8 +324,8 @@
           }
         },
         {
-          "area": 0.00825488336,
-          "area_fraction": 0.0511674752,
+          "area": 0.00825485113,
+          "area_fraction": 0.0511519878,
           "name": "GantrySteel.002",
           "pbr": {
             "alpha": 1.0,
@@ -344,7 +344,7 @@
           }
         }
       ],
-      "total_area": 0.161330676
+      "total_area": 0.161378892
     },
     "upper__ram_barrel": {
       "slots": [
@@ -399,8 +399,8 @@
     "upper__slewing_head": {
       "slots": [
         {
-          "area": 1.67660688,
-          "area_fraction": 0.751826416,
+          "area": 1.6776537,
+          "area_fraction": 0.751945326,
           "name": "GantryGraphite.001",
           "pbr": {
             "alpha": 1.0,
@@ -419,8 +419,8 @@
           }
         },
         {
-          "area": 0.553438307,
-          "area_fraction": 0.248173584,
+          "area": 0.553430983,
+          "area_fraction": 0.248054674,
           "name": "GantryYellow.001",
           "pbr": {
             "alpha": 1.0,
@@ -450,7 +450,7 @@
           }
         }
       ],
-      "total_area": 2.23004519
+      "total_area": 2.23108468
     },
     "upper__tie_rod": {
       "slots": [

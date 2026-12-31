@@ -285,7 +285,7 @@
     "filler": {
       "slots": [
         {
-          "area": 0.149923046,
+          "area": 0.14992306,
           "area_fraction": 1.0,
           "name": "pipe_metal",
           "pbr": {
@@ -305,7 +305,7 @@
           }
         }
       ],
-      "total_area": 0.149923046
+      "total_area": 0.14992306
     },
     "flame_plate": {
       "slots": [
@@ -922,7 +922,7 @@
     "mast_array__bolts": {
       "slots": [
         {
-          "area": 0.0517996074,
+          "area": 0.0517995941,
           "area_fraction": 1.0,
           "name": "bare_metal.008",
           "pbr": {
@@ -942,7 +942,7 @@
           }
         }
       ],
-      "total_area": 0.0517996074
+      "total_area": 0.0517995941
     },
     "mast_array__boom": {
       "slots": [
@@ -1301,7 +1301,7 @@
     "sponson_bolts": {
       "slots": [
         {
-          "area": 0.237530564,
+          "area": 0.237530434,
           "area_fraction": 1.0,
           "name": "bare_metal",
           "pbr": {
@@ -1321,7 +1321,7 @@
           }
         }
       ],
-      "total_area": 0.237530564
+      "total_area": 0.237530434
     },
     "sponsons": {
       "slots": [
@@ -1917,7 +1917,7 @@
     "twin_cannon__bolts": {
       "slots": [
         {
-          "area": 0.0461225812,
+          "area": 0.0461226091,
           "area_fraction": 1.0,
           "name": "bare_metal.009",
           "pbr": {
@@ -1937,7 +1937,7 @@
           }
         }
       ],
-      "total_area": 0.0461225812
+      "total_area": 0.0461226091
     },
     "twin_cannon__gun__barrels": {
       "slots": [

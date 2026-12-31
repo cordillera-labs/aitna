@@ -6,7 +6,7 @@
     "bolt_ring": {
       "slots": [
         {
-          "area": 0.103638475,
+          "area": 0.103638408,
           "area_fraction": 1.0,
           "name": "hardware",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.103638475
+      "total_area": 0.103638408
     },
     "collar_band": {
       "slots": [

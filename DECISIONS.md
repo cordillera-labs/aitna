@@ -6933,3 +6933,7 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
 - **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
   a side toward −Y for each polygon, that is the first thing an author mounts on.
 - `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. The user saw them before and after: "polygons look right".

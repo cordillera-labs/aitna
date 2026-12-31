@@ -202,7 +202,7 @@
       "slots": [
         {
           "area": 10.8869326,
-          "area_fraction": 0.804285954,
+          "area_fraction": 0.804285953,
           "name": "galvanized.002",
           "pbr": {
             "alpha": 1.0,
@@ -240,8 +240,8 @@
           }
         },
         {
-          "area": 2.64921403,
-          "area_fraction": 0.195714046,
+          "area": 2.64921405,
+          "area_fraction": 0.195714047,
           "name": "safety_orange.002",
           "pbr": {
             "alpha": 1.0,
@@ -265,7 +265,7 @@
     "deck__railing": {
       "slots": [
         {
-          "area": 3.88463152,
+          "area": 3.88463155,
           "area_fraction": 1.0,
           "name": "safety_orange.002",
           "pbr": {
@@ -285,7 +285,7 @@
           }
         }
       ],
-      "total_area": 3.88463152
+      "total_area": 3.88463155
     },
     "deck__weather_mast": {
       "slots": [
@@ -359,7 +359,7 @@
     "deck__wind_cups": {
       "slots": [
         {
-          "area": 0.0774996347,
+          "area": 0.0775001488,
           "area_fraction": 1.0,
           "name": "charcoal.002",
           "pbr": {
@@ -379,7 +379,7 @@
           }
         }
       ],
-      "total_area": 0.0774996347
+      "total_area": 0.0775001488
     },
     "footing": {
       "slots": [
@@ -412,7 +412,7 @@
     "mast__anchor_bolts": {
       "slots": [
         {
-          "area": 0.235341848,
+          "area": 0.235341852,
           "area_fraction": 1.0,
           "name": "galvanized",
           "pbr": {
@@ -451,7 +451,7 @@
           }
         }
       ],
-      "total_area": 0.235341848
+      "total_area": 0.235341852
     },
     "mast__cable_run": {
       "slots": [
@@ -758,7 +758,7 @@
     "mast__splice_bolts": {
       "slots": [
         {
-          "area": 0.0768464411,
+          "area": 0.0768464446,
           "area_fraction": 1.0,
           "name": "galvanized",
           "pbr": {
@@ -797,7 +797,7 @@
           }
         }
       ],
-      "total_area": 0.0768464411
+      "total_area": 0.0768464446
     },
     "radar__pylon": {
       "slots": [
@@ -858,8 +858,8 @@
     "radar__rotor": {
       "slots": [
         {
-          "area": 0.822496297,
-          "area_fraction": 0.712735119,
+          "area": 0.822496296,
+          "area_fraction": 0.712735123,
           "name": "radome.001",
           "pbr": {
             "alpha": 1.0,
@@ -879,7 +879,7 @@
         },
         {
           "area": 0.255420884,
-          "area_fraction": 0.221335263,
+          "area_fraction": 0.221335264,
           "name": "charcoal.004",
           "pbr": {
             "alpha": 1.0,
@@ -898,8 +898,8 @@
           }
         },
         {
-          "area": 0.0760827759,
-          "area_fraction": 0.0659296176,
+          "area": 0.0760827692,
+          "area_fraction": 0.0659296123,
           "name": "safety_orange.003",
           "pbr": {
             "alpha": 1.0,
@@ -918,7 +918,7 @@
           }
         }
       ],
-      "total_area": 1.15399996
+      "total_area": 1.15399995
     },
     "sensor_high__base": {
       "slots": [
@@ -948,7 +948,7 @@
     "sensor_high__base_bolts": {
       "slots": [
         {
-          "area": 0.0113659165,
+          "area": 0.0113659186,
           "area_fraction": 1.0,
           "name": "head_steel.001",
           "pbr": {
@@ -968,7 +968,7 @@
           }
         }
       ],
-      "total_area": 0.0113659165
+      "total_area": 0.0113659186
     },
     "sensor_high__camera": {
       "slots": [
@@ -1318,7 +1318,7 @@
     "sensor_low__base_bolts": {
       "slots": [
         {
-          "area": 0.011365929,
+          "area": 0.0113659103,
           "area_fraction": 1.0,
           "name": "head_steel",
           "pbr": {
@@ -1338,7 +1338,7 @@
           }
         }
       ],
-      "total_area": 0.011365929
+      "total_area": 0.0113659103
     },
     "sensor_low__camera": {
       "slots": [
@@ -1873,7 +1873,7 @@
     "top__tube_bolts": {
       "slots": [
         {
-          "area": 0.0486295233,
+          "area": 0.0486295212,
           "area_fraction": 1.0,
           "name": "galvanized.003",
           "pbr": {
@@ -1912,7 +1912,7 @@
           }
         }
       ],
-      "total_area": 0.0486295233
+      "total_area": 0.0486295212
     },
     "top__warning_lamps": {
       "slots": [

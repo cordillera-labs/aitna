@@ -193,7 +193,7 @@
     "cradle": {
       "slots": [
         {
-          "area": 0.028284914,
+          "area": 0.0282849032,
           "area_fraction": 1.0,
           "name": "gunmetal.006",
           "pbr": {
@@ -213,7 +213,7 @@
           }
         }
       ],
-      "total_area": 0.028284914
+      "total_area": 0.0282849032
     },
     "eyes__case": {
       "slots": [
@@ -322,7 +322,7 @@
     "flank_plates": {
       "slots": [
         {
-          "area": 0.330316367,
+          "area": 0.33031636,
           "area_fraction": 1.0,
           "name": "thin_coat",
           "pbr": {
@@ -342,7 +342,7 @@
           }
         }
       ],
-      "total_area": 0.330316367
+      "total_area": 0.33031636
     },
     "ground__covers": {
       "slots": [
@@ -501,7 +501,7 @@
     "legs__0__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611654834,
+          "area": 0.0611654613,
           "area_fraction": 1.0,
           "name": "gunmetal",
           "pbr": {
@@ -521,12 +521,12 @@
           }
         }
       ],
-      "total_area": 0.0611654834
+      "total_area": 0.0611654613
     },
     "legs__0__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396776,
           "area_fraction": 1.0,
           "name": "graphite.001",
           "pbr": {
@@ -546,12 +546,12 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396776
     },
     "legs__0__casting": {
       "slots": [
         {
-          "area": 0.217416463,
+          "area": 0.217416458,
           "area_fraction": 1.0,
           "name": "coat",
           "pbr": {
@@ -571,12 +571,12 @@
           }
         }
       ],
-      "total_area": 0.217416463
+      "total_area": 0.217416458
     },
     "legs__0__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537963,
+          "area": 0.163537965,
           "area_fraction": 1.0,
           "name": "gunmetal",
           "pbr": {
@@ -596,7 +596,7 @@
           }
         }
       ],
-      "total_area": 0.163537963
+      "total_area": 0.163537965
     },
     "legs__0__femur_armour": {
       "slots": [
@@ -746,7 +746,7 @@
     "legs__0__femur_frame": {
       "slots": [
         {
-          "area": 0.274322055,
+          "area": 0.27432206,
           "area_fraction": 1.0,
           "name": "graphite.001",
           "pbr": {
@@ -766,12 +766,12 @@
           }
         }
       ],
-      "total_area": 0.274322055
+      "total_area": 0.27432206
     },
     "legs__0__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307711,
+          "area": 0.0385306449,
           "area_fraction": 1.0,
           "name": "rubber",
           "pbr": {
@@ -791,7 +791,7 @@
           }
         }
       ],
-      "total_area": 0.0385307711
+      "total_area": 0.0385306449
     },
     "legs__0__fold_foot__bracket": {
       "slots": [
@@ -896,7 +896,7 @@
     "legs__0__foot": {
       "slots": [
         {
-          "area": 0.11930564,
+          "area": 0.119305659,
           "area_fraction": 1.0,
           "name": "graphite.001",
           "pbr": {
@@ -916,7 +916,7 @@
           }
         }
       ],
-      "total_area": 0.11930564
+      "total_area": 0.119305659
     },
     "legs__0__lift_foot__bracket": {
       "slots": [
@@ -1071,7 +1071,7 @@
     "legs__0__sole": {
       "slots": [
         {
-          "area": 0.0761544838,
+          "area": 0.0761544856,
           "area_fraction": 1.0,
           "name": "rubber",
           "pbr": {
@@ -1091,12 +1091,12 @@
           }
         }
       ],
-      "total_area": 0.0761544838
+      "total_area": 0.0761544856
     },
     "legs__0__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972119,
+          "area": 0.205972079,
           "area_fraction": 1.0,
           "name": "graphite.001",
           "pbr": {
@@ -1116,12 +1116,12 @@
           }
         }
       ],
-      "total_area": 0.205972119
+      "total_area": 0.205972079
     },
     "legs__1__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611654428,
+          "area": 0.061165439,
           "area_fraction": 1.0,
           "name": "gunmetal.001",
           "pbr": {
@@ -1141,12 +1141,12 @@
           }
         }
       ],
-      "total_area": 0.0611654428
+      "total_area": 0.061165439
     },
     "legs__1__bracket": {
       "slots": [
         {
-          "area": 0.318396806,
+          "area": 0.318396724,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -1166,12 +1166,12 @@
           }
         }
       ],
-      "total_area": 0.318396806
+      "total_area": 0.318396724
     },
     "legs__1__casting": {
       "slots": [
         {
-          "area": 0.217416481,
+          "area": 0.217416488,
           "area_fraction": 1.0,
           "name": "coat.001",
           "pbr": {
@@ -1191,12 +1191,12 @@
           }
         }
       ],
-      "total_area": 0.217416481
+      "total_area": 0.217416488
     },
     "legs__1__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537977,
+          "area": 0.163537946,
           "area_fraction": 1.0,
           "name": "gunmetal.001",
           "pbr": {
@@ -1216,7 +1216,7 @@
           }
         }
       ],
-      "total_area": 0.163537977
+      "total_area": 0.163537946
     },
     "legs__1__femur_armour": {
       "slots": [
@@ -1366,7 +1366,7 @@
     "legs__1__femur_frame": {
       "slots": [
         {
-          "area": 0.274322058,
+          "area": 0.274322036,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -1386,12 +1386,12 @@
           }
         }
       ],
-      "total_area": 0.274322058
+      "total_area": 0.274322036
     },
     "legs__1__femur_hose": {
       "slots": [
         {
-          "area": 0.038530806,
+          "area": 0.0385306534,
           "area_fraction": 1.0,
           "name": "rubber.001",
           "pbr": {
@@ -1411,7 +1411,7 @@
           }
         }
       ],
-      "total_area": 0.038530806
+      "total_area": 0.0385306534
     },
     "legs__1__fold_foot__bracket": {
       "slots": [
@@ -1516,7 +1516,7 @@
     "legs__1__foot": {
       "slots": [
         {
-          "area": 0.119305615,
+          "area": 0.119305629,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -1536,7 +1536,7 @@
           }
         }
       ],
-      "total_area": 0.119305615
+      "total_area": 0.119305629
     },
     "legs__1__lift_foot__bracket": {
       "slots": [
@@ -1691,7 +1691,7 @@
     "legs__1__sole": {
       "slots": [
         {
-          "area": 0.0761544852,
+          "area": 0.0761544814,
           "area_fraction": 1.0,
           "name": "rubber.001",
           "pbr": {
@@ -1711,12 +1711,12 @@
           }
         }
       ],
-      "total_area": 0.0761544852
+      "total_area": 0.0761544814
     },
     "legs__1__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972159,
+          "area": 0.205972175,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -1736,12 +1736,12 @@
           }
         }
       ],
-      "total_area": 0.205972159
+      "total_area": 0.205972175
     },
     "legs__2__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611655015,
+          "area": 0.0611655038,
           "area_fraction": 1.0,
           "name": "gunmetal.002",
           "pbr": {
@@ -1761,12 +1761,12 @@
           }
         }
       ],
-      "total_area": 0.0611655015
+      "total_area": 0.0611655038
     },
     "legs__2__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396775,
           "area_fraction": 1.0,
           "name": "graphite.003",
           "pbr": {
@@ -1786,12 +1786,12 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396775
     },
     "legs__2__casting": {
       "slots": [
         {
-          "area": 0.21741649,
+          "area": 0.217416496,
           "area_fraction": 1.0,
           "name": "coat.002",
           "pbr": {
@@ -1811,12 +1811,12 @@
           }
         }
       ],
-      "total_area": 0.21741649
+      "total_area": 0.217416496
     },
     "legs__2__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537965,
+          "area": 0.163537969,
           "area_fraction": 1.0,
           "name": "gunmetal.002",
           "pbr": {
@@ -1836,7 +1836,7 @@
           }
         }
       ],
-      "total_area": 0.163537965
+      "total_area": 0.163537969
     },
     "legs__2__femur_armour": {
       "slots": [
@@ -1986,7 +1986,7 @@
     "legs__2__femur_frame": {
       "slots": [
         {
-          "area": 0.274322201,
+          "area": 0.274322196,
           "area_fraction": 1.0,
           "name": "graphite.003",
           "pbr": {
@@ -2006,12 +2006,12 @@
           }
         }
       ],
-      "total_area": 0.274322201
+      "total_area": 0.274322196
     },
     "legs__2__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307928,
+          "area": 0.0385306576,
           "area_fraction": 1.0,
           "name": "rubber.002",
           "pbr": {
@@ -2031,7 +2031,7 @@
           }
         }
       ],
-      "total_area": 0.0385307928
+      "total_area": 0.0385306576
     },
     "legs__2__fold_foot__bracket": {
       "slots": [
@@ -2136,7 +2136,7 @@
     "legs__2__foot": {
       "slots": [
         {
-          "area": 0.119305605,
+          "area": 0.119305619,
           "area_fraction": 1.0,
           "name": "graphite.003",
           "pbr": {
@@ -2156,7 +2156,7 @@
           }
         }
       ],
-      "total_area": 0.119305605
+      "total_area": 0.119305619
     },
     "legs__2__lift_foot__bracket": {
       "slots": [
@@ -2311,7 +2311,7 @@
     "legs__2__sole": {
       "slots": [
         {
-          "area": 0.0761544556,
+          "area": 0.0761544523,
           "area_fraction": 1.0,
           "name": "rubber.002",
           "pbr": {
@@ -2331,12 +2331,12 @@
           }
         }
       ],
-      "total_area": 0.0761544556
+      "total_area": 0.0761544523
     },
     "legs__2__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972101,
+          "area": 0.205972078,
           "area_fraction": 1.0,
           "name": "graphite.003",
           "pbr": {
@@ -2356,12 +2356,12 @@
           }
         }
       ],
-      "total_area": 0.205972101
+      "total_area": 0.205972078
     },
     "legs__3__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611654683,
+          "area": 0.0611654686,
           "area_fraction": 1.0,
           "name": "gunmetal.003",
           "pbr": {
@@ -2381,12 +2381,12 @@
           }
         }
       ],
-      "total_area": 0.0611654683
+      "total_area": 0.0611654686
     },
     "legs__3__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396776,
           "area_fraction": 1.0,
           "name": "graphite.004",
           "pbr": {
@@ -2406,12 +2406,12 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396776
     },
     "legs__3__casting": {
       "slots": [
         {
-          "area": 0.21741646,
+          "area": 0.217416454,
           "area_fraction": 1.0,
           "name": "coat.003",
           "pbr": {
@@ -2431,12 +2431,12 @@
           }
         }
       ],
-      "total_area": 0.21741646
+      "total_area": 0.217416454
     },
     "legs__3__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537979,
+          "area": 0.163537978,
           "area_fraction": 1.0,
           "name": "gunmetal.003",
           "pbr": {
@@ -2456,7 +2456,7 @@
           }
         }
       ],
-      "total_area": 0.163537979
+      "total_area": 0.163537978
     },
     "legs__3__femur_armour": {
       "slots": [
@@ -2606,7 +2606,7 @@
     "legs__3__femur_frame": {
       "slots": [
         {
-          "area": 0.27432209,
+          "area": 0.274322113,
           "area_fraction": 1.0,
           "name": "graphite.004",
           "pbr": {
@@ -2626,12 +2626,12 @@
           }
         }
       ],
-      "total_area": 0.27432209
+      "total_area": 0.274322113
     },
     "legs__3__femur_hose": {
       "slots": [
         {
-          "area": 0.0385308057,
+          "area": 0.0385306462,
           "area_fraction": 1.0,
           "name": "rubber.003",
           "pbr": {
@@ -2651,7 +2651,7 @@
           }
         }
       ],
-      "total_area": 0.0385308057
+      "total_area": 0.0385306462
     },
     "legs__3__fold_foot__bracket": {
       "slots": [
@@ -2756,7 +2756,7 @@
     "legs__3__foot": {
       "slots": [
         {
-          "area": 0.119305563,
+          "area": 0.119305579,
           "area_fraction": 1.0,
           "name": "graphite.004",
           "pbr": {
@@ -2776,7 +2776,7 @@
           }
         }
       ],
-      "total_area": 0.119305563
+      "total_area": 0.119305579
     },
     "legs__3__lift_foot__bracket": {
       "slots": [
@@ -2931,7 +2931,7 @@
     "legs__3__sole": {
       "slots": [
         {
-          "area": 0.0761544327,
+          "area": 0.0761544329,
           "area_fraction": 1.0,
           "name": "rubber.003",
           "pbr": {
@@ -2951,12 +2951,12 @@
           }
         }
       ],
-      "total_area": 0.0761544327
+      "total_area": 0.0761544329
     },
     "legs__3__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972193,
+          "area": 0.205972182,
           "area_fraction": 1.0,
           "name": "graphite.004",
           "pbr": {
@@ -2976,12 +2976,12 @@
           }
         }
       ],
-      "total_area": 0.205972193
+      "total_area": 0.205972182
     },
     "legs__4__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611654438,
+          "area": 0.0611654406,
           "area_fraction": 1.0,
           "name": "gunmetal.004",
           "pbr": {
@@ -3001,12 +3001,12 @@
           }
         }
       ],
-      "total_area": 0.0611654438
+      "total_area": 0.0611654406
     },
     "legs__4__bracket": {
       "slots": [
         {
-          "area": 0.318396806,
+          "area": 0.318396724,
           "area_fraction": 1.0,
           "name": "graphite.005",
           "pbr": {
@@ -3026,12 +3026,12 @@
           }
         }
       ],
-      "total_area": 0.318396806
+      "total_area": 0.318396724
     },
     "legs__4__casting": {
       "slots": [
         {
-          "area": 0.217416461,
+          "area": 0.217416467,
           "area_fraction": 1.0,
           "name": "coat.004",
           "pbr": {
@@ -3051,12 +3051,12 @@
           }
         }
       ],
-      "total_area": 0.217416461
+      "total_area": 0.217416467
     },
     "legs__4__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537971,
+          "area": 0.16353797,
           "area_fraction": 1.0,
           "name": "gunmetal.004",
           "pbr": {
@@ -3076,7 +3076,7 @@
           }
         }
       ],
-      "total_area": 0.163537971
+      "total_area": 0.16353797
     },
     "legs__4__femur_armour": {
       "slots": [
@@ -3226,7 +3226,7 @@
     "legs__4__femur_frame": {
       "slots": [
         {
-          "area": 0.274322117,
+          "area": 0.274322103,
           "area_fraction": 1.0,
           "name": "graphite.005",
           "pbr": {
@@ -3246,12 +3246,12 @@
           }
         }
       ],
-      "total_area": 0.274322117
+      "total_area": 0.274322103
     },
     "legs__4__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307773,
+          "area": 0.0385306663,
           "area_fraction": 1.0,
           "name": "rubber.004",
           "pbr": {
@@ -3271,7 +3271,7 @@
           }
         }
       ],
-      "total_area": 0.0385307773
+      "total_area": 0.0385306663
     },
     "legs__4__fold_foot__bracket": {
       "slots": [
@@ -3376,7 +3376,7 @@
     "legs__4__foot": {
       "slots": [
         {
-          "area": 0.119305611,
+          "area": 0.119305625,
           "area_fraction": 1.0,
           "name": "graphite.005",
           "pbr": {
@@ -3396,7 +3396,7 @@
           }
         }
       ],
-      "total_area": 0.119305611
+      "total_area": 0.119305625
     },
     "legs__4__lift_foot__bracket": {
       "slots": [
@@ -3551,7 +3551,7 @@
     "legs__4__sole": {
       "slots": [
         {
-          "area": 0.0761544832,
+          "area": 0.0761544826,
           "area_fraction": 1.0,
           "name": "rubber.004",
           "pbr": {
@@ -3571,12 +3571,12 @@
           }
         }
       ],
-      "total_area": 0.0761544832
+      "total_area": 0.0761544826
     },
     "legs__4__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972175,
+          "area": 0.205972181,
           "area_fraction": 1.0,
           "name": "graphite.005",
           "pbr": {
@@ -3596,12 +3596,12 @@
           }
         }
       ],
-      "total_area": 0.205972175
+      "total_area": 0.205972181
     },
     "legs__5__ankle_fork": {
       "slots": [
         {
-          "area": 0.0611654716,
+          "area": 0.0611654443,
           "area_fraction": 1.0,
           "name": "gunmetal.005",
           "pbr": {
@@ -3621,12 +3621,12 @@
           }
         }
       ],
-      "total_area": 0.0611654716
+      "total_area": 0.0611654443
     },
     "legs__5__bracket": {
       "slots": [
         {
-          "area": 0.318396865,
+          "area": 0.318396775,
           "area_fraction": 1.0,
           "name": "graphite.006",
           "pbr": {
@@ -3646,12 +3646,12 @@
           }
         }
       ],
-      "total_area": 0.318396865
+      "total_area": 0.318396775
     },
     "legs__5__casting": {
       "slots": [
         {
-          "area": 0.217416446,
+          "area": 0.217416453,
           "area_fraction": 1.0,
           "name": "coat.005",
           "pbr": {
@@ -3671,12 +3671,12 @@
           }
         }
       ],
-      "total_area": 0.217416446
+      "total_area": 0.217416453
     },
     "legs__5__coxa_frame": {
       "slots": [
         {
-          "area": 0.163537936,
+          "area": 0.163537975,
           "area_fraction": 1.0,
           "name": "gunmetal.005",
           "pbr": {
@@ -3696,7 +3696,7 @@
           }
         }
       ],
-      "total_area": 0.163537936
+      "total_area": 0.163537975
     },
     "legs__5__femur_armour": {
       "slots": [
@@ -3846,7 +3846,7 @@
     "legs__5__femur_frame": {
       "slots": [
         {
-          "area": 0.27432216,
+          "area": 0.27432217,
           "area_fraction": 1.0,
           "name": "graphite.006",
           "pbr": {
@@ -3866,12 +3866,12 @@
           }
         }
       ],
-      "total_area": 0.27432216
+      "total_area": 0.27432217
     },
     "legs__5__femur_hose": {
       "slots": [
         {
-          "area": 0.0385307676,
+          "area": 0.0385306695,
           "area_fraction": 1.0,
           "name": "rubber.005",
           "pbr": {
@@ -3891,7 +3891,7 @@
           }
         }
       ],
-      "total_area": 0.0385307676
+      "total_area": 0.0385306695
     },
     "legs__5__fold_foot__bracket": {
       "slots": [
@@ -3996,7 +3996,7 @@
     "legs__5__foot": {
       "slots": [
         {
-          "area": 0.119305613,
+          "area": 0.119305634,
           "area_fraction": 1.0,
           "name": "graphite.006",
           "pbr": {
@@ -4016,7 +4016,7 @@
           }
         }
       ],
-      "total_area": 0.119305613
+      "total_area": 0.119305634
     },
     "legs__5__lift_foot__bracket": {
       "slots": [
@@ -4171,7 +4171,7 @@
     "legs__5__sole": {
       "slots": [
         {
-          "area": 0.0761544745,
+          "area": 0.0761544702,
           "area_fraction": 1.0,
           "name": "rubber.005",
           "pbr": {
@@ -4191,12 +4191,12 @@
           }
         }
       ],
-      "total_area": 0.0761544745
+      "total_area": 0.0761544702
     },
     "legs__5__tibia_frame": {
       "slots": [
         {
-          "area": 0.205972111,
+          "area": 0.205972106,
           "area_fraction": 1.0,
           "name": "graphite.006",
           "pbr": {
@@ -4216,7 +4216,7 @@
           }
         }
       ],
-      "total_area": 0.205972111
+      "total_area": 0.205972106
     },
     "load__crates": {
       "slots": [
@@ -4379,7 +4379,7 @@
     "turret": {
       "slots": [
         {
-          "area": 0.0757215929,
+          "area": 0.0757215849,
           "area_fraction": 1.0,
           "name": "gunmetal.006",
           "pbr": {
@@ -4399,7 +4399,7 @@
           }
         }
       ],
-      "total_area": 0.0757215929
+      "total_area": 0.0757215849
     },
     "vents": {
       "slots": [
@@ -4429,7 +4429,7 @@
     "whips": {
       "slots": [
         {
-          "area": 0.0305239882,
+          "area": 0.0305240718,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -4449,7 +4449,7 @@
           }
         }
       ],
-      "total_area": 0.0305239882
+      "total_area": 0.0305240718
     }
   },
   "shape": "hexapod"

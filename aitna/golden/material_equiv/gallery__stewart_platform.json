@@ -156,7 +156,7 @@
     "legs__0__body__screws": {
       "slots": [
         {
-          "area": 0.00192177757,
+          "area": 0.00192177662,
           "area_fraction": 1.0,
           "name": "black.002",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.00192177757
+      "total_area": 0.00192177662
     },
     "legs__0__body__strip": {
       "slots": [
@@ -231,7 +231,7 @@
     "legs__0__cross": {
       "slots": [
         {
-          "area": 0.00529146405,
+          "area": 0.00529146406,
           "area_fraction": 1.0,
           "name": "chrome",
           "pbr": {
@@ -251,7 +251,7 @@
           }
         }
       ],
-      "total_area": 0.00529146405
+      "total_area": 0.00529146406
     },
     "legs__0__rod__scale_marks": {
       "slots": [
@@ -431,7 +431,7 @@
     "legs__1__body__screws": {
       "slots": [
         {
-          "area": 0.00192177713,
+          "area": 0.00192177663,
           "area_fraction": 1.0,
           "name": "black.005",
           "pbr": {
@@ -451,7 +451,7 @@
           }
         }
       ],
-      "total_area": 0.00192177713
+      "total_area": 0.00192177663
     },
     "legs__1__body__strip": {
       "slots": [
@@ -706,7 +706,7 @@
     "legs__2__body__screws": {
       "slots": [
         {
-          "area": 0.00192177745,
+          "area": 0.0019217776,
           "area_fraction": 1.0,
           "name": "black.008",
           "pbr": {
@@ -726,7 +726,7 @@
           }
         }
       ],
-      "total_area": 0.00192177745
+      "total_area": 0.0019217776
     },
     "legs__2__body__strip": {
       "slots": [
@@ -781,7 +781,7 @@
     "legs__2__cross": {
       "slots": [
         {
-          "area": 0.00529146449,
+          "area": 0.00529146448,
           "area_fraction": 1.0,
           "name": "chrome.004",
           "pbr": {
@@ -801,7 +801,7 @@
           }
         }
       ],
-      "total_area": 0.00529146449
+      "total_area": 0.00529146448
     },
     "legs__2__rod__scale_marks": {
       "slots": [
@@ -981,7 +981,7 @@
     "legs__3__body__screws": {
       "slots": [
         {
-          "area": 0.00192177806,
+          "area": 0.00192177843,
           "area_fraction": 1.0,
           "name": "black.011",
           "pbr": {
@@ -1001,7 +1001,7 @@
           }
         }
       ],
-      "total_area": 0.00192177806
+      "total_area": 0.00192177843
     },
     "legs__3__body__strip": {
       "slots": [
@@ -1256,7 +1256,7 @@
     "legs__4__body__screws": {
       "slots": [
         {
-          "area": 0.00192177771,
+          "area": 0.00192177676,
           "area_fraction": 1.0,
           "name": "black.014",
           "pbr": {
@@ -1276,7 +1276,7 @@
           }
         }
       ],
-      "total_area": 0.00192177771
+      "total_area": 0.00192177676
     },
     "legs__4__body__strip": {
       "slots": [
@@ -1531,7 +1531,7 @@
     "legs__5__body__screws": {
       "slots": [
         {
-          "area": 0.00192177719,
+          "area": 0.00192177691,
           "area_fraction": 1.0,
           "name": "black.017",
           "pbr": {
@@ -1551,7 +1551,7 @@
           }
         }
       ],
-      "total_area": 0.00192177719
+      "total_area": 0.00192177691
     },
     "legs__5__body__strip": {
       "slots": [

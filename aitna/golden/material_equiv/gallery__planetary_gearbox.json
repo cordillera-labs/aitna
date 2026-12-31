@@ -135,7 +135,7 @@
           }
         },
         {
-          "area": 0.106302542,
+          "area": 0.106302541,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -174,7 +174,7 @@
           }
         }
       ],
-      "total_area": 0.106302542
+      "total_area": 0.106302541
     },
     "sun": {
       "slots": [
@@ -263,7 +263,7 @@
           }
         },
         {
-          "area": 0.0958922322,
+          "area": 0.0958922301,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -302,7 +302,7 @@
           }
         }
       ],
-      "total_area": 0.0958922322
+      "total_area": 0.0958922301
     },
     "train__0__rollers": {
       "slots": [
@@ -427,7 +427,7 @@
           }
         },
         {
-          "area": 0.0958922322,
+          "area": 0.0958922301,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -466,7 +466,7 @@
           }
         }
       ],
-      "total_area": 0.0958922322
+      "total_area": 0.0958922301
     },
     "train__1__rollers": {
       "slots": [
@@ -591,7 +591,7 @@
           }
         },
         {
-          "area": 0.0958922322,
+          "area": 0.0958922301,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -630,7 +630,7 @@
           }
         }
       ],
-      "total_area": 0.0958922322
+      "total_area": 0.0958922301
     },
     "train__2__rollers": {
       "slots": [
@@ -755,7 +755,7 @@
           }
         },
         {
-          "area": 0.0958922323,
+          "area": 0.0958922302,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -794,7 +794,7 @@
           }
         }
       ],
-      "total_area": 0.0958922323
+      "total_area": 0.0958922302
     },
     "train__3__rollers": {
       "slots": [

@@ -834,7 +834,7 @@
     "boom_head": {
       "slots": [
         {
-          "area": 0.0612315148,
+          "area": 0.061231479,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -854,7 +854,7 @@
           }
         }
       ],
-      "total_area": 0.0612315148
+      "total_area": 0.061231479
     },
     "cab__lamp_pad": {
       "slots": [
@@ -934,7 +934,7 @@
     "cab__trim": {
       "slots": [
         {
-          "area": 0.030197137,
+          "area": 0.0301971386,
           "area_fraction": 1.0,
           "name": "graphite.002",
           "pbr": {
@@ -954,7 +954,7 @@
           }
         }
       ],
-      "total_area": 0.030197137
+      "total_area": 0.0301971386
     },
     "cab_arms": {
       "slots": [
@@ -1262,7 +1262,7 @@
     "dock__hopper_frame": {
       "slots": [
         {
-          "area": 0.26233588,
+          "area": 0.262335747,
           "area_fraction": 1.0,
           "name": "safety_yellow.007",
           "pbr": {
@@ -1282,7 +1282,7 @@
           }
         }
       ],
-      "total_area": 0.26233588
+      "total_area": 0.262335747
     },
     "dock__hull": {
       "slots": [
@@ -1312,7 +1312,7 @@
     "dock__hull_trim": {
       "slots": [
         {
-          "area": 0.318089672,
+          "area": 0.318088617,
           "area_fraction": 1.0,
           "name": "white_coat.001",
           "pbr": {
@@ -1332,7 +1332,7 @@
           }
         }
       ],
-      "total_area": 0.318089672
+      "total_area": 0.318088617
     },
     "dock__markings": {
       "slots": [
@@ -1616,7 +1616,7 @@
     "house__roof_kit": {
       "slots": [
         {
-          "area": 0.0331983046,
+          "area": 0.033198257,
           "area_fraction": 1.0,
           "name": "safety_yellow.002",
           "pbr": {
@@ -1636,7 +1636,7 @@
           }
         }
       ],
-      "total_area": 0.0331983046
+      "total_area": 0.033198257
     },
     "house__roof_units": {
       "slots": [
@@ -1870,7 +1870,7 @@
     "lattice": {
       "slots": [
         {
-          "area": 0.495414969,
+          "area": 0.495414781,
           "area_fraction": 1.0,
           "name": "thin_coat",
           "pbr": {
@@ -1890,7 +1890,7 @@
           }
         }
       ],
-      "total_area": 0.495414969
+      "total_area": 0.495414781
     },
     "leg_trim": {
       "slots": [
@@ -2081,7 +2081,7 @@
     "mast_kit": {
       "slots": [
         {
-          "area": 0.0382134282,
+          "area": 0.038213401,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -2101,12 +2101,12 @@
           }
         }
       ],
-      "total_area": 0.0382134282
+      "total_area": 0.038213401
     },
     "nose_red": {
       "slots": [
         {
-          "area": 0.0465802673,
+          "area": 0.0465802584,
           "area_fraction": 1.0,
           "name": "safety_red",
           "pbr": {
@@ -2126,12 +2126,12 @@
           }
         }
       ],
-      "total_area": 0.0465802673
+      "total_area": 0.0465802584
     },
     "nose_white": {
       "slots": [
         {
-          "area": 0.047858492,
+          "area": 0.0478585239,
           "area_fraction": 1.0,
           "name": "white_coat",
           "pbr": {
@@ -2151,7 +2151,7 @@
           }
         }
       ],
-      "total_area": 0.047858492
+      "total_area": 0.0478585239
     },
     "platform": {
       "slots": [
@@ -2217,7 +2217,7 @@
     "portal_kit": {
       "slots": [
         {
-          "area": 0.0786935809,
+          "area": 0.0786934173,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -2237,7 +2237,7 @@
           }
         }
       ],
-      "total_area": 0.0786935809
+      "total_area": 0.0786934173
     },
     "ram_foot_a__bracket": {
       "slots": [
@@ -2496,7 +2496,7 @@
     "reel_frame": {
       "slots": [
         {
-          "area": 0.10146937,
+          "area": 0.101469367,
           "area_fraction": 1.0,
           "name": "galvanized",
           "pbr": {
@@ -2516,7 +2516,7 @@
           }
         }
       ],
-      "total_area": 0.10146937
+      "total_area": 0.101469367
     },
     "ring_gear": {
       "slots": [
@@ -2732,7 +2732,7 @@
     "tower_kit": {
       "slots": [
         {
-          "area": 0.146353765,
+          "area": 0.146353801,
           "area_fraction": 1.0,
           "name": "safety_yellow",
           "pbr": {
@@ -2752,12 +2752,12 @@
           }
         }
       ],
-      "total_area": 0.146353765
+      "total_area": 0.146353801
     },
     "tower_trim": {
       "slots": [
         {
-          "area": 0.265647102,
+          "area": 0.265647095,
           "area_fraction": 1.0,
           "name": "graphite",
           "pbr": {
@@ -2777,7 +2777,7 @@
           }
         }
       ],
-      "total_area": 0.265647102
+      "total_area": 0.265647095
     },
     "winch_drum": {
       "slots": [

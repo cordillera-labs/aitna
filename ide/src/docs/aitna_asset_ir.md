@@ -167,6 +167,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **The name of a material** (AF-454). A `MaterialDef` with no `name` has the key `label`, and the
     rule for the name of a GLB material changes (see "Material identity" below). An 8.x reader ignores
     the key and gives the old names, `aitna_finish.004`.
+  - **The turn of a regular polygon** (AF-442). `ngon` and `prism` have an edge along X on the −Y side (op-sem
+    §3.1). The node does not change. An 8.x reader puts the first corner at +Y, so its polygons with
+    an even number of sides are turned by half a side.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
     decal" below). An 8.x reader draws it as a rectangle.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
