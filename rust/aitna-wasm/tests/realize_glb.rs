@@ -2147,7 +2147,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3], mark: false }),
         },
     )
 }

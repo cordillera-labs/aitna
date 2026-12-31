@@ -8662,15 +8662,11 @@ number, and no composed texture, on each channel of a decal.
 
 **Kind:** a gap in the language · found with the marks of the strike craft (2026-12-31)
 
-**STATUS — OPEN, waits for a ruling.**
+**STATUS — FIXED (2026-12-31), by the ruling of the user** (DECISIONS, "A mark wears with the paint below it"). Held by
+`export_glb_cmd.rs::a_mark_wears_where_the_paint_wears` and the render probe `rp_decal_wear`.
 
-`alpha:` takes no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there is `E-ARG`, so no
-channel can read the field of the paint, which reads the part.
-
-**Options.** (A) `alpha:` of a mark takes a Texture, and a leaf with a stated `frame:` reads the part in that frame, on each
-channel of a mark. One shared `let` with a `frame:` then wears the paint and the mark at the same places. (B) `alpha:` of a mark takes a Texture
-that always reads the solid coordinates of the host. No frame is necessary, but one channel then reads another coordinate than the
-others. (C) A word on the `finish` makes the whole mark read the part.
+`alpha:` took no Texture (`E-SORT`). The channels of a mark read the footprint of the mark, and `frame:` there was `E-ARG`, so no
+channel could read the field of the paint, which reads the part.
 
 ## AF-478 — a second `animate` of one joint drops the first with no message
 
@@ -8742,6 +8738,20 @@ parts that move. One compile could give those poses at all keys too, because eac
 - **The place of a part with no joint.** The bake takes the corner for a curve and multiplies the keys of each track: `hexapod` with one
   such part has 385 keys and not 97, and 1,622 kB and not 1,362 kB. One key at each corner is enough, but that changes the clip. No clip
   of the corpus has such a part.
+
+## AF-483 — the paint on the round wall of a turned part goes to the caps
+
+**Kind:** wrong output with no message · both kernels · found with the probe of a worn mark (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by `export_glb_cmd.rs::the_wall_of_a_turned_part_has_its_own_axis` and its twin in `test_eval.py`.
+
+`part drum = cyl(0.16, 0.4) |> rotx(0.25◌)` with `finish (cylindrical on drum) with: red` painted the two end caps and a part of the
+wall. A decal on that wall was smeared over the caps. A selector with no `axis:` took +Z in a `finish`, and the chart of a mount took the
+axis of the drum. So one selector had two meanings.
+
+With no `axis:` a `finish` now takes the axis of the host too (`geom::wall_axis`): of the first round operand, through its turns, a
+`bevel`, a `shell` and a boolean. A host with no round operand keeps +Z. `conical` had the same defect. `spherical` reads no axis, and
+`tubular` and `cap` had their planes from the host before.
 
 ## AF-476 — a pattern has a cut where two charts of a baked raster meet
 

@@ -510,6 +510,7 @@ fn sampled(n: &TexNode, at: Reading) -> Vec<f64> {
                     lo: [0.0; 3],
                     span: [side; 3],
                     n: [0.0; 3],
+                    mark: false,
                 }),
             };
             luminance(sample_node_at(n, &s))
@@ -748,6 +749,7 @@ mod tests {
                             lo: LO,
                             span: SPAN,
                             n,
+                            mark: false,
                         }),
                     };
                     let _ = g;

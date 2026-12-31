@@ -821,12 +821,13 @@ class Sample:
     `solid`  `(p, lo, span, n)` for the SOLID reading of a procedural leaf (the
              texture-space point, the part's texture-space bounding box, and the
              outward unit normal of the face there, zero for no face), or None for
-             the 2-D reading."""
+             the 2-D reading.
+    `mark`   the sample is on a mark: a leaf with no `frame:` reads `puv`."""
 
-    __slots__ = ("uv", "puv", "solid")
+    __slots__ = ("uv", "puv", "solid", "mark")
 
-    def __init__(self, uv, puv, solid=None):
-        self.uv, self.puv, self.solid = uv, puv, solid
+    def __init__(self, uv, puv, solid=None, mark=False):
+        self.uv, self.puv, self.solid, self.mark = uv, puv, solid, mark
 
 
 def sample_at(o, node, s: Sample):
@@ -842,7 +843,7 @@ def sample_at(o, node, s: Sample):
         by = 0.0
         if k == "phase":
             by, node = luminance(sample_at(o, node[2], s)), node[1]
-        if s.solid is not None:
+        if s.solid is not None and (not s.mark or node[1].get("frame") is not None):
             p, lo, span, n = s.solid
             q = solid_coord(o, node[1], p, lo, span)
             return sample3(o, node[1], on_flat_face(o, node[1], q, n), by)

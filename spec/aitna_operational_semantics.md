@@ -1440,7 +1440,7 @@ selects the coordinate that the leaf reads:
 |---|---|---|
 | `box` (the default), `generated`, `triplanar` | SOLID: the texture-space position, through the default frame | 2-D: the projection of the mode |
 | `chart` | 2-D: the chart coordinate | 2-D: the chart coordinate |
-| a flush decal | 2-D: the footprint coordinate | 2-D: the footprint coordinate |
+| a flush decal | with a `frame:` SOLID, at the point of the host below; else 2-D: the footprint coordinate | 2-D: the footprint coordinate |
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
@@ -1811,7 +1811,8 @@ Its consumers are:
     decal — stacked decals layer in source order). Where the mask is 1 the
     decal covers EACH channel of the base: colour, metal, roughness, light and
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
-    multiplies the mask by `a`, so `alpha: 0` paints nothing. The host is a flat
+    multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
+    is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
