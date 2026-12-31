@@ -80,6 +80,9 @@ fn part_name(line: &str) -> Option<&str> {
         .then_some(&name[..end])
 }
 
+/// Lines between a comment and the row that it can mean. The twin is `checker.py::_NEAR`.
+const NEAR: u32 = 20;
+
 impl Directive {
     fn takes(&self, line: u32) -> bool {
         self.target.is_none_or(|t| t == line)
@@ -205,7 +208,15 @@ impl Suppressions {
                     check.then(|| format!("`{code}` is not a code{hint}"))
                 } else if at.iter().all(|p| ran.contains(p)) && !quiet(code) {
                     let place = d.target.map_or("in this file".into(), |t| format!("on line {t}"));
-                    Some(format!("there is no `{code}` {place}. Remove the code from the comment"))
+                    let free = |l: u32| l > 0 && !self.directives.iter().any(|o| o.codes.contains(code) && o.takes(l));
+                    let near = d.target.and_then(|t| {
+                        let lines = rows.iter().filter(|(c, l)| c == code && free(*l) && l.abs_diff(t) <= NEAR);
+                        lines.map(|(_, l)| *l).min_by_key(|l| (l.abs_diff(t), std::cmp::Reverse(*l)))
+                    });
+                    let fix = near.map_or("Remove the code from the comment".into(), |l| {
+                        format!("The nearest one is on line {l}: put the comment there")
+                    });
+                    Some(format!("there is no `{code}` {place}. {fix}"))
                 } else {
                     None
                 };

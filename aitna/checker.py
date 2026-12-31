@@ -208,6 +208,9 @@ def _ran(places, ran) -> bool:
     return bool(places) and all(p in ran for p in places)
 
 
+_NEAR = 20      # lines between a comment and the row that it can mean; `suppress.rs::NEAR` is the twin
+
+
 def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
     """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
     holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
@@ -235,7 +238,11 @@ def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
                 continue
             else:
                 where = "in this file" if d.target is None else f"on line {d.target}"
-                why = f"there is no `{code}` {where}. Remove the code from the comment"
+                near = min((ln for c, ln in rows if c == code and d.target and ln and not sup.covers(code, ln)
+                            and abs(ln - d.target) <= _NEAR), key=lambda ln: (abs(ln - d.target), -ln), default=None)
+                fix = (f"The nearest one is on line {near}: put the comment there" if near
+                       else "Remove the code from the comment")
+                why = f"there is no `{code}` {where}. {fix}"
             out.append((d, f"this ignore matches nothing: {why}" if why else
                         f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
     return out

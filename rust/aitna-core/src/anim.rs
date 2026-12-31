@@ -620,12 +620,15 @@ fn sequence_at(steps: &[StepLine], t: f64) -> f64 {
     steps[k].at(t - steps[k].start)
 }
 
+/// One step: the name of its clip, and each line with the name that the source gives it.
+type Step = (Option<String>, Vec<(RawAnim, Option<String>)>);
+
 /// The lines of the `sequence` `name`, one for each joint or param that its clips move
 /// (operational semantics §9.3.3). Each is an ordinary `once` line, whose `ease:` runs the steps. So the
 /// export, the review, the tables, an instance and a part that moves read it as any other line.
 ///
 /// `lines` are the lines of the clips, with their ranges stated ([`stated`]).
-fn lower_sequence(name: &str, steps: &[(Option<String>, Vec<(RawAnim, Option<String>)>)]) -> Vec<RawAnim> {
+fn lower_sequence(name: &str, steps: &[Step]) -> Vec<RawAnim> {
     let mut rows: Vec<(String, Vec<StepLine>)> = Vec::new();
     let mut start = 0.0;
     for (clip, lines) in steps {
@@ -4616,6 +4619,7 @@ mod tests {
             period: None,
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
@@ -4661,6 +4665,7 @@ mod tests {
             period: Some(3.0),
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         }
     }
