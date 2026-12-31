@@ -3,6 +3,18 @@
 > How to run a round: see [`PROCESS.md`](PROCESS.md). This file is the LOG of what
 > each round found; PROCESS.md is the procedure.
 
+## Fix loop 2026-12-31 — `I-SEAT-TANGENT` on the `to:` side (AF-480): 2/2 fixed in one attempt
+
+Two cold fixers got the cheatsheet, one program and the output of the checker. Neither could run a tool of the language.
+
+| program | fixer | result | measured |
+|---|---|---|---|
+| `lamp_bracket`, a plate on a round post by `attach` | Haiku | the text of the message, copied. No guess | rim gap 12 mm before, 0 after |
+| `tank_valve`, a hand wheel on a tank by a `spin` | Sonnet | a fixed foot, and the joint on it | the wheel stood 18 mm off the wall at its rim. The foot has gap 0, and the wheel is flat on it |
+
+**Find (the message for a joint).** `by: <its flat face>` and "a flat face of the foot" did not say WHICH face or how to spell it. The
+fixer took both selectors and the `@ center` from the cheatsheet. The message now has the two spellings.
+
 ## Round r45 — the one-seating-law + seat depth, cold: 3/4 valid, the flip and the depth law both validated blind
 
 Four fresh briefs on the week's surface (bare-keyword mounting, kit fixing

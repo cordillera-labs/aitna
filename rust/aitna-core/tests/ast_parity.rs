@@ -94,7 +94,7 @@ fn odomain(d: &Option<Domain>) -> Value {
 
 fn cdof(d: &Dof) -> Value {
     match d {
-        Dof::Coupled { name, expr } => json!(["dof-expr", name, cx(expr)]),
+        Dof::Coupled { name, expr, .. } => json!(["dof-expr", name, cx(expr)]),
         Dof::Param {
             name,
             kind,

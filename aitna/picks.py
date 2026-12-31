@@ -404,6 +404,18 @@ def _origin(f: "_File", sd, name):
 
 
 # ------------------------------------------------------------ the files of a program
+def _formula_picks(sd, st, picks) -> bool:
+    """Does the formula of the joint `st` read a pick, also through the range of a param? Then
+    no one option gives the range of the joint (AF-433)."""
+    if not isinstance(st, A.JointStmt) or st.dof_expr is None:
+        return False
+    names = _reach(sd, st.dof_expr)
+    for s in sd.body:
+        if isinstance(s, A.ParamStmt) and s.name in names and isinstance(s.domain, A.Range):
+            names |= _reach(sd, s.domain)
+    return any(p.name in names for p in picks)
+
+
 class _File:
     def __init__(self, nodes, path=None):
         self.nodes, self.path = nodes, path
@@ -510,7 +522,11 @@ class _File:
         if picks:
             opts = _settled(picks, chosen, self.report)
             subst = _Subst(opts, self.report)
+            read = [_formula_picks(sd, st, picks) for st in stmts]
             stmts = [subst.go(st) for st in stmts]
+            for i in (i for i, r in enumerate(read) if r):
+                stmts[i] = copy.copy(stmts[i])
+                stmts[i].picked = True
             stmts += [A.LetStmt(e.line, e.col, name=use_name(n), expr=_Walk().go(e),
                                 end_line=e.end_line, end_col=e.end_col) for n, e in subst.kept.items()]
         if name is not None:

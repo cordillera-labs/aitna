@@ -4178,7 +4178,7 @@ at,
                 StmtKind::Joint { name, dof: Some(d), .. } if surviving.contains(name) => {
                     Some(match d {
                         Dof::Param { name: dn, .. } => (name.as_str(), dn.as_str(), None),
-                        Dof::Coupled { name: dn, expr } => {
+                        Dof::Coupled { name: dn, expr, .. } => {
                             let used = ref_closure_thru_fns(body, expr, &fnmap(body));
                             let follows = body
                                 .iter()
@@ -6317,7 +6317,7 @@ m.span,
 
     fn walk_dof(&mut self, d: &Dof) {
         match d {
-            Dof::Coupled { name, expr } => {
+            Dof::Coupled { name, expr, .. } => {
                 self.in_dof_driver = true;
                 self.infer(expr);
                 self.in_dof_driver = false;
@@ -7786,7 +7786,7 @@ m.span,
             // never binds that name and the joint would freeze at rest. Fires here,
             // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
             // the expression, so the diagnostic order matches.
-            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+            if let Some(Dof::Coupled { name: dof_name, expr, .. }) = dof {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
                 let mut joints: Vec<&String> = refd

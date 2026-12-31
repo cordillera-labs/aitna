@@ -2137,6 +2137,7 @@ fn compile_body<'a>(
     for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
+    crate::ir::finishes_on_part_ids(&mut finishes, part_ids.iter().map(String::as_str));
     breaks.extend(shape_breaks(body, &mut env)?);
     if let Some(a) = ask.filter(|a| paints && !a.refused.get()) {
         if !materials_hold(body, &mut env) {
@@ -5221,8 +5222,9 @@ fn eval_direct_joints<'a>(
             part_mat
         };
         let travel = jkind == "travel";
+        let picked = matches!(dof, Some(Dof::Coupled { picked: true, .. }));
         let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
-            Some(Dof::Coupled { name, expr }) => (Some(name.clone()), Some(expr), None, None, None),
+            Some(Dof::Coupled { name, expr, .. }) => (Some(name.clone()), Some(expr), None, None, None),
             Some(Dof::Param {
                 name,
                 kind,
@@ -5454,6 +5456,13 @@ fn eval_direct_joints<'a>(
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
         let cyclic = cyclic_flag(jkind, dof_kind.as_deref(), domain, travel, closed);
+        let domain = match dof_expr {
+            Some(_) if dom.is_none() && picked => None,
+            Some(e) if dom.is_none() => {
+                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+            }
+            _ => domain,
+        };
 
         out.push(JointRow {
             stmt: st,
@@ -8324,10 +8333,8 @@ fn harvest_copy(
     // Prefix WITHOUT `ns`'s `::`→`__` flattening. `ns` is right for PARTS — the
     // reference's parts come out of `_project_assembly_graph` already flat and take a
     // plain prefix, and flattening here reproduces that from our `::`-keyed
-    // `compile_static` asset — but applying it to a finish would give the right COUNT
-    // with the wrong bytes (`tower_a::beacon_top__stalk`). The mismatch between a
-    // `::` finish target and a `__` part id is INTENDED: they line up under
-    // `flat_name` (`ir.py:67`), the documented projection.
+    // `compile_static` asset. A target that names a part gets the id of the part at the
+    // end of the compile (`finishes_on_part_ids`). The name of an instance keeps its `::`.
     let ns_keep = |s: &str| format!("{prefix}{s}");
     let grandchild = sub.finishes.len().saturating_sub(sub_fin.len());
     for gf in &sub.finishes[..grandchild] {

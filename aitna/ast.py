@@ -198,6 +198,9 @@ class JointStmt(Node):
     dof_domain: Node = None
     dof_default: Node = None
     dof_expr: Node = None        # derived (coupled) DOF: `-> name = expr` instead of a param
+    # the formula read a pick, so the option in it is one of several values. `picks.py` sets it
+    # on a joint; it is no field, because no source writes it
+    picked = False
 
 
 @dataclass
