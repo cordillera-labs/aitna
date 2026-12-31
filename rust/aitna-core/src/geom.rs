@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::geo::Geo;
 use crate::exactnum::Exact;
-use crate::mat4::{Mat4, Vec3};
+use crate::mat4::{DirLaw, Mat4, Vec3};
 
 /// An axis-aligned box: `(min, max)`.
 pub type Aabb = ([f64; 3], [f64; 3]);
@@ -316,6 +316,26 @@ pub fn geo_axis(geo: &Geo) -> Option<(Vec3, Vec3)> {
             .as_deref()
             .and_then(geo_axis)
             .or_else(|| b.as_deref().and_then(geo_axis)),
+        _ => None,
+    }
+}
+
+/// The direction of the axis of the first round wall of `geo`, for a selector of a wall that
+/// states no `axis:` (`evaluator.py::_wall_axis`). It goes through a `shell`, a `bevel` and a
+/// boolean too. `None` when no operand is round.
+pub fn wall_axis(geo: &Geo) -> Option<Vec3> {
+    let of = |c: &Option<Box<Geo>>| c.as_deref().and_then(wall_axis);
+    match geo {
+        Geo::Prim { kind, .. } => {
+            let round = kind == "sphere" || AXIS_PRIM_KINDS.contains(&kind.as_str());
+            round.then_some([0.0, 0.0, 1.0])
+        }
+        Geo::Revolve { .. } => geo_axis(geo).map(|a| a.1),
+        Geo::Extrude { profile, .. } => of(profile),
+        Geo::Xf { mat, child, .. } => Some(as_mat4(mat).xform_dir(of(child)?, DirLaw::Vector)),
+        Geo::Bevel { child, .. } | Geo::Shell { child, .. } => of(child),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => items.iter().find_map(wall_axis),
+        Geo::Op { a, b, .. } => of(a).or_else(|| of(b)),
         _ => None,
     }
 }

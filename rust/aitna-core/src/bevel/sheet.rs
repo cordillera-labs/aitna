@@ -28,6 +28,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 type P2 = [f64; 2];
 type Edge = (u32, u32);
 
+/// The two ends of an edge, the lower one first.
+fn key(e: Edge) -> Edge {
+    (e.0.min(e.1), e.0.max(e.1))
+}
+
 fn sub2(a: P2, b: P2) -> P2 {
     [a[0] - b[0], a[1] - b[1]]
 }
@@ -105,14 +110,16 @@ pub(super) struct Sheets {
     facets: Vec<Facet>,
     /// The region that walks each directed edge.
     side: HashMap<Edge, u32>,
+    /// The lines inside a sheet. An edge of an outline can have the same sheet on both sides.
+    inner: HashSet<Edge>,
     /// The outlines of each sheet.
     pub loops: Vec<Vec<Vec<u32>>>,
     /// The points inside a sheet, such as the tip of a cone. They stay where they are.
     tips: Vec<u32>,
 }
 
-/// Join the regions of `r` over each smooth edge that is not cut. `None` when a sheet does not
-/// lie flat, or when a cut ends inside one or at an edge that stays sharp.
+/// Join the regions of `r` over each smooth edge that is not cut. `None` when a cut ends
+/// at an edge that stays sharp.
 pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> Option<Sheets> {
     let mut of: Vec<u32> = (0..r.regions.len() as u32).collect();
     fn root(of: &mut [u32], mut i: u32) -> u32 {
@@ -129,7 +136,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
         inner.insert((e.a, e.b));
     }
     let of: Vec<u32> = (0..of.len() as u32).map(|i| root(&mut of, i)).collect();
-    let is_inner = |a: u32, b: u32| inner.contains(&(a.min(b), a.max(b)));
+    let is_inner = |a: u32, b: u32| inner.contains(&key((a, b)));
 
     let (mut side, mut facets) = (HashMap::new(), Vec::new());
     for (i, reg) in r.regions.iter().enumerate() {
@@ -158,8 +165,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
     let mut seen: HashSet<Edge> = HashSet::new();
     let mut starts: Vec<Edge> = side.keys().copied().filter(|e| !is_inner(e.0, e.1)).collect();
     starts.sort_unstable();
-    let out = Sheets { of, facets, side, loops: Vec::new(), tips: Vec::new() };
-    let mut corner: HashSet<(u32, u32)> = HashSet::new();
+    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new() };
     let mut rim: HashSet<u32> = HashSet::new();
     for &e0 in &starts {
         if seen.contains(&e0) {
@@ -168,8 +174,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
         let sheet = out.of[out.side[&e0] as usize];
         let (mut lp, mut e) = (Vec::new(), e0);
         loop {
-            // a sheet that touches itself, or that lies on both sides of a cut
-            if !seen.insert(e) || !corner.insert((sheet, e.0)) || out.side.get(&(e.1, e.0)).is_none_or(|&f| out.of[f as usize] == sheet) {
+            if !seen.insert(e) || !out.side.contains_key(&(e.1, e.0)) {
                 return None;
             }
             lp.push(e.0);
@@ -210,7 +215,7 @@ impl Sheets {
             out.push((f, out_edge));
             let over = (out_edge.1, out_edge.0);
             match self.side.get(&over) {
-                Some(&g) if self.of[g as usize] == self.of[f as usize] => (f, e) = (g, over),
+                Some(&g) if self.inner.contains(&key(over)) => (f, e) = (g, over),
                 _ => return Some(out),
             }
             if out.len() > 4096 {
@@ -249,8 +254,8 @@ pub(super) struct Node {
 /// The new outlines of all the sheets.
 pub(super) struct Offset {
     pub nodes: Vec<Node>,
-    /// The new corner of each `(sheet, vertex)`.
-    pub at: HashMap<(u32, u32), usize>,
+    /// The new corner at the end of each directed edge of the old outlines.
+    pub at: HashMap<Edge, usize>,
     /// The points where the new outline goes over a line between two facets, for the directed
     /// edge of the old outline, in its direction.
     pub over: HashMap<Edge, Vec<usize>>,
@@ -258,11 +263,82 @@ pub(super) struct Offset {
     pub faces: Vec<(u32, Vec<[u32; 3]>)>,
 }
 
+impl Offset {
+    /// Take away the nodes that a side went over and back.
+    fn drop_unused(&mut self) {
+        let mut to = vec![usize::MAX; self.nodes.len()];
+        let used = self.faces.iter().flat_map(|f| f.1.iter().flatten().map(|i| *i as usize));
+        used.chain(self.at.values().copied()).chain(self.over.values().flatten().copied()).for_each(|i| to[i] = 0);
+        for (n, t) in to.iter_mut().filter(|t| **t == 0).enumerate() {
+            *t = n;
+        }
+        let mut k = to.iter();
+        self.nodes.retain(|_| *k.next().expect("a node") != usize::MAX);
+        self.faces.iter_mut().flat_map(|f| f.1.iter_mut().flatten()).for_each(|i| *i = to[*i as usize] as u32);
+        self.at.values_mut().for_each(|i| *i = to[*i]);
+        self.over.values_mut().flatten().for_each(|i| *i = to[*i]);
+    }
+}
+
 pub(super) enum Fit {
     Whole(Offset),
     /// The largest width at which each edge that is no step of a curve is still there, and the
     /// ends of the edge that vanishes.
     Narrow(f64, Vec3, Vec3),
+    /// The new outline goes through the old one at this point: the wall has no room.
+    Through(Vec3),
+}
+
+/// [`offset`] at the width `w`, or at the largest width below it that fits. With a smaller width
+/// comes the limit: the ends of the edge that vanishes there, or the one point of a wall that has
+/// no room. `search` says to look for a smaller width when no edge gives it.
+pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64, search: bool) -> Option<(Offset, Option<Limit>)> {
+    let mut low: Option<Limit> = None;
+    let mut wide = w;
+    for _ in 0..2 {
+        match offset(r, s, cut, wide, size) {
+            Some(Fit::Whole(o)) => return Some((o, low)),
+            Some(Fit::Narrow(lim, a, b)) => {
+                low = Some(Limit { built: lim, at: Some((a, b)) });
+                wide = lim * (1.0 - 1e-4);
+            }
+            _ => break,
+        }
+    }
+    if !search {
+        return None;
+    }
+    // steps down to 1 % of the width, and then half steps back up
+    let (mut lo, mut hi, mut best) = (wide, wide, None);
+    let (mut at, floor) = (None, 0.01 * w);
+    for k in 0..40 {
+        let half = 0.5 * (lo + hi);
+        let x = match best {
+            None if 0.8 * hi < floor => return None,
+            None => 0.8 * hi,
+            Some(_) if k > 30 || hi - lo < 1e-3 * hi => break,
+            Some(_) => half,
+        };
+        match offset(r, s, cut, x, size) {
+            Some(Fit::Whole(o)) => (lo, best) = (x, Some(o)),
+            no => {
+                hi = x;
+                at = match no {
+                    Some(Fit::Through(p)) => Some((p, p)),
+                    Some(Fit::Narrow(_, a, b)) => Some((a, b)),
+                    _ => at,
+                };
+            }
+        }
+    }
+    best.map(|o| (o, Some(Limit { built: lo, at })))
+}
+
+/// Why a cut is narrower than its source says.
+pub(super) struct Limit {
+    pub built: f64,
+    /// The ends of the edge that vanishes, or one point twice.
+    pub at: Option<(Vec3, Vec3)>,
 }
 
 /// One edge of an outline: it moves inward by its width.
@@ -294,7 +370,7 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
     let mut pieces: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
     let mut lines: BTreeMap<Edge, Vec<usize>> = BTreeMap::new();
     let mut corner_nodes: Vec<(u32, usize)> = Vec::new(); // the old points that stay
-    for (sheet, loops) in s.loops.iter().enumerate() {
+    for loops in &s.loops {
         for lp in loops {
             let l = lp.len();
             let mut sides: Vec<Side> = Vec::with_capacity(l);
@@ -363,7 +439,10 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                         Some(dot2(sub2(meet(i, j, part)?, from), sides[i].d))
                     };
                     let (half, whole) = (long(0.5)?, long(1.0)?);
-                    if whole > eps {
+                    // The frames round a point of a ball do not agree exactly, so there a very
+                    // short step of a curve can come out the wrong way round. It goes away.
+                    let step = sides[i].smooth != [false; 2] && !s.tips.is_empty() && m > 3;
+                    if whole > if step { 0.02 * w } else { eps } {
                         continue;
                     }
                     let part = if whole < half { 1.0 - whole / (whole - half) * 0.5 } else { 0.0 };
@@ -392,7 +471,7 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 let id = out.nodes.len();
                 let mut k = i;
                 loop {
-                    out.at.insert((sheet as u32, sides[k].e.1), id);
+                    out.at.insert(sides[k].e, id);
                     k = (k + 1) % l;
                     if k == j {
                         break;
@@ -410,9 +489,14 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                     corner_nodes.push((v, id));
                 }
             }
+            // the facet that each side starts in, with the line that its start lies on; and the
+            // facet and the point of its last step
+            let mut starts: Vec<(u32, Option<Edge>)> = Vec::with_capacity(m);
+            let mut ends: Vec<(u32, usize)> = Vec::with_capacity(m);
+            let mut overs: Vec<Vec<usize>> = Vec::with_capacity(m);
             for x in 0..m {
                 let (h, i, j) = (live[(x + m - 1) % m], live[x], live[(x + 1) % m]);
-                let (from, to) = (corner[(x + m - 1) % m], corner[x]);
+                let from = corner[(x + m - 1) % m];
                 let side = &sides[i];
                 let start = ahead(h, i).back().point(meet(h, i, 1.0)?);
                 let end = meet(i, j, 1.0)?;
@@ -430,9 +514,6 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                         unit(add(f.n, s.facets[g as usize].n))
                     });
                     out.nodes[from] = Node { pos: p, n };
-                    if let Some(e) = here.on {
-                        lines.entry((e.0.min(e.1), e.0.max(e.1))).or_default().push(from);
-                    }
                 }
                 let way = sub2(end, start);
                 let long = libm::hypot(way[0], way[1]);
@@ -450,40 +531,73 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                         here.facet = g;
                     }
                 }
+                starts.push((here.facet, here.on));
                 let (mut at, mut done, mut came) = (from, 0.0, here.on.map(|e| (e.0.min(e.1), e.0.max(e.1))));
                 let mut over = Vec::new();
                 loop {
                     let hit = s.leave(r, &here, start, d, done, came, eps);
                     match hit.filter(|(t, _)| *t < long - eps) {
                         None => {
-                            pieces.entry(here.facet).or_default().push((at, to));
+                            ends.push((here.facet, at));
                             break;
                         }
                         Some((t, e)) => {
                             let g = *s.side.get(&(e.1, e.0))?;
-                            if s.of[g as usize] != sheet as u32 {
-                                return None; // through the old outline: the cut is too wide
-                            }
                             let f = &s.facets[here.facet as usize];
                             let pos = f.solid(here.frame.back().point(along(start, d, t)));
+                            if !s.inner.contains(&key(e)) {
+                                return Some(Fit::Through(pos));
+                            }
                             let n = unit(add(f.n, s.facets[g as usize].n));
                             let id = out.nodes.len();
                             out.nodes.push(Node { pos, n });
                             pieces.entry(here.facet).or_default().push((at, id));
-                            let key = (e.0.min(e.1), e.0.max(e.1));
-                            lines.entry(key).or_default().push(id);
+                            lines.entry(key(e)).or_default().push(id);
                             over.push(id);
                             here.frame = here.frame.then(&s.over(r, here.facet, g, e));
                             here.facet = g;
-                            (at, done, came) = (id, t, Some(key));
+                            (at, done, came) = (id, t, Some(key(e)));
                             if over.len() > 4096 {
                                 return None;
                             }
                         }
                     }
                 }
+                overs.push(over);
+            }
+            // The way of a side ends in the facet where the next one starts, or beside it: the
+            // frames round a point of a ball do not agree exactly. Then the way goes over the
+            // lines between the two facets, beside the corner.
+            for (x, mut over) in overs.into_iter().enumerate() {
+                let (to, (mut f, mut at), (g, on)) = (corner[x], ends[x], starts[(x + 1) % m]);
+                if let Some(e) = on.filter(|e| f != g && [s.side[e], s.side[&(e.1, e.0)]].contains(&f)) {
+                    lines.entry(key(e)).or_default().push(to);
+                } else {
+                    let mut way = s.between(r, f, g, out.nodes[to].pos, 0.1 * w)?;
+                    // the last line that the side went over, back again: it did not go over it
+                    while let (Some(e), Some(&id)) = (way.first().copied(), over.last()) {
+                        let back = pieces.get_mut(&s.side[&(e.1, e.0)]).and_then(|p| p.iter().position(|q| q.1 == id).map(|k| p.remove(k)));
+                        let Some((before, _)) = back.filter(|_| lines.get(&key(e)).is_some_and(|l| l.contains(&id))) else { break };
+                        lines.get_mut(&key(e))?.retain(|x| *x != id);
+                        over.pop();
+                        way.remove(0);
+                        (f, at) = (s.side[&(e.1, e.0)], before);
+                    }
+                    for e in way {
+                        let (pos, _) = nearest(r, e, out.nodes[to].pos);
+                        let h = s.side[&(e.1, e.0)];
+                        let n = unit(add(s.facets[f as usize].n, s.facets[h as usize].n));
+                        let id = out.nodes.len();
+                        out.nodes.push(Node { pos, n });
+                        pieces.entry(f).or_default().push((at, id));
+                        lines.entry(key(e)).or_default().push(id);
+                        over.push(id);
+                        (f, at) = (h, id);
+                    }
+                }
+                pieces.entry(f).or_default().push((at, to));
                 if !over.is_empty() {
-                    out.over.insert(side.e, over);
+                    out.over.insert(sides[live[x]].e, over);
                 }
             }
         }
@@ -491,14 +605,14 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
     if lim.0 < w {
         return Some(Fit::Narrow(lim.0, lim.1, lim.2));
     }
-    for &v in &s.tips {
+    for v in s.tips_left(&corner_nodes, &lines)? {
         corner_nodes.push((v, out.nodes.len()));
         out.nodes.push(Node { pos: r.pos[v as usize], n: [0.0; 3] });
     }
     // the lines between the facets, from outline to outline
     for (v, id) in corner_nodes {
         for f in s.side.iter().filter(|(e, _)| e.0 == v).map(|(e, _)| *e) {
-            if s.side.get(&(f.1, f.0)).is_some_and(|g| s.of[*g as usize] == s.of[s.side[&f] as usize]) {
+            if s.inner.contains(&key(f)) {
                 let line = lines.entry((f.0.min(f.1), f.0.max(f.1))).or_default();
                 if !line.contains(&id) {
                     line.push(id);
@@ -557,10 +671,82 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
         }
         out.faces.push((f, triangulate_face(&pos, &loops, n)?));
     }
+    out.drop_unused();
     Some(Fit::Whole(out))
 }
 
+/// The point of the line `e` that is nearest to `x`, and how far it is.
+fn nearest(r: &Regions, e: Edge, x: Vec3) -> (Vec3, f64) {
+    let (a, b) = (r.pos[e.0 as usize], r.pos[e.1 as usize]);
+    let d = sub(b, a);
+    let p = add(a, muls(d, (dot(sub(x, a), d) / dot(d, d)).clamp(0.0, 1.0)));
+    (p, super::norm(sub(x, p)))
+}
+
 impl Sheets {
+    /// The lines from the facet `f` to the facet `g` of the same sheet, each at most `far` from
+    /// the point `x`: the way with the fewest lines.
+    fn between(&self, r: &Regions, f: u32, g: u32, x: Vec3, far: f64) -> Option<Vec<Edge>> {
+        let mut came: BTreeMap<u32, Option<Edge>> = BTreeMap::from([(f, None)]);
+        let mut now = vec![f];
+        while !came.contains_key(&g) {
+            let mut next = Vec::new();
+            for &h in &now {
+                let mut lines = self.facets[h as usize].inner.clone();
+                lines.sort_unstable();
+                for e in lines {
+                    let k = *self.side.get(&(e.1, e.0))?;
+                    if !came.contains_key(&k) && nearest(r, e, x).1 <= far {
+                        came.insert(k, Some(e));
+                        next.push(k);
+                    }
+                }
+            }
+            if next.is_empty() {
+                return None;
+            }
+            now = next;
+        }
+        let (mut out, mut h) = (Vec::new(), g);
+        while let Some(e) = came[&h] {
+            out.push(e);
+            h = self.side[&e];
+        }
+        out.reverse();
+        Some(out)
+    }
+
+    /// The points inside a sheet that the cut does not take away. Each point of an outline is
+    /// away, but for those of `stay`. A line between two points goes over the new outline an odd
+    /// number of times when it goes from what is left to what is away.
+    fn tips_left(&self, stay: &[(u32, usize)], lines: &BTreeMap<Edge, Vec<usize>>) -> Option<Vec<u32>> {
+        let mut near: BTreeMap<u32, Vec<(u32, bool)>> = BTreeMap::new();
+        for f in &self.facets {
+            for e in &f.inner {
+                let odd = lines.get(&(e.0.min(e.1), e.0.max(e.1))).is_some_and(|l| l.len() % 2 == 1);
+                near.entry(e.0).or_default().push((e.1, odd));
+            }
+        }
+        let tips: HashSet<u32> = self.tips.iter().copied().collect();
+        let stay: HashSet<u32> = stay.iter().map(|c| c.0).collect();
+        let mut left: BTreeMap<u32, bool> =
+            near.keys().filter(|v| !tips.contains(v)).map(|v| (*v, stay.contains(v))).collect();
+        let mut now: Vec<u32> = left.keys().copied().collect();
+        while let Some(v) = now.pop() {
+            for (q, odd) in near.get(&v).into_iter().flatten() {
+                match left.get(q) {
+                    None => {
+                        left.insert(*q, left[&v] ^ odd);
+                        now.push(*q);
+                    }
+                    Some(l) if *l != left[&v] ^ odd => return None,
+                    _ => {}
+                }
+            }
+        }
+        Some(self.tips.iter().copied().filter(|v| left.get(v).is_none_or(|l| *l)).collect())
+    }
+
     /// The place of `to`, on a straight way from the old point at the end of the outline edge
     /// `before`. `at` and `to` are in the frame of the edge AFTER that point.
     fn reach(&self, r: &Regions, before: Edge, at: P2, to: P2, eps: f64) -> Option<Place> {
@@ -601,7 +787,7 @@ impl Sheets {
         let (mut done, mut came) = (0.0, None);
         while let Some((t, e)) = self.leave(r, &here, at, d, done, came, eps).filter(|(t, _)| *t < long - eps) {
             let g = *self.side.get(&(e.1, e.0))?;
-            if self.of[g as usize] != self.of[here.facet as usize] {
+            if !self.inner.contains(&key(e)) {
                 return None;
             }
             here.frame = here.frame.then(&self.over(r, here.facet, g, e));

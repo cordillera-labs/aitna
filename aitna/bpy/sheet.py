@@ -24,6 +24,10 @@ class Narrow(Exception):
     """`(w, a, b)`: the largest width, and the ends of the edge that vanishes there."""
 
 
+class Through(Exception):
+    """The new outline goes through the old one at this point: the wall has no room."""
+
+
 def _cross2(a, b):
     return a[0] * b[1] - a[1] * b[0]
 
@@ -107,16 +111,95 @@ def _key(a, b):
     return (a, b) if a < b else (b, a)
 
 
+def flip_needles(co, idx):
+    """`idx` without its needles (`bevel.rs::flip_needles`). A needle is a triangle whose third
+    point lies on its longest edge, to the rounding of the kernel. Its normal is noise, so each of
+    its edges can look sharp. The neighbour over the longest edge takes the point. An index that is
+    empty now was a needle."""
+    size = math.sqrt(sum((max(c) - min(c)) ** 2 for c in zip(*co)))
+    idx = [tuple(p) for p in idx]
+
+    def needle(p):
+        if len(p) != 3:
+            return None
+        k = max(range(3), key=lambda k: length(sub(co[p[k - 1]], co[p[k - 2]])))
+        a, b, c = p[k - 2], p[k - 1], p[k]
+        d, way = sub(co[b], co[a]), sub(co[c], co[a])
+        long = length(d)
+        if long == 0.0 or length(cross(d, way)) > 1e-6 * size * long or not 0.0 < dot(way, d) < long * long:
+            return None
+        return a, b, c
+    for _ in range(64):
+        side = {e: i for i, p in enumerate(idx) for e in zip(p, p[1:] + p[:1])}
+        busy, more = set(), False
+        for i, p in enumerate(idx):
+            got = None if i in busy else needle(p)
+            j = side.get((got[1], got[0])) if got else None
+            if j is None or j in busy or needle(idx[j]) or got[2] in idx[j]:
+                continue
+            a, b, c = got
+            k = idx[j].index(b)                  # `b → a` of the neighbour becomes `b → c → a`
+            idx[j], idx[i] = idx[j][:k + 1] + (c,) + idx[j][k + 1:], ()
+            busy |= {i, j}
+            more = True
+        if not more:
+            return idx
+    return idx
+
+
+def sharp(co, idx):
+    """The edges that a cut with no selector takes by their angle, as pairs of points."""
+    n = [unit(_newell([co[v] for v in p])) if p else None for p in idx]
+    side = {e: n[i] for i, p in enumerate(idx) for e in zip(p, p[1:] + p[:1])}
+    return {(a, b) for (a, b), f in side.items() if a < b and (b, a) in side
+            and math.acos(max(-1.0, min(1.0, dot(f, side[b, a])))) > ANGLE_LIMIT}
+
+
+def whole_seams(co, idx, cut, patches):
+    """`cut` with the rest of each seam that has an edge in it (AF-482, `bevel/seam.rs`).
+
+    A seam is a chain of edges between the same two walls. A wall is a flat face, or the facets
+    that one smooth surface goes over. The seam of two curved bodies can go through 40° on its
+    way, and a cut would then end in the middle of a wall."""
+    ends = {}
+    for v in (v for e in cut for v in e):
+        ends[v] = ends.get(v, 0) + 1
+    if not patches or 1 not in ends.values():
+        return cut
+    exact = _s.Reader(patches, _s.scale_of(co))
+    face = [(unit(_newell([co[v] for v in p])), [co[v] for v in p]) if p else None for p in idx]
+    side = {e: i for i, p in enumerate(idx) for e in zip(p, p[1:] + p[:1])}
+    wall, seams = list(range(len(idx))), []
+    for (a, b), i in sorted(side.items()):
+        j = side.get((b, a))
+        if a > b or j is None:
+            continue
+        turn = math.acos(max(-1.0, min(1.0, dot(face[i][0], face[j][0]))))
+        if turn <= ANGLE_LIMIT and exact.one_wall([co[a], co[b]], face[i], face[j]):
+            x, y = _root(wall, i), _root(wall, j)
+            wall[max(x, y)] = min(x, y)
+        else:
+            seams.append((a, b))
+    chain, at = list(range(len(seams))), {}
+    for k, (a, b) in enumerate(seams):
+        pair = frozenset((_root(wall, side[a, b]), _root(wall, side[b, a])))
+        for v in (a, b):
+            x, y = _root(chain, k), _root(chain, at.setdefault((v, pair), k))
+            chain[max(x, y)] = min(x, y)
+    taken = {_root(chain, k) for k, e in enumerate(seams) if e in cut}
+    return cut | {e for k, e in enumerate(seams) if _root(chain, k) in taken}
+
+
 class Sheets:
     """The faces of the shape: which facets are one sheet (`sheet.rs::join`).
 
-    `chosen` holds the edges to cut, or None for each edge that turns by more than 40°."""
+    `chosen` holds the edges to cut."""
 
     def __init__(self, co, idx, chosen):
         self.co = co
         self.size = max(max(c) - min(c) for c in zip(*co))
         near = 1e-6 * self.size
-        newell = [_newell([co[v] for v in p]) for p in idx]
+        newell = [_newell([co[v] for v in p]) if p else (0.0, 0.0, 0.0) for p in idx]
         area, normal = [length(n) for n in newell], [unit(n) for n in newell]
         side = {}
         for i, p in enumerate(idx):
@@ -130,7 +213,7 @@ class Sheets:
             j = side.get((b, a))
             if j is None:
                 raise NoFit
-            if a > b or chosen is not None and (a, b) in chosen:
+            if a > b or (a, b) in chosen:
                 continue
             f, g = (i, j) if area[i] >= area[j] else (j, i)
             if dot(normal[f], normal[g]) > 0.0 and all(
@@ -140,7 +223,8 @@ class Sheets:
         of = [_root(of, i) for i in range(len(idx))]
         polys = {}
         for i, r in enumerate(of):
-            polys.setdefault(r, []).append(i)
+            if idx[i]:
+                polys.setdefault(r, []).append(i)
         self.facets = {}
         for r, ps in polys.items():
             n = (0.0, 0.0, 0.0)
@@ -156,7 +240,7 @@ class Sheets:
         for (a, b), f in self.side.items():
             g = self.side[b, a]
             turn = math.acos(max(-1.0, min(1.0, dot(self.facets[f].n, self.facets[g].n))))
-            if turn > ANGLE_LIMIT if chosen is None else _key(a, b) in chosen:
+            if _key(a, b) in chosen:
                 self.cuts.add(_key(a, b))
             elif turn <= ANGLE_LIMIT:
                 smooth.add(_key(a, b))
@@ -172,17 +256,16 @@ class Sheets:
         for (a, b), f in sorted(self.side.items()):
             if _key(a, b) in smooth:
                 self.facets[f].inner.append((a, b))
-        self.loops, seen, corner, rim = {}, set(), set(), {}
+        self.smooth, self.loops, seen, rim = smooth, {}, set(), {}
         starts = sorted(e for e in self.side if _key(*e) not in smooth)
         for first in starts:
             if first in seen:
                 continue
             s, loop, e = self.of[self.side[first]], [], first
             while True:
-                if e in seen or (s, e[0]) in corner or self.of[self.side[e[1], e[0]]] == s:
-                    raise NoFit                  # a sheet that touches itself
+                if e in seen:
+                    raise NoFit
                 seen.add(e)
-                corner.add((s, e[0]))
                 loop.append(e[0])
                 e = self.round(e)[-1][1]
                 if e == first:
@@ -204,7 +287,7 @@ class Sheets:
             out.append((f, leave))
             e = leave[1], leave[0]
             g = self.side[e]
-            if self.of[g] != self.of[f] or _key(*e) in self.cuts:
+            if _key(*e) not in self.smooth:      # one sheet can lie on both sides of a cut
                 return out
             f = g
             if len(out) > 4096:
@@ -280,9 +363,58 @@ class Sheets:
 
     def pass_over(self, f, frame, e):
         g = self.side[e[1], e[0]]
-        if self.of[g] != self.of[f] or _key(*e) in self.cuts:
-            raise NoFit                          # through the old outline: the cut is too wide
+        if _key(*e) not in self.smooth:
+            raise NoFit
         return g, frame.then(self.over(f, g, e))
+
+
+    def nearest(self, e, x):
+        """The point of the line `e` that is nearest to `x`, and how far it is."""
+        a, d = self.co[e[0]], sub(self.co[e[1]], self.co[e[0]])
+        p = add(a, muls(d, max(0.0, min(1.0, dot(sub(x, a), d) / dot(d, d)))))
+        return p, length(sub(x, p))
+
+    def between(self, f, g, x, far):
+        """The lines from the facet `f` to the facet `g` of the same sheet, each at most `far` from
+        the point `x`: the way with the fewest lines."""
+        came, now = {f: None}, [f]
+        while g not in came:
+            after = []
+            for h in now:
+                for e in sorted(self.facets[h].inner):
+                    k = self.side[e[1], e[0]]
+                    if k not in came and self.nearest(e, x)[1] <= far:
+                        came[k] = e
+                        after.append(k)
+            if not after:
+                raise NoFit
+            now = after
+        out, h = [], g
+        while came[h] is not None:
+            out.append(came[h])
+            h = self.side[came[h]]
+        return out[::-1]
+
+    def tips_left(self, stay, lines):
+        """The points inside a sheet that the cut does not take away. A line between two points
+        goes over the new outline an odd number of times when it goes from what is left to what is
+        away. Each point of an outline is away, but for those of `stay`."""
+        near = {}
+        for f in self.facets.values():
+            for a, b in f.inner:
+                near.setdefault(a, []).append((b, len(lines.get(_key(a, b), ())) % 2 == 1))
+        tips = set(self.tips)
+        left = {v: v in stay for v in near if v not in tips}
+        now = sorted(left)
+        while now:
+            v = now.pop()
+            for q, odd in near.get(v, ()):
+                if q not in left:
+                    left[q] = left[v] ^ odd
+                    now.append(q)
+                elif left[q] != left[v] ^ odd:
+                    raise NoFit
+        return [v for v in self.tips if left.get(v, True)]
 
 
 class _Side:
@@ -296,7 +428,7 @@ class _Side:
 class Offset:
     """The new outlines of the sheets `s` for a cut of width `w` (`sheet.rs::offset`).
 
-    `nodes` holds `[point, normal]`, `at` the node of each `(sheet, old point)`, `over` the
+    `nodes` holds `[point, normal]`, `at` the node at the end of each edge of the old outlines, `over` the
     nodes where the new outline goes over a line between two facets, and `faces` the pieces
     of each facet that are left, as `(facet, [outline, holes…])`."""
 
@@ -362,7 +494,10 @@ class Offset:
             for x in range(m):
                 hij = live[x - 1], live[x], live[(x + 1) % m]
                 whole = long(*hij, 1.0)
-                if whole > eps:
+                # the frames round a point of a ball do not agree exactly, so there a very short
+                # step of a curve can come out the wrong way round: it goes away
+                step = sides[live[x]].smooth != [False, False] and s.tips and m > 3
+                if whole > (0.02 * w if step else eps):
                     continue
                 half = long(*hij, 0.5)
                 part = 1.0 - whole / (whole - half) * 0.5 if whole < half else 0.0
@@ -383,7 +518,7 @@ class Offset:
             i, j, k = live[x], live[(x + 1) % m], live[x]
             node = len(self.nodes)
             while True:
-                self.at[sheet, sides[k].e[1]] = node
+                self.at[sides[k].e] = node
                 k = (k + 1) % l
                 if k == j:
                     break
@@ -395,9 +530,10 @@ class Offset:
                     n = add(n, s.facets[f].n)
                 self.nodes[node] = s.co[v], unit(n)
                 self.stay.append((v, node))
+        starts, ends, overs = [], [], []         # the facet of the first and the last step of a side
         for x in range(m):
             h, i, j = live[x - 1], live[x], live[(x + 1) % m]
-            side, at, to = sides[i], corner[x - 1], corner[x]
+            side, at = sides[i], corner[x - 1]
             start, end = ahead(h, i).back().point(meet(h, i, 1.0)), meet(i, j, 1.0)
             f, frame, on = side.facet, Turn(), None
             if side.w != 0.0:
@@ -406,7 +542,6 @@ class Offset:
                 n = s.facets[f].n
                 if on is not None:
                     n = unit(add(n, s.facets[s.side[on[1], on[0]]].n))
-                    self.lines.setdefault(_key(*on), []).append(at)
                 self.nodes[at] = s.facets[f].solid(frame.back().point(start)), n
             way = _sub2(end, start)
             far = math.hypot(*way)
@@ -418,11 +553,14 @@ class Offset:
                 into = _cross2(run, d) / math.hypot(*run)
                 if into < -1e-9 or abs(into) <= 1e-9 and _dot2(run, d) < 0.0:
                     f, frame = s.pass_over(f, frame, on)
+            starts.append((f, on))
             done, over = 0.0, []
             while (hit := s.leave(f, frame, start, d, done, came, eps)) and hit[0] < far - eps:
                 done, e = hit
-                g, onward = s.pass_over(f, frame, e)
                 p = s.facets[f].solid(frame.back().point(_along(start, d, done)))
+                if _key(*e) not in s.smooth:
+                    raise Through(p)
+                g, onward = s.pass_over(f, frame, e)
                 node = len(self.nodes)
                 self.nodes.append((p, unit(add(s.facets[f].n, s.facets[g].n))))
                 self.pieces.setdefault(f, []).append((at, node))
@@ -432,14 +570,40 @@ class Offset:
                 f, frame, at = g, onward, node
                 if len(over) > 4096:
                     raise NoFit
+            ends.append((f, at))
+            overs.append(over)
+        # The way of a side ends in the facet where the next one starts, or beside it: the frames
+        # round a point of a ball do not agree exactly. Then the way goes over the lines between the
+        # two facets, beside the corner.
+        for x, over in enumerate(overs):
+            to, (f, at), (g, on) = corner[x], ends[x], starts[(x + 1) % m]
+            if on is not None and f != g and f in (s.side[on], s.side[on[1], on[0]]):
+                self.lines.setdefault(_key(*on), []).append(to)
+            else:
+                lines = s.between(f, g, self.nodes[to][0], 0.1 * w)
+                # the last line that the side went over, back again: it did not go over it
+                while lines and over and over[-1] in self.lines.get(_key(*lines[0]), ()):
+                    e, node = lines.pop(0), over.pop()
+                    f = s.side[e[1], e[0]]
+                    k = next(k for k, p in enumerate(self.pieces[f]) if p[1] == node)
+                    at = self.pieces[f].pop(k)[0]
+                    self.lines[_key(*e)].remove(node)
+                for e in lines:
+                    h, node = s.side[e[1], e[0]], len(self.nodes)
+                    self.nodes.append((s.nearest(e, self.nodes[to][0])[0],
+                                       unit(add(s.facets[f].n, s.facets[h].n))))
+                    self.pieces.setdefault(f, []).append((at, node))
+                    self.lines.setdefault(_key(*e), []).append(node)
+                    over.append(node)
+                    f, at = h, node
             self.pieces.setdefault(f, []).append((at, to))
             if over:
-                self.over[side.e] = over
+                self.over[sides[live[x]].e] = over
 
     def _facets(self):
         """Cut the new outlines at the lines between the facets."""
         s = self.s
-        for v in s.tips:
+        for v in s.tips_left({v for v, _ in self.stay}, self.lines):
             self.stay.append((v, len(self.nodes)))
             self.nodes.append((s.co[v], (0.0, 0.0, 0.0)))
         stay = dict(self.stay)
@@ -767,23 +931,63 @@ def _band(cut, near, far, what):
     return out
 
 
-def cut(co, idx, chosen, width, segs, tessellate):
-    """The mesh `(co, idx)` with a cut of `width` on the edges `chosen` (pairs of points), or on
-    each edge that turns by more than 40° when `chosen` is None. Return the `Cut`, and None or
-    `(largest width, edge middle, edge length)` where a straight edge limits the width. Raise
-    `NoFit` when the new outline does not fit. `tessellate` fills a face with holes."""
+def widest(s, w, search):
+    """`(offset, limit)` of the sheets `s` at the width `w`, or at the largest width below it that
+    fits (`sheet.rs::widest`). The limit is None at the whole width, else `(width, the ends of the
+    edge that vanishes, or the one point of a wall that has no room)`. `search` says to look for a
+    smaller width when no edge gives it."""
+    low, wide = None, w
+    for _ in range(2):
+        try:
+            return Offset(s, wide), low
+        except Narrow as e:
+            lim, a, b = e.args
+            low, wide = (lim, (a, b)), lim * (1.0 - 1e-4)
+        except (NoFit, Through):
+            break
+    if not search:
+        raise NoFit
+    # steps down to 1 % of the width, and then half steps back up
+    lo, hi, best, at = wide, wide, None, None
+    for k in range(40):
+        if best is None:
+            x = 0.8 * hi
+            if x < 0.01 * w:
+                raise NoFit
+        elif k > 30 or hi - lo < 1e-3 * hi:
+            break
+        else:
+            x = 0.5 * (lo + hi)
+        try:
+            best, lo = Offset(s, x), x
+        except NoFit:
+            hi = x
+        except Through as e:
+            hi, at = x, (e.args[0], e.args[0])
+        except Narrow as e:
+            hi, at = x, e.args[1:]
+    if best is None:
+        raise NoFit
+    return best, (lo, at)
+
+
+def cut(co, idx, chosen, width, segs, tessellate, patches=(), search=False):
+    """The mesh `(co, idx)` with a cut of `width` on the edges `chosen` (pairs of points). When
+    `chosen` is None, the cut takes each edge that turns by more than 40°, and the rest of its seam
+    in the normal field `patches`. Return the `Cut`, and None or `(built width, place, edge length)`
+    where the solid has no room for the whole width. Raise `NoFit` when the new outline does not
+    fit. `tessellate` fills a face with holes."""
+    idx = flip_needles(co, idx)
+    if chosen is None:
+        chosen = whole_seams(co, idx, sharp(co, idx), patches)
     s, narrow, w = Sheets(co, idx, chosen), None, width
     if not s.cuts:
         raise NoFit
-    try:
-        off = Offset(s, w)
-    except Narrow as e:
-        lim, a, b = e.args
-        narrow, w = (lim, muls(add(a, b), 0.5), length(sub(b, a))), lim * (1.0 - 1e-4)
-        try:
-            off = Offset(s, w)
-        except Narrow:
-            raise NoFit from None
+    off, low = widest(s, w, search)
+    if low is not None:
+        w, at = low
+        a, b = at or (None, None)
+        narrow = w, at and muls(add(a, b), 0.5), at and length(sub(b, a))
     out = Cut(s, off, segs)
     for f, loops in off.faces:
         what = "face", s.facets[f].polys[0]
@@ -805,23 +1009,21 @@ def _dress(out, w):
     """The strip of each cut edge and the fill of each corner (`bevel.rs::cut`, the rings)."""
     s, off, segs = out.s, out.off, out.segs
     ring, round_v = {}, {}
-    for sheet, loops in s.loops.items():
+    for loops in s.loops.values():
         for loop in loops:
             for k, v in enumerate(loop):
                 a, b = loop[k - 1], loop[(k + 1) % len(loop)]
                 if _key(v, b) in s.cuts:
-                    round_v.setdefault(v, {})[a] = sheet, b  # the sheet between `a` and `b`
+                    round_v.setdefault(v, {})[a] = off.at[a, v], b  # its new corner between `a` and `b`
 
-    def node(sheet, v):
-        return off.at[sheet, v]
     cycles = {}
     for v in sorted(round_v):
         steps = round_v[v]
         first = at = min(steps)
         cyc = []
         while True:
-            sheet, at = steps[at]
-            cyc.append((sheet, at))              # a sheet, and the edge that leaves `v` from it
+            node, at = steps[at]
+            cyc.append((node, at))               # a new corner, and the edge that leaves `v` from it
             if at == first:
                 break
             if len(cyc) > len(steps):
@@ -833,15 +1035,13 @@ def _dress(out, w):
     for v, cyc in cycles.items():
         if len(cyc) != 2:
             fills.append(v)
-            for k, (sheet, q) in enumerate(cyc):
-                other = cyc[(k + 1) % len(cyc)][0]
-                i, j = node(sheet, v), node(other, v)
+            for k, (i, q) in enumerate(cyc):
+                j = cyc[(k + 1) % len(cyc)][0]
                 (p0, n0), (p1, n1) = off.nodes[i], off.nodes[j]
                 ring[v, q] = [i] + [out.point(arc_point(p0, p1, n0, n1, x / segs))
                                     for x in range(1, segs)] + [j]
             continue
-        (one, q0), (two, q1) = cyc
-        i, j = node(one, v), node(two, v)
+        (i, q0), (j, q1) = cyc
         (p0, n0), (p1, n1) = off.nodes[i], off.nodes[j]
         sides = [(unit(sub(s.co[q0], s.co[v])), s.facets[s.side[v, q0]].n, s.facets[s.side[q0, v]].n),
                  (unit(sub(s.co[q1], s.co[v])), s.facets[s.side[q1, v]].n, s.facets[s.side[v, q1]].n)]
@@ -870,10 +1070,10 @@ def _dress(out, w):
     for v in fills:
         cyc = cycles[v]
         loop = []
-        for sheet, q in cyc:
+        for _, q in cyc:
             loop += ring[v, q][:-1]
         loop.reverse()
-        tips = [(out.co[node(sheet, v)], off.nodes[node(sheet, v)][1]) for sheet, _ in cyc]
+        tips = [(out.co[i], off.nodes[i][1]) for i, _ in cyc]
         _corner(out, v, loop, tips, w)
 
 
