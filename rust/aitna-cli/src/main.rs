@@ -2895,14 +2895,26 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
         );
     }
     if b["memory"].as_u64() > b["memory_limit"].as_u64() {
-        held += if bake.get("requested_sizes").is_some() || bake["mode"] == "exact" {
+        let other = b["other_memory"].as_u64();
+        held += if b["requested_memory"].is_u64() && other > b["memory_limit"].as_u64() {
+            "; that is over the budget: the images and the repeating patterns alone need more, and the export keeps their size"
+        } else if bake.get("requested_sizes").is_some() || bake["mode"] == "exact" {
             "; that is over the budget, because the export keeps the sizes that you gave"
         } else {
             "; that is over the budget: the pictures cannot be smaller"
         };
     }
+    // a memory that a person gives is for the whole model
+    let (what, share) = match b["requested_memory"].as_u64() {
+        Some(_) if mb("other_memory") > 0.0 => (
+            "textures",
+            format!(" ({:.1} MB of them are images and repeating patterns)", mb("other_memory")),
+        ),
+        Some(_) => ("textures", String::new()),
+        None => ("textures of solid patterns", String::new()),
+    };
     Some(format!(
-        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+        "{what}: {:.0} of {:.0} MB of graphics memory{share}, about {:.1} of {:.0} MB in the \
          file, {:.1} s to bake{held}",
         mb("memory"),
         mb("memory_limit"),
