@@ -581,8 +581,8 @@ before an IDENT. In the AST the lines of a step with no name stand in the body b
 clip has the name `step K of NAME`, which no source can write. Meaning: operational semantics §9.3.3.
 
 ```
-rangeset_stmt     ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
-rangeset_axis      ::= IDENT ( 'over' range | '=' expr )?
+rangeset_stmt  ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis  ::= IDENT ( 'over' range | '=' expr )?
 ```
 
 **`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
