@@ -827,7 +827,7 @@ swap-storming), not in-process — a stuck C call can't be interrupted from Pyth
 - **Charts read the ORIGINAL analytic host** (pre-relief, from `env.cache`) so
   multi-mark order is irrelevant; **seats RIDE the relief** (sampled after the
   relief pass, offset onto the relieved surface). Single-source epsilon
-  `geo.COINCIDENCE_EPS_FRAC` feeds BOTH the seat lift and the relief sink floor.
+  `geo.COINCIDENCE_EPS_FRAC` feeds the relief sink floor.
 
 ### Charts are HOST-LOCAL — never pre-rotate a charted host
 
@@ -7868,3 +7868,16 @@ the reader, with no error when the reader has that name too.
 
 A module has no name of its own, because two files can give it two aliases. `Module::id` is the address of its
 statements, and `eval::module_path` finds the aliases that lead to it.
+
+## A patch of the normal field can be a guess (2026-12-31)
+
+A facet with a recorded patch looks like proof that the surface is curved there. It is no proof after `shade::crease`. A hull of two
+round posts has a flat side that touches the round ends, and `crease` blends its corner normals with theirs. So the flat side has a
+patch too, and a filter that skips "curved" facets loses the one face that the author wants. `Patch::guess` marks what `crease` made,
+and `shade::curved` reads only the exact patches (AF-311).
+
+## The length of the buffer was the length before the clips (2026-12-31)
+
+`build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
+a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
+shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.

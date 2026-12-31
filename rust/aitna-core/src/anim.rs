@@ -42,7 +42,7 @@ use std::path::Path;
 use crate::compile::Params;
 use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
-use crate::dof_reach::{part_reach, PartReach};
+use crate::dof_reach::{part_reach, PartReach, Slim};
 use crate::easing::{self, Ease};
 use crate::eval::Env;
 use crate::ir::{AssetIR, JointNode};
@@ -928,7 +928,11 @@ pub struct PhaseMemo {
     alone: BTreeSet<String>,
     /// Per channel, the shape without the statements that no joint needs
     /// ([`crate::dof_reach::joints_only`]). `None` where the full shape is compiled.
-    slim: HashMap<String, Option<Vec<Stmt>>>,
+    slim: HashMap<String, Option<Slim>>,
+    /// The channels whose slim shape gave the rests of a second full compile.
+    proved: BTreeSet<String>,
+    /// Per channel, that second value and its rests, until the slim shape gives them.
+    proof: HashMap<String, (f64, HashMap<String, f64>)>,
     /// Per channel, a value and the rests of a FULL compile there. Each compile of a
     /// `slim` body gives them again, or the body is not used.
     known: HashMap<String, Known>,
@@ -939,7 +943,10 @@ pub struct PhaseMemo {
     /// The shape without the parts that no channel reaches
     /// ([`crate::dof_reach::parts_only`]), and its compile at rest. `Some(None)` where the
     /// full shape is compiled.
-    slim_parts: Option<Option<(Vec<Stmt>, AssetIR)>>,
+    slim_parts: Option<Option<(Slim, AssetIR)>>,
+    /// The candidate for `slim_parts`, its compile at rest, and the bindings of `full`
+    /// that it must still give again.
+    trial: Option<(Slim, AssetIR, Vec<Binding>)>,
     /// What the clock of an instance ([`Clock`]) can change other than through a joint.
     clocks: HashMap<String, PartReach>,
     /// The most morph targets that a part gets. 0 leaves the motion of a shape out, and the
@@ -995,6 +1002,29 @@ impl PhaseMemo {
         self.known.entry(channel.to_string()).or_insert_with(known);
     }
 
+    fn slim_of(&mut self, a: &PhaseArgs<'_>, channel: &str) -> Option<&Slim> {
+        let slim = self.slim.entry(channel.to_string());
+        slim.or_insert_with(|| crate::dof_reach::joints_only(a.body, a.program, &[channel])).as_ref()
+    }
+
+    /// The second full compile that [`PhaseMemo::slim_step`] compares. `false` where the
+    /// slim shape needs none, or the memo has it.
+    fn proof_step(&mut self, a: &PhaseArgs<'_>, channel: &str, new: &[f64]) -> bool {
+        if self.proved.contains(channel)
+            || self.proof.contains_key(channel)
+            || !self.known.contains_key(channel)
+            || !self.slim_of(a, channel).is_some_and(|s| s.touches)
+        {
+            return false;
+        }
+        let v = new[new.len() * 3 / 8];
+        let Ok(mut rests) = compile_rests(a, a.body, a.program, channel, &[v]) else {
+            return false;
+        };
+        self.proof.insert(channel.to_string(), (v, rests.remove(0)));
+        true
+    }
+
     /// The rests at `new` from ONE compile of the joints alone, with the signatures when
     /// `signed`. `None` where only the full shape can answer.
     #[allow(clippy::type_complexity)]
@@ -1005,21 +1035,33 @@ impl PhaseMemo {
         new: &[f64],
         signed: bool,
     ) -> Option<(Vec<HashMap<String, f64>>, Vec<u64>)> {
+        self.slim_of(a, channel);
         let known = self.known.get(channel)?;
-        let slim = self.slim.entry(channel.to_string()).or_insert_with(|| {
-            crate::dof_reach::joints_only(a.body, a.program, &[channel])
-        });
-        let body = slim.as_ref()?;
-        let values: Vec<f64> = std::iter::once(known.value).chain(new.iter().copied()).collect();
-        let run = || compile_rests(a, body, channel, &values);
+        let slim = self.slim.get_mut(channel)?;
+        let cut = slim.as_ref()?;
+        // A channel that also shapes the geometry can move an anchor away from the rest pose.
+        let proof = match cut.touches && !self.proved.contains(channel) {
+            true => Some(self.proof.get(channel)?),
+            false => None,
+        };
+        let known_at = proof.iter().map(|p| p.0);
+        let values: Vec<f64> =
+            std::iter::once(known.value).chain(known_at).chain(new.iter().copied()).collect();
+        let proofs = values.len() - new.len();
+        let run = || compile_rests(a, &cut.body, &cut.program, channel, &values);
         let (rests, branches) = match signed {
-            true => crate::branch::record(new.len(), run),
+            true => crate::branch::record(values.len() - 1, run),
             false => (run(), Vec::new()),
         };
         match rests {
-            Ok(mut rests) if rests.len() == values.len() && rests[0] == known.rests => {
-                rests.remove(0);
-                Some((rests, branches))
+            Ok(mut rests)
+                if rests.len() == values.len()
+                    && rests[0] == known.rests
+                    && proof.is_none_or(|p| rests[1] == p.1) =>
+            {
+                self.proved.insert(channel.to_string());
+                rests.drain(..proofs);
+                Some((rests, branches.into_iter().skip(proofs - 1).collect()))
             }
             _ => {
                 // The full compile that follows gives a value to compare again.
@@ -1055,6 +1097,9 @@ impl PhaseMemo {
             return Ok(false);
         }
         if !self.alone.contains(channel) {
+            if self.proof_step(a, channel, &new) {
+                return Ok(true);
+            }
             if let Some((rests, branches)) = self.slim_step(a, channel, &new, signed) {
                 for (i, (v, r)) in new.iter().zip(rests).enumerate() {
                     let key = (channel.to_string(), v.to_bits());
@@ -1068,7 +1113,7 @@ impl PhaseMemo {
         }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        let compile = |values: &[f64]| compile_rests(a, a.body, channel, values);
+        let compile = |values: &[f64]| compile_rests(a, a.body, a.program, channel, values);
         if !signed {
             let rests = compile(&new[..n])?;
             if rests.len() < n {
@@ -1119,12 +1164,13 @@ impl PhaseMemo {
 fn compile_rests(
     a: &PhaseArgs<'_>,
     body: &[Stmt],
+    program: &[Stmt],
     channel: &str,
     values: &[f64],
 ) -> Result<Vec<HashMap<String, f64>>, String> {
     let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
     crate::compile::joint_rests_begin(
-        a.shape, body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
+        a.shape, body, a.src, a.source, a.params, program, a.base_dir, a.resolver, channel, &values,
     )
 }
 
@@ -1184,12 +1230,12 @@ impl Curves {
         }
         let names: Vec<&str> = at.iter().map(|(n, _)| n.as_str()).collect();
         let slim = crate::dof_reach::joints_only(a.body, a.program, &names);
-        let body = slim.as_deref().unwrap_or(a.body);
+        let (body, program) = slim.as_ref().map_or((a.body, a.program), |s| (&s.body, &s.program));
         let compile = |nums: Vec<crate::exactnum::Num>| {
             let mut params = a.params.clone();
             params.extend(at.iter().map(|(n, _)| n.clone()).zip(nums));
             crate::compile::compile_static_with_params(
-                a.shape, body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+                a.shape, body, a.src, a.source, &params, program, a.base_dir, a.resolver,
             )
         };
         let (traced, tape) = link::trace_all(&at, compile);
@@ -1485,6 +1531,7 @@ impl PhaseMemo {
             self.parts.clear();
             self.full.clear();
             self.slim_parts = None;
+            self.trial = None;
         }
         self.morphs = morphs;
     }
@@ -1502,20 +1549,15 @@ impl PhaseMemo {
         if missing.is_empty() { Ok(found.into_iter().flatten().collect()) } else { Err(Missing(missing)) }
     }
 
-    /// The compile that [`Missing`] asks for.
+    /// Run ONE compile toward the one that [`Missing`] asks for. While the slim shape is on
+    /// trial, the compile is of the trial, and the caller asks for `at` again.
     fn take_parts(&mut self, a: &PhaseArgs<'_>, rest: &AssetIR, at: Binding) {
-        if self.slim_parts.is_none() && self.full.len() >= PROOFS {
-            // A still part proves nothing, so wait for a part that moves.
-            let full = std::mem::take(&mut self.full);
-            if full.iter().any(|b| self.parts[&parts_key(b)].parts().next().is_some()) {
-                self.slim_parts = Some(self.prove_slim(a, rest, &full));
-            } else {
-                self.full = full;
-            }
+        if self.slim_parts.is_none() && self.try_slim(a) {
+            return;
         }
         let snap = match &self.slim_parts {
-            Some(Some((body, rest))) => compile_parts(a, body, rest, &at, self.morphs > 0),
-            _ => compile_parts(a, a.body, rest, &at, self.morphs > 0),
+            Some(Some((s, rest))) => compile_parts(a, &s.body, &s.program, rest, &at, self.morphs > 0),
+            _ => compile_parts(a, a.body, a.program, rest, &at, self.morphs > 0),
         };
         self.parts.insert(parts_key(&at), snap);
         if self.slim_parts.is_none() {
@@ -1523,25 +1565,49 @@ impl PhaseMemo {
         }
     }
 
-    /// The slim body, when it says the same about the parts as each full compile at `full`.
-    fn prove_slim(&self, a: &PhaseArgs<'_>, full_rest: &AssetIR, full: &[Binding]) -> Option<(Vec<Stmt>, AssetIR)> {
+    /// Run one compile of the trial of the slim shape. The memo uses that shape when it says
+    /// the same about the parts as each full compile. `false` where there is nothing to try.
+    fn try_slim(&mut self, a: &PhaseArgs<'_>) -> bool {
+        if let Some((s, rest, mut left)) = self.trial.take() {
+            let same = left.pop().is_none_or(|b| {
+                compile_parts(a, &s.body, &s.program, &rest, &b, self.morphs > 0) == self.parts[&parts_key(&b)]
+            });
+            match (same, left.is_empty()) {
+                (true, false) => self.trial = Some((s, rest, left)),
+                (true, true) => self.slim_parts = Some(Some((s, rest))),
+                (false, _) => self.slim_parts = Some(None),
+            }
+            return true;
+        }
+        // `parts_only` reads the params of this shape, and a clock moves parts too.
+        if !self.clocks.is_empty() {
+            self.slim_parts = Some(None);
+            return false;
+        }
+        // A still part proves nothing, so wait for a part that moves.
+        let moves = |b: &Binding| self.parts[&parts_key(b)].parts().next().is_some();
+        if self.full.len() < PROOFS || !self.full.iter().any(moves) {
+            return false;
+        }
+        let mut left = std::mem::take(&mut self.full);
+        left.drain(..left.len().saturating_sub(2 * PROOFS));
         let animated = |st: &'_ Stmt| match &st.kind {
             StmtKind::Animate { name, .. } => Some(name.clone()),
             _ => None,
         };
         let names: Vec<String> = a.body.iter().filter_map(animated).collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        if !full_rest.clocks.is_empty() {
-            return None;
+        let Some(s) = crate::dof_reach::parts_only(a.body, a.program, &names) else {
+            self.slim_parts = Some(None);
+            return false;
+        };
+        match crate::compile::compile_static_with_params(
+            a.shape, &s.body, a.src, a.source, a.params, &s.program, a.base_dir, a.resolver,
+        ) {
+            Ok(rest) => self.trial = Some((s, rest, left)),
+            Err(_) => self.slim_parts = Some(None),
         }
-        let body = crate::dof_reach::parts_only(a.body, &names)?;
-        let rest = crate::compile::compile_static_with_params(
-            a.shape, &body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
-        )
-        .ok()?;
-        let tests = full.iter().rev().take(2 * PROOFS);
-        let same = |b: &Binding| compile_parts(a, &body, &rest, b, self.morphs > 0) == self.parts[&parts_key(b)];
-        tests.clone().all(same).then_some((body, rest))
+        true
     }
 
     /// Run `f` until it has each compile that it asks for.
@@ -1557,8 +1623,8 @@ impl PhaseMemo {
                 Ok(v) => return v,
                 Err(Missing(all)) => {
                     for at in all {
-                        if !self.parts.contains_key(&parts_key(&at)) {
-                            self.take_parts(a, rest, at);
+                        while !self.parts.contains_key(&parts_key(&at)) {
+                            self.take_parts(a, rest, at.clone());
                         }
                     }
                 }
@@ -1571,6 +1637,7 @@ impl PhaseMemo {
 fn compile_parts(
     a: &PhaseArgs<'_>,
     body: &[Stmt],
+    program: &[Stmt],
     rest: &AssetIR,
     at: &Binding,
     shapes: bool,
@@ -1580,7 +1647,7 @@ fn compile_parts(
         params.insert(name.clone(), crate::exactnum::Num::from(*v));
     }
     let ir = crate::compile::compile_static_with_params(
-        a.shape, body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
+        a.shape, body, a.src, a.source, &params, program, a.base_dir, a.resolver,
     );
     // The rest pose compiles, so a refusal here costs this motion and not the clip.
     ir.map_or_else(|_| Snapshot::broken(), |ir| part_motion::snapshot(rest, &ir, shapes))

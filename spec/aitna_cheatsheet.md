@@ -435,7 +435,9 @@ edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) →
                                   with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
-                                  base-plate TOP, the seam floor, without the base's sides)
+                                  base-plate TOP, the seam floor, without the base's sides). As geometry
+                                  (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
+                                  and no match is `E-ARG`. A `finish` takes each facet within 33°.
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
@@ -524,7 +526,7 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 
 One array makes at most 10000 copies, the arrays inside it included. More is `E-ARG`.
 A count is a whole number, and nothing rounds it: `count: length / pitch` and `count: n / 2` are E-ARG. Write
-`floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole. A helper `fn` whose result is
+`floor(length / pitch)` or `ceil(…)`. `+ - *`, `min`, `max`, `mod` and `abs` of counts are whole, and so is `v.x` of `(2, 0.5, 0)`. A helper `fn` whose result is
 used as a count declares it: `fn when(a: index, k: index): count = max(0, 1 - abs(a - k))`, and not `: Scalar`.
 A `fn` may call itself only under a count that comes to 0:
 `map(count: min(n, 1)) of { i: index -> tree(n - 1) }`. Definitions nest at most 256 deep.
@@ -2449,7 +2451,8 @@ x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → s
 so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index -> … }` for
 per-copy variation: `cube(rand(0.1, 0.25, i, 2)) |> move((rand(-0.5, 0.5, i, 0), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
-NOT an animatable channel.
+NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
+and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
 **Mesh quality is a RENDER flag, not source.** `blender -P render.py -- FILE OUT
 --quality preview|standard|fine [--tess-scale F]` (and `transpile.py`'s
