@@ -6741,7 +6741,10 @@ corpus file has one.
 
 **Kind:** wrong direction, silent · both kernels · found with AF-305 (2026-12-30)
 
-**STATUS — OPEN.**
+**STATUS — REPAIRED (2026-12-30).** Each curve takes an uneven scale exactly. An `Arc` holds the ellipse in its `u` and
+`v`, and the wire says so (9.0). `@ t`, a length, a `travel` joint and the split of a `loft` section read the ellipse.
+Where a path turns back, as `catmull([a, b, a])` does at `b`, its speed is zero. The follower stood upright there for one
+instant. Its direction there is now the direction of the path.
 
 ```aitna
 s = shape {
@@ -6751,15 +6754,10 @@ s = shape {
 }
 ```
 
-`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece holds an ellipse, so
-`baked_pieces` writes 48 `Line`s, and `@ t` reads the same polyline. The car is up to 0.12 rad (6.8°) from the direction
-of the ellipse, and its origin is up to 4.3 mm away on a rail of 2 m by 4 m. More keys do not help, and no message says so.
+`circle(r) |> scale((1, k, 1))` is the ellipse rail that the cheatsheet teaches. No piece held an ellipse, so
+`baked_pieces` wrote 48 `Line`s, and `@ t` read the same polyline. The car was up to 0.12 rad (6.8°) from the direction
+of the ellipse, and its origin was up to 4.3 mm away on a rail of 2 m by 4 m. More keys did not help, and no message said so.
 `W-RAIL-SCALE` covers only a scale of the whole instance.
-
-**Proposed fix.** `QuadBez` and `Cubic` are closed under every affine map, so bake them exactly: their control
-points take the matrix. Only the `Arc` needs a new form. Let an `Arc` hold a `u` and a `v` that are not
-orthonormal. That is an ellipse, `piece_point` already evaluates it, and only its length needs the quadrature of `Cubic`.
-The wire keeps its shape and gets a wider meaning, so it needs a ruling.
 
 ## AF-307 — the end face of a swept tube leans by half of one segment
 

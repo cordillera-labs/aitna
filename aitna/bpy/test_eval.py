@@ -6058,7 +6058,7 @@ def test_exact_curve():
        C.GL5_NODES[0] == -C.GL5_NODES[4] and C.GL5_NODES[1] == -C.GL5_NODES[3]
        and C.GL5_NODES[2] == 0.0, repr(C.GL5_NODES))
 
-    # --- the §E.6 gate --------------------------------------------------------
+    # --- the carried transform --------------------------------------------------------
     rot = G.Mat4.rot("z", 0.7)
     ok("exact: a rotation is a similarity of scale 1",
        abs(C.similarity_scale(rot) - 1.0) < 1e-15, repr(C.similarity_scale(rot)))
@@ -6071,12 +6071,20 @@ def test_exact_curve():
     nonu = G.Mat4.scale((1.0, 2.0, 1.0))
     ok("exact: a NON-uniform scale is not a similarity",
        C.similarity_scale(nonu) is None, repr(C.similarity_scale(nonu)))
-    ok("exact: §E.6 — a CURVED piece under a non-uniform scale refuses the "
-       "exact read (an ellipse has no piece kind)",
-       C.exact_read(([circ], nonu)) is None)
-    ok("exact: §E.6 — an all-LINE piece list passes under one (a line is closed "
-       "under every affine map)",
-       C.exact_read(([line], nonu)) is not None)
+    # AF-306: every kind is closed under an uneven scale
+    oval = C.PathRead.of(([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, 2 * math.pi)], nonu))
+    ok("exact: a circle under an uneven scale has the length of the ellipse, 8·E(3/4)",
+       abs(oval.total - 9.688448220547675) < 1e-11, repr(oval.total))
+    ok("exact: `@ t` of that ellipse is on it, and its tangent too", all(
+        abs(p[0] ** 2 + p[1] ** 2 / 4 - 1) < 1e-12 and abs(d[0] * p[0] + d[1] * p[1] / 4) < 1e-12
+        for p, d in (oval.at(k / 16) for k in range(16))))
+    back = C.PathRead.of(([G.Cubic(*c) for c in _pm.catmull_pieces([(0, 0, 0), (1, 0, 0), (0, 0, 0)])], IDENT))
+    ok("exact: where a path turns back, the tangent is on the path",
+       back.at(0.5) == ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)), repr(back.at(0.5)))
+    cub = G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
+    ok("exact: a cubic under an uneven scale stays a cubic",
+       C.transform_pieces([cub], nonu) == [G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                                   (0.0, 2.0, 0.0), (0.0, 0.0, 1.0), (1.0, 2.0, 1.0))])
     ok("exact: a value with NO pieces refuses the exact read",
        C.exact_read(([], IDENT)) is None and C.exact_read(None) is None)
     # …and the length under a uniform scale is exactly s times the local one
