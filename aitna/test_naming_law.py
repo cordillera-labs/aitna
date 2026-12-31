@@ -423,6 +423,10 @@ class Program:
                     # the annotation sets the unit of the DOF (cheatsheet, UNITS
                     # BY SORT); without the `let` it is lost
                     continue
+                if st.ann and "slide:dof_expr" in u.path:
+                    # the same in a formula: `blink * lift` is a distance, and
+                    # `blink * 0.36` is a ratio, a fraction of the rail
+                    continue
                 if st.ann and st.ann.lower() in ("distance", "length") \
                         and names_in(st.expr) & cardinals:
                     # `let wide: distance = n` is a conversion: `cube(n)` is an error
