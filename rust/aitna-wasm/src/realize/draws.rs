@@ -1080,7 +1080,9 @@ mod tests {
             let mut doc = plain.clone();
             f(&mut doc);
             let glb = container(&doc, bin.clone());
-            merge_draws(&glb, MergeLevel::All, &names, &BTreeSet::new()).unwrap().draws[1]
+            merge_draws(&glb, MergeLevel::All, &names, &BTreeSet::new())
+                .unwrap()
+                .draws[1]
         };
         assert_eq!(draws(&|_| {}), 1);
         for (what, f) in [
