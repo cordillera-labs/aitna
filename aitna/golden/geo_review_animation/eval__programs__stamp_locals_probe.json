@@ -28,15 +28,20 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "c_map",
-          "d_cycle",
-          0.03961751179921276
-        ],
-        [
           "a_lets",
           "c_map",
           0.013044822903214777
-        ],
+        ]
+      ],
+      "parts": [
+        "a_lets",
+        "c_map"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
         [
           "a_lets",
           "d_cycle",
@@ -45,6 +50,20 @@
       ],
       "parts": [
         "a_lets",
+        "d_cycle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "c_map",
+          "d_cycle",
+          0.03961751179921276
+        ]
+      ],
+      "parts": [
         "c_map",
         "d_cycle"
       ],

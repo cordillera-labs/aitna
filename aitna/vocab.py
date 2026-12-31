@@ -58,9 +58,19 @@ def joint_kind_words():
 # byte-exactness contract (DECISIONS, ruling Q-e). `sqrt` and `deg` stay on
 # `math` — `sqrt` is a correctly-rounded hardware instruction and `deg` is one
 # multiplication. `turns(q)` is one multiplication by the f64 `tau`.
+def _in_domain(f):
+    """`f` with an error where it has no value: `fmath` gives NaN, as the C library does."""
+    def g(x):
+        y = f(x)
+        if y != y:
+            raise ValueError("math domain error")
+        return y
+    return g
+
+
 MATH1 = {
     "cos": fmath.cos, "sin": fmath.sin, "tan": fmath.tan,
-    "asin": fmath.asin, "acos": fmath.acos, "atan": fmath.atan,
+    "asin": _in_domain(fmath.asin), "acos": _in_domain(fmath.acos), "atan": fmath.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
     "turns": lambda q: q * math.tau,
     # `floor`/`ceil` round toward -inf / +inf — EXACT on a double, so they stay on
@@ -135,13 +145,22 @@ class Signature(NamedTuple):
     blocks: tuple = ()       # `head(…) <word> { … }`
     form: str = ""           # the legal form that a message shows
     either: tuple = ()       # sets of names that give ONE value: a call takes one name of a set
+    distances: tuple = ()    # the operands (by index) and names that are a distance or a place
 
 
-def _sig(operands="", options="", clauses="", blocks="", form="", either=""):
+def _sig(operands="", options="", clauses="", blocks="", form="", either="", d=""):
+    # `d` lists the distances: a name, or the index of an operand with no name
     # `_` stands for an operand with no name
     ops = tuple(o.replace("_", "", 1) if o[0] == "_" else o for o in operands.split())
     return Signature(ops, tuple(options.split()), tuple(clauses.split()),
-                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()))
+                     tuple(blocks.split()), form, tuple(tuple(g.split("|")) for g in either.split()),
+                     tuple(_slots(ops, d.split())))
+
+
+def _slots(ops, d):
+    """`d` with the index of each named operand beside its name: a call gives it either way."""
+    names = [o.rstrip("?") for o in ops]
+    return [str(names.index(k)) for k in d if k in names] + d
 
 
 _LAY = "at facing by"
@@ -151,38 +170,43 @@ _LAY = "at facing by"
 # the first operand.
 SIGNATURES = {
     # solids
-    "cube": _sig("size", form="`cube(1)`"),
-    "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`"),
-    "cyl": _sig("radius height", form="`cyl(0.5, 1)`"),
-    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`"),
-    "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`"),
-    "sphere": _sig("radius", form="`sphere(0.5)`"),
-    "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`"),
+    "cube": _sig("size", form="`cube(1)` or `cube((1, 2, 3))`", d="size"),
+    "box": _sig("min max", form="`box((0, 0, 0), (1, 1, 1))`", d="min max"),
+    "cyl": _sig("radius height", form="`cyl(0.5, 1)`", d="radius height"),
+    "cone": _sig("radius_base height radius_top?", form="`cone(0.5, 1)`",
+                d="radius_base height radius_top"),
+    "prism": _sig("sides radius height", form="`prism(6, 0.5, 1)`", d="radius height"),
+    "sphere": _sig("radius", form="`sphere(0.5)`", d="radius"),
+    "halfspace": _sig("_?", "normal at", form="`halfspace(normal: (0, 0, 1), at: (0, 0, 0))`", d="at"),
     # flat regions
-    "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`"),
-    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`"),
-    "square": _sig("size", clauses="on", form="one side: `square(1)`"),
-    "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`"),
-    "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`"),
+    "disc": _sig("radius", clauses="on", form="one radius: `disc(0.5)`", d="radius"),
+    "quad": _sig("width height?", clauses="on", form="a width and a height: `quad(1, 0.6)`",
+                d="width height"),
+    "square": _sig("size", clauses="on", form="one side: `square(1)`", d="size"),
+    "plane": _sig("size?", "normal at", form="`plane(1)` or `plane(normal: (0, 0, 1))`", d="size at"),
+    "ngon": _sig("sides radius", clauses="on", form="a side count and a radius: `ngon(6, 0.5)`",
+                d="radius"),
     "polygon": _sig("_", clauses="on",
-                    form="ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`"),
+                    form="ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`", d="0"),
     "annulus": _sig("inner outer", clauses="on",
-                    form="an inner and an outer radius: `annulus(0.2, 0.4)`"),
+                    form="an inner and an outer radius: `annulus(0.2, 0.4)`", d="inner outer"),
     "sector": _sig("radius a0? a1?", clauses="on",
-                   form="a radius and two angles: `sector(0.5, 0, pi)`"),
+                   form="a radius and two angles: `sector(0.5, 0, pi)`", d="radius"),
     # paths and anchors
-    "circle": _sig("radius", form="one radius: `circle(0.5)`"),
-    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`"),
-    "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`"),
+    "circle": _sig("radius", form="one radius: `circle(0.5)`", d="radius"),
+    "rect": _sig("width height?", form="a width and a height: `rect(1, 0.6)`", d="width height"),
+    "segment": _sig("_ _", form="two points: `segment((0, 0, 0), (0, 0, 1))`", d="0 1"),
     "arc": _sig("center radius a0 a1",
-                form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`"),
+                form="a center, a radius and two angles: `arc((0, 0, 0), 0.5, 0, pi)`", d="center radius"),
     "elbow": _sig("", "from via to fillet",
-                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`"),
-    "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`"),
-    "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`"),
-    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`"),
-    "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`"),
-    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal"),
+                  form="its points by name: `elbow(from: a, via: b, to: c, fillet: 0.1)`",
+                 d="from via to fillet"),
+    "polyline": _sig("_", form="ONE list of points: `polyline([a, b])`", d="0"),
+    "catmull": _sig("_", form="ONE list of points: `catmull([a, b])`", d="0"),
+    "point": _sig("_ _? _?", form="three numbers or ONE vector: `point(0, 0, 0)`", d="0 1 2"),
+    "frame": _sig("origin?", "normal up", form="`frame(origin: p, normal: n)`", d="origin"),
+    "pivot": _sig("origin?", "about normal", form="`pivot(p, about: v)`", either="about|normal",
+                 d="origin"),
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
@@ -200,65 +224,71 @@ SIGNATURES = {
     # one shape from others
     "group": _sig("_", form="ONE list: `group([a, b])`"),
     "hull": _sig("_ *", "flat", form="shapes, paths or points: `hull(a, b)` or `hull([a, b])`"),
-    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`"),
-    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`"),
+    "weld": _sig("_ *", "fillet", form="`weld(a, b)` or `weld([a, b], fillet: 0.1)`", d="fillet"),
+    "fuse": _sig("_ *", "fillet", form="`fuse(a, b)` or `fuse([a, b], fillet: 0.1)`", d="fillet"),
     "bridge": _sig("_ _", form="two solids: `bridge(a, b)`"),
     "smoothmin": _sig("_ _", "k",
-                      form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one"),
+                      form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
     "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
     "double_sided": _sig("_", "front back", form="ONE surface: `s |> double_sided`"),
-    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`"),
-    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`"),
-    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`"),
-    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`"),
+    "extrude": _sig("_ height", form="a profile and one height: `p |> extrude(0.2)`", d="height"),
+    "thicken": _sig("_ thickness?", form="a surface and one thickness: `s |> thicken(0.04)`",
+                   d="thickness"),
+    "shell": _sig("_ thickness?", form="a solid and one thickness: `s |> shell(0.04)`", d="thickness"),
+    "offset": _sig("_ distance?", form="a shape and one distance: `s |> offset(0.02)`", d="distance"),
     "revolve": _sig("_ angle?", form="a profile and one angle: `p |> revolve(tau)`"),
     "round": _sig("_ _?", "radius fillet",
-                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet"),
+                  form="a shape and one radius: `s |> round(0.02)`", either="radius|fillet",
+                 d="1 radius fillet"),
     "bevel": _sig("_ _?", "radius fillet segments cuts",
-                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts"),
+                  form="a shape and one width: `s |> bevel(0.02)`", either="radius|fillet segments|cuts",
+                 d="1 radius fillet"),
     # transforms
-    "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`"),
+    "move": _sig("_ _", form="ONE vector: `s |> move((1, 0, 0))`", d="1"),
     "scale": _sig("_ _", form="one factor or ONE vector: `s |> scale(2)`"),
-    "rotx": _sig("_ _", "about", form="one angle: `s |> rotx(pi / 2)`"),
-    "roty": _sig("_ _", "about", form="one angle: `s |> roty(pi / 2)`"),
-    "rotz": _sig("_ _", "about", form="one angle: `s |> rotz(pi / 2)`"),
-    "rotate": _sig("_ _ _", "about", form="an angle and an axis vector: `s |> rotate(pi / 2, (0, 0, 1))`"),
+    "rotx": _sig("_ _", "about", form="one angle: `s |> rotx(pi / 2)`", d="about"),
+    "roty": _sig("_ _", "about", form="one angle: `s |> roty(pi / 2)`", d="about"),
+    "rotz": _sig("_ _", "about", form="one angle: `s |> rotz(pi / 2)`", d="about"),
+    "rotate": _sig("_ _ _", "about", form="an angle and an axis vector: `s |> rotate(pi / 2, (0, 0, 1))`",
+                  d="about"),
     "align": _sig("_ _", form="ONE frame: `s |> align(f)`"),
     # frames and copies
     "ring": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
-                 form="`ring(count: 6, radius: 1) of { … }`"),
+                 form="`ring(count: 6, radius: 1) of { … }`", d="1 radius at"),
     "radial": _sig("_? _? _?", "count radius start " + _LAY, "on of", "of",
-                   form="`radial(count: 6, radius: 1) of { … }`"),
+                   form="`radial(count: 6, radius: 1) of { … }`", d="1 radius at"),
     "linear": _sig("_? _?", "count offset gap spread up roll " + _LAY, "on along of", "of",
-                   form="`linear(count: 3, offset: (1, 0, 0)) of { … }`"),
+                   form="`linear(count: 3, offset: (1, 0, 0)) of { … }`", d="1 offset gap at"),
     "grid": _sig("_? _? _?", "rows cols gap spread " + _LAY, "on of", "of",
-                 form="`grid(rows: 2, cols: 3, gap: 1) of { … }`"),
+                 form="`grid(rows: 2, cols: 3, gap: 1) of { … }`", d="2 gap at"),
     "map": _sig("_?", "count by", "on of", "of", form="`map(count: 3) of { i -> … }`"),
     "place": _sig("_", "by", "on of", "of", form="`place(frames) of { … }`"),
-    "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`"),
+    "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`", d="gap"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
     "mirror": _sig("axis?", "normal at by", "of", "of",
-                   form="`mirror(axis: x) of { … }`", either="axis|normal"),
+                   form="`mirror(axis: x) of { … }`", either="axis|normal", d="at"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
-    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`"),
+    "strut": _sig("_ thickness?", form="a profile and a thickness: `strut(box, 0.1)`", d="thickness"),
     # detail
     "panel": _sig("_", "rows cols gap depth dist count seed", "on",
-                  form="`s |> panel(rows: 2, cols: 3) on (planar on s)`"),
-    "inset": _sig("_", "size border depth", "on", form="`s |> inset(size: (1, 1)) on f`"),
-    "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`"),
+                  form="`s |> panel(rows: 2, cols: 3) on (planar on s)`", d="gap depth"),
+    "inset": _sig("_", "size border depth", "on", form="`s |> inset(size: (1, 1)) on f`",
+                 d="size border depth"),
+    "fracture": _sig("_", "dist count nx ny nz gap seed", form="`s |> fracture(count: 8)`", d="gap"),
     # appearance
     "material": _sig("", "name base_colour metallic roughness emission emission_strength "
-                     "transmission ior alpha normal flow flow_width",
+                     "transmission ior alpha normal flow flow_width density inside",
                      form="`material(base_colour: (1, 0, 0))`"),
     "texture": _sig("", "image pattern colours scale pitch range frame stretch phase decode filter",
-                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch"),
-    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch"),
+                    form="`texture(pattern: checker)`", either="image|pattern scale|pitch", d="pitch"),
+    "pattern": _sig("_", "scale pitch frame stretch phase", form="`pattern(noise, scale: 4)`", either="scale|pitch",
+                   d="pitch"),
     "mix": _sig("_ _", "mask", form="`mix(a, b, mask: m)`"),
     "smoothstep": _sig("_ _ _", form="`smoothstep(t, 0, 1)`"),
     "clamp": _sig("_ _ _", form="`clamp(t, 0, 1)`"),
@@ -302,6 +332,8 @@ def builds_mesh(head, arg):
     the mesh? The subject of a pipe is operand 0 (Rust twin: `signatures.rs::builds_mesh`). An
     operand with no name is a shape; `offset(s |> move(d), r)` moves `s`, and `r` is the size."""
     if isinstance(arg, str):
+        if (head, arg) == ("material", "density"):    # a weight; `scatter(density:)` makes copies
+            return False
         return arg in TOPOLOGY_ARGS or head in SIGNATURES and head not in KEEPS_THE_MESH
     if arg < COUNT_OPERANDS.get(head, 0):
         return True
@@ -332,6 +364,7 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
     **{(h, "along"): _NO_RAIL for h in ("grid", "map", "place", "ring", "radial",
@@ -346,7 +379,8 @@ ARG_HINTS = {
 _COUNT = ("", ("count", "#0"), "`count:`, the number of copies")
 _BODY = "`of { … }`, the part that it copies"
 NEEDS = {
-    "ring": (_COUNT,), "radial": (_COUNT,),
+    "ring": (_COUNT, ("", ("radius", "#1"), "`radius:`, or every copy is in one place")),
+    "radial": (_COUNT,),
     "linear": (_COUNT,
                ("", ("offset", "#1", "on", "along"), "`offset:`, the step from one copy to the next, or every "
                 "copy is in one place"),
@@ -354,7 +388,8 @@ NEEDS = {
     "map": (_COUNT, ("", ("of",), _BODY)),
     "chain": (("", ("count",), _COUNT[2]), ("", ("of",), _BODY)),
     "place": (("", ("of",), _BODY),),
-    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),),
+    "mirror": (("", ("of",), "`of { … }`, the part that it reflects"),
+               ("", ("axis", "normal", "#0"), "its plane: `axis: x`, or `normal: (1, 0, 0)`")),
     "scatter": (("", ("on",), "`on <face>`, the surface that it covers"), ("", ("of",), _BODY)),
     "elbow": tuple(("", (k,), f"`{k}:`, {what}") for k, what in
                    (("from", "its first point"), ("via", "the point of its corner"),
@@ -380,6 +415,43 @@ ANGLE_ARGS = {
     "ring": ((2, "start"),), "radial": ((2, "start"),),
     "linear": ((9, "roll"),), **{h: ((0, ""),) for h in ("sin", "cos", "tan")},
 }
+
+
+# head -> its vectors, as in `ANGLE_ARGS`. One number is no vector there. A head that reads one number
+# as a uniform size or step (`scale`, `cube`, the `gap:` of `grid`) is not in the table.
+_PLACES = ((9, "at"),)
+_LAYOUTS = ("linear", "ring", "radial", "grid")
+VECTOR_ARGS = {
+    "move": ((1, ""),), "point": ((0, ""),), "segment": ((0, ""), (1, "")), "arc": ((0, "center"),),
+    "elbow": ((9, "from"), (9, "via"), (9, "to")), "section": ((1, ""),),
+    "frame": ((0, "origin"), (9, "normal"), (9, "up")), "pivot": ((0, "origin"), (9, "about"), (9, "normal")),
+    "linear": ((1, "offset"), *_PLACES), "ring": _PLACES, "radial": _PLACES, "grid": _PLACES,
+    "mirror": ((9, "normal"), *_PLACES), "plane": ((9, "normal"), *_PLACES),
+    "planar": ((9, "normal"),), "cylindrical": ((9, "axis"),), "conical": ((9, "axis"),),
+    "spherical": ((9, "axis"),), "faces": ((9, "normal"), (9, "axis")), "edges": ((9, "direction"), (9, "normal")),
+}
+
+
+def vector_args(head, npos, words=()):
+    """The rows of `VECTOR_ARGS` for a call with `npos` operands and the clauses `words`: `point(1, 2, 3)`
+    takes three numbers, and a layout on a face or along a path reads lengths of it (Rust twin:
+    `signatures.rs::vector_args`)."""
+    if head == "point" and npos > 1 or head in _LAYOUTS and {"on", "along"} & set(words):
+        return ()
+    return VECTOR_ARGS.get(head, ())
+
+
+INSET_SIZE = "the `size:` of `inset` is a width and a height on the face, got one number: write `size: (0.4, 0.4)`"
+
+MIRROR_AXIS = ("the axis of `mirror` is the word `x`, `y` or `z`. For another plane write "
+               "`mirror(normal: (1, 1, 0)) of { … }`")
+
+
+def number_for_vector(what=""):
+    """The E-SORT text for one number where a vector goes: the argument `what` of a head, or `""` in
+    a build (Rust twin: `signatures.rs::number_for_vector`)."""
+    return (f"{what or 'this argument'} is a vector (x, y, z), got one number, which has no direction: "
+            f"write `(0, 0, 1)`, for example")
 
 
 def _short(x):
@@ -450,7 +522,36 @@ def word_error(head, named):
         if legal and word not in legal:
             got = f"`{word}`" if word else "a value"
             return f"`{k}:` of `{head}` takes {' or '.join(f'`{w}`' for w in legal)}, not {got}"
-    return None
+    return _unread_cells(head, dict(named))
+
+
+# The settings of each kind of cell. `dist: grid` counts its cells by axis, and the organic words
+# take a number of cells and a seed. `gap:` and `depth:` belong to both.
+GRID_CELLS = {"panel": ("rows", "cols"), "fracture": ("nx", "ny", "nz")}
+ORGANIC_CELLS = ("count", "seed")
+
+
+def cell_dist(named):
+    """The `dist:` of a `fracture` or a `panel` that does not write it. Only organic cells have a
+    count and a seed, so either word asks for them (Rust twin: `vocab.rs::cell_dist`)."""
+    return "voronoi" if any(k in named for k in ORGANIC_CELLS) else "grid"
+
+
+def _unread_cells(head, words):
+    """The E-ARG text for a setting that the cells of `dist:` do not read, or None (Rust twin:
+    `signatures.rs::unread_cells`)."""
+    grid = GRID_CELLS.get(head)
+    if grid is None:
+        return None
+    dist = words.get("dist") or cell_dist(words)
+    reads, other = (grid, ORGANIC_CELLS) if dist == "grid" else (ORGANIC_CELLS, grid)
+    k = next((k for k in other if k in words), None)
+    if k is None:
+        return None
+    of = "`dist: voronoi` and `dist: poisson`" if dist == "grid" else "`dist: grid`"
+    made = "" if "dist" in words else f", because `{next(k for k in ORGANIC_CELLS if k in words)}:` asks for it"
+    return (f"`{head}` does not read `{k}:` with `dist: {dist}`{made}. `{k}:` is a setting of {of}; "
+            f"`dist: {dist}` reads {', '.join(f'`{r}:`' for r in reads[:-1])} and `{reads[-1]}:`")
 
 
 def _lev(a, b):
@@ -460,6 +561,41 @@ def _lev(a, b):
         for j, y in enumerate(b, 1):
             last, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, last + (x != y))
     return row[-1]
+
+
+# Each code of a diagnostic, by the command that can emit it. A `# aitna-ignore` directive reads
+# this table to tell a typo from a code whose rule did not run. `check` is the checker. `standard`
+# and `animation` are the first tier of the review that runs the rule. `build` is a note of an
+# export. A code can have two places. `test_signatures.py` compares the table with both kernels.
+CODES = {
+    "check": """
+        E-ANIM E-ARG E-BIND E-CALL E-CAP E-CONSTR E-DECODE E-DELIM E-DOF E-DOF-DRIVER E-FINISH-NOWITH E-IGNORE
+        E-IMPORT E-INSTANCE E-NAME E-PARSE E-POLYGON-FLAT E-PORT-DEFAULT E-PORT-MISSING E-PORT-PLACED
+        E-PORT-SUBJECT E-PORT-VARIANT E-RANGE-CHAIN E-REL-AMBIG E-REL-CSG E-REL-CYCLE E-REL-OVERRIDE
+        E-REL-SUBJECT E-RELIEF-NODEPTH E-RESEAT E-SHADOW-HEAD E-SORT E-TEX-CHANNEL E-TEX-METRIC E-UNBUILT
+        E-UNIT-DIV I-ANIM-LCM I-ANIM-NAME I-ANIM-OVER I-ARRAY I-CARRY I-COUPLE I-CYCLE I-DOUBLE-SIDED I-FN I-HOLLOW
+        I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
+        I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
+        N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
+        W-ALTERNATE W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
+        W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
+        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
+    "standard": """
+        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-DECAL-DIST-CYL W-EMPTY
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
+        W-ZFIGHT""".split(),
+    "animation": """
+        I-HIDDEN I-LOOSE I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
+    "build": """
+        I-ANIM-ONCE W-ANIM-CLIP W-ANIM-DEAD W-ANIM-GEOM W-ANIM-KEYS W-ANIM-MATERIAL W-FINISH-DROPPED
+        W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
+        W-UV-TRIPLANAR""".split(),
+}
+
+
+def code_places(code):
+    """The keys of `CODES` that hold `code`."""
+    return [place for place, codes in CODES.items() if code in codes]
 
 
 def nearest_name(name, names):
@@ -486,6 +622,7 @@ NAME_ALIASES = {
     "torus": "`sweep(disc(r)) along (circle(R))`",
     "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
     "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+    "breakable": "`break a with: fracture(count: 8)`", "shatter": "`fracture`",
 }
 
 
@@ -620,6 +757,29 @@ def lone_list_error(head):
     return f"`{head}` takes ONE list, or its values one by one: put every value in the list"
 
 
+NO_SIZE = "a number of things has no size. Multiply it by the size of one, "
+
+
+def distance_slots(head, clauses=()):
+    """The arguments of the built-in `head` that are a distance or a place, as names and indices of
+    operands. On a face the `at:` of a layout is a fraction (Rust twin: `signatures.rs`)."""
+    sig = SIGNATURES.get(head)
+    d = sig.distances if sig else ()
+    return tuple(k for k in d if k != "at") if "on" in clauses and head in STAMP_HEADS else d
+
+
+def count_slot_error(head, slot, vector):
+    """The E-SORT text for a count in a distance slot of a built-in head: `slot` is its name or
+    index, and `vector` says that the value is a vector with a count in it (RULED by the user,
+    2026-12-30). Rust twin: `signatures.rs::count_slot_error`."""
+    names = [o.rstrip("?") for o in SIGNATURES[head].operands]
+    name = slot if not slot.isdigit() else names[int(slot)] if int(slot) < len(names) else ""
+    said = f"`{head}` needs a distance" + (f" for `{name}:`" if name else "")
+    if vector:
+        return f"{said}, and this vector has a count in it: {NO_SIZE}`(0.2 * n, 0, 0)` (§16.1)"
+    return f"{said}, and this argument is a count: {NO_SIZE}`0.2 * n` (§16.1)"
+
+
 def two_sizes(head):
     """The E-ARG text for a `bevel` or `round` with a size by position and by name."""
     return f"`{head}` has two sizes: give it by position or as `radius:`, not both"
@@ -657,10 +817,60 @@ def strut_error(profile):
 WITH_STRUT = "`connect(a, b) with` takes `strut(box, t)` or `strut(cyl, t)`"
 
 
-def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=()):
+def connect_error(nth, got):
+    """The E-SORT text for operand `nth` (0 or 1) of `connect`, when it is `got` and no FrameSet
+    (Rust twin: `signatures.rs::connect_error`)."""
+    return (f"`connect(a, b)` joins the frames of two FrameSets, such as `ring(count: 6, radius: 1)`; "
+            f"got {got} as the {('first', 'second')[nth]} operand. For one bar between two points write "
+            f"`sweep(disc(0.05)) along segment(p, q)`")
+
+
+def twice_msg(kind, name, first, place):
+    """The E-BIND text for the second declaration of `name` in one `place` ("file", "shape" or
+    "block"); `first` is the kind of the first one (Rust twin: `signatures.rs::twice_msg`)."""
+    one = f", or write one part: `part {name} = a ∪ b`" if kind == first == "part" else ""
+    return (f"{kind} '{name}': this {place} already has a {first} with the name '{name}', so nobody can say "
+            f"which one a later `{name}` is. Give one of the two another name{one}")
+
+
+def two_sides_error(got):
+    """The E-SORT text for `double_sided` of the sort `got`, which is no Surface (Rust twin:
+    `signatures.rs::two_sides_error`)."""
+    repair = {
+        "Solid": ("A solid shows its outside from each direction, so remove `double_sided`, "
+                  "or write it before `thicken`"),
+        "Path": "Make a surface of it first: `fill(p) |> double_sided`",
+    }.get(got, "Write it on a surface: `quad(1, 1) |> double_sided`")
+    return f"`double_sided` shows both sides of a Surface, got {got}. {repair}"
+
+
+def minus_error(got):
+    """The E-SORT text for a prefix `-` on the sort `got`, which has no multiplication by a number:
+    `-x` is `x * -1` (Rust twin: `signatures.rs::minus_error`)."""
+    repair = {
+        "Solid": "; to cut it away write `a ∖ b`", "Surface": "; to cut it away write `a ∖ b`",
+        "Group": "; to cut it away write `a ∖ b`",
+        "Frame": "; for the direction of a frame `f` write `-f.normal`",
+    }.get(got, "")
+    return f"`-x` is `x * -1`: x is a number, a vector, a range or a texture, not {got}{repair}"
+
+
+def rotate_axis_error(got):
+    """The E-SORT text for the axis of `rotate`, when it is no vector and no Frame. `got` is the
+    sort, or the word `x`, `y` or `z` (Rust twin: `signatures.rs::rotate_axis_error`)."""
+    if got in ("x", "y", "z"):
+        vec = ", ".join("1" if w == got else "0" for w in "xyz")
+        return (f"the axis of `rotate` is a vector or a Frame, and `{got}` is only a word here: write "
+                f"`rot{got}(angle)` or `rotate(angle, ({vec}))`")
+    return (f"the axis of `rotate` is a vector or a Frame, got {got}: write "
+            f"`rotate(angle, (0, 0, 1))`")
+
+
+def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=(), optional=()):
     """The E-ARG text for a call of the user `fn` or `shape` `name` with an argument that has no
     parameter, that is there twice, or (`fn`) that is missing; else None. `words` are its clause
-    words and `by_name` the DOFs of a shape (Rust twin: `signatures.rs::fn_args_error`)."""
+    words, `by_name` the DOFs of a shape, and `optional` the params of a `fn` with a default (Rust
+    twin: `signatures.rs::fn_args_error`)."""
     legal = list(params) + list(by_name)
     takes = f"It takes {', '.join(f'`{p}`' for p in legal)}." if legal \
         else "It takes no argument."
@@ -677,8 +887,172 @@ def fn_args_error(name, params, npos, named=(), kind="fn", words=(), by_name=())
     for word in words:
         return f"{kind} `{name}` takes no `{word}` clause. {takes}"
     for p in params[npos:]:
-        if kind == "fn" and p not in named:
+        if kind == "fn" and p not in named and p not in optional:
             return f"fn `{name}` needs `{p}`. {takes}"
+    return None
+
+
+# the heads that build copies of their `of` body; `scatter` takes one element too
+OF_HEADS = ("grid", "linear", "ring", "radial", "place", "map", "mirror", "chain")
+
+
+def of_error(head, said, is_list):
+    """The E-ARG text for an `of` that is no block and no written list. `said` is the text of the
+    operand, and `is_list` says that it is a list or the name of one (Rust twin: `signatures.rs`)."""
+    if is_list and head not in ("map", "chain"):
+        return (f"`{head}(…) of {said}`: write the list itself, `of [a, b]`. The name of a list "
+                f"builds no copy (§3.7)")
+    if is_list:
+        return (f"`{head}(…) of [a, b]`: `{head}` takes a block, `of {{ i: index -> … }}`. To cycle "
+                f"through a list, use `place`, `grid` or `linear` (§3.7)")
+    also = "" if head in ("map", "chain") else ", or a list, `of [a, b]`"
+    return (f"`{head}(…) of {said}`: `of` takes a block, `of {{ {said} }}`{also}. A name or a call "
+            f"alone builds no copy (§3.7)")
+
+
+_SHAPE_SORTS = ("Point", "Path", "Surface", "Solid", "Frame", "FrameSet", "Group", "Empty")
+_NUMBER_SORTS = ("Scalar", "Angle", "Distance", "Length", "Count", "Index", "Scale", "Ratio")
+_PLACE_SORTS = _SHAPE_SORTS + ("Axis", "Anchor", "Vec")
+# family of a param -> (what the text says, the sorts of an argument that can have a meaning).
+# A number stands for a constant texture. It is no vector.
+_ARG_FAMILIES = {
+    "number": ("a number", _NUMBER_SORTS),
+    "bool": ("`true` or `false`", ("Bool",) + _NUMBER_SORTS),
+    "vec": ("a vector", _PLACE_SORTS),
+    "place": ("a place", _PLACE_SORTS),
+    "shape": ("a shape", _SHAPE_SORTS + ("Axis",)),
+    "Material": ("a material", ("Material",)),
+    "Texture": ("a texture", ("Texture", "Vec") + _NUMBER_SORTS),
+    "Ease": ("an easing curve", ("Ease",)),
+    "String": ("a text", ("String",)),
+}
+_ANN_FAMILY = {k.lower(): v for k, v in {      # the case of a sort name has no meaning
+    **{k: "number" for k in _NUMBER_SORTS + ("Float", "Int", "choice")},
+    "Bool": "bool", "Vec": "vec", "Vec2": "vec", "Vec3": "vec",
+    "Point": "place", "Frame": "place", "FrameSet": "place", "Anchor": "place",
+    "Solid": "shape", "Surface": "shape", "Path": "shape", "Group": "shape", "Shape": "shape",
+    "Material": "Material", "Texture": "Texture", "Ease": "Ease", "String": "String",
+}.items()}
+
+
+# each name that can stand after `:` in a `let`, a `fn` or a binder. The case has no meaning.
+SORT_NAMES = ("Solid", "Surface", "Path", "Point", "Frame", "FrameSet", "Group", "Shape", "Axis", "Anchor",
+              "Vec", "Vec2", "Vec3", "Material", "Texture", "Ease", "String", "Range", "Scalar", "distance",
+              "length", "angle", "ratio", "scale", "count", "index", "bool")
+_ALSO_SORTS = ("float", "int", "choice", "any")
+SORT_ALIASES = {
+    "colour": "Vec3", "color": "Vec3", "rgb": "Vec3", "vector": "Vec3", "position": "Vec3",
+    "number": "Scalar", "real": "Scalar", "double": "Scalar", "integer": "count", "boolean": "bool",
+    "curve": "Path", "wire": "Path", "line": "Path", "face": "Surface", "region": "Surface", "sheet": "Surface",
+    "body": "Solid", "mesh": "Solid", "geometry": "Shape", "text": "String", "radians": "angle", "list": "Group"}
+
+
+def sort_name_error(ann):
+    """The E-SORT text for an annotation that is no sort, or None (Rust twin:
+    `signatures.rs::sort_name_error`)."""
+    low = (ann or "").lower()
+    names = {n.lower(): n for n in SORT_NAMES}
+    if not low or low in names or low in _ALSO_SORTS:
+        return None
+    near = SORT_ALIASES.get(low) or names.get(nearest_name(low, list(names)))
+    if near:
+        return f"there is no sort `{ann}`; did you mean `{near}`? (§16.1)"
+    return f"there is no sort `{ann}`. The sorts are {', '.join(f'`{n}`' for n in SORT_NAMES)} (§16.1)"
+
+
+def result_sort_error(name, ret, sort):
+    """The E-SORT text for a `fn` whose body does not fit its result, or None. A Solid, a Surface,
+    a Path, a Frame, a FrameSet and a Group are six sorts, as in a `let`. A number of one kind for a number of another kind is a conversion that the author
+    declares: `fn row(n: count): distance = n` (Rust twin: `signatures.rs::result_sort_error`)."""
+    exact = next((x for x in ("Solid", "Surface", "Path", "Frame", "FrameSet", "Group")
+                  if x.lower() == (ret or "").lower()), None)
+    if exact and sort in _SHAPE_SORTS + ("Axis",) and sort not in ("Empty", exact):
+        return f"fn `{name}` gives a {exact} by its `: {ret}`, and its body is a {sort} (§16.1)"
+    if sort in _NUMBER_SORTS and _ANN_FAMILY.get((ret or "").lower()) == "number" \
+            or arg_sort_error("fn", name, "", ret, sort) is None:
+        return None
+    return f"fn `{name}` gives {_ARG_FAMILIES[_ANN_FAMILY[ret.lower()]][0]} by its `: {ret}`, and its " \
+           f"body is {'one number' if sort in _NUMBER_SORTS else f'a {sort}'} (§16.1)"
+
+
+def domain_error(head, x):
+    """The E-CONSTR text for a constant `x` for which `head` has no value, or None. `/` and `mod`
+    give the divisor (Rust twin: `signatures.rs::domain_error`)."""
+    if head == "sqrt" and x < 0:
+        return f"`sqrt({_short(x)})` has no value: `sqrt` takes 0 or more (§3.3)"
+    if head in ("asin", "acos") and abs(x) > 1:
+        return f"`{head}({_short(x)})` has no value: `{head}` takes -1 to 1 (§3.3)"
+    if head in ("/", "mod") and x == 0:
+        return f"`{head}` with the divisor 0 has no value (§3.3)"
+    return None
+
+
+def arg_sort_error(kind, name, param, ann, sort):
+    """The E-SORT text for an argument of the sort `sort` that has no meaning for the param
+    `param: ann` of the user `fn` or `shape` `name`; else None. It compares families and not
+    sorts: a Group where the param says Solid still builds. One pair of numbers is refused, a
+    Count for a distance (RULED by the user, 2026-12-30). `Any` is not known here, and `∅` is
+    a legal nothing (Rust twin: `signatures.rs::arg_sort_error`)."""
+    if sort == "Count" and (ann or "").lower() in ("distance", "length"):
+        return (f"{kind} `{name}` needs a distance for `{param}: {ann}`, and this argument is a "
+                f"count: {NO_SIZE}`0.2 * n` (§16.1)")
+    said, legal = _ARG_FAMILIES.get(_ANN_FAMILY.get((ann or "").lower()), (None, ()))
+    if said is None or sort in ("Any", "Empty") or sort in legal:
+        return None
+    if said == "a vector" and sort in _NUMBER_SORTS:       # RULED 2026-12-30
+        return (f"{kind} `{name}` needs a vector for `{param}: {ann}`, and this argument is one number: "
+                f"write `{'(1, 1)' if ann.lower() == 'vec2' else '(1, 1, 1)'}` (§16.1)")
+    return f"{kind} `{name}` needs {said} for `{param}: {ann}`, and this argument is a {sort} (§16.1)"
+
+
+BREAK_SYNTAX = "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`"
+BREAK_FORM = ("a `break` takes parts of this shape and its cracks: `break crate with: fracture(count: 20)`, "
+              "`break [board, inlay] with: fracture(…)` or `break all with: fracture(…)`")
+BREAK_TWICE = "part `{}` breaks two times. Its pieces come from one set of cracks: name it once"
+BREAK_JOINT = ("a `break` holds parts that move against each other ({}), and one piece cannot do that. "
+               "Write a `break` for each of them")
+MAP_OF_PIECES = ("the pieces of a `fracture` exist only in the mesh, so `map` cannot give you each one. "
+                 "For pieces that a game can move, write `break <part> with: fracture(…)`")
+
+
+def cracks_of_a_break(e):
+    """The settings of the `fracture(…)` of a `break`, which has no solid in it, or None."""
+    from . import ast as A
+    if isinstance(e, A.Name) and e.id == "fracture":        # `fracture()` with no argument
+        return {}
+    ok = isinstance(e, A.Call) and e.head == "fracture" and not (e.pos or e.blocks or e.clause_expr)
+    return e.named if ok else None
+
+
+def break_names(target, parts):
+    """The parts that the target of a `break` names, or None when it names something else."""
+    from . import ast as A
+    if isinstance(target, A.Name) and target.id == "all" and "all" not in parts:
+        return list(parts) or None
+    each = target.items if isinstance(target, A.ListLit) else [target]
+    names = [n.id for n in each if isinstance(n, A.Name) and n.id in parts]
+    return names if names and len(names) == len(each) else None
+
+
+# the texts of the errors of `inside:` (Rust twins: `signatures.rs`)
+INSIDE_TWICE = ("the material of an `inside:` has an `inside:` of its own. A part has one body: "
+                "write the material that fills it, one with no `inside:`")
+INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which has no inside. "
+                    "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
+INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "
+                      "Write the weight in the material under it: `inside: material(density: 510)`")
+
+
+def density_fault(v):
+    """(code, text) for a `density:` of a material that cannot be right, or None. The unit is
+    kg/m³ (Rust twin: `signatures.rs::density_fault`)."""
+    if not v > 0 or v == float("inf"):
+        return "E-ARG", f"`density:` is a weight in kg/m³, and it must be more than 0; got {v:g}"
+    if v < 25:
+        return "W-RANGE", (f"`density: {v:g}` is in kg/m³, so this material is lighter than most foams. "
+                           f"If the number is in g/cm³, write `density: {v * 1000:g}`")
+    if v > 23000:
+        return "W-RANGE", f"`density: {v:g}` is in kg/m³, and no material on Earth is so heavy (osmium has 22600)"
     return None
 
 

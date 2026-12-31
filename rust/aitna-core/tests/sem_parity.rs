@@ -845,6 +845,8 @@ fn boundary_positives() {
                     | "E-ARG"
                     | "E-DECODE"
                     | "E-UNBUILT"
+                    | "E-IGNORE"
+                    | "W-IGNORE"
                     | "E-TEX-CHANNEL"
                     | "E-TEX-METRIC"
                     | "W-ANIM-MATERIAL"

@@ -48,6 +48,10 @@ materials on the graphics processor, and the program of an instant slider writes
 model first needs its own copy of the materials that move, and a search for its program (two compiles) in a worker
 of the pool.
 
+## 2026-12-30 — default values for the params of a `fn` (branch `feat/fn-defaults`)
+
+BUILT in both kernels, the three parsers, the generator, the naming law and the docs (semantics §4.3).
+
 ## 2026-12-30 — a param picks a named thing (branch `feat/named-choices`)
 
 BUILT in both kernels, the review, the editor and the docs: `param x: Shape in <a, b> = a`. One AST pass
@@ -3158,7 +3162,7 @@ transcendental algorithm"):
   `vecnorm::hypot2` (CPython's correctly-rounded `vector_norm`). Zero
   goldens moved — the latent ≤1-ULP divergence closed before any corpus
   input hit it.
-- **`ide/src/pose.mjs` still computes trig on V8's `Math`** — passes
+- **`ide/shared/pose.mjs` still computes trig on V8's `Math`** — passes
   `rigmath_golden` at its 1e-9 tolerance (worst 5.0e-10), so nothing is
   red, but the JS port is not byte-exact with the other two front ends. A
   JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm

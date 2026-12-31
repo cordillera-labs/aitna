@@ -171,14 +171,14 @@ fn weld_probe_parts_match_cli() {
     let (glb, review) = realize("eval__programs__weld_probe.aitna");
     assert_eq!(review["shape"], "weld_probe");
     let want: &[(&str, usize, usize)] = &[
-        ("loose", 104, 200),
-        ("grouped", 586, 1160),
+        ("loose", 200, 396),
+        ("grouped", 682, 1356),
         ("ring_fold", 384, 752),
         ("filleted", 5096, 10188),
-        ("fillet_zero", 104, 200),
+        ("fillet_zero", 200, 396),
         ("fused", 490, 972),
         ("piped", 38140, 76272),
-        ("mixed", 682, 1348),
+        ("mixed", 704, 1400),
         ("cut", 200, 396),
     ];
     // The pins count MESH vertices. `mixed` holds two parts that touch, so 96 of its
@@ -315,14 +315,14 @@ fn a_posed_and_a_scaled_part_have_the_right_world_normals() {
     assert!(turned > 0, "no node carries the pose");
 }
 
-/// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
+/// cap_probe, a plain prim/cap asset: 14 parts of 8 verts / 12 tris each, and
 /// the first part's positions are finite, non-empty and inside a sane bound
 /// once mapped back to Z-up.
 #[test]
 fn cap_probe_parts_and_positions() {
     let (glb, review) = realize("eval__programs__cap_probe.aitna");
     let got = glb_parts(&glb);
-    assert_eq!(got.len(), 10);
+    assert_eq!(got.len(), 14);
     assert_eq!(got[0].0, "cyl_band__0__stud");
     for (name, verts, tris) in &got {
         assert_eq!((*verts, *tris), (8, 12), "{name}");
@@ -334,7 +334,7 @@ fn cap_probe_parts_and_positions() {
             assert!(c.is_finite() && c.abs() < 10.0, "coordinate {c}");
         }
     }
-    assert_eq!(review["parts"].as_array().unwrap().len(), 10);
+    assert_eq!(review["parts"].as_array().unwrap().len(), 14);
     // node extras carry both part keys the IDE's mesh walk reads. (The IR id
     // of an instance stamp is `cyl_band::0__stud` — stamping already joins the
     // inner path with `__` — so the flat name is `id.replace("::", "__")`.)
@@ -930,14 +930,16 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// vertices, and all three write 16-bit indices. Read through the indices, each corner has
 /// the same bits in each attribute as before.
 ///
-/// Re-pinned a ninth time, deliberately, for the frame law (DECISIONS, "The first direction of a
+/// Re-pinned a ninth time, deliberately, for the plain `weld` (DECISIONS, "`weld` makes one
+/// solid"): four parts of `weld_probe` have no walls inside. The other two assets do not move.
+/// Re-pinned a tenth time, deliberately, for the frame law (DECISIONS, "The first direction of a
 /// swept profile"): each tube of `hologram_conduit_cube` starts its ring of points at another
 /// corner of the same circle. The surface, its area and the byte length are unchanged.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        ("eval__programs__weld_probe.aitna", 1_702_068, 0x216c_1d51_fce5_3624),
+        ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
         ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0xbe14_864d_2076_f6ee),
         ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
     ];
@@ -1975,6 +1977,26 @@ fn a_finish_list_paints_each_entry() {
     // a list in a shape that is instanced two times, and in an array of it
     assert_eq!(row(&["ka__cap", "ka__body", "kb__cap", "kb__body"]), "a c a c");
     assert_eq!(row(&["keys__0__cap", "keys__1__cap", "keys__2__cap", "keys__2__body"]), "a a a c");
+}
+
+/// AF-362: an option that is off costs no texture, and the colour and the roughness are factors.
+#[test]
+fn a_pattern_times_zero_costs_no_texture() {
+    let src = |aged: f64| {
+        format!(
+            "probe = shape {{\n  let chips: Texture = {aged} * smoothstep(pattern(noise, pitch: 0.11), 0.56, 0.58)\n  \
+             part a = cube((2, 6, 1.5))\n  finish a with: material(base_colour: mix((0.7, 0.66, 0.56), \
+             (0.2, 0.2, 0.2), mask: chips), roughness: 0.5 + 0.2 * chips)\n}}\n"
+        )
+    };
+    let (glb, review) = realize_src(&src(0.0), "probe", None);
+    assert!(glb.doc.get("images").is_none(), "{:?}", glb.doc["images"]);
+    assert!(!review.to_string().contains("W-TEX"), "{review}");
+    let pbr = &the_material(&glb)["pbrMetallicRoughness"];
+    assert_eq!(pbr["baseColorFactor"], serde_json::json!([0.7, 0.66, 0.56, 1.0]));
+    assert_eq!(pbr["roughnessFactor"], 0.5);
+    let (glb, _) = realize_src(&src(1.0), "probe", None);
+    assert!(!glb.doc["images"].as_array().unwrap().is_empty(), "the option is on");
 }
 
 /// `uv:chart` on a part with no chart of its own repeats a `pitch:` pattern in metres:

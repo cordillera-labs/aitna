@@ -108,7 +108,7 @@ bogie_set = shape {
   part motors = group([
     drum_y(0.013, 0.04) |> move((0.034, 0.043, -axle)), drum_y(0.013, 0.04) |> move((-0.034, 0.043, -axle)),
     slab((0.146, 0, -0.07), (0.014, 0.03, 0.03)), slab((-0.146, 0, -0.07), (0.014, 0.03, 0.03))])
-  fn wheel(x: Scalar): Solid = (revolve(polyline([
+  fn wheel(x: Scalar): Surface = (revolve(polyline([
     (0.004, 0, -0.012), (wheel_radius, 0, -0.012), (wheel_radius, 0, 0.007), (wheel_radius + 0.004, 0, 0.0085),
     (wheel_radius + 0.004, 0, 0.012), (0.4 * wheel_radius, 0, 0.012), (0.4 * wheel_radius, 0, 0.009), (0.004, 0, 0.009), (0.004, 0, -0.012)]))
     |> rotx(pi / 2) |> move((x, 0, -axle)))

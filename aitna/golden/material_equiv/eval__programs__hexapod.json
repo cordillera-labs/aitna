@@ -551,7 +551,7 @@
     "legs__0__casting": {
       "slots": [
         {
-          "area": 0.217416463,
+          "area": 0.217416458,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -571,7 +571,7 @@
           }
         }
       ],
-      "total_area": 0.217416463
+      "total_area": 0.217416458
     },
     "legs__0__coxa_frame": {
       "slots": [
@@ -1171,7 +1171,7 @@
     "legs__1__casting": {
       "slots": [
         {
-          "area": 0.217416481,
+          "area": 0.217416488,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -1191,7 +1191,7 @@
           }
         }
       ],
-      "total_area": 0.217416481
+      "total_area": 0.217416488
     },
     "legs__1__coxa_frame": {
       "slots": [
@@ -1791,7 +1791,7 @@
     "legs__2__casting": {
       "slots": [
         {
-          "area": 0.21741649,
+          "area": 0.217416496,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -1811,7 +1811,7 @@
           }
         }
       ],
-      "total_area": 0.21741649
+      "total_area": 0.217416496
     },
     "legs__2__coxa_frame": {
       "slots": [
@@ -2411,7 +2411,7 @@
     "legs__3__casting": {
       "slots": [
         {
-          "area": 0.21741646,
+          "area": 0.217416454,
           "area_fraction": 1.0,
           "name": "aitna_finish.014",
           "pbr": {
@@ -2431,7 +2431,7 @@
           }
         }
       ],
-      "total_area": 0.21741646
+      "total_area": 0.217416454
     },
     "legs__3__coxa_frame": {
       "slots": [
@@ -3031,7 +3031,7 @@
     "legs__4__casting": {
       "slots": [
         {
-          "area": 0.217416461,
+          "area": 0.217416467,
           "area_fraction": 1.0,
           "name": "aitna_finish.018",
           "pbr": {
@@ -3051,7 +3051,7 @@
           }
         }
       ],
-      "total_area": 0.217416461
+      "total_area": 0.217416467
     },
     "legs__4__coxa_frame": {
       "slots": [
@@ -3651,7 +3651,7 @@
     "legs__5__casting": {
       "slots": [
         {
-          "area": 0.217416446,
+          "area": 0.217416453,
           "area_fraction": 1.0,
           "name": "aitna_finish.022",
           "pbr": {
@@ -3671,7 +3671,7 @@
           }
         }
       ],
-      "total_area": 0.217416446
+      "total_area": 0.217416453
     },
     "legs__5__coxa_frame": {
       "slots": [

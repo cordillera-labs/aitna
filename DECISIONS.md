@@ -390,6 +390,15 @@ The branching history of a design ("the edit tree") is part of the open editor.
 WHY: one editor that finds out at run time what its host gives needs no second code base, and each
 host can develop at its own speed.
 
+## The viewer has a compiler bundle of its own, and shares its code with the editor (RULED 2026-12-30)
+
+`<aitna-view>` stands in the pages of other people, so each byte that a visitor cannot use costs them time. The cargo
+feature `editor` of `aitna-wasm` holds the entry points that only the editor calls: the live checker, the review, the
+outline, the edits of the source, and the search for a clicked face. `build-wasm.sh --viewer` builds without it. The
+viewer keeps all that a slider needs, so it has the same instant sliders and live builds as the editor.
+
+`ide/shared/` holds the JavaScript that both use, and it imports nothing of either. A unit test holds that rule.
+
 ## Naming & vocabulary
 
 ### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`
@@ -819,7 +828,8 @@ The claim also carries a whole-number property the author never stated —
 correct program the moment it ships. The erasure removes that landmine before
 the gate that would trip on it exists.
 
-**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+**`Count` is deliberately NOT included.** (`n * 2` CHANGED on 2026-12-30: see "A
+count is not a distance".) A cardinal stays a cardinal under
 arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
 erases, and the asymmetry is the point — a position and a quantity are
 different, which is why they are separate kinds.
@@ -2336,6 +2346,35 @@ its own entry, not as a pun on `*`.
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
 
+## A prefix minus is a multiplication by -1, and it touches its operand (RULED 2026-12-30)
+
+The rule holds for each sort that has the multiplication, and not for vectors alone, so an author learns it once.
+The sign always touches its operand.
+
+- **One law.** `-x` is `x * -1` on each sort that `*` scales by a number: the numeric sorts, `Vec`, `Range`
+  and `Texture`. Both kernels lower it to the multiplication, so no sort has a second rule. Another sort is
+  `E-SORT` in the checker. Before this, `-v` and `-cube(1)` passed the checker and stopped the export.
+- **This changes ruling R5 of the texture sort** for one point: `-t` was `E-SORT`, with `-1 * t` as the repair.
+- **It adds no arm to the table of vector arithmetic** (the entry above): `Vec × Scalar` is in it.
+- **The operand is glued.** The parser refuses `- x`. An infix minus takes each spacing. A space never
+  selects one of two meanings: with a left operand the sign is infix, and with none it is prefix.
+- **Measured.** The repo has 1,275 `.aitna` files with 10,797 prefix minuses, and none has a space. So no
+  program moves.
+
+## One number is no vector, a `ring` has a radius and a `mirror` has a plane (RULED 2026-12-30)
+
+A call that builds something other than what it says, with no message, is an error with its repair.
+
+- **One number is no vector.** `move(1)` moved by `(1, 1, 1)`, and `frame(normal: 1)` had the diagonal as its
+  direction. `vocab.VECTOR_ARGS` lists each vector of a built-in head, and one number there is `E-SORT` in both
+  checkers. In both builds `_v3` and `Val::v3` refuse a number, so no argument can bring the rule back in silence.
+- **One number stays legal where it is a uniform size or step:** `scale(2)`, `cube(1)`, the `gap:` of a `grid`,
+  and each length or coordinate of a layout on a face or along a path.
+- **`ring` needs `radius:`** (`E-ARG`). Without it each copy was in one place. A `radial` with no radius is legal:
+  its copies turn about the axis.
+- **`mirror` needs its plane** (`E-ARG`). `mirror()` and `mirror(1)` reflected in `x`, a plane that nobody gave.
+- **Measured.** No program of the repo uses one of the three, so no program moves.
+
 ## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
 
 **Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`
@@ -3511,12 +3550,8 @@ to every leaf and is applied once at the end, so a part attached at an angle
 negative costs one profile realize and the old fold runs unchanged; a false
 positive would be a correctness bug, so every test is `==`, never a tolerance.
 
-**The standalone weld path does NOT get the recognition.** `realize_in`'s
-`Geo::Weld` arm is `_join` CONCATENATION parity with the reference: `_join` is
-`bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
-and every graded metric reads the concatenation. A 2-D union there would move
-the volume by exactly the overlap. The recognition belongs only where the
-group must become one clean kernel OPERAND.
+**The standalone weld path gets it too, since 2026-12-30** ("`weld` makes one solid"). Before, it was a
+concatenation of meshes, and the recognition was for an operand alone.
 
 **Provenance is reproduced by REGION, not triangle for triangle** — no
 re-triangulation can do the latter. A cap triangle takes the provenance of the
@@ -4192,6 +4227,10 @@ lint-dirty by construction. A future `I-OVERSEAT` can compare the MEASURED
 penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
 carries it.
 
+**Amended 2026-12-30 (AF-423).** The skip of an articulated part holds for the parts AS
+DRAWN. What a `rest:` value adds to that is a warning, and `W-CLASH` gives it: see the next
+entry. This rule and its rows do not change.
+
 **What moved, measured in isolation.** The exemption was built and graded as its
 own step, on top of the measure and before the box guard, so the row movement is
 its alone. The rung went **12 FAIL to 7 FAIL** and the unpinned divergent rows
@@ -4211,6 +4250,34 @@ a declared relation:
 Corpus-wide the exemption halves the rule's traffic: the shared pair count the
 differential logs went from **903 to 451**. The unrelated embeddings stay — no
 row was added anywhere in the corpus.
+
+## The rest pose is the first pose of `W-CLASH` (ruled by the user 2026-12-30)
+
+**The rule.** The pose plan of `W-CLASH` starts with the rest pose, and its baseline is the parts AS DRAWN: each
+DOF at 0. A `travel` joint keeps its rest there, because its part has no other place than the one on the rail. The rule
+holds with and without `animate`. Where `W-LEAN` explains the same pair, only `W-LEAN` speaks.
+
+**Why it is not `W-OVERLAP`.** That rule leaves out a jointed part (above), because a seat can prescribe an overlap. That
+ruling stays. But a `rest:` that is not 0 has moved the part from where it is drawn, and what the MOVE creates is no seat.
+It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
+
+**An elbow counts too.** Two square links that are bent at rest go into each other at their corners. The user ruled that
+this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
+width `w` and an angle `θ`, or ends that taper.
+
+**An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
+is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
+tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
+allowance of 2 % is too wide here: the corners of the digger arm of `mining_crawler` change by 1 to 2 %, and they are a
+fault. A pair that nothing moves keeps its warning. At the `mechanism` tier a slide that can lift the wheel changes the overlap.
+
+**What moved.** 30 pairs in 11 programs, and one more at the `mechanism` tier. `orbital_dock` and `stamp_press` had parts in the wrong place, and they are
+repaired. These keep their rows, and none of them is in the gallery or in the examples of the editor:
+
+- elbows of programs that authors of the eval wrote or that show a rig: `chain_tentacle`, `tentacle_lash`,
+  `loader_arm`, `loader_arm_v2`, `frigate`, `strider_mech`, `mining_crawler`, `sensor_mast_array`;
+- `port_carry_probe`, a fixture whose places serve its test;
+- `damper_valve` at the `mechanism` tier only: its plate rests a quarter of the way through a housing that has no slot.
 
 ## Zero errors and warnings is an achievable state (RATIFIED by Alex 2026-08-19)
 
@@ -5589,9 +5656,13 @@ can hold a length that no matrix scales (`round`, `shell`).
   1836, 1816 or 1796 triangles at the heights 0, 1 and 2.02, and the surfaces differed by
   up to 0.019. Now each place has the mesh of the shape. Equal shapes also share one
   realize.
-- **Three kinds realize in place, as before:** a mirror, an uneven scale, and a shape that
-  the SDF mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands
-  in the frame that it runs in.
+- **Two kinds realize in place, as before:** an uneven scale, and a shape that the SDF
+  mesher can run in (`Smin`, `Offset`, a filleted `Weld`). Its sampling grid stands in the
+  frame that it runs in.
+- **A mirror goes into the shape (2026-12-30).** `place = pose · diag(-s, s, s)`, so the
+  pose is a proper motion and the mirrored copies of one shape have one key. A border of 15
+  mirrored pairs has two meshes and one texture atlas; before, each mirrored copy had its own
+  mesh, and some had other triangles.
 - **A pose that keeps the axes rounds a kernel output to f32 again.** Two parts can share a
   plane, for example the top of a mount at 1.35 + 0.04 and the top of a mast at 1.39.
   In place, the kernel gave both one f32 height, and `W-ZFIGHT` compares exact planes. A
@@ -5620,7 +5691,7 @@ copy of that mesh. 840 copies of a slotted bench take 0.2 s, and they took 3.0 s
   each id of the first one, with the ids of its bevelled and rounded faces.
 - **The output is one merged mesh, as before.** The GLB cannot share the items of one mesh
   (`agent-plans/2026-12-29-copies-inside-a-part.md`).
-- **A mirror, an uneven scale and an SDF realize in place,** as for a part.
+- **An uneven scale and an SDF realize in place,** as for a part.
 
 ## Copies of a part share their vertices in the GLB (2026-12-29)
 
@@ -5645,7 +5716,7 @@ its place (`rust/aitna-wasm/src/realize/share.rs`).
   world coordinates at dof 0, so it moves the vertices of a copy when it loads the file. It
   gets the place from the node and the pivot of the owning joint.
 - **A mirrored copy is another shape.** Its mesh is written mirrored, so no node has a
-  negative scale. Two mirrored copies at two places do not share.
+  negative scale. The mirrored copies of one shape share with each other.
 - **What it does not do.** Each part is still one draw call. Copies INSIDE one part (an array
   in a `part`) stay one mesh, because a mesh of core glTF has no copies in it.
 
@@ -5880,6 +5951,10 @@ concrete, wood and others, each with its colour, roughness, metallic and bump ch
 set the bar: they must look very good, at the grade of a 4K asset. A material is a function where
 that reaches the bar. An image is allowed where it does not. The file format of an image is open:
 it is whatever the game engines read well. A large image need not be in the binary.
+
+The library has ONE module for finished materials, `import std "materials"`, for metals, woods and
+the rest: each of four blind authors wrote that name. The user ruled it, and approved the six brushed
+metals, on 2026-12-30 (relayed by the coordinating session).
 
 What this record does not settle is in TODO.md, "Finished materials in the standard library".
 
@@ -6211,7 +6286,7 @@ shows "1 check incomplete" at its default tier. Alex accepts that.
     sweep(p, scale: { s -> … }, twist: { s -> … }) along rail
 
 - **The spelling is a closure of `s`,** and an `Ease` or a constant is legal in the same place. The three
-  denote one function of `s`. The blind round r56 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
+  denote one function of `s`. The blind round r63 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
   only one that says a pair of different laws, or a law with a maximum in the middle, directly.
 - **`s` runs from 0 to 1,** a fraction of the length, as in `rail @ s`. There is no second variable in metres.
 - **`clamp`, `remap` and `smoothstep` take plain numbers,** so a closure can use them. See the amendment of the
@@ -6477,6 +6552,19 @@ cracks in one pattern in the board and in another in the inlay, and no cross sec
 joint between them are an error in one break, because a piece cannot hold two parts that move.
 Plan: §8 of [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
 
+## A model that breaks exports as two files (RATIFIED by Alex 2026-12-30)
+
+Alex, by dictation: "Breakable models exporting as 2 files is improved" (approved), in answer to that question.
+
+`aitna export glb crate.aitna` writes `crate.glb`, the whole model as before, and `crate.pieces.glb`, the pieces at their
+places. Each piece is a node at its centre of mass, with the dynamic body of `OMI_physics_body`, a convex shape, and
+`extras.mass`. The whole model has only its look: a body on it would make each model fall.
+
+**Why.** Measured with Godot 4.5 and Blender 5.2: Godot drops a second scene with no message, and both show the pieces of
+`KHR_node_visibility` on top of the whole model. A second file is correct in both, and Godot reads each piece as a
+`RigidBody3D`. The cost is that each file has its own textures. Unity and Unreal are not tested.
+The measurement is in [agent-plans/2026-12-29-inside-material-density-breakable.md](agent-plans/2026-12-29-inside-material-density-breakable.md).
+
 ## A param can pick a named thing: `param x: Shape in <a, b> = a` (RATIFIED 2026-12-30)
 
 The kind of a param can be a sort: `Material`, `Vec3` (a colour), `Solid` or `Shape` (any geometry, also an
@@ -6504,18 +6592,31 @@ Plan: [agent-plans/2026-12-30-named-choices.md](agent-plans/2026-12-30-named-cho
 **Why.** Silence must be a choice that an author made and can read. A typo that does nothing, a directive that hides
 each code, and one row for many findings all hide a finding that nobody looked at (AF-37).
 
-## `weld` makes one solid (RATIFIED by the user, 2026-12-30)
+## `weld` makes one solid (RULED 2026-12-30)
 
-A plain `weld` is the union of its solids, as the semantics always said. Both kernels only joined the meshes, so
-the walls inside stayed: glass showed them, a mass counted the overlap twice, and the seam had no edge to bevel.
-An operand that is not a closed solid is an error with a repair in its text. Bodies that do not touch stay two
-bodies in one part.
+One mesh that is not one solid has no meaning for an author. The spec said `∪`-fold, and both kernels put the meshes together instead. The kernels
+follow the spec now. Before, glass showed the walls inside, a mass counted the overlap twice, and a
+seam had no edge to bevel.
+
+- **The rule.** `weld(a, b, …)` is `a ∪ b ∪ …`. Walls inside are gone. Items that do not touch stay two
+  bodies in one part, as `∪` gives them. Each face keeps the material and the name of its item.
+- **An open surface has no inside,** so a `weld` of one is refused (`E-SORT`, `E-CAP`). `group` keeps
+  things apart in one part.
+- **This ends the ruling of 2026-08-05** ("`_join` parity"), which made the port follow the reference and
+  not the spec.
+- **What moved.** Of 48 files with a `weld`, six: `desk_fan`, `turnstile`, `spiral_conduit`,
+  `millipede_declared`, `woodland_camo_jerrycan` and `weld_probe`, with 29 parts in all. Volumes fall by
+  0.3 % to 39 %, by the overlap that counted twice. The black areas on two of them are gone. The
+  pictures of the six were approved on 2026-12-30.
 
 ## `finish [a, b, c] with: …` paints each entry, and a list of materials cycles (RATIFIED by the user, 2026-12-30)
 
 One material paints each entry of the list. With a list of materials, entry `i` gets material `i mod n`: six parts
 and three materials give A B C A B C. This is the cycling law that `finish` has over the copies of an array. An
 entry that is an array counts as one entry.
+
+A list in `inside:` follows the same law, on its own count: `finish [a, b, c] with: m inside: [p, q]` fills
+`a` with `p`, `b` with `q` and `c` with `p`. This reads the ruling above for `inside:`; it is not a second ruling.
 
 **Why.** Before, only the first entry got the material, with no message (AF-396).
 
@@ -6531,6 +6632,31 @@ One file holds the whole design and one holds the pieces.
 **Why.** The pieces carry the inside material on each broken face, so their file is much larger (a painted crate:
 35 KB whole, 3.2 MB in pieces). A game loads it only when something breaks.
 
+## The names of the material library, and one module (RATIFIED by the user, 2026-12-30)
+
+The user approved the look of the metals and the woods ("the woods and metals look good to move forward"), and then, on the
+names below and on default values for the params of a `fn`: "yes to both, new names and default values for functions".
+
+- **One module**, `import std "materials" as mat`. There is no module `metals` or `woods`.
+- **The name of the thing is the material:** `mat.brass`, `mat.walnut`, `mat.oak` (white oak). A finish stands in front, `mat.brushed_brass`.
+- **A coat has ready values and a function:** `mat.anodized_blue`, and `mat.anodized_aluminium(colour: …)` for any colour.
+- **A wood takes its trunk as a param with a default**, `fn walnut(trunk: Frame = along_x)`. So `mat.walnut` has its grain along X,
+  and `mat.walnut(trunk: …)` turns it.
+- **A brushed metal is a finish ON a metal:** `mat.brushed(colour, roughness, metal: mat.brass)`. The lines cover the metal, and the
+  metal gives the weight and the look of a broken face. With no `metal:` it is steel, and the page says so.
+
+**Why these names.** They are what four cold authors wrote (round r62, 2 Haiku and 2 Sonnet, one shot each), who knew only that a library exists:
+
+| | what the authors wrote | the first draft |
+|---|---|---|
+| module | 4 of 4: one module `materials`, alias `mat` | `metals` and `woods` |
+| brass | 4 of 4: `mat.brass` | only `brushed_brass` |
+| oak | 4 of 4: `oak` | only `white_oak`, `red_oak` |
+| wood | two: `mat.walnut`; two: `mat.walnut(trunk: frame(…))` | only the call |
+| blue anodized | two: `mat.anodized_aluminium(colour: …)`; one `mat.anodized_blue`; one `mat.blue_anodized_aluminium` | `anodized(anodic_blue)` |
+
+**Limit.** The cheatsheet of that day had an example `import "lib/materials" as mat` with `brushed_steel` and `brass`, so these two names and
+the name of the module are not clean guesses.
 
 ## A mark stands upright (RATIFIED by Alex 2026-12-30)
 
@@ -6544,3 +6670,106 @@ Alex: "Decals should stand upright by default."
   before. Only the profile turns.
 - **The rule is in the mark,** so `emboss` and `engrave` follow it too. A letter must not turn when an
   author changes `finish` to `emboss`.
+
+## The param of a `fn` can have a default value, and a bare name calls the `fn` (RATIFIED by the user, 2026-12-30)
+
+The user's words, on the question of the default values of a `fn`: "yes to both, new names and default values for
+functions".
+
+    fn walnut(trunk: Frame = along_x): Material = …
+    finish shelf with: mat.walnut
+    finish leg with: mat.walnut(trunk: mat.along_z)
+
+A `fn` behaves as a `shape` does. A bare name of a `fn` whose params all have a default is the call with no
+arguments, as `part a = w` is `part a = w()` for a shape `w`. The rule is §4.3 of the semantics.
+
+**Why.** Four authors used the materials library with no help. Two wrote the bare name and two wrote the call.
+Before, the bare name passed both checkers and stopped the export (AF-415).
+
+**No place has two readings.** A `fn` is not a value in Aitna: both checkers refuse a call through a `let`, an
+argument or a binder that holds one. The one place that takes a function by its bare name is the right side of a
+pipe, and there the name stays the function.
+
+**Why a pass on the AST.** A variant of the `fn` stands beside the `fn`, so the default has the scope of the `fn`
+with no rule of its own. Each reader of a call (the evaluators, the rig, the lints) sees a plain `fn`, and the IR does
+not change. The other way, a default at the call, would need a rename of each name that the caller hides.
+
+## A `wave` of `pitch: p` repeats every `p` metres (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should wave patterns repeat at exactly the size you write? I
+recommend yes", and relayed the answer: yes.
+
+- **The rule.** The conversion from `pitch:` to the scale of the kernel holds the factor `π²/10` for `wave`
+  (`texbake::pitch_scale`). A `scale:` keeps the count of the Wave node of Blender.
+- **Before.** The period was `p·π²/10`, which is 0.987 p, so a `wave` and a `noise` of one pitch did not
+  share a period (AF-293).
+- **The cost.** Each picture with a `wave` of a `pitch:` moves by 1.3 %.
+
+## A count is not a distance (the user ruled, 2026-12-30)
+
+Two rules that go together, in both checkers. The list of the cases is §3.4 of the semantics.
+
+1. **A count in the place of a distance is `E-SORT`:** at a param of a `fn` or a `shape`, and in each built-in slot
+   that is a distance (`cube(n)`, `move((n, 0, 0))`, `gap: n`). The reason of the user: both are types, so one is not
+   the other, unless the author converts it on purpose.
+2. **A count times or divided by a number is a plain number.** The user: "Count times bare number could convert to
+   the simple number type". This changes the kind arithmetic of 2026-07-29 and 2026-08-17 for the count, where a
+   plain number kept the kind.
+
+**Why rule 2.** `0.2 * n` is the size of `n` things, and it was still a count, so rule 1 alone refused the correct
+program. A first form of rule 2 kept the count for a whole number. It refused `box((-3 * bays, …), (3 * bays, …))` in
+`speedway.aitna`, where a bay is 6 m wide, and accepted the same line with a bay of 6.5 m.
+
+**A count times a count stays a count.** The words of the user do not cover it. By the principle, "is the result a
+number of things?", `rows * cols` is one.
+
+**One table says which slots are distances:** the column `distances` of `vocab.SIGNATURES`. A generated case puts a count
+in each numeric slot of each head and compares the answer with the column, in both languages.
+
+**The type holds the integer and not the text.** `Whole` (a plain integer) and `Counted` (a vector with a count in it)
+are facets of the type. So `let k = 1` and `n - k` give the same answer as `n - 1`.
+
+**Measured.** No program of the 1,303 `.aitna` files needed a repair.
+
+**Not in the rule:** a bare copy index, `move((i, 0, 0))`, and the other pairs of numeric sorts at a param.
+
+## One number is no vector at a param of a `fn` (RULED 2026-12-30)
+
+One number, or a count, for a param that is a `Vec`, `Vec2` or `Vec3` is `E-SORT` at the call, and so is such a default.
+The repair is `(1, 1, 1)`.
+
+**Why.** `move(1)` is an error, because one number has no direction. In `fn f(v: Vec): Solid = cube(1) |> move(v)` the
+checker reads `v` as a vector, so `f(1)` passed both checkers and stopped the export. A check of the body alone is not
+sufficient: `move(2 * v)`, or a `v` that goes through a second `fn`, stays late. The sort of the param is the
+contract, and the call is the place where the author can repair it.
+
+**What it refuses that did build:** `fn g(v: Vec): Solid = cube(v)` with `g(1)`. No program of the 1,385 `.aitna` files
+gives a number to such a param.
+
+**Not in the rule:** a built-in slot that takes one number or a vector (`scale`, the size of `cube`, the `gap:` of
+`grid`, `offset:` and `at:` of a layout on a face or a path).
+
+## A word after `:` that names no sort is an error (2026-12-30)
+
+`let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
+because the language has no such sort today. A new sort makes its name legal at that time.
+
+## No file with a value that is no number (2026-12-30)
+
+The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
+holds, or no file is written. `--allow-partial` does not change that.
+
+**Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
+large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
+the cases that they know, because there the message names the expression.
+
+## A number can have an exponent (RULED 2026-12-30)
+
+`1e-05` is a number (AF-445). Before, it was a parse error.
+
+- **The value is exact.** `1e-05` is the rational 1/100000, as `0.00001` is. No float is on the way, so the two texts give the same IR.
+- **The exponent goes from -300 to 300.** A larger one makes long integers in the exact layer. Measured with a few products and sums of
+  one number: 300 digits cost nothing, 1,000 cost 0.1 s, and 10,000 cost 5 s. A float ends near 308, so no model needs more.
+- **A bad exponent is an error of the lexer,** with the text of the correct form. `1e` was a number and a name before, and no program
+  could have the two side by side, so no accepted program changes its meaning.
+- **What we write does not change.** A slider and an edit write the digits as before.

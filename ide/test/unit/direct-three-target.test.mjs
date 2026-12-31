@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { DirectScene } from "../../src/three-target.js";
+import { DirectScene } from "../../shared/three-target.js";
 
 const CLAY = { pbr: { name: "clay", pbrMetallicRoughness: {
   baseColorFactor: [0.5, 0.25, 0.1, 1], metallicFactor: 0.1, roughnessFactor: 0.8 } } };
@@ -180,8 +180,11 @@ test("a snapshot with no raster keeps the raster on screen where the UV fits", a
   const parts = [{ id: "a", size: 2, material: "painted", extra: [uv] },
     { id: "b", size: 2, material: "painted" }];
   const input = { materials: { painted: bare } };
-  const live = await scene.build(snapshot(parts, input), { keepRasters: true });
+  const next = snapshot(parts, input);
+  next.manifest.parts[0].inside = [{ start: 0, count: 3, material: "painted" }];
+  const live = await scene.build(next, { keepRasters: true });
   assert.equal(meshOf(live, "a").material, old);
+  assert.equal(meshOf(live, "a").userData.inside[0].material, old, "the cut face of the x-ray keeps it too");
   assert.notEqual(meshOf(live, "b").material, old, "a part with no UV cannot show the raster");
   scene.commit(live);
   assert.equal(closed, 0);

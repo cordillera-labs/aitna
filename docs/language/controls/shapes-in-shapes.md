@@ -2,7 +2,7 @@
 title: A component with its own knobs
 summary: Use one `shape` inside another, and give each copy its own values and materials.
 heads: 
-also: component, instance, sub-assembly, prefab, class, nested, block, collection instance, module
+also: move several parts together, one joint many parts, sub-assembly, component, instance, sub-assembly, prefab, class, nested, block, collection instance, module
 ---
 # A component with its own knobs
 
@@ -31,6 +31,31 @@ kitchen = shape {
 ```
 
 ![Three units of orange drawers side by side: a tall one, a wide one, and a low one with a blue front](../images/controls-shapes-in-shapes.webp)
+
+## One joint, several parts
+
+A joint moves one part, and a list is `E-REL-SUBJECT`. When the parts have one material, `weld` them. When they have more than one, make a `shape`
+of them, and move the shape:
+
+```aitna
+let iron: Material = material(base_colour: (0.03, 0.03, 0.034), metallic: 0.6, roughness: 0.45)
+let timber: Material = material(base_colour: (0.4, 0.22, 0.1), roughness: 0.6)
+
+gate_leaf = shape {
+  part boards = linear(count: 6, offset: (0.13, 0, 0), at: (0.065, 0.01, 0.5)) of { cube((0.12, 0.02, 1)) }
+  part straps = linear(count: 2, offset: (0, 0, 0.6), at: (0, 0, 0.2)) of { box((0, 0.02, -0.03), (0.78, 0.026, 0.03)) }
+  finish boards with: timber
+  finish straps with: iron
+}
+
+garden_gate = shape {
+  part post = box((-0.12, -0.05, 0), (-0.01, 0.05, 1.1))
+  part leaf = gate_leaf()
+  joint swing = hinge leaf to: (axis(segment((0, 0.013, 0), (0, 0.013, 1)))) -> a: angle in 0..90° rest: 40°
+  finish post with: timber
+  animate swing pingpong period: 3
+}
+```
 
 ## Rules
 

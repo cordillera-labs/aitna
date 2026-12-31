@@ -51,7 +51,7 @@ One mask drives two channels here, so the dark patches are also the glossy ones.
 | `smoothstep(t, 0.5, 0.52)` | 0 below 0.5, 1 above 0.52. Two near numbers give a hard edge |
 | `remap(t, 0.2, 0.6)` | moves 0 to 0.2 and 1 to 0.6. `remap(t, 1, 0)` inverts a mask |
 | `clamp(t, 0, 0.8)` | cuts the value off at the limits |
-| `0.5 * t`, `1 - t`, `t + u`, `m * colour` | arithmetic, point by point |
+| `0.5 * t`, `-t`, `1 - t`, `t + u`, `m * colour` | arithmetic, point by point |
 
 ## Rules
 

@@ -1,0 +1,75 @@
+# A wooden ring stacker for a small child.
+
+# Wood: growth rings and fibres round one trunk.
+fn wood(trunk: Frame, early: Vec3, late: Vec3): Material = {
+  let wander: Texture = 1.6 * remap(pattern(noise, pitch: 0.09, stretch: 5, frame: trunk), -1, 1)
+  let year: Texture = smoothstep(pattern(rings, pitch: 0.008, frame: trunk, phase: wander), 0.3, 0.95)
+  let fibre: Texture = smoothstep(pattern(noise, pitch: 0.0014, stretch: 30, frame: trunk), 0.42, 0.66)
+  result material(roughness: 0.4 + 0.2 * fibre,
+    base_colour: mix(early, late, mask: 0.8 * year) * (1 - 0.4 * fibre))
+}
+
+fn paint(colour: Vec3): Material = material(base_colour: colour, roughness: 0.3)
+
+# A thick round ring: a disc pulled round a circle.
+fn hoop(big: distance, thick: distance): Solid = sweep(disc(thick)) along (circle(big))
+
+# The base is cut from a board that lies flat. The post has its grain along its length.
+let flat_trunk: Frame = frame(origin: (0, 0.02, -0.03), normal: (1, 0.04, 0.02))
+let upright_trunk: Frame = frame(origin: (0.03, 0, 0), normal: (0.03, 0.02, 1))
+
+ring_stacker_toy = shape {
+  # Base and post sizes.
+  let base_radius: distance = 0.09
+  let base_tall: distance = 0.024
+  let post_radius: distance = 0.012
+  let seat: distance = 0.008
+
+  # Ring sizes, from the bottom to the top: radius of the circle and of the round section.
+  let big1: distance = 0.052
+  let big2: distance = 0.046
+  let big3: distance = 0.04
+  let big4: distance = 0.034
+  let big5: distance = 0.029
+  let r1: distance = 0.018
+  let r2: distance = 0.017
+  let r3: distance = 0.016
+  let r4: distance = 0.015
+  let r5: distance = 0.014
+
+  # Height of each ring centre: each ring rests on the one below it.
+  let z1 = base_tall + r1
+  let z2 = z1 + sqrt((r1 + r2) * (r1 + r2) - (big1 - big2) * (big1 - big2))
+  let z3 = z2 + sqrt((r2 + r3) * (r2 + r3) - (big2 - big3) * (big2 - big3))
+  let z4 = z3 + sqrt((r3 + r4) * (r3 + r4) - (big3 - big4) * (big3 - big4))
+  let z5 = z4 + sqrt((r4 + r5) * (r4 + r5) - (big4 - big5) * (big4 - big5))
+
+  # The ball and the top of the post.
+  let ball_radius: distance = 0.024
+  let socket: distance = 0.008
+  let post_top = z5 + r5 + socket
+
+  # The parts.
+  let bore: Solid = cyl(post_radius, base_tall) |> move((0, 0, seat + base_tall / 2))
+  part base = (cyl(base_radius, base_tall) |> round(0.006) |> move((0, 0, base_tall / 2))) ∖ bore
+  part post = cyl(post_radius, post_top - seat) |> move((0, 0, (post_top + seat) / 2))
+
+  part ring_red = hoop(big1, r1) |> move((0, 0, z1))
+  part ring_orange = hoop(big2, r2) |> move((0, 0, z2))
+  part ring_yellow = hoop(big3, r3) |> move((0, 0, z3))
+  part ring_green = hoop(big4, r4) |> move((0, 0, z4))
+  part ring_blue = hoop(big5, r5) |> move((0, 0, z5))
+
+  let peg_hole: Solid = cyl(post_radius, 0.04) |> move((0, 0, post_top - 0.02))
+  part ball = (sphere(ball_radius) |> move((0, 0, post_top + ball_radius - socket))) ∖ peg_hole
+
+  # The look.
+  finish base with: wood(flat_trunk, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+  finish post with: wood(upright_trunk, (0.5, 0.255, 0.105), (0.2, 0.075, 0.028))
+  finish ring_red with: paint((0.6, 0.02, 0.015))
+  finish ring_orange with: paint((0.85, 0.22, 0.005))
+  finish ring_yellow with: paint((0.85, 0.6, 0.01))
+  finish ring_green with: paint((0.03, 0.35, 0.05))
+  finish ring_blue with: paint((0.01, 0.12, 0.6))
+  finish ball with: paint((0.25, 0.02, 0.4))
+}

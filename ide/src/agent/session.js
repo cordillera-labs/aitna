@@ -11,6 +11,7 @@
  *   sheet(model, job, input, { client, signal })   the variation sheet of the agent (`sheet/agent.js`)
  *   changed()                  the card of the session changed
  *   drawn(id, blob)            the picture of a version
+ *   reviewMs                   how long `realize` waits for a complete review (`review-rows.js`)
  *
  * `start` is `{ state: { path, source, files, params }, base, locked, tier }`: a copy of the version `base`. `path` is
  * the file name that the compiler sees.
@@ -19,7 +20,8 @@
  */
 import { buildModel } from "../build-model.js";
 import { editMessage, rewriteMessage } from "../core-edit.js";
-import { partWorlds, phaseOfValue, sweepValue } from "../pose.mjs";
+import { partWorlds, phaseOfValue, sweepValue } from "../../shared/pose.mjs";
+import { reviewWithin } from "../review-rows.js";
 import { refuseHeld, refuseValues } from "../sheet/sampler.js";
 import { describeVariant, variantParamsOf } from "../variants.js";
 import { createRevisions } from "./revisions.js";
@@ -53,7 +55,7 @@ export function createSession({ start, deps, controller = new AbortController() 
   async function onWorker(job) {
     const client = await deps.lease({ signal });
     const until = deadline();
-    try { return await job((msg) => client.call(msg, until)); } finally { client.stop(); }
+    try { return await job((msg, onRows) => client.call(msg, until, onRows)); } finally { client.stop(); }
   }
 
   // Check and compile the text as it is now. A text that compiles is a version.
@@ -179,7 +181,9 @@ export function createSession({ start, deps, controller = new AbortController() 
     async realizeSummary() {
       const now = await picture({ posed: false });
       if (!now.ok) return now;
-      const review = await onWorker((call) => call({ op: "review", source, path, params, overlays: overlays(), tier: start.tier }));
+      // the end of the lease stops a review that still runs
+      const review = await onWorker((call) => reviewWithin((onRows) =>
+        call({ op: "review", source, path, params, overlays: overlays(), tier: start.tier }, onRows), deps.reviewMs));
       const { parts } = now;
       const edge = (pick, key) => [0, 1, 2].map((axis) => pick(...parts.map((p) => p[key][axis])));
       return { ok: true, parts, bounds: parts.length ? [...edge(Math.min, "min"), ...edge(Math.max, "max")] : null,
