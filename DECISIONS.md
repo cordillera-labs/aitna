@@ -6960,7 +6960,8 @@ compiler development, with an intentional deeper conformance job run periodicall
 enough that seems reasonable, weekly could be too long)". So there are three speeds:
 
 1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
-   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in `rust/aitna-cli/tests`.
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in
+   `rust/aitna-cli/tests/models`.
 2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
    `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
 3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
@@ -7003,6 +7004,22 @@ of each known one. A new one makes the run red.
 
 No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
 the fixed set above 8 s, from the recorded times.
+
+### No showcase model in the tests of a pull request (RULED 2026-12-31)
+
+The user, 2026-12-31: "Complex models, like showcase models, like the Octopod, should not be running in testing on regular
+PRs anyway. Regular PRs should be running a focused suite of dedicated regression test models aimed at specific features,
+compositions, and interactions". So a test has one of two places:
+
+- **It tests one model:** `rust/aitna-cli/tests/models`. The daily run takes it, and so does a pull request that changes the
+  model, a library that the model imports, or the test.
+- **It tests the compiler:** it gets a small program of its own that shows the feature. The same holds for a check that
+  walks over all programs: `corpus.tested` gives it neither the gallery nor `daily_only.txt` in a pull request.
+
+`model_files.rs` holds the first half. A model test that no file compiles, that names no model, or that has no path in
+`models.yml` is red. A test that only a release build runs is red when no job makes that build.
+
+What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
 
 ### A release needs a green daily run on its tree (RULED 2026-12-31)
 

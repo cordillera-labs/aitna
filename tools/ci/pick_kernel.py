@@ -7,8 +7,9 @@ import os
 import shutil
 import sys
 
-# The two case tables of the Rust tests that `aitna.bpy.test_eval` reads.
-TABLES = ("rust/aitna-core/tests/param_domain_cases.json", "rust/aitna-core/tests/ignore_cases.json")
+# The two case tables of the Rust tests that `aitna.bpy.test_eval` reads, and the list that `corpus.tested` reads.
+TABLES = ("rust/aitna-core/tests/param_domain_cases.json", "rust/aitna-core/tests/ignore_cases.json",
+          "grammar_freeze/daily_only.txt")
 
 
 def kernel(repo):
