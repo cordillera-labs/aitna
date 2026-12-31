@@ -8712,5 +8712,5 @@ the cores, as the texels of a bake do.
 
 | One core | before | after |
 |---|---|---|
-| the search | 4.3 s | 1.8 s |
-| the bake and the search | 58.3 s | 34.7 s |
+| the search | 3.5 s | 1.8 s |
+| the whole export | 48.4 s | 37.8 s |
