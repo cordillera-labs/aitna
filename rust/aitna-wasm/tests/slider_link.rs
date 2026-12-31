@@ -707,6 +707,65 @@ fn the_wood_of_the_inlaid_table_is_instant() {
     }
 }
 
+/// The paint of the crate lies below a stencil, and it is a slider. The file of the pieces names
+/// its materials as the link does, and at each option it has the numbers of the link: so the
+/// name is the key by which the viewport paints the pieces (`ide/shared/explosion.js`).
+#[test]
+fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/breakable_crate.aitna");
+    let src = std::fs::read_to_string(path).unwrap();
+    let l = linked(&src).expect("it builds");
+    assert_eq!(l.sliders(), ["paint"], "{:?}", l.refused);
+    let program = Program::from_json(&l.link["program"]).unwrap();
+    let painted = l.link["materials"].as_object().unwrap();
+    assert_eq!(painted.len(), 2, "the boards and the stencil: {painted:?}");
+    for (option, colour) in l.link["picks"]["paint"].as_object().unwrap() {
+        let at = BTreeMap::from([("paint".to_string(), json!(option))]);
+        assert_eq!(l.check(&at), Ok(true), "{option}");
+
+        let rgb: Vec<f64> = (colour
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap()))
+        .collect();
+        let out = program.eval(&rgb).unwrap();
+        let glb = aitna_wasm::pieces_glb_native(
+            &src,
+            "breakable_crate.aitna",
+            &json!(at).to_string(),
+            None,
+            Some(256),
+        );
+        let glb = glb.unwrap().expect("pieces");
+        let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+        for (name, rec) in painted {
+            let mut same =
+                (doc["materials"].as_array().unwrap().iter()).filter(|m| m["name"] == **name);
+            let m = same
+                .next()
+                .unwrap_or_else(|| panic!("no {name} in the pieces"));
+            assert!(same.next().is_none(), "two materials with the name {name}");
+            if !m["pbrMetallicRoughness"]["baseColorTexture"].is_null() {
+                continue; // the raster of the file holds the paint and the stencil
+            }
+            for place in rec["pbr"].as_array().unwrap() {
+                let have = (place[0].as_array().unwrap().iter()).fold(m, |v, k| match k.as_u64() {
+                    Some(i) => &v[i as usize],
+                    None => &v[k.as_str().unwrap()],
+                });
+                let want = out[place[1].as_u64().unwrap() as usize];
+                assert!(
+                    close(have.as_f64().unwrap(), want, 1e-9),
+                    "{option}, {name}: {place}"
+                );
+            }
+        }
+    }
+}
+
 /// Each option of each pick of two real models, beside the defaults of the other picks.
 #[test]
 #[ignore = "minutes: run it in release"]

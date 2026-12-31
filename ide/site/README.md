@@ -80,7 +80,7 @@ On a narrow page the picture keeps the top half of the screen, and the controls 
 picture turns and zooms the model: one finger turns it, and two fingers zoom.
 
 A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
-breaks the model again in the browser.
+breaks the model again in the browser. An instant change of a colour paints the pieces that are there.
 
 A parameter that only chooses a variation is a SEED: each read of it is inside an argument `seed:`
 (`rust/aitna-core/src/seeds.rs`). No value of a seed is more than another, so its control is a whole number with a

@@ -17,7 +17,7 @@ use aitna_core::profile;
 use aitna_core::texbake::TexRes;
 use serde_json::{json, Value};
 
-use super::three::{boxes_by_slot, shaders_of, shown_slots, ShaderSlot};
+use super::three::{boxes_by_slot, on_a_number, shaders_of, shown_slots, ShaderSlot};
 use super::{gltf_material, MetricSets, PartOut, TexBank};
 
 /// The version of the wire form. `ide/shared/slider-link.mjs` refuses another one.
@@ -317,8 +317,10 @@ pub(super) fn build(
         if shown.peek().is_none() && !decal {
             continue; // no triangle has this material
         }
-        // a decal is a raster over another material, and so is a trace that travels
-        let baked = decal || shown.any(|s| !s.decal.is_empty() || s.flow.is_some());
+        // the look of a decal is a raster, and so is a trace that travels. The host of a decal
+        // is a number while it has no texture.
+        let flat = |s: &Slot| s.decal.is_empty() || on_a_number(s);
+        let baked = decal || shown.any(|s| !flat(s) || s.flow.is_some());
         if def.is_none() || baked {
             for n in found {
                 tape.refuse(n, "a material that the viewport shows as a raster");

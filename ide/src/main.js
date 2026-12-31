@@ -3171,9 +3171,10 @@ const explosion = new Explosion({
   },
   cancel: () => respawnClient(piecesClient, "a newer program"),
   restOf: (part) => partWorlds(asset.joints, owner, {}).get(part),
+  lend: (name, mat) => directScene.lend(name, mat),
 });
 const programToBreak = () => explosion.program((asset.breaks || []).map((b) => b.parts.map(flat)),
-  asset.breaks?.length ? JSON.stringify(asset) : "");
+  asset.breaks?.length ? JSON.stringify(asset) : "", instant.painted);
 // The cut through the model. The tool loads with its first use.
 let xray = null;
 const openXray = async () => {
@@ -6844,7 +6845,7 @@ function tick(now) {
   followClipPlanes(camera, controls3d.target, modelSphere);
 
   if (asset) {
-    instant.frame();
+    if (instant.frame()) explosion.recolour(instant.painted);
     if (tracks?.live && !liveBuild.on && !tracks.live.held) {
       // The drag is over: each clock goes back to the moment of the picture.
       tracks.live.held = true;
