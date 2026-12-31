@@ -278,25 +278,51 @@ class Reader:
         self.eps = 1e-9 + MATCH_REL * scale
         self.tree = _tree(patches)
 
-    def find(self, x, f, poly):
+    def find(self, x, f, poly, turn=1e-3, eps=None):
         """The index of the patch that holds the point `x` of a face with normal `f` and
-        corners `poly`, and the weights of `x` in it; or None."""
-        best = None
-        for j in _near(self.tree, x, self.eps):
+        corners `poly`, and the weights of `x` in it; or None. `1 − cos` of the angle between the
+        two normals is at most `turn`, and the patch is at most `eps` away."""
+        best, eps = None, eps or self.eps
+        for j in _near(self.tree, x, eps):
             p, g = self.patches[j][0], self.facets[j]
             off = 0.0 if f == _ZERO else 1.0 - abs(dot(f, g))
-            if off > 1e-3:
+            if off > turn:
                 continue
             fit = max(abs(dot(sub(q, p[0]), g)) for q in poly)
-            if fit > self.eps:
+            if fit > eps:
                 continue
             d, b = _nearest(p, x)
-            if d > self.eps:
+            if d > eps:
                 continue
-            key = (max(d, fit) / self.eps + 1e3 * off, j)
+            key = (max(d, fit) / eps + 1e3 * off, j)
             if best is None or key < best[0]:
                 best = (key, b)
         return (best[0][1], best[1]) if best else None
+
+    def one_wall(self, ends, f, g):
+        """Do two flat faces, each `(normal, outline)`, lie on one smooth surface along their
+        common line `ends`? (`shade.rs::Reader::one_wall`)"""
+        def on_face(x, n, poly):
+            # a boolean can leave a face so thin that its own normal is some degrees off
+            return self.find(x, n, [x]) or self.find(x, n, poly, 0.034, 10.0 * self.eps)
+
+        def normal(x, n, poly):
+            got = on_face(x, n, poly)
+            return self._eval(*got, n) if got else n
+
+        def agree(a, b):
+            return dot(a, b) > 0.0 and length(cross(a, b)) < SMOOTH_SIN
+        if all(agree(normal(x, *f), normal(x, *g)) for x in ends):
+            return True
+        mid = muls(add(*ends), 0.5)
+        j, k = on_face(mid, *f), on_face(mid, *g)
+        if j is None or k is None:
+            return False
+        p, q = self.patches[j[0]], self.patches[k[0]]
+        shared = [(a, b) for a in range(3) for b in range(3)
+                  if length(sub(p[0][a], q[0][b])) <= self.eps]
+        return len(shared) >= 2 and any(
+            agree(_on_side(p[1][a], f[0]), _on_side(q[1][b], g[0])) for a, b in shared)
 
     def _eval(self, j, b, f):
         n = self.patches[j][1]

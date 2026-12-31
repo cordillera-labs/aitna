@@ -73,6 +73,7 @@
 //! exactly 0.2 from `(0.8, 0.8, 0.8)`. The port reproduces both surfaces. A corner
 //! where outer and inner edges meet lies on no sphere; [`Patch`] makes its surface.
 
+mod seam;
 mod sheet;
 
 use crate::mat4::Vec3;
@@ -204,9 +205,22 @@ pub fn bevel(
     let (mut out, mut now) = run(Way::Facets);
     if now.0.is_some() || now.1.is_some() {
         // a facet of a curve can be in the way: cut the wall and not its facets
-        let facet = now.0.is_some_and(|c| c.facet) || now.1.is_some();
-        let sheets = if ends.is_empty() && facet { run(Way::Sheets) } else { (Ok(None), (None, None, was.2)) };
-        (out, now) = if matches!(sheets.0, Ok(Some(_))) { sheets } else { run(Way::Joined) };
+        let (wide, facet) = (now.1.is_some(), now.0.is_some_and(|c| c.facet));
+        // the old cut keeps its result where it has the whole width
+        let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
+        let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
+        let sheets = if ends.is_empty() && !done { run(Way::Sheets { search: !wide || now.0.is_some() }) } else { (Ok(None), (None, None, was.2)) };
+        let fits = matches!(sheets.0, Ok(Some(_)));
+        (out, now) = if fits && (wide && now.0.is_none() || sheets.1 .0.is_none()) {
+            sheets
+        } else {
+            let joined = joined.unwrap_or_else(|| run(Way::Joined));
+            // where a straight edge is the limit, the two cuts can differ by a rounding only
+            let part = if facet { 1.0 } else { TOLD };
+            let wider = joined.1 .1.is_some()
+                || joined.1 .0.zip(sheets.1 .0).is_some_and(|(j, s)| s.built * part >= j.built);
+            if fits && wider { sheets } else { joined }
+        };
     }
     let out = out?;
     NARROW_CUT.with(|c| c.set(was.0));
@@ -236,7 +250,10 @@ enum Way {
     /// [`Way::Joined`], and `None` when the solid has no room for the width.
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
-    Sheets,
+    Sheets {
+        /// Take the largest width that fits, when the whole one does not.
+        search: bool,
+    },
 }
 
 /// [`bevel`], in one [`Way`].
@@ -251,7 +268,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets);
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets { .. });
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -264,6 +281,8 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
+    let flipped = if matches!(way, Way::Sheets { .. }) { flip_needles(m) } else { None };
+    let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
         if let Some((p, far)) = end_on_edge(m, p, back) {
@@ -305,6 +324,7 @@ fn cut(
                     beveled.insert((e.a, e.b), ());
                 }
             }
+            seam::whole(m, &r, &face_edges, &mut beveled);
         }
         Some(named) => {
             let mut want: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
@@ -348,21 +368,17 @@ fn cut(
 
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
-    if way == Way::Sheets {
+    if let Way::Sheets { search } = way {
         let Some(s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
         let size = extent(m);
-        let mut fit = sheet::offset(&r, &s, &beveled, w, size);
-        if let Some(sheet::Fit::Narrow(lim, a, b)) = fit {
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size, search) else { return Ok(None) };
+        if let Some(low) = low {
+            let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
             let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));
-            note_narrow_cut(NarrowCut { asked: width, built: lim, facet: false, at, long });
-            w = lim * (1.0 - 1e-4);
-            fit = sheet::offset(&r, &s, &beveled, w, size);
+            note_narrow_cut(NarrowCut { asked: width, built: low.built, facet: false, at, long });
+            w = low.built;
         }
-        let Some(sheet::Fit::Whole(off)) = fit else { return Ok(None) };
-        for e in face_edges.iter_mut() {
-            (e.r0, e.r1) = (s.of[e.r0 as usize], s.of[e.r1 as usize]);
-        }
-        face_edges.retain(|e| e.r0 != e.r1);
+        face_edges.retain(|e| beveled.contains_key(&(e.a, e.b)));
         sheets = Some((s, off));
     }
 
@@ -371,12 +387,14 @@ fn cut(
         None => corner_points(&r, &beveled, w),
         Some((s, off)) => {
             let mut all = Vec::new();
-            for (id, lp) in s.loops.iter().enumerate().flat_map(|(i, ls)| ls.iter().map(move |l| (i as u32, l))) {
+            for lp in s.loops.iter().flatten() {
                 for (k, &v) in lp.iter().enumerate() {
                     let (prev, next) = (lp[(k + lp.len() - 1) % lp.len()], lp[(k + 1) % lp.len()]);
-                    let node = &off.nodes[off.at[&(id, v)]];
+                    // the new point names the corner, because one sheet can have two at one vertex
+                    let id = off.at[&(prev, v)];
+                    let node = &off.nodes[id];
                     let (bev_prev, bev_next) = (is_bev(prev, v), is_bev(v, next));
-                    all.push(Corner { region: id, v, prev, next, pt: node.pos, n: node.n, bev_prev, bev_next });
+                    all.push(Corner { region: id as u32, v, prev, next, pt: node.pos, n: node.n, bev_prev, bev_next });
                 }
             }
             all
@@ -578,9 +596,9 @@ fn cut(
     // share ONE output vertex, or the strips that meet there are stitched to
     // coincident-but-distinct indices and the mesh is not edge-manifold.
     let mut byp: HashMap<(u32, [u64; 3]), u32> = HashMap::new();
-    if let Some((s, off)) = &sheets {
+    if let Some((_, off)) = &sheets {
         out.pos = off.nodes.iter().map(|n| n.pos).collect();
-        moved = off.at.iter().map(|(k, i)| (*k, *i as u32)).collect();
+        moved = corners.iter().map(|c| ((c.region, c.v), c.region)).collect();
         for (f, ts) in &off.faces {
             let src = r.dominant_src(m, *f as usize);
             let prov = r.dominant_prov(m, *f as usize);
@@ -591,7 +609,6 @@ fn cut(
                 }
             }
         }
-        debug_assert!(s.of.len() == r.regions.len());
     }
     for c in &corners {
         let ch = &chain[&(c.region, c.v)];
@@ -815,7 +832,14 @@ fn cut(
     let corner_n: HashMap<(u32, u32), Vec3> = corners.iter().map(|c| ((c.region, c.v), c.n)).collect();
     let edge_n = |g: u32, a: u32, b: u32| match &sheets {
         None => r.regions[g as usize].normal,
-        Some((s, _)) => s.edge_normal((a, b)).unwrap_or(corner_n[&(g, a)]),
+        Some((s, _)) => s.edge_normal((a, b)).unwrap_or_else(|| corner_n[&(g, a)]),
+    };
+    // the corners at the end `v` of an edge, on its two sides
+    let next_at: HashMap<(u32, u32), u32> = corners.iter().map(|c| ((c.v, c.next), c.region)).collect();
+    let corners_of = |e: &region::FaceEdge, v: u32| match &sheets {
+        None => (e.r0, e.r1),
+        Some((_, off)) if v == e.a => (next_at[&(e.a, e.b)], off.at[&(e.b, e.a)] as u32),
+        Some((_, off)) => (off.at[&(e.a, e.b)] as u32, next_at[&(e.b, e.a)]),
     };
     let mut rings: HashMap<((u32, u32), u32), Vec<u32>> = HashMap::new();
     let mut merged: HashMap<u32, ()> = HashMap::new();
@@ -904,8 +928,9 @@ fn cut(
         }
         let (n0, n1) = (edge_n(e.r0, e.a, e.b), edge_n(e.r1, e.b, e.a));
         for &v in &[e.a, e.b] {
-            let i0 = at!(e.r0, v);
-            let i1 = at!(e.r1, v);
+            let (g0, g1) = corners_of(e, v);
+            let i0 = at!(g0, v);
+            let i1 = at!(g1, v);
             if let Some(ring) = rings.get(&((e.a, e.b), v)) {
                 // a shared ring: orient it r0 -> r1 for this edge
                 if ring.first() == Some(&i0) {
@@ -915,8 +940,8 @@ fn cut(
                 rings.insert(((e.a, e.b), v), rev);
                 continue;
             }
-            let p0 = chain[&(e.r0, v)][0];
-            let p1 = chain[&(e.r1, v)][0];
+            let p0 = chain[&(g0, v)][0];
+            let p1 = chain[&(g1, v)][0];
             let mut ring = vec![i0];
             if i0 == i1 {
                 // the tip of a stop: every line of the strip ends in one point
@@ -924,7 +949,7 @@ fn cut(
                 continue;
             }
             for k in 1..segs {
-                let p = arc_point(p0, p1, corner_n[&(e.r0, v)], corner_n[&(e.r1, v)], k as f64 / segs as f64);
+                let p = arc_point(p0, p1, corner_n[&(g0, v)], corner_n[&(g1, v)], k as f64 / segs as f64);
                 out.pos.push(p);
                 ring.push((out.pos.len() - 1) as u32);
             }
@@ -1194,6 +1219,53 @@ fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     Some(out)
 }
 
+/// `m` without its needles, or `None` when it has none. A needle is a triangle whose third point
+/// lies on its longest edge, to the rounding of the kernel ([`NOISE_EDGE`]). Its normal is noise,
+/// so each of its edges can look sharp. The neighbour over the longest edge takes the point.
+fn flip_needles(m: &Mesh) -> Option<Mesh> {
+    let (eps, len) = (NOISE_EDGE * extent(m), |a: u32, b: u32| norm(sub(m.pos[a as usize], m.pos[b as usize])));
+    // the corner opposite the longest edge, where it lies between the ends of that edge
+    let needle = |t: &[u32; 3]| {
+        let k = (0..3).max_by(|&i, &j| len(t[(i + 1) % 3], t[(i + 2) % 3]).total_cmp(&len(t[(j + 1) % 3], t[(j + 2) % 3])))?;
+        let [a, b, c] = [t[(k + 1) % 3], t[(k + 2) % 3], t[k]].map(|v| m.pos[v as usize]);
+        let (d, l) = (unit(sub(b, a)), norm(sub(b, a)));
+        let along = dot(sub(c, a), d);
+        (norm(cross(d, sub(c, a))) <= eps && along > 0.0 && along < l).then_some(k)
+    };
+    let mut tris: Vec<([u32; 3], usize)> = m.tris.iter().copied().zip(0..).collect();
+    let mut found = false;
+    // a needle can lie on a needle, so go on until no one is left
+    for _ in 0..64 {
+        let side: HashMap<(u32, u32), usize> =
+            tris.iter().enumerate().flat_map(|(i, (t, _))| (0..3).map(move |k| ((t[k], t[(k + 1) % 3]), i))).collect();
+        let (mut busy, mut more) = (vec![false; tris.len()], false);
+        for i in 0..tris.len() {
+            let t = tris[i].0;
+            let Some(k) = needle(&t).filter(|_| !busy[i]) else { continue };
+            let (a, b, c) = (t[(k + 1) % 3], t[(k + 2) % 3], t[k]);
+            let Some(&j) = side.get(&(b, a)).filter(|&&j| !busy[j] && needle(&tris[j].0).is_none()) else { continue };
+            let u = tris[j].0;
+            let far = u[(0..3).find(|&x| u[x] != a && u[x] != b)?];
+            if side.contains_key(&(far, c)) || side.contains_key(&(c, far)) {
+                continue;
+            }
+            // `b → a → far` becomes `b → c → far` and `c → a → far`
+            (tris[i], tris[j]) = (([b, c, far], tris[j].1), ([c, a, far], tris[j].1));
+            (busy[i], busy[j], more, found) = (true, true, true, true);
+        }
+        if !more {
+            break;
+        }
+    }
+    let mut out = Mesh::new();
+    out.pos = m.pos.clone();
+    out.field = m.field.clone();
+    for (t, i) in tris {
+        out.push_tri_from(t, m, i);
+    }
+    found.then_some(out)
+}
+
 thread_local! {
     /// The worst cut that folds a face since the last [`take_wide_cut`].
     static WIDE_CUT: std::cell::Cell<Option<WideCut>> = const { std::cell::Cell::new(None) };
@@ -1228,7 +1300,8 @@ pub(crate) struct NarrowCut {
     pub built: f64,
     /// The edge that sets the limit is a facet of a curve.
     pub facet: bool,
-    /// The middle of that edge, in the frame of the part, and its length.
+    /// The middle of that edge, in the frame of the part, and its length. The length is 0 where a
+    /// wall has no room, and `at` is not a number when the place is not known.
     pub at: Vec3,
     pub long: f64,
 }

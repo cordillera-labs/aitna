@@ -7927,6 +7927,21 @@ no special case. Two traps:
 A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
 if the point lies on a FACET of the wall.
 
+## A needle triangle has a random normal, and its edges look sharp (2026-12-31)
+
+A boolean can leave a triangle whose third point lies on its longest edge, to the rounding. Its normal is noise, so each of its edges can
+turn by 100° to 170° in the middle of a smooth wall. `bevel` took them as sharp edges, and the cut came out 1e-9 wide. `region::merge`
+does not help, because the normal does not agree with either neighbour. `bevel.rs::flip_needles` gives the third point to the neighbour over the
+longest edge. A test that reads angles from a boolean result needs the same care: `whole_seams.rs` skips thin regions.
+
+## The frames round a point of a ball do not agree (2026-12-31)
+
+`bevel/sheet.rs` carries the frame of a facet over a line into the next facet. On a cylinder each way gives the same frame. Round a mesh
+point of a ball or at the tip of a cone the facets do not lie flat, so two ways round the point give two frames that differ by the
+missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
+hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
+count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
 ## The mesh of the review had no texture space (2026-12-31)
 
 `review/shapes.rs::Bare` is what a review keeps of a realized mesh. It left out `Mesh::tex` and `Mesh::tex_maps`, because a `Mat4` can hold an exact form in
