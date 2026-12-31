@@ -49,7 +49,6 @@ use aitna_core::rigmath::{Joint, JointKind};
 use aitna_core::shape_motion::Morph;
 use wasm_bindgen::prelude::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod draws;
 mod link;
 mod merge;
@@ -97,6 +96,8 @@ pub struct RealizeOut {
     /// `false` for a PREVIEW output of a [`BuildSession`]: the untextured mesh
     /// or the small preview bake. Every other output is the full-quality GLB.
     final_quality: bool,
+    /// The names for [`RealizeOut::merged`], when this is an export.
+    names: Option<Box<draws::Names>>,
 }
 
 #[wasm_bindgen]
@@ -135,8 +136,8 @@ impl RealizeOut {
 }
 
 impl RealizeOut {
-    /// Add one key to the review of a preview. The review of a full-quality GLB is
-    /// a contract, so no caller adds a key to it.
+    /// Add one key to the review: of a preview, or the `merge` of an export. The rest of the review
+    /// of a full-quality GLB is a contract.
     fn note(&mut self, key: &str, value: serde_json::Value) {
         if let Ok(mut review) = serde_json::from_str::<serde_json::Value>(&self.review) {
             review[key] = value;
@@ -235,6 +236,7 @@ pub fn realize_glb_with_overlays(
     keys_json: Option<String>,
     texture_size: Option<u32>,
     quality: Option<String>,
+    merge: Option<String>,
 ) -> RealizeOut {
     timed(|| {
         let texture_size = texture_size.into();
@@ -262,11 +264,19 @@ pub fn realize_glb_with_overlays(
         if cfg!(not(feature = "editor")) && quality != Quality::Standard {
             return fail("this bundle makes the quality standard only".into());
         }
+        let level = match merge.as_deref().map(MergeLevel::of) {
+            Some(None) => return fail(format!("merge must be parts, all, or none, not {merge:?}")),
+            Some(level) => level,
+            None => None,
+        };
+        if cfg!(not(feature = "editor")) && level.is_some() {
+            return fail("this bundle does not merge".into());
+        }
         let (base_dir, resolver) = match workspace(path, overlays_json) {
             Ok(w) => w,
             Err(e) => return fail(e),
         };
-        realize_envelope(
+        let mut out = realize_envelope(
             src,
             path,
             params_json,
@@ -277,7 +287,13 @@ pub fn realize_glb_with_overlays(
             texture_size,
             keys,
             quality,
-        )
+        );
+        if cfg!(feature = "editor") && out.names.is_some() {
+            if let Some(Err(e)) = level.map(|level| out.merge(level)) {
+                return fail(format!("the merge failed: {e}"));
+            }
+        }
+        out
     })
 }
 
@@ -366,8 +382,9 @@ pub fn realize_glb_native(
     })
 }
 
+pub use draws::MergeLevel;
 #[cfg(not(target_arch = "wasm32"))]
-pub use draws::{merge_glb_native, MergeLevel, MergedGlb};
+pub use draws::MergedGlb;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pieces_glb::pieces_glb_native;
 
@@ -461,6 +478,7 @@ fn fail(msg: String) -> RealizeOut {
         review: serde_json::json!({ "aitna_realize": 1, "error": msg }).to_string(),
         timings: String::new(),
         final_quality: true,
+        names: None,
     }
 }
 
@@ -574,7 +592,7 @@ fn realize_envelope(
             memo: HashMap::new(),
         }
     });
-    assemble(
+    let mut out = assemble(
         &ir.shape,
         &real,
         &anim,
@@ -584,7 +602,9 @@ fn realize_envelope(
         texture_size,
         !clip_specs.is_empty(),
         warm,
-    )
+    );
+    out.names = Some(Box::new(draws::Names::of(ir)));
+    out
 }
 
 /// Does a channel of a material in `v` have a pattern or a picture? A plain value is no object.
@@ -1545,6 +1565,7 @@ fn assemble(
         review: review.to_string(),
         timings: String::new(),
         final_quality: true,
+        names: None,
     }
 }
 

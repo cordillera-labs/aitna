@@ -78,6 +78,9 @@ export function realizeReply(out) {
       animation: review.animation || null,
       // At `low` and `high`: the error, and each part that keeps the mesh of `standard`.
       quality: review.quality || null,
+      // Of an export: the level of the merge, with the draws before and after.
+      merge: review.merge || null,
+      triangles: review.parts.reduce((n, p) => n + (p.tris || 0), 0),
       // What a first frame leaves out (`BuildSession::realize_rest`).
       omits: review.omits || [],
       // Each image that does not load, with the parts and channels that use it.
