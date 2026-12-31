@@ -60,6 +60,7 @@ eval__programs__keypad_grid_probe.aitna I-RATIO:2
 eval__programs__kitchen_rail.aitna I-LET:2
 eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
+eval__programs__lib__ready_made.aitna I-LABEL-NAME:1
 eval__programs__lib__sensor.aitna I-LET:1
 eval__programs__lib__turret.aitna I-LET:1
 eval__programs__lift_call_plate.aitna I-COUPLE:1,I-LET:2,I-MOUNT:1

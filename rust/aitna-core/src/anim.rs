@@ -646,6 +646,147 @@ fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
     ir.joints.iter().filter_map(stamp).collect()
 }
 
+/// A param that the shape of an instance animates, where the call gives it no value.
+///
+/// The `animate` line belongs to the shape, so all copies that leave the param out show one
+/// motion: a clock is ONE channel of the assembly, at each depth. A compile gives it a
+/// value by its name, as it does for a param of the outermost shape. The joint of a copy
+/// has its line on the joint ([`JointNode::animate`]) and needs no clock.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Clock {
+    /// `gun.flex`, or `arms.gun.flex` for the shape `gun` of an imported file `arms.aitna`.
+    pub(crate) name: String,
+    line: crate::ir::Stamp,
+    kind: Option<String>,
+    domain: Option<(f64, f64)>,
+    paints: bool,
+    reach: PartReach,
+    /// The meta of the param, as the wire has it for a param of the outermost shape.
+    param: serde_json::Value,
+}
+
+impl Clock {
+    /// `src` and `source` are the text and the path of the file of the shape. The file is a
+    /// part of the name, because two files can have a shape of one name
+    /// (`evaluator.py::clock_name`).
+    pub(crate) fn name(src: &str, source: Option<&str>, shape: &str, param: &str) -> String {
+        let plain = crate::picks::plain(shape);
+        let own = plain.rsplit('.').next().unwrap_or(&plain);
+        match source.filter(|_| !crate::eval::in_entry_file(src)).and_then(|s| Path::new(s).file_stem()?.to_str()) {
+            Some(file) => format!("{file}.{own}.{param}"),
+            None => format!("{own}.{param}"),
+        }
+    }
+
+    /// No name of a param has a dot.
+    pub(crate) fn is_name(name: &str) -> bool {
+        name.contains('.')
+    }
+}
+
+/// The params that `body` animates, without the lines that drive a joint directly.
+pub(crate) fn own_clocks(body: &[Stmt]) -> impl Iterator<Item = &str> {
+    let param = |n: &str| body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name, .. } if name == n));
+    body.iter().filter_map(move |s| match &s.kind {
+        StmtKind::Animate { name, .. } if param(name) && animated_joint(body, name).is_none() => {
+            Some(name.as_str())
+        }
+        _ => None,
+    })
+}
+
+/// The clock of each param in `names` (`param → clock`) of the shape `body`.
+pub(crate) fn clocks_of(
+    body: &[Stmt],
+    program: &[Stmt],
+    imports: &crate::compile::Imports,
+    names: &HashMap<String, String>,
+) -> Vec<Clock> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut env = Env::from_body(body);
+    env.add_file_lets(program);
+    for (alias, m) in imports.iter() {
+        env.add_import(alias, m);
+    }
+    let params = param_metas(body, &mut env);
+    let mats = material_drivers(body);
+    let rows = crate::compile::shape_params(body, program, imports).unwrap_or_default();
+    let clock = |a: RawAnim| {
+        let name = names.get(&a.name)?.clone();
+        let (kind, domain) = params.get(&a.name).cloned().unwrap_or((None, None));
+        Some(Clock {
+            name,
+            kind,
+            domain: a.domain.or(domain),
+            paints: mats.contains(&a.name),
+            reach: part_reach(body, program, imports.all(), &a.name),
+            param: rows[&a.name].clone(),
+            line: crate::ir::Stamp(std::rc::Rc::new(a)),
+        })
+    };
+    shape_animations(body, &mut env).into_iter().filter_map(clock).collect()
+}
+
+/// The channels that the copies in `ir` have, for a client that plays the model: the rows of
+/// `channels` and of `params` that the wire has for the outermost shape alone. `None` when no
+/// copy moves by itself.
+pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
+    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>| {
+        serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period })
+    };
+    let joints = ir.joints.iter().filter(|j| j.id.contains("::")).filter_map(|j| {
+        let line = &j.animate.as_ref()?.0;
+        Some(row(&j.id, line, j.sweep(line.domain)))
+    });
+    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain));
+    let channels: Vec<_> = joints.chain(clocks).collect();
+    let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
+    (!channels.is_empty()).then(|| serde_json::json!({ "channels": channels, "params": params }))
+}
+
+/// The channels of the clocks of `ir`. A clock that turns a joint and paints is two
+/// channels, as in [`resolve_channels`].
+fn clock_channels(ir: &AssetIR) -> Vec<Channel> {
+    let mut out = Vec::new();
+    for k in &ir.clocks {
+        let targets = clock_joints(ir, &k.name);
+        let bucket = match (targets.is_empty(), k.paints) {
+            (false, _) => Bucket::Coupled,
+            (true, true) => Bucket::Material,
+            (true, false) => Bucket::Geom,
+        };
+        let line = &k.line.0;
+        let meta = ChannelMeta { kind: k.kind.clone(), domain: k.domain, mode: Some(line.mode.clone()) };
+        let c = Channel {
+            name: k.name.clone(),
+            bucket,
+            targets,
+            meta,
+            period: line.period,
+            ease: line.ease.clone(),
+            carries: false,
+        };
+        let paint = (bucket == Bucket::Coupled && k.paints)
+            .then(|| Channel { bucket: Bucket::Material, targets: Vec::new(), ..c.clone() });
+        out.push(c);
+        out.extend(paint);
+    }
+    out
+}
+
+/// The joints that the clock `name` moves.
+fn clock_joints(ir: &AssetIR, name: &str) -> Vec<String> {
+    ir.joints.iter().filter(|j| j.clocks.contains(name)).map(|j| j.id.clone()).collect()
+}
+
+/// The joints whose DOF reads the channel `name`: a param of the shape, or a clock.
+fn driven_joints(ir: &AssetIR, name: &str) -> Option<Vec<String>> {
+    let clock = || Some(clock_joints(ir, name)).filter(|j| !j.is_empty());
+    ir.drivers.get(name).cloned().or_else(clock)
+}
+
 /// The joint records the pose math reads, off a compiled IR.
 pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
     ir.joints
@@ -818,6 +959,8 @@ pub struct PhaseMemo {
     /// The candidate for `slim_parts`, its compile at rest, and the bindings of `full`
     /// that it must still give again.
     trial: Option<(Slim, AssetIR, Vec<Binding>)>,
+    /// What the clock of an instance ([`Clock`]) can change other than through a joint.
+    clocks: HashMap<String, PartReach>,
     /// The most morph targets that a part gets. 0 leaves the motion of a shape out, and the
     /// client builds the model again for it.
     morphs: usize,
@@ -866,6 +1009,7 @@ impl PhaseMemo {
     /// The compile that the caller has is a full compile at the value that each channel
     /// has at rest.
     fn learn(&mut self, a: &PhaseArgs<'_>, ir: &AssetIR) {
+        self.learn_clocks(ir);
         let params = ir.params.as_object().into_iter().flatten();
         for (name, p) in params.filter(|(n, _)| ir.drivers.contains_key(*n)) {
             let bound = a.params.get(name).map(|v| v.f());
@@ -874,6 +1018,10 @@ impl PhaseMemo {
                 self.known.entry(name.clone()).or_insert(Known { value: v, rests, bound: false });
             }
         }
+    }
+
+    fn learn_clocks(&mut self, ir: &AssetIR) {
+        self.clocks = ir.clocks.iter().map(|c| (c.name.clone(), c.reach)).collect();
     }
 
     fn known_at(&mut self, channel: &str, value: f64, rests: &HashMap<String, f64>) {
@@ -1212,12 +1360,12 @@ impl Motion {
                 continue;
             }
             let mut values = Vec::new();
-            if let Some(targets) = ir.drivers.get(&c.name) {
+            if let Some(targets) = driven_joints(ir, &c.name) {
                 let ([lo, hi], row) = track_values(c, samples);
                 values.extend(&row);
                 jumps.push(TrackJumps {
                     channel: c.name.clone(),
-                    targets: targets.clone(),
+                    targets,
                     rows: vec![row],
                     least: (hi - lo).abs() * TRACK_JUMP,
                     found: Vec::new(),
@@ -1480,6 +1628,11 @@ impl PhaseMemo {
             }
             return true;
         }
+        // `parts_only` reads the params of this shape, and a clock moves parts too.
+        if !self.clocks.is_empty() {
+            self.slim_parts = Some(None);
+            return false;
+        }
         // A still part proves nothing, so wait for a part that moves.
         let moves = |b: &Binding| self.parts[&parts_key(b)].parts().next().is_some();
         if self.full.len() < PROOFS || !self.full.iter().any(moves) {
@@ -1513,6 +1666,7 @@ impl PhaseMemo {
         rest: &AssetIR,
         f: impl Fn(&PhaseMemo) -> Result<T, Missing>,
     ) -> T {
+        self.learn_clocks(rest);
         loop {
             match f(self) {
                 Ok(v) => return v,
@@ -1552,7 +1706,15 @@ fn parts_key(at: &Binding) -> Vec<(String, u64)> {
 
 /// What the channel `c` can change other than through a joint: a static read, and the most
 /// where it cannot tell.
-fn reach_of(a: &PhaseArgs<'_>, modules: &crate::compile::Imports<'_>, c: &Channel) -> PartReach {
+fn reach_of(
+    a: &PhaseArgs<'_>,
+    modules: &crate::compile::Imports,
+    clocks: &HashMap<String, PartReach>,
+    c: &Channel,
+) -> PartReach {
+    if let Some(r) = clocks.get(&c.name) {
+        return *r;
+    }
     let declared = a.body.iter().any(|st| matches!(&st.kind, StmtKind::Param { name, .. } if *name == c.name));
     if c.bucket == Bucket::JointKeyed || !declared {
         return PartReach::None;
@@ -1623,7 +1785,7 @@ fn part_plan(
     let imports = crate::compile::Imports::load(a.program, a.base_dir, a.resolver);
     let mut all = channels.to_vec();
     for c in &mut all {
-        let reach = reach_of(a, &imports, c);
+        let reach = reach_of(a, &imports, &memo.clocks, c);
         c.carries = reach == PartReach::Parts;
         // An instance can take its colour from a channel, and the bucket does not tell. A
         // material channel of this shape paints, so it needs no compile.
@@ -1970,7 +2132,8 @@ pub fn bake(
         env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, &ir);
-    let channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
+    let mut channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
+    channels.extend(clock_channels(&ir));
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2258,13 +2421,13 @@ pub fn channel_tracks_shared(
     for c in &channels {
         // Only a channel the IR names as a DRIVER gets a table — `service.py`'s
         // `if ch.name not in asset.drivers: continue`.
-        let Some(targets) = ir.drivers.get(&c.name) else { continue };
+        let Some(targets) = driven_joints(ir, &c.name) else { continue };
         let (domain, values) = track_values(c, samples);
         memo.fill(a, &c.name, &values)?;
         let mut joints: BTreeMap<String, Vec<f64>> = BTreeMap::new();
         for v in &values {
             let dv = memo.rests(&c.name, *v);
-            for jn in targets {
+            for jn in &targets {
                 let x = dv
                     .get(jn.as_str())
                     .copied()
@@ -3110,7 +3273,9 @@ pub(crate) fn resolved_channels(
         env.add_import(alias, m);
     }
     let stamps = assembly_animations(body, ir);
-    resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps)
+    let mut channels = resolve_channels(body, &mut env, &ir.joints, &ir.drivers, stamps);
+    channels.extend(clock_channels(ir));
+    channels
 }
 
 /// [`clip_ctx`] with the part motion of the channels.

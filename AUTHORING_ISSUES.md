@@ -7462,6 +7462,72 @@ The report of 2026-12-30: each line stands alone in a shape. "Export" is the Rus
 **Proposed fix.** The Rust checker takes the rule of the Python one for the first two rows. `E-NAME` for a part that a unit does not have, with the
 names that it has. The sort after `:` of a `fn` is checked at the `fn`. `E-CONSTR` for a constant outside the domain of `sqrt`, `asin` or `acos`.
 
+## AF-448 — the `animate` of a param inside a copy is lost
+
+**Kind:** a clip that is empty, with no message · Rust; the Blender reference had a note for a material only · found with the
+strike craft (2026-12-30)
+
+**STATUS — FIXED (2026-12-30).** `own_clock_probe`, `rust/aitna-wasm/tests/nested_motion.rs`. See RESEARCH, "A param that a
+unit animates is ONE channel of the assembly".
+
+```aitna
+gun = shape {
+  param flex: ratio in 0..1 = 0
+  part barrel = cyl(0.03, 0.2) |> move((0, 0, 0.05 * flex))
+  animate flex pingpong period: 2
+}
+craft = shape {
+  part hull = cube(0.4)
+  part one = gun() |> move((0, 0, 0.5))
+}
+```
+
+`gun` alone had 48 keys in 2 s, and `craft` had **no animation**, with no diagnostic. It was the same for a param that
+drives a joint (`-> a = flex`) and for one in a material. AF-416 repaired the lines that name a joint.
+
+**Still open:** the live view of the editor plays no channel of a copy, by a joint or by a param.
+
+## AF-450 — the live view of the editor plays no motion of a copy
+
+**Kind:** a view that differs from the export, with no message · editor and viewer · found with AF-448 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31).** `ide/test/browser/part-motion.test.mjs`, "each motion of a copy plays".
+
+A shape that moves by itself stood still in the editor when another shape held a copy of it. It was the same for a joint,
+a place, a size and a colour. The export had the motion (AF-416, AF-448).
+
+The editor made its channels from the `channels` of the wire, which has those of the outermost shape alone. The
+tables of the core had the copies already. The envelope of a compile now has `copies` beside the asset, with their
+`channels` and `params`, and `withCopies` in `ide/shared/session-worker.js` puts them on the asset. The wire format does
+not change.
+
+A clock with a value was no clock before: a compile with `gun.flex = 0.7` gave no channel for it, so an export
+that follows a paused view would lose the motion. The compile now lists each clock always.
+
+## AF-451 — a ready-made instance of a module stops the export
+
+**Kind:** `aitna check` accepts it and the build refuses it · Rust; the Blender reference built it · found with the test of
+AF-448 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31).** `eval/programs/ready_made_probe.aitna`, `rust/aitna-wasm/tests/nested_motion.rs`. See
+RESEARCH, "The harvest follows a `let` into the file that holds it".
+
+```aitna
+# kit.aitna
+gun = shape { part barrel = cyl(0.03, 0.2) }
+let g = gun()
+
+# craft.aitna
+import "kit" as kit
+craft = shape { part one = kit.g }
+```
+
+`aitna export glb` stopped with "part `one` is lost: unsupported head 'gun'". It was the same for a layout
+(`let row = linear(…) of { gun() }`), for a pipe on the instance, and for a `let` of a module that a module imports.
+
+The checkers did not agree on the type of such a value either: Python has `Rigged` on a layout of a jointed shape, and
+Rust left it out. Rust now has it too (`Sem::stamp_is_rigged`), and `import_equiv` holds it.
+
 ## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)
@@ -8110,7 +8176,7 @@ refuses, and the goldens hold their meshes. So a directory does not ask the chec
 
 **Kind:** two names for one thing · the wire, both kernels · found by a user of the command line (2026-12-30)
 
-**STATUS — OPEN.** A repair changes the wire and a golden. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+**STATUS — FIXED in IR 9.0 (RULED 2026-12-31).** The owner of a finish target is the id of the part that it paints, and `migrate_wire` repairs an older wire.
 
 ```
 lid = shape {
@@ -8124,7 +8190,7 @@ bank_test = shape { part bank = map(count: 2) of { i: index -> unit() |> move((0
 `parts` has `bank::0__l__b`, and the target of the finish is `bank::0__l::b`. The two meet only after `::` becomes `__`, which
 the realizer and the review do, and a reader of the wire does not know. The golden of `nested_finish_probe` holds both spellings.
 `spec/aitna_asset_ir.md` says that a part segment ends in `::` and that an ordinal joins with `__`: the finish follows that
-line, and the part does not. **Plan.** `finishes` takes the id of `parts`: the fewest goldens change.
+line, and the part does not. The repair was in `finishes`, because that moved the fewest goldens: 11 lines in 2 files.
 
 ## AF-432 — a review does not say that it did not sweep a joint
 
@@ -8141,14 +8207,14 @@ the joint. Only `--tier=mechanism` found it. Below `mechanism`, the review now h
 
 **Kind:** missing information · the wire, both kernels · found by a user of the command line (2026-12-30)
 
-**STATUS — OPEN.** A repair changes the wire and goldens. It is planned for IR 9.0, which AF-39 opens, and waits for a ruling.
+**STATUS — FIXED in IR 9.0 (RULED 2026-12-31).** See DECISIONS, "A joint that a formula drives has its exact range".
 
 With `param open: angle in 0..1.2`, the joint of `… -> a = open` has `domain: [0, 1.2]`, and the joint of `… -> a = open * 1` has
 `null`. The evaluators copy the domain of a param when the expression is its bare name, and nothing else. The joints
 of `fn_probe`, `hinge_walker` and `maintenance_gantry` with a formula hold `null` in their goldens. `W-CLASH` does not need the field: it sweeps
-the param. **Plan.** `domain` holds the exact range when the formula is monotone in each param that it reads: the ends of the domains
-then give it. In each other case it stays `null`, and the spec says what `null` means: "coupled, or no exact range". The field never
-holds a bound that is wider than the true range, which interval arithmetic gives for `a - a`.
+the param. The first plan gave a range to a monotone formula only. A gait is a sine over a full turn, so `yaw = sin(scan) * 0.5`
+of `hinge_walker` and the joint of `fn_probe` kept `null`. The rule now also knows a formula in which each param occurs one time. The
+knees of `hinge_walker` stay `null`, because their param declares no range, and so do the two rams of `maintenance_gantry`.
 
 ## AF-434 — `compile` and `realize` do not take `--params`
 

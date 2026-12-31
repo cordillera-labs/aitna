@@ -1066,7 +1066,7 @@ pub(crate) fn option_value(
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
 /// does NOT shift a param's declared meta). A default and a domain read the names
 /// of the file and of its imports.
-fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Value, String> {
+pub(crate) fn shape_params(body: &[Stmt], program: &[Stmt], imports: &Imports) -> Result<Value, String> {
     let mut env = imports.env(body, HashMap::new(), program);
     let mut out = Map::new();
     for st in body {
@@ -1191,32 +1191,22 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 /// when an import fails to resolve — a failed import is the checker's `E-IMPORT`,
 /// and the compile then reports the member as unbound exactly as it does today.
 ///
-/// Carries the [`crate::modules::Resolver`] it was loaded under, so a recursive
-/// sub-shape compile (a local sibling OR an imported `alias.shape`) reuses the
-/// SAME resolution policy — import-root confinement and/or in-memory overlays —
-/// for its own nested imports, instead of silently falling back to disk. See
-/// [`ShapeHome::resolver`].
-#[derive(Clone)]
-pub struct Imports<'a> {
+/// A recursive sub-shape compile loads its own under [`ShapeHome::resolver`].
+#[derive(Clone, Default)]
+pub struct Imports {
     modules: BTreeMap<String, std::rc::Rc<crate::modules::Module>>,
-    resolver: &'a crate::modules::Resolver,
 }
 
-impl<'a> Imports<'a> {
-    /// No imports, no resolver in play — the disk-only, unconfined default.
-    pub fn empty(resolver: &'a crate::modules::Resolver) -> Imports<'a> {
-        Imports { modules: BTreeMap::new(), resolver }
-    }
-
+impl Imports {
     /// Resolve every `import` of `program` against `base_dir`, under `resolver`
     /// (import-root confinement / in-memory overlays — [`crate::modules::Resolver::default`]
     /// is disk-only, unconfined, matching the historic behaviour).
     pub fn load(
         program: &[Stmt],
         base_dir: Option<&std::path::Path>,
-        resolver: &'a crate::modules::Resolver,
-    ) -> Imports<'a> {
-        let Some(dir) = base_dir else { return Imports::empty(resolver) };
+        resolver: &crate::modules::Resolver,
+    ) -> Imports {
+        let Some(dir) = base_dir else { return Imports::default() };
         let mut cache = HashMap::new();
         let mut stack = Vec::new();
         let mut out = BTreeMap::new();
@@ -1227,7 +1217,7 @@ impl<'a> Imports<'a> {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
         }
-        Imports { modules: out, resolver }
+        Imports { modules: out }
     }
 
     /// Every resolved `(alias, module)` pair, in alias order — the animation
@@ -1251,10 +1241,6 @@ impl<'a> Imports<'a> {
             env.add_import(alias, m);
         }
         env
-    }
-
-    fn get(&self, alias: &str) -> Option<&crate::modules::Module> {
-        self.modules.get(alias).map(|m| m.as_ref())
     }
 }
 
@@ -1583,7 +1569,7 @@ fn compile_body<'a>(
     decl_scopes.extend(imports.modules.values().map(|m| m.nodes.as_slice()));
     crate::eval::refuse_callable_decls(&decl_scopes)?;
     let home = ShapeHome { program, src, source, base_dir, resolver };
-    let names = StampScope::of_shape(body, program);
+    let names = StampScope::of_shape(body, home, imports.all());
     let binding: HashMap<String, Num> = param_values.clone().into_iter().collect();
     let mut env = imports.env(body, binding.clone(), program);
     // The statements that pass a lane param to an instance. The harvest answers for
@@ -1696,13 +1682,13 @@ fn compile_body<'a>(
                 // inline (declaration order), the rest is stashed for the merge.
                 let posed = ask.map(|a| a.posed.replace(false));
                 let harvest = if let Some(comb) =
-                    combinator_of(value, &names, names.here(), home, &imports)
+                    combinator_of(value, &names, names.here())
                 {
                     Some(harvest_combinator(
-                        name, value, &comb, home, &imports, &mut env, body, &cls, ask,
+                        name, value, &comb, &mut env, body, &cls, ask,
                     )?)
-                } else if let Some(inst) = instance_of(value, &names, names.here(), home, &imports) {
-                    Some(harvest_instance(name, value, &inst, &names, &mut env, body, src, &cls, ask)?)
+                } else if let Some(inst) = instance_of(value, &names, names.here()) {
+                    Some(harvest_instance(name, value, &inst, &names, &mut env, body, &cls, ask)?)
                 } else {
                     None
                 };
@@ -1959,8 +1945,8 @@ fn compile_body<'a>(
         if matches!(&of.kind, ExprKind::Name(id) if names.let_of(id, names.here()).is_some()) {
             continue;
         }
-        let Some(inst) = instance_of(of, &names, names.here(), home, &imports) else { continue };
-        let h = harvest_instance(&pname, of, &inst, &names, &mut env, body, src, &cls, ask)?;
+        let Some(inst) = instance_of(of, &names, names.here()) else { continue };
+        let h = harvest_instance(&pname, of, &inst, &names, &mut env, body, &cls, ask)?;
         carriers.retain(|c| *c != idx);
         parts.extend(h.parts);
         h_joints.extend(h.joints);
@@ -2166,6 +2152,7 @@ fn compile_body<'a>(
     for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
+    crate::ir::finishes_on_part_ids(&mut finishes, part_ids.iter().map(String::as_str));
     breaks.extend(shape_breaks(body, &mut env)?);
     if let Some(a) = ask.filter(|a| !a.refused.get()) {
         if (paints && !materials_hold(body, &mut env)) || !poses_hold(body, &poses, &mut env) {
@@ -2223,6 +2210,7 @@ fn compile_body<'a>(
         // must not carry it: its copies' records already live in the enclosing
         // build's collector, under the enclosing copy's path.
         instance_records: Vec::new(),
+        clocks: std::mem::take(&mut env.clocks),
     })
 }
 
@@ -5248,8 +5236,9 @@ fn eval_direct_joints<'a>(
             part_mat
         };
         let travel = jkind == "travel";
+        let picked = matches!(dof, Some(Dof::Coupled { picked: true, .. }));
         let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
-            Some(Dof::Coupled { name, expr }) => (Some(name.clone()), Some(expr), None, None, None),
+            Some(Dof::Coupled { name, expr, .. }) => (Some(name.clone()), Some(expr), None, None, None),
             Some(Dof::Param {
                 name,
                 kind,
@@ -5481,6 +5470,13 @@ fn eval_direct_joints<'a>(
             .as_ref()
             .is_some_and(|p| p.len() >= 2 && dist3(p[0], p[p.len() - 1]) < 1e-6);
         let cyclic = cyclic_flag(jkind, dof_kind.as_deref(), domain, travel, closed);
+        let domain = match dof_expr {
+            Some(_) if dom.is_none() && picked => None,
+            Some(e) if dom.is_none() => {
+                crate::dof_range::dof_range(body, env, &fns, e).map(|(lo, hi)| (lo * k, hi * k))
+            }
+            _ => domain,
+        };
 
         out.push(JointRow {
             stmt: st,
@@ -5550,10 +5546,8 @@ fn port_part<'a>(
     value: &'a Expr,
     port: &str,
     names: &StampScope<'a>,
-    home: ShapeHome<'a>,
-    imports: &'a Imports<'a>,
 ) -> Option<String> {
-    let inst = instance_of(value, names, names.here(), home, imports)?;
+    let inst = instance_of(value, names, names.here())?;
     anchor_part(inst.sub_body, inst.home, port)
 }
 
@@ -5573,8 +5567,8 @@ fn anchor_part<'a>(body: &'a [Stmt], home: ShapeHome<'a>, port: &str) -> Option<
     };
     let inner = inner_port.and_then(|p| {
         let nested = Imports::load(home.program, home.base_dir, home.resolver);
-        let names = StampScope::of_shape(body, home.program);
-        port_part(named(NamedTag::Part, &part)?, &p, &names, home, &nested)
+        let names = StampScope::of_shape(body, home, nested.all());
+        port_part(named(NamedTag::Part, &part)?, &p, &names)
     });
     Some(match inner {
         Some(inner) => format!("{part}__{inner}"),
@@ -5590,7 +5584,7 @@ fn anchor_part<'a>(body: &'a [Stmt], home: ShapeHome<'a>, port: &str) -> Option<
 fn port_carriers<'a>(
     body: &'a [Stmt],
     home: ShapeHome<'a>,
-    imports: &'a Imports<'a>,
+    imports: &'a Imports,
     blocks: &[InstanceBlock],
     joints: &[JointRow],
     rel: &relations::RelationAnalysis,
@@ -5604,7 +5598,7 @@ fn port_carriers<'a>(
     if owners.is_empty() {
         return BTreeMap::new();
     }
-    let names = StampScope::of_shape(body, home.program);
+    let names = StampScope::of_shape(body, home, imports.all());
     let exprs = relations::seat_expressions(body);
     let direct: HashSet<&str> = joints.iter().filter_map(|j| j.part.as_deref()).collect();
     let values: HashMap<&str, &'a Expr> = body
@@ -5639,7 +5633,7 @@ fn port_carriers<'a>(
                         .collect();
                 let port = if ports.len() == 1 { ports.into_iter().next().flatten() } else { None };
                 let joint = port
-                    .and_then(|p| port_part(values.get(host.as_str())?, &p, &names, home, imports))
+                    .and_then(|p| port_part(values.get(host.as_str())?, &p, &names))
                     .and_then(|part| {
                         let id = format!("{host}::{part}");
                         block.owners.iter().find(|(p, _)| *p == id).map(|(_, o)| o.clone())
@@ -6153,6 +6147,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         lanes: j.lanes.clone(),
         dof_scale: j.law.scale(),
         animate: None,
+        clocks: BTreeSet::new(),
         place: j.place,
     }
 }
@@ -7309,6 +7304,9 @@ struct ShapeHome<'a> {
     resolver: &'a crate::modules::Resolver,
 }
 
+/// The imports of one file by alias.
+type Modules<'a> = &'a BTreeMap<String, std::rc::Rc<crate::modules::Module>>;
+
 /// What the names of a part expression, or of a stamp body inside it, stand for.
 ///
 /// The instance harvest reads SYNTAX (which shape, which arguments, which pipes),
@@ -7321,17 +7319,44 @@ struct StampScope<'a> {
     levels: Vec<(Binders<'a>, &'a [Stmt])>,
     /// The shape body. Empty in the file scope.
     body: &'a [Stmt],
-    program: &'a [Stmt],
+    /// The file that the levels are written in, and its imports by alias.
+    home: ShapeHome<'a>,
+    modules: Modules<'a>,
+    /// The path of that file in an instance record. The file of the compile has none.
+    path: Option<&'a str>,
     file: bool,
 }
 
 impl<'a> StampScope<'a> {
-    fn of_shape(body: &'a [Stmt], program: &'a [Stmt]) -> StampScope<'a> {
-        StampScope { levels: Vec::new(), body, program, file: false }
+    fn of_shape(body: &'a [Stmt], home: ShapeHome<'a>, modules: Modules<'a>) -> StampScope<'a> {
+        StampScope { levels: Vec::new(), body, home, modules, path: None, file: false }
+    }
+
+    /// The file that an expression at `at` is written in, and its imports.
+    fn file_at(&self, at: Scope) -> (ShapeHome<'a>, Modules<'a>) {
+        fn find(mods: Modules<'_>, id: usize) -> Option<&crate::modules::Module> {
+            mods.values().find_map(|m| if m.id() == id { Some(&**m) } else { find(&m.imports, id) })
+        }
+        let Scope::Module(id) = at else { return (self.home, self.modules) };
+        match find(self.modules, id) {
+            Some(m) => (module_home(m, self.home.resolver), &m.imports),
+            None => (self.home, self.modules),
+        }
     }
 
     fn here(&self) -> Scope {
         Scope::Locals(2 * self.levels.len())
+    }
+
+    /// The text and the path of the file that `at` is in, for an instance record.
+    fn author(&self, at: Scope) -> (&'a str, Option<&'a str>) {
+        let home = self.file_at(at).0;
+        (home.src, if matches!(at, Scope::Module(_)) { home.source } else { self.path })
+    }
+
+    fn authoring_file(&self, at: Scope) -> crate::instance_records::AuthoringFile {
+        let (src, path) = self.author(at);
+        crate::instance_records::AuthoringFile { src: src.into(), path: path.map(Into::into) }
     }
 
     /// The scope `at` with one more level.
@@ -7339,9 +7364,11 @@ impl<'a> StampScope<'a> {
         let mut sc = self.clone();
         match at {
             Scope::Locals(n) => sc.levels.truncate(n / 2),
-            Scope::File => {
+            Scope::File | Scope::Module(_) => {
                 sc.levels.clear();
                 (sc.body, sc.file) = (&[], true);
+                sc.path = self.author(at).1;
+                (sc.home, sc.modules) = self.file_at(at);
             }
         }
         sc.levels.push((binders, locals));
@@ -7376,13 +7403,20 @@ impl<'a> StampScope<'a> {
                 return found.map(|e| (e, Scope::Locals(0)));
             }
         }
-        let top = if self.file { Scope::Locals(0) } else { Scope::File };
-        self.program.iter().find_map(|s| match &s.kind {
-            StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value } if n == name => {
-                Some((value, top))
-            }
-            _ => None,
-        })
+        let top = match at {
+            Scope::Module(_) => at,
+            _ if self.file => Scope::Locals(0),
+            _ => Scope::File,
+        };
+        Some((file_let(self.file_at(at).0.program, name)?, top))
+    }
+
+    /// `alias.name`, a `let` at the top of an imported file.
+    fn module_let(&self, e: &Expr, at: Scope) -> Option<(&'a Expr, Scope)> {
+        let ExprKind::Field(base, member) = &e.kind else { return None };
+        let ExprKind::Name(alias) = &base.kind else { return None };
+        let m = self.file_at(at).1.get(alias)?;
+        Some((file_let(&m.nodes, member)?, Scope::Module(m.id())))
     }
 
     /// Does a closure binder own `name` at `at`? A binder hides a shape of the same name:
@@ -7430,8 +7464,11 @@ impl<'a> StampScope<'a> {
     fn follow(&self, e: &'a Expr, at: Scope) -> (&'a Expr, Scope) {
         let (mut e, mut at) = (e, at);
         for _ in 0..64 {
-            let ExprKind::Name(id) = &e.kind else { break };
-            let Some(next) = self.let_of(id, at) else { break };
+            let next = match &e.kind {
+                ExprKind::Name(id) => self.let_of(id, at),
+                _ => self.module_let(e, at),
+            };
+            let Some(next) = next else { break };
             (e, at) = next;
         }
         (e, at)
@@ -7442,15 +7479,13 @@ impl<'a> StampScope<'a> {
     fn open(
         &self,
         idx: i64,
-        home: ShapeHome<'a>,
-        imports: &'a Imports<'a>,
         env: &mut Env,
     ) -> Result<(), String> {
         let (binders, locals) = self.levels.last().expect("a level");
         env.push_frame(binders.first().map(|(n, _)| (n.as_str(), Val::Num(Num::int(idx)))));
         env.open_block(locals, |e| {
-            instance_of(e, self, self.here(), home, imports).is_none()
-                && combinator_of(e, self, self.here(), home, imports).is_none()
+            instance_of(e, self, self.here()).is_none()
+                && combinator_of(e, self, self.here()).is_none()
         })
         .inspect_err(|_| env.pop_local())
     }
@@ -7494,6 +7529,14 @@ struct InstanceRef<'a> {
     reuses: Option<&'a str>,
 }
 
+/// The expression of the `let` named `name` at the top of the file `program`.
+fn file_let<'a>(program: &'a [Stmt], name: &str) -> Option<&'a Expr> {
+    program.iter().find_map(|s| match &s.kind {
+        StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value } if n == name => Some(value),
+        _ => None,
+    })
+}
+
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
 /// The value of each of `exprs` in the scope of a shape, where it is three numbers.
 pub(crate) fn vectors(
@@ -7526,28 +7569,32 @@ pub(crate) fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [
 /// `alias.member` naming a shape of a resolved import.
 fn imported_shape<'a>(
     head: &'a Expr,
-    imports: &'a Imports<'a>,
+    modules: Modules<'a>,
+    resolver: &'a crate::modules::Resolver,
 ) -> Option<(&'a str, &'a [Stmt], ShapeHome<'a>)> {
     let ExprKind::Field(base, member) = &head.kind else { return None };
     let ExprKind::Name(alias) = &base.kind else { return None };
-    let m = imports.get(alias)?;
+    let m = modules.get(alias)?;
     let body = sibling_shape(&m.nodes, member)?;
-    Some((
-        member.as_str(),
-        body,
-        ShapeHome {
-            program: &m.nodes,
-            src: &m.src,
-            // The reference writes an imported member's provenance against the
-            // module's OWN path — absolute, since the module was resolved by path
-            // rather than named relative to a source root.
-            source: m.path.to_str(),
-            base_dir: m.path.parent(),
-            // The module was reached through THIS resolver — its own nested
-            // imports resolve the same way.
-            resolver: imports.resolver,
-        },
-    ))
+    Some((member.as_str(), body, module_home(m, resolver)))
+}
+
+fn module_home<'a>(
+    m: &'a crate::modules::Module,
+    // The module was reached through THIS resolver — its own nested
+    // imports resolve the same way.
+    resolver: &'a crate::modules::Resolver,
+) -> ShapeHome<'a> {
+    ShapeHome {
+        program: &m.nodes,
+        src: &m.src,
+        // The reference writes an imported member's provenance against the
+        // module's OWN path — absolute, since the module was resolved by path
+        // rather than named relative to a source root.
+        source: m.path.to_str(),
+        base_dir: m.path.parent(),
+        resolver,
+    }
 }
 
 /// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
@@ -7559,8 +7606,6 @@ fn instance_of<'a>(
     value: &'a Expr,
     scope: &StampScope<'a>,
     at: Scope,
-    home: ShapeHome<'a>,
-    imports: &'a Imports<'a>,
 ) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
     let (mut cur, mut at, mut reuses) = scope.follow_parts(value, at);
@@ -7571,6 +7616,7 @@ fn instance_of<'a>(
         reuses = deeper.or(reuses);
     }
     transforms.reverse(); // eval order: innermost (nearest the base) first
+    let (home, modules) = scope.file_at(at);
     if let ExprKind::Call { head, pos, named } = &cur.kind {
         if let ExprKind::Name(n) = &head.kind {
             let shape = sibling_shape(home.program, n).filter(|_| !scope.is_binder(n, at));
@@ -7590,7 +7636,7 @@ fn instance_of<'a>(
         }
         // `alias.shape(args)` — an IMPORTED sub-shape, harvested against the
         // module's own file.
-        if let Some((n, sub_body, sub_home)) = imported_shape(head, imports) {
+        if let Some((n, sub_body, sub_home)) = imported_shape(head, modules, home.resolver) {
             return Some(InstanceRef {
                 sub_name: n,
                 sub_body,
@@ -7624,7 +7670,7 @@ fn instance_of<'a>(
         }
     }
     // …and a bare `alias.shape` is the imported zero-arg form.
-    if let Some((n, sub_body, sub_home)) = imported_shape(cur, imports) {
+    if let Some((n, sub_body, sub_home)) = imported_shape(cur, modules, home.resolver) {
         return Some(InstanceRef {
             sub_name: n,
             sub_body,
@@ -7975,10 +8021,6 @@ fn harvest_copy(
     inst: &InstanceRef,
     // The names of the scope that the call is in, for the driver remap.
     scope: &StampScope,
-    // The file the ARGUMENTS are authored in — the INSTANCING shape's, not the
-    // sub-shape's. An instance record's `call_args[].source_ref` is measured
-    // against it, and `inst.call_span` is the sub-shape call's own span in it.
-    parent_src: &str,
     extra_mats: &[Mat4],
     parent_env: &mut Env,
     parent_body: &[Stmt],
@@ -8079,7 +8121,7 @@ fn harvest_copy(
         let Some(e) = asked(i, pname) else { continue };
         bind.insert((*pname).to_string(), val_numx(parent_env.eval_in(inst.at, e)?)?);
         // a call that is written at the top of the file reads no param
-        let refs = if scope.file || inst.at == Scope::File {
+        let refs = if scope.file || !matches!(inst.at, Scope::Locals(_)) {
             BTreeSet::new()
         } else {
             sem::ref_closure_in(&defs, e, &fns)
@@ -8088,6 +8130,19 @@ fn harvest_copy(
                 .collect()
         };
         parent_refs.insert((*pname).to_string(), refs);
+    }
+    // A param that the shape animates runs on its own clock where the call leaves it out.
+    // The call owns a param that it gives.
+    let clock_of: HashMap<String, String> = crate::anim::own_clocks(sub_body)
+        .filter(|p| !bind.contains_key(*p))
+        .map(|p| (p.to_string(), crate::anim::Clock::name(home.src, home.source, sub_name, p)))
+        .collect();
+    let at: Params = parent_env.clock_values().map(|(n, v)| (n.clone(), v.clone())).collect();
+    for (p, clock) in &clock_of {
+        if let Some(v) = at.get(clock) {
+            bind.insert(p.clone(), v.clone());
+            parent_refs.insert(p.clone(), BTreeSet::new());
+        }
     }
     let given: HashSet<String> = bind.keys().cloned().collect();
     bind_defaults(&inst.home, sub_body, &mut bind)?;
@@ -8110,11 +8165,10 @@ fn harvest_copy(
             // An argument taken from the sub-shape's own DEFAULT is authored in
             // the SUB-shape's file, so its span maps against that file.
             let from_default = !given.contains(*pname);
-            let span_src = if from_default { src } else { parent_src };
-            let span_file = crate::instance_records::AuthoringFile {
-                src: span_src.into(),
-                path: None,
-            };
+            let mut span_file = scope.authoring_file(inst.at);
+            if from_default {
+                span_file.src = src.into();
+            }
             arg_recs.push(crate::ir::ArgBinding {
                 name: (*pname).to_string(),
                 sort: pkind.map(str::to_string),
@@ -8136,7 +8190,7 @@ fn harvest_copy(
         crate::instance_records::note_call(
             &sub_plain,
             Some(crate::instance_records::record_ref(
-                &crate::instance_records::AuthoringFile { src: parent_src.into(), path: None },
+                &scope.authoring_file(inst.at),
                 inst.call_span,
                 "call",
                 Some(&sub_plain),
@@ -8153,12 +8207,25 @@ fn harvest_copy(
         }
         asked.filter(|q| !q.params.is_empty())
     });
+    // the clocks of deeper instances go down by their names
+    let below: Params = bind.clone().into_iter().chain(at.clone()).collect();
     let sub = compile_shape(
-        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver, sub_ask.as_ref(),
+        sub_name, sub_body, src, source, &below, program, home.base_dir, home.resolver, sub_ask.as_ref(),
     )?;
 
     // the imports of the SUB-SHAPE's own file, for its ports and its finishes
     let imports = Imports::load(program, home.base_dir, home.resolver);
+    let new: HashMap<String, String> = clock_of
+        .iter()
+        .filter(|(_, clock)| parent_env.clocks.iter().all(|c| c.name != **clock))
+        .map(|(p, clock)| (p.clone(), clock.clone()))
+        .collect();
+    let own = crate::anim::clocks_of(sub_body, program, &imports, &new);
+    for c in own.into_iter().chain(sub.clocks.iter().cloned()) {
+        if parent_env.clocks.iter().all(|k| k.name != c.name) {
+            parent_env.clocks.push(c);
+        }
+    }
 
     // 3. the pose = the pipe transforms (with the index bound) then `extra_mats`.
     let mut mats = pose_mats(&inst.transforms, &sub.parts, parent_env)?;
@@ -8288,7 +8355,9 @@ fn harvest_copy(
         // host_owner or None`; see the `h_joints` patch loop over `blocks`).
         let local_parent = sj.parent.as_ref().map(|p| ns_joint(p));
         let mut drivers: BTreeSet<String> = BTreeSet::new();
+        let mut clocks = sj.clocks.clone();
         for d in &sj.drivers {
+            clocks.extend(clocks_behind(sub_body, d, &clock_of));
             if let Some(refs) = parent_refs.get(d) {
                 drivers.extend(refs.iter().cloned());
             }
@@ -8322,6 +8391,7 @@ fn harvest_copy(
             dof: sj.dof.as_ref().map(|d| ns_joint(d)),
             drivers: drivers.into_iter().collect(),
             animate,
+            clocks,
             ..sj // mount_* + source_ref/mount_source_ref inherited
         });
     }
@@ -8369,10 +8439,8 @@ fn harvest_copy(
     // Prefix WITHOUT `ns`'s `::`→`__` flattening. `ns` is right for PARTS — the
     // reference's parts come out of `_project_assembly_graph` already flat and take a
     // plain prefix, and flattening here reproduces that from our `::`-keyed
-    // `compile_static` asset — but applying it to a finish would give the right COUNT
-    // with the wrong bytes (`tower_a::beacon_top__stalk`). The mismatch between a
-    // `::` finish target and a `__` part id is INTENDED: they line up under
-    // `flat_name` (`ir.py:67`), the documented projection.
+    // `compile_static` asset. A target that names a part gets the id of the part at the
+    // end of the compile (`finishes_on_part_ids`). The name of an instance keeps its `::`.
     let ns_keep = |s: &str| format!("{prefix}{s}");
     let grandchild = sub.finishes.len().saturating_sub(sub_fin.len());
     for gf in &sub.finishes[..grandchild] {
@@ -8468,7 +8536,7 @@ fn bind_defaults(home: &ShapeHome, sub_body: &[Stmt], bind: &mut Params) -> Resu
     // the file scope costs a read of its imports, and most defaults are a number
     let number = |d: &Option<&Expr>| d.is_none_or(|e| matches!(e.kind, ExprKind::Num(..)));
     let imports = if rest.iter().all(|(_, d)| number(d)) {
-        Imports::empty(home.resolver)
+        Imports::default()
     } else {
         Imports::load(home.program, home.base_dir, home.resolver)
     };
@@ -8497,10 +8565,27 @@ pub fn param_refusal(
 ) -> Option<String> {
     // the file scope costs a read of its imports, and a clip asks this at each of its samples
     let own = crate::param_domain::reads_own_names_only(body, program);
-    let imports = if own { Imports::empty(resolver) } else { Imports::load(program, base_dir, resolver) };
+    let imports = if own { Imports::default() } else { Imports::load(program, base_dir, resolver) };
     let given = values.iter().map(|(n, v)| (n.clone(), v.clone())).collect();
     let mut env = imports.env(body, given, if own { &[] } else { program });
     crate::param_domain::refusal(shape, body, values, &mut env)
+}
+
+/// The clocks that the param `name` of `sub_body` follows: its own, or those of the params
+/// that its default reads.
+fn clocks_behind(sub_body: &[Stmt], name: &str, clock_of: &HashMap<String, String>) -> Vec<String> {
+    if clock_of.is_empty() {
+        return Vec::new();
+    }
+    if let Some(c) = clock_of.get(name) {
+        return vec![c.clone()];
+    }
+    let default = sub_body.iter().find_map(|s| match &s.kind {
+        StmtKind::Param { name: n, default, .. } if n == name => default.as_ref(),
+        _ => None,
+    });
+    let reads = default.map(|d| default_reads(sub_body, d)).unwrap_or_default();
+    clock_of.iter().filter(|(p, _)| reads.contains(*p)).map(|(_, c)| c.clone()).collect()
 }
 
 /// Each name that a default of `sub_body` reads, through the `let`s, the `fn`s and the
@@ -8636,8 +8721,6 @@ fn harvest_instance(
     scope: &StampScope,
     parent_env: &mut Env,
     parent_body: &[Stmt],
-    // The INSTANCING shape's own source text — where the arguments are authored.
-    parent_src: &str,
     cls: &Classifier,
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<Harvest, String> {
@@ -8648,7 +8731,6 @@ fn harvest_instance(
         &prefix,
         inst,
         scope,
-        parent_src,
         &[],
         parent_env,
         parent_body,
@@ -8878,8 +8960,6 @@ fn combinator_of<'a>(
     value: &'a Expr,
     scope: &StampScope<'a>,
     at: Scope,
-    home: ShapeHome<'a>,
-    imports: &'a Imports<'a>,
 ) -> Option<CombinatorRef<'a>> {
     let (mut value, mut at, mut reuses) = scope.follow_parts(value, at);
     let mut pose = Vec::new();
@@ -8963,8 +9043,7 @@ fn combinator_of<'a>(
     let inner = scope.enter(at, binders, locals);
     let here = inner.here();
     if elems.iter().any(|e| {
-        instance_of(e, &inner, here, home, imports).is_none()
-            && combinator_of(e, &inner, here, home, imports).is_none()
+        instance_of(e, &inner, here).is_none() && combinator_of(e, &inner, here).is_none()
     }) {
         return None;
     }
@@ -10055,8 +10134,6 @@ fn harvest_comb_level(
     mid_prefix: &str,
     comb: &CombinatorRef,
     enclosing: &[Mat4],
-    home: ShapeHome<'_>,
-    imports: &Imports<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     out: &mut Vec<HarvestCopy>,
@@ -10096,7 +10173,7 @@ fn harvest_comb_level(
         let mut subject = Vec::new();
         if measures_subject(&comb.pose) {
             let bare = CombinatorRef { pose: Vec::new(), ..comb.clone() };
-            subject = measured_parts(&bare, st_name, home, imports, parent_env, parent_body)?;
+            subject = measured_parts(&bare, st_name, parent_env, parent_body)?;
         }
         posed = pose_mats(&comb.pose, &subject, parent_env)?;
     }
@@ -10115,14 +10192,14 @@ fn harvest_comb_level(
             count_new(out)?;
             let first = out.len();
             if is_chain {
-                comb.scope.open(idx as i64, home, imports, parent_env)?;
+                comb.scope.open(idx as i64, parent_env)?;
                 let body = comb.body_at(idx);
-                let bb = if let Some(inner) = combinator_of(body, &comb.scope, here, home, imports) {
+                let bb = if let Some(inner) = combinator_of(body, &comb.scope, here) {
                     let parts =
-                        measured_parts(&inner, st_name, home, imports, parent_env, parent_body)?;
+                        measured_parts(&inner, st_name, parent_env, parent_body)?;
                     parts_aabb(&parts, &[])?
                 } else {
-                    let inst = instance_of(body, &comb.scope, here, home, imports)
+                    let inst = instance_of(body, &comb.scope, here)
                         .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
                     measure_copy_aabb(&inst, parent_env)?
                 };
@@ -10158,18 +10235,15 @@ fn harvest_comb_level(
                     // a chain binds its first binder only
                     if is_chain { comb.params.get(..1).unwrap_or(&[]) } else { comb.params },
                     idx as i64,
-                    &crate::instance_records::AuthoringFile {
-                        src: home.src.into(),
-                        path: None,
-                    },
+                    &comb.scope.authoring_file(here),
                     count,
                     false,
                 );
                 prov.frame = (!is_mirror && !is_chain).then(|| crate::instance_records::frame_axes(stamp));
                 crate::instance_records::copy_scope(idx as i64, prov)
             });
-            comb.scope.open(idx as i64, home, imports, parent_env)?;
-            if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here, home, imports) {
+            comb.scope.open(idx as i64, parent_env)?;
+            if let Some(inner) = combinator_of(comb.body_at(idx), &comb.scope, here) {
                 if let Some(port) = by_port {
                     // A nested combinator body namespaces its ports per inner copy
                     // (`0__foot`), so the outer `by:` names nothing. The reference
@@ -10182,8 +10256,6 @@ fn harvest_comb_level(
                     &inner.reuses.map_or_else(|| level_mid.clone(), |p| format!("{p}::")),
                     &inner,
                     &mats,
-                    home,
-                    imports,
                     parent_env,
                     parent_body,
                     out,
@@ -10203,7 +10275,7 @@ fn harvest_comb_level(
                 }
                 continue;
             }
-            let inst = instance_of(comb.body_at(idx), &comb.scope, here, home, imports)
+            let inst = instance_of(comb.body_at(idx), &comb.scope, here)
                 .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
             let seat = by_port.map(|port| StampSeat {
                 port,
@@ -10216,7 +10288,6 @@ fn harvest_comb_level(
                 &level_prefix,
                 &inst,
                 &comb.scope,
-                home.src,
                 &mats,
                 parent_env,
                 parent_body,
@@ -10270,8 +10341,6 @@ fn ride_previous(link: &mut [HarvestCopy], prev_leaf: &mut Option<String>) {
 fn measured_parts(
     comb: &CombinatorRef,
     st_name: &str,
-    home: ShapeHome<'_>,
-    imports: &Imports<'_>,
     env: &mut Env,
     parent_body: &[Stmt],
 ) -> Result<Vec<PartNode>, String> {
@@ -10279,7 +10348,7 @@ fn measured_parts(
     let prefix = format!("{st_name}::");
     crate::instance_records::suspended(|| {
         harvest_comb_level(
-            st_name, &prefix, &prefix, comb, &[], home, imports, env, parent_body, &mut out,
+            st_name, &prefix, &prefix, comb, &[], env, parent_body, &mut out,
             &mut Vec::new(), None,
         )
     })?;
@@ -10310,8 +10379,6 @@ fn harvest_combinator(
     st_name: &str,
     value: &Expr,
     comb: &CombinatorRef,
-    home: ShapeHome<'_>,
-    imports: &Imports<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
@@ -10325,8 +10392,6 @@ fn harvest_combinator(
         &format!("{}::", comb.reuses.unwrap_or(st_name)),
         comb,
         &[],
-        home,
-        imports,
         parent_env,
         parent_body,
         &mut copies,

@@ -1137,6 +1137,10 @@ pub fn parts_only(
     resolver: &Resolver,
     params: &[&str],
 ) -> Option<Slim> {
+    // no name of `body` shows what the clock of an instance moves
+    if params.iter().any(|p| crate::anim::Clock::is_name(p)) {
+        return None;
+    }
     let params: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
     let (top, all) = modules_of(program, base_dir, resolver);
     let files = Files::of(program, &top, &all);
