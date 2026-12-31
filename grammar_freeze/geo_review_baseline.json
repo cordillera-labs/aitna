@@ -11,6 +11,7 @@
     "W-CUT-WIDE",
     "W-CUT-NARROW",
     "W-CUT-MISS",
+    "W-GRAIN-ACROSS",
     "E-DROP",
     "W-FINISH-EMPTY",
     "W-FINISH-AMBIGUOUS",

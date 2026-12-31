@@ -130,7 +130,7 @@ export const LANGUAGE_PAGES = [
   "name": "errors/grain-across",
   "title": "The grain runs across a board",
   "summary": "What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.",
-  "also": "wood grain wrong direction, crossed grain, end grain on the front, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
+  "also": "wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
  },
  {
   "name": "errors/ignore",
