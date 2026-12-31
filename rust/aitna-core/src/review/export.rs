@@ -15,7 +15,7 @@ use super::{
     Solid, OVERLAP_EPS_FLOOR, OVERLAP_EPS_REL,
 };
 use crate::ast::Stmt;
-use crate::detail::{Detail, Quality};
+use crate::detail::{Detail, Level};
 use crate::exact2d::PlaneKey;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
@@ -264,8 +264,8 @@ fn with_place<R>(ir: &AssetIR, f: impl FnOnce(Place<'_>) -> R) -> R {
 
 impl Plain {
     /// `None` at `standard`, and for a model with no size.
-    pub fn of(ir: &AssetIR, quality: Quality) -> Option<Plain> {
-        if quality == Quality::Standard {
+    pub fn of(ir: &AssetIR, quality: Level) -> Option<Plain> {
+        if quality == Level::Standard {
             return None;
         }
         let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || "standard".into());

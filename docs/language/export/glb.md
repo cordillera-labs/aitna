@@ -51,25 +51,25 @@ gate = shape {
 
 ## How fine the mesh is
 
-A curve in the program is exact, and a mesh has flat triangles. **`--quality`** says how far a triangle may be from its curve:
+A curve in the program is exact, and a mesh has flat triangles. **`--geometry-detail`** says how far a triangle may be from its curve:
 
 | option | the largest distance | use it for |
 |---|---|---|
-| `--quality low` | 0.02 % of the size of the model | a game, a web page, many copies |
-| `--quality standard`, the default | fixed counts: a circle has 48 sides | almost all else |
-| `--quality high` | 0.005 % of the size of the model | a close picture |
+| `--geometry-detail low` | 0.02 % of the size of the model | a game, a web page, many copies |
+| `--geometry-detail standard`, the default | fixed counts: a circle has 48 sides | almost all else |
+| `--geometry-detail high` | 0.005 % of the size of the model | a close picture |
 
 - The size is the diagonal of the box around the whole model. So a bolt that you export alone has more sides at `low` than the same bolt in a
   crane. To get parts that match, export them in one file.
-- The quality of the mesh and the size of the textures are two options. `--quality` does not change a texture, and `--texture-size` does not
-  change the mesh.
+- It changes no texture. **`--texture-detail`** is the same choice for the textures, and it changes no mesh: see
+  [Textures in the file](textures.md).
 - `low` never has more points on a curve than `standard`, and `high` never fewer.
 - A count that you write is part of the form, and it stays: `prism(6, …)`, `bevel(r, segments: 3)`.
 - The marks of `emboss` and `engrave`, a decal, and the pieces of a `break` have the points of `standard` too.
 - The form stays. A part keeps the mesh of `standard` when the other one would have a hole, fall into other pieces, get a narrower `round`,
-  go into another part by more than the error of the quality, or come into one plane with a face of another part. So does a part whose size moves in a clip. The command names each one and says why.
+  go into another part by more than the error of the detail, or come into one plane with a face of another part. So does a part whose size moves in a clip. The command names each one and says why.
 - `low` and `high` compare the new mesh with `standard`, so they take more time than `standard`.
-- The export panel of the editor has the same choice: **Mesh quality**. A browser gives the export one core, so they cost more
+- The export panel of the editor has the same choice: **Geometry detail**. A browser gives the export one core, so they cost more
   there: from a tenth more time to two times as long. The view on the screen stays at `standard`.
 
 ## Few draws
