@@ -13,7 +13,7 @@ holds a procedural leaf is baked to an image and read through an Image node:
     repeated through the `aitna_chart` UV map, as the GLB's tile
     (`texbake::bake_node_tile`).
   * a single flush decal (the 2-D reading). The footprint rectangle is baked
-    once, as the GLB's decal composite reads it (`texbake::bake_decal_stack`).
+    once, as the GLB's decal composite reads it (`decal.rs::Stack::bake`).
 
 A tree that holds image leaves only keeps the native image nodes
 (`render.py::_tex_tree_color_socket`): an image is not a field this module owns.
@@ -50,7 +50,7 @@ FINE_MAX_ROWS = 2048            # `texbake::FINE_MAX_ROWS`, and the largest tile
 LONG_TEXEL = 8.0                # `atlas::LONG_TEXEL`
 FINE_SUBSAMPLES = (4, 2)        # the sub-samples of `atlas::layout_texel`, along u and v
 TILE_PX = 256                   # `texbake::PX`
-DECAL_MARGIN = 1.25             # `finish::DECAL_MARGIN`
+DECAL_MARGIN = 1.25             # `decal.rs::MARGIN`
 CHUNK = 1 << 18                 # points per numpy evaluation
 
 O = TF.numpy_ops(np)
@@ -265,8 +265,8 @@ def _lum(c):
 
 # ====================================================== the image nodes ==
 
-def _new_image(name, n, colour):
-    img = bpy.data.images.new(name, n, n, alpha=False, float_buffer=True)
+def _new_image(name, n, colour, rows=None):
+    img = bpy.data.images.new(name, n, rows or n, alpha=False, float_buffer=True)
     try:
         img.colorspace_settings.name = "Linear Rec.709" if colour else "Non-Color"
     except TypeError:
@@ -431,33 +431,48 @@ def _newell(ring):
     return np.cross(a, np.roll(a, -1, axis=0)).sum(axis=0)
 
 
+def footprint_uv(nt, uv):
+    """The footprint coordinate of a decal, in metres: `uv` is the name of a baked UV layer, or
+    a socket that computes the coordinate at each pixel (`render.py::_decal_pixel`)."""
+    if not isinstance(uv, str):
+        return uv
+    node = nt.nodes.new("ShaderNodeUVMap")
+    node.uv_map = uv
+    return node.outputs["UV"]
+
+
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
-    """A single flush decal's channel: the 2-D reading over the footprint
+    """A flush decal's channel: the 2-D reading over the footprint
     rectangle `[−hw·M, hw·M] × [−hh·M, hh·M]` (M = `DECAL_MARGIN`) of the
-    footprint UV map `uv_name`, in model units, as `texbake::bake_decal_stack`
-    reads it. Returns the image's colour socket."""
+    footprint coordinate `uv_name` ([`footprint_uv`]), in model units, as
+    `decal.rs::Stack::bake` reads it. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
     hw = max(float(decal["hw"]), 1e-6) * DECAL_MARGIN
     hh = max(float(decal["hh"]), 1e-6) * DECAL_MARGIN
-    px = tile_px(node_tree)
-    idx = (np.arange(px) + 0.5) / px
-    xx, yy = np.meshgrid(idx, idx)
+    # `tile_px` is the size for ONE unit of the coordinate, and a footprint can be longer. The
+    # texels are square: a GPU picks one mip level from the finer axis, and blurs the other.
+    unit = tile_px(node_tree)
+    if any(n[0] == "image" for n in _walk(node_tree)):
+        w = h = unit
+    else:
+        px = min(4096, unit * 2 ** max(0, math.ceil(math.log2(2.0 * max(hw, hh)))))
+        short = max(4, round(px * 2.0 ** round(math.log2(min(hw, hh) / max(hw, hh)))))
+        w, h = (px, short) if hw >= hh else (short, px)
+    xx, yy = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h)
     lu = -hw + xx.ravel() * 2.0 * hw
     lv = hh - yy.ravel() * 2.0 * hh                      # row 0 is the top
-    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(px, px, 3)
+    c = _eval(node_tree, (xx.ravel(), yy.ravel()), (lu, lv)).reshape(h, w, 3)
     if kind != "colour":
-        lum = _lum(c.reshape(-1, 3)).reshape(px, px)
+        lum = _lum(c.reshape(-1, 3)).reshape(h, w)
         c = np.repeat(lum[:, :, None], 3, axis=2)
-    img = _new_image(f"aitna_decal_{kind}", px, kind == "colour")
+    img = _new_image(f"aitna_decal_{kind}", w, kind == "colour", h)
     _write_image(img, c)
-    uvn = nt.nodes.new("ShaderNodeUVMap")
-    uvn.uv_map = uv_name
     mapping = nt.nodes.new("ShaderNodeMapping")
     mapping.vector_type = "POINT"
     mapping.inputs["Location"].default_value = (0.5, 0.5, 0.0)
     mapping.inputs["Scale"].default_value = (0.5 / hw, 0.5 / hh, 1.0)
-    nt.links.new(uvn.outputs["UV"], mapping.inputs["Vector"])
+    nt.links.new(footprint_uv(nt, uv_name), mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
     node.interpolation = "Linear"

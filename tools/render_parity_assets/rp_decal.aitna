@@ -1,0 +1,19 @@
+# Each decal has its own metal, roughness, light and bump over the host (op-sem §3.9).
+rp_decal = shape {
+  let paint: Material = material(base_colour: (0.55, 0.56, 0.58), metallic: 0, roughness: 0.7)
+  let steel: Material = material(base_colour: (0.7, 0.55, 0.25), metallic: 1, roughness: 0.2)
+  let lamp: Material = material(base_colour: (0.05, 0.05, 0.05), emission: (1, 0.35, 0.05), emission_strength: 3)
+  let bumpy: Material = material(base_colour: (0.1, 0.25, 0.6), roughness: 0.4, normal: texture(pattern: checker, scale: 40, colours: [(0, 0, 0), (1, 1, 1)]))
+  let mask: Material = material(base_colour: (0.4, 0.1, 0.1), metallic: texture(pattern: checker, scale: 20, colours: [(0, 0, 0), (1, 1, 1)]), roughness: 0.3)
+  part h = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  surface f = planar(normal: (0, 0, 1)) on h
+  surface a = ngon(6, 0.18) on f @ (25%, 25%)
+  surface b = annulus(0.08, 0.18) on f @ (75%, 25%)
+  surface c = (quad(0.34, 0.34) |> rotz(20°)) on f @ (25%, 75%)
+  surface d = (quad(0.34, 0.34) |> round(0.08)) on f @ (75%, 75%)
+  finish h with: paint
+  finish a with: steel
+  finish b with: lamp
+  finish c with: bumpy
+  finish d with: mask
+}

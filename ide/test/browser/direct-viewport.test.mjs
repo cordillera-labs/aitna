@@ -127,13 +127,32 @@ test("the last of two fast edits is on screen", async (t) => {
     t.setSource(t.getState().source.replace(a, b));
   }, [from, to]);
   const first = await height();
+  const before = await page.evaluate(() => window.__ideTest.renderState().buildGen);
   await type("sun_teeth * m / 4, 0.2)", "sun_teeth * m / 4, 0.5)");
   // the build of the first edit runs when the second one comes
-  await page.waitForFunction(() => window.__ideTest.isBuilding(), null, { polling: 5 });
+  await page.waitForFunction((g) => window.__ideTest.renderState().buildGen > g, before, { polling: 5 });
   await type("sun_teeth * m / 4, 0.5)", "sun_teeth * m / 4, 0.2)");
-  await page.waitForTimeout(700);
   await settled(page, "three");
   assert.equal(await height(), first);
+});
+
+test("an edit counts as a build from its first moment", async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await settled(page, "three");
+  // The timer of a recompile is long here, so a wait that does not see it ends too early.
+  const shown = await page.evaluate(() => {
+    const own = window.setTimeout;
+    window.setTimeout = (f, ms, ...rest) => own.call(window, f, ms === 400 ? 2000 : ms, ...rest);
+    const t = window.__ideTest;
+    const last = t.renderState().buildGen;
+    t.setSource(t.getState().source.replace("sun_teeth * m / 4, 0.2)", "sun_teeth * m / 4, 0.5)"));
+    return { last, building: t.isBuilding() };
+  });
+  assert.equal(shown.building, true, "the edit waits on its timer");
+  await settled(page, "three");
+  assert.ok(await page.evaluate((g) => window.__ideTest.renderState().buildGen > g, shown.last),
+    "the wait ends after the build of the edit");
 });
 
 test("a scene that the direct viewport refuses shows as exported", async (t) => {
