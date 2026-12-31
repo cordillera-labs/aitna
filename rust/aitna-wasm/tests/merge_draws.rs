@@ -431,8 +431,9 @@ s = shape {
 }
 ";
     let (plain, [parts, all]) = laws(src, "s.aitna", None);
+    type Rows = Vec<Vec<f64>>;
     // the name of the node, its weights at rest, the offsets of each target, and the keys
-    let morphs = |g: &Glb| -> Vec<(Value, Value, Vec<Vec<Vec<f64>>>, Vec<Vec<f64>>)> {
+    let morphs = |g: &Glb| -> Vec<(Value, Value, Vec<Rows>, Rows)> {
         let clips = list(&g.doc, "animations").iter();
         let channels = clips.flat_map(|a| list(a, "channels").iter().map(move |c| (a, c)));
         channels
