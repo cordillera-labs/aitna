@@ -1346,6 +1346,14 @@ t = shape {
   LINES
 }
 """
+CLASH_SWINGS = """
+t = shape {
+  part left = box((-0.27, -0.02, 0), (-0.23, 0.45, 0.03))
+  part right = box((0.23, -0.02, 0), (0.27, 0.45, 0.03))
+  joint l = hinge left to: (axis(segment((-0.25, 0, 0.03), (-0.25, 0, 0)))) -> a: angle in -90°..90° rest: 0
+  joint r = hinge right to: (axis(segment((0.25, 0, 0.03), (0.25, 0, 0)))) -> b: angle in -90°..90° rest: 0
+}
+"""
 CLASH_SLIDER = """
 t = shape {
   param run: ratio in 0..1 = 0
@@ -1776,6 +1784,9 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    # both arms turn inward: 13 % of the box, and no end of one joint shows it
+    check("motion clash: the samples reach the combinations of two joints",
+          CLASH_SWINGS, "mechanism", present=("W-CLASH",))
     check("motion clash: a channel of 12 cycles is not held still",
           CLASH_FAST, "animation", present=("W-CLASH",))
     check("motion clash: a size moves the meshes with the joint",

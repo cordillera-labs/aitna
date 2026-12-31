@@ -219,6 +219,9 @@ pub struct Review {
     /// port declines to resolve. It excuses the `W-FINISH-*` codes on that
     /// asset and nothing else — the geometry codes read no finish.
     pub finish_errors: BTreeMap<String, String>,
+    /// The poses of `W-CLASH` that move two or more joints or params together, at the
+    /// `mechanism` tier. A clash between two of them has no row.
+    pub mixed_poses: usize,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -290,6 +293,9 @@ impl Review {
         });
         if !self.breaks.is_empty() {
             out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
+        if self.mixed_poses > 0 {
+            out["mixed_poses"] = self.mixed_poses.into();
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -3238,6 +3244,7 @@ pub fn review_with(
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
+                out.mixed_poses = plan.mixed;
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let mut swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 // `W-LEAN` names the correction, so it goes before a clash of the rest pose.

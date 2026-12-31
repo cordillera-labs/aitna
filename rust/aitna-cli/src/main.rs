@@ -739,6 +739,13 @@ fn review_file_envelope(
     for n in &out.not_run {
         eprintln!("aitna review: {rel}: {}", n.line());
     }
+    if out.mixed_poses > 0 {
+        eprintln!(
+            "aitna review: {rel}: W-CLASH read {} poses that move the joints together. Parts can still meet \
+             between these poses; `--clash-samples=12,256` reads more",
+            out.mixed_poses
+        );
+    }
     let mut env = out.envelope(rel, name, tier);
     let target = aitna_core::review::options::Target {
         src: &src,
