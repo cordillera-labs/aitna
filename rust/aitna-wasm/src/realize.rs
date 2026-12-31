@@ -754,7 +754,11 @@ fn realize_parts(
     for (k, &i) in live.iter().enumerate() {
         if let Some(pm) = resolved.get(k) {
             match &pm.error {
-                None => parts[i].mats = Some(pm.clone()),
+                None => {
+                    let mut pm = pm.clone();
+                    pm.slots.iter_mut().for_each(|s| settle(s, base_dir));
+                    parts[i].mats = Some(pm);
+                }
                 Some(why) => {
                     finish_notes.push(dropped_finish_note(&parts[i].name, why, body, src, &li))
                 }
@@ -2352,6 +2356,39 @@ fn solid_trees(
     }
     let solid = out.iter().any(|(_, n)| n.reads(true).space);
     solid.then_some(out)
+}
+
+/// Write each composed texture with one value of a slot with decals as a number. A host with no
+/// texture needs no atlas, so it stays small.
+fn settle(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
+    use aitna_core::texbake;
+    if slot.decal.is_empty() {
+        return;
+    }
+    let pbr = &mut slot.pbr;
+    slot.tex.retain(|(key, v)| {
+        if !texbake::is_tree(v) {
+            return true;
+        }
+        let built = texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg));
+        let built = built.ok().filter(|b| b.notes.is_empty());
+        let Some(c) = built.and_then(|b| b.node.constant()) else {
+            return true;
+        };
+        match key.as_str() {
+            "base_colour" => {
+                let c = c.map(|c| c.clamp(0.0, 1.0));
+                pbr["base_color"] = serde_json::json!([c[0], c[1], c[2], 1.0]);
+            }
+            "roughness" | "metallic" => {
+                pbr[key] = texbake::luminance(c).clamp(0.0, 1.0).into();
+            }
+            // a height with no pattern and no image has no slope
+            "normal" => pbr[key] = serde_json::Value::Null,
+            _ => return true,
+        }
+        false
+    });
 }
 
 /// The base colour of a slot that has no base-colour texture.
