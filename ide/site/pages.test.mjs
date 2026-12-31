@@ -3,13 +3,20 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test as every } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
 const OUT = fileURLToPath(new URL("../dist-site/", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 let server, browser, host;
+
+// `PAGES_PART=1/2`: each second test, for one of two machines of CI. With no part, all of them run. They run one
+// after the other: the browser draws in software, on each core, so two at a time are slower and go over a limit.
+const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.PAGES_PART ?? "1/1") ?? [];
+if (!part || +part > +parts) throw new Error(`PAGES_PART is N/M, and not ${process.env.PAGES_PART}`);
+let count = 0;
+const test = (...args) => { if (count++ % parts === part - 1) every(...args); };
 
 before(async () => {
   server = createServer((req, res) => {

@@ -135,8 +135,8 @@ function readGlb(bytes) {
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
 check("bundle version is 0.3.0", version() === "0.3.0", version());
-check("realize_glb_with_overlays takes 10 arguments (src, path, params, overlays, clips, profile, keys, texture size, quality, merge)",
-  realize_glb_with_overlays.length === 10, `arity ${realize_glb_with_overlays.length}`);
+check("realize_glb_with_overlays takes 11 arguments (src, path, params, overlays, clips, profile, keys, texture size, geometry detail, texture detail, merge)",
+  realize_glb_with_overlays.length === 11, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"

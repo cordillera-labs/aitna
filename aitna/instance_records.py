@@ -48,6 +48,8 @@ class Collector:
         # host, body-local (`relation_resolution.seat_host_map`). `copy_scope`
         # qualifies it into the record's `host` field.
         self.hosts: Dict[str, Optional[str]] = {}
+        # the count of the copies and calls seen, so that `Env` knows which `let` holds one
+        self.seen = 0
 
 
 _ACTIVE: List[Collector] = []
@@ -153,6 +155,7 @@ def copy_scope(ordinal: int, provider: dict):
     if c is None:
         yield None
         return
+    c.seen += 1
     c.segments.append(("ordinal", int(ordinal)))
     path = join_path(c.segments)
     rec = c.records.get(path)
@@ -175,7 +178,10 @@ def note_call(callee: str, alias: Optional[str], span, source_path, args) -> Non
     """Record the sub-shape call the innermost open copy instances. A call
     outside every distribution records nothing — the IR already names it."""
     c = active()
-    if c is None or not c.segments or c.segments[-1][0] != "ordinal":
+    if c is None:
+        return
+    c.seen += 1
+    if not c.segments or c.segments[-1][0] != "ordinal":
         return
     rec = c.records.get(join_path(c.segments))
     if rec is None or rec.get("call") is not None:

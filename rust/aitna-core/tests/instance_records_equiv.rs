@@ -88,9 +88,7 @@ fn first_diff(want: &str, got: &str) -> String {
 }
 
 /// The shapes whose records differ, each with its entry. One that agrees again fails the test.
-const KNOWN: &[(&str, &str)] = &[
-    ("aitna/eval/programs/nested_frames_probe.aitna", "AF-485"), // a named instance in a distribution
-];
+const KNOWN: &[(&str, &str)] = &[];
 
 #[test]
 fn instance_records_match_the_reference() {
@@ -262,6 +260,40 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
     // …and the overlay is the ONLY difference: drop it and the bytes are equal.
     rich.instance_records.clear();
     assert_eq!(plain.to_wire(), rich.to_wire());
+}
+
+/// AF-485: `test_ir.py::test_instance_records_of_a_name` has the same program and the same list.
+#[test]
+fn each_copy_of_a_named_instance_has_its_call() {
+    let src = "u = shape {\n\
+  param w: length = 0.1\n\
+  part a = cube(w)\n\
+}\n\
+rec = shape {\n\
+  let one = u(w: 0.2)\n\
+  let line = linear(count: 2, offset: (0, 1, 0)) of { u(w: 0.3) }\n\
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }\n\
+  part first = line\n\
+  part second = line |> move((9, 0, 0))\n\
+  part grid_of = linear(count: 2, offset: (3, 0, 0)) of { line }\n\
+}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let aitna_core::ast::StmtKind::Shape { body, .. } = &prog[1].kind else { panic!("a shape") };
+    let a = aitna_core::compile::compile_static_recorded(
+        "rec", body, src, None, &Default::default(), &prog, None, &Default::default(),
+    )
+    .expect("compile");
+    let row = |r: &aitna_core::ir::InstanceRecord| match &r.callee {
+        Some(c) => format!("{} {c} {}", r.path, r.call_args[0].value.unwrap()),
+        None => r.path.clone(),
+    };
+    let got: Vec<String> = a.instance_records.iter().map(row).collect();
+    let want = [
+        "row::0 u 0.2", "row::1 u 0.2", "first::0 u 0.3", "first::1 u 0.3",
+        "second::0 u 0.3", "second::1 u 0.3", "grid_of::0", "grid_of::0__0 u 0.3",
+        "grid_of::0__1 u 0.3", "grid_of::1", "grid_of::1__0 u 0.3", "grid_of::1__1 u 0.3",
+    ];
+    assert_eq!(got, want);
 }
 
 /// `mirror(axis: y) of { … }` with no binder has no record of its own, so the copy round it keeps

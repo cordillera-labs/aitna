@@ -2013,6 +2013,23 @@ def test_rest_clash():
 }""", "animation", absent=("W-CLASH",))
 
 
+# --- AF-486: two bars share a base, so the diagonal of the end face crosses the other face at an edge.
+ELBOW = """t = shape {{
+  part low = cube((0.1, 0.1, 0.3)) |> move(({side}, 0, -0.15))
+  part high = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  joint flex = hinge high to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in 0..1 rest: {bend}
+}}"""
+
+
+def test_elbow_at_rest():
+    # the corner goes 0.0084 deep at 0.2 and 0.0036 at 0.08, and the allowance is 0.0066
+    for side in (0, 0.013):
+        check(f"rest pose: an elbow of 0.2, {side} to the side", ELBOW.format(side=side, bend=0.2),
+              "animation", present=("W-CLASH",))
+        check(f"rest pose: an elbow of 0.08, {side} to the side", ELBOW.format(side=side, bend=0.08),
+              "animation", absent=("W-CLASH",))
+
+
 # --- AF-419: `animate b` drives the param `b`, and not the joint whose DOF has that name.
 NAME_MIX = """t = shape {{
   param {param}: angle in 0..tau = 0
@@ -7201,6 +7218,31 @@ def test_whole_seams():
                 f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
 
 
+def test_real_edges():
+    """`edges(s)` names no line between two facets of a curved wall (AF-490).
+    `rust/aitna-core/tests/real_edges.rs` holds the same tables."""
+    from aitna.bpy import evaluator as _E
+
+    def paths(solid):
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        prog = _parse_src(f"t = shape {{\n  part p = edges({solid})\n}}")
+        prts, _, _ = _E.eval_assembly(Rnd.main_shape(prog, "t"), {})
+        return Rz._edges_paths(prts[0][1])
+    for solid, want in (
+            ("cyl(0.1, 0.2)", 2),
+            ("cone(0.1, 0.3)", 1),
+            ("(cyl(0.1, 0.36) ∪ (cyl(0.05, 0.26) |> rotate(deg(90), (0, 1, 0)) |> move((0.13, 0.044, 0))))", 4),
+            ("(sphere(0.1178) ∖ (sphere(0.0956) |> move((-0.071, -0.0261, 0.0298))))", 1),
+            ("(quad(1, 0.6) |> round(0.1) |> extrude(0.05))", 2)):
+        got = len(paths(solid))
+        (PASS if got == want else FAIL).append(f"edges of {solid}: {got} paths, want {want}")
+    try:
+        said = str(paths("cube(1) |> round(0.1)"))
+    except ValueError as e:
+        said = str(e)
+    (PASS if said == Rz.NO_EDGE else FAIL).append(f"a solid with no edge says so: {said[:80]}")
+
+
 def test_bevel_ends():
     """A cut that ends at a corner between edges with no cut leaves a closed solid (AF-469).
     `rust/aitna-core/tests/bevel_ends.rs` holds the same table."""
@@ -7526,6 +7568,7 @@ def main():
     test_bevel_ends()
     test_wall_cuts()
     test_whole_seams()
+    test_real_edges()
     test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()
@@ -7634,6 +7677,7 @@ def main():
     test_param_with_the_name_of_a_dof()
     test_seat_line()
     test_rest_clash()
+    test_elbow_at_rest()
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()

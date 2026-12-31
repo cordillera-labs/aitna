@@ -63,6 +63,11 @@
 //! is no seat (AF-423). So the plan starts with the rest pose, and its baseline is the
 //! parts as drawn: each DOF at 0. It does not need an animation.
 //!
+//! Its depth is the TRUE one, by the search of [`rest_depth`], and not the points of `pen`. Two
+//! links that share a base bend into each other at a corner, and no corner and no midpoint of an
+//! edge lies at the deepest point (AF-486). A pose in motion keeps `pen`: many poses pass the
+//! deepest one, and the search costs too much for each.
+//!
 //! One case is silent: the poses move the pair, and no pose changes the overlap ([`kept`]).
 //! A wheel that a `rest:` presses into the road and that then turns has no fault to see.
 //!
@@ -501,6 +506,8 @@ struct Group {
     eps: f64,
     rel0: Mat4,
     poses: Vec<(usize, Mat4)>,
+    /// The pose of `poses` that is the rest pose. It takes the TRUE depth ([`rest_depth`]).
+    still: Option<usize>,
 }
 
 /// One pair with motion, and the poses the box test admits.
@@ -683,6 +690,19 @@ fn rest_depth(a: &Island, b: &Island, floor: f64, enough: f64, slack: f64) -> f6
     best
 }
 
+/// The true depth of a pair that holds still, within `slack`, or `floor` when it is not deeper.
+/// Each round of [`rest_depth`] asks for a point that is deeper than the last one.
+fn true_depth_over(a: &Island, b: &Island, floor: f64, slack: f64) -> f64 {
+    let mut best = floor;
+    loop {
+        let next = rest_depth(a, b, best, best + slack, slack);
+        if next < best + slack {
+            return best.max(next);
+        }
+        best = next;
+    }
+}
+
 /// The models of the plan, their meshes, and the parts that do not build. A mesh is
 /// realized once for each shape of a part, whatever the number of models that hold it.
 fn models<'a>(
@@ -790,7 +810,7 @@ pub(super) fn sweep(
         .map(|p| {
             let m = &models[p.size];
             let worlds = |dofs| rigmath::part_worlds(&m.joints, &m.owner, dofs);
-            Placed { model: m, now: worlds(&p.dofs), rest: p.rest.iter().map(worlds).collect() }
+            Placed { model: m, now: worlds(&p.dofs), rest: p.rest.iter().map(worlds).collect(), still: p.still }
         })
         .collect();
 
@@ -850,6 +870,7 @@ struct Placed<'a> {
     model: &'a Model<'a>,
     now: HashMap<String, Mat4>,
     rest: Vec<HashMap<String, Mat4>>,
+    still: bool,
 }
 
 /// The map from the frame of `a` to the frame of `b`. A part with no joint is
@@ -898,7 +919,7 @@ fn kept(
             continue;
         }
         for (rel0, pose) in [(&rel, (s, rest.clone())), (&rest, (t, rel.clone()))] {
-            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose] };
+            let g = Group { a, b, eps, rel0: rel0.clone(), poses: vec![pose], still: None };
             if measure(&g, &bodies[a], &bodies[b], eps, work, ceiling)?.is_some() {
                 return Ok(false);
             }
@@ -937,12 +958,15 @@ fn job(bodies: &[Body], a: &str, b: &str, at: &[Placed], tier: Tier) -> Option<J
         };
         let g = groups.iter().position(|g| (g.a, g.b) == (sa.body, sb.body) && g.rel0.m == rel0.m);
         let g = g.unwrap_or_else(|| {
-            groups.push(Group { a: sa.body, b: sb.body, eps, rel0, poses: Vec::new() });
+            groups.push(Group { a: sa.body, b: sb.body, eps, rel0, poses: Vec::new(), still: None });
             groups.len() - 1
         });
         // A pose that repeats a relative map repeats its depth.
         if !groups[g].poses.iter().any(|(_, r)| r.m == rel.m) {
             groups[g].poses.push((s, rel));
+            if w.still {
+                groups[g].still = Some(s);
+            }
             moved += (pa.solid.tris.len() + pb.solid.tris.len()) as u64;
         }
     }
@@ -982,7 +1006,11 @@ fn measure(
             if *work >= ceiling {
                 return Err(Refused);
             }
-            let d = depth(mover, still, &turn(rel), worst, confirm, work);
+            let at_rest = j.still == Some(*s);
+            let mut d = depth(mover, still, &turn(rel), worst, confirm || at_rest, work);
+            if at_rest {
+                d = true_depth_over(&moved(mover, &turn(rel)), still, d, j.eps / 16.0);
+            }
             if d > worst {
                 worst = d;
                 best = Some((d, *s, rel));
@@ -994,7 +1022,7 @@ fn measure(
     // first sweep takes every witness, and only its answer is confirmed. A
     // refuted answer costs a second sweep that confirms each witness.
     let Some((mut worst, mut pose, rel)) = deepest(false)? else { return Ok(None) };
-    if depth(mover, still, &turn(rel), j.eps, true, &mut 0) < worst {
+    if j.still != Some(pose) && depth(mover, still, &turn(rel), j.eps, true, &mut 0) < worst {
         let Some((d, s, _)) = deepest(true)? else { return Ok(None) };
         (worst, pose) = (d, s);
     }
@@ -1286,6 +1314,28 @@ mod tests {
         assert_eq!(pairs(&run(&src("0.5", "(0, 0.4, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
         assert_eq!(pairs(&run(&src("0.02", "(0.4, 0, 0.3)"), Tier::Animation, true)), []);
+    }
+
+    /// AF-486: two bars share a base. The corner of the upper one goes `y sin b` deep, where
+    /// `y (sin b + cos b)` is half the width. No corner and no midpoint of an edge is that deep, so
+    /// the rest pose takes the true depth, and a move to the side does not change it.
+    #[test]
+    fn an_elbow_at_rest_has_its_true_depth() {
+        for side in [0.0, 0.013] {
+            for (bend, hits) in [(0.08_f64, 0), (0.2, 1), (0.4, 1)] {
+                let src = format!(
+                    "t = shape {{
+  part low = cube((0.1, 0.1, 0.3)) |> move(({side}, 0, -0.15))
+  part high = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.15))
+  joint flex = hinge high to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in 0..1 rest: {bend}
+}}"
+                );
+                let r = run(&src, Tier::Animation, true);
+                assert_eq!(r.clashes.len(), hits, "{side} {bend}");
+                let want = 0.05 * bend.sin() / (bend.sin() + bend.cos());
+                assert!(r.clashes.iter().all(|c| (c.depth - want).abs() < 5e-4), "{want} {:?}", r.clashes);
+            }
+        }
     }
 
     /// A wheel that lies in the road and turns: no motion changes the overlap. As drawn, it

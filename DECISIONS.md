@@ -2232,7 +2232,7 @@ replacing the named set.
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
 
-**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --quality`.
+**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --geometry-detail`.
 They were `preview`, `standard` and `fine`. The text above has the old names.
 
 ## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
@@ -4271,6 +4271,10 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**The depth at rest is the true one (AF-486, 2026-12-31).** The rest pose is one pose, so both kernels search its deepest point by branch
+and bound. The points of `W-OVERLAP` missed the elbow: `chain_probe` has 0.0084 and 0.0149, and Rust read 0.0066 or less. Of 379
+programs, the rule adds the two pairs of `chain_probe` and changes no other verdict.
+
 **An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
 is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
 tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
@@ -5553,6 +5557,26 @@ A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short wa
 bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
 Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
 stays as the author gave it.
+
+A CORNER OF A PART IS ONE KEY (derived 2026-12-31, AF-471). Where the speed of a part with no joint changes at once (`min(1, 3 * q)`),
+a clip with a rate gets a key at that moment, and not more keys everywhere. This follows from the limit that the clip has already: a part
+is at most 2 % of its way from the exact motion. A player is farthest from it AT the corner, so the limit is tested there, also where an
+even key is near. A corner that keeps the limit with no key gets none. An exact count (`--keys N`) gets none either. The search finds the
+corner to 5e-6 of the clip, 20 µs in 4 s. That is about 80 steps of the float32 time, and it moves the part by less than 0.02 % of
+a way that takes 3 % of the clip.
+
+No corpus clip has such a corner, so their files do not change. Three corpus models with one small part added, 0.3 m up and down:
+
+| Model | Phase | More keys everywhere | A key at the corner |
+|---|---|---|---|
+| `hexapod`, 4 s | 3 % of the clip | 385 keys, 1,698.3 kB, error 2.1 % | 100 keys, 1,441.8 kB, 1.3 % |
+| `stewart_platform`, 6 s | 3 % | 576 keys, 6,783.6 kB, 1.4 % | 148 keys, 6,627.8 kB, 0.0 % |
+| `maintenance_gantry`, 12 s | 3 % of the domain | 2,304 keys, 3,814.6 kB, 2.2 % | 300 keys, 3,598.1 kB, 1.2 % |
+| `hexapod` | 25 to 33 % | 97 keys, 1,439.1 kB, 1.0 % | the same |
+| `stewart_platform` | 25 to 33 % | 144 keys, 6,626.3 kB, 0.6 % | the same |
+| `maintenance_gantry` | 25 to 33 % | 288 keys, 3,596.8 kB, 2.1 % | 292 keys, 3,597.3 kB, 0.9 % |
+
+Not chosen: dense keys for the track of that part alone. The clip then has more than one list of times, and the file is larger.
 
 A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
 count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
@@ -6987,8 +7011,12 @@ small program that shows it. The daily run alone holds them, and a small program
 - The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
 
 What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
-A red daily run opens one issue with the programs and the commits since the last green run. Put a small program in
-`aitna/eval/programs` for each such difference, so that the pull request sees the next one. Do not add the model.
+A red daily run opens one issue with the programs and the commits since the last green run.
+
+**The repair of such a defect comes with a small program (RULED 2026-12-31).** The gallery stays in the daily run, because a large
+model is a rich source of edge cases that nobody expects. When the daily run finds a defect on a large model, the repair adds a small
+program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
+not add the model.
 
 A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
 of each known one. A new one makes the run red.
@@ -7047,17 +7075,22 @@ refers to" (AF-311).
 - **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
   wall there too.
 
-## The quality of an export is one error, and `standard` is what an export was (RULED 2026-12-31)
+## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
 
-`aitna export glb --quality low|standard|high`. The design and the measurements are in
+The user: "I think we want to have separate geometry detail and texture detail export settings."
+`aitna export glb --geometry-detail` and `--texture-detail`, each `low|standard|high`. The first one was `--quality` for a day, in
+no release, so there is no alias. The design and the measurements are in
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md).
 
-- **The error.** A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
-  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no quality changes it.
-- **The quality and the size of the textures are two options.** An automatic texture size reads the mesh, so `low` and `high` take the
-  sizes that `standard` chooses.
-- **A part that a quality would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
-- **A contact of two parts counts when it is deeper than the error,** because the quality promises an error up to that. Two faces that come into one
+- **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
+  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
+  be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
+- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
+  the two together are an error.
+- **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
+- **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
 
 ## A cut moves the outline of a face of the shape (RULED 2026-12-31)
@@ -7106,3 +7139,13 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+
+## `edges(s)` names real edges only (RULED 2026-12-31)
+
+The user: "Edges should only return real edges." (AF-490).
+
+- **A line between two facets of one smooth surface is no edge.** The facets are the precision of the mesh, as for paint and for
+  `faces(normal:)`. It holds for a selector of a cut, a rail of a `sweep` and a target of `map`. A wire frame of a cylinder is its two rims.
+- **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
+  `round(edges(s), r)` cuts it and `round(r)` does not.
+- **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
