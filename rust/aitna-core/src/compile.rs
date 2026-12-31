@@ -6734,7 +6734,15 @@ fn selector_region(
     let owner = owner();
     match region {
         "lateral" => {
-            let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);
+            // with no `axis:`, the axis of the host, as the chart of a mount has it (AF-483)
+            let ax = match (named_get("axis"), on_host) {
+                (Some(e), _) => sel_vec(e, env),
+                (None, Some(h)) => {
+                    let host = env.eval(h).and_then(|v| v.geo()).ok();
+                    host.and_then(|g| crate::geom::wall_axis(&g)).unwrap_or([0.0, 0.0, 1.0])
+                }
+                _ => [0.0, 0.0, 1.0],
+            };
             // `facing:inward|outward` filters realized wall faces by axis-relative
             // normal; default outward.
             let facing = match named_get("facing") {
@@ -7084,6 +7092,16 @@ fn body_of(inside: Option<&Expr>, target: &Value, mats: &[Geo], env: &mut Env) -
 /// `eval_materials` (`evaluator.py:5125`) for the chart-free direct case: each
 /// `finish <subject> with:<mat|[mats]>` → a `Geo::Finish`. A `with:[…]` LIST is a
 /// per-copy `cycle` (material = its first entry).
+/// E-SORT for a material whose `alpha:` is a Texture, where the target is not a flat mark
+/// (`_check_mark_alpha`).
+fn check_mark_alpha(mats: &[Geo], mark: bool) -> Result<(), String> {
+    let worn = |m: &Geo| matches!(m, Geo::MaterialDef { alpha, .. } if alpha.is_object());
+    if !mark && mats.iter().any(worn) {
+        return Err(format!("E-SORT: {}", crate::signatures::ALPHA_OF_A_MARK));
+    }
+    Ok(())
+}
+
 fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
@@ -7112,6 +7130,7 @@ fn shape_finishes(
             let Some(mat) = eval_material_geo(mat_expr, env)? else {
                 continue;
             };
+            check_mark_alpha(std::slice::from_ref(&mat), false)?;
             out.push(Geo::Finish {
                 target: json!([
                     "region",
@@ -7157,6 +7176,7 @@ fn shape_finishes(
             // A list of materials cycles over the copies of ONE target, or over the entries.
             let mine = if many { std::slice::from_ref(&mats[i % mats.len()]) } else { &mats[..] };
             let look: Vec<Geo> = mine.iter().map(only_the_look).collect();
+            check_mark_alpha(&look, target[2].get("decal").is_some_and(|d| !d.is_null()))?;
             let body = body_of(inside.as_ref(), &target, mine, env)?;
             if !body.is_empty() {
                 // two finishes: the inside fills the part, and `with:` covers it

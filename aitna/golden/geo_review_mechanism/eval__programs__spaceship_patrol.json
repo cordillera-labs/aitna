@@ -2,27 +2,27 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.027295026625430596,
+      "depth": 0.027295,
       "parts": [
         "dish__dish",
         "dish__head"
       ],
-      "rest": 0.02509669656190087,
+      "rest": 0.0250967,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.046328677895537324,
+      "depth": 0.0463287,
       "parts": [
         "dish__dish",
         "dish__pedestal"
       ],
-      "rest": 0.026812553795848345,
+      "rest": 0.0268126,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0016048487459039025,
+      "depth": 0.00160485,
       "parts": [
         "gun__base",
         "gun__guns"

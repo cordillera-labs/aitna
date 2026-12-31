@@ -240,7 +240,7 @@ def density_axes(node, span):
     return out
 
 
-def _eval(node, uv, puv, solid=None):
+def _eval(node, uv, puv, solid=None, mark=False):
     """The tree at arrays of samples, in chunks: an (n, 3) linear array."""
     n = len(uv[0])
     out = np.empty((n, 3))
@@ -252,7 +252,7 @@ def _eval(node, uv, puv, solid=None):
                       ([solid[0][k][sl] for k in range(3)],
                        [solid[1][k][sl] for k in range(3)],
                        [solid[2][k][sl] for k in range(3)],
-                       [solid[3][k][sl] for k in range(3)]))
+                       [solid[3][k][sl] for k in range(3)]), mark)
         c = TF.sample_at(O, node, s)
         for k in range(3):
             out[sl, k] = c[k]
@@ -308,16 +308,20 @@ def _bake_kind(kind):
     return kind
 
 
-def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel=""):
+def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel="", decal=None):
     """A SOLID channel: an image node over the `aitna_bake` UV map, and a pending
     bake (`bake_pending`). `channel` names the material channel, which the strip
-    rule groups by (`_split_strips`). Returns the image's colour socket."""
+    rule groups by (`_split_strips`). `decal` is the footprint of a mark, whose leaves with
+    a `frame:` read the part. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
+    # the polygons of a mark have ONE unwrap, which the paint of the host can have too
+    here = {n.image.as_pointer() for n in nt.nodes if n.type == "TEX_IMAGE" and n.image}
+    group = next((j["group"] for j in _JOBS if j["image"].as_pointer() in here), nt.as_pointer())
     img = _new_image(f"aitna_bake_{kind}", 4, kind == "colour")
     node = _image_node(nt, img, BAKE_UV, "EXTEND", record)
     _JOBS.append({"image": img, "tree": node_tree, "kind": kind, "uv_mode": uv_mode,
-                  "group": nt.as_pointer(), "channel": channel, "node": node})
+                  "group": group, "channel": channel, "node": node, "decal": decal})
     return node.outputs["Color"]
 
 
@@ -439,6 +443,44 @@ def footprint_uv(nt, uv):
     node = nt.nodes.new("ShaderNodeUVMap")
     node.uv_map = uv
     return node.outputs["UV"]
+
+
+def is_framed(value, bdir, load_image):
+    """Does a pattern of the texture `value` state a `frame:` (`texbake::is_framed`)?"""
+    return any(n[0] == "leaf" and n[1].get("frame") is not None
+               for n in _walk(tree_of(value, bdir, load_image)))
+
+
+def _footprint_at(decal, p):
+    """`(uv, puv)` of a mark at the points `p` of its host: the coordinate of an image, and the
+    metres of the footprint (`render.py::_decal_pixel`). Where two marks overlap, the later one
+    gives the coordinate."""
+    axis = decal["axis"]
+    dot = lambda q, v: sum(q[k] * v[k] for k in range(3))                     # noqa: E731
+    x = y = u = v = None
+    for m in decal["marks"]:
+        o, n, tu, tv = (np.array([float(c) for c in m[k]]) for k in ("o", "n", "tu", "tv"))
+        hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
+        if axis is None:
+            q = [p[k] - o[k] for k in range(3)]
+            mx, my = dot(q, tu), dot(q, tv)
+        else:
+            a = np.array([float(c) for c in axis])
+            a = a / np.linalg.norm(a)
+            c = o - n * float(m["radius"])
+            out = (o - c) / np.linalg.norm(o - c)
+            turn = np.cross(a, out)
+            q = [p[k] - c[k] for k in range(3)]
+            s = np.arctan2(dot(q, turn), dot(q, out)) * abs(float(m["radius"]))
+            h = dot([p[k] - o[k] for k in range(3)], a)
+            mx, my = (s * t.dot(turn) + h * t.dot(a) for t in (tu, tv))
+        mu, mv = 0.5 + 0.5 * mx / (hw * DECAL_MARGIN), 0.5 - 0.5 * my / (hh * DECAL_MARGIN)
+        if x is None:
+            x, y, u, v = mx, my, mu, mv
+            continue
+        inside = (np.abs(mx) <= hw) & (np.abs(my) <= hh)
+        x, y, u, v = (np.where(inside, a, b) for a, b in ((mx, x), (my, y), (mu, u), (mv, v)))
+    return (u, v), (x, y)
 
 
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
@@ -1005,7 +1047,7 @@ def _split_strips(gjobs, parts):
     strips = []
     for _group, keys in STRIP_GROUPS:
         jobs = [j for j in gjobs if j.get("channel") in keys]
-        if not jobs:
+        if not jobs or any(j["decal"] for j in jobs):       # a strip has no place on a mark
             continue
         scales = [TF.strip_scale(j["tree"]) for j in jobs]
         if scales[0] is None or any(sc != scales[0] for sc in scales):
@@ -1137,6 +1179,9 @@ def _bake_group(gjobs, recs, parts, lay):
         normal[ti] = _face_normal(tex[ti], pr, r["verts"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
+    marked = any(j["decal"] for j in gjobs)
+    pos = np.array([[recs[pi]["pos"][k] for k in t] for pi, t in zip(tri_poly, tri_k)]) \
+        if marked else None
     for sj in range(sv):
         for si in range(su):
             x = ii + (si + 0.5) / su
@@ -1149,8 +1194,11 @@ def _bake_group(gjobs, recs, parts, lay):
             u = [sum(l[k] * uvv[tid, k, c] for k in range(3)) for c in range(2)]
             sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)],
                    [normal[tid, c] for c in range(3)])
+            at = [sum(l[k] * pos[tid, k, c] for k in range(3)) for c in range(3)] \
+                if marked else None
             for j in gjobs:
-                acc[id(j)] += _eval(j["tree"], u, u, sol)
+                own = _footprint_at(j["decal"], at) if j["decal"] else (u, u)
+                acc[id(j)] += _eval(j["tree"], *own, sol, bool(j["decal"]))
     for j in gjobs:
         v = np.zeros((rows, n, 3))
         c = acc[id(j)] / (su * sv)

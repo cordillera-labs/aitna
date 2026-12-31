@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.006000035576300914,
+      "depth": 0.00600004,
       "parts": [
         "fixed_grip",
         "lever"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0009253621235829952,
+      "depth": 0.000925362,
       "parts": [
         "head",
         "lever"
