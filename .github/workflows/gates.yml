@@ -91,9 +91,22 @@ jobs:
           python3 -m grammar_freeze.canon_completeness || red=1
           git status --porcelain; test -z "$(git status --porcelain)" || red=1
           exit "${red:-0}"
+      # GIWRI runs a suite again only when a file that the suite can read changed
+      # (`tools/ci/python-gate.toml`). The store of the last run is in the cache: the one of
+      # this pull request, else the one of `main` (`build-cache.yml`).
+      - name: Install GIWRI
+        if: always()
+        run: bash tools/ci/install-giwri.sh
+      - uses: actions/cache@v4
+        if: always()
+        with:
+          path: .giwri
+          key: giwri-python-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: giwri-python-gate-
       - name: The Python gate
         if: always()
-        run: python3 -m aitna.tests --no-geo
+        run: >-
+          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
 
   core:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
