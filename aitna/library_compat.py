@@ -36,6 +36,7 @@ def _shape(src):
 
 def _fixture_sources():
     radar = os.path.join(LIB_DIR, "radar.aitna")
+    ready_made = os.path.join(LIB_DIR, "ready_made.aitna")
     sensor = os.path.join(LIB_DIR, "sensor.aitna")
     turret = os.path.join(LIB_DIR, "turret.aitna")
     fasteners = os.path.join(LIB_DIR, "fasteners.aitna")
@@ -67,6 +68,11 @@ fixture = shape {{
   part scanner = radar.scanner(az: 0.2, el: 0.3)
   surface top = planar(normal: (0, 0, 1)) on deck
   attach scanner to:top at:(0.5, 0.5)
+}}''',
+        "ready_made": f'''import "{ready_made}" as kit
+fixture = shape {{
+  part single = kit.one
+  part sentry = kit.guard |> move((0, -0.6, 0))
 }}''',
         "sensor": f'''import "{sensor}" as sensor_lib
 fixture = shape {{
@@ -124,6 +130,10 @@ def _check_fixture_eval(stem: str, path: str):
         assert {"scanner__pedestal", "scanner__head", "scanner__dish"} <= names, names
         assert {"scanner::azimuth", "scanner::elevate"} <= joint_names, joint_names
         assert owner.get("scanner__dish") == "scanner::elevate", owner
+    elif stem == "ready_made":
+        assert {"single__frame", "single__lid", "sentry__guns"} <= names, names
+        assert {"single::hinge_line", "sentry::traverse"} <= joint_names, joint_names
+        assert owner.get("sentry__guns") == "sentry::elevate", owner
     elif stem == "turret":
         assert {"gun__base", "gun__body", "gun__guns"} <= names, names
         assert {"gun::traverse", "gun::elevate"} <= joint_names, joint_names

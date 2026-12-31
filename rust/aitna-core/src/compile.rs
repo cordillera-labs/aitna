@@ -8015,11 +8015,10 @@ fn harvest_copy(
             // An argument taken from the sub-shape's own DEFAULT is authored in
             // the SUB-shape's file, so its span maps against that file.
             let from_default = !given.contains(*pname);
-            let span_file = if from_default {
-                crate::instance_records::AuthoringFile { src: src.into(), path: None }
-            } else {
-                scope.authoring_file(inst.at)
-            };
+            let mut span_file = scope.authoring_file(inst.at);
+            if from_default {
+                span_file.src = src.into();
+            }
             arg_recs.push(crate::ir::ArgBinding {
                 name: (*pname).to_string(),
                 sort: pkind.map(str::to_string),

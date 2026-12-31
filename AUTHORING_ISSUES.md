@@ -7511,6 +7511,9 @@ craft = shape { part one = kit.g }
 `aitna export glb` stopped with "part `one` is lost: unsupported head 'gun'". It was the same for a layout
 (`let row = linear(…) of { gun() }`), for a pipe on the instance, and for a `let` of a module that a module imports.
 
+The checkers did not agree on the type of such a value either: Python has `Rigged` on a layout of a jointed shape, and
+Rust left it out. Rust now has it too (`Sem::stamp_is_rigged`), and `import_equiv` holds it.
+
 ## AF-416 — the animation of a unit is lost when the unit is two levels down (Rust)
 
 **Kind:** a clip that is empty, with no message · Rust only · found by the picture of `together/turrets-on-one-port` (2026-12-30)

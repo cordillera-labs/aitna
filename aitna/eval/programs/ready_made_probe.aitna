@@ -11,6 +11,6 @@ ready_made_probe = shape {
   part above = kit.raised |> move((0.4, 0, 0))
   part second = named
   part line = kit.row |> move((-0.6, 0.6, 0))
-  part around = radial(3, 1.2) of { kit.raised }
+  part pair = mirror(normal: (1, 0, 0)) of { kit.raised |> move((1.2, 0, 0)) }
   part sentry = kit.guard |> move((0, -0.6, 0))
 }

@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "frame",
+    "lid"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/ready_made.aitna",
+  "shape": "flap",
+  "tier": "standard"
+}

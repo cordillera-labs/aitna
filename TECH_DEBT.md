@@ -14,6 +14,15 @@ For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the sub
 (`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
 **Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
 
+## A copy of a named instance has no call in the Python instance records
+
+`let one = flap()` and `radial(3, 1.2) of { one }`: the record of copy 0 names `flap`, and copies 1 and 2 name no
+shape. When a part above reads `one` too, no copy names it. The Python evaluator keeps the value of a `let` after the
+first read (`Env.cache`), so a later read makes no call and `instance_records.note_call` does not run. The Rust core
+names the shape in each record, and that is the answer an author needs. The two agree on the geometry. The
+corpus has no such program, because `instance_records_equiv.rs` would fail.
+**Exit:** keep the call beside the value in `Env.cache`, and write it to the record on each later read.
+
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
 An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
