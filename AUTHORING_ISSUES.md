@@ -8629,7 +8629,35 @@ check of the domain, and that check does not follow a `let`. It now leaves only 
 **Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
 AF-312 (2026-12-31)
 
-**STATUS — OPEN.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW`.
+**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". The corner rule and the end of a selection are
+OPEN.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
+
+Measured on 600 random solids: two or three bodies, turned at random, with a random cut of 1 to 20 mm.
+
+| solids | the review, after the repair of the seams |
+|---|---|
+| 221 | gives no message. Before the repair they were 140, and before AF-312 they were 44 |
+| 207 | gives a message: two parts of the new outline of one wall meet, so there is no room. The largest width that fits is built |
+| 43 | gives a message: a straight edge vanishes, so there is no room |
+| 95 | gives a message, because of the corner rule below |
+| 34 | gives a message, and the reason is not known. 10 of them fold a face |
+
+"No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
+In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
+
+**OPEN 1: the corner rule.** The outline of a wall can go all the way round the end of another face, with an angle near 360°. Two round posts
+of different heights that touch have such a point where the lower top meets the higher wall. The new corner of a side and the next one is
+then far away, or nowhere. The rule fails where the angle is 320° or more.
+
+```
+t = shape {
+  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> bevel(0.0046)
+}
+```
+
+**Proposed fix.** A new corner on the arc round the point, at the width from it, as a round join of an offset outline has.
+
+**OPEN 2: a cut of a selection that ends inside a wall.**
 
 ```
 t = shape {
@@ -8639,25 +8667,16 @@ t = shape {
 ```
 
 The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
-middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner. 
-
-**It also occurs with a plain `bevel` or `round` of a whole solid.** A cut takes the edges that turn by more than 40°. The seam of two
-curved bodies that touch at a flat angle goes through 40° on its way. There the cut ends, and beyond that point the two bodies are ONE wall,
-with a cut inside it. Measured on 600 random solids (two or three bodies, turned at random, a random cut of 1 to 20 mm):
-
-| solids | the review |
-|---|---|
-| 44 | gave no message before, and gives none now |
-| 96 | gave a message before, and gives none now: repaired by AF-312 |
-| 178 | gives a message, and a smaller cut of the same solid fits: no room for the size |
-| 181 | gives a message, because the seam ends inside one wall: this entry |
-| 89 | gives a message, because the outline of a wall turns back at a point, with an angle near 360° or near 0°. No width fits. This entry too, except where the tip is too thin for any cut |
-| 12 | gives a message for another reason: a flat region with no area, a step under 0.1 mm, or not found |
-
-So about half of these solids still have a cut that is not what the source says. The levers and pipes that people draw meet at steep angles,
-and none of the 240 levers is in this group.
-
-**Way round it.** With a selector, cut all edges of the part. Else cut each solid before the union.
+middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner.
 
 **Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
 (`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
+
+**OPEN 3: not explained.** Two of the 34. The message says that a face has no room, and no two parts of the outline meet:
+
+```
+(cube((0.2994, 0.1385, 0.0609)) ∪ (sphere(0.0758) |> rotx(1.3351) |> move((-0.0345, -0.0634, -0.028)))) |> round(0.0072)
+(sphere(0.1078) ∪ (cube((0.3461, 0.1487, 0.1174)) |> move((-0.0502, 0.0074, 0.061)))) |> bevel(0.0124)
+```
+
+**Way round it.** Cut each solid before the union. With a selector, cut all edges of the part.

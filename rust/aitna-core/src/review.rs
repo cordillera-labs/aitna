@@ -1372,7 +1372,11 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
     let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
     let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
-    let at = place(at);
+    let limit = match long {
+        0.0 => format!("the face at {} has no room for more", place(at)),
+        x if x.is_nan() => "a face has no room for more".into(),
+        _ => format!("the edge at {} is only {long:.dl$} long", place(at)),
+    };
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
@@ -1385,8 +1389,7 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         parts: vec![part.to_string()],
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
-             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
-             one cut share the smallest width. {why}"
+             {built:.db$} wide: {limit}. All edges of one cut share the smallest width. {why}"
         ),
     }
 }

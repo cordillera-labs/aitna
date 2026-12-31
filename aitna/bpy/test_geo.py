@@ -7058,6 +7058,32 @@ def test_wall_cuts():
             f"{op}({w}) of a lever: {hub} on the hub, {bar} on the bar, {len(folds)} folds, {ok}")
 
 
+def test_whole_seams():
+    """A cut that takes a part of a seam takes the whole of it (AF-482).
+    `rust/aitna-core/tests/whole_seams.rs` holds the same table, and the law on random solids."""
+    import bmesh
+    for solid, volumes in (
+            ("((cyl(0.1, 0.36)) ∪ (cyl(0.05, 0.26) |> rotate(deg(90), (0, 1, 0)) |> move((0.13, 0.044, 0))))",
+             (0.0125648, 0.0126071)),
+            ("((cyl(0.07, 0.5)) ∪ (cyl(0.055, 0.34) |> move((0, 0, 0.17)) |> rotate(deg(38), (0, 1, 0))))",
+             (0.0098536, 0.0098805)),
+            ("((cyl(0.1, 0.3)) ∖ (cyl(0.04, 0.5) |> rotate(deg(90), (1, 0, 0)) |> move((0.12, 0, 0))))",
+             (0.0092245, 0.0092806)),
+            ("((sphere(0.1178)) ∖ (sphere(0.0956) |> move((-0.071, -0.0261, 0.0298))))",
+             (0.0045191, 0.0045304))):
+        for op, want in zip(("bevel", "round"), volumes):
+            Rnd.clear_scene()
+            objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {solid} |> {op}(0.012)\n}}"), {})
+            bm = bmesh.new()
+            bm.from_mesh(objs[0].data)
+            opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+            got = bm.calc_volume(signed=True)
+            bm.free()
+            ok = not opened and not Rz.NARROW_CUTS and not Rz.WIDE_CUTS
+            (PASS if ok and abs(got - want) < 2e-4 * want else FAIL).append(
+                f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
+
+
 def test_bevel_ends():
     """A cut that ends at a corner between edges with no cut leaves a closed solid (AF-469).
     `rust/aitna-core/tests/bevel_ends.rs` holds the same table."""
@@ -7246,7 +7272,7 @@ def test_edge_selectors():
                                  (handle, "bevel(0.01)", None, False),  # it passes the facet
                                  (notch, "bevel(0.01)", None, False),
                                  (pipes, "round(0.01)", None, False),       # AF-312
-                                 (pipes, "round(0.09)", "0.000432", True)):  # no room
+                                 (pipes, "round(0.09)", "0.04986", False)):  # its radius
         got = advisory("W-CUT-NARROW", s, cut)
         (PASS if len(got) == (built is not None)
          and all(built in m and facet == (kernel in m) and (s == slab) == (edge in m)
@@ -7382,6 +7408,7 @@ def main():
     test_edge_selectors()
     test_bevel_ends()
     test_wall_cuts()
+    test_whole_seams()
     test_paint_by_direction()
     test_faces_normal()
     test_texture_space_follows_placement()
