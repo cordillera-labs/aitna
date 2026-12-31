@@ -844,8 +844,8 @@ pub(crate) struct Lanes {
     pub(crate) more: Vec<Vec<Num>>,
     /// The `let`s of the shape that read one of `params`.
     pub(crate) lets: HashSet<String>,
-    /// `params` and `lets`.
-    pub(crate) names: HashSet<String>,
+    /// `params`, `lets`, and the `fn`s that read one of them.
+    pub(crate) reads: crate::dof_reach::Reads,
 }
 
 /// The angle unit a literal carries: the slot of its value in [`Env::lits`].

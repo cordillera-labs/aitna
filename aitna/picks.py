@@ -24,6 +24,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from . import ast as A
+from . import exact
 from . import instancing
 from . import level
 from . import modules as _modules
@@ -890,6 +891,34 @@ def split_values(nodes, shape: Optional[str], values: Optional[dict]):
     return numbers, chosen
 
 
+def _named_number(nodes, base_dir, shape: Optional[str], k: str, v):
+    """The value of a param of numbers that a caller sets with a text: the name of an option
+    (`size: index in <small, large>`), or a rational number (`"1/10"`), which stays as it is
+    (Rust twin: `picks.rs::named_number`)."""
+    sd = next((n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape), None)
+    st = next((s for s in (sd.body if sd else ()) if isinstance(s, A.ParamStmt) and s.name == k), None)
+    if not isinstance(v, str) or st is None:
+        return v
+    options = st.domain.items if isinstance(st.domain, A.ChoiceSet) else []
+    e = next((e for e in options if _named(e) and text_of(e) == v), None)
+    if e is not None:
+        from . import exactnum
+        from .bpy import evaluator
+        try:
+            return exactnum.param_wire(evaluator.option_value(sd, e, nodes, base_dir))
+        except evaluator.EvalError as why:
+            raise PickError(f"param '{k}': the option `{v}`: {why}") from None
+    try:
+        exact.parse_rat(v)
+        return v
+    except (exact.ExactError, ValueError):
+        pass
+    names = [text_of(e) for e in options if _named(e)]
+    raise PickError(f"param '{k}' has no option `{v}`. Set it to a name: "
+                    f"{', '.join(f'`{n}`' for n in names)}" if names else
+                    f"param '{k}' takes a number, and `{v}` is none")
+
+
 def value_error(p: Pick, v) -> str:
     said = v if isinstance(v, str) else f"{v:g}" if isinstance(v, (int, float)) else "this value"
     return (f"param '{p.name}' picks a {p.kind}, and `{said}` is not one of its options. "
@@ -900,6 +929,7 @@ def prepare(nodes, base_dir=None, shape: Optional[str] = None, values: Optional[
     """`(program, numbers)`: the program that a build of `shape` with `values` reads, and the
     values that are not picks. A program with no pick comes back as it is."""
     numbers, chosen = split_values(nodes, shape, values)
+    numbers = {k: _named_number(nodes, base_dir, shape, k, v) for k, v in numbers.items()}
     cache = {}
     order = _graph(nodes, base_dir, cache)
     if order is None:
