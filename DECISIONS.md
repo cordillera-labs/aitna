@@ -6891,3 +6891,13 @@ The user: "an error for a fractional count instead of a silent [rounding] is muc
 - **The build refuses too,** where the checker has no sort to read: the element of a list.
 - **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
   copies at the step angle of 14.541, a model that no user can build.
+
+## A seed is a whole number (RULED 2026-12-31)
+
+The ruling: a fraction in `seed:` is a static error, "the same way it does for counts" (AF-456).
+
+- **A seed picks one of a list of arrangements,** so no value lies between two of them. With `param r: ratio in 0..1` and `seed: r`, each
+  small move of the slider gave an unrelated pattern, and no message said that the param had the wrong sort.
+- **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
+- **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
+- `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.

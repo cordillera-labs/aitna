@@ -3203,7 +3203,7 @@ impl<'a> Env<'a> {
         }
         let count = self.named_count("panel", named, "count", 16.0)?.max(1);
         vocab::check_copies("panel", &[count])?;
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("panel", named)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
         let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
@@ -3752,7 +3752,7 @@ impl<'a> Env<'a> {
         let count = self.named_count("scatter", named, "count", 12.0)?;
         vocab::check_copies("scatter", &[count])?;
         let density = self.named_num(named, "density", 1.0)?.clamp(0.0, 1.0);
-        let seed = self.named_num(named, "seed", 0.0)?;
+        let seed = self.named_seed("scatter", named)?;
         let yaw = enum_word(named, "yaw", "quarter");
         let dist = enum_word(named, "dist", "jittered");
         // scale:(lo,hi) → a size band; scale:s → fixed; absent/other → 1..1 (no scale).
@@ -3889,6 +3889,12 @@ impl<'a> Env<'a> {
     /// A named arg of `head` that counts things.
     fn named_count(&mut self, head: &str, named: &[(String, Expr)], key: &str, default: f64) -> Result<i64, String> {
         built_count(head, key, self.named_num(named, key, default)?)
+    }
+
+    /// `_seed_of`: the number of the `seed:` of `head`. A value with a fraction is an error.
+    fn named_seed(&mut self, head: &str, named: &[(String, Expr)]) -> Result<f64, String> {
+        let v = self.named_num(named, "seed", 0.0)?;
+        built_count(head, "seed", v).map(|_| v)
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
@@ -5756,7 +5762,7 @@ impl<'a> Env<'a> {
             ny,
             nz,
             gap: self.named_num(named, "gap", 0.0)?,
-            seed: self.named_num(named, "seed", 0.0)?,
+            seed: self.named_seed("fracture", named)?,
         })
     }
 

@@ -8254,3 +8254,26 @@ declaration that is the cause. The Rust checker did not follow a `let` at the to
 Nine programs needed an edit, and no GLB file of them moved. In six the repair is a more exact declaration, `fn when_is(…): count` for
 `: Scalar`. `speedway` gave a param that it declared `index` the value `n + (0.1 + 3 * i) / 12.2`. Two probes tested the rounding. `strike_craft`
 has `floor(…)` round the three counts that a `Scalar` helper gives.
+
+## AF-456 — a seed with a fraction passes the checker
+
+**Kind:** a check that is not made · both checkers · found 2026-12-31
+
+**STATUS — FIXED (RULED 2026-12-31).** See DECISIONS, "A seed is a whole number".
+
+`param r: ratio in 0..1` with `fracture(count: 4, seed: r)` passed `aitna check`, and each value of the slider gave an unrelated pattern.
+`seed:` of `fracture`, `panel` and `scatter` now follows the rule of a count (AF-447). One program needed an edit: `fracture_probe` had
+`seed: 2.5`, a test that the fraction stays, and it has `seed: 2` now. No program has a seed below 0.
+
+## AF-473 — a component of a known vector is refused as a count
+
+**Kind:** a false error of AF-447 · both checkers · found on a model (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).**
+
+With `let a: Vec3 = (2, 0, 0)`, `inner(kind: a.x)` and `map(count: a.x)` were `E-ARG`, and so was `pick.x` for a pick of such vectors.
+The type of a vector now says which of its components have no fraction (`types.WHOLE_PARTS`), and a constant component gives its number:
+`(2.5, 0, 0).x` says "this is 2.5". The element of a list in a closure has no known sort, so `v.x` is silent there and the build decides.
+
+**Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
+check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
