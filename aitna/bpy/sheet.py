@@ -274,8 +274,8 @@ class Sheets:
         for e in starts:
             for v in e:
                 rim.setdefault(v, set()).add(_key(*e) in self.cuts)
-        if any(len(c) == 2 for c in rim.values()):
-            raise NoFit                          # where a cut ends, the old rule holds
+        self.ends = {v for v, c in rim.items() if len(c) == 2}  # a cut ends at edges that stay sharp
+        self.uncut = any(False in c for c in rim.values())
         self.tips = sorted({v for e in self.side for v in e if v not in rim})
 
     def round(self, e):
@@ -395,26 +395,32 @@ class Sheets:
             h = self.side[came[h]]
         return out[::-1]
 
-    def tips_left(self, stay, lines):
+    def tips_left(self, stay, lines, gone):
         """The points inside a sheet that the cut does not take away. A line between two points
         goes over the new outline an odd number of times when it goes from what is left to what is
-        away. Each point of an outline is away, but for those of `stay`."""
+        away. Each point of an outline is away, but for those of `stay`, which names the sheet too:
+        one point can lie on the outlines of two. A line of `gone` is away from its point of `stay`
+        on."""
         near = {}
-        for f in self.facets.values():
+        for g, f in self.facets.items():
             for a, b in f.inner:
-                near.setdefault(a, []).append((b, len(lines.get(_key(a, b), ())) % 2 == 1))
+                e = _key(a, b)
+                odd = (len(lines.get(e, ())) % 2 == 1) != (e in gone)
+                near.setdefault((a, self.of[g]), []).append((b, odd))
         tips = set(self.tips)
-        left = {v: v in stay for v in near if v not in tips}
+        left = {v: v in stay for v in near if v[0] not in tips}
         now = sorted(left)
         while now:
             v = now.pop()
             for q, odd in near.get(v, ()):
+                q = q, v[1]
                 if q not in left:
                     left[q] = left[v] ^ odd
                     now.append(q)
                 elif left[q] != left[v] ^ odd:
                     raise NoFit
-        return [v for v in self.tips if left.get(v, True)]
+        away = {v for (v, _), l in left.items() if not l}
+        return [v for v in self.tips if v not in away]
 
 
 class _Side:
@@ -423,28 +429,162 @@ class _Side:
     def __init__(self, e, facet, a, d, w, onward):
         self.e, self.facet, self.a, self.d, self.w, self.next = e, facet, a, d, w, onward
         self.smooth = [False, False]
+        self.chord = None                        # the old corner, for a chord at the end of a cut
+        self.away = False                        # the end of a cut takes the whole side away
+        self.split = None                        # the first part of a side, up to where a cut stops:
+        #                                          the old edge that ends where that cut ends, and
+        #                                          whether the stop comes before that point
+
+    def old(self):
+        """The side is an edge of the old outline."""
+        return self.chord is None and self.split is None
+
+    def still(self):
+        """The side lies on an old edge that is not cut."""
+        return self.w == 0.0 and self.chord is None
 
 
 class Offset:
     """The new outlines of the sheets `s` for a cut of width `w` (`sheet.rs::offset`).
 
-    `nodes` holds `[point, normal]`, `at` the node at the end of each edge of the old outlines, `over` the
+    `nodes` holds `[point, normal]`, `at` the node at the end of each edge of the old outlines. Where
+    a cut ends, a new outline can have two corners at one old point: then `at` holds the first one,
+    and `chord` the nodes from there to the second one, with it. `over` holds the
     nodes where the new outline goes over a line between two facets, and `faces` the pieces
     of each facet that are left, as `(facet, [outline, holes…])`."""
 
     def __init__(self, s, w):
         self.s, self.w = s, w
-        self.nodes, self.at, self.over, self.faces = [], {}, {}, []
-        self.pieces, self.lines, self.stay = {}, {}, []
-        self.lim = None
-        for sheet in sorted(s.loops):
-            for loop in s.loops[sheet]:
-                self._outline(sheet, loop)
-        if self.lim is not None:
-            raise Narrow(*self.lim)
+        self.stops, self.lim = {}, None
+        if s.ends:                               # a face at the end of a cut needs the places where
+            self._outlines(True)                 # the walls beside it stop
+        self._outlines(False)
         self._facets()
 
-    def _outline(self, sheet, loop):
+    def _outlines(self, find):
+        s = self.s
+        self.nodes, self.at, self.chord, self.over, self.faces = [], {}, {}, {}, []
+        self.pieces, self.lines = {}, {}
+        # the old points that stay, each in its sheet, the lines that end at one, and those there
+        # that the cut takes away
+        self.stay, self.corner_lines, self.gone = set(), [], set()
+        for sheet in sorted(s.loops):
+            for loop in s.loops[sheet]:
+                self._outline(loop, find)
+        if self.lim is not None:
+            raise Narrow(*self.lim)
+
+    def _stops(self, sides, live, ahead, meet):
+        """Where the cuts of an outline stop on the edges that stay sharp. The key is the first edge
+        on the way from the end of the cut, and the old point where the cut ends. The value is the
+        edge that holds the stop, and the stop. It is None at an inside corner, where the stop lies
+        on the wall beyond the end of that edge."""
+        l = len(sides)
+        for i, j in zip(live, live[1:] + live[:1]):
+            before = sides[i].w == 0.0
+            if before == (sides[j].w == 0.0):
+                continue
+            k = i
+            while (sides[k].w == 0.0) == (sides[(k + 1) % l].w == 0.0):
+                k = (k + 1) % l
+            first, held = (k, i) if before else ((k + 1) % l, j)
+            p = meet(i, j, 1.0)
+            if not before:
+                p = ahead(i, j).back().point(p)
+            f, e = self.s.facets[sides[held].facet], sides[held].e
+            old = f.flat(self.s.co[e[1] if before else e[0]])
+            way = _dot2(_sub2(p, old), sides[held].d) * (-1.0 if before else 1.0)
+            stop = (e, f.solid(p)) if first != held or way > 0.0 else None
+            e = sides[first].e
+            self.stops[e, e[1] if before else e[0]] = stop
+
+    def _with_chords(self, sides, eps):
+        """`sides` with a chord at each corner of a face that a cut ends at (`sheet.rs`,
+        `with_chords`). The walls beside the corner stop on its two edges, and the chord goes from
+        the one stop to the other. At an inside corner of a wall with the cut, the chord goes from
+        the stop to the old corner."""
+        s, l, chords, splits = self.s, len(sides), {}, {}
+
+        def chord(j, a, d, old):
+            c = _Side((None, sides[j].e[0]), sides[j].facet, a, d, 0.0, Turn())
+            c.chord, chords[j] = old, c
+        for j in range(l):
+            i, v = (j - 1) % l, sides[j].e[0]
+            if v not in s.ends:
+                continue
+            # where the wall beside this one, which walks the edges the other way, stops
+            p, q = (self.stops.get((sides[k].e[::-1], v)) for k in (i, j))
+
+            def place(stop, before):
+                """Where a stop lies on the way from the old corner."""
+                e, x = stop
+                for n in range(l):
+                    k = (i - n if before else j + n) % l
+                    if _key(*sides[k].e) == _key(*e):
+                        x = s.facets[sides[k].facet].flat(x)
+                        t = _dot2(_sub2(x, sides[k].a), sides[k].d)
+                        return k, n, x, t, -t if before else t
+                raise NoFit
+
+            def split(stop, before):
+                k, _, x, t, _ = place(stop, before)
+                splits.setdefault(k, []).append((t, x, (sides[i].e, before)))
+            before = sides[i].w == 0.0
+            if before != (sides[j].w == 0.0):    # the cut ends here
+                k = i if before else j
+                if (sides[k].e, v) not in self.stops:
+                    raise NoFit
+                own = self.stops[sides[k].e, v]
+                if own is None:                  # the outline goes back to the old corner
+                    d = sides[i].next.back().way(sides[i].d) if before else sides[j].d
+                    chord(j, sides[j].a, d, sides[j].a)
+                # the wall beside this one can stop farther along that edge
+                other = p if before else q
+                if other is None:
+                    continue
+                _, n, _, _, far = place(other, before)
+                own = own and place(own, before)
+                if own is None or (own[1], own[4] + eps) < (n, far):
+                    split(other, before)
+                continue
+            if not before or p is None and q is None:
+                continue
+            if p is None or q is None:           # the old corner stays, and the one edge gets a point
+                split(p or q, p is not None)
+                continue
+            k, t = i, sides[i].next              # both points in the frame of `j`
+            while _key(*sides[k].e) != _key(*p[0]):
+                sides[k].away = True
+                k = (k - 1) % l
+                t = sides[k].next.then(t)
+                if k == j:
+                    raise NoFit
+            a = t.back().point(s.facets[sides[k].facet].flat(p[1]))
+            k, t = j, Turn()
+            while _key(*sides[k].e) != _key(*q[0]):
+                sides[k].away = True
+                t = t.then(sides[k].next)
+                k = (k + 1) % l
+                if k == i:
+                    raise NoFit
+            b = t.point(s.facets[sides[k].facet].flat(q[1]))
+            d = _sub2(b, a)
+            long = math.hypot(*d)
+            if long < eps:
+                raise NoFit
+            chord(j, a, (d[0] / long, d[1] / long), sides[j].a)
+        out = []
+        for j, side in enumerate(sides):
+            if j in chords:
+                out.append(chords[j])
+            for _, x, what in sorted(splits.get(j, ()), key=lambda c: c[0]):
+                part = _Side(side.e, side.facet, side.a, side.d, side.w, Turn())
+                part.away, part.split, side.a = side.away, what, x
+                out.append(part)
+            out.append(side)
+        return out
+
+    def _outline(self, loop, find):
         s, w, eps, l = self.s, self.w, 1e-7 * self.s.size, len(loop)
         sides = []
         for k in range(l):
@@ -464,6 +604,9 @@ class Offset:
             p, q = sides[k], sides[(k + 1) % l]
             if _dot2(p.d, p.next.way(q.d)) > math.cos(ANGLE_LIMIT):
                 p.smooth[1] = q.smooth[0] = True
+        if not find:
+            sides = self._with_chords(sides, eps)
+        l = len(sides)
 
         def ahead(i, j):
             t = sides[i].next
@@ -487,12 +630,14 @@ class Offset:
         def long(h, i, j, part):
             start = ahead(h, i).back().point(meet(h, i, part))
             return _dot2(_sub2(meet(i, j, part), start), sides[i].d)
-        live = list(range(l))
+        live = [i for i in range(l) if not sides[i].away]
         while True:
             # the side that vanishes first, and the part of the width where it does
             m, first = len(live), None
             for x in range(m):
                 hij = live[x - 1], live[x], live[(x + 1) % m]
+                if all(sides[k].still() for k in hij):
+                    continue                     # an old edge between old points
                 whole = long(*hij, 1.0)
                 # the frames round a point of a ball do not agree exactly, so there a very short
                 # step of a curve can come out the wrong way round: it goes away
@@ -505,44 +650,92 @@ class Offset:
                     first = part, x
             if first is None:
                 break
-            side = sides[live[first[1]]]
-            if side.smooth == [False, False] or m <= 3:
+            x = first[1]
+            side = sides[live[x]]
+            # the last side of a cut stays
+            last = side.w > 0.0 and sides[live[x - 1]].w == sides[live[(x + 1) % m]].w == 0.0
+            if last or side.smooth == [False, False] or m <= 3:
                 if self.lim is None or w * first[0] < self.lim[0]:
-                    self.lim = w * first[0], s.co[side.e[0]], s.co[side.e[1]]
+                    self.lim = w * first[0], s.co[side.e[side.chord is not None]], s.co[side.e[1]]
                 break
-            del live[first[1]]
+            del live[x]
         if self.lim is not None:
             return
-        m, corner = len(live), []
+        if find:
+            self._stops(sides, live, ahead, meet)
+            return
+
+        def into(i):
+            """The old edge that comes to the start of a side."""
+            return next(sides[(i - n) % l].e for n in range(1, l) if sides[(i - n) % l].old())
+
+        def same(p, q):
+            return math.hypot(*_sub2(p, q)) < eps
+        m, corner, kept = len(live), [], [None] * len(live)
         for x in range(m):                       # the new corner at the END of `live[x]`
             i, j, k = live[x], live[(x + 1) % m], live[x]
             node = len(self.nodes)
             while True:
-                self.at[sides[k].e] = node
+                if sides[k].old():
+                    self.at[sides[k].e] = node
+                elif sides[k].chord is not None:
+                    self.chord[sides[(k - 1) % l].e] = [node]
                 k = (k + 1) % l
                 if k == j:
                     break
             corner.append(node)
             self.nodes.append(None)
-            if sides[i].w == 0.0 and sides[j].w == 0.0:
-                v, n = sides[i].e[1], (0.0, 0.0, 0.0)
-                for f, _ in s.round(sides[i].e):
+            stays = sides[i].w == 0.0 and sides[j].w == 0.0 and sides[i].split is None
+            if sides[i].chord is not None:
+                stays = stays and same(meet(i, j, 1.0), sides[i].chord)
+            elif sides[j].chord is not None:
+                stays = stays and same(ahead(i, j).back().point(meet(i, j, 1.0)), sides[j].chord)
+            if stays:
+                v, n, kept[x] = sides[i].e[1], (0.0, 0.0, 0.0), into((i + 1) % l)
+                for f, _ in s.round(kept[x]):
                     n = add(n, s.facets[f].n)
                 self.nodes[node] = s.co[v], unit(n)
-                self.stay.append((v, node))
+                self.stay.add((v, s.of[sides[i].facet]))
+        for x in range(m):                       # along its edge to the point where the other wall stops
+            if sides[live[x]].split is None:
+                continue
+            (e, before), k, way = sides[live[x]].split, live[x], []
+            while not way or way[-1] != e:       # the old edges between the point and the end of the cut
+                k = (k + (1 if before else -1)) % l
+                if sides[k].old():
+                    way.append(sides[k].e)
+            ids, more = [self.at[q] for q in way], self.chord.get(e, [])
+            if before:
+                self.at[e], ids = corner[x], ids + more
+            else:
+                ids = more + ids[-2::-1] + [corner[x]]
+            self.chord[e] = ids
         starts, ends, overs = [], [], []         # the facet of the first and the last step of a side
         for x in range(m):
             h, i, j = live[x - 1], live[x], live[(x + 1) % m]
             side, at = sides[i], corner[x - 1]
             start, end = ahead(h, i).back().point(meet(h, i, 1.0)), meet(i, j, 1.0)
             f, frame, on = side.facet, Turn(), None
-            if side.w != 0.0:
-                f, frame, on = s.reach(sides[i - 1].e, side.a, start, eps)
+            if not side.still():
+                old = side.a if side.chord is None else side.chord
+                if same(start, old):             # from the old corner on
+                    d = _sub2(end, start)
+                    far = math.hypot(*d)
+                    to = _along(start, (d[0] / far, d[1] / far), min(far, 1e-5 * s.size))
+                    f, frame, _ = s.reach(into(i), old, to, eps)
+                elif sides[h].still():           # the start lies on the edge that stays sharp
+                    f, frame = sides[h].facet, ahead(h, i).back()
+                else:
+                    f, frame, on = s.reach(into(i), old, start, eps)
             if self.nodes[at] is None:
                 n = s.facets[f].n
                 if on is not None:
                     n = unit(add(n, s.facets[s.side[on[1], on[0]]].n))
-                self.nodes[at] = s.facets[f].solid(frame.back().point(start)), n
+                p = s.facets[f].solid(frame.back().point(start))
+                # the walls on both sides of a sharp edge have the same point on it
+                p = next((q[1] for _, q in sorted(self.stops.items(), key=lambda c: c[0])
+                          if q is not None and length(sub(q[1], p)) < eps), p)
+                self.nodes[at] = p, n
             way = _sub2(end, start)
             far = math.hypot(*way)
             d, came = (way[0] / far, way[1] / far), None
@@ -550,12 +743,14 @@ class Offset:
                 came = _key(*on)
                 a, b = (s.facets[f].flat(s.co[v]) for v in on)
                 run = frame.way(_sub2(b, a))
-                into = _cross2(run, d) / math.hypot(*run)
-                if into < -1e-9 or abs(into) <= 1e-9 and _dot2(run, d) < 0.0:
+                inward = _cross2(run, d) / math.hypot(*run)
+                if inward < -1e-9 or abs(inward) <= 1e-9 and _dot2(run, d) < 0.0:
                     f, frame = s.pass_over(f, frame, on)
             starts.append((f, on))
             done, over = 0.0, []
-            while (hit := s.leave(f, frame, start, d, done, came, eps)) and hit[0] < far - eps:
+            # an old edge stays in its facet
+            while not side.still() and \
+                    (hit := s.leave(f, frame, start, d, done, came, eps)) and hit[0] < far - eps:
                 done, e = hit
                 p = s.facets[f].solid(frame.back().point(_along(start, d, done)))
                 if _key(*e) not in s.smooth:
@@ -577,7 +772,18 @@ class Offset:
         # two facets, beside the corner.
         for x, over in enumerate(overs):
             to, (f, at), (g, on) = corner[x], ends[x], starts[(x + 1) % m]
-            if on is not None and f != g and f in (s.side[on], s.side[on[1], on[0]]):
+            if kept[x] is not None:              # the lines at a point that stays, from `f` to `g`
+                fan = s.round(kept[x])
+                a = next((k for k, q in enumerate(fan) if q[0] == f), len(fan))
+                b = next((k for k in reversed(range(len(fan))) if fan[k][0] == g), -1)
+                if b < a:
+                    raise NoFit
+                for k, (_, e) in enumerate(fan[:-1]):
+                    if a <= k < b:
+                        self.corner_lines.append((_key(*e), to))
+                    else:
+                        self.gone ^= {_key(*e)}  # not when it is away at both its ends
+            elif on is not None and f != g and f in (s.side[on], s.side[on[1], on[0]]):
                 self.lines.setdefault(_key(*on), []).append(to)
             else:
                 lines = s.between(f, g, self.nodes[to][0], 0.1 * w)
@@ -597,21 +803,22 @@ class Offset:
                     over.append(node)
                     f, at = h, node
             self.pieces.setdefault(f, []).append((at, to))
-            if over:
+            if sides[live[x]].chord is not None:
+                ids = self.chord[sides[(live[x] - 1) % l].e]
+                k = ids.index(to)
+                ids[k:k] = over
+            elif over:
                 self.over[sides[live[x]].e] = over
 
     def _facets(self):
         """Cut the new outlines at the lines between the facets."""
         s = self.s
-        for v in s.tips_left({v for v, _ in self.stay}, self.lines):
-            self.stay.append((v, len(self.nodes)))
+        for v in s.tips_left(self.stay, self.lines, self.gone):
+            self.corner_lines += [(_key(*e), len(self.nodes)) for f in s.facets.values()
+                                  for e in f.inner if e[0] == v]
             self.nodes.append((s.co[v], (0.0, 0.0, 0.0)))
-        stay = dict(self.stay)
-        for f in s.facets.values():
-            for e in f.inner:
-                line = self.lines.setdefault(_key(*e), []) if e[0] in stay else ()
-                if e[0] in stay and stay[e[0]] not in line:
-                    line.append(stay[e[0]])
+        for e, node in self.corner_lines:
+            self.lines.setdefault(e, []).append(node)
         steps = {f: list(p) for f, p in self.pieces.items()}
         for (a, b), line in self.lines.items():
             d = sub(s.co[b], s.co[a])
@@ -896,10 +1103,17 @@ class Cut:
 
     def __init__(self, s, off, segs):
         self.s, self.off, self.segs = s, off, segs
+        # the walls on both sides of an edge that stays have the same point on it, under two names
+        first = {}
+        self.same = [first.setdefault(p, i) if s.uncut else i for i, (p, _) in enumerate(off.nodes)]
         self.co, self.idx = [p for p, _ in off.nodes], []
         self.made, self.bands = [], []
 
+    def name(self, i):
+        return self.same[i] if i < len(self.same) else i
+
     def face(self, loop, what):
+        loop = [self.name(v) for v in loop]
         loop = [v for v, before in zip(loop, loop[-1:] + loop[:-1]) if v != before]
         if len(loop) > 2:
             self.idx.append(tuple(loop))
@@ -909,6 +1123,17 @@ class Cut:
     def point(self, p):
         self.co.append(p)
         return len(self.co) - 1
+
+    def drop_unused(self):
+        """Take away the points that no face has: the second names of `same`."""
+        used = {v for p in self.idx for v in p}
+        if len(used) == len(self.co):
+            return
+        to = {v: k for k, v in enumerate(sorted(used))}
+        self.co = [p for v, p in enumerate(self.co) if v in used]
+        self.idx = [tuple(to[v] for v in p) for p in self.idx]
+        self.bands = [(rows, tuple([to.get(self.name(v), 0) for v in ring] for ring in rings), n0, n1)
+                      for rows, rings, n0, n1 in self.bands]
 
 
 def _band(cut, near, far, what):
@@ -941,6 +1166,8 @@ def widest(s, w):
             return Offset(s, wide), low
         except Narrow as e:
             lim, a, b = e.args
+            if lim <= 0.0:                       # an edge is too short for where two cuts end
+                break
             low, wide = (lim, (a, b)), lim * (1.0 - 1e-4)
         except (NoFit, Through):
             break
@@ -999,19 +1226,20 @@ def cut(co, idx, chosen, width, segs, tessellate, patches=()):
                     t.reverse()
                 out.face(t, what)
     _dress(out, w)
+    out.drop_unused()
     return out, narrow
 
 
 def _dress(out, w):
     """The strip of each cut edge and the fill of each corner (`bevel.rs::cut`, the rings)."""
     s, off, segs = out.s, out.off, out.segs
-    ring, round_v = {}, {}
+    ring, round_v, at_cut = {}, {}, {v for e in s.cuts for v in e}
     for loops in s.loops.values():
         for loop in loops:
             for k, v in enumerate(loop):
                 a, b = loop[k - 1], loop[(k + 1) % len(loop)]
-                if _key(v, b) in s.cuts:
-                    round_v.setdefault(v, {})[a] = off.at[a, v], b  # its new corner between `a` and `b`
+                if v in at_cut:                  # its new corner between `a` and `b`
+                    round_v.setdefault(v, {})[a] = [off.at[a, v]] + off.chord.get((a, v), []), b
 
     cycles = {}
     for v in sorted(round_v):
@@ -1019,8 +1247,8 @@ def _dress(out, w):
         first = at = min(steps)
         cyc = []
         while True:
-            node, at = steps[at]
-            cyc.append((node, at))               # a new corner, and the edge that leaves `v` from it
+            nodes, at = steps[at]
+            cyc.append((nodes, at))              # a new corner, and the edge that leaves `v` from it
             if at == first:
                 break
             if len(cyc) > len(steps):
@@ -1030,16 +1258,32 @@ def _dress(out, w):
         cycles[v] = cyc
     fills = []
     for v, cyc in cycles.items():
-        if len(cyc) != 2:
+        m = len(cyc)
+        gaps = [k for k, (_, q) in enumerate(cyc) if _key(v, q) in s.cuts]
+
+        def node(k):
+            return cyc[k % m][0][0]
+        two = len(gaps) == 2 and all(len(c) == 1 for c, _ in cyc)
+        if two:
+            g, h = gaps
+            i, j = node(g), node(g + 1)
+            two = out.name(i) == out.name(node(h + 1)) and out.name(j) == out.name(node(h))
+        if not two:
             fills.append(v)
-            for k, (i, q) in enumerate(cyc):
-                j = cyc[(k + 1) % len(cyc)][0]
+            for k in gaps:
+                q, i, j = cyc[k][1], cyc[k][0][-1], node(k + 1)
+                if i == j:                       # every line of the strip ends in one point
+                    ring[v, q] = [i] * (segs + 1)
+                    continue
                 (p0, n0), (p1, n1) = off.nodes[i], off.nodes[j]
                 ring[v, q] = [i] + [out.point(arc_point(p0, p1, n0, n1, x / segs))
                                     for x in range(1, segs)] + [j]
             continue
-        (i, q0), (j, q1) = cyc
+        q0, q1 = cyc[g][1], cyc[h][1]
         (p0, n0), (p1, n1) = off.nodes[i], off.nodes[j]
+        if m > 2:                                # the mean of the faces on each side of the cut
+            n0, n1 = (unit(tuple(sum(off.nodes[node(k)][1][x] for k in run) for x in range(3)))
+                      for run in (range(h + 1 - m, g + 1), range(g + 1, h + 1)))
         sides = [(unit(sub(s.co[q0], s.co[v])), s.facets[s.side[v, q0]].n, s.facets[s.side[q0, v]].n),
                  (unit(sub(s.co[q1], s.co[v])), s.facets[s.side[q1, v]].n, s.facets[s.side[v, q1]].n)]
         ids = [i]
@@ -1054,6 +1298,7 @@ def _dress(out, w):
         low = off.over.get((a, b), [])
         high = off.over.get((b, a), [])
         rows = []
+        ra, rb, low, high = ([out.name(v) for v in c] for c in (ra, rb, low, high))
         for k in range(segs):
             near = [rb[k]] + (low[::-1] if k == 0 else []) + [ra[k]]
             far = [rb[k + 1]] + (high if k == segs - 1 else []) + [ra[k + 1]]
@@ -1067,11 +1312,67 @@ def _dress(out, w):
     for v in fills:
         cyc = cycles[v]
         loop = []
-        for _, q in cyc:
-            loop += ring[v, q][:-1]
+        for nodes, q in cyc:
+            loop += nodes[:-1] + (ring[v, q][:-1] if (v, q) in ring else nodes[-1:])
+        loop = [out.name(i) for i in loop]
+        whole = len(cyc) > 1 and all((v, q) in ring for _, q in cyc)
+        if not whole:
+            loop = [i for i, before in zip(loop, loop[-1:] + loop[:-1]) if i != before]
         loop.reverse()
-        tips = [(out.co[i], off.nodes[i][1]) for i, _ in cyc]
-        _corner(out, v, loop, tips, w)
+        if len(loop) < 3:
+            continue
+        if any(len(nodes) > 1 for nodes, _ in cyc):  # the flat end of the cut
+            n = unit(_newell([out.co[i] for i in loop]))
+            x, y = _axes(n)
+            if _simple([[(dot(out.co[i], x), dot(out.co[i], y)) for i in loop]]):
+                out.face(loop, ("corner", v))
+                continue
+        tips = [(out.co[out.name(nodes[0])], off.nodes[nodes[0]][1]) for nodes, _ in cyc]
+        if whole:
+            _corner(out, v, loop, tips, w)
+        else:
+            _cap(out, v, loop, tips, w)
+
+
+def _ball(out, pts, tips, w):
+    """The centre of the ball that all `pts` lie on, or None (`bevel.rs::emit_round_corner`)."""
+    def fits(c):
+        return c is not None and all(abs(length(sub(p, c)) - w) <= 0.02 * w for p in pts)
+    c = _incentre([(m, dot(m, p)) for p, m in tips], w)
+    if not fits(c):
+        c = _sphere_fit(pts)
+    if not fits(c):
+        return None
+    dirs, apex = [unit(sub(p, c)) for p in pts], (0.0, 0.0, 0.0)
+    for d in dirs:
+        apex = add(apex, d)
+    apex = unit(apex)
+    return (c, dirs, apex) if all(dot(d, apex) > 0.1 for d in dirs) else None
+
+
+def _cap(out, v, loop, tips, w):
+    """The fill of a corner where some edges stay sharp: rings of a ball, or a fan from the middle
+    point of `loop`."""
+    what, pts = ("corner", v), [out.co[i] for i in loop]
+    if out.segs == 1:
+        out.face(loop, what)
+        return
+    got, last = _ball(out, pts, tips, w), loop
+    if got is not None:
+        c, dirs, apex = got
+        rings = (out.segs + 1) // 2
+        for x in range(1, rings):
+            t = x / rings
+            now = [out.point(add(c, muls(unit(add(muls(d, 1.0 - t), muls(apex, t))), w)))
+                   for d in dirs]
+            for a, b, p, q in zip(last, last[1:] + last[:1], now[1:] + now[:1], now):
+                out.face([a, b, p, q], what)
+            last = now
+        tip = out.point(add(c, muls(apex, w)))
+    else:
+        tip = out.point(_mean(pts))
+    for a, b in zip(last, last[1:] + last[:1]):
+        out.face([tip, a, b], what)
 
 
 def _corner(out, v, loop, tips, w):
@@ -1085,22 +1386,10 @@ def _corner(out, v, loop, tips, w):
     loop = loop[-1:] + loop[:-1]
     tips = tips[:1] + tips[:0:-1]
     pts = [out.co[i] for i in loop]
-    planes = [(m, dot(m, p)) for p, m in tips]
-
-    def fits(c):
-        return c is not None and all(abs(length(sub(p, c)) - w) <= 0.02 * w for p in pts)
-    c = _incentre(planes, w)
-    if not fits(c):
-        c = _sphere_fit(pts)
-    ball = None
-    if fits(c):
-        dirs = [unit(sub(p, c)) for p in pts]
-        apex = (0.0, 0.0, 0.0)
-        for d in dirs:
-            apex = add(apex, d)
-        apex = unit(apex)
-        if all(dot(d, apex) > 0.1 for d in dirs):
-            ball = _ball_patch(dirs, apex, segs)
+    got, ball = _ball(out, pts, tips, w), None
+    if got is not None:
+        c, dirs, apex = got
+        ball = _ball_patch(dirs, apex, segs)
     if ball is None:
         at = _Patch(tips, out.s.co[v], segs).at
     else:

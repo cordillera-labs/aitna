@@ -56,6 +56,41 @@ fn a_cut_beside_a_curved_wall_has_its_whole_width() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// A cut of some edges can end at an edge that stays sharp (AF-482). `low` has the four upright
+/// edges of a bar or of a slot, and `high` is the same solid with the bar or the slot over the whole
+/// height. So each section of `low` is one of `high` or one of the plain hub, and that gives the
+/// volume.
+#[test]
+fn a_cut_that_ends_at_a_sharp_edge_has_its_whole_width() {
+    let volume = |part: &str| {
+        let (m, said) = build(part);
+        assert!(is_closed(&m) && said.is_empty(), "{part}: {said:?}");
+        m.signed_volume()
+    };
+    let hub = volume("cyl(0.1, 0.2)");
+    let bar = |h: f64| format!("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0))))");
+    let slot = |h: f64| format!("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, {h})) |> move((0.1, 0, 0))))");
+    for (low, high, part) in [(bar(0.12), bar(0.2), 0.6), (slot(0.08), slot(0.3), 0.4)] {
+        for op in ["bevel", "round"] {
+            for w in [0.003, 0.012, 0.02] {
+                let cut = |s: &str| volume(&format!("{s} |> {op}(edges({s}, direction: (0, 0, 1)), radius: {w})"));
+                let (got, want) = (cut(&low), (1.0 - part) * hub + part * cut(&high));
+                assert!((got - want).abs() < 1e-6 * want, "{low} {op}({w}): {got}, want {want}");
+            }
+        }
+    }
+    // two walls that stop at different places on one sharp edge, and two cuts in one face
+    for (solid, cut, want, narrow) in [
+        ("(cyl(0.1087, 0.3225) ∖ (cone(0.1254, 0.2149) |> move((0.0223, -0.006, 0.0451))))", "0.0037", 0.00872465, false),
+        ("(cube((0.333, 0.0972, 0.1418)) ∪ (cyl(0.0747, 0.1237) |> move((-0.078, -0.0578, -0.0014))))", "0.0105", 0.00582732, true),
+    ] {
+        let (m, said) = build(&format!("{solid} |> bevel(edges({solid}, normal: (0, 0, 1)), radius: {cut})"));
+        let got = m.signed_volume();
+        assert!(is_closed(&m) && (got - want).abs() < 1e-5 * want, "{solid}: {got}, want {want}");
+        assert_eq!(said, vec!["W-CUT-NARROW"; narrow as usize], "{solid}");
+    }
+}
+
 /// A lever: a round hub with a lower bar. The section at z = 0 has the wall of the hub up to
 /// `w` from the seam, and the side of the bar from `w` past it. No triangle in the wall of the
 /// hub looks inward.

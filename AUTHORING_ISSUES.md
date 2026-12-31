@@ -8882,10 +8882,10 @@ Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0
 **Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
 ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
 point, so its round runs out by itself. The fill goes
-first (DECISIONS, "`round(r)` fills the inside edges first"). It needs the repair of OPEN 2. The same
+first (DECISIONS, "`round(r)` fills the inside edges first"). The same
 ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
 
-**OPEN 2: a cut of a selection that ends inside a wall.**
+**FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
 ```
 t = shape {
@@ -8895,21 +8895,19 @@ t = shape {
 ```
 
 The upright seam of the bar has a cut, and the two curved seams at its ends stay sharp. So the cut ends at an edge that stays sharp, in the
-middle of the wall. `Sheets` (`bevel/sheet.rs::join`, `aitna/bpy/sheet.py`) refuses such a corner.
+middle of the wall. `Sheets` refused such a corner, and the plain cut folded the wall. Now the new outline of a wall stops on the line of
+the sharp edge (`sheet.rs::with_chords`), and a flat face ends the cut. The two walls beside one sharp edge can stop at different places on it,
+so each of them has both points. A face across the end of the cut gets a new side from the one stop to the other.
 
-**Proposed fix.** The plain cut has a rule for this corner: each face goes to the farther of two stop points on the sharp edge
-(`bevel.rs`, "the stop points"). The sheet needs the same rule. The stop point lies on the outline of the sheet, so no walk is necessary.
+In 600 random solids with a cut of a selection, 405 have the whole width (347 before), and 3 fold a face (34 before). The 3 have OPEN 1.
 
-**OPEN 3: a cut of a selection that folds a face keeps its whole width.** The message names the largest width that fits, and the kernel does
-not build it. A cut with no selector is repaired (2026-12-31): the kernel builds the width that the message named. In this program the post is
-1.8 mm from the edge of the block. The round had 0.013 with a fold, and it has 0.000874 now, with no fold:
+**FIXED: a cut of a selection that folds a face kept its whole width** (2026-12-31). The kernel builds the width that the message named, as it
+does for a cut with no selector. In this program the post is 1.8 mm from the edge of the block. The round had 0.013 with a fold, and it has
+0.000874 now, with no fold:
 
 ```
 (cube((0.2246, 0.1839, 0.1256)) ∪ (cyl(0.0661, 0.2645) |> move((-0.0001, 0.0241, 0.0205)))) |> round(0.013)
 ```
-
-For a selection the same rule is a question and not a repair. The program of OPEN 2 has a round of 0.01 with a fold of 0.003 of area. The clean
-width there is 0.0009, so the round would be almost gone. The repair of OPEN 2 comes first.
 
 **OPEN 4: not explained.** Two of the 25. The message says that a face has no room, and no two parts of the outline meet:
 

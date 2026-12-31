@@ -535,9 +535,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
                       correct face. The same holds for a width that takes a corner of a face through
-                      another edge of that face. Without sel, the kernel builds the largest width that
-                      fits, and the review gives `W-CUT-NARROW`. With sel, the cut keeps its width and
-                      folds the face, and the review gives `W-CUT-WIDE` with the largest width that fits.
+                      another edge of that face. The kernel builds the largest width that fits, and the
+                      review gives `W-CUT-NARROW`, with sel and without it.
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
@@ -551,10 +550,12 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       other edge, and a seam that is flatter over its whole length gets no cut.
                       Where a wall has no room for the width, the kernel builds the largest width that
                       fits, and `W-CUT-NARROW` gives that width and the place.
-                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
-                      a wall, and a point where the wall goes round the end of another face (an angle
-                      of 320° or more). Then the message also says if a facet
-                      of a curve is the limit, and a wider cut can fit.
+                      A cut of a selection can end at an edge that stays sharp. The new outline of each
+                      wall stops there on the line of that edge, and a flat face ends the cut.
+                      One case keeps the outline of each flat facet: a point where the wall goes round
+                      the end of another face (an angle of 320° or more). Then the message also says if a
+                      facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
+                      face there, the review gives `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
