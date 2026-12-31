@@ -2506,6 +2506,18 @@ pub fn bake_flow(flow: f64, width: f64, px: u32) -> Image {
     Image { w: px, h: px, rgb }
 }
 
+pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    if a.len() < 3 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
+}
+
+pub fn is_texture(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("TextureDef")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
