@@ -331,7 +331,8 @@ bend      cube((0.98, 0.024, 0.05)) |> bend(along: bow)     a STRAIGHT solid ben
             the place that the Y of a `sweep` profile has: up, on a flat path. `up: (0, 0, 1)` states it, as in `sweep`.
             It does not stretch: `cube((length(bow), 0.024, 0.05))` ends with the path. A longer solid goes on straight, with a note.
             THE GRAIN FOLLOWS: a wood or another solid pattern bends with the solid. On a `sweep` it goes straight through, as in a
-            piece that is sawn from a plank. Cut holes, tapers and bevels BEFORE the bend, on the straight solid.
+            piece that is sawn from a plank. Cut holes, tapers and bevels BEFORE the bend, on the straight solid. A cut AFTER it, such
+            as a flat planed on the bow, shows the grain of the bent wood too.
             An error: a path that turns tighter than the solid is thick, a path with a corner, `planar on` the result.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:

@@ -1,0 +1,20 @@
+{
+  "arc": [
+    {"name": "a notch of 20 mm", "solid": "(cube((length(bow), 0.03, 0.05)) |> bend(along: bow)) ∖ (cube((0.02, 0.03, 0.03)) |> move((0, 0.205, 0.025)))"},
+    {"name": "a notch of 120 mm", "solid": "(cube((length(bow), 0.03, 0.05)) |> bend(along: bow)) ∖ (cube((0.12, 0.03, 0.03)) |> move((0, 0.205, 0.025)))"},
+    {"name": "the outer side cut flat", "solid": "(cube((length(bow), 0.05, 0.05)) |> bend(along: bow)) ∩ halfspace(normal: (0, 1, 0), at: (0, 0.18, 0))"},
+    {"name": "the top planed off", "solid": "(cube((length(bow), 0.05, 0.05)) |> bend(along: bow)) ∖ (cube((2, 2, 0.03)) |> move((0, 0, 0.03)))"},
+    {"name": "a slanted top", "solid": "(cube((length(bow), 0.05, 0.05)) |> bend(along: bow)) ∩ halfspace(normal: (0.1, 0.3, 1), at: (0, 0.2, 0))"},
+    {"name": "a pocket with its floor inside the wood", "solid": "(cube((length(bow), 0.06, 0.06)) |> bend(along: bow)) ∖ (cube((0.08, 0.02, 0.04)) |> move((0.02, 0.2, 0.03)))"}
+  ],
+  "one_grain": [
+    {"name": "a wave", "let": "w: Path = catmull([(-0.3, 0, 0), (-0.1, 0.1, 0), (0.1, 0, 0), (0.3, 0.1, 0)])", "solid": "(cube((length(w), 0.03, 0.04)) |> bend(along: w)) ∖ (cube((2, 2, 0.03)) |> move((0, 0, 0.02)))"},
+    {"name": "a path in space", "let": "w: Path = catmull([(-0.3, 0, 0), (-0.1, 0.1, 0.1), (0.1, 0, 0.15), (0.3, 0.1, 0)])", "solid": "(cube((length(w), 0.04, 0.04)) |> bend(along: w)) ∖ (cube((0.3, 0.1, 0.1)) |> move((0, 0.05, 0.17)))"},
+    {"name": "a board with two bends", "let": "w: Path = arc((0, 0, 0), 0.3, 40°, 140°)", "solid": "(cube((length(w), 0.03, 0.04)) |> bend(along: w) |> move((0, -0.3, 0)) |> bend(along: arc((0, 0, 0), 0.5, 60°, 120°), up: (0, 0, 1))) ∖ (cube((2, 2, 0.03)) |> move((0, 0, 0.02)))"},
+    {"name": "moved, mirrored and scaled", "let": "w: Path = arc((0, 0, 0), 0.2, 10°, 170°)", "solid": "(cube((length(w), 0.03, 0.05)) |> bend(along: w) |> scale((-1.5, 1.5, 1.5)) |> rotx(30°) |> move((0.1, 0, 0))) ∖ (cube((0.15, 2, 0.03)) |> move((0.1, 0, -0.17)))"},
+    {"name": "a cut of a cut", "let": "w: Path = arc((0, 0, 0), 0.2, 10°, 170°)", "solid": "(cube((length(w), 0.05, 0.05)) |> bend(along: w)) ∖ (cube((2, 2, 0.03)) |> move((0, 0, 0.03))) ∖ (cube((0.1, 0.02, 0.03)) |> move((0.02, 0.2, 0.01)))"},
+    {"name": "a coil whose turns are near", "let": "w: Path = sweep(point(0.1, 0, 0), twist: { s -> 3 * tau * s }) along segment((0, 0, 0), (0, 0, 0.045))", "solid": "(cube((length(w), 0.01, 0.01)) |> bend(along: w, up: (0, 0, 1))) ∖ (cube((1, 0.1, 1)) |> move((0, 0.147, 0)))"},
+    {"name": "a cut and then a bend and then a cut", "let": "w: Path = arc((0, 0, 0), 0.2, 10°, 170°)", "solid": "((cube((length(w), 0.05, 0.05)) ∖ (cube((0.2, 0.02, 0.04)) |> move((0, 0, 0.02)))) |> bend(along: w)) ∖ (cube((0.3, 0.3, 0.03)) |> move((0, 0.25, -0.02)))"},
+    {"name": "a round hole across the steps", "let": "w: Path = arc((0, 0, 0), 0.2, 10°, 170°)", "solid": "(cube((length(w), 0.05, 0.05)) |> bend(along: w)) ∖ (cyl(0.02, 1) |> move((0.03, 0.2, 0)))"}
+  ]
+}

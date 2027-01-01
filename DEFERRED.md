@@ -1386,3 +1386,18 @@ from ONE view, and it smears where the body turns away. It needs a word of its o
 (0, -1, 0)` is only a draft, and `along` has a meaning already for a sweep and a layout.
 
 **Trigger:** an asset that needs a straight stripe over a body with two curvatures.
+
+## A Frame through a `bend` (2027-01-01)
+
+`frame |> bend(along: path)` is `E-SORT`. A part that sits on a bent board gets its Frame from the path, and this works today:
+
+```aitna
+let here: Frame = bow @ (0.5 + 0.15 / length(bow))
+attach knob to: frame(origin: here.origin - 0.015 * here.right, normal: -here.right)
+```
+
+It puts a knob on the outer side of a board that is 30 mm thick, 150 mm from the middle. What it does not give: a place beyond the end of the
+path, one Frame for the straight board and the bent one, and the normal of a slanted face. The rule is ready in
+`agent-plans/2026-12-31-grain-that-follows-a-bend.md` §18.
+
+**Trigger:** an asset asks for it.

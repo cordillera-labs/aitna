@@ -8188,6 +8188,41 @@ def test_grain_of_a_bend():
             FAIL.append(f"grain: {name} that is bent raised {type(exc).__name__}: {exc}")
 
 
+def test_grain_of_a_bend_cut():
+    """The wall of a cut AFTER a bend shows the grain of the bent wood. The twin and the table are in
+    `rust/aitna-core/tests/bend_cut.rs`, which says what the test asks."""
+    import json as _json
+    import math
+    table = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust", "aitna-core", "tests",
+                         "bend_cut_cases.json")
+    bow = "bow: Path = arc((0, 0, 0), 0.2, 10°, 170°)"
+    for kind, cases in _json.load(open(table, encoding="utf-8")).items():
+        for c in cases:
+            try:
+                Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+                Rnd.PROGRAM = nodes = parse(f"t = shape {{\n  let {c.get('let', bow)}\n  part a = {c['solid']}\n}}\n")
+                seen, far, loose = 0, 0.0, 0
+                for o in Rnd.build(nodes, {})[0]:
+                    me, tex, at = o.data, Rz._tex_attr(o).data, {}
+                    for p in me.polygons:
+                        for i, e in zip(p.loop_indices, p.edge_keys):
+                            at.setdefault(e, []).append({me.loops[j].vertex_index: tex[j].vector for j in p.loop_indices})
+                            seen += 1
+                            if kind == "arc":
+                                q, t = me.vertices[me.loops[i].vertex_index].co, tex[i].vector
+                                own = (abs(0.2 * (math.atan2(q[1], q[0]) - math.pi / 2)), abs(math.hypot(q[0], q[1]) - 0.2), q[2])
+                                far = max(far, math.dist((abs(t[0]), abs(t[1]), t[2]), own))
+                    for e, sides in at.items():
+                        loose += len(sides) != 2
+                        if kind != "arc" and len(sides) == 2:
+                            far = max(far, *((sides[0][v] - sides[1][v]).length for v in e))
+                ok = seen and not loose and far < (1.5e-3 if kind == "arc" else 1e-4)
+                (PASS if ok else FAIL).append(f"grain of a cut after a bend: {c['name']}: {seen} corners, {1e3 * far:.2f} mm wrong, "
+                                              f"{loose} open edges")
+            except Exception as exc:
+                FAIL.append(f"grain of a cut after a bend: {c['name']} raised {type(exc).__name__}: {exc}")
+
+
 _PINS = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })"
 # (name, solid, axis of the normal of the cut face, its place)
 _CUT_FACES = [
@@ -8201,6 +8236,7 @@ _CUT_FACES = [
 def main():
     test_grain_of_a_copy()
     test_grain_of_a_bend()
+    test_grain_of_a_bend_cut()
     test_boolean_texture_space()
     test_grain_across()
     test_scale_lengths()

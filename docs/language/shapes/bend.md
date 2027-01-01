@@ -34,7 +34,7 @@ The first arch is bent: the grain goes round with it. The second one is a `sweep
 - **Make the solid along X.** Its X goes along the path, and `x = 0` lies at the middle of the path. The line `y = z = 0` lies on the path.
 - **Its Z points up** on a flat path. `up: (0, 0, 1)` states the direction, as in a [sweep](sweep.md).
 - **Cut first, then bend.** Holes, tapers and bevels are easy on a straight solid, and they bend with it.
-  A long cut after the bend has the right form, and its grain does not follow the curve.
+  A cut after the bend, such as a flat planed on a bow, shows the grain of the bent wood too.
 - **A bend does not stretch.** `cube((length(bow), …))` ends where the path ends. A shorter solid covers the middle, and a longer one goes on straight. The note `I-BEND-LONG` then gives the two lengths.
 - **The path must be wider than the solid is thick.** At the inner side a solid gets shorter. Past the centre of the turn it folds, and that is an error.
 - **Each solid pattern bends,** also stone and paint. A plain `|> move` leaves a pattern where it is, and a bend takes it along.

@@ -449,7 +449,8 @@ along `r` has there. Then
 - The result has no `Faces` and no `Edges`: most flat faces are curved now, so a selector by
   direction would name another set for each path. The author names a face before the bend.
 - The texture space of the result is that of `S`. So the grain of a solid pattern follows the path.
-  A plain `|> move` does not carry it (R13), and a bend does.
+  A plain `|> move` does not carry it (R13), and a bend does. The wall of a later cut shows it as well:
+  a point `p` of `bend(A) ∖ T` or `bend(A) ∩ T` reads the place `B⁻¹(p)`, as in `bend(A ∖ B⁻¹(T))`.
 
 The realizer cuts the triangles of `S` along the planes `x = xᵢ`. There is one for each step of the
 canonical sampling of `r` (§3.7.1), and a piece that turns by more than 1/48 of a turn in one step

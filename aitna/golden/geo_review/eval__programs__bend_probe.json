@@ -30,7 +30,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 11,
+  "islands": 12,
   "ok": true,
   "parts": [
     "bent",
@@ -39,11 +39,12 @@
     "holed",
     "hoop",
     "long_ends",
+    "planed",
     "row",
     "straight",
     "twice"
   ],
-  "pieces": 11,
+  "pieces": 12,
   "rel": "aitna/eval/programs/bend_probe.aitna",
   "shape": "bend_probe",
   "tier": "standard"

@@ -285,7 +285,7 @@ fn bounds(geo: &Geo, close: bool) -> Option<Aabb> {
         },
         Geo::Bend { child, at, .. } => {
             let (lo, hi) = child.as_ref().and_then(|g| geo_aabb(g))?;
-            crate::bend::Rail::of(geo).ok().map(|r| r.bounds(lo, hi, *at))
+            crate::rail::Rail::of(geo).ok().map(|r| r.bounds(lo, hi, *at))
         }
         Geo::Path { pts, .. } => pts_aabb(pts),
         Geo::Fill { child: Some(rim) } => geo_aabb(rim),

@@ -6,6 +6,8 @@
 use crate::detail;
 use crate::mat4::{Mat4, Vec3};
 use crate::normal_field::NormalField;
+use crate::rail::Way;
+use std::rc::Rc;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
 /// with an optional per-triangle PROVENANCE id.
@@ -45,6 +47,10 @@ pub struct Mesh {
     /// The table [`Mesh::tex`] indexes. It is empty when `tex` is empty;
     /// otherwise entry 0 is the identity.
     pub tex_maps: Vec<Mat4>,
+    /// For each map of a solid that a `bend` made, the exact [`Way`] that it stands for. It is empty,
+    /// or it holds an entry for each map. Only a cut reads it ([`crate::bend::follow`]), and a mesh
+    /// has it only inside [`crate::csg::patterned`].
+    pub ways: Vec<Option<Rc<Way>>>,
     /// Private to [`Mesh::tex_intern`]. Each write to an entry of `tex_maps` empties it.
     #[doc(hidden)]
     pub tex_index: TexIndex,
@@ -115,13 +121,16 @@ pub(crate) fn muls(a: Vec3, s: f64) -> Vec3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
 
+/// The texture space of a triangle: its map, and the [`Way`] behind it.
+pub type Texture = (Mat4, Option<Rc<Way>>);
+
 /// Where each map of [`Mesh::tex_maps`] stands, so that a bent solid, which has one map for
 /// each triangle, does not search its table for each of them. It holds the first `seen`
 /// entries and reads the rest when it is asked. A clone starts empty.
 #[derive(Debug, Default)]
 pub struct TexIndex {
     seen: usize,
-    at: std::collections::HashMap<[u64; 12], u32>,
+    at: std::collections::HashMap<TexKey, u32>,
 }
 
 impl Clone for TexIndex {
@@ -133,9 +142,12 @@ impl Clone for TexIndex {
 /// Up to this number of maps a linear search is used.
 pub(crate) const TEX_SHORT: usize = 32;
 
-/// The numbers of `m`, with one zero for `0.0` and `-0.0`: equal maps have equal keys.
-fn tex_key(m: &Mat4) -> [u64; 12] {
-    std::array::from_fn(|k| (m.m[k] + 0.0).to_bits())
+type TexKey = ([u64; 12], usize);
+
+/// The numbers of `m`, with one zero for `0.0` and `-0.0`: equal maps have equal keys. The second
+/// number is the place of the way in the memory.
+fn tex_key(m: &Mat4, way: Option<&Rc<Way>>) -> TexKey {
+    (std::array::from_fn(|k| (m.m[k] + 0.0).to_bits()), way.map_or(0, |w| Rc::as_ptr(w) as usize))
 }
 
 impl PartialEq for TexIndex {
@@ -146,16 +158,18 @@ impl PartialEq for TexIndex {
 }
 
 impl TexIndex {
-    /// The last entry of `maps` that equals `m`.
-    fn find(&mut self, maps: &[Mat4], m: &Mat4) -> Option<u32> {
+    /// The last entry of `maps` that equals `m` and has the way `way`.
+    fn find(&mut self, maps: &[Mat4], ways: &[Option<Rc<Way>>], m: &Mat4, way: Option<&Rc<Way>>) -> Option<u32> {
+        let way_of = |k: usize| ways.get(k).and_then(Option::as_ref);
         if maps.len() <= TEX_SHORT {
-            return maps.iter().rposition(|e| e == m).map(|k| k as u32);
+            let same = |k: &usize| maps[*k] == *m && way_of(*k).map(Rc::as_ptr) == way.map(Rc::as_ptr);
+            return (0..maps.len()).rev().find(same).map(|k| k as u32);
         }
         for (k, e) in maps.iter().enumerate().skip(self.seen) {
-            self.at.insert(tex_key(e), k as u32);
+            self.at.insert(tex_key(e, way_of(k)), k as u32);
         }
         self.seen = maps.len();
-        self.at.get(&tex_key(m)).copied()
+        self.at.get(&tex_key(m, way)).copied()
     }
 }
 
@@ -217,9 +231,11 @@ impl Mesh {
         if !self.tex.is_empty() || !other.tex.is_empty() {
             // this side may have no layer yet: its triangles read the identity,
             // index 0, so the layer starts as zeros up to here
-            self.tex_intern(&Mat4::IDENT);
+            self.tex_intern(&Mat4::IDENT, None);
             self.tex.resize(self.tris.len(), 0);
-            let remap: Vec<u32> = other.tex_maps.iter().map(|m| self.tex_intern(m)).collect();
+            let way_of = |k: usize| other.ways.get(k).and_then(Option::as_ref);
+            let remap: Vec<u32> =
+                other.tex_maps.iter().enumerate().map(|(k, m)| self.tex_intern(m, way_of(k))).collect();
             self.tex.reserve(other.tris.len());
             for i in 0..other.tris.len() {
                 let k = other.tex.get(i).copied().unwrap_or(0) as usize;
@@ -264,20 +280,42 @@ impl Mesh {
         }
     }
 
-    /// The index of `m` in [`Mesh::tex_maps`], appended when it is not there.
-    /// The identity is index 0.
-    fn tex_intern(&mut self, m: &Mat4) -> u32 {
+    /// [`Mesh::tex_of`], and the way of the bent solid that the triangle is on.
+    pub fn texture_of(&self, i: usize) -> Texture {
+        let k = self.tex.get(i).map_or(0, |&k| k as usize);
+        (self.tex_of(i), self.ways.get(k).cloned().flatten())
+    }
+
+    /// The index of `m` with the way `way` in [`Mesh::tex_maps`], appended when it is not there.
+    /// The identity with no way is index 0.
+    fn tex_intern(&mut self, m: &Mat4, way: Option<&Rc<Way>>) -> u32 {
         if self.tex_maps.is_empty() {
             self.tex_maps.push(Mat4::IDENT);
         }
-        if *m == Mat4::IDENT {
+        if *m == Mat4::IDENT && way.is_none() {
             return 0;
         }
-        if let Some(k) = self.tex_index.find(&self.tex_maps, m) {
+        if let Some(k) = self.tex_index.find(&self.tex_maps, &self.ways, m, way) {
             return k;
         }
-        self.tex_maps.push(m.clone());
+        self.tex_push(m, way);
         (self.tex_maps.len() - 1) as u32
+    }
+
+    fn tex_push(&mut self, m: &Mat4, way: Option<&Rc<Way>>) {
+        if way.is_some() || !self.ways.is_empty() {
+            self.ways.resize(self.tex_maps.len(), None);
+            self.ways.push(way.cloned());
+        }
+        self.tex_maps.push(m.clone());
+    }
+
+    /// Change each way by `f`. Triangles that share a way share the new one.
+    fn change_ways(&mut self, f: impl Fn(&Way) -> Way) {
+        let mut new: std::collections::HashMap<*const Way, Rc<Way>> = Default::default();
+        for w in self.ways.iter_mut().flatten() {
+            *w = Rc::clone(new.entry(Rc::as_ptr(w)).or_insert_with(|| Rc::new(f(w))));
+        }
     }
 
     /// Extend a NON-EMPTY texture layer to one entry per triangle, with the
@@ -291,11 +329,11 @@ impl Mesh {
     /// Give every triangle from index `start` to the end the texture map `m`.
     /// Use this after an op appends triangles that belong to one source
     /// triangle. An identity `m` on a mesh with no layer costs nothing.
-    pub fn set_tex_tail(&mut self, start: usize, m: &Mat4) {
-        if start >= self.tris.len() || (self.tex.is_empty() && *m == Mat4::IDENT) {
+    fn set_tex_tail(&mut self, start: usize, (m, way): &Texture) {
+        if start >= self.tris.len() || (self.tex.is_empty() && *m == Mat4::IDENT && way.is_none()) {
             return;
         }
-        let k = self.tex_intern(m);
+        let k = self.tex_intern(m, way.as_ref());
         self.tex.resize(start, 0);
         self.tex.resize(self.tris.len(), k);
     }
@@ -305,7 +343,7 @@ impl Mesh {
     pub fn push_tri_from(&mut self, t: [u32; 3], src: &Mesh, i: usize) {
         self.push_tri(t, src.prov_of(i));
         if !src.tex.is_empty() {
-            let m = src.tex_of(i);
+            let m = src.texture_of(i);
             self.set_tex_tail(self.tris.len() - 1, &m);
         }
     }
@@ -313,29 +351,37 @@ impl Mesh {
     /// Replace the whole texture layer: one map per triangle, or an empty
     /// vector for no layer. A layer of identities only is stored as no layer.
     pub fn set_tex_maps(&mut self, maps: &[Mat4]) {
+        self.set_layer(maps.iter().map(|m| (m, None)));
+    }
+
+    /// [`Mesh::set_tex_maps`], with the ways.
+    pub fn set_textures(&mut self, maps: &[Texture]) {
+        self.set_layer(maps.iter().map(|(m, way)| (m, way.as_ref())));
+    }
+
+    fn set_layer<'a>(&mut self, maps: impl ExactSizeIterator<Item = (&'a Mat4, Option<&'a Rc<Way>>)> + Clone) {
         assert!(
-            maps.is_empty() || maps.len() == self.tris.len(),
+            maps.len() == 0 || maps.len() == self.tris.len(),
             "the texture layer holds one map per triangle"
         );
         self.tex.clear();
         self.tex_maps.clear();
+        self.ways.clear();
         self.tex_index = TexIndex::default();
-        if maps.iter().all(|m| *m == Mat4::IDENT) {
+        if maps.clone().all(|(m, _)| *m == Mat4::IDENT) {
             return;
         }
         // a bent solid has a map for each triangle, so this does not search the table
         self.tex_maps.push(Mat4::IDENT);
-        let mut known: std::collections::HashMap<[u64; 12], u32> = Default::default();
-        for m in std::iter::once(&Mat4::IDENT).chain(maps) {
-            let k = *known.entry(tex_key(m)).or_insert_with(|| {
-                if *m != Mat4::IDENT {
-                    self.tex_maps.push(m.clone());
-                }
+        let mut known: std::collections::HashMap<TexKey, u32> = Default::default();
+        known.insert(tex_key(&Mat4::IDENT, None), 0);
+        for (m, way) in maps {
+            let k = *known.entry(tex_key(m, way)).or_insert_with(|| {
+                self.tex_push(m, way);
                 (self.tex_maps.len() - 1) as u32
             });
             self.tex.push(k);
         }
-        self.tex.remove(0);
     }
 
     /// LEFT-multiply every triangle's texture map by `c`: `T ← c·T`. The
@@ -357,6 +403,11 @@ impl Mesh {
         maps.push(Mat4::IDENT);
         maps.extend(self.tex_maps.iter().map(|e| c.matmul(e)));
         self.tex_maps = maps;
+        if !self.ways.is_empty() {
+            self.ways.resize(self.tex_maps.len() - 1, None);
+            self.ways.insert(0, None);
+            self.change_ways(|w| w.moved(c, &Mat4::IDENT));
+        }
         self.tex_index = TexIndex::default();
         for k in self.tex.iter_mut() {
             *k += 1;
@@ -503,6 +554,7 @@ impl Mesh {
             for e in self.tex_maps.iter_mut().skip(1) {
                 *e = mat.matmul(&e.matmul(&inv));
             }
+            self.change_ways(|w| w.moved(mat, &inv));
             self.tex_index = TexIndex::default();
         }
         if mat.linear_det() < 0.0 {

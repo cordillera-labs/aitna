@@ -128,6 +128,7 @@ pub mod rewrite;
 /// The TARGET CONSUMER PROFILE table — what each glTF consumer verifiably
 /// reads, which is what a GLB writer lowers against.
 pub mod profile;
+pub mod rail;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod raster_budget;

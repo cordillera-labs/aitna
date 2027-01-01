@@ -18,8 +18,9 @@ bend_probe = shape {
   part long_ends = cyl(0.01, 0.9) |> roty(90°) |> bend(along: elbow(from: (0, 0, 0), via: (0.2, 0, 0), to: (0.2, 0.2, 0), fillet: 0.1)) |> move((0.8, 0.5, 0))
   part twice = cube((0.5, 0.02, 0.02)) |> bend(along: arc((0, 0, 0), 1, 80°, 100°)) |> move((0, -1, 0)) |> bend(along: wave) |> move((0.8, -0.6, 0))
   part holed = (bowed ∖ (cyl(0.01, 1) |> move((0.05, 0.3, 0)))) |> move((0, 0.9, 0))
+  part planed = ((cube((length(bow), 0.03, 0.05)) |> bend(along: bow)) ∖ (cube((2, 2, 0.03)) |> move((0, 0, 0.03)))) |> move((-0.8, 0.5, 0))
   part row = linear(count: 3, offset: (0, 0, 0.1)) of { cube((0.2, 0.02, 0.02)) |> bend(along: bow) } |> move((1.2, 0.8, 0))
 
-  finish [straight, bent, fits, holed] with: mat.oak
+  finish [straight, bent, fits, holed, planed] with: mat.oak
   finish [hoop, drilled, twice, row] with: mat.walnut
 }

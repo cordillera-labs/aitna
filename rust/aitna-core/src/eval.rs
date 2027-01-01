@@ -5476,7 +5476,7 @@ impl<'a> Env<'a> {
                     }
                     (None, None) => {}
                 }
-                let at = 0.5 * crate::bend::length(&path);
+                let at = 0.5 * crate::rail::length(&path);
                 Ok(Val::Geo(Box::new(Geo::Bend { child: Some(Box::new(child)), path, at, up })))
             }
             // `bridge(a, b)` (`_call_bridge`, evaluator.py:2206) — a zero-DOF

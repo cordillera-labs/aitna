@@ -42,6 +42,8 @@
 use crate::mat4::{Mat4, Vec3};
 use crate::mesh::Mesh;
 pub use crate::normal_field::{face_normal, NormalField, Patch, Piece, Rim};
+pub use crate::rail::{path_sides, smooth_join, SMOOTH_SIN};
+pub(crate) use crate::rail::path_sides_at;
 pub(crate) use crate::normal_field::{add, cross, dot, len, muls, on_side, sub, unit};
 use std::collections::HashMap;
 
@@ -49,62 +51,10 @@ use std::collections::HashMap;
 /// each corner, so it and every coarser polygon stay sharp.
 pub const CREASE_DEG: f64 = 28.0;
 
-/// Two unit tangents closer than this (sine of the angle, about 0.06°) are one
-/// tangent: the outline is smooth at the point they share.
-pub const SMOOTH_SIN: f64 = 1.0e-3;
-
 /// The containment tolerance, relative to the largest coordinate of the mesh.
 /// The boolean kernel and Blender store float32 (6e-8 relative); a cut vertex
 /// adds a few roundings.
 const MATCH_REL: f64 = 4.0e-6;
-
-/// Is the outline smooth where a side that ends with tangent `t0` meets a side
-/// that starts with tangent `t1`?
-pub fn smooth_join(t0: Vec3, t1: Vec3) -> bool {
-    dot(t0, t1) > 0.0 && len(cross(t0, t1)) < SMOOTH_SIN
-}
-
-/// The tangents at the two ends of each step of the polyline `pts` that
-/// samples `pieces`. With no pieces, or with pieces that do not sample to
-/// `pts`, each step is a straight line: the outline is then the polyline.
-pub fn path_sides(pieces: &[crate::geo::Piece], pts: &[Vec3]) -> Vec<(Vec3, Vec3)> {
-    let steps: Vec<usize> = pieces.iter().map(crate::curve::canonical_steps).collect();
-    path_sides_at(pieces, pts, &steps)
-}
-
-/// [`path_sides`] with `steps[i]` steps for piece `i`.
-pub(crate) fn path_sides_at(
-    pieces: &[crate::geo::Piece],
-    pts: &[Vec3],
-    steps: &[usize],
-) -> Vec<(Vec3, Vec3)> {
-    use crate::curve::piece_deriv;
-    let mut out: Vec<(Vec3, Vec3)> = pts
-        .windows(2)
-        .map(|w| {
-            let c = unit(sub(w[1], w[0]));
-            (c, c)
-        })
-        .collect();
-    if steps.iter().sum::<usize>() != out.len() {
-        return out;
-    }
-    let mut k = 0;
-    for (pc, &n) in pieces.iter().zip(steps) {
-        for i in 0..n {
-            let c = out[k].0;
-            // a curve can stop at a point (a zero derivative); its chord then
-            // gives the direction
-            let at = |t: f64| {
-                let d = unit(piece_deriv(pc, t));
-                if dot(d, c) > 0.0 { d } else { c }
-            };
-            out[k] = (at(i as f64 / n as f64), at((i + 1) as f64 / n as f64));
-            k += 1;
-        }
-    }
-    out
-}
 
 /// The tangents of a list of sides after the linear part of `m`.
 pub fn xform_sides(sides: &[(Vec3, Vec3)], m: &Mat4) -> Vec<(Vec3, Vec3)> {

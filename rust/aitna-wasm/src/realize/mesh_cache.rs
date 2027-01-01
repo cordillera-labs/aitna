@@ -185,6 +185,7 @@ fn size_of(value: &Kept) -> usize {
             + heap(&m.prov)
             + heap(&m.tex)
             + heap(&m.tex_maps)
+            + heap(&m.ways)
             + heap(&m.field.patches)
             + heap(&m.field.rims)
             + heap(&m.quads)

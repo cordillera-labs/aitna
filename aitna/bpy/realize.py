@@ -226,6 +226,7 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
     me.vertices.foreach_set("co", out)
     me.update()
     _xform_tex(obj, mat)
+    _xform_ways(obj, mat)
     if mat.linear_det() < 0:
         obj.data.flip_normals()
 
@@ -247,6 +248,24 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
 TEX_ATTR = "aitna_tex"
 # True on a face whose texture space is a mirror image of its place: a mirrored copy.
 TURNED_ATTR = "aitna_tex_turned"
+# The number of the `bend.Way` in `_WAYS` of a face that a `bend` made, and 0 for another face. Only a cut reads it
+# (`_follow_bend`). A way does not change: a move of the solid makes new ones.
+WAY_ATTR = "aitna_tex_way"
+_WAYS = [None]
+
+
+def _xform_ways(obj, left, right=None):
+    """Move the ways of `obj`: the texture space by `left`, and the positions back by `right`. Without `right`
+    the solid itself moves by `left`."""
+    a = obj.data.attributes.get(WAY_ATTR)
+    if a is None or right is None and abs(left.linear_det()) < 1e-15:
+        return
+    right, new = left.inverse() if right is None else right, {0: 0}
+    for d in a.data:
+        if d.value not in new:
+            new[d.value] = len(_WAYS)
+            _WAYS.append(_WAYS[d.value].moved(left, right))
+        d.value = new[d.value]
 
 
 def _tex_attr(obj):
@@ -315,6 +334,7 @@ def _correct_tex(obj, c: G.Mat4):
     """Move the texture-space positions of `obj` by `c`, and no vertex. A mirror turns each face."""
     _ensure_tex(obj)
     _xform_tex(obj, c)
+    _xform_ways(obj, c, G.Mat4())
     if c.linear_det() < 0.0:
         at = obj.data.attributes
         for d in (at.get(TURNED_ATTR) or at.new(TURNED_ATTR, "BOOLEAN", "FACE")).data:
@@ -1061,6 +1081,40 @@ def _min_turn_radius(pts):
     return best
 
 
+def _bent_ways(obj, face, source, rail, at):
+    """The number of the way of each triangle of a solid that `rail` bends now."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    me, known = obj.data, {}
+    old, turned, one = me.attributes.get(WAY_ATTR), me.attributes.get(TURNED_ATTR), _tex_affine(obj)
+    co, tex, maps = _corner_co(me), _tex_values(obj), {}
+
+    def of(f):
+        if old is not None and old.data[f].value:
+            return old.data[f].value, _WAYS[old.data[f].value]
+        m = None if one is None else np.array(one).T
+        if m is None:
+            p = me.polygons[f]
+            s, e = p.loop_start, p.loop_start + p.loop_total
+            m = _face_map(co[s:e], tex[s:e], np.array(p.normal), turned is not None and turned.data[f].value)
+        if m is None:
+            return None, None
+        # the faces of one copy have one map, within the noise of a float32
+        k = next((k for k, x in maps.items() if np.abs(x - m).max() < _ONE_MAP), len(maps))
+        m = maps.setdefault(k, m)
+        return -1 - k, _bend.Way((), G.Mat4([x for r in range(3) for x in map(float, m[:, r])] + [0.0, 0.0, 0.0, 1.0]))
+
+    def way(f):
+        key, was = of(f)
+        if key is None:
+            return 0
+        if key not in known:
+            known[key] = len(_WAYS)
+            _WAYS.append(_bend.Way([(G.Mat4(), rail, at), *was.turns], was.last))
+        return known[key]
+    of_face = {f: way(f) for f in sorted(set(face))}
+    return [of_face[face[i]] for i in source]
+
+
 def _bent(obj, field, rail, at):
     """`obj` bent along `rail`, and its field (`realize.rs::bent`). The texture space of each point
     is that of the straight solid."""
@@ -1092,6 +1146,7 @@ def _bent(obj, field, rail, at):
     if prov is not None:
         ids = [prov.data[face[i]].value for i in b.source]
         new.attributes.new(PROV_ATTR, "INT", "FACE").data.foreach_set("value", ids)
+    new.attributes.new(WAY_ATTR, "INT", "FACE").data.foreach_set("value", _bent_ways(obj, face, b.source, rail, at))
 
     # two parts of the solid that are more than one step apart must not cross
     tree = BVHTree.FromPolygons(b.pos, b.tris, epsilon=0.0)
@@ -1712,6 +1767,8 @@ def _boolean(a, b, op):
     _ensure_tex(b)
     fa, fb = _tex_affine(a), _tex_affine(b)
     one = fa is not None and fb is not None and _affine_close(fa, fb)
+    # the solver gives a face of the result the number of the face that it was cut from
+    ways = [] if one else _way_numbers(a) + _way_numbers(b)
     maps = [] if one else _number_maps(a, fa, 0)
     of_a = len(maps)
     maps += [] if one else _number_maps(b, fb, of_a)
@@ -1729,7 +1786,7 @@ def _boolean(a, b, op):
     if _SELF_OVERLAP in a:
         del a[_SELF_OVERLAP]         # the result is a union, not a concatenation
     if not one:
-        _tex_by_face(a, maps, of_a if op != "union" else len(maps))
+        _tex_by_face(a, maps, ways, of_a if op != "union" else len(maps))
     _clean_coincident(a)
     if one:
         _set_tex_affine(a, fa)
@@ -1758,14 +1815,22 @@ def _number_maps(obj, one, first):
     return maps
 
 
-def _tex_by_face(obj, maps, of_tool):
+def _way_numbers(obj):
+    a = obj.data.attributes.get(WAY_ATTR)
+    return [0] * len(obj.data.polygons) if a is None else [d.value for d in a.data]
+
+
+def _tex_by_face(obj, maps, ways, of_tool):
     """Write the texture space of a cut from the numbers of `_number_maps`. The faces with a number
     from `of_tool` on are walls of the cut, and `_wall_maps` gives each one its map."""
     me = obj.data
     at = [d.value for d in me.attributes[_MAP_ATTR].data]
     me.attributes.remove(me.attributes[_MAP_ATTR])
     turned = me.attributes.get(TURNED_ATTR)
-    for i, source in _wall_maps(me, at, maps, of_tool).items():
+    if len(ways) < len(maps):
+        ways = ways + [0] * (len(maps) - len(ways))
+    walls = _wall_maps(me, at, maps, ways, of_tool)
+    for i, source in walls.items():
         if turned is not None:
             turned.data[i].value = turned.data[source].value
         at[i] = at[source]
@@ -1775,16 +1840,97 @@ def _tex_by_face(obj, maps, of_tool):
             s, e = p.loop_start, p.loop_start + p.loop_total
             tex[s:e] = co[s:e] @ maps[k][:3] + maps[k][3]
     _tex_attr(obj).data.foreach_set("vector", tex.ravel())
+    if any(ways):
+        mine = me.attributes.get(WAY_ATTR) or me.attributes.new(WAY_ATTR, "INT", "FACE")
+        mine.data.foreach_set("value", [ways[k] for k in at])
+        _follow_bend(obj, [i for i in walls if ways[at[i]]])
+
+
+def _follow_bend(obj, walls):
+    """Give the walls of a cut the grain of the bent solid that was cut. Each face `walls` has the way of that
+    solid, and a map that holds at another place of it. The function divides these faces at the planes of the
+    stations, as `bend` does, and writes the texture space of each corner. The solid keeps its form and stays
+    closed. The twin is `bend.rs::follow`."""
+    if not walls:
+        return
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    tex, number = bm.loops.layers.float_vector[TEX_ATTR], bm.faces.layers.int[WAY_ATTR]
+    mark = bm.faces.layers.int.new("aitna_wall")
+    for i in walls:
+        bm.faces[i][mark] = 1
+    bmesh.ops.triangulate(bm, faces=[bm.faces[i] for i in walls])
+    for w in sorted({f[number] for f in bm.faces if f[mark]}):
+        _along(bm, tex, lambda f: f[mark] == 1 and f[number] == w, lambda f: f[mark] == 0 and f[number] == w, _WAYS[w])
+    bm.faces.layers.int.remove(mark)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def _along(bm, tex, mine, beside, way):
+    """Divide the walls `mine` along `way`. The faces `beside` are on the bent solid itself, and their texture
+    space tells on which turn of a coil a wall lies. From there the walk goes along the edges of the walls."""
+    at = {v: tuple(v.co) for f in bm.faces if mine(f) for v in f.verts}
+    # the straight place for each path, at the points where a wall meets the bent solid
+    seeds, seen, out_of = [{} for _ in way.turns], set(), way.last.inverse()
+    for f in filter(beside, bm.faces):
+        for lp in f.loops:
+            if lp.vert not in at or lp.vert in seen:
+                continue
+            seen.add(lp.vert)
+            q = out_of.xform_point(tuple(lp[tex]))
+            for (into, rail, x0), seed in zip(reversed(way.turns), reversed(seeds)):
+                s = q[0] + x0
+                seed[lp.vert] = s, q[1], q[2]
+                q = into.inverse().xform_point(rail.map(rail.step(s), s, q[1], q[2])[0])
+    for (into, rail, x0), seed in zip(way.turns, seeds):
+        u = {v: into.xform_point(p) for v, p in at.items()}
+        place = {v: (rail.step(p[0]), p) for v, p in seed.items()}
+        todo = list(place)
+        for v in todo:
+            for f in filter(mine, v.link_faces):
+                for o in f.verts:
+                    if o not in place:
+                        place[o] = rail.back(place[v][0], u[o])
+                        todo.append(o)
+        if len(place) < len(u):
+            return
+        flat = {v: (rail.snap(s), y, z) for v, (_, (s, y, z)) in place.items()}
+        for e in {e for f in bm.faces if mine(f) for e in f.edges}:
+            v, w = e.verts
+            (sv, *_), (sw, *_) = flat[v], flat[w]
+            planes = [i for i in range(rail.step(min(sv, sw)), len(rail.s)) if rail.s[i] < max(sv, sw)]
+            last, near = 0.0, v
+            for i in planes if sv < sw else planes[::-1]:
+                a, b = rail.past(i, u[v]), rail.past(i, u[w])
+                f = max(last, a / (a - b) if a * b < 0.0 else (rail.s[i] - sv) / (sw - sv))
+                _, new = bmesh.utils.edge_split(e, near, (f - last) / (1.0 - last) if last < 1.0 else 0.0)
+                e = next(x for x in new.link_edges if w in x.verts)
+                u[new] = tuple(a + (b - a) * f for a, b in zip(u[v], u[w]))
+                flat[new] = rail.ring(i, u[new])
+                last, near = f, new
+        for f in [f for f in bm.faces if mine(f) and len(f.verts) > 3]:
+            for s in sorted({flat[v][0] for v in f.verts} & set(rail.s)):
+                on = [v for v in f.verts if flat[v][0] == s]
+                if len(on) == 2 and not any(on[1] in e.verts for e in on[0].link_edges if f in e.link_faces):
+                    other = bmesh.utils.face_split(f, *on)[0]
+                    f = max(f, other, key=lambda f: max(flat[v][0] for v in f.verts))
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if mine(f) and len(f.verts) > 3])
+        at = {v: (s - x0, y, z) for v, (s, y, z) in flat.items()}
+    for f in filter(mine, bm.faces):
+        for lp in f.loops:
+            lp[tex] = way.last.xform_point(at[lp.vert])
 
 
 # Two texture maps with each entry this close are one map.
 _ONE_MAP = 1e-4
 
 
-def _wall_maps(me, at, maps, of_tool):
+def _wall_maps(me, at, maps, ways, of_tool):
     """For each wall of a cut, a face of the solid that is CUT whose map the wall takes (AF-487). That
     solid can hold several maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the
-    greatest length of its rim. A face with no face of the solid beside it takes its map from the walls
+    greatest length of its rim. All faces of one bent solid have one map here, its way. A face with no face of the solid beside it takes its map from the walls
     beside it, in the same way. The twin is `csg.rs::wall_sources`."""
     import numpy as np                 # Blender's numpy: this module runs only in Blender
     wall = [i for i, k in enumerate(at) if k >= of_tool]
@@ -1810,10 +1956,16 @@ def _wall_maps(me, at, maps, of_tool):
 
     def kind(i):
         k = at[i]
+        if maps[k] is not None and ways[k]:
+            if -ways[k] not in of_number:
+                m = _WAYS[ways[k]].plain().m
+                of_number[-ways[k]] = len(kinds)
+                kinds.append((np.array(m).reshape(4, 4)[:3].T, i))
+            return of_number[-ways[k]]
         if k not in of_number:
             m = maps[k]
             of_number[k] = None if m is None else next(
-                (n for n, (e, _) in enumerate(kinds) if np.abs(e - m).max() < _ONE_MAP), len(kinds))
+                (n for n, (e, j) in enumerate(kinds) if not ways[at[j]] and np.abs(e - m).max() < _ONE_MAP), len(kinds))
             if of_number[k] == len(kinds):
                 kinds.append((m, i))
         return of_number[k]
@@ -2925,6 +3077,7 @@ def _append_bm(dst, src_obj):
     # the texture space rides along: the position of each corner, and the mark of a mirror image
     dl, sl = (b.loops.layers.float_vector.get(TEX_ATTR) for b in (dst, src))
     dt, st = (b.faces.layers.bool.get(TURNED_ATTR) for b in (dst, src))
+    dw, sw = (b.faces.layers.int.get(WAY_ATTR) for b in (dst, src))
     dst.verts.index_update()
     added = []
     for f in src.faces:
@@ -2937,6 +3090,8 @@ def _append_bm(dst, src_obj):
             nlp[dl] = lp.vert.co if sl is None else lp[sl]
         if st is not None:
             nf[dt] = f[st]
+        if sw is not None:
+            nf[dw] = f[sw]
     src.free()
     return added
 
@@ -2965,6 +3120,8 @@ def _bridge(obj_a, obj_b):
     turned = None
     if any(TURNED_ATTR in o.data.attributes for o in (obj_a, obj_b)):
         turned = bm.faces.layers.bool.new(TURNED_ATTR)
+    if any(WAY_ATTR in o.data.attributes for o in (obj_a, obj_b)):
+        bm.faces.layers.int.new(WAY_ATTR)
     fa = _usable_in(_append_bm(bm, obj_a))
     fb = _usable_in(_append_bm(bm, obj_b))
     bpy.data.objects.remove(obj_a, do_unlink=True)

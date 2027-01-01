@@ -30,6 +30,7 @@
 
 use crate::csg_store;
 use crate::hash::Quick;
+use crate::mesh::Texture;
 use crate::mat4::{Mat4, Vec3};
 use crate::mesh::{Mesh, Sides};
 use manifold_rust::manifold::Manifold;
@@ -1122,11 +1123,15 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
         if op != "union" {
             wall_sources(&out, &mut at, |s| {
                 let (m, i) = from(s);
-                m.tex_of(i)
+                m.texture_of(i)
             });
         }
-        let maps: Vec<Mat4> = at.into_iter().map(from).map(|(m, i)| m.tex_of(i)).collect();
-        out.set_tex_maps(&maps);
+        let maps: Vec<Texture> = at.into_iter().map(from).map(|(m, i)| m.texture_of(i)).collect();
+        out.set_textures(&maps);
+        if op != "union" && !a.ways.is_empty() {
+            let wall: Vec<bool> = src.iter().map(|s| s[1] & OF_B != 0).collect();
+            crate::bend::follow(&mut out, &wall);
+        }
     }
     out.field = both_fields(a, b, &out);
     Ok(Some(out))
@@ -1139,9 +1144,9 @@ const ONE_MAP: f64 = 1e-4;
 /// of a source. The wall of a cut shows the grain of the solid that is CUT, `a` (AF-487). `a` can hold several
 /// maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the greatest length of its rim. A face
 /// with no triangle of `a` beside it takes its map from the faces of the wall beside it, in the same way. One map
-/// for each triangle gave a face that changes its grain along the edges of the triangles. The twin is
-/// `realize.py::_wall_maps`.
-fn wall_sources(out: &Mesh, at: &mut [u32], map: impl Fn(u32) -> Mat4) {
+/// for each triangle gave a face that changes its grain along the edges of the triangles. All triangles of one
+/// bent solid have one map here, its [`crate::rail::Way`]. The twin is `realize.py::_wall_maps`.
+fn wall_sources(out: &Mesh, at: &mut [u32], map: impl Fn(u32) -> Texture) {
     let wall: Vec<usize> = (0..at.len()).filter(|&i| at[i] & OF_B != 0).collect();
     if wall.is_empty() || wall.len() == at.len() {
         return;
@@ -1179,12 +1184,17 @@ fn wall_sources(out: &Mesh, at: &mut [u32], map: impl Fn(u32) -> Mat4) {
         }
     }
     // the maps, each one time, with a source that has it
-    let mut maps: Vec<(Mat4, u32)> = Vec::new();
+    let mut maps: Vec<(Texture, u32)> = Vec::new();
     let mut of_source: HashMap<u32, usize> = HashMap::new();
     let mut map_of = |s: u32| {
         *of_source.entry(s).or_insert_with(|| {
             let m = map(s);
-            let one = |e: &(Mat4, u32)| e.0.m.iter().zip(m.m).all(|(x, y)| (x - y).abs() < ONE_MAP);
+            let close = |a: &Mat4, b: &Mat4| a.m.iter().zip(b.m).all(|(x, y)| (x - y).abs() < ONE_MAP);
+            let one = |e: &(Texture, u32)| match (&e.0, &m) {
+                ((_, Some(a)), (_, Some(b))) => std::rc::Rc::ptr_eq(a, b) || a.near(b, ONE_MAP),
+                ((a, None), (b, None)) => close(a, b),
+                _ => false,
+            };
             maps.iter().position(one).unwrap_or_else(|| {
                 maps.push((m, s));
                 maps.len() - 1
@@ -1220,10 +1230,11 @@ fn wall_sources(out: &Mesh, at: &mut [u32], map: impl Fn(u32) -> Mat4) {
 /// The map with the longest rim. Between equal rims it is the map nearest to the identity, thus the grain of a
 /// piece that no combinator moved; then the lesser one, entry by entry. The choice does not read the order of the
 /// triangles, so the two kernels agree.
-fn longest(rim: &std::collections::BTreeMap<usize, f64>, maps: &[(Mat4, u32)]) -> usize {
+fn longest(rim: &std::collections::BTreeMap<usize, f64>, maps: &[(Texture, u32)]) -> usize {
     let most = rim.values().copied().fold(0.0, f64::max);
     let key = |k: usize| {
-        let m = &maps[k].0.m;
+        let (map, way) = &maps[k].0;
+        let m = way.as_ref().map_or(map.m, |w| w.plain().m);
         let far: f64 = m.iter().zip(Mat4::IDENT.m).map(|(x, y)| (x - y).abs()).sum();
         // the last row is the same in each map
         let rounded = (0..4).flat_map(|c| (0..3).map(move |r| (r, c))).map(|(r, c)| (1e3 * m[4 * r + c]).round() as i64);

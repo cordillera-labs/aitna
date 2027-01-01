@@ -1,13 +1,13 @@
 # Grain that follows a bend: steam-bent wood and glulam
 
 **Status:** RULED by the user, 2026-12-31: "go straight to bend". The answers to the three questions are in §14.
-`length(path)` and `solid |> bend(along: path)` are BUILT (step 1 and step 3 of §15). A cut after the bend (step 2), a
-Frame through the bend (step 4) and the showcase (step 5) are not built. The spellings A and B of §6 are not taken.
+`length(path)`, `solid |> bend(along: path)` and the cut after the bend are BUILT (steps 1 to 3 of §15). A Frame through
+the bend (step 4, §18) is PARKED, and the showcase (step 5) is not built. The spellings A and B of §6 are not taken.
 
 Part 1 (§1 to §9) is the study that led to the ruling. Its prototype had an option `proto_rail:` on a pattern, and it
-did not land. Part 2 (§10 to §15) is the design of `bend`. §16 says where the build differs from it.
+did not land. Part 2 (§10 to §15) is the design of `bend`. §16 and §17 say where the build differs from it.
 
-**How this file retires:** the decision is in `DECISIONS.md`. The file moves to `completed/` with step 4.
+**How this file retires:** the decision is in `DECISIONS.md`. The file moves to `completed/` with step 5. `DEFERRED.md` holds step 4.
 
 ## 1. What it denotes
 
@@ -311,6 +311,55 @@ The docs, the cheatsheet, GRAMMAR_SPEC, the op-sem and the corpus programs go wi
   (1/24 at `low`, 1/96 at `high`).
 - **The grain is one affine map for each triangle of the bent mesh** (`Mesh::tex_maps`), and not a list of steps. The bake
   and the live view need no change for it. It is exact at each corner, on the sides and on a cut from before the bend.
-- **A cut after the bend is not refused.** Its shape is right, and its wall takes the map of the triangle beside it
-  (AF-487). On a wall that is long against the radius of the bend, the lines go straight on where the wood turns.
-  `TECH_DEBT.md` has the gap. Step 2 brings the list of steps of §12.
+- **A cut after the bend is not refused.** §17 has its grain.
+
+## 17. A cut after the bend, as built
+
+**The fault.** Each FLAT FACE of a cut takes ONE texture map (AF-487), and a bent board has one map for each triangle. So
+the face of a long cut read the grain of ONE place. This is the largest error across the grain, against the exact way back
+on an arc:
+
+| The cut, after `bend` | Radius | Before | Now |
+|---|---|---|---|
+| a notch of 20 mm | 200 mm | 1 mm | 0.3 mm |
+| a notch of 120 mm | 200 mm | 13 mm | 0.4 mm |
+| a flat of the outer side, 10 mm deep | 200 mm | 71 mm | 0.4 mm |
+| the top planed off the whole bow | 200 mm | 386 mm | 0.4 mm |
+| a flat of a beam, 50 mm deep | 3 m | 184 mm | 4.9 mm |
+
+What is left is the distance of the mesh from the arc between two steps: 0.43 mm at 200 mm, and 6.4 mm at 3 m. The bent
+board without a cut has it too.
+
+**The build.** §12 makes an entry of `tex_maps` a list of steps, and each reader of a map must then learn it. This is smaller:
+
+- **A way beside each map** (`rail.rs::Way`, `bend.py::Way`): the rail of each bend with the matrix before it, and one
+  matrix at the end. The map itself stays affine, so the bake, the live view and the decals do not change. A move of the
+  solid changes the first matrix, and a placement the last one.
+- **The wall picks a WAY** by its longest rim, where it picked a map. All triangles of one bent board have one way.
+- **The wall is cut at the planes of the steps** (`bend.rs::follow`, `realize.py::_follow_bend`), and each piece takes the
+  affine map of its own place. A new point on an edge goes to both its triangles, so the solid stays closed. The cut comes
+  after the boolean and its store, and an edge never moves, so the form is the same.
+- **The place of a wall point** comes from the rim and goes on along the edges of the wall (`Rail::back`). A straight
+  segment in the solid meets the plane of a step one time at most. So the walk finds the right turn of a coil, which §12
+  left open. A point of the rim takes the place that the side of the board gives it, so the two agree there to the last digit.
+- **Only inside `csg::patterned`.** A solid with no pattern has no way, and its mesh does not change.
+- **Not in it:** the inside of a piece of a broken part (`breaks`). It takes one map, as each such face did before.
+
+`rail.rs` is a module of the layer `form`. So `geom` does not need `bend` any more, and one line of `core_layers.txt` is gone.
+
+**The tests** read one table, `rust/aitna-core/tests/bend_cut_cases.json`, in both kernels: cuts on an arc against the
+exact place, and the law that the grain does not jump at an edge, on a wave, a path in space, two bends, a mirrored and
+scaled board, a cut of a cut, a coil, and a round hole.
+
+## 18. A Frame through a bend (PARKED, `DEFERRED.md`)
+
+With `B` the map of the bend and `J` its derivative at the origin of the Frame:
+
+    bend(F) has   origin = B(F.origin),   normal = unit(J⁻ᵀ · F.normal),   up = unit(J · F.up)
+
+- `J⁻ᵀ` is the rule for the normal of a surface. So a part that lies flat on a face before the bend lies flat on it after
+  the bend, also on a slanted face.
+- `up · normal = 0` before gives `up · normal = 0` after, because `(J u)·(J⁻ᵀ n) = u·n`. The Frame needs no repair.
+- The origin lies on the EXACT path, as for `path @ t`, and it does not depend on the detail of the mesh.
+- `1 − κ·d < 0.01` at the origin, a corner of the path, and a closed path that is too short are the errors of a solid.
+- A rigid part on the Frame does not bend. A Point, a Path, a Surface and a FrameSet stay `E-SORT`.

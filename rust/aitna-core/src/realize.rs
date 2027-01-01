@@ -57,6 +57,9 @@ use crate::shade::{self, smooth_face, NormalField};
 use serde_json::Value;
 
 pub use crate::mesh::{Mesh, PROV_UNSET};
+use crate::mesh::Texture;
+use crate::rail::{Rail, Way};
+use std::rc::Rc;
 use crate::mesh::{add, cross, dot, mean, muls, newell, norm, sub, unit};
 
 // --------------------------------------------------------------------------- //
@@ -927,7 +930,7 @@ pub(crate) fn bend_crosses(b: &bend::Bent) -> bool {
 }
 
 /// The mesh `m` bent along `rail` (`realize.py::_bent`).
-fn bent(m: &Mesh, rail: &bend::Rail, at: f64) -> Result<Mesh, String> {
+fn bent(m: &Mesh, rail: &Rc<Rail>, at: f64) -> Result<Mesh, String> {
     let b = bend::bend(&m.pos, &m.tris, &shade::corner_normals(m), rail, at)?;
     if bend_crosses(&b) {
         return Err("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid cross \
@@ -939,16 +942,26 @@ fn bent(m: &Mesh, rail: &bend::Rail, at: f64) -> Result<Mesh, String> {
         out.prov = b.from.iter().map(|&i| m.prov_of(i as usize)).collect();
     }
     // the texture space is that of the straight solid
-    let maps: Vec<Mat4> = out
+    let mut ways: std::collections::HashMap<(usize, u32), Rc<Way>> = Default::default();
+    let maps: Vec<Texture> = out
         .tris
         .iter()
         .zip(&b.from)
         .map(|(t, &i)| {
             let back = bend::affine(t.map(|v| out.pos[v as usize]), t.map(|v| b.straight[v as usize]));
-            m.tex_of(i as usize).matmul(&back)
+            let (map, old) = m.texture_of(i as usize);
+            let way = crate::csg::grain().then(|| {
+                // the triangles of an inner bend have a map each, and one way
+                let key = match &old {
+                    Some(w) => (Rc::as_ptr(w) as usize, 0),
+                    None => (0, m.tex.get(i as usize).copied().unwrap_or(0)),
+                };
+                ways.entry(key).or_insert_with(|| Way::bent(rail, at, old.as_deref(), &map).into()).clone()
+            });
+            (map.matmul(&back), way)
         })
         .collect();
-    out.set_tex_maps(&maps);
+    out.set_textures(&maps);
     for (t, n) in out.tris.iter().zip(&b.normals) {
         out.field.push(t.map(|v| out.pos[v as usize]), *n);
     }
@@ -2917,7 +2930,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         Geo::Bend { child, at, .. } => {
             let Some(child) = child.as_deref() else { return Ok(None) };
             let Some(m) = detail::aside(|| realize_in(child, &Mat4::IDENT))? else { return Ok(None) };
-            let mut out = bent(&m, &bend::Rail::of(g)?, *at)?;
+            let mut out = bent(&m, &Rail::of(g)?.into(), *at)?;
             out.transform(mat);
             Ok(Some(out))
         }

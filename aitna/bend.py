@@ -5,7 +5,7 @@
 `C` is the path by its exact length, and `X`, `Y` are the axes of `frame_law`. The mesh of the
 straight solid is cut at one plane for each step of the path, and each point then moves by `B`.
 Before the first step and after the last one the path goes on straight.
-`rust/aitna-core/src/bend.rs` is the twin.
+`rust/aitna-core/src/bend.rs` and `rail.rs` are the twins.
 """
 from __future__ import annotations
 
@@ -85,6 +85,62 @@ class Rail:
         """The step that holds `s`: 0 is before the path, and `len(self.at)` after it."""
         return bisect_right(self.s, s)
 
+    def snap(self, s):
+        """The station within `ON` of the length `s`, or `s` itself."""
+        k, n = self.step(s), len(self.s)
+        near = (self.s[i] for i in (max(k, 1) - 1, min(k, n - 1)))
+        return next((a for a in near if abs(a - s) <= ON * self.s[-1]), s)
+
+    def past(self, i, p):
+        """How far `p` lies after the plane of the station `i`."""
+        return _dot(_sub(p, self.at[i][0]), self.at[i][1])
+
+    def ring(self, i, p):
+        """The straight place of a point in the plane of the station `i`."""
+        c, _, x, y = self.at[i]
+        d = _sub(p, c)
+        return self.s[i], _dot(d, x), _dot(d, y)
+
+    def back(self, k, p):
+        """The inverse of `map`: the step of the point `p`, and its straight place `(s, y, z)`.
+
+        The search starts in the step `k`. A straight segment in the solid goes through the plane of a
+        station one time at most, so the walk from one end of an edge finds the other end. A point has a
+        place on each turn of a coil, and the walk takes the one on the turn that it starts from."""
+        n = len(self.at)
+        k = start = min(k, n)
+        while k < n and self.past(k, p) > 0.0:
+            k += 1
+        while k <= start and k > 0 and self.past(k - 1, p) < 0.0:
+            k -= 1
+        if k == 0 or k == n:
+            i = min(k, n - 1)
+            _, y, z = self.ring(i, p)
+            return k, (self.s[i] + self.past(i, p), y, z)
+        (c, _, x, y), (c1, _, x1, y1) = self.at[k - 1], self.at[k]
+
+        def at(f): return _sub(p, _mix(c, c1, f)), _mix(x, x1, f), _mix(y, y1, f)
+
+        def off(f):
+            d, u, v = at(f)
+            return _dot(d, _cross(u, v))
+        # the secant between two places that hold the answer, and a half step each third time
+        lo, hi, a, b = 0.0, 1.0, off(0.0), off(1.0)
+        for i in range(40):
+            if a <= 0.0 or b >= 0.0 or hi - lo < 1e-13:
+                break
+            f = 0.5 * (lo + hi) if i % 3 == 2 else lo + (hi - lo) * a / (a - b)
+            w = off(f)
+            if w > 0.0:
+                lo, a = f, w
+            else:
+                hi, b = f, w
+        f = lo if a <= 0.0 else hi if b >= 0.0 else lo + (hi - lo) * a / (a - b)
+        d, u, v = at(f)
+        uu, uv, vv, du, dv = _dot(u, u), _dot(u, v), _dot(v, v), _dot(d, u), _dot(d, v)
+        det = uu * vv - uv * uv
+        return k, (self.s[k - 1] + (self.s[k] - self.s[k - 1]) * f, (vv * du - uv * dv) / det, (uu * dv - uv * du) / det)
+
     def map(self, k, s, y, z):
         """`B` in the step `k`, and its derivative."""
         n = len(self.at)
@@ -117,6 +173,27 @@ class Rail:
         return tuple(map(min, zip(*ps))), tuple(map(max, zip(*ps)))
 
 
+class Way:
+    """The exact way from a point of a bent solid to its texture space: back through each `bend`, the
+    outermost first, and then the matrix `last`. A turn is `(into, rail, at)`: `into` takes a point to
+    the frame of the bend, and `x = 0` lies at the length `at`. The twin is `rail.rs::Way`."""
+
+    def __init__(self, turns, last):
+        self.turns, self.last = tuple(turns), last
+
+    def moved(self, left, right):
+        """The way `p -> left · way(right · p)`."""
+        (into, rail, at), *rest = self.turns
+        return Way([(into @ right, rail, at), *rest], left @ self.last)
+
+    def plain(self):
+        """The way with the bends left out. It puts two ways in an order."""
+        m = self.last
+        for into, _, _ in reversed(self.turns):
+            m = m @ into
+        return m
+
+
 class Bent:
     """The mesh of a bent solid. The triangle `i` is a piece of the triangle `source[i]` of the
     straight mesh, with the corners at `weights[i]` of it, and lies in the step `step[i]`."""
@@ -132,11 +209,7 @@ def _show(x): return f"{float(f'{x:.3e}'):.12g}"
 def bend(pos, tris, normals, rail, x0):
     """Bend the triangles `tris` with the corner normals `normals`; `x = 0` lies at `x0`."""
     at, n, total = rail.s, len(rail.s), rail.s[-1]
-    s = []
-    for p in pos:
-        q = p[0] + x0
-        k = rail.step(q)
-        s.append(next((at[i] for i in (max(k, 1) - 1, min(k, n - 1)) if abs(at[i] - q) <= ON * total), q))
+    s = [rail.snap(p[0] + x0) for p in pos]
     used = [s[v] for t in tris for v in t]
     lo, hi = min(used), max(used)
     if rail.closed and (lo < 0 or hi > total):

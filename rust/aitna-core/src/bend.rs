@@ -8,203 +8,16 @@
 //! mesh of the straight solid is cut at one plane for each step of the path, and each point then
 //! moves by `B`. Before the first step and after the last one the path goes on straight.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 
-use crate::frame_law::{self, axes_up, posed};
-use crate::geo::{Geo, Piece};
 use crate::mat4::{Mat4, Vec3};
-use crate::shade::{add, cross, dot, len, muls, sub};
+use crate::mesh::{Mesh, Texture};
+use crate::rail::{unit, Rail, Way};
+use crate::shade::{add, cross, len, muls, sub, dot};
 
 /// The part of its length that a layer must keep. Less is a solid that folds.
 const FOLDS: f64 = 0.01;
-/// A point this near to a plane lies on it, as a part of the length of the path.
-const ON: f64 = 1e-6;
-
-/// `a / |a|`. The twin divides too, and `shade::unit` multiplies: the last bits differ.
-fn unit(a: Vec3) -> Vec3 {
-    let l = len(a);
-    if l > 1e-300 && l.is_finite() { a.map(|x| x / l) } else { [0.0; 3] }
-}
-
-/// `steps`, with more of them on each piece that turns by more than `most` (its cosine) in one
-/// step. A sweep of a thin profile does not show such a turn, and a thick solid does.
-pub fn fine(pieces: &[Piece], steps: &[usize], most: f64) -> Vec<usize> {
-    let at = |pc: &Piece, t: f64| unit(crate::curve::piece_deriv(pc, t));
-    let turns = |pc: &Piece, n: usize| {
-        let ts: Vec<Vec3> = (0..=n).map(|i| at(pc, i as f64 / n as f64)).collect();
-        ts.windows(2).any(|w| dot(w[0], w[1]) < most - 1e-9)
-    };
-    pieces
-        .iter()
-        .zip(steps)
-        .map(|(pc, &n)| {
-            // a turn with no speed stays a sharp one, so the count has an end
-            (0..6).map(|k| n << k).find(|&n| !turns(pc, n)).unwrap_or(n << 6)
-        })
-        .collect()
-}
-
-/// The curvature vector of a piece: `κ` times the direction to the centre of the turn.
-fn curvature(pc: &Piece, t: f64) -> Vec3 {
-    let p2: Vec3 = match pc {
-        Piece::Line { .. } => return [0.0; 3],
-        Piece::Arc { center, a0, a1, .. } => {
-            muls(sub(*center, crate::curve::piece_point(pc, t)), (a1 - a0) * (a1 - a0))
-        }
-        Piece::QuadBez { p0, p1, p2 } => std::array::from_fn(|k| 2.0 * (p2[k] - 2.0 * p1[k] + p0[k])),
-        Piece::Cubic { c2, c3, .. } => std::array::from_fn(|k| 2.0 * c2[k] + 6.0 * c3[k] * t),
-    };
-    let p1 = crate::curve::piece_deriv(pc, t);
-    let v2 = dot(p1, p1);
-    if v2 <= 0.0 {
-        return [0.0; 3];
-    }
-    muls(sub(p2, muls(p1, dot(p1, p2) / v2)), 1.0 / v2)
-}
-
-/// One step of the path: `C`, `T`, `X` and `Y` at its start.
-#[derive(Clone, Copy, Debug)]
-struct Station {
-    s: f64,
-    p: Vec3,
-    t: Vec3,
-    x: Vec3,
-    y: Vec3,
-}
-
-/// The path of a bend, at the steps that a `sweep` along it takes.
-#[derive(Debug)]
-pub struct Rail {
-    at: Vec<Station>,
-    /// The stations where the path has a corner.
-    corners: Vec<usize>,
-    /// The curvature of the path at five places of each step.
-    bow: Vec<[Vec3; 5]>,
-    closed: bool,
-}
-
-/// The exact length of the path.
-pub fn length(path: &[Piece]) -> f64 {
-    crate::pathmath::neumaier_sum(path.iter().map(crate::curve::piece_length))
-}
-
-impl Rail {
-    /// The path of a `Geo::Bend`, at the steps of its mesh (`bent.py::rail`).
-    pub fn of(g: &Geo) -> Result<Rail, String> {
-        let Geo::Bend { path, up, .. } = g else { return Err("a `bend` has a path".into()) };
-        let steps: Vec<usize> = path.iter().map(crate::curve::canonical_steps).collect();
-        Rail::new(path, &fine(path, &steps, crate::detail::step_cos()), *up)
-    }
-
-    /// The path at `steps[i]` steps for the piece `i`.
-    pub fn new(path: &[Piece], steps: &[usize], up: Option<Vec3>) -> Result<Rail, String> {
-        if path.is_empty() || length(path) <= 0.0 {
-            return Err("E-ARG: the path of a `bend` has no length".into());
-        }
-        let mut pts = crate::curve::sample_steps(path, steps);
-        let mut sides = crate::shade::path_sides_at(path, &pts, steps);
-        let mut s = vec![0.0];
-        for (pc, &n) in path.iter().zip(steps) {
-            let from = s[s.len() - 1];
-            s.extend((1..=n).map(|i| from + crate::curve::piece_partial_length(pc, i as f64 / n as f64)));
-        }
-        let mut bow: Vec<[Vec3; 5]> = path
-            .iter()
-            .zip(steps)
-            .flat_map(|(pc, &n)| (0..n).map(move |i| (pc, i, n)))
-            .map(|(pc, i, n)| std::array::from_fn(|q| curvature(pc, (i as f64 + q as f64 / 4.0) / n as f64)))
-            .collect();
-        // two equal points of a `catmull` make steps with no length
-        let least = 1e-3 * ON * s[s.len() - 1];
-        for i in (1..s.len()).rev() {
-            if s[i] - s[i - 1] <= least {
-                s.remove(i);
-                pts.remove(i);
-                sides.remove(i - 1);
-                bow.remove(i - 1);
-            }
-        }
-        let last = pts.len() - 1;
-        let frames = frame_law::rail_frames(&pts, [Some(sides[0].0), Some(sides[last - 1].1)], up);
-        let mut corners = Vec::new();
-        let at: Vec<Station> = (0..=last)
-            .map(|i| {
-                let (a, b) = (sides[i.max(1) - 1].1, sides[i.min(last - 1)].0);
-                let t = match i {
-                    0 => b,
-                    _ if i == last => a,
-                    _ => {
-                        if !crate::shade::smooth_join(a, b) {
-                            corners.push(i);
-                        }
-                        unit(add(a, b))
-                    }
-                };
-                let x = match up.and_then(|up| axes_up(t, up)) {
-                    Some((x, _)) => x,
-                    None => posed(frames[i].1, t),
-                };
-                Station { s: s[i], p: pts[i], t, x, y: cross(t, x) }
-            })
-            .collect();
-        Ok(Rail { at, corners, bow, closed: frame_law::is_loop(&pts) })
-    }
-
-    pub fn length(&self) -> f64 {
-        self.at[self.at.len() - 1].s
-    }
-
-    /// A box around the box `lo` to `hi` after the bend, with `x = 0` at the length `x0`.
-    pub fn bounds(&self, lo: Vec3, hi: Vec3, x0: f64) -> (Vec3, Vec3) {
-        let (from, to) = (lo[0] + x0, hi[0] + x0);
-        let inside = self.at.iter().map(|a| a.s).filter(|s| *s > from && *s < to);
-        let mut out = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        for s in [from, to].into_iter().chain(inside) {
-            for (y, z) in [(lo[1], lo[2]), (hi[1], lo[2]), (hi[1], hi[2]), (lo[1], hi[2])] {
-                let p = self.map(self.step(s), s, y, z).0;
-                for (k, x) in p.into_iter().enumerate() {
-                    out.0[k] = out.0[k].min(x);
-                    out.1[k] = out.1[k].max(x);
-                }
-            }
-        }
-        out
-    }
-
-    /// The step that holds `s`: 0 is before the path, and `at.len()` after it.
-    fn step(&self, s: f64) -> usize {
-        self.at.partition_point(|a| a.s <= s)
-    }
-
-    /// `B` in the step `k`, and its derivative along the path.
-    fn map(&self, k: usize, s: f64, y: f64, z: f64) -> (Vec3, [Vec3; 3]) {
-        let n = self.at.len();
-        if k == 0 || k == n {
-            let a = &self.at[k.min(n - 1)];
-            let p = add(add(a.p, muls(a.t, s - a.s)), add(muls(a.x, y), muls(a.y, z)));
-            return (p, [a.t, a.x, a.y]);
-        }
-        let (a, b) = (&self.at[k - 1], &self.at[k]);
-        let f = (s - a.s) / (b.s - a.s);
-        let mix = |u: Vec3, v: Vec3| add(muls(u, 1.0 - f), muls(v, f));
-        let ring = |c: &Station| add(c.p, add(muls(c.x, y), muls(c.y, z)));
-        let d = 1.0 / (b.s - a.s);
-        let turn = add(muls(sub(b.x, a.x), y * d), muls(sub(b.y, a.y), z * d));
-        (mix(ring(a), ring(b)), [add(unit(mix(a.t, b.t)), turn), unit(mix(a.x, b.x)), unit(mix(a.y, b.y))])
-    }
-
-    /// The part of its length that the solid keeps at the length `s` and the place `(y, z)` of the
-    /// step `k`, and the curvature there.
-    fn kept(&self, k: usize, s: f64, y: f64, z: f64) -> (f64, f64) {
-        let (a, b) = (&self.at[k - 1], &self.at[k]);
-        let f = ((s - a.s) / (b.s - a.s)).clamp(0.0, 1.0);
-        let off = |c: &Station| add(muls(c.x, y), muls(c.y, z));
-        let q = (4.0 * f).min(3.0).floor();
-        let (bow, g) = (&self.bow[k - 1], 4.0 * f - q);
-        let bow = add(muls(bow[q as usize], 1.0 - g), muls(bow[q as usize + 1], g));
-        (1.0 - dot(bow, add(muls(off(a), 1.0 - f), muls(off(b), f))), len(bow))
-    }
-}
 
 /// The mesh of a bent solid. Each triangle is a piece of the triangle `from` of the straight mesh.
 #[derive(Debug, Default)]
@@ -224,6 +37,48 @@ fn show(x: f64) -> f64 {
     format!("{x:.3e}").parse().unwrap_or(x)
 }
 
+/// Divide the triangle `t` at the planes of the stations. `s` is the length on the path at each corner.
+/// `cut(v, w, i)`, with `v < w`, gives the point of the edge `v w` on the plane `i`. `put` takes the step
+/// of a piece and its corners: the point, the side of `t` that holds it, and its place on that side.
+fn slice(
+    rail: &Rail,
+    t: [u32; 3],
+    s: [f64; 3],
+    mut cut: impl FnMut(u32, u32, usize) -> u32,
+    mut put: impl FnMut(usize, [(u32, usize, f64); 3]),
+) {
+    let (a, b) = s.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| (a.min(x), b.max(x)));
+    // the steps that the triangle has an inside in; a triangle in a plane takes the one after it
+    let first = rail.step(a);
+    let last = rail.at.partition_point(|q| q.s < b).max(first);
+    for k in first..=last {
+        let from = if k > first { rail.at[k - 1].s } else { f64::NEG_INFINITY };
+        let to = if k < last { rail.at[k].s } else { f64::INFINITY };
+        // the corners of the piece between the two planes
+        let mut loop_: Vec<(u32, usize, f64)> = Vec::with_capacity(5);
+        for c in 0..3 {
+            let (v, w) = (t[c], t[(c + 1) % 3]);
+            let (sv, sw) = (s[c], s[(c + 1) % 3]);
+            if sv >= from && sv <= to {
+                loop_.push((v, c, 0.0));
+            }
+            let mut planes = [(from, k.wrapping_sub(1)), (to, k)];
+            if sw < sv {
+                planes.reverse();
+            }
+            for (at, plane) in planes {
+                if (sv < at) == (sw < at) || sv == at || sw == at {
+                    continue;
+                }
+                loop_.push((cut(v.min(w), v.max(w), plane), c, (at - sv) / (sw - sv)));
+            }
+        }
+        for j in 2..loop_.len() {
+            put(k, [loop_[0], loop_[j - 1], loop_[j]]);
+        }
+    }
+}
+
 /// Bend the triangles `tris` with the corner normals `normals`. `x = 0` lies at the length `x0`.
 pub fn bend(
     pos: &[Vec3],
@@ -233,20 +88,8 @@ pub fn bend(
     x0: f64,
 ) -> Result<Bent, String> {
     let (n, total) = (rail.at.len(), rail.length());
-    let on = ON * total;
     // the length on the path of each point; a point on a plane takes its exact place
-    let mut s: Vec<f64> = pos
-        .iter()
-        .map(|p| {
-            let s = p[0] + x0;
-            let k = rail.step(s);
-            [k.max(1) - 1, k.min(n - 1)]
-                .into_iter()
-                .map(|i| rail.at[i].s)
-                .find(|a| (a - s).abs() <= on)
-                .unwrap_or(s)
-        })
-        .collect();
+    let mut s: Vec<f64> = pos.iter().map(|p| rail.snap(p[0] + x0)).collect();
     let used = tris.iter().flatten().map(|&v| s[v as usize]);
     let (lo, hi) = used.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), x| (a.min(x), b.max(x)));
     if rail.closed && (lo < 0.0 || hi > total) {
@@ -268,52 +111,26 @@ pub fn bend(
     let mut out = Bent { straight: pos.to_vec(), ..Bent::default() };
     let mut cuts: HashMap<(u32, u32, usize), u32> = HashMap::new();
     for (i, t) in tris.iter().enumerate() {
-        let (a, b) = t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| {
-            (a.min(s[v as usize]), b.max(s[v as usize]))
+        let at = t.map(|v| s[v as usize]);
+        let cut = |p: u32, q: u32, plane: usize| {
+            *cuts.entry((p, q, plane)).or_insert_with(|| {
+                let (at, p, q) = (rail.at[plane].s, p as usize, q as usize);
+                let f = (at - s[p]) / (s[q] - s[p]);
+                let (p, q) = (pos[p], pos[q]);
+                out.straight.push([at - x0, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f]);
+                s.push(at);
+                (out.straight.len() - 1) as u32
+            })
+        };
+        slice(rail, *t, at, cut, |k, c| {
+            out.tris.push(c.map(|c| c.0));
+            out.normals.push(c.map(|(_, c, f)| {
+                let (p, r) = (normals[i][c], normals[i][(c + 1) % 3]);
+                if f == 0.0 { p } else { unit(add(muls(p, 1.0 - f), muls(r, f))) }
+            }));
+            out.from.push(i as u32);
+            out.step.push(k as u32);
         });
-        // the steps that the triangle has an inside in; a triangle in a plane takes the one after it
-        let first = rail.step(a);
-        let last = rail.at.partition_point(|q| q.s < b).max(first);
-        for k in first..=last {
-            let from = if k > first { rail.at[k - 1].s } else { f64::NEG_INFINITY };
-            let to = if k < last { rail.at[k].s } else { f64::INFINITY };
-            // the corners of the piece between the two planes: the point and its normal
-            let mut loop_: Vec<(u32, Vec3)> = Vec::with_capacity(5);
-            for c in 0..3 {
-                let (v, w) = (t[c], t[(c + 1) % 3]);
-                let (sv, sw) = (s[v as usize], s[w as usize]);
-                if sv >= from && sv <= to {
-                    loop_.push((v, normals[i][c]));
-                }
-                let mut planes = [(from, k.wrapping_sub(1)), (to, k)];
-                if sw < sv {
-                    planes.reverse();
-                }
-                for (at, plane) in planes {
-                    if (sv < at) == (sw < at) || sv == at || sw == at {
-                        continue;
-                    }
-                    let q = *cuts.entry((v.min(w), v.max(w), plane)).or_insert_with(|| {
-                        let (p, q) = (v.min(w) as usize, v.max(w) as usize);
-                        let f = (at - s[p]) / (s[q] - s[p]);
-                        let (p, q) = (pos[p], pos[q]);
-                        out.straight.push([at - x0, p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f]);
-                        s.push(at);
-                        (out.straight.len() - 1) as u32
-                    });
-                    let f = (at - sv) / (sw - sv);
-                    let (p, r) = (normals[i][c], normals[i][(c + 1) % 3]);
-                    loop_.push((q, unit(add(muls(p, 1.0 - f), muls(r, f)))));
-                }
-            }
-            for j in 2..loop_.len() {
-                let c = [loop_[0], loop_[j - 1], loop_[j]];
-                out.tris.push(c.map(|c| c.0));
-                out.normals.push(c.map(|c| c.1));
-                out.from.push(i as u32);
-                out.step.push(k as u32);
-            }
-        }
     }
 
     // the solid folds where a layer keeps no length
@@ -401,10 +218,199 @@ pub fn affine(p: [Vec3; 3], q: [Vec3; 3]) -> Mat4 {
     Mat4::of(out)
 }
 
+/// The points of the cut edges: for the edge `v w` with `v < w`, each point from `v` to `w` with its plane.
+type Cuts = HashMap<(u32, u32), Vec<(usize, u32)>>;
+
+/// Divide a triangle beside a wall at the points of its edges.
+fn divide(t: [u32; 3], cuts: &Cuts, put: &mut impl FnMut([u32; 3])) {
+    for c in 0..3 {
+        let (v, w, far) = (t[c], t[(c + 1) % 3], t[(c + 2) % 3]);
+        let Some(on) = cuts.get(&(v.min(w), v.max(w))).filter(|on| !on.is_empty()) else { continue };
+        let mut line: Vec<u32> = on.iter().map(|c| c.1).collect();
+        if v > w {
+            line.reverse();
+        }
+        line.insert(0, v);
+        line.push(w);
+        // the piece at each end has one more side of `t`
+        return line.windows(2).for_each(|e| divide([e[0], e[1], far], cuts, put));
+    }
+    put(t);
+}
+
+/// Give the walls of a cut the grain of the bent solid that was cut. A triangle `i` with `wall[i]` has the
+/// [`Way`] of that solid, and a map that holds at another place of it. The function divides these triangles
+/// at the planes of the stations, as [`bend`] does, and each piece takes the affine map of its own place.
+/// The solid keeps its form and stays closed. The twin is `realize.py::_follow_bend`.
+pub fn follow(m: &mut Mesh, wall: &[bool]) {
+    let mut look: Vec<Texture> = (0..m.tris.len()).map(|i| m.texture_of(i)).collect();
+    let mut ways: Vec<Rc<Way>> = Vec::new();
+    for w in look.iter().zip(wall).filter(|(_, wall)| **wall).filter_map(|(t, _)| t.1.as_ref()) {
+        if !ways.iter().any(|o| Rc::ptr_eq(o, w)) {
+            ways.push(Rc::clone(w));
+        }
+    }
+    if ways.is_empty() {
+        return;
+    }
+    let kernel = m.is_kernel_output();
+    let mut wall = wall.to_vec();
+    let mut from: Vec<u32> = (0..m.tris.len() as u32).collect();
+    for way in ways {
+        let same = |t: &Texture| t.1.as_ref().is_some_and(|w| Rc::ptr_eq(w, &way) || *w == way);
+        let mine: Vec<bool> = look.iter().zip(&wall).map(|(t, &wall)| wall && same(t)).collect();
+        let beside: Vec<bool> = look.iter().zip(&wall).map(|(t, &wall)| !wall && same(t)).collect();
+        let Some(new) = along(m, &mine, &beside, &look, &way) else { continue };
+        (m.pos, m.tris) = (new.pos, new.tris);
+        look = new.from.iter().zip(new.maps).map(|(&i, map)| match map {
+            Some(map) => (map, Some(Rc::clone(&way))),
+            None => look[i as usize].clone(),
+        }).collect();
+        wall = new.from.iter().map(|&i| wall[i as usize]).collect();
+        from = new.from.iter().map(|&i| from[i as usize]).collect();
+    }
+    if !m.prov.is_empty() {
+        m.prov = from.iter().map(|&i| m.prov.get(i as usize).copied().unwrap_or(crate::mesh::PROV_UNSET)).collect();
+    }
+    m.set_textures(&look);
+    if kernel {
+        m.mark_kernel_output(); // the same surface, with more edges on it
+    }
+}
+
+/// A mesh with the walls of one [`Way`] divided.
+struct Along {
+    pos: Vec<Vec3>,
+    tris: Vec<[u32; 3]>,
+    from: Vec<u32>,
+    /// The map of a piece of a wall, and `None` for another triangle.
+    maps: Vec<Option<Mat4>>,
+}
+
+/// Divide the walls `mine` along `way`. The triangles `beside` are on the bent solid itself. Their maps tell
+/// on which turn of a coil a wall lies, and from there the walk goes along the edges of the walls.
+fn along(m: &Mesh, mine: &[bool], beside: &[bool], look: &[Texture], way: &Way) -> Option<Along> {
+    let mut wet = vec![false; m.pos.len()];
+    let tris_of = |on: &[bool]| -> Vec<usize> { (0..m.tris.len()).filter(|&i| on[i]).collect() };
+    tris_of(mine).iter().flat_map(|&i| m.tris[i]).for_each(|v| wet[v as usize] = true);
+    // the straight place for each path, at the points where a wall meets the bent solid
+    let mut seeds: Vec<Vec<(u32, Vec3)>> = vec![Vec::new(); way.turns.len()];
+    let (out_of, mut seen) = (way.last.inverse(), vec![false; m.pos.len()]);
+    for i in tris_of(beside) {
+        for v in m.tris[i] {
+            if !wet[v as usize] || std::mem::replace(&mut seen[v as usize], true) {
+                continue;
+            }
+            let mut q = out_of.xform_point(look[i].0.xform_point(m.pos[v as usize]));
+            for (turn, seeds) in way.turns.iter().zip(&mut seeds).rev() {
+                let s = q[0] + turn.at;
+                seeds.push((v, [s, q[1], q[2]]));
+                q = turn.into.inverse().xform_point(turn.rail.map(turn.rail.step(s), s, q[1], q[2]).0);
+            }
+        }
+    }
+
+    let mut out = Along {
+        pos: m.pos.clone(),
+        tris: m.tris.clone(),
+        from: (0..m.tris.len() as u32).collect(),
+        maps: mine.iter().map(|&on| on.then_some(Mat4::IDENT)).collect(),
+    };
+    let mut at = m.pos.clone();
+    for (turn, seeds) in way.turns.iter().zip(seeds) {
+        let rail = &*turn.rail;
+        let mut u: Vec<Vec3> = at.iter().map(|&p| turn.into.xform_point(p)).collect();
+        let walls = || out.tris.iter().zip(&out.maps).filter(|(_, map)| map.is_some()).map(|(t, _)| t);
+        let mut next: Vec<Vec<u32>> = vec![Vec::new(); u.len()];
+        for t in walls() {
+            for c in 0..3 {
+                next[t[c] as usize].extend([t[(c + 1) % 3], t[(c + 2) % 3]]);
+            }
+        }
+        // the step and the straight place of each point of the walls
+        let mut place: Vec<Option<(usize, Vec3)>> = vec![None; u.len()];
+        for (v, p) in seeds {
+            place[v as usize] = Some((rail.step(p[0]), p));
+        }
+        let mut todo: VecDeque<usize> = (0..u.len()).filter(|&v| place[v].is_some()).collect();
+        while let Some(v) = todo.pop_front() {
+            let k = place[v].map_or(0, |p| p.0);
+            for &w in &next[v] {
+                let w = w as usize;
+                if place[w].is_none() {
+                    place[w] = Some(rail.back(k, u[w]));
+                    todo.push_back(w);
+                }
+            }
+        }
+        if walls().flatten().any(|&v| place[v as usize].is_none()) {
+            return None;
+        }
+        let mut straight: Vec<Vec3> =
+            place.iter().map(|p| p.map_or([0.0; 3], |(_, [s, y, z])| [rail.snap(s), y, z])).collect();
+        // the points of the edges on the planes
+        let mut cuts = Cuts::new();
+        for t in walls().copied().collect::<Vec<_>>() {
+            for c in 0..3 {
+                let (v, w) = (t[c].min(t[(c + 1) % 3]), t[c].max(t[(c + 1) % 3]));
+                if cuts.contains_key(&(v, w)) {
+                    continue;
+                }
+                let (p, q) = (v as usize, w as usize);
+                let (sp, sq) = (straight[p][0], straight[q][0]);
+                let mut planes: Vec<usize> =
+                    (rail.step(sp.min(sq))..rail.at.partition_point(|a| a.s < sp.max(sq))).collect();
+                if sp > sq {
+                    planes.reverse();
+                }
+                let (mut line, mut least) = (Vec::with_capacity(planes.len()), 0.0f64);
+                for i in planes {
+                    let (a, b) = (rail.past(i, u[p]), rail.past(i, u[q]));
+                    let f = if a * b < 0.0 { a / (a - b) } else { (rail.at[i].s - sp) / (sq - sp) };
+                    least = f.max(least);
+                    let on = |a: Vec3, b: Vec3| add(a, muls(sub(b, a), least));
+                    line.push((i, out.pos.len() as u32));
+                    out.pos.push(on(out.pos[p], out.pos[q]));
+                    u.push(on(u[p], u[q]));
+                    straight.push(rail.ring(i, u[u.len() - 1]));
+                }
+                cuts.insert((v, w), line);
+            }
+        }
+        let (mut tris, mut from, mut maps) = (Vec::new(), Vec::new(), Vec::new());
+        let flat = |v: u32| sub(straight[v as usize], [turn.at, 0.0, 0.0]);
+        for ((t, &i), map) in out.tris.iter().zip(&out.from).zip(&out.maps) {
+            let Some(map) = map else {
+                divide(*t, &cuts, &mut |t| {
+                    tris.push(t);
+                    from.push(i);
+                    maps.push(None);
+                });
+                continue;
+            };
+            let point = |v: u32, w: u32, plane: usize| {
+                cuts[&(v, w)].iter().find(|c| c.0 == plane).expect("the edge meets the plane").1
+            };
+            let map = turn.into.matmul(map);
+            slice(rail, *t, t.map(|v| straight[v as usize][0]), point, |_, c| {
+                let t = c.map(|c| c.0);
+                tris.push(t);
+                from.push(i);
+                maps.push(Some(affine(t.map(|v| u[v as usize]), t.map(flat)).matmul(&map)));
+            });
+        }
+        straight.iter_mut().for_each(|p| p[0] -= turn.at);
+        (out.tris, out.from, out.maps, at) = (tris, from, maps, straight);
+    }
+    out.maps.iter_mut().flatten().for_each(|map| *map = way.last.matmul(map));
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::realize::{bend_crosses as crosses, Mesh};
+    use crate::geo::Piece;
+    use crate::realize::bend_crosses as crosses;
 
     fn arc(r: f64, turn: f64, n: usize) -> Rail {
         // the turn starts at the origin along X, to the left

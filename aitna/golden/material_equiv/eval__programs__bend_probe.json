@@ -78,7 +78,7 @@
     "fits": {
       "slots": [
         {
-          "area": 0.12524082,
+          "area": 0.125240819,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -109,12 +109,12 @@
           }
         }
       ],
-      "total_area": 0.12524082
+      "total_area": 0.125240819
     },
     "holed": {
       "slots": [
         {
-          "area": 0.0651226861,
+          "area": 0.0651226857,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -145,7 +145,7 @@
           }
         }
       ],
-      "total_area": 0.0651226861
+      "total_area": 0.0651226857
     },
     "hoop": {
       "slots": [
@@ -207,6 +207,42 @@
         }
       ],
       "total_area": 0.0571246134
+    },
+    "planed": {
+      "slots": [
+        {
+          "area": 0.119534967,
+          "area_fraction": 1.0,
+          "name": "oak",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": {
+              "texture": {
+                "colors": null,
+                "image": null,
+                "kind": "tree",
+                "range": null,
+                "scale": null
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.119534967
     },
     "row": {
       "slots": [

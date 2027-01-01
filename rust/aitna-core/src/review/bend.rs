@@ -25,7 +25,7 @@ pub(super) fn long(ir: &AssetIR) -> Vec<Advisory> {
         while let Some(g) = todo.pop() {
             todo.extend(g.children());
             let Geo::Bend { child: Some(child), path, at, .. } = g else { continue };
-            let length = crate::bend::length(path);
+            let length = crate::rail::length(path);
             let Some((lo, hi)) = crate::geom::geo_aabb(child) else { continue };
             let (before, after) = (-(lo[0] + at), hi[0] + at - length);
             if before.max(after) <= SLACK * length {
