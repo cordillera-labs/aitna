@@ -935,6 +935,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 .chat-msg.agent .who { color: var(--accent); }
 .chat-msg.system .who { color: var(--dim); }
 .chat-msg.system .body { color: var(--dim); }
+.chat-md { overflow-wrap: anywhere; }
 .chat-md p { margin: 0 0 6px; }
 .chat-md ul { margin: 0 0 6px; padding-left: 1.3em; }
 .chat-md code { font-family: var(--mono, monospace); font-size: 11.5px; }
@@ -985,10 +986,65 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 .chat-tool.ok .chat-tool-head { border-left-color: var(--accent); }
 .chat-tool.err .chat-tool-head { border-left-color: var(--err, #e06c75); }
 .chat-tool-name { color: var(--text); }
+.chat-tool-status { margin-left: auto; }
+.chat-tool.pending .chat-tool-status { animation: work-fade 1.1s ease-in-out infinite; }
 .chat-tool-args { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-tool-detail {
   margin: 3px 0 0 10px; padding: 5px 7px; background: var(--bg);
   border: 1px solid var(--edge); overflow-x: auto; font-size: 10.5px; max-height: 220px;
+}
+/* A failed call: what one can do, and the text of the provider. */
+.chat-again { min-height: 28px; padding: 0 12px; }
+.chat-raw { margin-top: 6px; }
+.chat-raw summary { cursor: pointer; }
+.chat-raw pre { margin: 4px 0 0; max-height: 200px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+
+/* What the agent does now. It stands over the text box, so it is in sight at each place of the chat. */
+#chat-foot { position: relative; flex: 0 0 auto; }
+#chat-status {
+  position: relative; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 3px 10px;
+  overflow: hidden; border-top: 1px solid var(--edge); font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+#chat-status[hidden] { display: none; }
+#chat-status::before {
+  content: ""; position: absolute; inset: -1px auto auto 0; width: 34%; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: work-run 1.7s linear infinite;
+}
+.chat-status-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.chat-status-words b { color: var(--text); font-weight: 600; }
+.chat-status-time { color: var(--dim); font-variant-numeric: tabular-nums; }
+#chat-stop-btn { min-height: 26px; padding: 0 10px; }
+#chat-jump {
+  position: absolute; z-index: 2; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); min-height: 32px; padding: 0 16px;
+  background: var(--accent); color: var(--bg); border: 0; border-radius: 16px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 16px #0008;
+}
+#chat-jump[hidden] { display: none; }
+/* Three bars. The movement says the kind: one after the other while it waits, all together while it
+   thinks, a wave while it writes, and a fast one while a tool works. */
+.work-mark { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 14px; }
+.work-mark i { width: 4px; height: 14px; background: var(--accent); transform-origin: center; }
+.work-mark i:nth-child(2) { animation-delay: 0.16s !important; }
+.work-mark i:nth-child(3) { animation-delay: 0.32s !important; }
+[data-kind="wait"] .work-mark i { height: 4px; animation: work-fade 1.4s ease-in-out infinite; }
+[data-kind="think"] .work-mark i { animation: work-breathe 1.6s ease-in-out infinite; animation-delay: 0s !important; }
+[data-kind="write"] .work-mark i { animation: work-wave 0.9s ease-in-out infinite; }
+[data-kind="work"] .work-mark i { animation: work-wave 0.5s ease-in-out infinite; }
+@keyframes work-fade { 0%, 100% { opacity: 1; } 50% { opacity: 0.2; } }
+@keyframes work-breathe { 0%, 100% { transform: scaleY(0.3); opacity: 0.5; } 50% { transform: none; opacity: 1; } }
+@keyframes work-wave { 0%, 100% { transform: none; } 50% { transform: scaleY(0.25); } }
+@keyframes work-run { from { left: -34%; } to { left: 100%; } }
+/* The button that opens the chat: it moves while the agent works, and it counts what is not read. */
+:is(#mode-agent, .side-rail-ico)[data-work] svg { color: var(--accent); animation: work-fade 1.3s ease-in-out infinite; }
+:is(#mode-agent, .side-rail-ico)[data-work="think"] svg { animation-duration: 2.2s; }
+:is(#mode-agent, .side-rail-ico)[data-work="work"] svg { animation-duration: 0.8s; }
+.side-rail-ico[data-unread]::before {
+  content: attr(data-unread); position: absolute; top: -5px; right: 0; min-width: 15px; height: 15px; border-radius: 8px;
+  background: var(--accent); color: var(--bg); font: 700 10px/15px var(--ui); text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  #chat-status::before, .work-mark i, .chat-tool.pending .chat-tool-status, :is(#mode-agent, .side-rail-ico)[data-work] svg { animation: none !important; }
+  #chat-status::before { width: 100%; background: var(--accent); }
 }
 #chat-input-row {
   display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--edge);

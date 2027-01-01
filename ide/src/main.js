@@ -3399,8 +3399,10 @@ let framed = null;            // where `frameCamera` put the camera: { position,
 function sizeViewport() {
   const pane = $("view-pane");
   const w = pane.clientWidth, h = pane.clientHeight;
+  if (!w || !h) return;                            // the drawer of a phone covers all of it
+  const ratio = Math.min(devicePixelRatio, 2);
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (framed && !cameraMoved()) frameCamera();     // a panel opened or closed
@@ -3408,6 +3410,10 @@ function sizeViewport() {
     staged.camera.aspect = w / h;
     staged.camera.updateProjectionMatrix();
   }
+  // A new size clears the canvas, and the browser paints before the next `tick`. Without a picture here
+  // the viewport goes blank at each step of a drag.
+  if (stagedOn && staged) renderer.render(staged.scene, staged.camera);
+  else renderer.render(scene, camera);
 }
 new ResizeObserver(sizeViewport).observe($("view-pane"));
 
@@ -7633,7 +7639,7 @@ const ideas = createIdeas({
     connection: await agentPanel.connection(briefOf(group, place), { path: displayName(group.handle.path), lintTier, branch: true }) })),
   stopAgent: (id) => branches.stop(id),
   changed: () => { ideasView.paint(); compareView?.refresh(); },
-  ended: (group, place) => { if (place.state !== "stopped") ideasView.tell(place); },
+  ended: (group, place) => { if (place.state !== "stopped") { ideasView.tell(place); agentPanel?.ready(); } },
 });
 const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-float"), host: {
   here: (group) => sameDesign(group.handle),
@@ -7696,7 +7702,8 @@ const agentPanel = installAgentPanel({
       try { await recorder.handBack(); } finally { historyPanel?.paint(); ideasView.paint(); }
     },
   },
-  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
+  tabs: () => [$("mode-agent"), document.querySelector('#side-rail [data-tab="chat"]')],
+  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0, working: () => ideas.working(),
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: showChat,
