@@ -1868,6 +1868,8 @@ class Env:
             params["normal"] = self._v3(self.eval(n.named["normal"]))
         if "axis" in n.named:
             params["axis"] = self._v3(self.eval(n.named["axis"]))
+        if "direction" in n.named:
+            params["direction"] = self._v3(self.eval(n.named["direction"]))
         # `facing:inward|outward` picks the inner-bore vs outer wall of a HOLLOW host — drives
         # both the mount chart (chart.py) and the finish selector (render). Set only when given,
         # so a direct-surface mount's own `facing:` (on the combinator) can act as the fallback.
@@ -1889,6 +1891,9 @@ class Env:
 
     def _call_tubular(self, n: A.Call):
         return self._surface_sel(n, "tubular")
+
+    def _call_wall(self, n: A.Call):
+        return self._surface_sel(n, "wall")
 
     # `cap on <solid> at:start|end` — the flat END cap of a profile-along-an-axis solid
     # (loft / open-rail sweep / sector revolve / extrude), named by CONSTRUCTION order,
@@ -8539,8 +8544,10 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
     kind = sel.get("kind")
     if kind == "planarplane":
         sel.update(plane(sel))
-    elif kind == "capplanes":
+    elif kind in ("capplanes", "wall"):
         sel["planes"] = [plane(p) for p in (sel.get("planes") or [])]
+        if "at" in sel:
+            sel["at"] = [mat.xform_point(p) for p in sel["at"]]
     elif kind == "lateral":
         sel["axis"] = mat.xform_dir(sel["axis"])
     elif kind == "tubular":
@@ -9081,6 +9088,17 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
                 # ANY hollow (boolean-cut OR `annulus`-extrude), no provenance handle needed.
                 facing = _fc.id if isinstance(_fc, A.Name) else "outward"
                 sel = {"kind": "lateral", "axis": ax, "shape": h, "facing": facing}
+            elif region == "wall":
+                way = node.named.get("direction")
+                host = env.eval(on)
+                pick = G.SurfaceSel("wall", host, {"direction": env._v3(env.eval(way))} if way else {})
+                ch = _chart.surface_chart(env, pick)
+                if not ch.charted:
+                    raise EvalError(f"E-CAP: cannot paint this face — {ch.reason}")
+                planes = [pl for pl in (_cap_plane(env, on, w) for w in ("start", "end")) if pl]
+                sel = {"kind": "wall", "planes": [{"point": p, "normal": n} for p, n in planes]}
+                if way:
+                    sel.update(_chart.wall_side(env, host, pick.params["direction"]))
             else:                                 # tubular: the wall of a swept tube
                 _fc = node.named.get("facing")
                 # `facing:inward` paints only the BORE wall of a HOLLOW (annulus-section) pipe —

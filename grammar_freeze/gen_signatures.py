@@ -93,6 +93,8 @@ HEADS = {
                   {"axis": ("(0, 0, 1)", "(1, 0, 0)"), "facing": None}),
     "tubular": ("let s = sweep(disc(0.1)) along segment((0, 0, 0), (1, 0, 0))\n  ", "", "", "on s",
                 _FACE, {"facing": None}),
+    "wall": ("let s = loft(quad(0.4, 0.2), quad(0.2, 0.1) |> move((0, 0, 1)))\n  ", "", "direction: (0, 1, 0)", "on s",
+             _FACE, {"direction": ("(0, 1, 0)", "(1, 0, 0)")}),
     "cap": ("part s = cyl(0.5, 1)\n  ", "", "at: end", "on s", _FACE, {"at": ("end", "start")}),
     "caps": ("part s = cyl(0.5, 1)\n  ", "", "", "on s",
              _WALL, {}),

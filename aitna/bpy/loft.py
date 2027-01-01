@@ -270,6 +270,98 @@ class Walk:
 
 
 # --------------------------------------------------------------------------- #
+#  The sides of a wall                                                        #
+# --------------------------------------------------------------------------- #
+_SAME_WAY = 1.0 - 1e-9         # the cosine between two pieces that run on with no corner
+
+
+def _sides(row, steps):
+    """The breaks between the sides of the closed outline `row`, as indices of its samples. A side
+    is a straight part, or a run of curved pieces that go on with no corner."""
+    at, ends, long = 0, [], []
+    for pc, n in zip(row, steps):
+        at += n
+        if _curve.piece_length(pc) > JOINT_EPS:
+            long.append(pc)
+            ends.append(at)
+    out = []
+    for i, pc in enumerate(long):
+        last = i == len(long) - 1
+        nxt = long[0 if last else i + 1]
+        a = _shade.unit(_curve.piece_deriv(pc, 1.0))
+        b = _shade.unit(_curve.piece_deriv(nxt, 0.0))
+        on = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > _SAME_WAY
+        if not (on and isinstance(pc, G.Line) == isinstance(nxt, G.Line)):
+            out.append(0 if last else ends[i])
+    return sorted(out)
+
+
+def side_toward(row, steps, way):
+    """The side of the closed outline `row` that the ray from its middle along `way` meets, as
+    `(u0, u1, k0, k1)`: a range of the arc length and the samples at its two ends. A sentence says
+    why there is none. The middle is the
+    centroid of the area, and the ray lies in the plane of the outline. `u1` can be over 1, past the
+    start of the outline."""
+    pts = _curve.sample_pieces(row, steps)
+    n = len(pts) - 1
+    o = pts[0]
+    sub = lambda p, q: (p[0] - q[0], p[1] - q[1], p[2] - q[2])                     # noqa: E731
+    dot = lambda p, q: p[0] * q[0] + p[1] * q[1] + p[2] * q[2]                     # noqa: E731
+    cross = lambda p, q: (p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2],    # noqa: E731
+                          p[0] * q[1] - p[1] * q[0])
+    nx = ny = nz = 0.0
+    for k in range(n):
+        c = cross(sub(pts[k], o), sub(pts[k + 1], o))
+        nx, ny, nz = nx + c[0], ny + c[1], nz + c[2]
+    N = _shade.unit((nx, ny, nz))
+    area, mid = 0.0, (0.0, 0.0, 0.0)
+    for k in range(n):
+        p, q = sub(pts[k], o), sub(pts[k + 1], o)
+        w = dot(cross(p, q), N)
+        area += w
+        mid = (mid[0] + w * (p[0] + q[0]), mid[1] + w * (p[1] + q[1]), mid[2] + w * (p[2] + q[2]))
+    mid = (o[0] + mid[0] / (3.0 * area), o[1] + mid[1] / (3.0 * area), o[2] + mid[2] / (3.0 * area))
+    way = _shade.unit(way)
+    up = dot(way, N)
+    way = (way[0] - up * N[0], way[1] - up * N[1], way[2] - up * N[2])
+    if dot(way, way) < 1e-12:
+        return ("`direction:` runs along this loft, and the sides of its wall stand round it. Give a "
+                "direction that points out to one side; `cap(at: end) on` the loft is its end")
+    way = _shade.unit(way)
+    left = cross(N, way)
+    lens = [math.dist(pts[k], pts[k + 1]) for k in range(n)]
+    total = sum(lens)
+    best, hit, acc = None, 0.0, 0.0
+    for k in range(n):
+        p, q = sub(pts[k], mid), sub(pts[k + 1], mid)
+        a, b = dot(p, left), dot(q, left)
+        if a <= 0.0 < b:                               # the outline runs round N, so this is a way out
+            f = a / (a - b)
+            far = dot(p, way) + (dot(q, way) - dot(p, way)) * f
+            if far > 0.0 and (best is None or far < best):
+                best, hit = far, (acc + lens[k] * f) / total
+        acc += lens[k]
+    if best is None:
+        return ("the middle of this section lies outside its outline, and no side lies along "
+                "`direction:`. Use a place on the whole wall, `wall on s @ (u, v)`")
+    breaks = _sides(row, steps)
+    if not breaks:
+        return ("the wall of this loft has no corner, so it is ONE side all round. Leave out "
+                "`direction:`")
+    at, acc = [0.0], 0.0
+    for d in lens:
+        acc += d
+        at.append(acc / total)
+    us = [at[k] for k in breaks]
+    if any(abs(hit - u) < 1e-6 or abs(hit - u) > 1.0 - 1e-6 for u in us):
+        return "`direction:` points at the corner between two sides. Turn it to one of them"
+    j = sum(1 for u in us if u < hit)
+    k0, u0 = (breaks[j - 1], us[j - 1]) if j else (breaks[-1] - n, us[-1] - 1.0)
+    k1, u1 = (breaks[j], us[j]) if j < len(us) else (breaks[0] + n, us[0] + 1.0)
+    return u0, u1, k0, k1
+
+
+# --------------------------------------------------------------------------- #
 #  The outline of one section                                                 #
 # --------------------------------------------------------------------------- #
 

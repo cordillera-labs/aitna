@@ -112,6 +112,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("thicken", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a surface and one thickness: `s |> thicken(0.04)`", either: &[], distances: &["1", "thickness"] }),
     ("tubular", Signature { operands: &[], options: &["facing"], clauses: &["on"], blocks: &[], form: "`tubular on s`", either: &[], distances: &[] }),
     ("turns", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `turns(x)`", either: &[], distances: &[] }),
+    ("wall", Signature { operands: &[], options: &["direction"], clauses: &["on"], blocks: &[], form: "`wall on s` or `wall(direction: (0, 1, 0)) on s`", either: &[], distances: &[] }),
     ("weld", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[], distances: &["fillet"] }),
 ];
 
@@ -397,6 +398,11 @@ pub(crate) static SLOT_SORTS: &[(&str, &str, char)] = &[
     ("tubular", "direction", 'v'),
     ("tubular", "on", 's'),
     ("tubular", "0", 's'),
+    ("wall", "normal", 'v'),
+    ("wall", "axis", 'v'),
+    ("wall", "direction", 'v'),
+    ("wall", "on", 's'),
+    ("wall", "0", 's'),
     ("weld", "fillet", 'n'),
 ];
 
@@ -513,7 +519,7 @@ pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
 
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
-pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "length", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "length", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns", "wall"];
 
 /// `vocab.RESIZES`, sorted.
 #[rustfmt::skip]

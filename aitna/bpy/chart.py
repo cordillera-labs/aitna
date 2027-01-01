@@ -2028,6 +2028,70 @@ def _loft_ribbon(ev, loft):
                  metric_reason="a loft is generally warped — use `spread`")
 
 
+_OTHER_WALL = {"cyl": "`cylindrical on` it", "cone": "`conical on` it", "sphere": "`spherical on` it",
+               "prism": "`planar(normal: …) on` it, which names one flat side"}
+
+
+def _wall_on_loft(ev, host, way=None):
+    """`wall on <loft>`: the side of a solid loft, all round between its two end caps. `u` is the
+    fraction of the arc length of the first section, and `v` runs from the first section to the
+    last one. With `direction:`, the one side that a ray from the middle of the first section
+    meets; `u` and `v` then run over that side alone (op-sem §3.8)."""
+    base, mat = _peel_xf(host)
+    if not isinstance(base, (G.Loft, G.LoftN)):
+        say = ("`tubular on` it" if isinstance(base, G.Sweep) else
+               _OTHER_WALL.get(base.kind) if isinstance(base, G.Prim) else None)
+        return _uncharted("`wall` needs the solid of one `loft`" +
+                          (f"; for this body write {say}" if say else ""))
+    sections = base.sections if isinstance(base, G.LoftN) else [base.a, base.b]
+    if not _loft.capped(sections):
+        return _uncharted("this `loft` joins outlines, so it is a surface already: mount on the "
+                          "loft itself, without `wall`")
+    ch = surface_chart(ev, base)
+    if ch.charted and way is not None:
+        got = _loft.side_toward(*_wall_outline(base), way)
+        if isinstance(got, str):
+            return _uncharted(got)
+        ch = _subrange(ch, G.SubSurf(None, got[0], got[1], 0.0, 1.0))
+    return ch.transformed(mat) if ch.charted and not mat_is_identity(mat) else ch
+
+
+def wall_side(ev, host, way):
+    """The facets of the wall of a loft, and the columns of them on the side toward `way`:
+    `{"cols": n, "at": [...], "side": [k0, k1]}`. Node `i * (n + 1) + k` is sample `k` of row `i`.
+    None where `wall(direction: way) on host` has no chart."""
+    if not surface_chart(ev, G.SurfaceSel("wall", host, {"direction": way})).charted:
+        return None
+    base, mat = _peel_xf(host)
+    row, steps = _wall_outline(base)
+    _u0, _u1, k0, k1 = _loft.side_toward(row, steps, way)
+    ch, pts = surface_chart(ev, base), _curve.sample_pieces(row, steps)
+    lens = [math.dist(p, q) for p, q in zip(pts, pts[1:])]
+    total, us, acc = sum(lens), [0.0], 0.0
+    for d in lens:
+        acc += d
+        us.append(acc / total)
+    rows = 1 if isinstance(base, G.Loft) else \
+        (len(base.curves) - 1) * (1 if base.ruled else _loft.STEPS)
+    return {"cols": len(lens), "side": [k0, k1],
+            "at": [mat.xform_point(ch.sample(u if k < len(lens) else 0.0, i / rows)[0])
+                   for i in range(rows + 1) for k, u in enumerate(us)]}
+
+
+def _wall_outline(loft):
+    """The pieces of the first section of `loft` that is not a point, and the sample count of each."""
+    if isinstance(loft, G.LoftN):
+        rows = _loft.section_samples(loft.curves)
+        row = next(c for c, r in zip(loft.curves, rows) if _loft.kind(r) != "point")
+        return row, _loft._span_steps(loft.curves, _curve.canonical_steps)
+    for s in (loft.a, loft.b):
+        got = _loft.rounded(s) or _loft.section(s)
+        row = _curve.transform_pieces(*got)
+        if _loft.kind(_curve.sample_pieces(row)) != "point":
+            break
+    return row, [_curve.canonical_steps(pc) for pc in row]
+
+
 def is_solid_loft(geo):
     """A loft of three or more FILLED sections: a solid, so `@ center` is its centroid."""
     base = _peel_xf(geo)[0]
@@ -2126,6 +2190,8 @@ def surface_chart(ev, geo, facing="outward"):
             return _spherical_on_solid(ev, geo.host, fc)
         if geo.kind == "tubular":
             return _tubular_on_sweep(ev, geo.host, fc)
+        if geo.kind == "wall":
+            return _wall_on_loft(ev, geo.host, geo.params.get("direction"))
         return _uncharted(f"unknown surface selector {geo.kind}")
     if isinstance(geo, G.Prim):
         if geo.kind in vocab.SURFACE_PRIM_KINDS:

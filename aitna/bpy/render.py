@@ -2047,6 +2047,33 @@ def _authored_runs(finishes):
             for run in runs for j in range(len(run))]
 
 
+def _polys_on_wall(obj, sel, caps):
+    """The polygons of the wall of a loft: all that are not on the planes of its two ends. With a
+    `side`, those whose middle is nearest to a facet of that side. Rust twin: `finish.rs::on_wall`."""
+    polys = [p for p in obj.data.polygons if p.index not in caps]
+    if "side" not in sel:
+        return {p.index for p in polys}
+    n, at = sel["cols"], np.asarray(sel["at"], dtype=float).reshape(-1, sel["cols"] + 1, 3)
+    k0, k1 = sel["side"]
+    a, b, c, d = at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]
+    tris = np.stack([np.stack([a, b, c], 2), np.stack([a, c, d], 2)], 2).reshape(-1, 3, 3)
+    column = np.repeat(np.tile(np.arange(n), len(at) - 1), 2)
+    o, e, f = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+    ee, ef, ff = (e * e).sum(1), (e * f).sum(1), (f * f).sum(1)
+    den = np.maximum(ee * ff - ef * ef, 1e-300)
+    out = set()
+    for p in polys:
+        q = np.array(p.center) - o
+        qe, qf = (q * e).sum(1), (q * f).sum(1)
+        u = np.clip((ff * qe - ef * qf) / den, 0.0, 1.0)
+        v = np.clip((ee * qf - ef * qe) / den, 0.0, 1.0 - u)
+        far = ((q - e * u[:, None] - f * v[:, None]) ** 2).sum(1)
+        k = int(column[int(far.argmin())])
+        if k0 <= k < k1 or k0 <= k - n < k1 or k0 <= k + n < k1:
+            out.add(p.index)
+    return out
+
+
 def _select_polys(obj, sel, bdir=None, part=None):
     """A region selector descriptor → the set of matching polygon indices on `obj`.
     `part` is the geometry that `obj` shows, where the caller knows it."""
@@ -2067,11 +2094,11 @@ def _select_polys(obj, sel, bdir=None, part=None):
         return polys
     if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
         return _polys_on_plane(obj, sel["point"], sel["normal"])
-    if kind == "capplanes":                         # `cap on X at:…` / `caps X` — end cap(s)
+    if kind in ("capplanes", "wall"):               # `cap on X at:…` / `caps X` — end cap(s)
         out = set()
         for pl in sel.get("planes") or []:
             out |= _polys_on_plane(obj, pl["point"], pl["normal"])
-        return out
+        return out if kind == "capplanes" else _polys_on_wall(obj, sel, out)
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
 
 
@@ -2131,7 +2158,7 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         if not idxs:
             return False
         subk = sel.get("kind") if isinstance(sel, dict) else None
-        if subk == "tubular":                       # a tube needs rail arc-length — defer
+        if subk in ("tubular", "wall"):             # a tube needs rail arc-length — defer
             return False
         face_loops = [(i, list(polys[i].loop_indices)) for i in idxs]
         allco = [verts[loops[li].vertex_index].co for _, lis in face_loops for li in lis]

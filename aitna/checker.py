@@ -5341,7 +5341,7 @@ class Checker:
 
     _PATH_ANCHOR_HEADS = ("segment", "polyline", "catmull", "arc", "circle",
                           "rect", "elbow", "path")
-    _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular")
+    _SURF_ANCHOR_HEADS = ("planar", "cylindrical", "spherical", "tubular", "wall")
 
     def _anchor_decl_sort(self, expr, dm):
         """Best-effort syntactic SORT of an anchor declaration's expr — the
@@ -9231,7 +9231,8 @@ class Checker:
             host = e.clause_expr.get("on")
             self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
             for p in e.pos: self.infer(p)
-            what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
+            what = {"tubular": "the wall of a swept tube", "wall": "the wall of a `loft` of filled sections"}.get(
+                h, "a curved face of a Solid")
             if host is not None:
                 ht = self.infer(host)
                 if ht.sort not in (SOLID, "Any", EMPTY):
