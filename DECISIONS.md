@@ -7003,6 +7003,8 @@ can't, or shouldn't render because they are mathematically incoherent." And: "ye
   one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
   two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
   slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **The review searches each pair, and the samples are its starts** (2027-01-01). RESEARCH, "A search down the distance of two parts", has the
+  numbers. What it finds in a set is `W-CLASH`, and outside the sets `I-REACH`. It only ADDS poses, and each pose takes the same test as a sample.
 - **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
   with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
 - **A model with no set is tested as before.** So a new model loses no test, and no golden moved.

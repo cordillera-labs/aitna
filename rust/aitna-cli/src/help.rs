@@ -101,7 +101,8 @@ usage: aitna review [--tier TIER] [--params JSON] [options] <file.aitna or direc
                            mechanism  also each joint over its full range
                            off        no review
   --params JSON          review a variant, or a pose
-  --clash-samples N[,M]  poses of an animation, and of the range of the joints. The default is 12,64
+  --clash-samples N[,M[,W]]  poses of an animation, and of the range of the joints, and the work of
+                         the search for each two parts (0 is no search). The default is 12,64,10000
   --clash-ceiling V      the most work for a collision, as a count of contact triangles
   --list-reach           the pairs of `I-REACH`, one entry for each two joints
   --timings[=PATH]       the time of each stage, as JSON, on stderr or in PATH
