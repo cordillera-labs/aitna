@@ -62,14 +62,20 @@ use serde_json::Value;
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 // surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
-// v9 (the travel rail of a copy, AF-39): the geometry of a part on the carriage of a posed
-// instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
-// `rail_uneven`. MAJOR because an 8.x reader ignores the keys and rolls the carriage of a
-// turned copy wrongly, with no message. v9 also has the mark kind `region`, a decal of any flat
-// shape, which an 8.x reader draws as a rectangle.
-// The owner of a finish target is the id of the part (AF-431), which `AssetIR::migrate` writes,
-// and `domain` of a joint that a formula drives holds the exact range (AF-433).
-// An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant.
+// v9 is MAJOR because an 8.x reader ignores the new keys, draws the file wrong and gives no message.
+// An 8.x wire IS a 9.0 wire under a new header, but for the owner of a finish target.
+// - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
+//   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
+//   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
+// - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
+//   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
+//   each copy by the direction of the first one.
+// - The owner of a finish target is the id of the part (AF-431): it had another spelling for a
+//   shape inside a shape. `AssetIR::migrate` repairs that.
+// - `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
+// - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
+// - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
+//   reader puts the follower at a wrong place of the curve.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -80,7 +86,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
-/// 9.0: BREAKING — the travel rail of a copy, and a decal of any flat shape, above.
+/// 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
@@ -645,9 +651,23 @@ pub struct AssetIR {
     /// emitted before the overlay existed, and the overlay takes NO wire minor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_records: Vec<InstanceRecord>,
+    /// The pose of each copy of the arrays and of each instance, for the finishes of a shape
+    /// that a parent instances (AF-235). It is no part of the wire.
+    #[serde(skip)]
+    pub(crate) copy_frames: Unwired<Vec<(String, crate::mat4::Mat4)>>,
     /// Not wire data. The params that an instance animates itself.
     #[serde(skip)]
     pub(crate) clocks: Vec<crate::anim::Clock>,
+}
+
+/// A value beside the wire: two assets with one wire are equal, whatever it holds.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Unwired<T>(pub(crate) T);
+
+impl<T> PartialEq for Unwired<T> {
+    fn eq(&self, _: &Unwired<T>) -> bool {
+        true
+    }
 }
 
 /// `param_values` on the wire (`exactnum::param_wire`).
@@ -714,8 +734,8 @@ impl AssetIR {
     /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, 8.0 only added to the patterns, and an 8.x wire poses under the 9.0 law as it
-    /// did before. A 3.x wire takes the 4.0 changes first:
+    /// `LoftN`, 8.0 only added to the patterns, an 8.x wire poses under the 9.0 law as it did
+    /// before, and its finish regions keep their form. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each

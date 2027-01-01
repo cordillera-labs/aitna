@@ -2956,10 +2956,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
 
         for i in targets {
             let mesh = parts[i].mesh;
-            let copies = crate::finish::copy_of(parts[i].name, parts[i].geo, mesh, owner);
-            let each = crate::finish::planar_of_list(f, &copies, mesh);
-            let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
+            let idxs = match resolve(mesh, &geos[i], kind, &selector) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].name.to_string()).or_insert(why);
@@ -2977,8 +2974,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
                 }
                 continue;
             }
-            // a list means the face of each copy, so more than one face is no surprise
-            if subkind == "planarplane" && !of_list {
+            if subkind == "planarplane" {
                 ambiguous = ambiguous.max(face_components(mesh, &idxs));
             }
             painted += idxs.len();
@@ -2995,7 +2991,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
         let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
         if named.len() > 1 {
             // a run of copies has the name of the array and the part, `bank__body`
-            sub = without_copy_index(&named[0]);
+            sub = without_copy_index(&sel["of"].as_str().map_or_else(|| named[0].clone(), export_name));
         }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
@@ -3064,17 +3060,24 @@ fn without_copy_index(name: &str) -> String {
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
 /// owner only, and no owner comes two times (a second finish on the same faces starts again at
-/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
+/// the first copy). The copies of a run differ in the direction too, and their selector then
+/// names the target of the finish in `of` (AF-235). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let of = |f: &'f serde_json::Value| {
+        f["target"][2]["of"].as_str().map(|o| without_copy_index(&crate::finish::export_name(o)))
+    };
     let bare = |f: &'f serde_json::Value| {
         let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
         let bare = without_copy_index(&own);
         (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
     };
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
-        bare(a).is_some_and(|n| Some(n) == bare(b))
-            && a["target"][2] == b["target"][2]
+        let one = match (of(a), of(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => bare(a).is_some_and(|n| Some(n) == bare(b)) && a["target"][2] == b["target"][2],
+        };
+        one
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
