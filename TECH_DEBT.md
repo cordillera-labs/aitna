@@ -3199,7 +3199,7 @@ The normal of the sides is exact now, and the floor of a relief goes round a cor
 the corner. This has two effects.
 
 - **A raised plate has a small chamfer at a sharp corner**, because one cell spans it. The chamfer is smaller than one cell.
-- **2 to 3 of 1800 random programs with a mark on `tubular on` a body stop** with "boolean operand b self-intersects". They have steep corners and a mark
+- **1 of 1000 random programs with a mark on `tubular on` a body stops** with "boolean operand b self-intersects". They have steep corners and a mark
   that is large in relation to its side. The export stops, so nothing is wrong in silence.
 
 **Exit:** the lines that divide the cells of a relief include the corners of the body.
