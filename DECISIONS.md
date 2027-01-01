@@ -2550,6 +2550,8 @@ row, the overlap of parts that are not neighbours on the rail.
   a step of the rail. No crossing: the plain skin, bit for bit. A crossing of two neighbour steps: the
   refusal of the entry below. Each other crossing: the realizer cuts the rail into the longest runs with
   no crossing inside (`sweep_law.py::runs`, `sweep_law.rs`), closes each run with two caps, and unites them.
+  A cap can cross the walls of its own run at a sharp corner. Then the realizer halves the run, and where one
+  step is left that crosses itself, it refuses the sweep.
 - **The condition is a watertight mesh.** After the rounding to f32, each edge has its opposite. Measured
   on 240 coils, knots and flat loops, with five profiles and with `scale:` and `twist:`, alone and after a
   `∪`, `∖` and `∩` with a cube: each result is watertight, and both kernels give one volume.

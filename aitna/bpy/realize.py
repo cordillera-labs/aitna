@@ -1031,18 +1031,18 @@ def _crossing_faces(bm, seams=False, touch=0.0):
     """The pairs of faces `(i, j)`, `i < j`, that cross. The BVH self-overlap is the BROADPHASE
     only: the exact `_tri_crosses` predicate decides each pair that it reports, so a tube that
     merely touches itself is not a crossing. Each quad splits exactly as the Rust port splits it
-    (`_face_triangles`), so both sides decide the same triangles. `seams` takes the vertices at one
-    position as ONE vertex, so that the two sides of a seam are neighbours (AF-280;
-    `csg.rs::self_crosses_at_seams`)."""
+    (`_face_triangles`), so both sides decide the same triangles. Two triangles with a common vertex do
+    not cross. `seams` takes the vertices at one position as ONE vertex, so that the two sides of a
+    seam are neighbours (AF-280; `csg.rs::self_crosses_at_seams`)."""
     bm.faces.ensure_lookup_table()
     if len(bm.faces) < 4:
         return
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
-    fan = [_face_triangles(f) for f in bm.faces]
-    fv = [{tuple(v.co) if seams else v for v in f.verts} for f in bm.faces]
+    fan = [[([f.verts[k].co.copy() for k in t], {tuple(f.verts[k].co) if seams else f.verts[k] for k in t})
+            for t in _face_corners(f)] for f in bm.faces]
     for i, j in tree.overlap(tree):
-        if i < j and not fv[i] & fv[j] and any(_tri_crosses(a, b, touch) for a in fan[i] for b in fan[j]):
+        if i < j and any(not u & v and _tri_crosses(a, b, touch) for a, u in fan[i] for b, v in fan[j]):
             yield i, j
 
 
@@ -1136,8 +1136,9 @@ def _covered(bm, ends, caps, ring, closed, folds, rail_pts):
     if any(j - i < 2 or closed and j - i == n - 1 for i, j in crossed) or folds():
         _refuse_fold(rail_pts)
     bm.faces.ensure_lookup_table()
-    pieces = []
-    for start, end in _law.runs(crossed, n):
+    pieces, left = [], _law.runs(crossed, n)[::-1]
+    while left:
+        start, end = left.pop()
         piece, own = bmesh.new(), {}
         uv, uv_of = piece.loops.layers.uv.new("UVMap"), bm.loops.layers.uv["UVMap"]
 
@@ -1153,7 +1154,15 @@ def _covered(bm, ends, caps, ring, closed, folds, rail_pts):
             if (r := ring(end)) is not None:
                 face([r[i] for i in cap])
         bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
-        pieces.append(_obj_from_bm(piece, "sweep_run"))
+        if not any(True for _ in _crossing_faces(piece, touch=_TOUCH_REL * size)):
+            pieces.append(_obj_from_bm(piece, "sweep_run"))
+            continue
+        piece.free()
+        if end - start == 1:
+            _refuse_fold(rail_pts)
+        # a cap can cross the walls of its own run at a sharp corner: halve such a run
+        mid = start + (end - start) // 2
+        left += [(mid, end), (start, mid)]
     whole = _union_closed(pieces)
     out = bmesh.new()
     out.from_mesh(whole.data)

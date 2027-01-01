@@ -638,9 +638,12 @@ fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Opt
     if crossed.iter().any(|&(i, j)| j - i < 2 || (w.closed && j - i == n - 1)) || folds() {
         return Err(fold_error(rail));
     }
-    let pieces: Vec<Mesh> = sweep_law::runs(&crossed, n)
-        .into_iter()
-        .map(|run| {
+    // a cap can cross the walls of its own run at a sharp corner: halve such a run
+    let mut left = sweep_law::runs(&crossed, n);
+    left.reverse();
+    let mut pieces = Vec::new();
+    while let Some(run) = left.pop() {
+        let piece = {
             let first = if run.start == 0 { 0 } else { w.ends[run.start - 1] };
             let mut m = Mesh { tris: w.mesh.tris[first..w.ends[run.end - 1]].to_vec(), ..Mesh::new() };
             m.pos.clone_from(&w.mesh.pos);
@@ -654,8 +657,16 @@ fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Opt
             }
             m.recalc_normals();
             m
-        })
-        .collect();
+        };
+        if !crate::csg::self_crosses(&piece) {
+            pieces.push(piece);
+        } else if run.len() > 1 {
+            let mid = run.start + run.len() / 2;
+            left.extend([mid..run.end, run.start..mid]);
+        } else {
+            return Err(fold_error(rail));
+        }
+    }
     let mut out = crate::csg::union_in_kernel(&pieces)?;
     out.field.clone_from(&w.mesh.field);
     Ok(Some(out))

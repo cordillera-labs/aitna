@@ -436,7 +436,7 @@ mod tests {
         let crossed = (0..6).map(|i| (i, i + 4)).collect();
         assert_eq!(runs(&crossed, 10), [0..4, 4..8, 8..10]);
         assert_eq!(runs(&[(2, 7)].into(), 10), [0..7, 7..10]);
-        assert_eq!(runs(&[].into(), 10), [0..10]);
+        assert_eq!(runs(&[].into(), 10), vec![0..10; 1]);
     }
 
     #[test]
