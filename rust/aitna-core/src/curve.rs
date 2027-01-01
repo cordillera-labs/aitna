@@ -602,7 +602,11 @@ pub fn piece_stationary(pc: &Piece, n: Vec3) -> Vec<f64> {
                 let phi = libm::atan2(cv, cu);
                 let span = a1 - a0;
                 if span != 0.0 {
-                    for kk in -2..=2 {
+                    // each turn that the piece has. More than eight turns only repeat the points
+                    let turn = 2.0 * std::f64::consts::PI;
+                    let first = ((a0.min(*a1) - phi) / turn).floor() as i64 - 1;
+                    let last = (((a0.max(*a1) - phi) / turn).ceil() as i64).min(first + 9);
+                    for kk in first..=last {
                         for base in [phi, phi + std::f64::consts::PI] {
                             let th = base + (kk as f64) * 2.0 * std::f64::consts::PI;
                             let tt = (th - a0) / span;

@@ -748,7 +748,11 @@ def piece_stationary(pc, n):
             phi = fmath.atan2(cv, cu)
             span = pc.a1 - pc.a0
             if span != 0.0:
-                for kk in range(-2, 3):
+                # each turn that the piece has. More than eight turns only repeat the points
+                turn = 2.0 * math.pi
+                first = math.floor((min(pc.a0, pc.a1) - phi) / turn) - 1
+                last = min(math.ceil((max(pc.a0, pc.a1) - phi) / turn), first + 9)
+                for kk in range(first, last + 1):
                     for base in (phi, phi + math.pi):
                         th = base + kk * 2.0 * math.pi
                         tt = (th - pc.a0) / span
