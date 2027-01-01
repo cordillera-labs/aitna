@@ -7116,6 +7116,51 @@ def test_wall_cuts():
             bm.free()
             (PASS if ok and abs(got - want) < 1e-5 * want else FAIL).append(
                 f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
+    # A cut of some edges can end at an edge that stays sharp (AF-482). `low` has the upright edges
+    # of a bar or of a slot, and `high` is the same solid over the whole height, so each section of
+    # `low` is one of `high` or one of the plain hub, and that gives the volume.
+    def volume(part):
+        bm, ok = build(part)
+        got = bm.calc_volume(signed=True)
+        bm.free()
+        return got, ok
+    hub = volume("cyl(0.1, 0.2)")[0]
+    bar = "(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {})) |> move((0.15, 0, 0))))".format
+    slot = "(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, {})) |> move((0.1, 0, 0))))".format
+    for low, high, part in ((bar(0.12), bar(0.2), 0.6), (slot(0.08), slot(0.3), 0.4)):
+        for op in ("bevel", "round"):
+            for w in (0.003, 0.012, 0.02):
+                (got, a), (tall, b) = (volume(
+                    f"{s} |> {op}(edges({s}, direction: (0, 0, 1)), radius: {w})") for s in (low, high))
+                want = (1.0 - part) * hub + part * tall
+                (PASS if a and b and abs(got - want) < 1e-6 * want else FAIL).append(
+                    f"{op}({w}) of the upright edges of {low}: {a}, {b}, volume {got}, want {want}")
+    # a cut of a selection has its width along the whole round wall, past the first facet: the volume
+    # comes from the outline by hand (`wall_cuts.rs` holds the derivation)
+    flat = "(cyl(0.1, 0.2) ∖ box((0.06, -0.2, -0.2), (0.2, 0.2, 0.2)))"
+    got, ok = volume(f"{flat} |> bevel(edges({flat}, direction: (0, 0, 1)), radius: 0.015)")
+    (PASS if ok and abs(got - 0.005336977) < 2e-9 else FAIL).append(
+        f"a cut past the first facet: {ok}, volume {got}, want 0.005336977")
+    # two posts of one height: the cuts between them end in a notch of the flat base, and no part of
+    # the base lies double
+    posts = "(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.12, 0, 0))))"
+    for op in ("bevel", "round"):
+        bm, ok = build(f"{posts} |> {op}(edges({posts}, direction: (0, 0, 1)), radius: 0.02)")
+        base = [f for f in bm.faces if all(abs(v.co.z + 0.1) < 1e-6 for v in f.verts)]
+        down = sum(f.calc_area() for f in base if f.normal.z < 0.0)
+        up = sum(f.calc_area() for f in base if f.normal.z > 0.0)
+        bm.free()
+        (PASS if ok and down > 0.05 and up < 1e-9 else FAIL).append(
+            f"{op} between two posts: the base has {down} and {up} the other way round, {ok}")
+    # two walls that stop at different places on one sharp edge, and two cuts in one face
+    for solid, w, want, whole in (
+            ("(cyl(0.1087, 0.3225) ∖ (cone(0.1254, 0.2149) |> move((0.0223, -0.006, 0.0451))))",
+             0.0037, 0.00872465, True),
+            ("(cube((0.333, 0.0972, 0.1418)) ∪ (cyl(0.0747, 0.1237) |> move((-0.078, -0.0578, -0.0014))))",
+             0.0105, 0.00582732, False)):
+        got, ok = volume(f"{solid} |> bevel(edges({solid}, normal: (0, 0, 1)), radius: {w})")
+        (PASS if ok == whole and not Rz.WIDE_CUTS and abs(got - want) < 1e-5 * want else FAIL).append(
+            f"bevel({w}) of {solid}: {ok}, volume {got}, want {want}")
     r, half, step = 0.1, 0.025, math.pi / 24
     seam = math.asin(half / r)
 
@@ -7346,35 +7391,32 @@ def test_edge_selectors():
         objs, _ = Rnd.build(Rnd.PROGRAM, {})
         return [a["msg"] for a in Rnd.geo_review(Rnd.main_shape(Rnd.PROGRAM), src, objs, "standard")
                 if a["code"] == code]
-    # W-CUT-WIDE names the largest width that fits beside the hole (AF-216)
+    # a cut that is wider than the wall beside a hole gets the width that fits, with a selector
+    # (AF-216) and without one
     hole = "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))"
-    for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "0.1492"),
-                      ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "0.1492"),
+    for cut, fits in (("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", "built 0.1492"),
+                      ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", "built 0.1492"),
                       ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
-                      ("bevel(0.05)", None), ("bevel(0.04)", None)):
-        got = advisory("W-CUT-WIDE", hole, cut)
-        (PASS if len(got) == (fits is not None) and all(fits in m for m in got) else FAIL).append(
-            f"{cut}: the review says that {fits} fits: {got}")
-    # a cut of all the edges: the hole has a bevel too, and the kernel builds the width that fits
-    got = advisory("W-CUT-NARROW", hole, "bevel(0.05)") + advisory("W-CUT-NARROW", hole, "bevel(0.04)")
-    (PASS if len(got) == 1 and "built 0.0411" in got[0] and "has no room for more" in got[0]
-     else FAIL).append(f"a cut that is too wide beside a hole: {got}")
-    # W-CUT-WIDE on a face with one outline (AF-312): the corner of a low bar is 0.0009 from the
-    # end of a facet of the hub. A cut of all the edges moves the outline of the whole hub. A cut
-    # of the edges along Z alone ends at edges that stay sharp, and the old rule holds there. The
-    # two repairs of the message are silent.
-    each = ("(cyl(0.1, 0.2) |> round(0.01)) ∪ "
-            "(cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))")
+                      ("bevel(0.05)", "built 0.0411"),  # the hole has a bevel too
+                      ("bevel(0.04)", None)):
+        got = advisory("W-CUT-NARROW", hole, cut) + advisory("W-CUT-WIDE", hole, cut)
+        (PASS if len(got) == (fits is not None)
+         and all(fits in m and "has no room for more" in m for m in got) else FAIL).append(
+            f"{cut}: the review says that it is {fits}: {got}")
+    # A selected cut that ends at an edge that stays sharp has its whole width (AF-482): the corner
+    # of a low bar is 0.0009 from the end of a facet of the hub. W-CUT-WIDE stays where the new
+    # outline has no answer: the wall of a ball that goes round the end of a face of a block.
+    low = "cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, 0)))"
     along_z = "round(edges(s, direction: (0, 0, 1)), radius: {})".format
-    for h, cut, fold in ((0.12, along_z(0.01), True), (0.12, along_z(0.00091), True),
-                         (0.12, along_z(0.00089), False), (0.2, "round(0.01)", False),
-                         (0.12, "round(0.01)", False),
-                         (None, "move((0, 0, 0))", False)):
-        got = advisory("W-CUT-WIDE", each if h is None else
-                       f"cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))", cut)
+    ball = "cube((0.0742, 0.0722, 0.0513)) ∪ (sphere(0.0732) |> move((0.0125, -0.0572, 0.0299)))"
+    for s, cut, fold in ((low, along_z(0.01), False), (low, along_z(0.02), False),
+                         (low, along_z(0.00091), False), (low, "round(0.01)", False),
+                         (low.replace("0.12", "0.2"), "round(0.01)", False),
+                         (ball, "bevel(0.0102)", True)):
+        got = advisory("W-CUT-WIDE", s, cut) + ([] if fold else advisory("W-CUT-NARROW", s, cut))
         (PASS if len(got) == fold and all(
-            "corner at (0.0968, " in m and "room for 0.000899" in m for m in got) else FAIL).append(
-            f"a bar {h} high, {cut}: the review says {got}")
+            "corner at (-0.0371, -0.0361, -0.0192)" in m and "room for 0.0004499" in m
+            for m in got) else FAIL).append(f"{cut} of {s}: the review says {got}")
     # W-CUT-NARROW: the width that is built, and where the limit is (AF-393)
     slab, kernel = "cube((1, 1, 0.06))", "The kernel causes"
     edge = "the edge at (-0.5, -0.5, 0) is only 0.06000 long"
