@@ -3050,7 +3050,7 @@ class Env:
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
-        PLACEMENT (R18): a stamper copy, an `attach` seat or an instance pose.
+        PLACEMENT (R18): a stamper copy, an `attach` seat, an `align` or an instance pose.
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
@@ -3554,7 +3554,8 @@ class Env:
                             "`part @ center`); for a plain translate use `move`")
         src = self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         mat = self._frame_mat(tgt) @ self._frame_inv(src)
-        return self._apply_mat(subj, mat)
+        # it puts a finished solid into a frame, so the grain goes along (AF-492)
+        return self._apply_mat(subj, mat, place=True)
 
     def _xf_scale(self, subj, call):
         v = self.eval(call.pos[0])

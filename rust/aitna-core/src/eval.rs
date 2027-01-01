@@ -4575,7 +4575,8 @@ impl<'a> Env<'a> {
                 // `+0.0`. Spell both matrices out and multiply, in this order.
                 let src = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
                 let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
-                Ok(apply_mat(subj, mat))
+                // it puts a finished solid into a frame, so the grain goes along (AF-492)
+                Ok(apply_mat_place(subj, mat, true))
             }
             other => Err(format!("unsupported transform '{other}'")),
         }
@@ -7198,7 +7199,7 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 }
 
 /// `apply_mat` with the placement mark (R18): `place` is true for a stamper copy,
-/// an `attach` seat or an instance pose, false for a modelling pipe.
+/// an `attach` seat, an `align` or an instance pose, false for a modelling pipe.
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         // a segment is its two ends, so it rides the transform end by end, as the
