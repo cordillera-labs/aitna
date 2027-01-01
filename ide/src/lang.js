@@ -22,7 +22,7 @@ const BUILDERS = new Set([
   "hull", "weld", "smin", "fill", "skin", "faces", "edges", "section", "bevel",
   "round", "mirror", "ring", "radial", "linear", "grid", "place", "panel",
   "fracture", "bridge", "chain", "planar", "cylindrical", "spherical",
-  "conical", "surf",
+  "conical", "tubular", "surf",
 ]);
 const MODES = new Set(["loop", "pingpong", "once", "period", "rate", "ease"]);
 const SORTS = new Set([

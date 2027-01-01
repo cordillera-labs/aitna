@@ -442,7 +442,9 @@ selector reaches the same end — prefer `cap`, since it stays correct if the en
 later becomes tapered/rail-posed/rotated, where `planar`'s axis-aligned bbox face
 does not apply. A cube/sphere/boolean has NO construction cap — `planar` (or
 `faces from`) is the only route there.
-tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
+tubular on s                      the SIDES of a body that one closed outline makes along a way, with no end cap: a `sweep`, a
+                                  `loft`, an `extrude`, a `cyl`, a `cone`, a `prism`; round or with corners (square tubing)
+tubular(direction: (0, -1, 0)) on s   ONE side of it: the one that the direction points to, from the middle of the start
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a part of ONE open edge of a solid, as a selector: `post |> bevel(((∂ top)
@@ -884,8 +886,8 @@ A call has one spacing: `gap:` beside `spread:` is `E-ARG`. `radial`/`ring` alre
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
 (non-fatal, the part still builds); frames that merely wrap a PERIODIC axis do NOT — the
-θ around a cylinder/cone/sphere/full-revolve (u), a closed sweep rail (u), or a torus
-meridian (v) re-enters at the seam. Tighten the spacing/anchor or use a hole-free sub-range.
+θ around a cylinder/cone/sphere/full-revolve (u), a closed sweep rail (v), or a torus
+meridian (u) re-enters at the seam. Tighten the spacing/anchor or use a hole-free sub-range.
 
 Which surfaces mount, and how (the chart is construction-derived, never a world bbox):
 
@@ -893,12 +895,17 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal ∦ n̂, v = n̂×u (top: u,v=+X,+Y; a side face's v runs down/up by normal — see "Chart (u,v) directions")
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
-sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
-tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
+sweep RIBBON (open profile along rail)       metric gap   ·  u = across the profile, v = along the rail (periodic if closed)
+tubular on <sweep / loft / extrude / prism>  spread ONLY  ·  u = ROUND the outline (periodic), v = ALONG the body (periodic if the rail closes → torus)
+tubular on <cyl / cone>                      spread ONLY  ·  the chart of `cylindrical` / `conical`: u = round, v = along
+tubular(direction: d) on <body with corners> spread ONLY  ·  one side: u = from corner to corner, v = along; `@ center` is its middle
+    · `u` is a fraction of the LENGTH of the outline, from its start, so a long side has a larger part
     · a hollow pipe (`sweep(annulus(…)) along rail`) mounts on its OUTER wall (real material,
       = the annulus outer radius swept — the swept sibling of `annulus(…) |> extrude(…)`)
-    · v-seam on a TORUS: v=0 is the INNER equator (faces the ring axis), v=0.5 the OUTER, winding
-      inner→top(0.25)→outer(0.5)→bottom(0.75). Band the inward side with `@ (0..1, 0.9..1.0)`
+    · u-seam on a TORUS: u=0 is the INNER equator (faces the ring axis), u=0.5 the OUTER, winding
+      inner→top(0.25)→outer(0.5)→bottom(0.75). Band the inward side with `@ (0.9..1.0, 0..1)`
+    · a row ALONG a pipe or a ribbon is a `grid` with ONE column, because `linear` walks `u`:
+      `grid(rows: 5, cols: 1, spread: (0, 10%..90%), at: (25%, 0)) on (tubular on pipe) of { … }`
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
 spherical on solid  (a sphere face)          spread ONLY  ·  u = angle, v = polar angle 0 (north pole) → 1 (south pole)
 revolve shell · loft ribbon                  spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
@@ -937,12 +944,12 @@ field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 
 To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must be a
 **Surface**: sweep an OPEN profile (`segment`/open `polyline`) → a ribbon you mount on
-(`u`=rail arc-len). A `circle`-outline sweep (`sweep(circle(r)) along rail`) is a tube
+(`u`=across the profile, `v`=along the rail; a row along it is `grid(rows: n, cols: 1, …)`). A `circle`-outline sweep (`sweep(circle(r)) along rail`) is a tube
 **SHELL** (a Surface) — mount on it directly (it *is* the wall). A `disc`-region sweep
 (`sweep(disc(r)) along rail`) is a **Solid tube** — `on` it directly is `E-SORT`; to wrap
 just its WALL (studs around a solid pipe/torus, excluding the end caps) use `tubular on
-<that solid sweep>`, which charts the tube skin (u along the rail — periodic if the rail
-closes → a torus — v around the section). Or mount on a flat FACE with `planar(normal:(0,0,1))
+<that solid sweep>`, which charts the tube skin (u around the section, v along the rail —
+periodic if the rail closes → a torus). Or mount on a flat FACE with `planar(normal:(0,0,1))
 on <swept>`.
 
 Booleans over groups (a Group is a functor → map, never silently fold):
@@ -1064,10 +1071,13 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
   `engrave`.
 - Hosts: any flat face/cap, and the wall of a cylinder (`cylindrical on …`), a cone
-  (`conical on …`), a sphere (`spherical on …`) or a swept tube (`tubular on …`). On the last
-  three a mark lies like a **sticker**: it keeps its shape and size. A row there takes
+  (`conical on …`), a sphere (`spherical on …`) or the sides of a swept, lofted or extruded body
+  (`tubular on …`). On the last three a mark lies like a **sticker**: it keeps its shape and size. A row there takes
   `spread:`, not `gap:`. A mark so large that it meets itself is `E-CAP`, and so is a relief past the
-  edge of the face. A loft takes no mark yet, and no sweep with `scale:` or `twist:`. The host part must be a **Solid**. On the wall of a cylinder that stands, a
+  edge of the face. A sweep with `scale:` or `twist:` takes no mark. The host part must be a **Solid**.
+- A mark on ONE side of a body with corners: pick the side, then the place on it. `surface front =
+  tubular(direction: (0, -1, 0)) on tower`, then `quad(0.05, 0.02) on front @ center`. On `tubular on tower` with no
+  direction a mark can lie over a corner: it folds round it, and a relief goes round it too. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
@@ -2020,7 +2030,8 @@ asset = shape {
   finish (cylindrical(axis:(0,0,1)) on tank) with:brass    # the curved WALL only …
   finish (planar(normal:(0,0,1)) on tank)    with:steel    # … and its flat top cap (caps are
   finish (planar(normal:(0,0,-1)) on tank)   with:steel    #     reached one normal each)
-  finish (tubular on pipe) with:brass      # the WALL of a swept tube (torus/pipe); end caps stay clay
+  finish (tubular on pipe) with:brass      # the SIDES of a swept, lofted or extruded body; the end caps stay clay
+  finish (tubular(direction:(0,-1,0)) on tower) with:steel   # one side of a body with corners
   finish (faces from peg) with:neon        # the faces the boolean shares with operand `peg`
   finish pods with:[steel, brass]          # a LIST cycles per element over an array part
 }

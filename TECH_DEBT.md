@@ -3185,14 +3185,16 @@ has a volume at the pose of each new clash, and the search loses no pair. A revi
 `seek` keeps such a param at rest, because each value is a new mesh. The 64 samples move it, over 16 values. A program with more drivers than
 `tape::MAX_PARAMS`, or with a DOF that the tape cannot follow, has no search. **Exit:** a search at each of the 16 models.
 
-## A relief on a tube with an edge in its section can fail (2026-12-30)
+## A relief over a corner of a body has cells that do not end at the corner (2026-12-30, changed 2027-01-01)
 
-2 of 3600 random reliefs on tubes with an edge in the section end with "boolean operand b self-intersects". The export stops
-with that error, so nothing is wrong in silence. The normal of the tube chart points away from the CENTRE of the section and
-not square to its side. So a relief on a flat side of a tube leans, and more so near an edge.
+The normal of the sides is exact now, and the floor of a relief goes round a corner in a mitre. The cells of the relief still have no line along
+the corner. This has two effects.
 
-**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the edges of
-the section.
+- **A raised plate has a small chamfer at a sharp corner**, because one cell spans it. The chamfer is smaller than one cell.
+- **2 to 3 of 1800 random programs with a mark on `tubular on` a body stop** with "boolean operand b self-intersects". They have steep corners and a mark
+  that is large in relation to its side. The export stops, so nothing is wrong in silence.
+
+**Exit:** the lines that divide the cells of a relief include the corners of the body.
 
 ## A shallow engraving on a ball does not open on each facet (2026-12-30)
 
