@@ -4046,7 +4046,7 @@ at,
                 if clip.as_ref().map(|c| c.at) == here && channel(name) == mine)
         });
         if let Some(first) = first {
-            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            let line = self.root_src.as_deref().map(|src| crate::token::byte_to_linecol(src, first.span.start).0);
             self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
             return;
         }
@@ -4336,11 +4336,11 @@ node.span,
             // the same name (RATIFIED by Alex 2026-10-21). With such a binding in
             // scope, W-EASE-WORD names the binding the word does not read. Port of
             // the `checker.py::check_animate` block.
-            let words = crate::anim::ease_position_words(ease);
+            let words = crate::easing::ease_position_words(ease);
             for w in &words {
                 let ExprKind::Name(id) = &w.kind else { continue };
                 if let Some((form, _)) = self.lookup(id) {
-                    self.err_at(w.span, "W-EASE-WORD", crate::anim::ease_word_msg(id, form));
+                    self.err_at(w.span, "W-EASE-WORD", crate::easing::ease_word_msg(id, form));
                 }
             }
             self.ease_words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
@@ -12006,7 +12006,7 @@ v.span,
     /// all of them.
     fn check_break(&mut self, subject: &Expr, fracture: &Expr) {
         let Some(body) = self.shape_body.clone() else { return };
-        let parts = crate::compile::part_names(&body);
+        let parts = crate::ast::part_names(&body);
         let (Some(names), Some(named)) = (crate::vocab::break_names(subject, &parts), cracks_of_a_break(fracture)) else {
             self.err("E-ARG", crate::vocab::BREAK_FORM.into());
             return;

@@ -34,8 +34,8 @@ is normative.
 
 ### start/
 
-- [The commands](start/commands.md): Check a program, review the built form, and export it.
-  *Also: command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code.*
+- [The commands](start/commands.md): Check a program, review the built form, measure it, and export it.
+  *Also: command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code, measure, size, dimensions, bounding box, position, coordinates, distance, clearance, where is it.*
 - [Your first shape](start/first-shape.md): A complete small program, line by line, from an empty file to a GLB that moves.
   *Also: getting started, tutorial, hello world, quickstart, beginner, introduction, basics, syntax, structure of a file.*
 - [Units and directions](start/units-and-directions.md): Lengths are metres, angles are radians, Z is up, and the front looks along +Y.

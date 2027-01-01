@@ -50,11 +50,10 @@ BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` an
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-**The focused set (branch `test/focused-set`).** The first step is BUILT (DECISIONS, "The fixed set is small programs"). Next: small
-programs for what nine slow programs still hold alone, first `solar_concentrator` (a `fn` that a clock reads, `clamp` of an ease, a
-finish that an animated param drives in a nested shape), `console` and `orbital_dock`. Then those nine go to the daily run too.
+**The focused set (branches `test/focused-set` and `test/small-language-programs`).** BUILT (DECISIONS, "The fixed set is small
+programs"). A repaired defect brings its small program with it. Four past differences still have none (DECISIONS, the list).
 
-## 2026-12-31 — the detail of an export (branch `feat/two-details`)
+## 2026-12-31 — the detail of an export (MERGED)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
@@ -62,6 +61,10 @@ Blender names and the export panel of the editor are built.
 **Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
 a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
 the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+NEXT, all RULED by the user on 2026-12-31, each a small branch: `--texture-size N` as an exact size, also for one material (`walnut=4096`) and up to 8192, with
+`--max-texture-size N` for the old meaning (`feat/texture-sizes`); `--texture-memory 64MB` as the budget of the whole model; the same options in the
+export panel of the editor.
 
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 

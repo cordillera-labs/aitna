@@ -5,6 +5,7 @@
 //! deliberately close to the reference so a later structural-equivalence oracle
 //! can canonicalize both to the same S-expression.
 
+use std::path::Path;
 use crate::token::Span;
 use std::cell::Cell;
 
@@ -447,4 +448,49 @@ pub fn text_of(e: &Expr) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /
+/// `render.py::main_shape`): the shape `want` names, else the shape named like
+/// the file stem, else the LAST shape declared.
+pub fn pick_shape<'a>(
+    program: &'a [Stmt],
+    path: &str,
+    want: Option<&str>,
+) -> Result<(&'a str, &'a [Stmt]), String> {
+    let shapes: Vec<(&str, &[Stmt])> = program
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    if shapes.is_empty() {
+        return Err("no shape in file".into());
+    }
+    if let Some(w) = want.filter(|w| !w.is_empty()) {
+        return shapes
+            .iter()
+            .find(|(n, _)| *n == w)
+            .copied()
+            .ok_or_else(|| format!("shape '{w}' not in file"));
+    }
+    let stem = Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string());
+    Ok(shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .copied()
+        .unwrap_or_else(|| *shapes.last().expect("a non-empty shape list")))
+}
+
+/// The names of the parts that a shape body declares.
+pub(crate) fn part_names(body: &[Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
 }

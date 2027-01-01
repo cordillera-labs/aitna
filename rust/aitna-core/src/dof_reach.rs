@@ -463,7 +463,7 @@ impl Follow {
         if !reads(e, names) {
             return PartReach::None;
         }
-        let Ok(_in) = crate::eval::stack_level() else { return PartReach::Parts };
+        let Ok(_in) = crate::depth::stack_level() else { return PartReach::Parts };
         match &e.kind {
             ExprKind::Pipe(l, r) | ExprKind::Bin(_, l, r) | ExprKind::Clause { head: l, arg: r, .. } => {
                 self.value(l, names, home).max(self.value(r, names, home))
@@ -640,7 +640,7 @@ fn modules_of(
             out.push(m.clone());
         }
     }
-    let top = crate::compile::Imports::load(program, base_dir, resolver).all().clone();
+    let top = crate::modules::Imports::load(program, base_dir, resolver).all().clone();
     let mut all = Vec::new();
     top.values().for_each(|m| add(m, &mut all));
     (top, all)
@@ -1138,7 +1138,7 @@ pub fn parts_only(
     params: &[&str],
 ) -> Option<Slim> {
     // no name of `body` shows what the clock of an instance moves
-    if params.iter().any(|p| crate::anim::Clock::is_name(p)) {
+    if params.iter().any(|p| crate::vocab::is_clock_name(p)) {
         return None;
     }
     let params: HashSet<String> = params.iter().map(|p| p.to_string()).collect();
@@ -1409,7 +1409,7 @@ impl Decls<'_> {
         if !reads.expr(e) {
             return true;
         }
-        let Ok(_in) = crate::eval::stack_level() else { return false };
+        let Ok(_in) = crate::depth::stack_level() else { return false };
         match &e.kind {
             ExprKind::Num(_) | ExprKind::Name(_) => true,
             ExprKind::Unary(op, x) => {
