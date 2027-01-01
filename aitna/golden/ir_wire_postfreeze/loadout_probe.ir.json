@@ -106,7 +106,9 @@
     {
       "name": "garden",
       "values": {
-        "lean": [
+        "paint": "brick",
+        "post_length": "7/10",
+        "twist": [
           "mul",
           [
             "rat",
@@ -115,9 +117,7 @@
           [
             "pi"
           ]
-        ],
-        "paint": "brick",
-        "post_length": "7/10"
+        ]
       }
     },
     {
@@ -161,14 +161,6 @@
         "box_lamp"
       ]
     },
-    "lean": {
-      "default": 0.0,
-      "domain": [
-        -0.3490658503988659,
-        0.3490658503988659
-      ],
-      "kind": "angle"
-    },
     "paint": {
       "default": "moss",
       "domain": null,
@@ -193,6 +185,14 @@
         5.0
       ],
       "kind": "count"
+    },
+    "twist": {
+      "default": 0.0,
+      "domain": [
+        -0.3490658503988659,
+        0.3490658503988659
+      ],
+      "kind": "angle"
     }
   },
   "parts": [
@@ -490,7 +490,7 @@
             "x": [
               [
                 "rot",
-                "x",
+                "z",
                 [
                   "turns",
                   [
@@ -555,7 +555,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 77,
+        "end_col": 78,
         "end_line": 22,
         "kind": "part",
         "line": 22,
