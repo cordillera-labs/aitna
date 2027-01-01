@@ -32,6 +32,7 @@ pub mod anim;
 mod arrange;
 pub mod atlas;
 pub mod ast;
+pub mod bend;
 pub mod bevel;
 pub mod branch;
 pub mod bridge;

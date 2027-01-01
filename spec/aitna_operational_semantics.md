@@ -391,6 +391,9 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   `scale:` and `twist:` change the section along the rail (below)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
+bend s along: r : s Solid, r Path{Framed} → Solid     (a map of space, "The bend" below)
+                  each other sort for s ⇒ E-SORT; no `along:`, or one that is no Path ⇒ E-SORT
+                  `up:` as in `sweep`: the Z of the solid follows it
 fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Faces,Edges}
 
@@ -425,6 +428,34 @@ two of them it halves a step until `φ` changes by at most `tau/64` and the chor
 most 1/512 of the largest `k`, but not below a step of 1/4096. Where `φ` changes, the realizer also
 splits each edge of the profile that is longer than 1/8 of its reach, because a wall strip between
 two turned edges is a saddle.
+
+**The bend.** `bend(S, along: r)` takes a straight solid along a path. Let `L` be the arc length
+of `r` (§3.7.1), `C(s)` its point at the length `s`, and `[X(s) Y(s)]` the axes that a `sweep`
+along `r` has there. Then
+
+    B(x, y, z) = C(s) + y·X(s) + z·Y(s),    s = x + L/2
+    bend(S, along: r) = { B(p) : p ∈ S }
+
+- The X of the solid goes along the path, and its `x = 0` lies at the middle. The layer
+  `y = z = 0` lies on the path and keeps each length. So `cube((length(r), …))` ends where `r` ends.
+- `B` does not depend on `S`: `bend(A ∪ B) = bend(A) ∪ bend(B)`, and the same for `∩` and `∖`.
+- Before the start and after the end of an open path, `B` goes on straight along the tangent there.
+  The review gives the two lengths (`I-BEND-LONG`). On a closed path a longer solid is `E-ARG`.
+- `S` must stay on one side of the centre of the turn. A layer at `(y, z)` keeps the part
+  `1 − κ·d` of its length, with `κ` the curvature and `d` the reach toward the centre. Where
+  `1 − κ·d < 0.01` at a point of `S`, the solid folds ⇒ E-ARG, with the place, the radius and `d`.
+- A corner of the path inside the length of `S` ⇒ E-ARG. Two parts of the result that are more
+  than one step of the path apart and that cross ⇒ E-ARG. The realizer decides all three.
+- The result has no `Faces` and no `Edges`: most flat faces are curved now, so a selector by
+  direction would name another set for each path. The author names a face before the bend.
+- The texture space of the result is that of `S`. So the grain of a solid pattern follows the path.
+  A plain `|> move` does not carry it (R13), and a bend does.
+
+The realizer cuts the triangles of `S` along the planes `x = xᵢ`. There is one for each step of the
+canonical sampling of `r` (§3.7.1), and a piece that turns by more than 1/48 of a turn in one step
+takes twice as many steps, again and again. The fold test reads the exact curvature, so it does not
+depend on the steps. Between two planes `B` is the mix of the two sections. The axes at a step are
+normal to the EXACT tangent there, also at the two ends.
 
 **`sweep` self-crossing is a build-time side-condition.** A swept tube whose
 profile is wider than the rail's turn radius folds through itself: the inner wall
@@ -1207,7 +1238,7 @@ points, has no answer there: `E-ARG`, with the place as a share of the length an
 works. A sweep along an edge set takes no `up:`.
 
 A place of the source with no `up:` that reads both parts of the table makes frames that jump. The review reports it
-as `W-FRAME-JUMP` (`review/jump.rs`). It also reports a rail that comes so close to its `up:` that the section turns by
+as `W-FRAME-JUMP` (`review/jump.rs`), for a `sweep`, a `bend`, a frame and a row of copies. It also reports a rail that comes so close to its `up:` that the section turns by
 30° or more in one step.
 
 Four consumers read this function: the first section of a `sweep`, the first frame of a path for
@@ -3445,6 +3476,7 @@ W-RANGE      param value legal but outside its kind's natural band
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
              frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`
+I-BEND-LONG  (review) a solid that is longer than the path of its `bend`: its ends go on straight (§3.6)
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

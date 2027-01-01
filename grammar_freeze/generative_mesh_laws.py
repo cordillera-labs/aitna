@@ -89,6 +89,15 @@ OPS = [
        tol=2e-3),     # the polygon of the profile starts at another angle after a turn
     Op("hull with a point", "hull([s, sphere(0.1) |> move(({dx}, {dy}, {dz} + {a} + 0.5))])"),
     Op("a layout on a face", f"s ∪ weld(grid(rows: 2, cols: 2, spread: (0.5, 0.5)) on ({_TOP}) of {{{{ cyl(0.05, {{r}}) }}}})"),
+    # a move of the operand is a slide along the path, and no move of the result
+    Op("bend", "s |> bend(along: arc((0, 0, 0), 2, 0, {a} + 1))", moved=False),
+    Op("bend with `up:`, out of the plane",
+       "s |> bend(along: catmull([(0, 0, 0), (2, {r}, 0.3), (4, 0, {a}), (6, 0.4, 0)]), up: (0.1, 0.2, 1))", moved=False),
+    Op("bend of a bent solid with a bore",
+       "(s ∖ cyl({r}, 9)) |> bend(along: arc((0, 0, 0), 2, 0, 1)) |> bend(along: segment((-3, 0, 0), (3, 1, {r})))",
+       moved=False),
+    Op("bend, then a cut", "(s |> bend(along: arc((0, 0, 0), 2, 0, 1))) ∖ (cyl({r}, 9) |> move((1.75, 0.96, 0)))",
+       moved=False),
     Op("bevel of a turned solid", "(s |> rotz(0.4)) |> bevel({r})", moved=False),
     Op("finish, a flat face", "s", finish=f"finish (planar(normal: (0, 0, 1)) on p) with: {_RED}", works=False, inside=False),
     Op("finish, a side face", "s", finish=f"finish (planar(normal: (1, 0, 0)) on p) with: {_RED}", works=False, inside=False),
@@ -194,6 +203,67 @@ _STANDS = {
         f"|> move((0.5, 0, 0)) |> roty(-pi * i / 12) }}\n}}\n"),
 }
 SAME_FORM |= {name: (*pair, TOL) for name, pair in _STANDS.items()}
+
+
+# `bend` is a map of space (op-sem §3.6, "The bend"). Two kernels that agree can both be wrong,
+# and each of these laws has an answer that comes from another construct.
+_BAR = "(cube((1.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.3, 0, 0))))"
+_ARC = "arc((0, 0, 0), 1.2, 0, 1.4)"
+_WAVE = "catmull([(0, 0, 0), (0.6, 0.2, 0), (1.2, -0.1, 0), (1.8, 0.3, 0)])"
+_part = "a = shape {{\n  let r: Path = {}\n  part p = {}\n}}\n".format
+SAME_FORM |= {
+    "a bend along the X axis changes nothing": (
+        _part("segment((-1, 0, 0), (1, 0, 0))", _BAR),
+        _part("segment((-1, 0, 0), (1, 0, 0))", f"{_BAR} |> bend(along: r)"), TOL),
+    "a bend along a line is a motion": (
+        _part("segment((0, 0, 0), (0, 2, 0))", f"{_BAR} |> rotz(90°) |> move((0, 1, 0))"),
+        _part("segment((0, 0, 0), (0, 2, 0))", f"{_BAR} |> bend(along: r)"), TOL),
+    "a bend of a cut is the cut of two bends": (
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) ∖ (cube((0.2, 0.1, 1)) |> move((0.3, 0, 0)))) |> bend(along: r)"),
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) |> bend(along: r)) ∖ (cube((0.2, 0.1, 1)) |> move((0.3, 0, 0)) |> bend(along: r))"),
+        1e-3),
+    "a bend of a union is the union of two bends": (
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) ∪ (cube((0.2, 0.4, 0.3)) |> move((0.3, 0, 0)))) |> bend(along: r)"),
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) |> bend(along: r)) ∪ (cube((0.2, 0.4, 0.3)) |> move((0.3, 0, 0)) |> bend(along: r))"),
+        1e-3),
+    "a cut after a bend changes nothing far from it": (
+        _part(_ARC, f"({_BAR} |> bend(along: r)) ∩ halfspace(normal: (0, 1, 0), at: (0, 0.4, 0))"),
+        _part(_ARC, f"(({_BAR} |> bend(along: r)) ∖ (cyl(0.03, 1) |> move((1.19, 0.15, 0)))) "
+                    "∩ halfspace(normal: (0, 1, 0), at: (0, 0.4, 0))"), TOL),
+    **{f"a bar of `length(r)` bent along r is the sweep of its section, {name}": (
+        _part(path, "sweep(quad(0.1, 0.06)) along r"),
+        _part(path, "cube((length(r), 0.1, 0.06)) |> bend(along: r)"), 2e-3) for name, path in
+       {"an arc": _ARC, "a wave": _WAVE, "a wave in space": _WAVE.replace("-0.1, 0)", "-0.1, 0.4)")}.items()},
+}
+# A solid whose section has its centre on the path keeps its volume (Pappus), and stays closed. The
+# chords of the path are shorter than the path, so the law reads the finest mesh.
+SAME_VOLUME = {
+    f"{solid}, {name}": (_part(path, solid), _part(path, f"({solid}) |> bend(along: r)"))
+    for solid in (_BAR, "sphere(0.12)", "cyl(0.1, 1.2) |> roty(90°)", "cone(0.12, 1, 0.05) |> roty(90°)",
+                  "cube((3, 0.2, 0.1)) |> round(0.03)", "hull([sphere(0.12), sphere(0.06) |> move((0.8, 0, 0))])")
+    for name, path in {"an arc": _ARC, "a wave": _WAVE, "a circle": "circle(1)",
+                       "a wave in space": _WAVE.replace("-0.1, 0)", "-0.1, 0.4)")}.items()}
+
+
+def _open_edges(model: dict) -> int:
+    """The edges that do not have a partner in the other direction. The GLB splits a point at a
+    crease, so points at one place are one point."""
+    n: dict = {}
+    for tris in model.values():
+        for t in tris:
+            q = [tuple(round(c, 6) for c in p) for p in t]
+            for a, b in zip(q, q[1:] + q[:1]):
+                if a != b:
+                    n[a, b] = n.get((a, b), 0) + 1
+    return sum(1 for (a, b), k in n.items() if n.get((b, a), 0) != k)
+
+
+def _same_volume(a: dict, b: dict) -> str | None:
+    va, vb = (sum(m["volume"][0] for m in measure(x).values()) for x in (a, b))
+    if abs(va - vb) > 1.5e-3 * va:
+        return f"the volume is {vb:.6f}, and {va:.6f} before the bend"
+    lost = _open_edges(b)
+    return f"{lost} edges are open" if lost else None
 
 
 def _scale(k):
@@ -329,12 +399,12 @@ def difference(got: dict, law: dict, tol: float = TOL) -> str | None:
     return None
 
 
-def _export(binary: str, path: str, src: str) -> dict | str:
+def _export(binary: str, path: str, src: str, *more: str) -> dict | str:
     """The triangles of the exported model, or the reason why there is none."""
     with open(path + ".aitna", "w") as fh:
         fh.write(src)
     p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb",
-                        "--merge", "none"],
+                        "--merge", "none", *more],
                        capture_output=True, text=True)
     if p.returncode:
         return f"it does not build: {p.stderr.strip()[-200:]}"
@@ -402,8 +472,15 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
                 bad[name, "rust"] = why
                 if verbose:
                     print(f"{name}\n  {why}")
+        for i, (name, pair) in enumerate(SAME_VOLUME.items()):
+            a, b = (_export(binary, os.path.join(tmp, f"v{i}_{k}"), src, "--geometry-detail", "high") for k, src in enumerate(pair))
+            why = next((m for m in (a, b) if isinstance(m, str)), None) or _same_volume(a, b)
+            if why:
+                bad[f"bend keeps the volume: {name}", "rust"] = why
+                if verbose:
+                    print(f"bend keeps the volume: {name}\n  {why}")
     return bad
 
 
 def laws() -> int:
-    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM)
+    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM) + len(SAME_VOLUME)

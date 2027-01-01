@@ -210,6 +210,7 @@ for _tier in _UNGRADED_AT.values():
                         "itself; the reference has no twin of the rule")
     _tier["W-FRAME-JUMP"] = ("the rule compiles the program up to some hundred times, so "
                              "only the Rust kernel has it; `review/jump.rs` holds its tests")
+    _tier["I-BEND-LONG"] = "a note on the source of a `bend`: only the Rust kernel has a review of it"
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"

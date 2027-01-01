@@ -3184,3 +3184,13 @@ has a volume at the pose of each new clash, and the search loses no pair. A revi
 
 `seek` keeps such a param at rest, because each value is a new mesh. The 64 samples move it, over 16 values. A program with more drivers than
 `tape::MAX_PARAMS`, or with a DOF that the tape cannot follow, has no search. **Exit:** a search at each of the 16 models.
+
+## The grain on a LARGE wall of a cut after a `bend` is straight (2026-12-31)
+
+`(board |> bend(along: bow)) ∖ notch` has the right shape, and its walls take the texture space of the bent board at the
+triangle beside them (AF-487). That space is one affine map for each triangle, and the way back from a bent board is not
+affine. So on a wall that is long against the radius of the bend, the lines go straight on where the wood turns. A notch
+of 60 mm in a bow with a radius of 200 mm shows no fault to the eye. A cut BEFORE the bend is right at each size.
+
+**Exit:** step 2 of `agent-plans/2026-12-31-grain-that-follows-a-bend.md` §15: an entry of `Mesh::tex_maps` is a list of steps,
+and the walls are cut along the steps of the path.

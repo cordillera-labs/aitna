@@ -104,6 +104,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 #   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
 # - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
 #   it stands in the frame law (`frame_law.py`). An 8.x reader draws a straight section with another roll.
+# - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 #   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 #   each copy by the direction of the first one.

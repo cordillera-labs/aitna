@@ -8979,6 +8979,25 @@ class Checker:
                 self.err("E-SORT",
                          f"shell needs a Solid (to hollow), got {t.sort} (§9.5)", e)
             return t
+        if h == "bend":
+            t = parg(0)
+            if t.sort not in (SOLID, "Any", EMPTY):
+                more = ". `weld` makes one solid of a group" if t.sort == GROUP else ""
+                self.err("E-SORT", f"bend needs ONE Solid, got {t.sort}{more}", e)
+            path = e.named.get("along")
+            if path is None:
+                self.err("E-SORT", vocab.BEND_NEEDS_PATH, e)
+            else:
+                pt = self.infer(path)
+                if pt.sort not in (PATH, "Any"):
+                    self.err("E-SORT", f"{vocab.BEND_NEEDS_PATH}; got {pt.sort}"
+                             f"{self._sibling_hint(path, 'Path')}", path)
+            if "up" in e.named:
+                t = self.infer(e.named["up"])
+                if t.sort not in (VEC, POINT, "Any"):
+                    self.err("E-SORT", "`up:` of a `bend` is a direction, for example `up: (0, 0, 1)`: the Z "
+                             f"of the solid follows it; got {t.sort}", e.named["up"])
+            return T(SOLID)            # its flat faces are curved, so none can be named after it
         if h in ("offset", "round"):
             # representation-general metric op — a B-rep Minkowski offset, a 2-D
             # contour inset/outset, or an SDF f(x)-d. NOT Field-gated (unlike

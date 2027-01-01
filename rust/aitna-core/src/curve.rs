@@ -253,9 +253,14 @@ pub fn sample_piece(pc: &Piece, n: usize) -> Vec<Vec3> {
 /// Each piece samples INCLUSIVELY at t = i/n, and every piece after the first
 /// DROPS its first sample — the junction belongs to the piece that ends there.
 pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
+    sample_steps(pieces, &pieces.iter().map(canonical_steps).collect::<Vec<_>>())
+}
+
+/// [`sample_pieces`] with `steps[i]` steps for the piece `i`.
+pub fn sample_steps(pieces: &[Piece], steps: &[usize]) -> Vec<Vec3> {
     let mut out: Vec<Vec3> = Vec::new();
-    for (j, pc) in pieces.iter().enumerate() {
-        let s = sample_piece(pc, canonical_steps(pc));
+    for (j, (pc, &n)) in pieces.iter().zip(steps).enumerate() {
+        let s = sample_piece(pc, n);
         out.extend(if j == 0 { &s[..] } else { &s[1..] });
     }
     out

@@ -87,6 +87,10 @@ pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
 /// Without a limit a `fn` that calls itself ended the process with a stack overflow.
 pub const MAX_NESTED: usize = 256;
 
+/// `bend` with no path, or with a value that is not one (`vocab.BEND_NEEDS_PATH`).
+pub const BEND_NEEDS_PATH: &str = "E-SORT: `bend` needs ONE path in `along:`, for example \
+                                   `s |> bend(along: arc((0, 0, 0), 1, 0, pi / 2))`";
+
 /// The refusal of an evaluation that is over [`MAX_NESTED`] (`vocab.TOO_NESTED`).
 pub const TOO_NESTED: &str = "E-CONSTR: the evaluation is inside more than 256 definitions — a `fn` or \
                               a shape uses itself with no end, or a chain of `let`s is too long";
@@ -420,7 +424,7 @@ pub(crate) const EASING_FAMILIES: &[&str] = &[
 /// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
 /// kept sorted. `run_tests.py` compares the two sets.
 pub(crate) const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
+    "annulus", "arc", "bend", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
     "clamp", "cone", "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc",
     "edges", "elbow", "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",

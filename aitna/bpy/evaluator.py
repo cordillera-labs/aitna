@@ -40,6 +40,7 @@ from .. import units as _units
 from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
+from . import bent as _bent
 from . import arrange as _arrange
 from . import outline2 as _outline2
 from .. import exactnum as XN
@@ -2610,6 +2611,10 @@ class Env:
             # An edge set as the rail has no points before it is built.
             pts = getattr(geo.rail, "pts", None)
             return self._pts_aabb(pts) if pts else None
+        if isinstance(geo, G.Bend):
+            box = self._geo_aabb(geo.child)
+            if box is None: return None
+            return _bent.rail(geo).bounds(*box, geo.at)
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.Fill):
@@ -3001,6 +3006,21 @@ class Env:
         law = self._sweep_law(n, rail.pts, _law.TURN)
         start = None if up else _frame_law.curve_start(rail.pts, self._path_at(rail, rail.pts, 0.0)[1])
         return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up, start)
+
+    def _call_bend(self, n: A.Call):
+        child = self.eval(n.pos[0])
+        got = self.eval(n.named["along"]) if "along" in n.named else None
+        on = None if got is None or isinstance(got, G.Edges) else self._geo_path_pts(_seg_path(got))
+        if on is None:
+            raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
+        path = _curve.baked_pieces(self._geo_path_pieces(_seg_path(got)), on)
+        if path is None:
+            raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
+        up = tuple(float(c) for c in self._v3(self.eval(n.named["up"]))) if "up" in n.named else None
+        why = up and _frame_law.parallel_up(on, up, "bend")
+        if why:
+            raise EvalError(why)
+        return G.Bend(child, path, 0.5 * sum(map(_curve.piece_length, path)), up)
 
     def _sweep_up(self, n, rail):
         """The `up:` of a sweep, or None. One along the rail at some point has no answer there."""

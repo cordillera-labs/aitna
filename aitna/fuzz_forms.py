@@ -315,6 +315,27 @@ def swept(r):
 
 
 @form
+def bent_wood(r):
+    """A board that is worked straight and then bent: by itself, in two layers, in copies, and with a cut after it."""
+    line = S.bend_path(r)
+    board = turn(r, ["cube((length(bwd_r), 0.05, 0.03))", "cube((0.6, 0.05, 0.03)) |> round(0.008)",
+                     "cube((0.6, 0.05, 0.03)) |> bevel(edges(cube((0.6, 0.05, 0.03)), direction: (1, 0, 0)), radius: 0.006)",
+                     "cube((0.7, 0.06, 0.03)) ∖ (cyl(0.01, 1) |> move((0.2, 0, 0)))",
+                     "cone(0.03, 0.6, 0.015) |> roty(90°)", "cyl(0.02, 0.8) |> roty(90°)"])
+    up = r.choice(["", ", up: (0, 0, 1)", ", up: (0.2, 1, 0.3)"])
+    bend = f"bend(along: bwd_r{up})"
+    copies = r.choice([f"({board}) |> {bend}",
+                       f"linear(count: 3, offset: (0, 0, 0.2)) of {{ ({board}) |> {bend} }}",
+                       f"mirror(axis: x, at: 2) of {{ ({board}) |> {bend} }}",
+                       f"(({board}) |> move((0, 0.03, 0)) |> {bend}) ∪ (({board}) |> move((0, -0.02, 0)) |> {bend})",
+                       f"(({board}) |> {bend}) ∖ (cyl(0.01, 9) |> move((bwd_r @ 0.5).origin))",
+                       f"({board}) |> {bend} |> bend(along: arc((0, 0, 0), 9, 0, 0.3))"])
+    return [], [f"let bwd_r: Path = {line}", f"part bwd_a = {copies} |> {_far(r)}",
+                "finish bwd_a with: material(base_colour: mix((0.5, 0.3, 0.1), (0.8, 0.6, 0.4), "
+                "mask: pattern(wave, pitch: 0.02)))"]
+
+
+@form
 def pieces(r):
     """A solid in pieces, as geometry and as a `break`."""
     cells = turn(r, [f"dist: grid, nx: {r.randint(1, 3)}, ny: 2, nz: {r.randint(1, 2)}", f"nx: 2, ny: {r.randint(1, 3)}",

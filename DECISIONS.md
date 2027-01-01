@@ -7356,6 +7356,23 @@ bevels" (AF-482).
   full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
   narrow cut with its warning is better than a folded face (AF-482).
 
+## `bend(along: path)` bends a straight solid, and its material with it (RULED 2026-12-31)
+
+The user saw three ways to give wood a grain along a curve and chose this one: "go straight to bend". The study with its pictures is
+`agent-plans/2026-12-31-grain-that-follows-a-bend.md`. The meaning is op-sem §3.6, "The bend".
+
+- **It is an operation on a solid and no option of a material.** A wood that follows a rail without a bend would be a lie about how the
+  part is made. A `sweep` is a piece that is sawn from a plank, and its grain goes straight through. A `bend` is steam-bent or laminated.
+- **`x = 0` lies at the MIDDLE of the path,** because a `cube` is centred. A `move` along X before the bend slides the solid.
+- **A longer solid goes on straight** beyond each end, and `I-BEND-LONG` gives both lengths. A chair bow has straight ends.
+- **It does not stretch.** A size that fits is `length(path)`. A silent stretch would change a size that the author wrote.
+- **No `Faces` and no `Edges` on the result.** A selector by direction would name another set of faces for each path.
+- **The wire holds the exact pieces of the path.** The first build held its points, as a `Sweep` does. A reader with the points alone made
+  other steps than the export, and it refused a hoop whose ends meet.
+- **The fold test reads the exact curvature.** The first build read the steps of the mesh, so a cone was built at one detail and refused at
+  a finer one.
+- **A mesh takes more steps than a sweep where the path turns tightly.** A thin pipe hides a turn of 16° in one step, and a board does not.
+
 ## `length(path)` is the arc length of ONE path (RULED 2026-12-31)
 
 The user: "use length(…) for curves", and "a wiggly catmull rom has a length that we want to be able to measure".
