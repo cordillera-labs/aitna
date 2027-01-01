@@ -29,10 +29,11 @@ export async function addServer(page, { address, key = "", ...more }) {
   if (key) await page.fill("#connect-key", key);
   await finishWizard(page, more);
 }
-export async function addCloud(page, { provider, key, remember = false, ...more }) {
+/** With no `remember` the box stays as the wizard gives it. */
+export async function addCloud(page, { provider, key, remember, ...more }) {
   await openWizard(page, provider);
   await page.fill("#connect-key", key);
-  if (remember) await page.check(".connect-check input");
+  if (remember !== undefined) await page.setChecked(".connect-check input", remember);
   await finishWizard(page, more);
 }
 /** Choose a model in the picker at the top of the chat. */

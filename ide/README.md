@@ -431,8 +431,8 @@ memory. No request for a list goes out before somebody opens the wizard or that 
 asks it for the connections, for the models of one, and for a chat request, and gets no key. `src/agent/catalog.js` is the one table of the providers, with the source of each fact. To add a provider, add a
 row there and its origin to `connect-src` in `public/_headers`. A unit test compares the two.
 
-**Keys.** A key is in memory only. The browser stores it only when the visitor selects "Remember the key in this
-browser", and that choice is for one connection. The storage is plain text. A key goes only to the provider and the
+**Keys.** The browser stores a key until the visitor removes the connection. "Remember the key in this browser" is on
+for a new connection. With it off, the key is in memory only, until a reload. The storage is plain text. A key goes only to the provider and the
 address that it was entered for, straight from the browser. Another address clears it. NVIDIA through a pass-through
 is the one exception: there the key and the chat go through the host of the editor, and the wizard says so. No
 chat, share link, export or error text holds a key.

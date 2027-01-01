@@ -82,6 +82,8 @@ test("add a connection: the provider, the key, the model, the name, and it is in
   await page.click(".connect-look");
   assert.equal(await page.getAttribute("#connect-key", "type"), "text");
   assert.deepEqual(await leaks(page), ["field"]);
+  assert.equal(await page.isChecked(".connect-check input"), true, "a key is pasted one time");
+  await page.uncheck(".connect-check input");
   await nextStep(page);
   await atStep(page, "Model");
   await page.locator(".connect-result.good", { hasText: "Groq accepted the key: 3 models" }).waitFor();
@@ -103,7 +105,7 @@ test("add a connection: the provider, the key, the model, the name, and it is in
   for (const words of [/Fast one/, /in use/, /Groq/, /•••• wxyz/]) assert.match(row, words);
   assert.match(await page.innerText(".conn-blind"), /hard stop cannot work for “Fast one”/);
   assert.deepEqual(await leaks(page), [], "the key left the page with the wizard");
-  assert.equal((await stored(page)).includes(KEY), false, "no opt-in, no stored key");
+  assert.equal((await stored(page)).includes(KEY), false, "turned off: no stored key");
   assert.deepEqual([...new Set((await asked(page)).map((a) => a.host))], ["api.groq.com"]);
 
   await page.fill("#chat-input", "hello");
@@ -161,9 +163,11 @@ test("a wrong key, a host that does not answer, and a list that does not load", 
 
 test("the picker changes the model and the connection with one pick, and loads the lists when it opens", TIMEOUT, async (t) => {
   const page = await open(t);
-  await addCloud(page, { provider: "groq", key: KEY });
-  await addCloud(page, { provider: "openrouter", key: "test-key-router-9999" });
-  await addCloud(page, { provider: "anthropic", key: "test-key-claude-8888", remember: true });
+  await addCloud(page, { provider: "groq", key: KEY, remember: false });
+  await addCloud(page, { provider: "openrouter", key: "test-key-router-9999", remember: false });
+  await addCloud(page, { provider: "anthropic", key: "test-key-claude-8888" });
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("aitna-ide-agent")).connections.map((c) => c.apiKey ?? "")),
+    ["", "", "test-key-claude-8888"], "the browser stores a key, unless the person turns it off");
   assert.match(await page.innerText("#chat-conn"), /Claude Sonnet 5\.6\s*Anthropic/);
   const rows = await page.$$eval(".conn-row", (all) => all.map((n) => [n.querySelector("strong").textContent, n.classList.contains("on")]));
   assert.deepEqual(rows, [["Groq", false], ["OpenRouter", false], ["Anthropic", true]]);
@@ -185,7 +189,7 @@ test("the picker changes the model and the connection with one pick, and loads t
   const sent = (await asked(page)).at(-1);
   assert.deepEqual([sent.host, sent.key, sent.body.model], ["api.groq.com", KEY, "openai/gpt-oss-20b"]);
 
-  // only the connection with the opt-in has its key after a reload, and the page asks for its list at the first opening
+  // only the connection that remembers has its key after a reload, and the page asks for its list at the first opening
   await page.reload();
   await page.waitForFunction(() => !!window.__ideTest?.agentPanelState());
   assert.deepEqual(await asked(page), []);
@@ -234,6 +238,8 @@ test("edit: an empty field keeps the key, and another address clears it", TIMEOU
   assert.match(await page.innerText("#chat-conn"), /two\s*Mine/);
   assert.equal((await asked(page)).at(-1).key, KEY);
   await page.click(".conn-edit");
+  // The step moves the focus to the key one frame after it opens. A `fill` in that frame types into the key.
+  await page.waitForFunction(() => document.activeElement?.id === "connect-key");
   await page.fill("#connect-address", "http://localhost:6/v1");
   await page.locator(".connect-result", { hasText: "the key is gone" }).waitFor();
   await finishWizard(page, { model: "three" });

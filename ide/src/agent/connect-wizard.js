@@ -175,7 +175,7 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     remember.onchange = () => { draft.remember = remember.checked; };
     const check = el("label", "connect-check"), words = el("span");
     words.append(el("b", null, "Remember the key in this browser"),
-      el("small", null, "The key is then in the storage of this browser as plain text. Each person who uses this browser can read it. Without this, you enter the key again after each reload."));
+      el("small", null, "The key stays in this browser as plain text, so each person who uses this browser can read it. Turn this off on a shared computer. You then enter the key again after each reload."));
     check.append(remember, words);
     body.append(keyPart, check, result);
 
@@ -323,7 +323,7 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     open({ id = null, use = false } = {}) {
       const old = id ? store.find(id) : null;
       draft = { id: old?.id ?? null, old, use, provider: old?.provider ?? null, baseUrl: old?.baseUrl ?? "", apiKey: "", kept: !!old?.hasKey,
-        remember: old?.remember ?? false, model: old?.model ? { id: old.model, name: old.modelName, sees: old.sees } : null,
+        remember: old?.remember ?? true, model: old?.model ? { id: old.model, name: old.modelName, sees: old.sees } : null,
         name: old?.name ?? null, result: null, search: "", through: false };
       modal.show(bg, close);
       go(old ? 1 : 0);
