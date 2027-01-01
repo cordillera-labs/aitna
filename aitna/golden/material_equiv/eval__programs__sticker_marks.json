@@ -1,0 +1,483 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/sticker_marks.aitna",
+  "eval_skips": [],
+  "parts": {
+    "ball": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "cream",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "red.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "steel.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.498627419,
+          "area_fraction": 1.0,
+          "name": "red.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.498627419
+    },
+    "bar": {
+      "slots": [
+        {
+          "area": 0.183216366,
+          "area_fraction": 0.986345277,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00141640945,
+          "area_fraction": 0.00762524003,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00111999317,
+          "area_fraction": 0.00602948306,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.449999988,
+              0.479999989,
+              0.519999981,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.185752769
+    },
+    "funnel": {
+      "slots": [
+        {
+          "area": 0.33454136,
+          "area_fraction": 0.993866465,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00206458432,
+          "area_fraction": 0.00613353496,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.336605944
+    },
+    "globe": {
+      "slots": [
+        {
+          "area": 0.498588531,
+          "area_fraction": 0.990780199,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00463966361,
+          "area_fraction": 0.0092198006,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.449999988,
+              0.479999989,
+              0.519999981,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.503228195
+    },
+    "hat": {
+      "slots": [
+        {
+          "area": 0.125305149,
+          "area_fraction": 0.307618483,
+          "name": "cream",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.000645884049,
+          "area_fraction": 0.00158561618,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "steel.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "steel.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.279172625,
+          "area_fraction": 0.685356189,
+          "name": "red.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00221580907,
+          "area_fraction": 0.00543971122,
+          "name": "red.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.407339467
+    },
+    "pipe": {
+      "slots": [
+        {
+          "area": 0.180064171,
+          "area_fraction": 0.876878581,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00435427583,
+          "area_fraction": 0.0212045027,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.020928308,
+          "area_fraction": 0.101916916,
+          "name": "steel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.205346755
+    },
+    "wheel": {
+      "slots": [
+        {
+          "area": 0.356512615,
+          "area_fraction": 0.90531648,
+          "name": "cream",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0372862641,
+          "area_fraction": 0.0946835203,
+          "name": "red.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.393798879
+    }
+  },
+  "shape": "sticker_marks"
+}

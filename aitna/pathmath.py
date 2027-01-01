@@ -188,3 +188,25 @@ def sustained_turn_fraction(samples, closed: bool, window: float,
         if s > angle_thresh:
             over += 1
     return over / probes, max_turn, L
+
+
+def polygon_corners(n: int, r: float):
+    """The corners `(x, y)` of a regular polygon with `n` sides, the centre at the origin
+    and the distance `r` from the centre to each corner. ONE law for each use of `ngon` and
+    `prism` (DECISIONS, "A regular polygon stands on a flat edge").
+
+    An edge is parallel to X on the -Y side. The first corner is the left end of that edge,
+    as the first corner of a `quad`, and the order is counter-clockwise. The angle of a corner is
+    measured from -Y, so the two halves are mirrors of each other to the last bit, and each
+    edge that is parallel to X has ONE y."""
+    out = []
+    for k in range(n):
+        m = 2 * k - 1                       # the angle from -Y, in half sides
+        if m > n:
+            m -= 2 * n
+        if m == n:                          # the top corner of an odd polygon
+            out.append((0.0, r))
+            continue
+        a = math.pi * m / n
+        out.append((r * fmath.sin(a), -(r * fmath.cos(a))))
+    return out

@@ -2,7 +2,7 @@
 title: Errors: solids and surfaces
 summary: Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
 heads:
-codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-LOFT-CROSS
+codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-LOFT-CROSS I-BEND-LONG
 picture: none
 also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces
 ---
@@ -31,6 +31,7 @@ part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: 
 - **`I-SEAM`**: two flat faces stand less than a hair apart. Use `attach`, so that they meet.
 - **Parts that lie on each other**, such as rings on a post or a bottle on a table: let them touch. A gap shows, and each part gets
   `W-FLOAT`. The `I-LOOSE` that a contact gives is advice, and you can leave it.
+- Copies that a `map` or an instance makes give one row of `I-LOOSE` for each two kinds of part, with the number of pairs.
 - **A flat sheet on a face**, such as a `disc` that an `attach` lays on a plate, flickers too. Paint it on the face as a mark with a
   `finish`. The `W-ZFIGHT` row has the lines for your program.
 - `W-OVERLAP` gives one row for each pair, with its depth. Start with the deepest.
@@ -51,6 +52,7 @@ part sign = quad(0.2, 0.1) |> move((0, 0, 0.3))                      # I-DOUBLE-
   than the wall, or move it by a small distance.
 - **`I-SELF-CROSS`**: the same, but too small to see. You can leave it.
 - **`W-LOFT-CROSS`**: the sections of a `loft` are too near each other or turn too much. Put them at equal distances, or take one out.
+- **`I-BEND-LONG`**: a solid is longer than the path of its `bend`, so its ends go on straight. That is right for a bow with straight ends. For an end at the end of the path, make the solid `length(path)` long.
 - A `sweep` whose section is wider than the bend stops the build. Its message has the radius of the bend.
 
 ## A `bevel` or a `round` that does not do its work
@@ -61,6 +63,11 @@ part cut = quad(0.1, 0.1) |> bevel(0.01) |> extrude(0.01) |> move((0, 0, 0.3))  
 
 - `W-CUT-NARROW`, `W-CUT-WIDE` and `W-CUT-MISS`: the cut is narrower than you wrote, folds the face, or misses an edge. See
   [A cut that does not fit](a-cut-that-does-not-fit.md).
+
+## A wood whose lines run across it
+
+- `W-GRAIN-ACROSS`: a leg, a post or a rail has its grain across. The message has the line to write. See
+  [The grain runs across a board](grain-across.md).
 
 ## Simpler ways
 

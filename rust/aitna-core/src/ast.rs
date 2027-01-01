@@ -225,6 +225,39 @@ impl PartialEq for Clip {
     }
 }
 
+/// One step of a `sequence`: the clip that it plays. The lines of a step with no name stand in the
+/// body before the statement, and their clip is `vocab::step_name`.
+pub type Step = Clip;
+
+/// One entry of a `rangeset`: `NAME`, `NAME over lo..hi` or `NAME = value`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RangesetAxis {
+    /// A joint, a param or a DOF, as in `animate`.
+    pub name: String,
+    /// The byte where the entry starts. As the span of a statement, it is not in the JSON and no
+    /// part of equality.
+    #[serde(skip)]
+    pub at: u32,
+    pub over: Option<Expr>,
+    /// The axis is held here.
+    pub value: Option<Expr>,
+}
+
+impl PartialEq for RangesetAxis {
+    fn eq(&self, other: &RangesetAxis) -> bool {
+        (&self.name, &self.over, &self.value) == (&other.name, &other.over, &other.value)
+    }
+}
+
+impl RangesetAxis {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.over.iter().chain(&self.value)
+    }
+    pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        self.over.iter_mut().chain(&mut self.value)
+    }
+}
+
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
@@ -315,6 +348,22 @@ pub enum StmtKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clip: Option<Clip>,
     },
+    /// `sequence NAME = [clip, { animate … }]`: clips that play one after the other.
+    Sequence {
+        name: String,
+        steps: Vec<Step>,
+    },
+    /// `rangeset NAME = [axis, …]`: the axes take each value of their ranges in each combination.
+    Rangeset {
+        name: String,
+        axes: Vec<RangesetAxis>,
+    },
+    /// `loadout NAME = [param = value, …]`: a named set of values for the params of the shape. An entry
+    /// has the form of a `rangeset`, and the checker refuses one with no value.
+    Loadout {
+        name: String,
+        entries: Vec<RangesetAxis>,
+    },
     Import {
         path: String,
         alias: Option<String>,
@@ -376,6 +425,8 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
                 crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
             }}
         }
+        StmtKind::Sequence { .. } => {}
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Import { .. } => {}

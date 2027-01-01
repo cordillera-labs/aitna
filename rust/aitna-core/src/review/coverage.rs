@@ -29,6 +29,7 @@ use std::path::Path;
 use crate::anim::{Bucket, Channel};
 use crate::ast::Stmt;
 use crate::compile::Params;
+use crate::frame_reads::Read;
 use crate::ir::{AssetIR, JointNode};
 
 use super::Tier;
@@ -117,6 +118,9 @@ pub struct Motion<'a> {
     pub program: &'a [Stmt],
     pub base_dir: Option<&'a Path>,
     pub resolver: &'a crate::modules::Resolver,
+    /// The reads of the frame law of that compile ([`crate::frame_reads::collect`]), where the
+    /// caller has them. `W-FRAME-JUMP` compiles the program once more without them.
+    pub reads: Option<&'a [Read]>,
 }
 
 impl Motion<'_> {
@@ -125,12 +129,24 @@ impl Motion<'_> {
         crate::anim::resolved_channels(self.body, self.program, self.base_dir, self.resolver, ir)
     }
 
+    /// The reads of the frame law at other values of the params named in `values`.
+    pub(super) fn frame_reads(&self, values: &[(&str, f64)]) -> Result<Vec<Read>, String> {
+        let (built, reads) = crate::frame_reads::collect(|| self.compile(values));
+        built.map(|_| reads)
+    }
+
     /// The program at other values of the params named in `values`.
     pub(super) fn compile(&self, values: &[(&str, f64)]) -> Result<AssetIR, String> {
+        self.compile_exact(values.iter().map(|(n, v)| (*n, crate::exactnum::Num::from(*v))))
+    }
+
+    /// [`Motion::compile`] at exact numbers, so that a trace can follow them.
+    pub(super) fn compile_exact<'n>(
+        &self,
+        values: impl IntoIterator<Item = (&'n str, crate::exactnum::Num)>,
+    ) -> Result<AssetIR, String> {
         let mut binding = self.params.clone();
-        for (name, v) in values {
-            binding.insert(name.to_string(), crate::exactnum::Num::from(*v));
-        }
+        binding.extend(values.into_iter().map(|(n, v)| (n.to_string(), v)));
         crate::compile::compile_static_with_params(
             self.shape, self.body, self.src, self.source, &binding, self.program, self.base_dir,
             self.resolver,
@@ -241,6 +257,7 @@ pub(super) mod tests {
         )
         .expect("fixture must compile");
         let motion = Motion {
+            reads: None,
             shape: name,
             body,
             src,

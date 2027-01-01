@@ -6,7 +6,7 @@
     "p": {
       "slots": [
         {
-          "area": 0.172185352,
+          "area": 0.172366579,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.172185352
+      "total_area": 0.172366579
     }
   },
   "shape": "cut_past_facets_probe"

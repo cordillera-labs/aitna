@@ -6,7 +6,7 @@ import { progressText, reviewWithin, stoppedRows } from "../../src/review-rows.j
 
 const row = (code, reason = "unfinished") => ({ code, reason, msg: "the review did not get to this check" });
 const FIRST = { advisories: [{ code: "W-FLOAT", parts: ["cap"] }], not_run: [row("W-OVERLAP"), row("W-CLASH")] };
-const REST = { advisories: [{ code: "W-FLOAT", parts: ["cap"] }], not_run: [row("W-CLASH")] };
+const REST = { advisories: [{ code: "W-FLOAT", parts: ["cap"] }], not_run: [row("W-FRAME-JUMP"), row("W-CLASH")] };
 const ALL = { advisories: [{ code: "W-CLASH", parts: ["a", "b"] }], not_run: [] };
 
 test("the pill says how far a review is", () => {
@@ -34,7 +34,7 @@ test("a long review answers with the newest rows, and waits for the first ones",
     const { ok, value } = await reviewWithin(long(first), 20);
     assert.equal(ok, true);
     assert.deepEqual(value.advisories, REST.advisories);
-    assert.deepEqual(value.not_run.map((n) => n.code), ["W-CLASH"]);
+    assert.deepEqual(value.not_run.map((n) => n.code), ["W-FRAME-JUMP", "W-CLASH"]);
     assert.match(value.not_run[0].msg, /the review was stopped after 0\.02 s/);
   }
 });

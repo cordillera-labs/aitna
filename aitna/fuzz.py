@@ -61,8 +61,57 @@ def _postfreeze(src: str) -> str:
     return emit_program(_parse_pre(src))
 
 
+_own = _sorts.own
+
+
+def _length_of(q, x):
+    """A path with the length `x`."""
+    a = round(q.uniform(0.5, 3), 1)
+    return q.choice([
+        f"segment (0,0,0) (0,0,{x})", f"polyline [(0,0,0), ({x / 4:g},0,0), ({x / 4:g},{x * 3 / 4:g},0)]",
+        f"arc (0,0,0) ({x} / {a}) 0 {a}", f"(segment (0,0,0) ({x / 2:g},0,0)) |> scale 2",
+        f"(∂ (planar on (cube {x / 4:g})))"])
+
+
+def _bend_path(q):
+    """A path for a bend: mostly one that a solid of the generator fits, and each other one."""
+    r = round(q.uniform(1, 3), 2)
+    return q.choice([
+        lambda: f"arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}",
+        lambda: f"(arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}) |> rotx {_n_(q, 0, 3)}",
+        lambda: f"circle {r}",
+        lambda: f"catmull [(0,0,0), (1,{_n_(q, -0.4, 0.4)},{_n_(q, -0.4, 0.4)}), (2,{_n_(q, -0.4, 0.4)},0), (3,0,0)]",
+        lambda: f"segment (0,0,0) {_vec(q, 0.2, 1)}",
+        lambda: _rail(q),
+        lambda: _closed_path(q),
+    ])()
+
+
+def _n_(q, lo, hi):
+    return round(q.uniform(lo, hi), 2)
+
+
+def _bent(expr, p=0.08):
+    """`expr`, a solid, now and then after one bend or two."""
+    q = _own(expr)
+    while q.random() < p:
+        up = q.choice(["", "", " up:(0,0,1)", " up:(0.2,1,0.3)"])
+        expr, p = f"({expr}) |> bend along:({_bend_path(q)}){up}", 0.25
+    return expr
+
+
+class _Measured(float):
+    """A number that the program writes as the length of a path."""
+
+    def __format__(self, _spec):
+        return f"(length ({_length_of(_own(float(self)), float(self))}))"
+
+    __str__ = __repr__ = lambda self: format(self)
+
+
 def _f(r, lo, hi, nd=2):
-    return round(r.uniform(lo, hi), nd)
+    x = round(r.uniform(lo, hi), nd)
+    return _Measured(x) if x > 0 and _own(f"{lo} {hi} {x}").random() < 0.03 else x
 
 
 def _vec(r, lo=-0.4, hi=0.4):
@@ -101,7 +150,7 @@ def _body_solid(r, p=0.4):
     mirror stamp / structured-part `sep`) would mis-scope `a ∩ b |> move` to `a ∩ (b |>
     move)`, moving one operand out of overlap → an empty/wrong build. Wrapping makes the
     body a single unit at every seam (a prim in parens is harmless)."""
-    body = _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+    body = _solid(r, r.randint(1, 2)) if r.random() < p else _bent(_solid_prim(r))
     return f"({body})"
 
 
@@ -125,7 +174,7 @@ def _solid_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"sphere {_f(r, 0.1, 0.5)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
@@ -201,9 +250,12 @@ def _extract(r):
     rounds the edges and leaves the face centres."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
-    solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
+    if not solid.startswith("box"):   # a bevel can use up the whole face of a thin box
+        solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
     nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)"])
-    return f"(faces ({solid}) normal:{nrm}) |> thicken {_f(r, 0.02, 0.05)}"
+    if solid.lstrip("(").startswith("cyl"):                # its wall is round, and no flat face
+        nrm = r.choice(["(0,0,1)", "(0,0,-1)"])
+    return f"map (faces ({solid}) normal:{nrm}) of {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.05)} }}"
 
 
 def _scatter(r):
@@ -335,7 +387,7 @@ def _curved_surface(r):
     return r.choice([
         # a sphere is a FIELD solid — no edges to `bevel` (that E-CAPs), so it hosts bare
         lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
-        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)}')})",
+        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.1)} {_f(r, 0.1, 0.25)}')})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
         lambda: _hollow_tube(r),
     ])()
@@ -373,7 +425,7 @@ def _mount_layout(r, curved, small=False):
         return f"{head} count:{r.randint(4, 8)} radius:{rad}{start}{at}"
     if not curved and r.random() < 0.5:               # metric pitch — metric surfaces only
         return r.choice([f"grid rows:2 cols:2 gap:(0.1,0.1){at}",
-                         f"linear count:3 offset:(0.1,0,0){at}"])
+                         f"linear count:3 offset:0.1{at}"])
     if r.random() < 0.5:                              # normalized scalar spread (any surf)
         return r.choice([f"grid rows:2 cols:2 spread:(0.25,0.25){at}",
                          f"linear count:3 spread:0.25{at}"])
@@ -424,7 +476,7 @@ def _edged_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
 
@@ -472,6 +524,10 @@ def _xf(r, inner):
 
 
 def _solid(r, depth):
+    return _bent(_straight_solid(r, depth))
+
+
+def _straight_solid(r, depth):
     if depth <= 0:
         return _solid_prim(r)
     k = r.random()
@@ -512,7 +568,10 @@ def _solid(r, depth):
     if k < 0.86:                                  # sweep a FILLED profile → solid tube
         # (a Path profile — circle/rect — sweeps to a SURFACE by dimension-by-sort, so it
         # would mix-sort under a later boolean/shell; keep `_solid` genuinely solid.)
-        return f"sweep ({_filled_prof(r)}) along ({_rail(r)})"
+        prof, rail = _filled_prof(r), _rail(r)
+        # a constant law is legal on each rail, also on a closed one (no draw from `r`)
+        law = ["", " twist:0.4", " scale:0.9", " scale:(0.9,0.7) twist:0.4"][len(prof + rail) % 4]
+        return f"sweep ({prof}){law} along ({rail})"
     if k < 0.89:                                  # loft two FILLED profiles (z-offset) → solid
         return (f"loft ({_filled_prof(r)}) "
                 f"(({_filled_prof(r)}) |> move (0,0,{_f(r, 0.3, 0.7)}))")
@@ -564,7 +623,7 @@ def _stamp(r):
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} along ({_rail(r)}) roll:{_f(r, 0, 3)} of {{ {body} }}",
-        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
+        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:({_f(r, 0.3, 0.6)}, {_f(r, 0.3, 0.6)}) of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
         # place a body at each frame of a bare layout combinator (a FrameSet)
         f"place (ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.0)}) of {{ {body} }}",

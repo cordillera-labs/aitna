@@ -1,8 +1,8 @@
 {
-  "baked": "23a77be068129a0b:93d57af7e73f438a32d1d53236a0979cbad6c052d38b24332a805999740ac3ae",
+  "baked": "5692ef797029c97d:93d57af7e73f438a32d1d53236a0979cbad6c052d38b24332a805999740ac3ae",
   "in": [
     "assets"
   ],
-  "input_hash": "23a77be068129a0b:93d57af7e73f438a32d1d53236a0979cbad6c052d38b24332a805999740ac3ae",
+  "input_hash": "93d57af7e73f438a32d1d53236a0979cbad6c052d38b24332a805999740ac3ae",
   "rel": "aitna/eval/programs/together_inlay_that_breaks.aitna"
 }

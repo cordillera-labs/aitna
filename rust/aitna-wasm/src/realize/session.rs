@@ -107,6 +107,8 @@ pub struct BuildSession {
     motion: Option<Motion>,
     /// The node animation for each profile name, baked once.
     anim: HashMap<&'static str, Animation>,
+    /// The clip that the session plays, when it is not the first one ([`BuildSession::show_clip`]).
+    view: Option<String>,
     /// A build of a picture that nobody exports: leave the morph targets out.
     still: bool,
     /// The appearance clips for each profile name that a call asked for.
@@ -219,6 +221,7 @@ fn entry_args<'a>(
     workspace: &'a Result<(aitna_core::modules::Resolver, PathBuf), String>,
     src: &'a str,
     path: &'a str,
+    view: &'a Option<String>,
 ) -> Option<(PhaseArgs<'a>, &'a AssetIR)> {
     let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) =
         (prog, ir, params, workspace)
@@ -237,6 +240,7 @@ fn entry_args<'a>(
             program,
             base_dir,
             resolver,
+            view: view.as_deref(),
         },
         ir,
     ))
@@ -260,6 +264,7 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         ) else {
             return false;
         };
@@ -378,6 +383,7 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             mesh_cache::begin_build();
@@ -403,6 +409,7 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         )
         .expect("checked above");
         if !self.anim.contains_key(prof.name) {
@@ -478,7 +485,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size.map_or(TexRes::Auto, TexRes::Px),
+            &texture_size.map_or(TexRes::Auto, TexRes::Px).into(),
             false,
             warm,
         )
@@ -505,6 +512,7 @@ impl BuildSession {
             realized: None,
             motion: None,
             anim: HashMap::new(),
+            view: None,
             still: false,
             mat_clips: HashMap::new(),
             staged: None,
@@ -516,6 +524,12 @@ impl BuildSession {
     /// channel. Call it before the first build.
     pub fn skip_shapes(&mut self) {
         self.still = true;
+    }
+
+    /// Play the clip `name` and not the first one: the tables, the preview clip and the links are of that
+    /// clip. A name that the program does not have gives the first one. Call it before the first build.
+    pub fn show_clip(&mut self, name: String) {
+        self.view = Some(name);
     }
 
     /// The rows of the review on the motion that a GLB for `profile` cannot show
@@ -616,6 +630,7 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             let motion = self
@@ -774,6 +789,7 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         );
         args.is_some_and(|(a, ir)| self.linker.step(&a, ir))
     }
@@ -834,7 +850,7 @@ impl BuildSession {
                     &[],
                     Some(base_dir.as_path()),
                     prof,
-                    aitna_core::texbake::TexRes::Auto,
+                    &Default::default(),
                     false,
                     None,
                 )

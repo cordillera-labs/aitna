@@ -40,6 +40,7 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .slide { touch-action: pan-y; }
 .slide input { display: block; }
 .clock .slide { flex: 1; max-width: 320px; }
+.clock select { background: light-dark(#fffc, #14161acc); padding-block: 4px; }
 @media (hover: hover) {
   .layout:not(.sliders) .clock { opacity: 0; transition: opacity .15s; }
   .layout:not(.sliders) .frame:hover .clock, .layout:not(.sliders) .clock:focus-within { opacity: 1; }
@@ -63,6 +64,11 @@ slot[name="code"] { grid-area: code; }
   .params { overflow-y: auto; min-height: 0; margin: 0 -14px 0 -6px; padding: 4px 14px 4px 6px; scrollbar-width: thin; }
   .params.on { mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
 }
+.loadouts { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 18px; }
+.loadouts button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.loadouts button:hover { border-color: var(--ink); }
+.loadouts button[aria-pressed="true"] { color: light-dark(#fff, #14161a); background: var(--ink); border-color: var(--ink); }
+.loadouts button.changed { border-style: dashed; border-color: var(--ink); }
 .params { display: grid; gap: 14px; align-content: start; }
 .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
 .slide, .choice { grid-column: 1 / -1; }
@@ -107,7 +113,7 @@ select, .actions button, .seed button, .seed input { font: inherit; color: inher
 @media (pointer: coarse) {
   .slide input { pointer-events: none; }
   input[type="range"] { height: 36px; }
-  .choice span, select, .actions button, .seed button, .seed input { padding-block: 10px; }
+  .choice span, select, .loadouts button, .actions button, .seed button, .seed input { padding-block: 10px; }
   .more { padding-block: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

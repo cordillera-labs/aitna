@@ -124,8 +124,8 @@ fn bared(k: Scalar): Vec = when_is(k, 1) * (0.24, 0.24, 0.235) + when_is(k, 2) *
 # A wave repeats at 0.987 of its pitch (AF-293). This is the pitch of a wave that repeats at `period`.
 fn wave_pitch(period: Scalar): Scalar = period * 10 / (pi * pi)
 # WHERE THE WEAR SITS. `near` is 1 on a plane and 0 at the distance `reach` from it. It is the crest of a very
-# long wave, so it has one place on the ship.
-fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n)), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
+# long wave, so it has one place on the ship. Each `n` lies across X, so `up:` holds for all of them.
+fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n, up: (1, 0, 0))), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
 # Paint fails at an edge first. `edges` is 1 there, and it decides where the damage is. The noise only breaks the
 # edge up, and `groups` lets it come and go. The middle of a panel stays whole, also in decay.
 fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture, seed: Scalar): Texture = {
@@ -534,7 +534,7 @@ dish_head = shape {
     place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(dish_aim) |> move(dish_head_at)
   part lamp = sphere(0.03) |> move((0, 0, 1.0)) |> rotx(dish_aim, about: origin) |> move(dish_head_at)
   part yoke = group([
-    block(0.30, 0.34, 0.34, 0.05) |> rotx(dish_aim, about: center) |> move(dish_head_at + (0, -0.105, -0.147)),
+    block(0.30, 0.34, 0.34, 0.05) |> move((0, 0, -0.17)) |> rotx(dish_aim, about: origin) |> move(dish_head_at),
     rod(dish_head_at + (0, 0, -0.38), dish_head_at + (0, 0, -0.20), 0.115), rod(dish_head_at + (0, 0, -0.46), dish_head_at + (0, 0, -0.30), 0.060)])
   finish dish with: light_coat
   finish feed with: pipe_metal
@@ -707,6 +707,12 @@ strike_craft = shape {
   param turret_lift: angle in 0..0.45 = 0.08
   # the turret looks for a target: the clip swings it 63 degrees to each side of its heading, and lifts the gun
   param search: angle in 0..tau = 0
+
+  # whole ships: a calm survey vessel, a sharp raider, a long freighter, and one that nobody painted for years
+  loadout surveyor = [livery = 0, character = 0.15, neck = 9, mast = mast_dish]
+  loadout raider = [livery = 4, character = 1, neck = 2.8, turret = railgun, mast = mast_sensor, condition = 1]
+  loadout freighter = [livery = 2, character = 0.3, neck = 13, turret = twin_cannon, tip_fold = on_hull, condition = 1]
+  loadout relic = [livery = 1, character = 0.7, neck = 5, turret = missile_box, condition = 3, seed = 4]
 
   let c: Scalar = character
   let calm: Scalar = 1 - character

@@ -69,24 +69,20 @@ fn a_plate_with_a_cut_of_half_its_height_takes_a_hole() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// AF-440: a corner where two outer edges and one inner edge meet. The points are those of
-/// Blender 5.2, from the corner of an L-shaped prism, in units of the width of the cut. A star of
-/// flat triangles had its middle at (0, 0, -0.67).
+/// A corner where two outer edges and one inner edge meet, on an L-shaped prism. The inner edge is
+/// filled first (DECISIONS), so the round of the top goes round the axis of the fill: a part of a
+/// torus with the radii 2 and 1, in units of the width of the cut. It was the smooth surface of
+/// Blender before (AF-440), and a star of flat triangles before that.
 #[test]
-fn the_inside_corner_of_a_round_is_smooth() {
+fn the_inside_corner_of_a_round_is_a_torus() {
     let l = "box((-1, -1, -1), (1, 0, 0)) ∪ box((-1, -1, -1), (0, 1, 0))";
     let m = mesh(&format!("({l}) |> round(0.2)")).expect("a mesh");
-    for p in [
-        [0.0, 0.0, -0.4249],
-        [-0.306, -0.306, -0.1868],
-        [0.306, 0.0, -0.6308],
-        [0.1325, 0.1325, -0.6402],
-        [-0.1325, 0.0, -0.3352],
-        [0.5412, -0.0761, -0.6173], // on the arc between two corner points
-        [0.2929, 0.2929, -1.0],
-    ] {
+    for (round, down) in (0..=4).flat_map(|i| (0..=4).map(move |k| (i, k))) {
+        let (a, b) = (round as f64 * 22.5f64.to_radians(), down as f64 * 22.5f64.to_radians());
+        let out = 2.0 - b.sin(); // from the axis, which is at (1, 1)
+        let p = [1.0 - out * a.sin(), 1.0 - out * a.cos(), b.cos() - 1.0];
         let far = |q: &[f64; 3]| (0..3).map(|k| (q[k] / 0.2 - p[k]).powi(2)).sum::<f64>().sqrt();
         let near = m.pos.iter().map(far).fold(f64::INFINITY, f64::min);
-        assert!(near < 1e-3, "no point at {p:?}: {near}");
+        assert!(near < 1e-6, "no point at {p:?}: {near}");
     }
 }

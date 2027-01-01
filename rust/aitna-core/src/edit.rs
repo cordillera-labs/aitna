@@ -78,18 +78,17 @@ fn body(shape: &Stmt) -> &[Stmt] {
     }
 }
 
-/// Where the `clip` block that holds `stmt` starts. The block holds `animate` lines alone.
-fn block_start(stmt: &Stmt) -> Option<u32> {
-    match &stmt.kind {
-        StmtKind::Animate { clip, .. } => clip.as_ref().map(|c| c.at),
-        _ => None,
-    }
+/// Where the `clip` or the `sequence` that holds `stmt` starts. It holds `animate` lines alone.
+fn block_start(stmt: &Stmt, members: &[Stmt]) -> Option<u32> {
+    let StmtKind::Animate { clip: Some(clip), .. } = &stmt.kind else { return None };
+    let holds = |s: &&Stmt| matches!(s.kind, StmtKind::Sequence { .. }) && s.span.start < clip.at && clip.at < s.span.end;
+    Some(members.iter().find(holds).map_or(clip.at, |s| s.span.start))
 }
 
 fn section(stmt: &Stmt) -> &'static str {
     match stmt.kind {
         StmtKind::Finish { .. } => "finish",
-        StmtKind::Joint { .. } | StmtKind::Animate { .. } => "anim",
+        StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => "anim",
         _ => "geo",
     }
 }
@@ -104,7 +103,7 @@ fn text_section(text: &str) -> &'static str {
 
 fn body_indent(source: &str, members: &[Stmt], shape: &Stmt) -> String {
     let (shape_line, _) = line_col(source, shape.span.start as usize);
-    for stmt in members.iter().filter(|s| block_start(s).is_none()) {
+    for stmt in members.iter().filter(|s| block_start(s, members).is_none()) {
         let (line, col) = line_col(source, stmt.span.start as usize);
         if line != shape_line {
             let off = offset_at(source, line, col);
@@ -202,7 +201,7 @@ fn insert_statement(
     let members = body(shape);
     let indent = body_indent(source, members, shape);
     let wanted = text_section(stmt_text);
-    let outside = |stmt: &&Stmt| section(stmt) == wanted && block_start(stmt).is_none();
+    let outside = |stmt: &&Stmt| section(stmt) == wanted && block_start(stmt, members).is_none();
     if let Some(anchor) = members.iter().rev().find(outside) {
         let line_end = source[anchor.span.end as usize..]
             .find('\n')
@@ -429,7 +428,7 @@ fn extract_to_let(
     if let Some(n) = read.chain([name]).find(|n| bound_inside(owner, at, n)) {
         return Err(format!("{n:?} is bound inside this statement — the expression cannot move out of it"));
     }
-    let owner_start = block_start(owner).unwrap_or(owner.span.start) as usize;
+    let owner_start = block_start(owner, body(shape)).unwrap_or(owner.span.start) as usize;
     let bol = source[..owner_start].rfind('\n').map_or(0, |n| n + 1);
     let (_, owner_col) = line_col(source, owner_start);
     let prefix = &source[bol..owner_start];

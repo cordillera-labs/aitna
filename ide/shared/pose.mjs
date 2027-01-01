@@ -120,6 +120,8 @@ const norm = (v) => Math.hypot(v[0], v[1], v[2]);
 
 const CUBIC_PANELS = 24;
 const ELLIPSE_PANELS = 48;
+const LENGTH_REL = 1e-12;
+const LENGTH_SPLITS = 40;
 const NEWTON_STEPS = 8;
 /** The 5-node Gauss-Legendre rule on [-1, 1], as [node, weight]. */
 const GL5 = (() => {
@@ -191,13 +193,28 @@ function partialLength(pc, t) {
   }
 }
 
-/** The length of a piece with no closed form, by `panels` equal panels of [0, t]. */
+/** The length of a piece with no closed form, by `panels` equal panels of [0, t]. A panel splits
+ *  while its two halves give another value (`curve._speed_integral`). */
 function speedIntegral(pc, t, panels) {
-  const half = t / (2 * panels);
-  let sum = 0;
-  for (let j = 0; j < panels; j++) {
-    const mid = t * (2 * j + 1) / (2 * panels);
+  const rule = (mid, half) => {
+    let sum = 0;
     for (const [x, w] of GL5) sum += half * w * norm(pieceDeriv(pc, mid + half * x));
+    return sum;
+  };
+  const todo = [];
+  let whole = 0;
+  for (let j = panels - 1; j >= 0; j--) {
+    const mid = t * (2 * j + 1) / (2 * panels), half = t / (2 * panels), own = rule(mid, half);
+    whole += own;
+    todo.push([mid, half, own, 0]);
+  }
+  const most = LENGTH_REL * whole / panels;
+  let sum = 0;
+  while (todo.length) {
+    const [mid, half, own, depth] = todo.pop(), h = half / 2;
+    const a = rule(mid - h, h), b = rule(mid + h, h);
+    if (depth === LENGTH_SPLITS || Math.abs(a + b - own) <= most) sum += own;
+    else todo.push([mid + h, h, b, depth + 1], [mid - h, h, a, depth + 1]);
   }
   return sum;
 }
@@ -227,8 +244,10 @@ function invert(pc, s, length) {
     if (f > 0) hi = t; else lo = t;
     const d = norm(pieceDeriv(pc, t));
     if (d <= 1e-6 * length && Math.abs(f) <= 1e-15 * length) return t;     // it turns back here
-    const next = t - f / d;
-    t = next >= lo && next <= hi ? next : (lo + hi) / 2;
+    let next = t - f / d;
+    if (!(next >= lo && next <= hi)) next = (lo + hi) / 2;
+    if (next === t) return t;                 // each later step gives this value again
+    t = next;
   }
   return t;
 }
@@ -350,6 +369,7 @@ export function partWorlds(joints, owner, dofs = {}) {
 /** Driver value at total phase (cycles) — rigmath.sweep_value. `meta` is a
  *  ChannelRec-ish {kind?, domain?, mode?}; `ease` an optional [0,1]→ℝ fn. */
 export function sweepValue(meta, phase, ease = null) {
+  if (meta.steps?.length) return sequenceValue(meta, phase);
   let dom = meta.domain;
   const kind = meta.kind, mode0 = meta.mode || "";
   if (dom == null && kind === "angle") dom = [0, 2 * Math.PI];
@@ -364,10 +384,30 @@ export function sweepValue(meta, phase, ease = null) {
   return lo + (hi - lo) * u;
 }
 
+/** The value of a channel of a `sequence`: the last step that has started has it, and before the first one, the
+ *  value with which it starts. `anim.rs::sequence_at`, with no `ease:`, as each sweep of this view. */
+function sequenceValue({ steps, secs }, phase) {
+  const t = Math.min(1, Math.max(0, phase)) * secs;
+  const step = steps.findLast((s) => s.start <= t + 1e-9) || steps[0];
+  const at = Math.min(step.secs, Math.max(0, t - step.start)) / step.period;
+  const whole = Math.abs(at - Math.round(at)) < 1e-9;
+  // a line that has just run a whole cycle holds the end of it
+  const ended = step.mode === "loop" && whole && t - step.start >= step.secs - 1e-9;
+  return sweepValue({ domain: step.domain, mode: ended ? "once" : step.mode }, ended ? 1 : whole ? Math.round(at) : at);
+}
+
+/** What `sweepValue` reads of a channel of `asset`. */
+export function channelMeta(asset, ch) {
+  const param = asset.params[ch.name];
+  return { kind: param?.kind, domain: ch.domain || param?.domain || null, mode: ch.mode || "",
+    ...(ch.steps && { steps: ch.steps, secs: ch.period }) };
+}
+
 /** The phase in [0, 1) at which `sweepValue(meta, phase)` is `value`: the first
  *  one, where the sweep passes it twice. A value outside the domain takes the
  *  phase of the nearer end. An animation that starts here starts at the rest pose. */
 export function phaseOfValue(meta, value) {
+  if (meta.steps?.length) return 0;                  // a sequence starts at its first step
   const lo = sweepValue(meta, 0);
   const loop = sweepValue({ ...meta, mode: "loop" }, 0.5);
   const span = 2 * (loop - lo);

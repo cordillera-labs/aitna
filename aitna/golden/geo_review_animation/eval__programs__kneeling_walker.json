@@ -20,13 +20,6 @@
       "code": "I-LOOSE",
       "parts": [
         "legs__0__hip",
-        "torso"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__1__hip",
         "torso"
       ],

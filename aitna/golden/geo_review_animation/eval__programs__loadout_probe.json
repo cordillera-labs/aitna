@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "foot",
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "head",
+        "post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "foot",
+    "head",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/loadout_probe.aitna",
+  "shape": "loadout_probe",
+  "tier": "animation"
+}

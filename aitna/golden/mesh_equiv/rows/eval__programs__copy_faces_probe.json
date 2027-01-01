@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:a48252facbb77df1c8080894f7399b2189d25996f62bbf9bd3044fdddab0c525",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a48252facbb77df1c8080894f7399b2189d25996f62bbf9bd3044fdddab0c525",
+  "rel": "aitna/eval/programs/copy_faces_probe.aitna"
+}

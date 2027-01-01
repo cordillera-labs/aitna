@@ -17,6 +17,7 @@
  * geometry. A new color or finish shows itself, and it does not count.
  */
 import * as THREE from "three";
+import { FRAGMENT, VERTEX } from "./shaders/view/glow.js";
 
 const KEYS = [[0, 1], [0.3, 1], [0.6, 0.25], [0.9, 1], [1.1, 1], [1.8, 0]];      // [seconds since the change, strength]
 const CALM = [[0, 0.7], [1.1, 0.7], [1.8, 0]];                                   // the same with no flash
@@ -47,13 +48,7 @@ export function glowAt(seconds, calm = false) {
 const calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 const material = () => new THREE.ShaderMaterial({
   uniforms: { tint: { value: new THREE.Color(0xff5a14) }, strength: { value: 1 } },
-  vertexShader: `varying vec3 n; varying vec3 v;
-void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; v = -p.xyz; gl_Position = projectionMatrix * p; }`,
-  fragmentShader: `uniform vec3 tint; uniform float strength; varying vec3 n; varying vec3 v;
-void main() { float edge = 1.0 - abs(dot(normalize(n), normalize(v)));
-gl_FragColor = vec4(tint, strength * (0.1 + 0.6 * edge * edge));
-#include <colorspace_fragment>
-}`,
+  vertexShader: VERTEX, fragmentShader: FRAGMENT,
   transparent: true, depthTest: false, depthWrite: false,
 });
 

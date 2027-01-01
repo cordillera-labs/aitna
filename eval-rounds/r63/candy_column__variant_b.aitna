@@ -1,0 +1,36 @@
+# A twisted stone column on a square plinth.
+# The shaft is 2.4 m high. It stands on top of the plinth.
+# The section is a square: 30 cm at the bottom, 18 cm at the top.
+# The four corners make two full turns from the bottom to the top.
+candy_column = shape {
+  let shaft_height: distance = 2.4
+  let bottom_width: distance = 0.30
+  let top_width: distance = 0.18
+  let total_twist: angle = 2 * tau
+
+  # The plinth is wider than the diagonal of the bottom section (0.42 m).
+  let plinth_width: distance = 0.56
+  let plinth_height: distance = 0.20
+
+  let stone: Material = material(
+    base_colour: (0.52, 0.48, 0.40),
+    roughness: 0.85,
+    normal: (texture(pattern: noise, pitch: 0.04, range: (0, 0.8))))
+  let dark_stone: Material = material(
+    base_colour: (0.30, 0.28, 0.25),
+    roughness: 0.9,
+    normal: (texture(pattern: noise, pitch: 0.04, range: (0, 0.8))))
+
+  part plinth = cube((plinth_width, plinth_width, plinth_height))
+    |> bevel(0.015)
+    |> move((0, 0, plinth_height / 2))
+
+  let shaft_rail: Path = segment((0, 0, plinth_height), (0, 0, plinth_height + shaft_height))
+
+  part shaft = sweep(quad(bottom_width),
+      scale: remap(linear, 1, top_width / bottom_width),
+      twist: remap(linear, 0, total_twist)) along shaft_rail
+
+  finish plinth with: dark_stone
+  finish shaft with: stone
+}

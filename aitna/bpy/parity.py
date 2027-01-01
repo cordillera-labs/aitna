@@ -21,9 +21,7 @@ Blender's glTF importer. The caller sets `AITNA_SHADED=1` BEFORE it imports
 """
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 
 import bpy
 import numpy as np
@@ -33,6 +31,7 @@ from aitna.parser_postfreeze import parse
 from aitna import picks as PK
 from aitna.bpy import render as RD
 from aitna.bpy import bake as BK
+from aitna.bpy.parity_slice import export_glb      # noqa: F401 — the gate and the tool take it from here
 
 # The backdrop the transparent film is composited over before the metric:
 # `render.py::_world_gradient`'s floor, linear.
@@ -170,16 +169,6 @@ def build_reference(path):
     objs, _ = RD.build(nodes, {})
     bpy.context.view_layer.update()
     return objs
-
-
-def export_glb(binary, path, out):
-    """`aitna export glb` of the asset at `path` into `out`: `(why, atlases)`, the CLI's
-    stderr on a failure and the atlas rows of its review."""
-    r = subprocess.run([binary, "export", "glb", path, "-o", out, "--json", "--merge", "none"],
-                       capture_output=True, text=True, timeout=1800)
-    if r.returncode != 0 or not os.path.exists(out):
-        return r.stderr or r.stdout, []
-    return None, json.loads(r.stdout).get("texture_bake", {}).get("atlases", [])
 
 
 def atlas_sizes(rows):

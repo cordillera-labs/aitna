@@ -1,1 +1,4 @@
-clip w = { animate j once }
+s = shape {
+  clip w = { animate j once }
+  sequence q = w
+}

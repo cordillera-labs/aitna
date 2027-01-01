@@ -654,6 +654,7 @@ pub fn channel_tracks(
                         program: &b.program,
                         base_dir: base,
                         resolver: &b.resolver,
+                        view: None,
                     };
                     match aitna_core::anim::channel_tracks_exact(&a, path, n) {
                         Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
@@ -767,7 +768,8 @@ fn review_target<'a>(
 }
 
 /// The review of one OTHER option of a pick of the entry shape, with the other params as they
-/// are: `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
+/// are, or of one `loadout` (`{ loadout, error, advisories }`, after the options, and only when
+/// `params_json` sets nothing): `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
 /// is the row `at` of the `options` of `aitna review --json`, and `count` is the number of
 /// those rows. An advisory that the build itself has is not repeated. With no row `at`,
 /// `options` is empty.
@@ -791,17 +793,14 @@ pub fn review_options(
         let Some(t) = aitna_core::review::Tier::parse(tier) else {
             return refuse(format!("unknown review tier {tier:?}"));
         };
-        let values = match aitna_core::picks::values_from_json(params_json) {
-            Ok(v) => v,
-            Err(e) => return refuse(format!("params: {e}")),
-        };
-        let count = if t == aitna_core::review::Tier::Off { 0 } else {
-            aitna_core::picks::other_options(src, path, None, &values).len()
-        };
+        if let Err(e) = aitna_core::picks::values_from_json(params_json) {
+            return refuse(format!("params: {e}"));
+        }
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let count = review_target(src, path, params_json, &base_dir, &resolver, t, &Default::default()).count();
         if at >= count {
             return Ok(serde_json::json!({ "options": [], "count": count }));
         }
-        let (resolver, base_dir) = workspace(path, overlays_json)?;
         let of = review_key(src, path, params_json, overlays_json, t);
         let kept = match REVIEWED.take().filter(|k| k.of == of) {
             Some(kept) => kept,
