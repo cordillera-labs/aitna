@@ -7400,8 +7400,9 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
 
 ## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
 
-A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Parts, Sliders,
-Motion and History. The drawer is closed, half or full. The three buttons for model, split and code are
+A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Agent, Parts,
+Sliders, Motion and History. The agent is the main way to make a model, so it has the first tab and is not in
+the menu. The drawer is closed, half or full. The three buttons for model, split and code are
 gone. The code does not work well on a phone, so it is in the menu and behind "Show the code" of a part.
 
 A tap on a part, in the list or on the model, SELECTS it: the part is marked in the model, and the drawer

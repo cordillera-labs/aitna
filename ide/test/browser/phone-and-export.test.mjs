@@ -21,7 +21,7 @@ test("the header, the tools and the tabs of a phone stay on the screen", { timeo
   await openExample(page, "faceted_gem.aitna", "faceted_gem");
   const shown = (selector) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.checkVisibility()).length, selector);
   assert.equal(await shown("#vtoolbar button"), 2, "x-ray and the staged preview");
-  assert.equal(await shown("#editor-rail button"), 4, "the parts, the sliders, the motion and the history");
+  assert.equal(await shown("#editor-rail button"), 5, "the agent, the parts, the sliders, the motion and the history");
   assert.equal(await shown("#style-lint-control, #export-menu, #viewport-context, #controls"), 0, "a control of the desktop");
   assert.deepEqual(await badTargets(page, "#mobile-menu-btn, #file-select, #vtoolbar button, #editor-rail button"), []);
   const room = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth,
@@ -121,6 +121,32 @@ test("the tab of the motion has the channels, and a wide window takes them back"
   await page.waitForFunction(() => document.querySelector("#view-head > #controls")?.checkVisibility());
   assert.equal(await page.isVisible("#mode-motion"), false);
   assert.equal(await page.isVisible("#variants-view"), true);
+});
+
+test("the agent has a tab of the drawer, and a wide window takes the chat back", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 } });
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  await page.click("#mode-agent");
+  assert.equal(await drawer(page), "half");
+  assert.equal(await page.isVisible("#agent-view #chat-input"), true);
+  await page.click("#chat-settings-btn");
+  assert.equal(await page.isVisible("#chat-setup select"), true);
+  await page.click("#chat-settings-btn");
+  // The drawer has the whole height while a person writes, and the button stays under the finger.
+  const low = () => page.evaluate(() => Math.round(innerHeight - document.querySelector("#chat-send").getBoundingClientRect().bottom));
+  const before = await low();
+  await page.fill("#chat-input", "a longer mast");
+  assert.equal(await page.evaluate(() => document.querySelector("#view-pane").clientHeight), 0);
+  await page.focus("#chat-send");
+  assert.equal(await low(), before);
+  await page.click("#mode-tree");
+  assert.equal(await page.isVisible("#chat-input"), false);
+  await page.waitForFunction(() => document.querySelector("#view-pane").clientHeight > 200, null, { timeout: 5_000 });
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.waitForFunction(() => document.querySelector("#side-content > #side-chat"));
+  assert.equal(await page.isVisible("#mode-agent"), false);
+  await page.click('#side-rail [data-tab="chat"]');
+  assert.equal(await page.isVisible("#chat-input"), true);
 });
 
 test("empty mobile Variants drawer leads to source instead of a disabled LOCK IN",

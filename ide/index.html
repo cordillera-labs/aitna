@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
   <title>Aitna IDE</title>
   <link rel="icon" type="image/svg+xml" href="/site/brand/favicon.svg" />
   <meta name="theme-color" content="#14181b" />
@@ -215,7 +215,6 @@
     </section>
     <section>
       <h2>More</h2>
-      <button id="mobile-chat-btn" type="button">work with an agent</button>
       <button id="mobile-docs-btn" type="button">docs and reference</button>
       <button id="mobile-code-btn" type="button">source code</button>
     </section>
@@ -243,6 +242,8 @@
       <nav id="editor-rail" aria-label="code panel">
         <button id="mode-source" class="editor-rail-ico on" type="button"
                 data-tip="Source" data-word="Code" title="show source editor" aria-pressed="true"></button>
+        <button id="mode-agent" class="editor-rail-ico" type="button"
+                data-tip="Agent" data-word="Agent" title="work with an agent" aria-pressed="false"></button>
         <button id="mode-tree" class="editor-rail-ico" type="button"
                 data-tip="Structure" data-word="Parts" title="show structure tree" aria-pressed="false"></button>
         <button id="mode-variants" class="editor-rail-ico" type="button"
@@ -260,6 +261,7 @@
         <div id="pane-content">
           <div id="part-view" hidden></div>
           <div id="motion-view" hidden></div>
+          <div id="agent-view" hidden></div>
           <div id="tree-view" hidden></div>
           <div id="variants-view" hidden>
             <section id="variant-sheet" aria-label="variation sheet" hidden></section>

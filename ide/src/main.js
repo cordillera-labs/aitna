@@ -7114,6 +7114,7 @@ const EDITOR_TAB_META = {
     icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
   },
 };
+EDITOR_TAB_META.agent = { label: "Agent", icon: SIDE_TAB_META.chat.icon };
 EDITOR_TAB_META.motion = { label: "Motion", icon: SVG('<circle cx="8" cy="8" r="6.3"/><path d="M6.4 5.2v5.6L11 8z" fill="currentColor" stroke="none"/>') };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
@@ -7229,7 +7230,8 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
-const PANES = ["source", "tree", "variants", "motion", "history"];      // "motion" is a tab of a phone
+const PHONE_PANES = ["agent", "motion"];                  // on a desktop they have another place
+const PANES = ["source", "tree", "variants", "history", ...PHONE_PANES];
 const layout = {
   editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", drawer: "closed",
 };
@@ -7286,11 +7288,46 @@ dragDrawer($("drawer-grip"), {
   },
 });
 
+function showChat() {
+  if (controlsMedia.matches) { setPaneView("agent", true); return; }
+  setSideTab("chat");
+  setSideOpen(true);
+}
+
+// The keyboard of a phone covers the page. The layout ends above it, and while a person writes to
+// the agent, the drawer has the whole height.
+function fitKeyboard() {
+  const seen = window.visualViewport;
+  const covered = controlsMedia.matches && seen.scale === 1 ? Math.max(0, window.innerHeight - seen.height) : 0;
+  $("layout").style.setProperty("--keys", `${Math.round(covered)}px`);
+  if (covered) window.scrollTo(0, 0);
+}
+window.visualViewport?.addEventListener("resize", fitKeyboard);
+const writing = (on) => $("layout").classList.toggle("writing", on);
+$("chat-input").addEventListener("focus", () => writing(true));
+// The focus leaves the text when a finger goes down on a button or on a tab. The drawer must not move
+// under that finger, so it waits for the end of the tap.
+let pressed = false;
+window.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const event of ["pointerup", "pointercancel"]) window.addEventListener(event, () => { pressed = false; }, true);
+$("side-chat").addEventListener("focusout", () => {
+  const rest = () => {
+    if (pressed) { setTimeout(rest, 50); return; }
+    if (!$("side-chat").contains(document.activeElement)) writing(false);
+  };
+  setTimeout(rest, 50);
+});
+$("chat-send").addEventListener("click", () => { if (controlsMedia.matches) $("chat-input").blur(); writing(false); });
+
 // The card of what moves is over the model on a desktop, and a tab of the drawer on a phone.
 function placeControls() {
   const phone = controlsMedia.matches, home = phone ? $("motion-view") : $("view-head");
   if ($("controls").parentElement !== home) home.append($("controls"));
-  if (!phone && layout.editorTab === "motion") layout.editorTab = "variants";
+  // So is the chat with the agent: the panel at the side, or a tab.
+  const chatHome = phone ? $("agent-view") : $("side-content");
+  if ($("side-chat").parentElement !== chatHome) chatHome.append($("side-chat"));
+  if (phone && sideState.tab === "chat") { setSideTab("cheatsheet"); setSideOpen(false); }
+  if (!phone && PHONE_PANES.includes(layout.editorTab)) layout.editorTab = "variants";
   if (!phone) { focusOn = null; $("part-view").hidden = true; }
   setHandlesVisible(!phone);
   applyEditorTabDom();
@@ -7624,7 +7661,7 @@ const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-f
   },
   look: lookAt, continueFrom, stop: ideas.stop,
   compare: (group) => compareVersions(...ideas.placesOf(group).map(({ id, tip }) => ({ agent: id, id: tip }))),
-  reveal: () => { setSideTab("chat"); setSideOpen(true); ideasView.reveal(ideas.groups().at(-1)); },
+  reveal: () => { showChat(); ideasView.reveal(ideas.groups().at(-1)); },
 } });
 /** Start one agent for each idea of `list` (`{ name, brief }`), from the version on screen. */
 async function startIdeas(request, list) {
@@ -7665,7 +7702,7 @@ const agentPanel = installAgentPanel({
   ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
-  reveal: () => { setSideTab("chat"); setSideOpen(true); },
+  reveal: showChat,
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
@@ -8867,6 +8904,7 @@ function applyEditorTabDom() {
   const tab = $("part-view").hidden ? layout.editorTab : "part";
   $("source-view").hidden = tab !== "source";
   $("motion-view").hidden = tab !== "motion";
+  $("agent-view").hidden = tab !== "agent";
   $("tree-view").hidden = tab !== "tree";
   $("tree-view").classList.toggle("solo", tab === "tree");
   $("variants-view").hidden = tab !== "variants";
@@ -9200,6 +9238,7 @@ $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
 $("mode-variants").onclick = () => setPaneView("variants");
 $("mode-motion").onclick = () => setPaneView("motion");
+$("mode-agent").onclick = () => setPaneView("agent");
 $("mode-history").onclick = () => setPaneView("history");
 applyEditorTabDom();
 
@@ -9210,7 +9249,7 @@ if (controlsMedia.matches) placeControls();
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
 for (const id of ["view-pane", "tree-view", "editor-rail",
-                  "editor-tabs", "drawer-grip", "part-view", "motion-view", "variants-view", "history-view"]) {
+                  "editor-tabs", "drawer-grip", "part-view", "motion-view", "agent-view", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
@@ -9448,7 +9487,6 @@ $("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
 $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
 $("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
-$("mobile-chat-btn").addEventListener("click", mobileAction(() => { setSideTab("chat"); setSideOpen(true); }));
 $("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));

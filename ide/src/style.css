@@ -154,7 +154,7 @@ textarea:focus-visible {
 .pill.err { color: var(--err); border-color: var(--err); }
 .pill.busy { color: var(--accent); border-color: var(--accent); }
 /* The parts of the page that only a phone has (`phone/phone.css`). */
-#mobile-menu-btn, #mobile-menu, #drawer-grip, #mode-motion, #part-view, #motion-view { display: none; }
+#mobile-menu-btn, #mobile-menu, #drawer-grip, #mode-motion, #mode-agent, #part-view, #motion-view, #agent-view { display: none; }
 
 #layout {
   --col-editor: 480px;      /* code panel width (JS-driven, draggable) */

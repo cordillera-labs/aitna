@@ -59,13 +59,12 @@
   #layout, #layout.side-open {
     --tabs: calc(73px + var(--safe));
     display: grid; grid-template: minmax(0, 1fr) var(--drawer, var(--tabs)) / minmax(0, 1fr);
-    height: calc(100dvh - var(--bar));
+    height: calc(100dvh - var(--bar) - var(--banner, 0px) - var(--keys, 0px));
   }
   #layout[data-drawer="half"] { grid-template-rows: minmax(0, 1fr) var(--drawer, 48%); }
-  #layout[data-drawer="full"] { grid-template-rows: minmax(0, 1fr) var(--drawer, 100%); }
+  #layout[data-drawer="full"], #layout.writing { grid-template-rows: minmax(0, 1fr) var(--drawer, 100%); }
   /* A banner is in the flow of the page, above the layout. */
   body:has(:is(#shared-banner, #update-banner):not([hidden])) { --banner: 32px; }
-  body:has(:is(#shared-banner, #update-banner):not([hidden])) #layout { height: calc(100dvh - var(--bar) - 32px); }
   #view-pane { grid-area: 1 / 1; }
   #gutter-editor, #gutter-side { display: none !important; }
   #editor-pane {
@@ -82,8 +81,14 @@
   #editor-body, #layout.editor-hidden #editor-body { order: 1; display: flex; padding-bottom: var(--safe); }
   #layout[data-drawer="closed"] #editor-body { visibility: hidden; }
   #mode-source { display: none; }
-  #mode-tree { order: 1; } #mode-variants { order: 2; } #mode-motion { order: 3; } #mode-history { order: 4; }
-  #mode-motion { display: flex; }
+  #mode-agent { order: 1; } #mode-tree { order: 2; } #mode-variants { order: 3; } #mode-motion { order: 4; } #mode-history { order: 5; }
+  #mode-agent, #mode-motion { display: flex; }
+  /* a dot while the agent works */
+  #layout:has(#chat-stop-btn:not([hidden])) #mode-agent svg { overflow: visible; }
+  #layout:has(#chat-stop-btn:not([hidden])) #mode-agent::after {
+    display: block !important; content: ""; position: absolute; inset: 8px auto auto calc(50% + 10px); width: 9px; height: 9px;
+    padding: 0; border: 0; border-radius: 50%; background: var(--accent); opacity: 1; transform: none;
+  }
   .editor-rail-ico { flex: 1 1 0; flex-direction: column; gap: 2px; width: auto; height: 52px; border: 0; border-radius: 0; }
   .editor-rail-ico svg { width: 20px; height: 20px; }
   .editor-rail-ico::before { order: 2; content: attr(data-word); font-size: 13px; line-height: 1.2; }
@@ -125,6 +130,36 @@
   .part-params span { flex: 1 0 100%; color: var(--dim); }
   .part-params button, .part-code { min-height: 40px; }
   .part-params button::first-letter { text-transform: uppercase; }
+
+  /* ------------------------------------------------ the tab of the agent */
+  #agent-view:not([hidden]) { display: block; position: relative; flex: 1; min-width: 0; }
+  #agent-view > #side-chat { display: flex; flex-direction: column; }
+  #side-tab-chat { display: none; }
+  #chat-head { gap: 8px; padding: 2px 8px 2px 16px; font-size: 14px; }
+  #chat-head button { min-height: 40px; padding: 0 12px; font-size: 14px; }
+  #chat-spend { font-size: 12px; }
+  #chat-log { padding: 12px 16px; }
+  .chat-msg { font-size: 15px; }
+  .chat-msg .who { font-size: 12px; letter-spacing: 0; text-transform: none; }
+  .chat-md code, .chat-code { font-size: 13px; }
+  .chat-tool, .chat-tool-head, .chat-tool-detail { font-size: 13px; }
+  .chat-tool-head { min-height: 36px; }
+  #chat-log:empty::before {
+    content: "Say what to build or what to change. Choose 2, 3 or 4 to get that many ideas side by side."; color: var(--dim); font-size: 15px;
+  }
+  #chat-setup { max-height: none; flex: 1 1 auto; padding: 12px 16px; border: 0; }
+  #side-chat:has(> #chat-setup:not([hidden])) > :is(#chat-log, #chat-input-row) { display: none; }   /* one thing at a time */
+  .chat-setup-row, .chat-setup-openrouter, .chat-setup-check, .chat-setup-state { font-size: 14px; }
+  .chat-setup-row :is(input, select), .chat-setup-connect, .chat-setup-actions button { min-height: 42px; font-size: 16px; }
+  #chat-input-row { padding: 8px 12px; gap: 8px; }
+  #chat-input { min-height: 72px; padding: 8px 10px; }
+  #chat-go { width: 128px; }
+  #chat-send { min-height: 40px; font-size: 16px; }
+  .chat-count { font-size: 14px; line-height: 30px; }
+  #side-chat .note { display: none; }
+  .ideas-count, .ideas-name { font-size: 15px; }
+  .ideas-request, .ideas-state, .ideas-end { font-size: 13px; }
+  .ideas-card button { min-height: 36px; font-size: 14px; }
 
   /* ------------------------------------------------ the tab of what moves */
   #motion-view:not([hidden]) { display: block; flex: 1; min-width: 0; overflow-y: auto; padding: 8px 16px 20px; }

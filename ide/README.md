@@ -585,8 +585,9 @@ camera. After that it stays where the person put it, also when another design op
 ## The layout on a phone
 
 Below 700 px the editor is the model with a drawer (`src/phone/phone.css`). The drawer is `#editor-pane`:
-`src/phone/drawer.js` gives it the height closed, half or full, and its tabs are Parts, Sliders, Motion and
-History. `#controls` moves into the tab Motion (`placeControls` in `main.js`).
+`src/phone/drawer.js` gives it the height closed, half or full, and its tabs are Agent, Parts, Sliders,
+Motion and History. `placeControls` in `main.js` moves `#controls` into the tab Motion and the chat into the
+tab Agent. A dot on the tab Agent says that the agent works.
 
 A tap on a part marks it in the model and opens its properties (`showPart` in `main.js`,
 `src/phone/part-view.js`): the size, the material, the joint that moves it, the part that carries it, and the
