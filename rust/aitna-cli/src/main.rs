@@ -739,6 +739,19 @@ fn review_file_envelope(
     for n in &out.not_run {
         eprintln!("aitna review: {rel}: {}", n.line());
     }
+    if out.mixed_poses > 0 {
+        eprintln!(
+            "aitna review: {rel}: {} mixed poses of the joints. A contact between them can stay unseen; \
+             `--clash-samples=12,256` reads more",
+            out.mixed_poses
+        );
+    }
+    if !out.not_moved.is_empty() {
+        eprintln!(
+            "aitna review: {rel}: not moved: {} (no joint follows them; test other values with --params)",
+            out.not_moved.join(", ")
+        );
+    }
     let mut env = out.envelope(rel, name, tier);
     let target = aitna_core::review::options::Target {
         src: &src,
