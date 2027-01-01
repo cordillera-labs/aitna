@@ -1,0 +1,133 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/together_turrets_on_one_port.aitna",
+  "eval_skips": [],
+  "parts": {
+    "left__barrels": {
+      "slots": [
+        {
+          "area": 0.0233492,
+          "area_fraction": 1.0,
+          "name": "orange",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0233492
+    },
+    "left__base": {
+      "slots": [
+        {
+          "area": 0.0142675756,
+          "area_fraction": 1.0,
+          "name": "dark",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0142675756
+    },
+    "plate": {
+      "slots": [
+        {
+          "area": 0.116721511,
+          "area_fraction": 1.0,
+          "name": "grey",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.116721511
+    },
+    "right__base": {
+      "slots": [
+        {
+          "area": 0.0150567811,
+          "area_fraction": 1.0,
+          "name": "dark.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0150567811
+    },
+    "right__dish": {
+      "slots": [
+        {
+          "area": 0.0413690197,
+          "area_fraction": 1.0,
+          "name": "orange.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0413690197
+    }
+  },
+  "shape": "deck"
+}

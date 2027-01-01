@@ -1,8 +1,0 @@
-{
-  "baked": "adb9d41b80dd5d31:c4a089786c94766ef518182408b80faeeafa2e192022bdd937f5c4485a6b9dfd",
-  "in": [
-    "assets"
-  ],
-  "input_hash": "adb9d41b80dd5d31:c4a089786c94766ef518182408b80faeeafa2e192022bdd937f5c4485a6b9dfd",
-  "rel": "aitna/eval/programs/raw_stamp_probe.aitna"
-}

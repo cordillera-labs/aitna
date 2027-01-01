@@ -1,5 +1,7 @@
 name: Aitna nightly, new seeds
 
+# A red run on `main` opens or updates one issue, and a green run closes it.
+
 on:
   schedule:
     - cron: '23 3 * * *'
@@ -40,5 +42,40 @@ jobs:
           COUNT: ${{ inputs.count || '20000' }}
         run: |
           start=${START:-$(date -u +%Y%m%d)00000}
+          set -o pipefail
           echo "seeds $start to $((start + COUNT - 1))"
-          python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT"
+          python3 -m grammar_freeze.generative --new-seeds "$start" --count "$COUNT" 2>&1 | tee seeds.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seeds
+          path: seeds.txt
+          retention-days: 30
+
+  report:
+    needs: [new-seeds]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        continue-on-error: true         # a job that stopped before its seeds has no report
+        with:
+          name: seeds
+      - name: The issue of a red run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SEEDS: ${{ needs.new-seeds.result }}
+        run: |
+          { printf 'New seeds: %s.\n\n```\n' "$SEEDS"
+            tail -c 45000 seeds.txt 2>/dev/null || echo 'The run of the seeds has no output.'
+            printf '\n```\n'; } > report.md
+          python3 tools/ci/conformance_runs.py issue "$SEEDS" report.md generative-nightly.yml

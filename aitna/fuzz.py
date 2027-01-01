@@ -10,9 +10,8 @@ parts / degenerate output (non-finite/huge OR collapsed-to-a-line/point) — i.e
 checker↔realize divergences.
 
 Two audits, two failure classes:
-  - COVERAGE (`--coverage`): every op the checker accepts must appear in a VALID
-    generated program — else the generator has drifted from the language (how the
-    `shell` realizer hole hid).
+  - COVERAGE (`--coverage`): each word, option, clause and named choice of the language must
+    appear in a VALID generated program, or in a short list with a reason (`fuzz_coverage`).
   - SOUNDNESS (`--soundness`): the positive fuzzer only tests the REALIZER on valid
     programs, so it can't find a checker hole where an INVALID program is wrongly
     accepted and builds silently-wrong geometry — exactly the `box 0.5 0.4` scalar-
@@ -28,14 +27,9 @@ Two audits, two failure classes:
     frames, and asserts the classifier. The adversarial-alignment counterpart to
     the random-middle build fuzz.
 
-A fuzzer only finds holes in the constructs it EMITS, so a coverage audit guards
-against the generator silently drifting from the language surface (this is exactly
-how the `shell` realizer hole stayed invisible — the old generator never emitted
-it). `coverage(n)` asserts every op in COVERAGE_OPS — anchored to the checker's own
-`DISTRIBUTIVE_UNARY` — appears in ≥1 checker-VALID program; `--coverage` fails loudly
-on any gap. (The audit also caught a latent fuzzer bug: the field-blend head is
-`smoothmin`, not `smin`, so the old `smin` branch produced only checker-INVALID code
-and never reached the realizer at all.)
+A fuzzer only finds holes in the constructs it EMITS, so the coverage audit guards against a
+generator that stays behind the language: the old one never emitted `shell`, and so its hole
+stayed invisible.
 
 Pure Python (no bpy): `generate(seed)` → (name, source). `valid_program(seed)`
 retries until the checker is happy (or gives up). Run `python -m aitna.fuzz N` for a
@@ -1179,69 +1173,6 @@ def soundness(n: int = 400):
     return n, holes
 
 
-# The words that a VALID generated program must use, so that a word which the checker
-# accepts can never be absent from the fuzz (the gap that hid the `shell` realizer hole).
-# The list is DERIVED from `vocab.py`: a new head, function, constant, unit, joint kind,
-# animation mode or named argument that no generator writes makes the coverage audit red.
-# The hand-written list before this one said 76 of 76 while 45 words had no program.
-COVERAGE_EXCLUDED = {
-    **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh")},
-    **{word: "retired, and both checkers refuse it" for word in ("skin", "field")},
-    # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
-    **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
-        "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
-        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
-        "stretch:", "phase:",
-        "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
-}
-
-
-def _vocabulary() -> set[str]:
-    # the options of a head are legal by name only; an operand has a position too
-    named = {f"{p}:" for sig in _vocab.SIGNATURES.values() for p in sig.options}
-    words = (set(_vocab.OPERATOR_HEADS) | set(_vocab.PATH_HEADS) | set(_vocab.SIGNATURES)
-             | set(_vocab.SCALAR_FNS) | set(_vocab.CONSTS) | set(_vocab.UNIT_OPS)
-             | set(_vocab.JOINT_KINDS) | set(_vocab.JOINT_KIND_SUGAR) | set(_vocab.ANIM_MODES)
-             | set(DISTRIBUTIVE_UNARY) | named)
-    return words - set(COVERAGE_EXCLUDED)
-
-
-# Syntax has no table in `vocab.py`, so these forms are listed by hand: `(name, pattern)`.
-_COVERAGE_FORMS = {
-    "∪": "∪", "∩": "∩", "∖": "∖", "∂": "∂", "∅": "∅",
-    "S @ (u, v)": r"@ \([\d.]+, [\d.]+\)",
-    "S @ (a..b, c..d)": r"@ \([\d.]+\.\.[\d.]+, ",
-    "path @ t": r"\) @ [\d.]+\)",
-    "path @ a..b": r"\) @ [\d.]+\.\.[\d.]+\)",
-    "edge @ a..b": r"(∂|edges).*\) @ [\d.]+\.\.[\d.]+",
-    "@ center": "@ center", "@ axis": "@ axis",
-    ".back": r"\.back\b", "facing:": "facing:", "about:": "about:",
-    "loft([…])": r"loft\(\[", "ruled:": "ruled:", "hull([…])": r"hull\(\[",
-    "flat: true": "flat: true", "fillet:": "fillet:", "segments:": "segments:",
-    "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
-    "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
-    "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
-    "material": r"material\(", "count in <…>": "count in <",
-    "Solid in <…>": "Solid in <", "Material in <…>": "Material in <",
-    "Vec3 in <…>": "Vec3 in <", "Shape in <…>": "Shape in <",
-    "a pick by name": r"\(grip: bar", "where": r"\n  where ",
-    "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
-    "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
-    "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",
-    "fn": r"(^|\n)\s*fn ", "fn f(x: S = v)": r"fn \w+\(\w+: \w+ = ", "f, for f()": r"= slab ", "with strut": r"with strut\(",
-}
-COVERAGE_OPS = _vocabulary() | set(_COVERAGE_FORMS)
-
-
-def _coverage_pattern(op: str) -> str:
-    if op in _COVERAGE_FORMS:
-        return _COVERAGE_FORMS[op]
-    # a word is bounded on each side; a unit follows its number, and `count:` ends itself
-    return (r"(?<!\w)" if op[0].isalnum() else "") + re.escape(op) \
-        + (r"(?!\w)" if op[-1].isalnum() else "")
-
-
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
@@ -1304,33 +1235,30 @@ def _coverage_pattern(op: str) -> str:
 #   crash/drop/degenerate/empty. Any future degenerate is a real regression, not baseline noise.
 
 
-def coverage(n: int = 400):
-    """Which COVERAGE_OPS appear in at least one checker-VALID generated program over
-    `n` seeds. Returns (seen, missing). Coverage is measured on VALID programs only —
-    an op that only ever lands in checker-rejected programs is not actually fuzzed at
-    the realize stage (which is exactly how `shell` stayed invisible)."""
-    seen = set()
+def coverage(n: int = 1100):
+    """`(items used, faults)` of the first `n` programs of the generative lane, the legal ones
+    alone: a word that occurs only in refused programs is not tested in a build. What the
+    programs must use is in `fuzz_coverage`."""
+    from . import fuzz_coverage
+    legal = []
     for s in range(n):
-        vp = valid_program(s)
-        if vp is None:
-            continue
-        src = vp[1]
-        for op in COVERAGE_OPS:
-            if op in seen:
-                continue
-            if re.search(_coverage_pattern(op), src):
-                seen.add(op)
-    return seen, COVERAGE_OPS - seen
+        name, src = generate(s)
+        if not check_text(src, name, base_dir=_sorts.library_dir()).errors:
+            legal.append(src)
+    return fuzz_coverage.audit(legal)
 
 
 def unused_words() -> list[str]:
-    """The words of `vocab.py` that no committed `.aitna` file uses. A word in this list has
-    no real model that shows if it makes sense."""
+    """The items that no committed `.aitna` file uses. An item in this list has no real model
+    that shows if it makes sense."""
     import glob
+    from . import fuzz_coverage
     root = os.path.dirname(os.path.abspath(__file__))
-    text = "\n".join(re.sub(r"#.*", "", open(f, encoding="utf-8").read())
-                     for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True))
-    return sorted(w for w in _vocabulary() if not re.search(_coverage_pattern(w), text))
+    used = set()
+    for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True):
+        with open(f, encoding="utf-8") as fh:
+            used |= fuzz_coverage.used(fh.read())
+    return sorted(fuzz_coverage.vocabulary() - used)
 
 
 # --------------------------------------------------------------------------- #
@@ -1545,16 +1473,13 @@ def main(argv=None):
     import sys
     args = argv or sys.argv[1:]
     if args and args[0] == "--coverage":
-        n = int(args[1]) if len(args) > 1 else 400
-        seen, missing = coverage(n)
-        print(f"op coverage over {n} seeds: {len(seen)}/{len(COVERAGE_OPS)} ops emitted")
-        if missing:
-            print(f"  MISSING (checker-known but never generated): {sorted(missing)}")
-            return 1
-        print("  all covered — no checker↔generator drift")
+        seen, faults = coverage(*map(int, args[1:2]))
+        print(f"{len(seen)} items of the language are in the programs")
+        for fault in faults:
+            print(f"  FAULT {fault}")
         words = unused_words()
-        print(f"  words that no committed asset uses ({len(words)}): {', '.join(words)}")
-        return 0
+        print(f"  no committed asset uses these {len(words)}: {', '.join(words)}")
+        return 1 if faults else 0
     if args and args[0] == "--soundness":
         n = int(args[1]) if len(args) > 1 else 400
         checked, holes = soundness(n)

@@ -92,6 +92,7 @@ import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
+import { coreOptions, readOptions, textureControls } from "./texture-options.js";
 import { DirectScene } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
@@ -1774,7 +1775,7 @@ async function downloadGlb(r, broken = null) {
   if (broken) {
     pill("pill-build", `exported ${stem}.glb · writing its pieces…`, "busy");
     exporting = true;
-    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSize)
+    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSizes())
       .finally(() => { exporting = false; });
     if (!p.ok) {
       pill("pill-build", `exported ${stem}.glb, but not its pieces: ${p.error}`.slice(0, 160), "err");
@@ -3182,7 +3183,7 @@ const explosion = new Explosion({
   bar: $("explosion-bar"),
   request: async () => {
     const path = scenePath || curPath;
-    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX,
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
       { client: piecesClient });
     return r.ok ? r.buf : { error: r.error };
   },
@@ -4714,20 +4715,13 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
-// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
-// with the limit of the target. The live view keeps its own size.
-const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048, 4096];
-let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
-if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
-function setExportTextureSize(size) {
-  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
-  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
-  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-    const select = $(id);
-    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
-  }
-}
+// The rare options for the textures of an export (`texture-options.js`). A name of a material belongs to
+// one design, so that text is kept for each open design, and not for the next visit.
+const TEXTURE_KEY = "aitna-ide-export-texture-options";
+const textureState = readOptions(localStorage.getItem(TEXTURE_KEY), localStorage.getItem("aitna-ide-export-texture-size"));
+const ownSizes = new Map();
+const ownSizesHere = () => ownSizes.get(scenePath || curPath) || "";
+const exportTextureSizes = () => coreOptions(textureState, ownSizesHere());
 // The options of an export that take one word of the CLI, each with its default first:
 // - `--geometry-detail`: how near the mesh is to the exact curves;
 // - `--texture-detail`: how much of a pattern the textures may lose;
@@ -4924,11 +4918,11 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size, geometry, textures, merge } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, sizes, geometry, textures, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size, geometry, textures, merge,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, sizes, geometry, textures, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
@@ -4938,15 +4932,16 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 // of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target,
-    { keys, client: exportClient, size: exportTextureSize, ...exportWords });
+    { keys, client: exportClient, sizes: exportTextureSizes(), ...exportWords,
+      ...(textureState.size && { textures: "standard" }) });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
 const PIECES_VIEW_PX = 1024;
 const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
-function corePieces(source, path, overlays, size, { target = exportTarget, client = exportClient } = {}) {
+function corePieces(source, path, overlays, sizes, { target = exportTarget, client = exportClient } = {}) {
   if (!client.worker) spawnClient(client);
-  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, size });
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, sizes });
 }
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
@@ -9227,11 +9222,23 @@ for (const option of Object.keys(EXPORT_WORDS)) {
     if (select) select.onchange = () => setExportWord(option, select.value);
   }
 }
-setExportTextureSize(exportTextureSize);
-for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-  const select = $(id);
-  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+const textureOptions = textureControls({
+  places: ["", "mobile-"].map((prefix) => ({ host: $(`${prefix}texture-options`), prefix })),
+  state: textureState,
+  text: ownSizesHere,
+  write: (text) => ownSizes.set(scenePath || curPath, text),
+  names: () => {
+    const source = (scenePath || curPath) ? getSourceForPath(scenePath || curPath) : "";
+    return materialNames(source).filter((n) => !new RegExp(`\\blet\\s+${n}\\s*:\\s*Texture\\b`).test(source));
+  },
+  changed: () => { localStorage.setItem(TEXTURE_KEY, JSON.stringify(textureState)); syncTextureDetail(); },
+});
+// One size for each picture leaves nothing for the detail to choose.
+function syncTextureDetail() {
+  for (const id of ["textures-select", "mobile-textures-select"]) $(id).disabled = Boolean(textureState.size);
 }
+syncTextureDetail();
+$("export-menu").addEventListener("toggle", () => textureOptions.show());
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

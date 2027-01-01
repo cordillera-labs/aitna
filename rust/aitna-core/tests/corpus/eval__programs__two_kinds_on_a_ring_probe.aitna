@@ -1,0 +1,14 @@
+# Two shapes take turns round a ring on a face, and each copy stands on its OWN port `foot`.
+tall = shape {
+  part mast = cyl(0.01, 0.1)
+  anchor foot = (planar(normal: (0, 0, -1)) on mast) @ center
+}
+squat = shape {
+  part dome = cube((0.05, 0.05, 0.03))
+  anchor foot = (planar(normal: (0, 0, -1)) on dome) @ center
+}
+two_kinds_on_a_ring_probe = shape {
+  part drum = cyl(0.3, 0.2)
+  part pads = ring(count: 4, radius: 0.2) of [tall, squat]
+  attach pads to: ((planar(normal: (0, 0, 1)) on drum) @ center) by: foot
+}

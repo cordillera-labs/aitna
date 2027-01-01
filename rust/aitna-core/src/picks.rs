@@ -1164,6 +1164,28 @@ fn entries(e: &Expr) -> &[Expr] {
     }
 }
 
+/// `planar(…) on p.body`, `faces(p.body, …)`, and a mark on one of them: a `finish` reads `p.body`.
+fn faced(mut e: &Expr) -> &Expr {
+    for _ in 0..16 {
+        e = match &e.kind {
+            ExprKind::At(base, _) => base, // a mark, `disc(r) on S @ (u, v)`
+            ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+            // `grid(…) on S of { … }`: the `on` is inside of the `of`
+            ExprKind::Clause { word, head, .. } if word == "of" => head,
+            ExprKind::Call { head, pos, .. }
+                if !pos.is_empty()
+                    && matches!(&head.kind, ExprKind::Name(h) if h == "faces" || h == "caps") =>
+            {
+                &pos[0]
+            }
+            // `p.inner.lid` reads `p.inner` first
+            ExprKind::Field(base, _) if matches!(base.kind, ExprKind::Field(..)) => base,
+            _ => break,
+        };
+    }
+    e
+}
+
 fn listed(names: &[String]) -> String {
     names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
 }
@@ -1195,7 +1217,7 @@ pub(crate) fn missing_ports(
         held: HashMap<&'a str, &'a Expr>,
         picked: &'a dyn Fn(&str) -> bool,
         role: &'a dyn Fn(&str) -> bool,
-        /// `let t = p.body`, a name for `finish t`: it has no other use.
+        /// A name for `finish t`, which has no other use: `let t = p.body`, or a face of it.
         painted: HashMap<&'a str, (String, Span)>,
         out: Vec<(String, Span)>,
     }
@@ -1223,27 +1245,37 @@ pub(crate) fn missing_ports(
     let src = Source::Root(program, modules);
     let held = held(body);
     let mut painted = HashMap::new();
-    for st in body {
-        let StmtKind::Let { name: own, value, .. } = &st.kind else { continue };
-        for e in entries(value) {
+    let names: HashMap<&str, &Expr> = (body.iter())
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect();
+    for (own, value) in &names {
+        for e in entries(value).iter().map(faced) {
             let ExprKind::Field(b, member) = &e.kind else { continue };
             let ExprKind::Name(name) = &b.kind else { continue };
             let Some(value) = held.get(name.as_str()).filter(|_| !picked(name)) else { continue };
             let of = |tag| members(src, &Scope::Body(body), value, 0, tag, &[]);
             let Some(has) = of(NamedTag::Anchor).filter(|h| !h.contains(member)) else { continue };
             if of(NamedTag::Part).is_some_and(|p| p.contains(member)) {
-                painted.entry(own.as_str()).or_insert((port_text(name, member, &has), e.span));
+                painted.entry(*own).or_insert((port_text(name, member, &has), e.span));
             }
         }
     }
     // `let u = t`, in any order
     loop {
-        let more: Vec<_> = held
+        let more: Vec<_> = names
             .iter()
             .filter(|(n, _)| !painted.contains_key(*n))
             .filter_map(|(n, e)| {
-                let row = entries(e).iter().find_map(|x| match &x.kind {
+                let row = entries(e).iter().map(faced).find_map(|x| match &x.kind {
                     ExprKind::Name(t) => painted.get(t.as_str()),
+                    ExprKind::Field(b, _) => match &b.kind {
+                        ExprKind::Name(t) => painted.get(t.as_str()), // `t.lid`
+                        _ => None,
+                    },
                     _ => None,
                 });
                 Some((*n, row?.clone()))
@@ -1257,7 +1289,9 @@ pub(crate) fn missing_ports(
     let mut w = Reads { src, body, held, picked, role, painted, out: Vec::new() };
     let none = Names::new();
     for st in body {
-        if matches!(&st.kind, StmtKind::Let { name, .. } if w.painted.contains_key(name.as_str())) {
+        if matches!(&st.kind, StmtKind::Let { name, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, .. } if w.painted.contains_key(name.as_str()))
+        {
             continue;
         }
         let seat = |subject: &Expr, by: &Option<Expr>| {
@@ -1282,6 +1316,8 @@ pub(crate) fn missing_ports(
                 };
                 vec![to.clone(), seat(of, by), driver]
             }
+            // a mark on a part of an instance can be painted, and not raised
+            StmtKind::Relief { subject, .. } => vec![Some(subject.clone())],
             StmtKind::Let { .. } | StmtKind::Named { .. } | StmtKind::Fn { .. } => {
                 go_stmt(&mut w, &mut st.clone(), &none);
                 continue;
@@ -1822,7 +1858,7 @@ fn named_number(
 }
 
 /// Read one source for a build: parse it, find its entry shape
-/// ([`crate::ide::pick_shape`]), and put the picks and the numbers of `values` in place. A
+/// ([`crate::ast::pick_shape`]), and put the picks and the numbers of `values` in place. A
 /// pick takes the NAME of an option (`"handle": "lever"`). Each caller that builds a model
 /// comes through here.
 pub fn open(
@@ -1835,7 +1871,7 @@ pub fn open(
 ) -> Result<Build, Refusal> {
     let values = values_from_json(values).map_err(Refusal::Params)?;
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
-    let entry = crate::ide::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
+    let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
     let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
@@ -1857,7 +1893,7 @@ pub fn other_options(
     values: &Map<String, Value>,
 ) -> Vec<(String, String)> {
     let Ok(program) = crate::parser::parse(src) else { return Vec::new() };
-    let Ok((_, body)) = crate::ide::pick_shape(&program, path, want) else { return Vec::new() };
+    let Ok((_, body)) = crate::ast::pick_shape(&program, path, want) else { return Vec::new() };
     let mut out = Vec::new();
     for p in picks_of(body) {
         let now = values.get(&p.name).and_then(|v| p.value(v).ok()).or(p.default);
@@ -1882,7 +1918,7 @@ pub fn written_value(st: &Stmt, v: &Value) -> Option<Result<String, String>> {
 /// `fn`s, and its one part is the option. A material or a colour paints a ball.
 pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, String> {
     let program = crate::parser::parse(src).map_err(|e| e.message())?;
-    let (_, body) = crate::ide::pick_shape(&program, path, None)?;
+    let (_, body) = crate::ast::pick_shape(&program, path, None)?;
     let p = picks_of(body).into_iter().find(|p| p.name == param);
     let p = p.ok_or_else(|| format!("the shape has no pick '{param}'"))?;
     p.value(&json!(option))?;

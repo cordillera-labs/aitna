@@ -42,7 +42,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0251003,
+      "depth": 0.0274038,
       "parts": [
         "manipulator_arm__fore",
         "manipulator_arm__upper"
@@ -66,7 +66,7 @@
     "turret__barrel",
     "turret__cradle"
   ],
-  "pieces": 3,
+  "pieces": 2,
   "rel": "aitna/eval/programs/frigate.aitna",
   "shape": "frigate",
   "tier": "mechanism"

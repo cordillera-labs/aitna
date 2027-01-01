@@ -9,7 +9,7 @@
     "rail_track",
     "upper"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/gantry_arm.aitna",
   "shape": "gantry_arm",
   "tier": "standard"

@@ -367,12 +367,19 @@ _BEVEL_WAVE = {
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
+
+# The reference is wrong and the port is right (RESEARCH, "Blender opens the hull of `spaceship_patrol`").
+_BEV_OPEN = ("Blender's bevel leaves the solid open where a corner of the hexagon is on the seam to a cone. "
+             "The port has a closed solid with volume 0.36751, and before the turn of the polygon "
+             "the reference had that volume too")
+KNOWN_DIVERGENCES.update({
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', _m): _BEV_OPEN
+    for _m in ('aabb', 'volume', 'closed', 'euler', 'probe_dist')})
 
 # AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
 # chamfer along an inner edge of a flat face that a boolean returned as triangles.
@@ -482,6 +489,13 @@ _SLIVER = {
 for _p, _r in _SLIVER.items():
     for _m in ("closed", "euler"):
         KNOWN_DIVERGENCES[('aitna/gallery/strike_craft.aitna', _p, _m)] = _r
+
+# A cutter of many small leaves that ends flush with the top of a plate (2026-12-31).
+_FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush with the plate, and says nothing (RESEARCH, "
+              "\"Blender's exact solver drops faces on some placements\"). The volume of the port is that of the plate less the "
+              "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
+for _m in ("volume", "components", "closed", "euler"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

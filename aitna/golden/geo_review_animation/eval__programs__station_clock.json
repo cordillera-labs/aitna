@@ -4,6 +4,14 @@
       "code": "I-LOOSE",
       "parts": [
         "clock_head__dial",
+        "clock_head__drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "clock_head__dial",
         "clock_head__rim"
       ],
       "suppressed": false

@@ -1,8 +1,8 @@
 {
-  "baked": "adb9d41b80dd5d31:df1efdf024cf8c287a5296ac9b7025d6f07a46329693bd62272f3d52444f76d3",
+  "baked": "378136db99634fe9:df1efdf024cf8c287a5296ac9b7025d6f07a46329693bd62272f3d52444f76d3",
   "in": [
     "assets"
   ],
-  "input_hash": "adb9d41b80dd5d31:df1efdf024cf8c287a5296ac9b7025d6f07a46329693bd62272f3d52444f76d3",
+  "input_hash": "df1efdf024cf8c287a5296ac9b7025d6f07a46329693bd62272f3d52444f76d3",
   "rel": "aitna/eval/programs/hologram_conduit_cube.aitna"
 }

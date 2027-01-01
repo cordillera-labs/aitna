@@ -4929,6 +4929,23 @@ def test_charted_combinator_arg_shape_arity():
        [tuple(round(c, 6) for c in p) for p in got_range] == want_range,
        str(got_range))
 
+    # A length is a length on each face that has one: a step, and a range from the edge u = 0
+    # (AF-499). `quad(4, 1)` goes from x = -2, and the wall has the radius 2.
+    def row_of(host, call):
+        src = f"t = shape {{\n  let s: Surface = {host}\n  part row = {call} on s of {{ cube(0.02) }}\n}}"
+        return _stamped_centers(src, "row")
+
+    for call, want in [("linear(count: 3, gap: 1)", [-1, 0, 1]), ("linear(3, 1)", [-1, 0, 1]),
+                       ("linear(count: 3, gap: 1..3)", [-1, 0, 1]),
+                       ("linear(count: 3, offset: 0..2)", [-2, -1, 0]),
+                       ("grid(1, 3, 1)", [-1, 0, 1]),
+                       ("grid(rows: 1, cols: 3, gap: (0..2, 0))", [-2, -1, 0])]:
+        got = [round(p[0], 9) for p in row_of("quad(4, 1)", call)]
+        ok(f"charted {call}: each length is built", got == want, str(got))
+    wall = row_of("cylindrical on cyl(2, 6)", "linear(count: 4, gap: 0..3)")
+    arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
+    ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
@@ -4971,7 +4988,7 @@ def test_layout_overflow_lint():
 t = shape {
   part drum = cyl(0.5, 2)
   surface wall = cylindrical(axis: (0, 0, 1)) on drum
-  part studs = linear(count: 10, gap: (0.5, 0)) on wall of { cube(0.05) }
+  part studs = linear(count: 10, gap: 0.5) on wall of { cube(0.05) }
 }
 """
     ok("layout: a row wrapping a cylinder seam is silent (periodic u)",
@@ -5718,7 +5735,7 @@ def test_loft_sections():
     # corner has its arc on the other side
     tri, _ = sec("ngon(3, 1) |> round(0.1)")
     ok("loft sections: the setback is r·tan(turn / 2)",
-       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+       abs(math.dist(C.piece_point(tri[0], 1.0)[:2], (-math.sqrt(0.75), -0.5)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
     ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
     inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
              and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
@@ -6755,17 +6772,28 @@ def test_scatter_dist():
 
 
 def test_fuzz_audits():
-    # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
-    # accepts must appear in a VALID generated program (no generator↔checker drift — how
-    # the `shell` realizer hole hid); (2) every deliberately-defective program must be
+    # The fuzzer is a permanent guard, not just a manual tool: (1) every word, option, clause
+    # and named choice of the language must appear in a VALID generated program, or in
+    # `fuzz_coverage.EXCLUDED` with its reason; (2) every deliberately-defective program must be
     # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
     # seed counts keep it fast; both are pure-Python.
     from .. import fuzz as _fz
-    # 1100 seeds: the ~45% structured route dilutes the flat op-ladder and rare-in-valid
-    # ops (weld; faces/travel/connect branches) need the larger sample the tool defaults
-    # toward — reliable across runs at ~2.5s.
-    seen, missing = _fz.coverage(1100)
-    ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
+    seen, faults = _fz.coverage()
+    ok("fuzz: the programs use the whole language", not faults, "; ".join(faults))
+    from .. import fuzz_coverage as _fc
+    # a new word of each kind must make the audit red
+    row = _fc.vocab.SIGNATURES["cube"]
+    _fc.vocab.SIGNATURES["cube"] = row._replace(options=("sparkle",))
+    words, _fc.parser_words = _fc.parser_words, lambda: words() | {"twirl"}
+    try:
+        _, faults = _fc.audit(["a = shape {\n  part p = cube(1)\n}"])
+    finally:
+        _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
+    ok("fuzz: a new option and a new statement word are faults until a program has them",
+       {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
+    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    ok("fuzz: an exclusion of a word that a program uses is a fault",
+       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")
@@ -8045,6 +8073,79 @@ wagon = shape {
 """
 
 
+def test_mark_on_copies():
+    """AF-458. A mark on a part of a copy is the mark that the shape of the copy could write,
+    with the pose of the copy. The Rust twin is
+    `finish.rs::a_mark_on_a_copy_is_the_mark_inside_of_its_shape`."""
+    from .. import ir as IR
+
+    def marks(on):
+        return (f"  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n"
+                f"  finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n"
+                f"  finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n")
+
+    def decals(inside, outside):
+        prog = parse(f"""let r = material(base_colour: (1, 0, 0), alpha: pattern(noise, pitch: 0.1))
+unit = shape {{
+  param k: ratio in 0..1 = 0.3
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part body = cube((1, 2, 3)) |> rotz(10°)
+  part tip = cyl(0.5, 1) |> move((0, 0, 2))
+  part cart = cube(1) |> move((0, 0, 5))
+  joint go = travel cart to: route -> k
+{inside}}}
+mid = shape {{ part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }} }}
+p = shape {{
+  part one = unit() |> scale(2) |> rotz(40°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}
+  part deep = mid() |> rotx(30°) |> move((0, 30, 0))
+{outside}}}
+""")
+        out = {}
+        for f in IR.compile_ir(prog[-1], {}, program=prog).finishes:
+            _, owner, sel = f.target
+            rows = [m[k] for m in (sel.get("decal") or {}).get("marks", ())
+                    for k in ("o", "n", "tu", "tv", "hw", "hh")]
+            out[owner.replace("::", "__"), sel["kind"]] = [
+                x for v in rows for x in (v if isinstance(v, (tuple, list)) else (v,))]
+        return out
+    want = decals(marks(""), "")
+    got = decals("", "".join(map(marks, ("one.", "pair.", "deep.low."))))
+    ok("a mark on a copy: three marks on each of five units",
+       len(got) == 15 and all(got.values()), str(list(got)))
+    ok("a mark on a copy is the mark inside of its shape",
+       got.keys() == want.keys() and all(
+           len(got[k]) == len(want[k]) and max(abs(a - b) for a, b in zip(got[k], want[k])) < 1e-9
+           for k in want), str(set(got) ^ set(want)))
+
+
+def test_mark_on_a_turned_part_of_a_copy():
+    """AF-458 with AF-463. The ramp is turned in its own shape until its long side is level, so the
+    face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    has that distance. The Rust twin is `finish.rs::a_mark_on_a_turned_part_of_a_copy_lies_on_its_face`."""
+    from .. import ir as IR
+    on = "".join(f"  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n"
+                 for k in ("one", "pair", "ring"))
+    prog = parse(f"""let r = material(base_colour: (1, 0, 0))
+unit = shape {{
+  part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)
+  part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))
+}}
+p = shape {{
+  part one = unit() |> rotz(40°) |> rotx(20°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}
+  part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}
+{on}}}
+""")
+    marks = [(f.target[1], m) for f in IR.compile_ir(prog[-1], {}, program=prog).finishes
+             for m in f.target[2]["decal"]["marks"]]
+    far = {k: sum(a * b for a, b in zip(m["o"], m["n"])) for k, m in marks}
+    ok("a mark on a turned part: one instance, two copies of a mirror and three of a ring",
+       len(marks) == 6 and len({tuple(round(x, 9) for x in m["n"]) for _, m in marks}) == 6, str(list(far)))
+    ok("a mark on a turned part of a copy lies on the face",
+       all(abs(d - 0.5 ** 0.5) < 1e-9 for d in far.values()), str(far))
+
+
 def test_travel_instance_pose():
     """AF-39. A pose `M` of an instance with a `travel` joint shows the image under `M`
     of the instance with no pose, at each DOF: world'(part) = M . world(part), with the
@@ -8151,7 +8252,59 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_mark_of_an_empty_shape():
+    """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
+    head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
+
+    def marks(mark):
+        nodes = parse(head + "a = shape {\n  part p = box((0, 0, 0), (1, 6, 2))\n"
+                      "  surface s = planar(normal: (1, 0, 0)) on p\n"
+                      f"  surface m = {mark}\n  finish m with: material(base_colour: (1, 0, 0))\n}}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        return [len(f.target[2]["decal"]["marks"]) for f in ir.finishes]
+    lay = "linear(count: 3, offset: 0.4) on s of { i: index -> %s }"
+    for want, mark in (
+            (1, "(some(0) ∪ disc(0.2)) on s @ center"), (1, "(disc(0.2) ∪ some(0)) on s @ center"),
+            (1, "weld(disc(0.2), some(0)) on s @ center"), (0, "some(0) on s @ center"),
+            (3, lay % "some(0) ∪ disc(0.2)"), (2, lay % "some(i)"), (0, lay % "some(0)")):
+        got = marks(mark)
+        ok(f"{want} marks of `{mark}`", got == [want], str(got))
+    try:
+        got = marks(lay % "box((0, 0, 0), (1, 1, 1))")
+    except E.EvalError as ex:
+        got = str(ex)
+    ok("a finish of a layout of solids is an error", "E-SORT" in str(got), str(got))
+
+
+def test_bounds_of_a_turned_part():
+    """`planar(normal: N) on s` lies on the shape that is turned, and not on its turned box
+    (AF-463). The Rust twin is `tests/marks_on_a_face.rs`."""
+    for solid, want in (
+            ("cyl(0.2, 1) |> rotx(0.3)", 0.2 * math.sin(0.3) + 0.5 * math.cos(0.3)),
+            ("sphere(0.4) |> rotx(0.3)", 0.4),
+            ("polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotx(0.7)",
+             math.sin(0.7) + 0.5 * math.cos(0.7)),
+            ("fill(polyline([(0.1, 0, 0), (0.3, 0, 0.2), (0.1, 0, 0.8), (0.1, 0, 0)])) |> revolve |> roty(0.2)",
+             0.1 * math.sin(0.2) + 0.8 * math.cos(0.2))):
+        nodes = parse(f"a = shape {{\n  part p = ({solid}) ∪ cube(0.01)\n"
+                      "  part q = cube(0.1) |> move(planar(normal: (0, 0, 1)) on p @ center)\n}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        got = ir.parts[1].geo.mat.m[11]
+        ok(f"the top of `{solid}`", abs(got - want) < 1e-9, f"{got} for {want}")
+
+
+def test_annulus_inside_out():
+    """`inner > outer` that the build calculates is E-ARG, and a closed ring is not (AF-494)."""
+    for w, bad in (("0.1", True), ("0.2", False), ("0.3", False)):
+        nodes = parse(f"a = shape {{ param w: length in 0..1 = {w}\n part r = annulus(0.2, w) |> extrude(1) }}")
+        got = IR.compile_ir(nodes[-1], {}, program=nodes).skips
+        ok(f"annulus(0.2, {w})", any("E-ARG" in s for s in got) == bad, str(got))
+
+
 CASES = (
+    test_annulus_inside_out,
+    test_mark_of_an_empty_shape,
+    test_bounds_of_a_turned_part,
     test_parser,
     test_stamp_by_port,
     test_seat_inset,
@@ -8276,6 +8429,8 @@ CASES = (
     test_nested_limit,
     test_instance_defaults,
     test_travel_instance_pose,
+    test_mark_on_copies,
+    test_mark_on_a_turned_part_of_a_copy,
     test_param_domain,
     test_clip_past_a_domain,
     test_clip_shows,

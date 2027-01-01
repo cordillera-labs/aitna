@@ -12,6 +12,14 @@
       "code": "I-LOOSE",
       "parts": [
         "leg_bl",
+        "rail_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_bl",
         "wheel_bl"
       ],
       "suppressed": false
@@ -21,6 +29,14 @@
       "parts": [
         "leg_br",
         "rail_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_br",
+        "rail_right"
       ],
       "suppressed": false
     },
@@ -44,6 +60,14 @@
       "code": "I-LOOSE",
       "parts": [
         "leg_fl",
+        "rail_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_fl",
         "wheel_fl"
       ],
       "suppressed": false
@@ -53,6 +77,14 @@
       "parts": [
         "leg_fr",
         "rail_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "leg_fr",
+        "rail_right"
       ],
       "suppressed": false
     },

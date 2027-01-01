@@ -127,7 +127,7 @@ fn unit(a: Vec3) -> Option<Vec3> {
 impl Decal {
     /// The decal of a finish region: `rec` is its `decal` record, `mdef` its material.
     pub fn read(rec: &Value, mdef: &Value) -> Option<Decal> {
-        let v3 = |v: Option<&Value>| v.and_then(crate::finish::vec3);
+        let v3 = |v: Option<&Value>| v.and_then(crate::texbake::vec3);
         let mut marks: Vec<Mark> = Vec::new();
         for m in rec.get("marks")?.as_array()? {
             let num = |k: &str| m.get(k).and_then(Value::as_f64);
@@ -166,13 +166,45 @@ impl Decal {
         let bc = mdef.get("base_colour");
         Some(Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
-            tex: bc.filter(|v| crate::finish::is_texture(v)).cloned(),
+            tex: bc.filter(|v| crate::texbake::is_texture(v)).cloned(),
             mat: mdef.clone(),
-            mid: crate::finish::mat_identity(mdef),
+            mid: crate::ir::mat_identity(mdef),
             alpha: mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0)),
             marks,
             axis,
             part: None,
+        })
+    }
+
+    /// Does a mark of this decal lie on one of the triangles `tris` of `m`? The box of the mark
+    /// answers for its outline (`render.py::_marks_touch`).
+    pub fn touches(&self, m: &Mesh, tris: &[usize]) -> bool {
+        let host = Host::of(self);
+        let turn = host.turn();
+        let facing = self.axis.is_none().then_some(self.marks[0].n);
+        let faces: Vec<[P2; 3]> = tris
+            .iter()
+            .map(|&t| m.tris[t].map(|v| m.pos[v as usize]))
+            .filter(|p| {
+                let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+                facing.is_none_or(|f| dot(n, f) > 0.0)
+            })
+            .map(|p| p.map(|p| host.at(p)))
+            .collect();
+        self.marks.iter().any(|k| {
+            let (c, ax, ay) = (host.at(k.o), host.along(k.o, k.tu), host.along(k.o, k.tv));
+            let (hw, hh) = (k.hw.max(1e-12), k.hh.max(1e-12));
+            faces.iter().any(|q| {
+                // the corners stay together when the triangle crosses the seam of the wall
+                let near = |s: f64, to: f64| {
+                    if turn > 0.0 { s - turn * ((s - to) / turn).round() } else { s }
+                };
+                let first = near(q[0].0, c.0);
+                on_unit_square(q.map(|(s, t)| {
+                    let (ds, dt) = (near(s, first) - c.0, t - c.1);
+                    ((ds * ax.0 + dt * ax.1) / hw, (ds * ay.0 + dt * ay.1) / hh)
+                }))
+            })
         })
     }
 
@@ -181,6 +213,18 @@ impl Decal {
         let of = |k: &str| self.mat.get(k).is_some_and(crate::texbake::is_framed);
         ["base_colour", "metallic", "roughness", "emission", "normal", "alpha"].into_iter().any(of)
     }
+}
+
+/// Do the triangle `q` and the square from -1 to 1 share an area? They do not when a side of one
+/// of the two separates them.
+fn on_unit_square(q: [P2; 3]) -> bool {
+    let side = |k: usize| (q[k].1 - q[(k + 1) % 3].1, q[(k + 1) % 3].0 - q[k].0);
+    [(1.0, 0.0), (0.0, 1.0), side(0), side(1), side(2)].iter().all(|n: &P2| {
+        let at = q.map(|p| n.0 * p.0 + n.1 * p.1);
+        let far = n.0.abs() + n.1.abs();
+        let (lo, hi) = (at[0].min(at[1]).min(at[2]), at[0].max(at[1]).max(at[2]));
+        lo < far * (1.0 - 1e-9) && hi > -far * (1.0 - 1e-9)
+    })
 }
 
 /// The development of the host: the plane that all marks of a slot lie in.

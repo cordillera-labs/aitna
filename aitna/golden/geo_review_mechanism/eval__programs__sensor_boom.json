@@ -8,7 +8,7 @@
     "pod_upper__housing",
     "spar"
   ],
-  "pieces": 1,
+  "pieces": 3,
   "rel": "aitna/eval/programs/sensor_boom.aitna",
   "shape": "sensor_boom",
   "tier": "mechanism"

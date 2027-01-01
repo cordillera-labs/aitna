@@ -17,7 +17,7 @@
     "roller_far",
     "roller_near"
   ],
-  "pieces": 2,
+  "pieces": 1,
   "rel": "aitna/eval/programs/conveyor_straight.aitna",
   "shape": "conveyor_straight",
   "tier": "mechanism"

@@ -15,6 +15,22 @@
       "suppressed": false
     },
     {
+      "code": "I-LOOSE",
+      "parts": [
+        "band__0__stud",
+        "v0"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "band__4__stud",
+        "vhalf"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-FLOAT",
       "parts": [
         "wall_dot"
@@ -68,7 +84,7 @@
     "vhalf",
     "wall_dot"
   ],
-  "pieces": 11,
+  "pieces": 9,
   "rel": "aitna/eval/programs/sweep_tube_probe.aitna",
   "shape": "sweep_tube_probe",
   "tier": "animation"

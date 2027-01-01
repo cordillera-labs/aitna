@@ -33,7 +33,9 @@ marker_light = shape {
   param pulse: ratio in 0..1 = 0
   # post and end_cap housing (cyl axis is +Z, so the post stands up)
   part post = cyl(radius: 0.045, height: 0.14) |> bevel(0.006) |> move((0, 0, 0.07))
-  part end_cap = cyl(radius: 0.06, height: 0.04) |> move((0, 0, 0.16))
+  # the slot for the lens is open at the top
+  let slot: Solid = cyl(radius: 0.037, height: 0.05) |> move((0, 0, 0.1665))
+  part end_cap = (cyl(radius: 0.06, height: 0.04) |> move((0, 0, 0.16))) ∖ slot
   # emissive lens: a small thickened disc that lives inside the end_cap slot
   part lens = disc(0.036) |> thicken(0.016) |> move((0, 0, 0.15))
   # the rail along which the lens slides: from inside the housing up to flush-with-end_cap
@@ -107,7 +109,7 @@ banked_racetrack = shape {
   let outer_rail: Path = arc((0, 0, bank_height), outer_r, arc_start, arc_end)
   # Flat mounting ribbon along the outer edge (chord segment → normal +Z).
   let outer_ribbon: Surface = sweep(segment((-0.06, 0, 0), (0.06, 0, 0))) along outer_rail
-  part lights = linear(count: marker_count, gap: (1.1, 0)) on outer_ribbon of { i: index -> marker_light(pulse: sin(wave - i * (tau / marker_count)) * 0.5 + 0.5) }
+  part lights = linear(count: marker_count, gap: 1.1) on outer_ribbon of { i: index -> marker_light(pulse: sin(wave - i * (tau / marker_count)) * 0.5 + 0.5) }
   # ── Finishes ──────────────────────────────────────────────────────────────
   finish track_surface with:mat_track
   finish kerb_body_solid with:mat_kerb_body

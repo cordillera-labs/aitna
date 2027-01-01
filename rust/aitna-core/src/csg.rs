@@ -29,7 +29,7 @@
 //! [`Mesh::signed_volume`]: crate::mesh::Mesh::signed_volume
 
 use crate::csg_store;
-use crate::fn_memo::Quick;
+use crate::hash::Quick;
 use crate::mat4::{Mat4, Vec3};
 use crate::mesh::{Mesh, Sides};
 use manifold_rust::manifold::Manifold;
@@ -239,6 +239,27 @@ thread_local! {
     /// Is a review in progress? Only the review reads [`ADMITTED`], and the test that
     /// fills it was up to a third of a realize, so a build does not run it.
     static MEASURE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// See [`patterned`].
+    static GRAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f`, which makes the mesh of a part, and say if its finish has a solid pattern. Two copies that
+/// lie flush then keep a triangle each where their texture spaces differ (AF-491). Without a pattern
+/// nothing reads the texture space, and the kernel fuses the two.
+pub fn patterned<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            GRAIN.with(|g| g.set(self.0));
+        }
+    }
+    let _back = Back(GRAIN.with(|g| g.replace(on)));
+    f()
+}
+
+/// Is this thread inside [`patterned`]? A store that keeps meshes needs it in its key.
+pub(crate) fn grain() -> bool {
+    GRAIN.with(std::cell::Cell::get)
 }
 
 /// Run `f` and measure the crossings of each operand of the kernel's own making.
@@ -647,8 +668,8 @@ fn has_one_pair(m: &Mesh) -> bool {
 struct Side {
     operand: Rc<Operand>,
     /// The second import, with one id for each `(provenance id, texture map)` pair (R18),
-    /// and a triangle of the mesh for each id.
-    tagged: Option<(Manifold, u32, Vec<u32>)>,
+    /// and for each id the triangle of the mesh that has the provenance id and the one that has the map.
+    tagged: Option<(Manifold, u32, Vec<[u32; 2]>)>,
 }
 
 impl Side {
@@ -658,15 +679,24 @@ impl Side {
     /// mesh with one pair needs neither.
     fn new(mesh: &Mesh, operand: Rc<Operand>, numbered: bool) -> Side {
         let mut tagged = None;
-        if !(numbered && operand.whole) && !has_one_pair(mesh) {
+        let tex = |i: usize| mesh.tex.get(i).copied().unwrap_or(0);
+        // a face with two texture spaces: the triangle that speaks for it has only one
+        // `speaker` goes by the triangles of the gated mesh, which can be fewer than those of `mesh`
+        let gate = grain().then(|| gated(&self::numbered(mesh)));
+        let own = |i: usize| gate.as_ref().map_or(i, |g| number_of(&g.0, i) as usize);
+        let flush = gate.is_some() && operand.speaker.iter().enumerate().any(|(i, &s)| tex(own(i)) != tex(s as usize));
+        if flush || !(numbered && operand.whole) && !has_one_pair(mesh) {
             let mut ids: HashMap<(u32, u32), u32> = HashMap::new();
-            let mut back: Vec<u32> = Vec::new();
+            let mut back: Vec<[u32; 2]> = Vec::new();
             let face_id = operand
                 .speaker
                 .iter()
-                .map(|&s| {
-                    *ids.entry(pair_of(mesh, s as usize)).or_insert_with(|| {
-                        back.push(s);
+                .enumerate()
+                .map(|(i, &s)| {
+                    // the face keeps its one provenance id, and only the map can differ inside it
+                    let t = if flush { own(i) as u32 } else { s };
+                    *ids.entry((mesh.prov_of(s as usize), tex(t as usize))).or_insert_with(|| {
+                        back.push([s, t]);
                         crate::select::PROV_BAND + back.len() as u32 - 1
                     })
                 })
@@ -685,12 +715,12 @@ impl Side {
         self.tagged.as_ref().map_or(self.operand.id, |t| t.1)
     }
 
-    /// The triangle of the mesh that speaks for the face `id` of a result.
-    fn source(&self, id: u32) -> u32 {
+    /// The triangle of the mesh that speaks for the face `id` of a result, and the one with its map.
+    fn source(&self, id: u32) -> [u32; 2] {
         match &self.tagged {
             Some((_, _, back)) => back[(id - crate::select::PROV_BAND) as usize],
             // no entry, or a number of another numbering: the mesh has one pair
-            None => self.operand.faces.get(&id).copied().unwrap_or(0),
+            None => [self.operand.faces.get(&id).copied().unwrap_or(0); 2],
         }
     }
 }
@@ -707,13 +737,13 @@ fn tri_key(k: [[u32; 3]; 3]) -> [[u32; 3]; 3] {
 const OF_B: u32 = 1 << 31;
 
 /// The result of `a op b` as the port's mesh, and for each triangle the triangle of the
-/// operand that speaks for it, with [`OF_B`] for one of `b`.
+/// operand that speaks for it and the one that has its texture map, with [`OF_B`] for one of `b`.
 ///
 /// The kernel sorts the triangles of a result by the number of the import that they come
 /// from. An operand can be older than the other one, so the port puts those of `a` first.
 /// Reads the TRIANGLE LIST, never `is_empty()` — a coplanar intersection returns
 /// a non-empty zero-volume shell, so `is_empty()` is not an emptiness test.
-fn from_kernel(man: &Manifold, a: &Side, b: &Side) -> (Mesh, Vec<u32>) {
+fn from_kernel(man: &Manifold, a: &Side, b: &Side) -> (Mesh, Vec<[u32; 2]>) {
     let g = man.get_mesh_gl(-1);
     let np = g.num_prop as usize;
     let mut out = Mesh::new();
@@ -725,7 +755,7 @@ fn from_kernel(man: &Manifold, a: &Side, b: &Side) -> (Mesh, Vec<u32>) {
             g.vert_properties[o + 2] as f64,
         ]);
     }
-    let mut src: Vec<u32> = Vec::with_capacity(g.face_id.len());
+    let mut src: Vec<[u32; 2]> = Vec::with_capacity(g.face_id.len());
     for (side, bit) in [(a, 0), (b, OF_B)] {
         for (run, ends) in g.run_original_id.iter().zip(g.run_index.windows(2)) {
             if *run != side.id() {
@@ -733,7 +763,7 @@ fn from_kernel(man: &Manifold, a: &Side, b: &Side) -> (Mesh, Vec<u32>) {
             }
             for i in ends[0] as usize / 3..ends[1] as usize / 3 {
                 out.tris.push(std::array::from_fn(|k| g.tri_verts[3 * i + k]));
-                src.push(side.source(g.face_id[i]) | bit);
+                src.push(side.source(g.face_id[i]).map(|s| s | bit));
             }
         }
     }
@@ -994,25 +1024,52 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     // map of the operand triangle that speaks for it. One whose source has no id stays
     // UNSET, so the realizer's bottom-up stamp claims it for the boolean node, exactly as
     // `realize.py::_stamp_prov` does.
-    let from = |&s: &u32| (if s & OF_B == 0 { a } else { b }, (s & !OF_B) as usize);
+    let from = |s: u32| (if s & OF_B == 0 { a } else { b }, (s & !OF_B) as usize);
     if !(a.prov.is_empty() && b.prov.is_empty()) {
-        let prov: Vec<u32> = src.iter().map(from).map(|(m, i)| m.prov_of(i)).collect();
+        let prov: Vec<u32> = src.iter().map(|s| from(s[0])).map(|(m, i)| m.prov_of(i)).collect();
         if prov.iter().any(|&p| p != crate::mesh::PROV_UNSET) {
             out.set_prov(prov);
         }
     }
     if !(a.tex.is_empty() && b.tex.is_empty()) {
-        let maps: Vec<Mat4> = src.iter().map(from).map(|(m, i)| m.tex_of(i)).collect();
+        let mut at: Vec<u32> = src.iter().map(|s| s[1]).collect();
+        if op != "union" {
+            wall_sources(&out, &mut at);
+        }
+        let maps: Vec<Mat4> = at.into_iter().map(from).map(|(m, i)| m.tex_of(i)).collect();
         out.set_tex_maps(&maps);
     }
     out.field = both_fields(a, b, &out);
     Ok(Some(out))
 }
 
+/// `at` holds the source of the texture map of each triangle of a cut ([`from_kernel`]). The wall of a cut
+/// shows the grain of the solid that is CUT, `a` (AF-487), so a triangle of the tool `b` takes the source of the
+/// triangle of `a` beside it, and passes it on to the next one. A triangle that no such way reaches keeps
+/// its own. The twin is `realize.py::_tex_by_face`.
+fn wall_sources(out: &Mesh, at: &mut [u32]) {
+    let mut todo: std::collections::VecDeque<usize> = (0..at.len()).filter(|&i| at[i] & OF_B == 0).collect();
+    if todo.len() == at.len() {
+        return;
+    }
+    let sides = Sides::of(&out.tris);
+    while let Some(i) = todo.pop_front() {
+        let t = out.tris[i];
+        for k in 0..3 {
+            for o in sides.on_edge(t[k], t[(k + 1) % 3]) {
+                if at[o] & OF_B != 0 {
+                    at[o] = at[i];
+                    todo.push_back(o);
+                }
+            }
+        }
+    }
+}
+
 /// The kernel's `a op b`, without the layers of the operands.
 pub(crate) struct Cut {
     /// The mesh, and the source of each triangle ([`from_kernel`]). `None` is an empty result.
-    pub(crate) made: Option<(Mesh, Vec<u32>)>,
+    pub(crate) made: Option<(Mesh, Vec<[u32; 2]>)>,
     /// Is a source of `a`, and one of `b`, exact for each mesh of the same shape? If not, it is
     /// for a mesh with one pair of layers only.
     exact: [bool; 2],
@@ -1023,7 +1080,10 @@ pub(crate) struct Cut {
 impl Cut {
     /// Is this the cut of `a` and `b`, two meshes of the shapes that made it?
     fn serves(&self, a: &Mesh, b: &Mesh) -> bool {
-        !self.tagged && [a, b].into_iter().zip(self.exact).all(|(m, exact)| exact || has_one_pair(m))
+        let one_space = |m: &Mesh| m.tex.windows(2).all(|t| t[0] == t[1]);
+        !self.tagged
+            && [a, b].into_iter().zip(self.exact).all(|(m, exact)| exact || has_one_pair(m))
+            && (!grain() || one_space(a) && one_space(b))
     }
 }
 
@@ -1259,7 +1319,7 @@ fn planar_boolean_in(
         Vec2::new(quantize1(dot3(d, u)), quantize1(dot3(d, v)))
     };
     let contours = |m: &Mesh| -> Vec<Vec<Vec2>> {
-        crate::realize::boundary_loops_of(m)
+        crate::mesh::boundary_loops(m)
             .into_iter()
             .map(|l| l.iter().map(|&i| to2d(m.pos[i])).collect())
             .collect()

@@ -21,7 +21,7 @@
     "tube_piped",
     "tube_piped_default"
   ],
-  "pieces": 22,
+  "pieces": 20,
   "rel": "aitna/eval/programs/geo_ops_probe.aitna",
   "shape": "geo_ops_probe",
   "tier": "mechanism"

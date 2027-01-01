@@ -10,7 +10,7 @@
     "pedestal",
     "spindle"
   ],
-  "pieces": 3,
+  "pieces": 2,
   "rel": "aitna/eval/programs/scan_pylon_cluster.aitna",
   "shape": "scan_pylon_cluster",
   "tier": "mechanism"

@@ -15,7 +15,7 @@
     "turret__barrel",
     "turret__cradle"
   ],
-  "pieces": 3,
+  "pieces": 2,
   "rel": "aitna/eval/programs/frigate.aitna",
   "shape": "frigate",
   "tier": "standard"

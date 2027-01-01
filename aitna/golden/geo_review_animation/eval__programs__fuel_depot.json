@@ -4,6 +4,14 @@
       "code": "I-LOOSE",
       "parts": [
         "cradles",
+        "nozzle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "cradles",
         "skid"
       ],
       "suppressed": false
