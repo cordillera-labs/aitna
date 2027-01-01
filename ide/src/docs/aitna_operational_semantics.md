@@ -1256,7 +1256,9 @@ Four consumers read this function: the first section of a `sweep`, the first fra
 `frame_law.rs::axes`.
 
 **The frames along a rail.** A rail reads the function ONE time, at its exact start direction. The points of a curved rail
-do not hold that direction, so a `Sweep` on the wire carries it as `start`. Each next frame
+do not hold that direction, so a `Sweep` on the wire carries it as `start`, and the direction at the other
+end as `end`. The first and the last section are normal to these exact directions, so an end face is square to the
+curve, and a guest on the `cap` lies flat on it. Each next frame
 is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
 crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after

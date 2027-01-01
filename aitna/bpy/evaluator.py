@@ -3006,8 +3006,8 @@ class Env:
         if isinstance(prof, tuple) and prof and prof[0] != "segment":
             return self._sweep_point(n, self._v3(prof), rail, up)
         law = self._sweep_law(n, rail.pts, _law.TURN)
-        start = None if up else _frame_law.curve_start(rail.pts, self._path_at(rail, rail.pts, 0.0)[1])
-        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up, start)
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up,
+                       *_chart.rail_ends(self, rail, rail.pts))
 
     def _call_bend(self, n: A.Call):
         child = self.eval(n.pos[0])
@@ -3015,11 +3015,12 @@ class Env:
         on = None if got is None or isinstance(got, G.Edges) else self._geo_path_pts(_seg_path(got))
         if on is None:
             raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
-        path = _curve.baked_pieces(self._geo_path_pieces(_seg_path(got)), on)
+        rail = _seg_path(got)
+        path = _curve.baked_pieces(self._geo_path_pieces(rail), on)
         if path is None:
             raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
         up = tuple(float(c) for c in self._v3(self.eval(n.named["up"]))) if "up" in n.named else None
-        why = up and _frame_law.parallel_up(on, up, "bend")
+        why = up and _frame_law.parallel_up(on, up, "bend", _chart.rail_ends(self, rail, on))
         if why:
             raise EvalError(why)
         return G.Bend(child, path, 0.5 * sum(map(_curve.piece_length, path)), up)
@@ -3029,7 +3030,7 @@ class Env:
         if "up" not in n.named:
             return None
         up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
-        why = _frame_law.parallel_up(rail.pts, up)
+        why = _frame_law.parallel_up(rail.pts, up, "sweep", _chart.rail_ends(self, rail, rail.pts))
         if why:
             raise EvalError(why)
         return up

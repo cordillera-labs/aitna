@@ -125,7 +125,7 @@ impl Rail {
             }
         }
         let last = pts.len() - 1;
-        let frames = frame_law::rail_frames(&pts, Some(sides[0].0), up);
+        let frames = frame_law::rail_frames(&pts, [Some(sides[0].0), Some(sides[last - 1].1)], up);
         let mut corners = Vec::new();
         let at: Vec<Station> = (0..=last)
             .map(|i| {

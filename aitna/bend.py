@@ -63,7 +63,7 @@ class Rail:
             if s[i] - s[i - 1] <= least:
                 del s[i], pts[i], sides[i - 1], bow[i - 1]
         last = len(pts) - 1
-        frames = _frame.rail_frames(pts, sides[0][0], up)
+        frames = _frame.rail_frames(pts, (sides[0][0], sides[-1][1]), up)
         self.s, self.at, self.corners, self.bow = s, [], [], bow
         self.closed = _frame.is_loop(pts)
         for i, p in enumerate(pts):

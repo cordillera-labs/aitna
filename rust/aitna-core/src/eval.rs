@@ -3087,12 +3087,12 @@ impl<'a> Env<'a> {
     fn sweep_up(
         &mut self,
         named: &[(String, Expr)],
-        pts: &[[f64; 3]],
+        (pts, ends): (&[[f64; 3]], crate::frame_law::Ends),
         span: crate::token::Span,
     ) -> Result<Option<[f64; 3]>, String> {
         let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
         let up = self.eval(up)?.v3()?;
-        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep") {
+        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep", ends) {
             return Err(why);
         }
         crate::frame_reads::note_stated("sweep", span, pts, up);
@@ -3223,7 +3223,8 @@ impl<'a> Env<'a> {
                             .into());
                     }
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
-                    let up = self.sweep_up(named, &on, head.span)?;
+                    let [start, end] = chart::rail_ends(Some(&rail), &on);
+                    let up = self.sweep_up(named, (&on, [start, end]), head.span)?;
                     let round = matches!(&profile, Val::Geo(g) if is_round(g));
                     if up.is_none() && !round {
                         if let Some(t) = rail_direction(&rail, &on) {
@@ -3237,16 +3238,13 @@ impl<'a> Env<'a> {
                     if sweep_law::is_plain(&law) {
                         law.clear();
                     }
-                    let start = match up {
-                        None => rail_direction(&rail, &on).and_then(|t| crate::frame_law::curve_start(&on, t)),
-                        Some(_) => None,
-                    };
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
                         law,
                         up,
                         start,
+                        end,
                     })));
                 }
             }
@@ -5468,7 +5466,7 @@ impl<'a> Env<'a> {
                     Some((_, up)) => Some(self.eval(up)?.v3()?),
                     None => None,
                 };
-                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend")) {
+                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend", chart::rail_ends(Some(&rail), &on))) {
                     return Err(why);
                 }
                 match (up, rail_direction(&rail, &on)) {
