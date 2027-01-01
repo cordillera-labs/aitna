@@ -5646,7 +5646,7 @@ def test_loft_through():
     cub = _loft_value(ribs[1]).pieces[1]
     quad = G.QuadBez((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), (3.0, 0.0, 1.0))
     for pc in (cub, quad):
-        sub = L._sub_piece(pc, 0.2, 0.7)
+        sub = L._curve.sub_piece(pc, 0.2, 0.7)
         ok(f"loft through: a part of a {type(pc).__name__} is the same curve",
            all(_close(C.piece_point(sub, x), C.piece_point(pc, 0.2 + 0.5 * x), 1e-15)
                for x in (0.0, 0.3, 0.8, 1.0)))
@@ -6266,6 +6266,61 @@ def test_closed_tube_mounts():
     seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
                                                          (0.375, exact(0)[1])))
     ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
+def test_part_of_a_path():
+    """`path @ lo..hi` is a Path of its own (op-sem §3.7.1, "A part of a path"). The laws are in
+    `grammar_freeze/generative_laws.py`; this holds the pieces and the refusals."""
+    def value(expr, pre=""):
+        sd = _shape("t = shape { " + pre + "let p = " + expr + " }")
+        return E.Env(sd, {}).eval(sd.body[-1].expr)
+
+    def refused(expr):
+        try:
+            return f"{expr} gave {value(expr)}"
+        except E.EvalError as ex:
+            return str(ex)
+
+    p = value("polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) @ 0.25..0.5")
+    ok("part of a path: it ends at a corner, with no piece of no length",
+       p.pts == [(0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], str(p.pts))
+    p = value("(circle(1) |> move((0, 0, 2))) @ 0.25..0.75")
+    ok("part of a path: an arc stays ONE exact arc, in the frame of the reader",
+       len(p.pieces) == 1 and isinstance(p.pieces[0], G.Arc) and p.pieces[0].center == (0.0, 0.0, 2.0),
+       str(p.pieces))
+    ok("part of a path: a part of a segment is a segment, so `axis(…)` reads it",
+       value("segment((0, 0, 0), (0, 0, 2)) @ 0.25..0.5") == ("segment", (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)))
+    e = value("((∂ (planar(normal: (0, 0, 1)) on s) ∩ ∂ (planar(normal: (1, 0, 0)) on s)) @ 0.2..0.7) @ 0.2..0.4",
+              "let s = cube(1)\n")
+    ok("part of a path: a part of a part of an edge composes",
+       all(abs(a - b) < 1e-12 for a, b in zip(e.span, (0.3, 0.4))), str(e.span))
+    ok("part of a path: a range that goes down is E-ARG", refused("circle(1) @ 0.6..0.2").startswith("E-ARG"),
+       refused("circle(1) @ 0.6..0.2"))
+    tube = "sweep(disc(0.1)) along circle(1) @ 0.2..0.6"
+    ok("part of a path: a part of a tube is refused, with the repair",
+       "along (rail @" in refused(f"(({tube.split(' @')[0]}) @ 0.2..0.6)"), refused(tube))
+    rim = value("∂ (quad(1, 0.6) |> move((0, 0, 1)))")
+    ok("outline of a region: `∂` gives a closed Path in the frame of the region",
+       isinstance(rim, G.Path) and rim.pts[0] == rim.pts[-1] and len(rim.pieces) == 4 and rim.pts[0][2] == 1.0, str(rim))
+    ok("outline of a region: a hole has a second outline", "two outlines" in refused("∂ annulus(0.1, 0.3)"))
+
+
+def test_nested_layouts_stay_exact():
+    """Each pose writes the exact pivot of a joint in its smallest number field. Without that,
+    three turns of 2 degrees, 0.019 and 0.586 of a turn pass the limit of the degree, and the
+    joint lost its exact pivot in the reference only (seed 2026123112841)."""
+    src = """link = shape {
+  part bar = cube(0.1)
+  joint flex = hinge bar to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in -1..1 rest: 0
+}
+t = shape {
+  part a = ring(count: 1, radius: 0.5, start: 2°) of { ring(count: 2, radius: 0.5, start: 0.019◌) of { link() } |> rotz(0.586◌) }
+}"""
+    nodes = parse(src)
+    asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=None, source=None, source_root=None)
+    ok("a layout of a turned layout: each joint keeps its exact pivot and axis",
+       len(asset.joints) == 2 and all({"pivot", "axis"} <= set(j.x or {}) for j in asset.joints),
+       str([sorted(j.x or {}) for j in asset.joints]))
 
 
 def test_path_pieces():
@@ -8430,6 +8485,8 @@ CASES = (
     test_fill,
     test_region_round,
     test_closed_tube_mounts,
+    test_part_of_a_path,
+    test_nested_layouts_stay_exact,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
