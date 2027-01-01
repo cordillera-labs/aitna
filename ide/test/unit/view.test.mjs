@@ -83,9 +83,13 @@ test("a glow stands where its part stands, in each frame", () => {
 
 test("the shared files need nothing of the editor or of the viewer", () => {
   const dir = new URL("../../shared/", import.meta.url);
-  for (const file of readdirSync(dir).filter((f) => /\.m?js$/.test(f)))
-    for (const [, from] of readFileSync(new URL(file, dir), "utf8").matchAll(/^(?:import|export)[^;]*?from "([^"]+)"/gm))
-      assert.ok(from === "three" || from.startsWith("three/") || /^\.\/[^/]+$/.test(from), `${file} imports ${from}`);
+  const files = readdirSync(dir, { recursive: true }).filter((f) => /\.m?js$/.test(f));
+  assert.ok(files.some((f) => f.startsWith("shaders/")));
+  for (const file of files)
+    for (const [, from] of readFileSync(new URL(file, dir), "utf8").matchAll(/^(?:import|export)[^;]*?from "([^"]+)"/gm)) {
+      const inside = from.startsWith(".") && new URL(from, new URL(file, dir)).href.startsWith(dir.href);
+      assert.ok(from === "three" || from.startsWith("three/") || inside, `${file} imports ${from}`);
+    }
 });
 
 test("the viewer takes nothing of the editor", () => {
