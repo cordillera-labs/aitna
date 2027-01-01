@@ -103,11 +103,10 @@ fn instance_records_match_the_reference() {
     let (mut pass, mut skip, mut ref_fail, mut records) = (0usize, 0usize, 0usize, 0usize);
     let mut fails: Vec<String> = Vec::new();
     let mut skip_reasons: BTreeMap<String, usize> = BTreeMap::new();
-    // The two cases the port has to answer, named so a silent SKIP cannot hide
-    // them: AF-14's acceptance asset, and a NESTED distribution (`map` over
-    // `place (ring …)`, whose inner copies extend the outer copy's path).
-    let mut graded_solar = false;
-    let mut graded_nested = false;
+    // The case of AF-14 that the port has to answer, named so a silent SKIP cannot hide it: a
+    // NESTED distribution (`map` over `place (ring …)`), whose inner copies extend the path of
+    // the outer copy. `solar_concentrator` was the first program with it, and the daily run has it.
+    let mut nested_records = 0;
     let mut seen = std::collections::BTreeSet::new();
 
     for (rel, shapes) in &refs {
@@ -158,15 +157,12 @@ fn instance_records_match_the_reference() {
             if got_wire == want_wire {
                 pass += 1;
                 records += asset.instance_records.len();
-                if rel.ends_with("solar_concentrator.aitna") && shape == "solar_concentrator" {
-                    graded_solar = !asset.instance_records.is_empty();
-                }
-                if asset
-                    .instance_records
-                    .iter()
-                    .any(|r| r.parent_path.as_deref().is_some_and(|p| p.contains("::")))
-                {
-                    graded_nested = true;
+                if shape == "rings_of_copies_probe" {
+                    nested_records = asset.instance_records.len();
+                    assert!(asset
+                        .instance_records
+                        .iter()
+                        .any(|r| r.parent_path.as_deref().is_some_and(|p| p.contains("::"))));
                 }
             } else if let Some(k) = KNOWN.iter().find(|(file, _)| file == rel) {
                 eprintln!("known difference, {}: {rel}::{shape}", k.1);
@@ -200,16 +196,8 @@ fn instance_records_match_the_reference() {
                 .join("\n")
         );
     }
-    assert!(
-        graded_solar,
-        "the solar concentrator must be in the graded set — it is AF-14's \
-         acceptance case (36 mirrors under `map` + `place (ring …)`)"
-    );
-    assert!(
-        graded_nested,
-        "a NESTED distribution must be in the graded set — the inner copy's path \
-         has to extend the outer copy's"
-    );
+    // two rings, with 3 and 4 copies
+    assert_eq!(nested_records, 2 + 3 + 4, "`rings_of_copies_probe` must be in the graded set");
     assert!(pass > 300, "expected the whole corpus graded, got {pass}");
 }
 

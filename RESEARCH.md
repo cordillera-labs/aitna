@@ -7531,12 +7531,12 @@ The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
 ## A pattern in a shader has no mipmap (2026-12-29)
 
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
-one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `patterns.glsl`
 gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
 Four points are easy to miss:
 
 - `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
-  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+  of the values. A mask with 30 % rust becomes 0 % from far. `patterns.rs` gives each such node its own mean.
 - The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
   a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
   dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it

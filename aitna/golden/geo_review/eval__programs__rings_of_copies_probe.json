@@ -1,0 +1,26 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "field__0__0__base",
+    "field__0__0__flap",
+    "field__0__1__base",
+    "field__0__1__flap",
+    "field__0__2__base",
+    "field__0__2__flap",
+    "field__1__0__base",
+    "field__1__0__flap",
+    "field__1__1__base",
+    "field__1__1__flap",
+    "field__1__2__base",
+    "field__1__2__flap",
+    "field__1__3__base",
+    "field__1__3__flap"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/rings_of_copies_probe.aitna",
+  "shape": "rings_of_copies_probe",
+  "tier": "standard"
+}

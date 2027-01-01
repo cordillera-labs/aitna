@@ -525,8 +525,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "start/commands",
   "title": "The commands",
-  "summary": "Check a program, review the built form, and export it.",
-  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code"
+  "summary": "Check a program, review the built form, measure it, and export it.",
+  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code, measure, size, dimensions, bounding box, position, coordinates, distance, clearance, where is it"
  },
  {
   "name": "start/first-shape",

@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "coral"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/coral_arms_probe.aitna",
+  "shape": "coral_arms_probe",
+  "tier": "standard"
+}

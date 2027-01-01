@@ -18,6 +18,8 @@ on:
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
+      - 'docs/language/together/**'   # their programs are in the fixed set
+      - 'giwri.toml'
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 
