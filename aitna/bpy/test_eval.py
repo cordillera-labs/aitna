@@ -5281,6 +5281,20 @@ def test_tubular_sides():
         ok(f"tubular sides: {expr} {pick} says why not", not ch.charted and say in ch.reason, ch.reason)
 
 
+def test_a_grid_on_a_tube_is_rings():
+    """A row of a `grid` goes round the body, and the rows follow each other along it (§3.8)."""
+    way = "along segment((0, 0, 0), (0, 0, 4))"
+    for host in (f"tubular on (sweep(disc(0.5)) {way})", f"tubular on (sweep(quad(1, 1)) {way})",
+                 "tubular on cyl(0.5, 4)", "cylindrical on cyl(0.5, 4)"):
+        src = f"t = shape {{\n  let s: Surface = {host}\n  part p = grid(rows: 3, cols: 5) on s of {{ cube(0.02) }}\n}}"
+        at = _stamped_centers(src, "p")
+        rings = [at[i:i + 5] for i in range(0, 15, 5)]
+        ok(f"a grid is 3 rings of 5: {host}",
+           len(at) == 15 and all(len({round(p[2], 9) for p in ring}) == 1 for ring in rings)
+           and [round(ring[0][2] - at[0][2], 9) for ring in rings] == [0, 2, 4]
+           and all(len({(round(p[0], 6), round(p[1], 6)) for p in ring}) == 5 for ring in rings), str(at))
+
+
 def test_tubular_marks():
     """A mark on one side or on the whole of `tubular on s`: its middle, the fold at a corner, and the
     floor of a cut there."""
@@ -8781,6 +8795,7 @@ CASES = (
     test_layout_overflow_lint,
     test_tubular_chart,
     test_tubular_sides,
+    test_a_grid_on_a_tube_is_rings,
     test_tubular_marks,
     test_a_ribbon_chart_is_on_the_profile,
     test_sweep_shell_charts_as_tube,

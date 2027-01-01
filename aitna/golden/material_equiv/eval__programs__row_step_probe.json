@@ -131,7 +131,7 @@
     "step_off_the_rail": {
       "slots": [
         {
-          "area": 0.0563398882,
+          "area": 0.0599999718,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.0563398882
+      "total_area": 0.0599999718
     },
     "step_on_ribbon": {
       "slots": [

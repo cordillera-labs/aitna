@@ -62,3 +62,33 @@ fn a_part_on_a_sweep_is_not_mirrored() {
         }
     }
 }
+
+/// A row of a `grid` goes round the body, and the rows follow each other along it.
+#[test]
+fn a_grid_on_a_tube_is_rings() {
+    let way = "along segment((0, 0, 0), (0, 0, 4))";
+    for host in [
+        &format!("tubular on (sweep(disc(0.5)) {way})"),
+        &format!("tubular on (sweep(quad(1, 1)) {way})"),
+        "tubular on cyl(0.5, 4)",
+        "cylindrical on cyl(0.5, 4)",
+    ] {
+        let src = format!(
+            "t = shape {{\n  let s: Surface = {host}\n  part p = grid(rows: 3, cols: 5) on s of {{ cube(0.02) }}\n}}\n"
+        );
+        let prog = aitna_core::parse(&src).expect("the source parses");
+        let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
+        let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
+        let m = realize_value(&ir.parts[0].geo).unwrap().expect("a solid");
+        let each = m.pos.len() / 15;
+        let middle = |c: &[[f64; 3]], k: usize| c.iter().map(|p| p[k]).sum::<f64>() / each as f64;
+        let at: Vec<[f64; 3]> = m.pos.chunks(each).map(|c| [0, 1, 2].map(|k| middle(c, k))).collect();
+        for (i, p) in at.iter().enumerate() {
+            let first = at[i - i % 5];
+            assert!((p[2] - first[2]).abs() < 1e-9, "{host}: one ring is at one height: {at:?}");
+            assert!((first[2] - at[0][2] - 2.0 * (i / 5) as f64).abs() < 1e-9, "{host}: the rings go along: {at:?}");
+            let apart = |q: &[f64; 3]| (p[0] - q[0]).hypot(p[1] - q[1]) > 0.1;
+            assert!(at[i - i % 5..i].iter().all(apart), "{host}: the copies go round: {at:?}");
+        }
+    }
+}

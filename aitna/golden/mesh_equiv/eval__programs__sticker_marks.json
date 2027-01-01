@@ -285,10 +285,10 @@
         0.800000012,
         0.200000003
       ],
-      "closed": false,
+      "closed": true,
       "components": 1,
-      "euler": 3,
-      "genus": null,
+      "euler": 2,
+      "genus": 0,
       "probe_box": [
         0.357441539,
         0.364921952,
@@ -363,8 +363,8 @@
         0.122630321,
         0.107555362
       ],
-      "ref_tris": 1414,
-      "ref_verts": 709,
+      "ref_tris": 1416,
+      "ref_verts": 710,
       "volume": 0.0330064548
     },
     "hat": {

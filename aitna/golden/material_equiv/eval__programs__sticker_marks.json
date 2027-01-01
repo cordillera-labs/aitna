@@ -201,8 +201,8 @@
     "globe": {
       "slots": [
         {
-          "area": 0.498588531,
-          "area_fraction": 0.990780199,
+          "area": 0.498638885,
+          "area_fraction": 0.990781122,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -222,7 +222,7 @@
         },
         {
           "area": 0.00463966361,
-          "area_fraction": 0.0092198006,
+          "area_fraction": 0.00921887815,
           "name": "steel",
           "pbr": {
             "alpha": 1.0,
@@ -241,7 +241,7 @@
           }
         }
       ],
-      "total_area": 0.503228195
+      "total_area": 0.503278548
     },
     "hat": {
       "slots": [
