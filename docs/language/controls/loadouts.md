@@ -35,10 +35,14 @@ lantern = shape {
 - An entry is `param = value`. The value stands in the range of the `param`. For a [choice with a name](choose-by-name.md), write the name.
 - The value is a constant: a number, an angle such as `15°`, or a `let` that reads no `param`.
 - The model with each `param` at its default has the name `default`, so you cannot give that name to a loadout.
+- **Build one:** `aitna export glb lantern.aitna --loadout garden` writes `lantern.garden.glb`. `--loadout all` writes one file for each loadout and one for the
+  defaults. `aitna measure` takes `--loadout` too. Values of `--params` go on top.
+- **`aitna review` looks at each loadout as a model of its own.** A message starts with `` with the loadout `garden` ``, and it stands under `options`.
+  `--loadout garden` gives the full review of that one.
 - **No loadout takes the values of another.** Write all the values that it needs.
 - For the joints that move together, write a [`rangeset`](../motion/rangeset.md). A `rangeset` says what can move, and a `loadout` says what the model is.
 
-See also: [A knob to turn](param.md), [Limits between knobs](limits-between-knobs.md).
+See also: [A knob to turn](param.md), [Limits between knobs](limits-between-knobs.md), [One program, many files](../export/variants.md).
 
 ## Mistakes
 

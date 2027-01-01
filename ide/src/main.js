@@ -2457,7 +2457,8 @@ function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
   // A row about an option with no part (`review_options`) goes on the line of its param.
-  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const said = adv.loadout ? [adv.loadout, "loadout"] : [adv.param];
+  const at = !part && said[0] && curPath === (scenePath || curPath) ? paramLine(currentSource(), ...said) : 0;
   const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
@@ -4266,7 +4267,7 @@ function runCoreReview(source, path, live, overlays, tier) {
     // a review that stops keeps the rows that it has
     if (r.ok || rows) show("done", r.ok ? r.value : stoppedRows(rows, why));
     else coreReviewState = { state: "failed", reason: why };
-    const picks = hasPicks(asset?.params), more = r.ok && picks;
+    const picks = hasPicks(asset?.params) || asset?.loadouts?.length > 0, more = r.ok && picks;
     if (!r.ok && rows && picks)
       coreReviewState.options_not_run = [{ code: "options", reason: "unfinished", msg: `no other option is reviewed: ${why}` }];
     if (more) coreReviewState.options_running = true;
@@ -4275,7 +4276,7 @@ function runCoreReview(source, path, live, overlays, tier) {
   });
 }
 
-// The review of each OTHER option of each pick. It builds the model once for each option,
+// The review of each OTHER option of each pick, and of each loadout. It builds the model once for each option,
 // so its rows come after the review of the model on screen: one call for each option, each
 // one when the author is idle, and the rows of an option show when they are there. An edit
 // that changes the model stops it (`dropCoreReview`).

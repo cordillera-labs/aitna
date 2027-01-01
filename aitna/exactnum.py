@@ -929,6 +929,8 @@ def param_value(v):
         return Exact.rat(q)
     if type(v) is int:
         return Exact.rat(v)
+    if isinstance(v, list):                    # the expression of another exact value, as `param_wire` gives it
+        return from_wire(v)
     return v
 
 

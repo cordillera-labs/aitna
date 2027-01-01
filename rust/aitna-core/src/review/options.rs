@@ -260,7 +260,7 @@ mod tests {
     /// with values of its own has no such rows.
     #[test]
     fn a_loadout_is_reviewed_as_a_model() {
-        let src = SRC.replace("  part a", "  param x: distance in 0..2 = 1.2\n  loadout wide = [x = 2, p = bar]\n  loadout plain = [x = 1.2]\n  part a").replace("1.2, 0, 0", "x, 0, 0");
+        let src = SRC.replace("  part a", "  param x: distance in 0..2 = 1.2\n  loadout wide = [x = 1.3, p = bar]\n  loadout plain = [x = 1.2]\n  part a").replace("1.2, 0, 0", "x, 0, 0");
         let (none, shapes) = (Resolver::default(), Shapes::default());
         let rows = |values: &str| -> Vec<Value> {
             let t = Target {

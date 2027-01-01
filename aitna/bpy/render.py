@@ -3234,7 +3234,7 @@ def main():
     if GEO_TIERS.get(o["geo"], 1) >= 2:    # it rebuilds the scene, so it runs first
         for a in unsuppressed(detach_advisories(sd, nodes), src):
             print(f"{a['code']}: {a['msg']}")
-    if GEO_TIERS.get(o["geo"], 1) and PK.has_picks([sd]):    # it rebuilds the scene too
+    if GEO_TIERS.get(o["geo"], 1) and (PK.has_picks([sd]) or any(isinstance(s, A.LoadoutStmt) for s in sd.body)):    # it rebuilds the scene too
         clear_scene()
         objs, _ = build(nodes, {})
         for a in option_advisories(src, o["geo"], sd.name, geo_review(sd, src, objs, o["geo"])):
@@ -3400,19 +3400,22 @@ def option_advisories(src, mode, name, base):
     `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
     the builds is the sum of the options and not their product. A row of `base`, the review of
     the build itself, is not repeated. An option that changes materials alone adds nothing,
-    so it is not built (`_form`). The Rust twin is `review/options.rs`.
+    so it is not built (`_form`). It reviews each `loadout` too. The Rust twin is `review/options.rs`.
 
     IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
     global PROGRAM
     kept, raw, out = PROGRAM, parse(src), []
     told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
     try:
-        others = PK.other_options(raw, name)
+        others = [(f"`{p}` = `{o}`", {p: o}) for p, o in PK.other_options(raw, name)]
+        nodes = PK.prepare(raw, BASE_DIR, name, {})[0]
+        entry = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name)
+        others += [(f"the loadout `{w['name']}`", w["values"]) for w in E.shape_loadouts(entry, nodes, BASE_DIR)]
         form = _form(raw, name, {}) if others else None
-        for param, option in others:
-            if form is not None and _form(raw, name, {param: option}) == form:
+        for said, values in others:
+            if form is not None and _form(raw, name, values) == form:
                 continue
-            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
+            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, values)
             sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
             clear_scene()
             objs, _ = build(PROGRAM, numbers)
@@ -3420,7 +3423,7 @@ def option_advisories(src, mode, name, base):
                     for _s, p, e in dict.fromkeys(E.EVAL_SKIPS)]
             for a in rows + geo_review(sd, src, objs, mode):
                 if (a["code"], tuple(a["parts"]), a["msg"]) not in told:
-                    out.append({**a, "msg": f"with `{param}` = `{option}`: {a['msg']}"})
+                    out.append({**a, "msg": f"with {said}: {a['msg']}"})
     finally:
         PROGRAM = kept
     return out

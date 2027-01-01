@@ -2111,6 +2111,8 @@ it does not depend on what a caller showed before. The statement itself changes 
 - **Names.** Two loadouts of a shape have two names. `default` is the build with no value, and `all` is the word of the tools for each loadout,
   so no loadout takes those names (`E-NAME`).
 - **The IR** has the map in `loadouts`, in the form that a build takes from outside. An entry that a caller adds goes on top.
+- **The review** takes each loadout as a model of its own, beside the model that it is asked for (`review/options.rs`). A GLB of a loadout has the name in
+  `asset.extras.aitna_loadout`, when its values are exactly those of the loadout.
 - No loadout takes the values of another, and an instance cannot ask for a loadout of its shape.
 
 (`checker.py::check_loadout`, `sem.rs::check_loadout`, `evaluator.py::shape_loadouts`, `compile.rs::shape_loadouts`.)
