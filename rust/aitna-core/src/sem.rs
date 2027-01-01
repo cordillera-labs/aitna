@@ -14550,6 +14550,20 @@ pub(crate) fn ref_closure_thru_fns(
     ref_closure_in(&defmap(body), e, fns)
 }
 
+/// The params that a `where` reads, by name.
+pub(crate) fn where_reads<'a>(body: &'a [Stmt], e: &Expr) -> Vec<&'a str> {
+    let reads = ref_closure_in(&defmap(body), e, &fnmap(body));
+    let mut out: Vec<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, .. } if reads.contains(name.as_str()) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
 /// [`ref_closure_thru_fns`] over a given `name → expression` map.
 pub(crate) fn ref_closure_in(
     dm: &HashMap<&str, &Expr>,
@@ -16399,7 +16413,7 @@ fn shape_values_fault(
     pos: &[Expr],
     named: &[(String, Expr)],
 ) -> Option<String> {
-    use crate::param_domain::{fault, param_text, where_reads, where_text, Bounds};
+    use crate::param_fault::{fault, param_text, where_text, Bounds};
     let mut env: HashMap<&str, Num> = HashMap::new();
     let mut given: Vec<(&str, Option<&str>, Option<&Domain>, Num)> = Vec::new();
     let mut lets: HashMap<&str, &Expr> = HashMap::new();
