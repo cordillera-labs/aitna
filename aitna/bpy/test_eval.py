@@ -5063,6 +5063,21 @@ def test_charted_combinator_arg_shape_arity():
     ok("straight ribbon: a circle is legal",
        not refused(flat + "segment((0, 0, 0), (8, 0, 0))", "ring(count: 4, radius: 1)"))
 
+    # A length is a length on the surface as it is at the end, also after an uneven scale (AF-503).
+    col = "grid(rows: 3, cols: 1, gap: 1)"
+    for host, call in [("quad(4, 4) |> scale((1, 2, 1))", col), ("quad(4, 4) |> scale((3, 1, 1))", "linear(count: 3, gap: 1)"),
+                       ("quad(4, 4) |> rotz(30°) |> scale((1, 2, 1))", col),
+                       ("planar(normal: (0, 0, 1)) on (cube(4) |> scale((1, 2, 1)))", col),
+                       ("cylindrical on (cyl(1, 4) |> scale((1, 1, 2)))", col),
+                       ("(sweep(segment((-1, 0, 0), (1, 0, 0))) along segment((0, 0, 0), (0, 8, 0))) |> scale((1, 2, 1))",
+                        "linear(count: 3, gap: 1)")]:
+        c = row_of(host, call)
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"stretched {host[:40]}: the step", all(abs(x - 1) < 1e-9 for x in d), str(d))
+    oval = "cylindrical on (cyl(1, 4) |> scale((1, 2, 1)))"
+    ok("stretched cylinder: an ellipse has no one step", refused(oval, "linear(count: 3, gap: 0.5)"))
+    ok("stretched cylinder: fractions stay legal", not refused(oval, "linear(count: 3)"))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:

@@ -164,6 +164,18 @@ class Chart:
             v = v - math.floor(v)
         return self._sample(u, v)
 
+    def _stretch(self, mat, s):
+        """`(su, sv, even)`: how much `mat`, which is no similarity, lengthens the steps along u
+        and along v (AF-503). Not `even`: the factor is not the same all over the surface, so a
+        length has no one step there. A ribbon measures its own lines, so its u is exempt."""
+        if not self.metric:
+            return s, s, True
+        at = [self._sample((i + 0.5) / 13, (j + 0.5) / 5) for i in range(13) for j in range(5)]
+        us, vs = [[_len(_xform_dir(mat, f[k])) for f in at] for k in (2, 3)]
+        even = all(max(fs) - min(fs) <= 1e-9 * max(fs)
+                   for fs in ([vs] if self.rail is not None else [us, vs]))
+        return us[0] or 1.0, vs[0] or 1.0, even
+
     def line_at(self, v):
         """The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `E_u`:
         a ribbon that bends in its own plane is longer on the outside of the bend. Else None."""
@@ -192,20 +204,21 @@ class Chart:
         (n × t_u, the construction invariant a few lines below) so the basis
         stays right-handed and orthogonal even when `mat` reflects — a
         transported t_v would hand mounting a left-handed frame."""
-        s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0   # ~uniform scale factor
+        s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0
         inner = self._sample
+        su, sv, even = (s, s, True) if _is_similarity(mat) else self._stretch(mat, s)
 
         def smp(u, v):
             o, n, tu, tv = inner(u, v)
             n2 = _norm(mat.xform_dir(n, "covector"))
             tu2 = _norm(mat.xform_dir(tu, "vector"))
             return (mat.xform_point(o), n2, tu2, _norm(_cross(n2, tu2)))
-        out = Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
-                     reason=self.reason, metric=self.metric,
-                     metric_reason=self.metric_reason, simply=self.simply,
+        out = Chart(smp, self.E_u * su, self.E_v * sv, charted=self.charted,
+                     reason=self.reason, metric=self.metric and even,
+                     metric_reason=self.metric_reason if even else STRETCHED, simply=self.simply,
                      contains=self._contains,
                      domain_u=self.domain_u, domain_v=self.domain_v,
-                     flat=self.flat, seat=seat_scaled(self.seat, s),
+                     flat=self.flat, seat=seat_scaled(self.seat, su),
                      seat_reason=self.seat_reason, rail=self.rail)
         out.bends = self.bends and self.bends.scaled(s)
         return out
@@ -861,6 +874,18 @@ def _roots(pc, a, b, x, PX, PZ, dX, dZ):
         return _residual(pc, t, x, PX, PZ, dX, dZ)
 
     return _poly_roots(_residual_poly(pr, pz, x, PX, PZ, dX, dZ), a, b, _raw)
+
+
+STRETCHED = ("this surface is scaled by a different factor on each axis, and its lengths are uneven — "
+             "give the shape its real sizes, or use `spread`")
+
+
+def _is_similarity(mat):
+    """Does `mat` scale each direction by one factor?"""
+    a, b, c = (_xform_dir(mat, e) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+    aa = _dot(a, a)
+    return all(abs(x) <= 1e-9 * aa for x in (_dot(b, b) - aa, _dot(c, c) - aa,
+                                              _dot(a, b), _dot(b, c), _dot(a, c)))
 
 
 class Line:
