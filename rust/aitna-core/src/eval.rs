@@ -808,7 +808,7 @@ pub struct Env<'a> {
     /// arguments of an instance at.
     pub(crate) lanes: Option<Rc<Lanes>>,
     /// The clocks of the instances that the compile of this shape met.
-    pub(crate) clocks: Vec<crate::anim::Clock>,
+    pub(crate) clocks: Vec<crate::clock::Clock>,
 }
 
 /// More values of some params of a shape, one LANE for each. A compile gives the
@@ -947,7 +947,7 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// The values that the caller gives to clocks of instances ([`crate::anim::Clock`]).
+    /// The values that the caller gives to clocks of instances ([`crate::clock::Clock`]).
     pub(crate) fn clock_values(&self) -> impl Iterator<Item = (&String, &Num)> {
         self.binding.iter().filter(|(n, _)| crate::vocab::is_clock_name(n))
     }

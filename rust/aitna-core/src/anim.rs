@@ -43,6 +43,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::clock::{Clock, RawAnim, StepLine};
 use crate::compile::Params;
 use crate::curve::PathRead;
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
@@ -465,37 +466,6 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
 //  the bake                                                                    //
 // --------------------------------------------------------------------------- //
 
-/// A channel's declaration as the `animate` line states it — `domain` keeps the
-/// PRESENT/ABSENT distinction the merge with the param's own meta needs (an
-/// absent range lets the param's declared domain survive; a present one wins). It is
-/// the `over` range as the author writes it; a joint gives its own ([`JointNode::sweep`]).
-#[derive(Clone)]
-pub(crate) struct RawAnim {
-    pub(crate) name: String,
-    pub(crate) mode: String,
-    pub(crate) domain: Option<(f64, f64)>,
-    pub(crate) period: Option<f64>,
-    pub(crate) ease: Option<Ease>,
-    /// The path of the clip that holds the line: the instances from the root, and its name.
-    pub(crate) clip: Option<Vec<String>>,
-    /// The motions of a line that a `sequence` makes ([`lower_sequence`]). Else empty.
-    pub(crate) steps: Rc<[StepLine]>,
-}
-
-/// What one step of a `sequence` gives to one joint or param.
-#[derive(Clone)]
-pub(crate) struct StepLine {
-    /// The second at which the step starts, and its length.
-    pub(crate) start: f64,
-    pub(crate) secs: f64,
-    /// The clip, where the step names one.
-    pub(crate) clip: Option<String>,
-    /// The line with its range, its mode and its period, each one stated.
-    pub(crate) line: RawAnim,
-    /// The `ease:` as it is on the wire.
-    pub(crate) label: Option<String>,
-}
-
 impl StepLine {
     fn period(&self) -> f64 {
         self.line.period.unwrap_or(DEFAULT_PERIOD)
@@ -821,27 +791,6 @@ pub(crate) fn check_clip_paths(body: &[Stmt], joints: &[JointNode], clocks: &[Cl
     Ok(())
 }
 
-/// A param that the shape of an instance animates, where the call gives it no value.
-///
-/// The `animate` line belongs to the shape, so all copies that leave the param out show one
-/// motion: a clock is ONE channel of the assembly, at each depth. A compile gives it a
-/// value by its name, as it does for a param of the outermost shape. The joint of a copy
-/// has its line on the joint ([`JointNode::animate`]) and needs no clock.
-///
-/// A param that has a line in each of two clips is two clocks with one name.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Clock {
-    /// `gun.flex`, or `arms.gun.flex` for the shape `gun` of an imported file `arms.aitna`.
-    pub(crate) name: String,
-    line: crate::ir::Stamp,
-    kind: Option<String>,
-    domain: Option<(f64, f64)>,
-    paints: bool,
-    reach: PartReach,
-    /// The meta of the param, as the wire has it for a param of the outermost shape.
-    param: serde_json::Value,
-}
-
 impl Clock {
     /// `src` and `source` are the text and the path of the file of the shape. The file is a
     /// part of the name, because two files can have a shape of one name
@@ -853,22 +802,6 @@ impl Clock {
             Some(file) => format!("{file}.{own}.{param}"),
             None => format!("{own}.{param}"),
         }
-    }
-
-    /// What tells two clocks apart.
-    pub(crate) fn key(&self) -> (&str, Option<&[String]>) {
-        (&self.name, self.line.0.clip.as_deref())
-    }
-
-    /// The clock in the host of the instance `name`.
-    pub(crate) fn of_instance(self, name: &str) -> Clock {
-        Clock { line: self.line.of_instance(name), ..self }
-    }
-
-    /// Does the instance `name` of this shape add nothing to this clock? A line in a clip
-    /// belongs to its instance, and all instances share a line outside.
-    pub(crate) fn holds(&self, name: &str) -> bool {
-        self.line.0.clip.as_ref().is_none_or(|path| path.len() == 2 && path[0] == name)
     }
 }
 
@@ -4061,7 +3994,7 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
-        rails: crate::review::rail_scale_advisories(ir)
+        rails: crate::advisory::rail_scale_advisories(ir)
             .into_iter()
             .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
             .collect(),
