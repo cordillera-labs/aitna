@@ -46,6 +46,7 @@
 //!
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
+use crate::bend;
 use crate::detail;
 use crate::geo::{attach_curves, geo_kind, points, Curve, Geo, Piece};
 use crate::loft;
@@ -848,6 +849,42 @@ fn law_sweep(
         m.recalc_normals(); // a ribbon keeps the front of its construction
     }
     Ok(m)
+}
+
+/// Do two parts of a bent solid that are more than one step apart cross?
+pub(crate) fn bend_crosses(b: &bend::Bent) -> bool {
+    let m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::new() };
+    let deep = 1e-6 * shade::scale_of(&m.pos);
+    crate::csg::parts_cross(&m, &|i, j| b.step[i].abs_diff(b.step[j]) > 1, deep)
+}
+
+/// The mesh `m` bent along `rail` (`realize.py::_bent`).
+fn bent(m: &Mesh, rail: &bend::Rail, at: f64) -> Result<Mesh, String> {
+    let b = bend::bend(&m.pos, &m.tris, &shade::corner_normals(m), rail, at)?;
+    if bend_crosses(&b) {
+        return Err("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid cross \
+                    there. Move the path apart, or make the solid thinner"
+            .into());
+    }
+    let mut out = Mesh { pos: b.pos, tris: b.tris, ..Mesh::new() };
+    if !m.prov.is_empty() {
+        out.prov = b.from.iter().map(|&i| m.prov_of(i as usize)).collect();
+    }
+    // the texture space is that of the straight solid
+    let maps: Vec<Mat4> = out
+        .tris
+        .iter()
+        .zip(&b.from)
+        .map(|(t, &i)| {
+            let back = bend::affine(t.map(|v| out.pos[v as usize]), t.map(|v| b.straight[v as usize]));
+            m.tex_of(i as usize).matmul(&back)
+        })
+        .collect();
+    out.set_tex_maps(&maps);
+    for (t, n) in out.tris.iter().zip(&b.normals) {
+        out.field.push(t.map(|v| out.pos[v as usize]), *n);
+    }
+    Ok(out)
 }
 
 /// Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps
@@ -2810,6 +2847,14 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(c.map(|m| solidify(&m, thickness.abs(), true)))
         }
 
+        Geo::Bend { child, at, .. } => {
+            let Some(child) = child.as_deref() else { return Ok(None) };
+            let Some(m) = detail::aside(|| realize_in(child, &Mat4::IDENT))? else { return Ok(None) };
+            let mut out = bent(&m, &bend::Rail::of(g)?, *at)?;
+            out.transform(mat);
+            Ok(Some(out))
+        }
+
         Geo::Offset { child, distance } => {
             let Some(child) = child.as_deref() else { return Ok(None) };
             // the closed-solid Minkowski offset, on the field of the operand
@@ -4399,6 +4444,26 @@ mod tests {
     /// `M·P·N·Q·q` with `P` and `Q` marked: every vertex reads
     /// `p_tex = M·N·q`. The modelling matrices stay, inside and outside the
     /// placements, and both placements drop out.
+    #[test]
+    fn a_copy_of_a_mesh_with_a_map_for_each_triangle_keeps_each_map() {
+        let n = 3 * crate::mesh::TEX_SHORT;
+        let mut one = Mesh { pos: vec![[0.0; 3]; 3], tris: vec![[0, 1, 2]; n], ..Mesh::default() };
+        let maps: Vec<Mat4> = (1..=n).map(|i| Mat4::translate([i as f64, 0.0, 0.0])).collect();
+        one.set_tex_maps(&maps);
+        let mut all = Mesh::default();
+        for _ in 0..3 {
+            all.extend(&one);
+        }
+        assert!((0..3 * n).all(|i| all.tex_of(i) == maps[i % n]));
+        assert!(all.tex_maps.len() == n + 1, "no map stands in the table two times");
+        // a placement moves each map, and the next copy is found at its new place
+        all.compose_tex(&maps[0]);
+        let before = all.tex_maps.len();
+        let moved = all.clone();
+        all.extend(&moved);
+        assert!(all.tex_maps.len() == before && (0..6 * n).all(|i| all.tex_of(i) == moved.tex_of(i % (3 * n))));
+    }
+
     #[test]
     fn nested_placements_drop_out_of_the_texture_space() {
         let m = Mat4::rot('z', 0.3).matmul(&Mat4::scale([2.0, 1.0, 1.0]));

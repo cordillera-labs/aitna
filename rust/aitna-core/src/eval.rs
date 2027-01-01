@@ -2935,10 +2935,10 @@ impl<'a> Env<'a> {
     ) -> Result<Option<[f64; 3]>, String> {
         let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
         let up = self.eval(up)?.v3()?;
-        if let Some(why) = crate::frame_law::parallel_up(pts, up) {
+        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep") {
             return Err(why);
         }
-        crate::frame_reads::note_stated(span, pts, up);
+        crate::frame_reads::note_stated("sweep", span, pts, up);
         Ok(Some(up))
     }
 
@@ -5293,6 +5293,36 @@ impl<'a> Env<'a> {
                     child: Some(Box::new(child)),
                     thickness: t,
                 })))
+            }
+            // `bend(x, along: path, up: v?)` (`evaluator.py::_call_bend`)
+            "bend" => {
+                let child = self.eval(arg(pos, 0, "bend")?)?.geo()?;
+                let (_, along) =
+                    named.iter().find(|(k, _)| k == "along").ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let rail = self.eval(along)?.geo()?;
+                let on = match &rail {
+                    Geo::Edges { .. } => None,
+                    rail => chart::geo_path_pts(rail),
+                }
+                .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let path = curve::baked_pieces(chart::geo_path_pieces(&rail), &on)
+                    .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let up = match named.iter().find(|(k, _)| k == "up") {
+                    Some((_, up)) => Some(self.eval(up)?.v3()?),
+                    None => None,
+                };
+                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend")) {
+                    return Err(why);
+                }
+                match (up, rail_direction(&rail, &on)) {
+                    (Some(up), _) => crate::frame_reads::note_stated("bend", span, &on, up),
+                    (None, Some(t)) => {
+                        crate::frame_reads::note_along(crate::frame_reads::Kind::Bend, span, t, &on);
+                    }
+                    (None, None) => {}
+                }
+                let at = 0.5 * crate::bend::length(&path);
+                Ok(Val::Geo(Box::new(Geo::Bend { child: Some(Box::new(child)), path, at, up })))
             }
             // `bridge(a, b)` (`_call_bridge`, evaluator.py:2206) — a zero-DOF
             // auto-face loft between two built SOLIDS: no profiles, no args beyond

@@ -134,6 +134,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
         Geo::Offset { child, .. }
         | Geo::Fracture { child, .. }
         | Geo::Shell { child, .. }
+        | Geo::Bend { child, .. }
         | Geo::Fill { child }
         | Geo::Section { solid: child, .. }
         | Geo::Faces { child, .. } => one(child),
@@ -143,8 +144,8 @@ fn children(g: &Geo) -> Vec<&Geo> {
             v
         }
         Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => one(profile),
-        Geo::Sweep { profile, rail, .. } => {
-            let mut v = one(profile);
+        Geo::Sweep { profile: a, rail, .. } => {
+            let mut v = one(a);
             v.extend(one(rail));
             v
         }
@@ -220,6 +221,13 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*seed);
         }
         Geo::Shell { thickness, .. } => h.f64(*thickness),
+        Geo::Bend { path, at, up, .. } => {
+            h.value(&serde_json::to_value(path).unwrap_or_default());
+            h.f64(*at);
+            for x in up.iter().flatten() {
+                h.f64(*x);
+            }
+        }
         Geo::MeshData { verts, faces, spans } => {
             h.value(verts);
             h.value(faces);

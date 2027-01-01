@@ -179,6 +179,17 @@ pub(crate) fn round(r: f64, fixed: usize) -> usize {
     count(fixed, |eps| arc(r, FRAC_PI_2, eps).max(2.0))
 }
 
+/// The cosine of the largest turn of a path in one step of a bent solid: 1/48 of a turn, and half or
+/// twice as many at `high` and `low`.
+pub(crate) fn step_cos() -> f64 {
+    // cos(tau / 48), cos(tau / 96) and cos(tau / 24)
+    match STATE.with(Cell::get) {
+        None => 0.991_444_861_373_810_4,
+        Some(s) if s.detail.high => 0.997_858_923_238_603_5,
+        Some(_) => 0.965_925_826_289_068_3,
+    }
+}
+
 /// The steps of a curve over a unit parameter whose second derivative is at most `bend`: a chord
 /// over `1/n` is within `bend / 8n²` of the curve.
 pub(crate) fn curve(bend: f64, fixed: usize) -> usize {

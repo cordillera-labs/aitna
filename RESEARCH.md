@@ -8140,3 +8140,12 @@ knows the centre of the ball for each arc, so `bevel/ball.rs::normals` and `shee
 - **A known normal keeps its side** (`record_known`). The other facets turn their normal to the side of the triangle, and the side of a thin
   triangle is a rounding.
 - **The test is the ball itself.** From each corner, 12 mm along its normal is a centre, and each centre is 12 mm from a wall.
+
+## A comparison that walks the golden does not see a part that the golden lacks (2026-12-31)
+
+`mesh_equiv` and `material_equiv` read each part of the golden and look for it on the Rust side. In Blender, `realize_parts` prints
+the error of a part and goes on. So when `_bent` raised for 8 of the 9 parts of `bend_probe`, the bake wrote a golden with one part,
+and both gates were green. Only the review gate compares the SETS of the parts, and it was red.
+
+Now each part that Rust builds must be in the golden (`corpus.not_in_reference`), and a bake with a part that did not build ends with
+an error that names it. `grammar_freeze/reference_gaps.json` lists the known ones with their cause. It is empty.

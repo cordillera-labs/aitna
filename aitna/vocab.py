@@ -232,6 +232,7 @@ SIGNATURES = {
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
     "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
+    "bend": _sig("_", "along up", form="ONE solid and a path: `s |> bend(along: p)`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
@@ -862,7 +863,7 @@ CODES = {
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
-        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
+        E-DROP I-BEND-LONG I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
         W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-GRAIN-ACROSS W-LOFT-CROSS W-RAIL-SCALE W-SEAT
         W-SELF-CROSS W-ZFIGHT""".split(),
     "animation": """
@@ -1025,6 +1026,10 @@ SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `
 
 SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "
             "follows it")
+
+
+BEND_NEEDS_PATH = ("`bend` needs ONE path in `along:`, for example "
+                   "`s |> bend(along: arc((0, 0, 0), 1, 0, pi / 2))`")
 
 
 def rail_fn_error(name):
@@ -1733,7 +1738,7 @@ GEOM_PRIM_HEADS = {
     "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
     "rect", "polyline", "catmull", "arc", "elbow",
     "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panel", "inset", "section", "fracture",
+    "hull", "bend", "skin", "panel", "inset", "section", "fracture",
 }
 
 # The built-in operator / combinator / selector heads a user CALLS (`hull([…])`,

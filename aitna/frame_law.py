@@ -65,7 +65,7 @@ def across(ts):
     return next((c for c in PLAIN if margin[c] > 0.42), max(PLAIN, key=margin.get))
 
 
-def parallel_up(pts, up):
+def parallel_up(pts, up, head="sweep"):
     """The message for an `up:` with no answer somewhere on the rail `pts`, or None. The rail has the
     direction of `up` at a point, or passes through it between two points."""
     closed = is_loop(pts)
@@ -90,8 +90,8 @@ def parallel_up(pts, up):
         return None
     fix = across(tg)
     where = "at its start" if at == 0 else f"at {100 * at:.0f} % of its length"
-    return (f"E-ARG: the rail of this `sweep` runs along `up: ({', '.join(f'{c:g}' for c in up)})` {where}, "
-            f"so `up:` gives the profile no direction there. Write a direction across the rail, "
+    return (f"E-ARG: the rail of this `{head}` runs along `up: ({', '.join(f'{c:g}' for c in up)})` {where}, "
+            f"so `up:` gives the {'solid' if head == 'bend' else 'profile'} no direction there. Write a direction across the rail, "
             f"for example `up: ({', '.join(map(str, fix))})`")
 
 

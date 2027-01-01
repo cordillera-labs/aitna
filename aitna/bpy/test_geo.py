@@ -7999,6 +7999,30 @@ def test_grain_of_a_copy():
             FAIL.append(f"grain: {name} raised {type(exc).__name__}: {exc}")
 
 
+def test_grain_of_a_bend():
+    """Each corner of a bent board has the grain of its place in the straight board. On an arc of radius 1
+    about Z that place is known: the angle from the middle, the distance from the arc, and the height.
+    Between two steps of the path a point lies on the chord, here at most 2 mm from the arc."""
+    import math
+    for name, board in [("a board", "cube((1.2, 0.2, 0.1))"), ("a board with a hole", "cube((1.2, 0.2, 0.1)) ∖ (cyl(0.04, 1) |> move((0.3, 0, 0)))"),
+                        ("a mirrored half", "weld(mirror(axis: x) of { box((0, -0.1, -0.05), (0.6, 0.1, 0.05)) })")]:
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(f"t = shape {{\n  part a = ({board}) |> bend(along: arc((0, 0, 0), 1, 0, 90°))\n}}\n")
+            seen, far = 0, 0.0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                for lp in me.loops:
+                    q, t = me.vertices[lp.vertex_index].co, tex[lp.index].vector
+                    own = (abs(math.atan2(q[1], q[0]) - math.pi / 4), abs(math.hypot(q[0], q[1]) - 1), q[2])
+                    seen += 1
+                    # a mirrored half reads the grain of the half that did not move: the same distances
+                    far = max(far, abs(abs(t[0]) - own[0]), abs(abs(t[1]) - own[1]), abs(t[2] - own[2]))
+            (PASS if seen and far < 2e-3 else FAIL).append(f"grain: {name} that is bent: {seen} corners, {far:.1e} from the straight place")
+        except Exception as exc:
+            FAIL.append(f"grain: {name} that is bent raised {type(exc).__name__}: {exc}")
+
+
 _PINS = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })"
 # (name, solid, axis of the normal of the cut face, its place)
 _CUT_FACES = [
@@ -8011,6 +8035,7 @@ _CUT_FACES = [
 
 def main():
     test_grain_of_a_copy()
+    test_grain_of_a_bend()
     test_boolean_texture_space()
     test_grain_across()
     test_scale_lengths()

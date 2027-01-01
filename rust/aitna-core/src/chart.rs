@@ -980,7 +980,7 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
 /// the chart's arc-length walk spaces seats along. The chart's INTERIOR
 /// samplers keep walking the polyline: they have to land on the realized
 /// mesh, which the realizer still tessellates at the D2 constants.
-fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
+pub(crate) fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
     if let Some(l) = curve::path_length(geo_path_pieces(geo)) {
         return l;
     }

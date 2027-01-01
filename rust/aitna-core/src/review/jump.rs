@@ -7,7 +7,7 @@
 //!
 //! # The contract
 //!
-//! A place is a `sweep`, a `frame` or `pivot`, or an `@` on a path, with no `up:`. A sweep of a
+//! A place is a `sweep`, a `bend`, a `frame` or `pivot`, or an `@` on a path, with no `up:`. A sweep of a
 //! disc or a ring about its rail is no subject, because a turn of it is the same form.
 //! A place in a library module is no subject: its frames hold the patterns of a material, where a turn
 //! only takes other flecks, and the author cannot write the `up:` there.
@@ -20,7 +20,7 @@
 //!                 (3) or in the models of several params that move together
 //! ```
 //!
-//! A sweep with `up:` reads no law, but its section turns fast where the rail comes close to `up:`.
+//! A sweep or a bend with `up:` reads no law, but its section turns fast where the rail comes close to `up:`.
 //! A turn of 30° or more in one step of the rail, against the frame that is carried, is a row of the
 //! same code. A rail that runs along `up:` at a point is an error of the build.
 //!
@@ -141,11 +141,11 @@ fn spread(lo: f64, hi: f64, whole: bool) -> Vec<f64> {
     v
 }
 
-/// Does the wire of a part hold a sweep with no `up`?
+/// Does the wire of a part hold a sweep or a bend with no `up`?
 fn has_sweep(geo: &serde_json::Value) -> bool {
     match geo {
         serde_json::Value::Object(o) => {
-            (o.get("$").is_some_and(|k| k == "Sweep") && !o.contains_key("up")) || o.values().any(has_sweep)
+            (o.get("$").is_some_and(|k| k == "Sweep" || k == "Bend") && !o.contains_key("up")) || o.values().any(has_sweep)
         }
         serde_json::Value::Array(a) => a.iter().any(has_sweep),
         _ => false,
@@ -381,13 +381,13 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         Some(t) => format!("`{t}, up: {up})`"),
         None => format!("`{text}` with `up: {up}`"),
     };
-    if let Kind::Stated { up, at, turn, fix } = r.kind {
+    if let Kind::Stated { head, up, at, turn, fix } = r.kind {
         let [up, fix] = [up, fix].map(|v| v.map(|c| c.to_string()).join(", "));
         return Advisory {
             code: CODE.into(),
             parts: r.part.iter().map(|p| obj_name(p)).collect(),
             msg: format!(
-                "{place}: the rail of this `sweep` runs close to `up: ({up})` at {:.0} % of its length{how}, \
+                "{place}: the rail of this `{head}` runs close to `up: ({up})` at {:.0} % of its length{how}, \
                  so the section turns by {turn:.0}° in one step there. Write a direction across the \
                  whole rail, for example `up: ({fix})`, or leave `up:` out: the section then turns \
                  only as the rail bends",
@@ -408,6 +408,7 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
     };
     let what = match r.kind {
         Kind::Sweep => "the profile of this `sweep`",
+        Kind::Bend => "the solid of this `bend`",
         Kind::Frame => "this frame",
         Kind::Rail => "the frame at this place of a path",
         Kind::Row => "each copy of this row",
@@ -416,6 +417,8 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
     let law = match r.kind {
         Kind::Row => "Within 25.8° of vertical the +Y of a copy stays near the +X of the model, and on a \
                       flatter path the +Z of a copy points up",
+        Kind::Bend => "Within 25.8° of vertical the Y of the solid stays near the X of the model, and on a \
+                       flatter path its Z points up",
         _ => "Within 25.8° of vertical a profile stands as drawn, and on a flatter rail its Y points up",
     };
     let mut parts: Vec<String> = reads.iter().filter_map(|r| r.part.as_deref().map(obj_name)).collect();
@@ -473,6 +476,15 @@ mod tests {
         assert!(rows[0].starts_with("line 3: "), "{}", rows[0]);
         assert!(rows[0].contains("`tilt` is about 0.451"), "{}", rows[0]);
         assert!(rows[0].contains("`sweep(quad(0.2, 0.05), up: (0, 1, 0))`"), "{}", rows[0]);
+    }
+
+    #[test]
+    fn a_bent_solid_jumps_as_a_swept_one_does() {
+        let bent = |more: &str| review(&format!("{TILT}part a = cube((1, 0.1, 0.05)) |> bend(along: {RAIL}{more})")).0;
+        let rows = bent("");
+        assert!(rows.len() == 1 && rows[0].contains("the solid of this `bend` turns with a jump"), "{rows:?}");
+        assert!(rows[0].contains(", up: (0, 1, 0))`"), "{}", rows[0]);
+        assert!(bent(", up: (0, 1, 0)").is_empty());
     }
 
     #[test]

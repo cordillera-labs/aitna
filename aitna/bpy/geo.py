@@ -579,6 +579,14 @@ class Sweep:
 
 
 @dataclass
+class Bend:                          # a solid that a path bends (`aitna/bend.py`)
+    child: "GeoNode" = None
+    path: list = field(default_factory=list)   # the exact curve, as in `LoftN`: a list of pieces
+    at: float = 0.0                  # the length on the path at which `x = 0` of the child lies
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})     # as in `Sweep`
+
+
+@dataclass
 class Shell:                         # hollow a Solid to a wall (Solidify)
     child: "GeoNode" = None
     thickness: float = 0.04
@@ -941,7 +949,7 @@ class Break(Finish):
 # kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
-             Sweep, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
+             Sweep, Bend, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
              Skin, Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 

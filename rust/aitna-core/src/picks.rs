@@ -987,7 +987,7 @@ fn array_of(e: &Expr) -> Option<&Expr> {
 }
 
 /// These make one body of what they read, so the result has no parts.
-const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell"];
+const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell", "bend"];
 
 /// These change each part and keep its name.
 const EACH_PIECE: &[&str] = &["bevel", "round", "offset", "double_sided"];
