@@ -8459,6 +8459,41 @@ paint of an array changes only where its copies turn, and only for an `axis:` th
 model that names the world direction for one turned copy would have to name the direction of the copy.
 A plain array needs one axis for each item on the wire, so the change belongs to an open major.
 
+## AF-458 — a mark on a part of an instance paints nothing, with no message
+
+**Kind:** a silent loss · both kernels · found with AF-235 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), in both kernels.**
+
+```aitna
+unit = shape { part body = cube(0.1) }
+s = shape {
+  part one = unit()
+  finish (disc(0.02) on (planar(normal: (0, 1, 0)) on one.body) @ (0.5, 0.5)) with: material(base_colour: (1, 0, 0))
+}
+```
+
+Both checkers said OK, and the export had no paint. The same was true for a whole instance, each copy of an array
+and a mirror. Only `aitna review` had a row, `W-FINISH-EMPTY` on 'any part'. The name of such a mark was `E-PORT-MISSING`.
+
+**The cause.** A decal is computed from the geometry of its host, and `one.body` has no value in the shape. Now the
+mark reads the part in the frame of its copy, and then takes the pose of the copy, as a finish inside of the shape
+does. `mark_on_copies_probe` holds the forms.
+
+## AF-464 — a face selector two levels down paints the whole instance
+
+**Kind:** a silent wrong result · both kernels · found with AF-458 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31), in both kernels.** `finish (planar(normal: n) on rig.wing.panel) with: red` read `n` in the
+world and painted the whole of `rig`, because a selector kept one member of the path. It now names the part, and an
+array on the path stands for each of its copies. `… on rig.wing` names all parts of the wing.
+
+## AF-465 — a row of marks is one stripe in the GLB, with the size and the turn of the first
+
+**Kind:** a second number for one defect · Rust exporter (2026-12-31)
+
+**STATUS — DONE.** It is AF-330: read that entry. `mark_on_copies_probe` holds a row and a ring of marks too.
+
 ## AF-480 — `to: (face @ (u, v))` on a curved host leaves the rim of a flat foot off the surface, with no message
 
 **Kind:** a silent gap · both checkers · found on `cyl(0.1, 0.2)` with a bar `cube((0.05, 0.12, 0.2))` (2026-12-31)

@@ -5780,16 +5780,29 @@ s = shape {
   attach b to: (side @ center)
 }
 """)
-NEG["E-PORT-MISSING a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
+NEG["E-PORT-MISSING emboss of a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
 s = shape {
   part one = unit()
   surface side = planar(normal: (0, 1, 0)) on one.body
   surface spot = disc(0.1) on side @ (0.5, 0.5)
-  finish spot with: red
+  emboss spot depth: 0.01
 }
 """)
+POS["finish of a name for a mark on a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let t = one.body
+  surface side = planar(normal: (0, 1, 0)) on t
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  surface dots = grid(rows: 2, cols: 2) on side of { disc(0.05) }
+  finish spot with: red
+  finish dots with: red
+}
+"""
 POS["finish of a name for a face of a part of an instance"] = """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
