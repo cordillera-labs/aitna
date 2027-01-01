@@ -7607,6 +7607,8 @@ sweep only, and the sides of a loft and of an extrude had no name.
   the usual one for a texture on a cylinder. A swept tube and a ribbon had the other one, so the same call gave another place when an author changed
   a `cyl` into a `sweep`. They change. **A program that has `@ (u, v)`, `linear`, `grid` or `at:` on a swept tube or a ribbon changes.** To keep the
   look, exchange the two numbers. A `linear` along the rail becomes a `grid` with one column.
+- **The cost: an older program gets no message.** Both orders are legal numbers, so no check can find the old one. The release notes and the page
+  "Put a part on a face" give the repair.
 - **The front of a ribbon does not change.** So the X of a copy on a ribbon points against the X of the profile. The alternative was to turn
   the front over, which changes what an author sees of each one-sided ribbon.
 - **`@` on all the sides goes by arc length.** The first number is the fraction of the length of the first outline, from
