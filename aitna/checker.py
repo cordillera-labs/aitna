@@ -2695,7 +2695,7 @@ class Checker:
             if isinstance(n, A.Name):
                 referenced.add(n.id)
             if isinstance(n, (A.AnimateStmt, A.RangesetAxis)) and n.name:
-                referenced.add(n.name)          # `animate drive …` — target is a string
+                referenced.add(n.name.split(".")[0])   # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
                 if isinstance(v, A.Node):
@@ -3345,6 +3345,13 @@ class Checker:
         """The DECLARED domain (lo, hi) for an animate channel `name`: a param's
         range, or a joint's DOF range (by joint name or DOF name). None if not a
         constant range."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(self._sd, name)[0] or (None, None)
+            dom = next((s.dof_domain for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                       None) if inner else None
+            # another name of that shape has no value here
+            plain = dom is not None and refgraph.refd_names(dom) <= {"pi", "tau", "π", "τ"}
+            return self._range_bounds(dom) if plain else None
         rel = relation_resolution.analyze_shape_relations(self._sd)
         for s in self._sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
@@ -3467,6 +3474,11 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        member = vocab.is_member(st.name)
+        why = self._member_fault(sd, st.name) if member else None
+        if why:
+            self.err("E-NAME", why, st)
+            return
         mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
         for s in sd.body:
             if s is st:
@@ -3475,7 +3487,7 @@ class Checker:
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
-        if st.name in joint_chan:
+        if st.name in joint_chan or member:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
         if st.name in dead_joint_chan:
@@ -3553,6 +3565,45 @@ class Checker:
                  and s.name in surviving and s.dof_name == name]
         return named[0] if len(named) == 1 else name
 
+    def _member_shape(self, sd: A.ShapeDef, path: str):
+        """`((the shape that `left.shoulder` goes into, the name there), None)`, or `(None, the text of the
+        error)` for a part that is not there. `(None, None)` is a shape that the checker cannot see, as for
+        an array or a shape of another file: the build reads the name then."""
+        *parts, name = path.split(".")
+        outer = self._sd
+        try:
+            for part in parts:
+                pd = next((s for s in sd.body if isinstance(s, A.PartStmt) and s.name == part), None)
+                if pd is None:
+                    return None, vocab.member_no_part(path, part)
+                self._sd = sd
+                e, lets = pd.expr, refgraph.letmap(sd)
+                e = refgraph.follow(e, lets)
+                while isinstance(e, A.Pipe):
+                    e = refgraph.follow(e.left, lets)
+                inner = None if isinstance(e, A.Call) and e.head == "@apply" else self._instance_shape_def(part)
+                if inner is None:
+                    return None, None
+                sd = inner
+        finally:
+            self._sd = outer
+        return (sd, name), None
+
+    def _member_fault(self, sd: A.ShapeDef, path: str):
+        """Why `left.shoulder` names no free joint of the shape in the part `left`, or None."""
+        found, why = self._member_shape(sd, path)
+        if found is None:
+            return why
+        inner, name = found
+        ok = relation_resolution.analyze_shape_relations(inner).surviving_joint_names
+        joints = [s for s in inner.body if isinstance(s, A.JointStmt) and s.name in ok]
+        at = next((j for j in joints if j.name == name), None)
+        if at is not None:
+            return vocab.member_follows(path) if at.dof_expr is not None else None
+        if any(isinstance(s, A.ParamStmt) and s.name == name for s in inner.body):
+            return vocab.member_param(path)
+        return vocab.member_unknown(path, [j.name for j in joints])
+
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:
         """Which of a joint, a param and a DOF does `animate NAME` drive (AF-304)? The
@@ -3612,6 +3663,10 @@ class Checker:
         """The declared sort of an animate channel `name`: a param's `kind`
         (`angle`, `distance`, …), or a joint's `dof_kind` by joint name or DOF
         name. None if `name` names neither."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(sd, name)[0] or (None, None)
+            return next((s.dof_kind for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                        None) if inner else None
         for s in sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
                 return s.kind
@@ -3662,6 +3717,8 @@ class Checker:
     def _moved_by(self, sd: A.ShapeDef, name: str) -> dict:
         """What `animate name` moves, each with its text: the joint that it names, or the param
         and each joint whose DOF follows the param."""
+        if vocab.is_member(name):
+            return {name: f"the joint `{name}`"}
         joints = [s for s in sd.body if isinstance(s, A.JointStmt)
                   and s.name in relation_resolution.analyze_shape_relations(sd).surviving_joint_names]
         if any(j.name == name for j in joints):
@@ -3702,7 +3759,12 @@ class Checker:
                 sort = self.infer(node).sort
                 if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
                     self.err("E-SORT", vocab.rangeset_sort(a.name, what, sort), node)
-            axis, why = self._rangeset_axis(sd, a.name)
+            member = vocab.is_member(a.name)
+            if member:
+                why = self._member_fault(sd, a.name)
+                axis = None if why else a.name
+            else:
+                axis, why = self._rangeset_axis(sd, a.name)
             if axis is None:
                 self.err("E-NAME", why, a)
                 continue
@@ -3715,7 +3777,8 @@ class Checker:
                     self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
             own = self._channel_domain(axis)
             if own is None:
-                if a.over is None and a.value is None:
+                # the build has the range of a joint that the checker cannot see
+                if a.over is None and a.value is None and not member:
                     self.err("E-ARG", vocab.rangeset_no_range(a.name), a)
                 continue
             asked = self._range_bounds(a.over) if a.over is not None else (

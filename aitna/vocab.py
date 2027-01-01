@@ -1322,11 +1322,37 @@ RANGESET_SYNTAX = ("`rangeset NAME = [ … ]` lists the joints and params that m
                 "or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`")
 
 
-def axis_of_instance(part, axis):
-    """An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`."""
-    return (f"`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params "
-            f"only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, "
-            f"`part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here")
+def is_member(name):
+    """Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
+    `left.shoulder` does?"""
+    return "." in name
+
+
+def member_no_part(path, part):
+    """`path` goes into a part that is not there."""
+    return (f"`{path}`: no part has the name `{part}`. Write the name of a part, a dot and a joint of its shape: "
+            f"`left.shoulder`")
+
+
+def member_unknown(path, joints):
+    """No joint of the shape in the part has this name. `joints` are the names that it has."""
+    part, name = path.rsplit(".", 1)
+    has = ". Its joints are " + ", ".join(f"`{j}`" for j in joints) if joints else ""
+    return f"`{path}`: the part `{part}` has no joint `{name}`{has}"
+
+
+def member_param(path):
+    """The name is a param of the shape in the part."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` is a param of the shape in `{part}`, and only a joint of a part can move from here. Give the "
+            f"param in the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def member_follows(path):
+    """The joint follows a formula of its shape."""
+    part, _ = path.rsplit(".", 1)
+    return (f"the joint `{path}` follows a formula of its shape, so no line can move it. Give the param of that "
+            f"formula in the call: `part {part} = …(bend: q)`, with a param `q` of this shape, and write `q` here")
 
 
 # The names in a GLB of the motion outside each clip. A clip of the program has none of them.

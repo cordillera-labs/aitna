@@ -5030,9 +5030,21 @@ fn shape_channels(
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    let lines = crate::anim::shape_animations(body, &mut env);
+    let lines = crate::anim::shape_animations(body, &mut env, joints);
     let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
     for a in lines {
+        if crate::vocab::is_member(&a.name) {
+            let ids: Vec<String> = free_members(joints, &a.name)?.map(|j| j.id.clone()).collect();
+            let line = crate::ir::Stamp(std::rc::Rc::new(a));
+            for j in joints.iter_mut().filter(|j| ids.contains(&j.id)) {
+                if line.0.clip.is_none() {
+                    // this shape has the last word on a motion outside the clips
+                    j.animate.retain(|s| s.0.clip.is_some());
+                }
+                j.animate.push(line.clone());
+            }
+            continue;
+        }
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
             j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
@@ -5078,29 +5090,52 @@ fn shape_channels(
             .as_ref()
             .and_then(ease_label)
             .filter(|s| !s.is_empty());
-        out.push(ChannelRec {
-            name: name.clone(),
+        let row = |name: &str, dom: Option<(f64, f64)>| ChannelRec {
+            name: name.to_string(),
             mode: mode.clone().unwrap_or_default(),
             domain: dom.map(|(lo, hi)| vec![lo, hi]),
             period: period_v,
-            ease: ease_v,
+            ease: ease_v.clone(),
             clip: clip.as_ref().map(|c| c.name.clone()),
             steps: Vec::new(),
-        });
+        };
+        if crate::vocab::is_member(name) {
+            out.extend(crate::anim::member_joints(joints, name).map(|j| row(&j.id, j.sweep(dom))));
+        } else {
+            out.push(row(name, dom));
+        }
     }
     for a in sequences {
-        let scale = |d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d);
-        out.push(ChannelRec {
-            name: a.name.clone(),
+        let row = |name: &str, scale: &dyn Fn((f64, f64)) -> (f64, f64)| ChannelRec {
+            name: name.to_string(),
             mode: a.mode.clone(),
             domain: a.domain.map(scale).map(|(lo, hi)| vec![lo, hi]),
             period: a.period,
             ease: None,
             clip: a.clip.as_ref().map(|c| c[0].clone()),
             steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
-        });
+        };
+        if crate::vocab::is_member(&a.name) {
+            let of = |j: &JointNode| row(&j.id, &|d| j.sweep(Some(d)).unwrap_or(d));
+            out.extend(crate::anim::member_joints(joints, &a.name).map(of));
+        } else {
+            out.push(row(&a.name, &|d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d)));
+        }
     }
     Ok(out)
+}
+
+/// The joints of an instance that `left.shoulder` names. Each one must be free: a joint that
+/// follows a formula of its shape moves with the params of that formula.
+fn free_members<'j>(joints: &'j [JointNode], path: &'j str) -> Result<impl Iterator<Item = &'j JointNode>, String> {
+    let found = || crate::anim::member_joints(joints, path);
+    if found().next().is_none() {
+        return Err(format!("E-NAME: {}", crate::vocab::member_unknown(path, &[])));
+    }
+    if found().any(|j| j.dof.is_none() || !j.drivers.is_empty() || !j.clocks.is_empty()) {
+        return Err(format!("E-NAME: {}", crate::vocab::member_follows(path)));
+    }
+    Ok(found())
 }
 
 /// `shape_rangesets` (`evaluator.py`): the `rangeset` of a shape. An axis is the joint or the param that an
@@ -5116,43 +5151,50 @@ fn shape_rangesets(
         let StmtKind::Rangeset { name, axes } = &st.kind else { continue };
         let mut found = Vec::new();
         for a in axes {
-            let joint = crate::anim::animated_joint(body, &a.name);
-            let joint = joint.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()));
-            let of = |over: Option<(f64, f64)>| match joint {
-                Some(j) => j.sweep(over),
-                None => over.or_else(|| {
-                    let ends = params[&a.name]["domain"].as_array()?;
-                    Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
-                }),
+            // a joint of an instance is one axis for each copy
+            let targets: Vec<Option<&JointNode>> = if crate::vocab::is_member(&a.name) {
+                free_members(joints, &a.name)?.map(Some).collect()
+            } else {
+                let id = crate::anim::animated_joint(body, &a.name);
+                vec![id.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()))]
             };
-            let at = match &a.value {
-                None => None,
-                Some(e) => match env.eval(e)? {
-                    Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
-                    _ => return Err(format!("E-SORT: {}", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, "another value"))),
-                },
-            };
-            let range = match at {
-                Some(_) => None,
-                None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
-                    format!("E-ARG: {}", crate::vocab::rangeset_no_range(&a.name))
-                })?),
-            };
-            if let Some((x, y)) = of(None) {
-                let k = joint.map_or(1.0, |j| j.dof_scale);
-                let (lo, hi) = (x.min(y), x.max(y));
-                let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
-                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
-                if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
-                    let g = |v: f64| crate::sem::pyg(v / k);
-                    return Err(format!("E-ARG: {}", crate::vocab::rangeset_outside(&a.name, &g(v), &g(lo), &g(hi))));
+            for joint in targets {
+                let of = |over: Option<(f64, f64)>| match joint {
+                    Some(j) => j.sweep(over),
+                    None => over.or_else(|| {
+                        let ends = params[&a.name]["domain"].as_array()?;
+                        Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
+                    }),
+                };
+                let at = match &a.value {
+                    None => None,
+                    Some(e) => match env.eval(e)? {
+                        Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
+                        _ => return Err(format!("E-SORT: {}", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, "another value"))),
+                    },
+                };
+                let range = match at {
+                    Some(_) => None,
+                    None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
+                        format!("E-ARG: {}", crate::vocab::rangeset_no_range(&a.name))
+                    })?),
+                };
+                if let Some((x, y)) = of(None) {
+                    let k = joint.map_or(1.0, |j| j.dof_scale);
+                    let (lo, hi) = (x.min(y), x.max(y));
+                    let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
+                    let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                    if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
+                        let g = |v: f64| crate::sem::pyg(v / k);
+                        return Err(format!("E-ARG: {}", crate::vocab::rangeset_outside(&a.name, &g(v), &g(lo), &g(hi))));
+                    }
                 }
+                found.push(crate::ir::RangesetAxisRec {
+                    name: joint.map_or(&a.name, |j| &j.id).clone(),
+                    range: range.map(|(lo, hi)| [lo, hi]),
+                    at,
+                });
             }
-            found.push(crate::ir::RangesetAxisRec {
-                name: joint.map_or(&a.name, |j| &j.id).clone(),
-                range: range.map(|(lo, hi)| [lo, hi]),
-                at,
-            });
         }
         out.push(crate::ir::RangesetRec { name: name.clone(), axes: found });
     }

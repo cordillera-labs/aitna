@@ -3759,7 +3759,7 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
   do not. The review gives one row with the number of pairs, or one row for each pair on request.
 - **With no set, `R` holds the box of all axes.** An omission makes no fault quiet.
 - **An instance.** The sets of a shape count where that shape is the subject of the review. A host does not read the sets of its
-  instances, and a set of the host cannot name an axis of an instance. Such an axis is in no set.
+  instances. A set of the host names an axis of an instance as in §9.3.4.
 - **`I-COUPLE` is silent** for a joint that a set names: the author said with which joints it moves.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
   the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
@@ -3794,6 +3794,20 @@ So the pose is a function of `t` and of the program, and no step reads the pose 
 - **Each reader of a clip reads a sequence as a clip**: the export, the review, a view, an instance (`gears__extend`). The lowering is
   `anim.rs::lower_sequence` and `clips.py::lower_sequence`: one `once` line for each axis, whose curve runs the steps. The review takes its
   number of samples for each step.
+
+### 9.3.4 `left.swing`: a joint of an instance
+
+`animate PATH …`, in a clip and in a step too, and an entry `PATH …` of a `rangeset`. `PATH` is `p₁.p₂. … .j`: `p₁` is a part of this shape, each next `pₖ`
+is a part of the shape that `pₖ₋₁` instances, and `j` is a joint of the last one.
+
+- **`j` is the name of a joint**, and not of its DOF. A param of that shape, a joint with a coupled DOF, a name that the shape does not have and a
+  part that is not there are `E-NAME`. The checker says so where it can see the shape. For an array and for a shape of another file, the build does.
+- **An array is each of its copies.** `J(PATH)` is the set of the joint ids that give `PATH` when the numbers of the copies are left out:
+  `cranes::0__unit::swing` and `cranes::1__unit::swing` for `cranes.unit.swing` (`anim.rs::member_joints`, `evaluator.py::member_joints`). A line is one
+  channel for each joint of `J`, and an entry is one axis for each.
+- **The unit is that of the joint.** `over` is in the unit of its DOF, and a scale of the instance stretches it with the rail.
+- **A line outside the clips replaces** the line outside the clips that the instance brings for this joint. The clips of the instance stay.
+- In the IR, the row of `channels` and of `rangesets` has the id of the joint. The wire has no path, so it does not change.
 
 ### 9.4 Presets are modules, not a feature
 

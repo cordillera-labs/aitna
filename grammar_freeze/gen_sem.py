@@ -83,6 +83,21 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 # `sem_parity.rs` filters both sides to the W-codes it has actually ported. New
 # W-slices grow that Rust-side set without regenerating W_EXPECT.
 
+# two instances of one arm, for the names `left.swing`
+_ARMS = (
+    "arm = shape {\n"
+    "  param reach: distance in 0.1..0.3 = 0.2\n"
+    "  param drop: ratio in 0..1 = 0\n"
+    "  part post = cyl(0.03, 0.2) |> move((0, 0, 0.1))\n"
+    "  part beam = box((-0.02, -0.02, 0.2), (0.02, reach, 0.23))\n"
+    "  part tool = box((-0.015, 0.1, 0.12), (0.015, 0.13, 0.2))\n"
+    "  joint swing = hinge beam to: (axis(segment((0, 0, 0.23), (0, 0, 0.2)))) -> a: angle in -90°..90° rest: 0\n"
+    "  joint dip = slide tool on swing to: (segment((0, 0, 0), (0, 0, -0.05))) -> d = drop\n"
+    "}\n"
+    "machine = shape {\n"
+    "  part left = arm() |> move((-0.4, 0, 0))\n"
+    "  part right = arm() |> move((0.4, 0, 0))\n")
+
 # Boundary positives: (slug, source, code). Each must parse under the reference
 # and emit exactly the named SEMANTIC code. The code `CLEAN` is a NEGATIVE: the
 # reference must emit no E-/W- row at all (`sem_parity.rs` asserts the same), so
@@ -699,6 +714,25 @@ BOUNDARY = [
      "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
      "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, { animate push once period: 1 }, { animate a once period: 1 }]\n}\n",
      "W-ANIM-JUMP"),
+    # `left.swing`: a joint of the shape in a part
+    ("member_of_no_part",
+     _ARMS + "  rangeset q = [lft.swing]\n}\n",
+     "E-NAME"),
+    ("member_of_no_joint",
+     _ARMS + "  rangeset q = [left.swng]\n}\n",
+     "E-NAME"),
+    ("member_that_is_a_param",
+     _ARMS + "  animate left.reach once period: 1\n}\n",
+     "E-NAME"),
+    ("member_that_follows",
+     _ARMS + "  animate left.dip once period: 1\n}\n",
+     "E-NAME"),
+    ("member_outside_the_range",
+     _ARMS + "  rangeset q = [left.swing over 0..120°]\n}\n",
+     "E-ARG"),
+    ("member_two_times",
+     _ARMS + "  rangeset q = [left.swing, left.swing = 0]\n}\n",
+     "E-ARG"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)

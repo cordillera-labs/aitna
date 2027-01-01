@@ -2808,10 +2808,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None, every_clip=F
     # desugared auto-loop) rides in stamped on its assembly joint row — an
     # instanced clock hand keeps sweeping when its host shape is the build
     # target. Coupled joints never carry a stamp (the parent driver owns them).
-    seen = {n for n, _ in chans}
     chans += [(a["name"], {**a, "declared": True})
-              for a in E.assembly_animations(sd, {}, nodes, base_dir)
-              if a["name"] not in seen]
+              for a in E.instance_animations(sd, anims, nodes, base_dir)]
     # a param that the shape of an instance animates (`E.assembly_clocks`)
     clocks = E.clock_channels(sd, nodes, base_dir)
     chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
@@ -4784,12 +4782,9 @@ def _declared_channels(sd):
     """Every `animate` channel of the assembly, `(name, meta)`: the entry shape's
     own lines, then the lines of instanced sub-shapes. No type heuristic."""
     params = E.shape_params(sd, PROGRAM, BASE_DIR)
-    out = [(a["name"], {**params.get(a["name"], {}), **a})
-           for a in E.shape_animations(sd, PROGRAM, BASE_DIR)]
-    seen = {n for n, _ in out}
-    out += [(a["name"], a)
-            for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
-            if a["name"] not in seen]
+    own = E.shape_animations(sd, PROGRAM, BASE_DIR)
+    out = [(a["name"], {**params.get(a["name"], {}), **a}) for a in own]
+    out += [(a["name"], a) for a in E.instance_animations(sd, own, PROGRAM, BASE_DIR)]
     return out + [(c["name"], c) for c in E.assembly_clocks(sd, PROGRAM, BASE_DIR)]
 
 
