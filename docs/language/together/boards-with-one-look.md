@@ -41,7 +41,8 @@ shelf_unit = shape {
 
 ## Why it works
 
-- **`|> roty(90°)` on a solid turns the board, and the pattern stays.** The lines then go across it. On a component, such as `plank(…)`, the pattern goes
+- **`|> roty(90°)` on a solid turns the board, and the pattern stays.** The lines then go across it, and the review says
+  [`W-GRAIN-ACROSS`](../errors/grain-across.md). On a component, such as `plank(…)`, the pattern goes
   with the board. See [which space](../materials/solid-patterns.md#which-space).
 - `finish all with: look` paints each board, also those inside the components. So one [choice with a name](../controls/choose-by-name.md) is enough.
 - The width is a `param`, and each shelf takes its length from it.

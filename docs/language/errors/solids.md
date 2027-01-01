@@ -63,6 +63,11 @@ part cut = quad(0.1, 0.1) |> bevel(0.01) |> extrude(0.01) |> move((0, 0, 0.3))  
 - `W-CUT-NARROW`, `W-CUT-WIDE` and `W-CUT-MISS`: the cut is narrower than you wrote, folds the face, or misses an edge. See
   [A cut that does not fit](a-cut-that-does-not-fit.md).
 
+## A wood whose lines run across it
+
+- `W-GRAIN-ACROSS`: a leg, a post or a rail has its grain across. The message has the line to write. See
+  [The grain runs across a board](grain-across.md).
+
 ## Simpler ways
 
 These are advice. The part is correct.

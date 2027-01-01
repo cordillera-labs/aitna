@@ -1,0 +1,43 @@
+import std "materials" as mat
+
+walnut_photo_frame = shape {
+  # Frame layout, drawn flat in XY (front = +Z), then stood upright.
+  let picture_half_w: distance = 0.15      # picture 0.3 m
+  let picture_half_h: distance = 0.10      # picture 0.2 m
+  let lip: distance = 0.005                # the frame covers this much of the card edge
+  let strip_w: distance = 0.035
+  let frame_depth: distance = 0.02
+  let card_t: distance = 0.002
+
+  let inner_x: distance = picture_half_w - lip
+  let inner_y: distance = picture_half_h - lip
+  let outer_x: distance = inner_x + strip_w
+  let outer_y: distance = inner_y + strip_w
+
+  # Rebate at the back of the strips that receives the card.
+  let rebate: Solid = box((-picture_half_w, -picture_half_h, 0), (picture_half_w, picture_half_h, card_t))
+
+  # Flat design -> upright, front toward -Y, bottom edge on z = 0.
+  fn stand(flat: Solid): Solid = flat |> rotx(0.25◌) |> move((0, frame_depth / 2, outer_y))
+
+  # One mitred strip: a trapezoid, extruded, with the rebate cut out.
+  fn strip(outline: Surface): Solid = stand((outline |> extrude(frame_depth)) ∖ rebate)
+
+  part bottom_strip = strip(polygon([(-outer_x, -outer_y, 0), (outer_x, -outer_y, 0),
+                                     (inner_x, -inner_y, 0), (-inner_x, -inner_y, 0)]))
+  part right_strip  = strip(polygon([(outer_x, -outer_y, 0), (outer_x, outer_y, 0),
+                                     (inner_x, inner_y, 0), (inner_x, -inner_y, 0)]))
+  part top_strip    = strip(polygon([(outer_x, outer_y, 0), (-outer_x, outer_y, 0),
+                                     (-inner_x, inner_y, 0), (inner_x, inner_y, 0)]))
+  part left_strip   = strip(polygon([(-outer_x, outer_y, 0), (-outer_x, -outer_y, 0),
+                                     (-inner_x, -inner_y, 0), (-inner_x, inner_y, 0)]))
+
+  part card = stand(rebate)
+
+  # Grain runs along each strip: X for top and bottom, Z for the sides.
+  finish [bottom_strip, top_strip] with: mat.walnut
+  finish [right_strip, left_strip] with: mat.walnut(mat.along_z)
+
+  let white_card: Material = material(base_colour: (0.8, 0.8, 0.8), metallic: 0, roughness: 0.85, density: 700)
+  finish card with: white_card
+}

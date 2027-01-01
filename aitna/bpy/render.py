@@ -35,6 +35,7 @@ from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
 from aitna.checker import unsuppressed, unused_rows               # noqa: E402
 from aitna import clips as CL                           # noqa: E402
+from aitna import grain as GR                           # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -3442,6 +3443,27 @@ def option_advisories(src, mode, name, base):
     return out
 
 
+def grain_advisories(objs, graph, src):
+    """W-GRAIN-ACROSS — the lines of a wood run across a long piece (`aitna/grain.py`). It reads the
+    texture space `aitna_tex` of each mesh, before a joint poses it. The pieces of a `fracture` come from
+    one block, so the lines go through all of them."""
+    broken = {n.replace("::", "__") for n, geo in graph.assembly_parts
+              if any(isinstance(g, G.Fracture) for g in G.walk(geo))}
+    wood = GR.woods(graph.assembly_finishes, [o.name for o in objs if o.name not in broken])
+    found = []
+    for o in objs:
+        if o.name not in wood or not getattr(o.data, "polygons", None):
+            continue
+        me = o.data
+        me.calc_loop_triangles()
+        tris = [tuple(t.vertices) for t in me.loop_triangles]
+        pos = [tuple(v.co) for v in me.vertices]
+        a = me.attributes.get(R.TEX_ATTR)
+        at = [tuple(d.vector) for d in a.data] if a is not None else pos
+        found.append((o.name, GR.measure(pos, tris, [tuple(at[i] for i in t) for t in tris], wood[o.name][1])))
+    return GR.advisories(found, wood, src)
+
+
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     """Build-time geometry review — a LADDER of physical claims:
        off       — skip.
@@ -3451,7 +3473,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    W-LOFT-CROSS (a loft that passes through itself) +
                    W-CUT-WIDE (a bevel that goes through a hole) +
                    W-CUT-NARROW (a cut that is built narrower than written) +
-                   W-CUT-MISS (an edge that a selective cut did not find).
+                   W-CUT-MISS (an edge that a selective cut did not find) +
+                   W-GRAIN-ACROSS (a long wood with its lines across).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -3508,6 +3531,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
     keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
+    keep(grain_advisories(objs, graph, src))  # all tiers — W-GRAIN-ACROSS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier == 1:

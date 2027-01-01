@@ -7478,6 +7478,24 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
 
+## The grain of a wood stands still in its part, and the review names a board with its lines across (RULED by the user, 2026-12-31)
+
+The user: "yes, keep the grain rule and add the note. Not sure if info or warning tier".
+
+`plank |> rotz(90°)` turns the solid, and the pattern stays in the space of the part. The other rule was that each piece carries its grain.
+
+- **Why the rule stays.** Round r63 (`aitna/eval/FINDINGS.md`): 18 programs of authors who saw only the documentation, under both rules. The other rule repaired
+  none and broke two good ones, because an author names the trunk in the directions of the finished model. It also gave a welded hull a visible join.
+- **Copies and instances carry their grain**, as before (R13).
+- **`W-GRAIN-ACROSS`** is for the fault that no rule repairs: a leg, a post or a rail with no trunk of its own. A piece counts when it is at least
+  4 times longer than wide, with its long side more than 45° from the trunk.
+- **Why 4.** 605 pieces of wood in 45 programs. At 4 there are 20 across, and all are mistakes. At 3 there is also the crossband of the inlaid table (3.7),
+  which is across on purpose. The 4 comes from the same programs that it was tested on.
+- **A part made with `fracture` has no row.** Its pieces come from one block, as the border of the broken inlay in the docs.
+- **Why a warning.** `W-` means "it builds, and it is probably not what you want". **Trigger to make it a note, `N-`:** more programs with crossed grain on purpose at 4 or more.
+- **Why the review and not `check`.** The rule needs the built size. `check` reads the text only.
+- **A comment on the `finish` line hides it too** (`vocab.LOOK_CODES`), because the repair goes there.
+
 ## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
 
 A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Agent, Parts,
