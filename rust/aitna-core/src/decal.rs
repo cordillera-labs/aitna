@@ -358,11 +358,25 @@ impl Decal {
             mat: mdef.clone(),
             name: rec.get(crate::ir::MARK_NAME).and_then(Value::as_str).map(str::to_string),
             mid: crate::ir::mat_identity(mdef),
-            alpha: mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0)),
+            alpha: alpha_of(mdef),
             marks,
             axis,
             part: None,
         })
+    }
+
+    /// This decal with the material `mdef`, whose numbers are other ones ([`crate::link`]).
+    pub fn with_material(&self, mdef: &Value) -> Decal {
+        // as in the finish pass: an unstated channel has its default
+        let mdef = &crate::geo::complete_json(mdef);
+        let bc = mdef.get("base_colour");
+        Decal {
+            color: bc.and_then(crate::texbake::vec3).unwrap_or([0.8, 0.8, 0.8]),
+            tex: bc.filter(|v| crate::texbake::is_texture(v)).cloned(),
+            alpha: alpha_of(mdef),
+            mat: mdef.clone(),
+            ..self.clone()
+        }
     }
 
     /// Does a mark of this decal lie on one of the triangles `tris` of `m`? The box of the mark
@@ -442,6 +456,11 @@ impl Decal {
         let of = |k: &str| self.mat.get(k).is_some_and(crate::texbake::is_framed);
         ["base_colour", "metallic", "roughness", "emission", "normal", "alpha"].into_iter().any(of)
     }
+}
+
+/// The `alpha:` of a material. A texture has its own paint, and 1 here.
+fn alpha_of(mdef: &Value) -> f64 {
+    mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0))
 }
 
 /// Do the triangle `q` and the square from -1 to 1 share an area? They do not when a side of one
@@ -1253,22 +1272,6 @@ impl Sheet {
         if keep < 1.0 - 1e-6 { paint[0] / (1.0 - keep) } else { 0.0 }
     }
 
-    /// The sheet as RGBA bytes: `paint` as sRGB, and `1 - keep` as the alpha. So a viewer
-    /// shows `rgb + (1 - alpha) · host`, and the host can change with no new raster.
-    fn rgba(&self) -> Vec<u8> {
-        let mut px = Vec::with_capacity(4 * self.texels.len());
-        for (paint, keep) in &self.texels {
-            px.extend(paint.map(srgb));
-            px.push(((1.0 - keep).clamp(0.0, 1.0) * 255.0).round() as u8);
-        }
-        px
-    }
-
-    /// The bytes of [`Sheet::rgba`] as a file.
-    pub fn png(&self) -> Vec<u8> {
-        crate::png::encode_rgba8(self.w as u32, self.h as u32, &self.rgba())
-    }
-
     /// All numbers of the sheet.
     pub fn values(&self) -> impl Iterator<Item = f64> + '_ {
         self.texels.iter().flat_map(|(p, k)| [p[0], p[1], p[2], *k])
@@ -1612,23 +1615,32 @@ mod tests {
         assert_eq!(im.at(1.1, 0.0).1, 0.0);
     }
 
-    /// The marks alone, over a host that comes later, give the raster of that host.
+    /// The masks of the marks give the raster of each host and each colour: the viewport shows
+    /// this sum (`aitna-wasm/src/realize/masks.rs`).
     #[test]
-    fn a_sheet_of_decals_shows_each_host() {
+    fn the_masks_of_a_stack_give_each_look() {
+        let disc = |r: f64| [("disc", [0.0, 0.0, 0.0, r, r])];
         let d = [
-            decal([0.95, 0.72, 0.06], 0.0, Value::Null, &[("disc", [0.0, 0.0, 0.0, 0.2, 0.2])]),
-            decal(HOST, 0.0, Value::Null, &[("quad", [0.05, 0.0, 0.4, 0.11, 0.06])]),
+            decal(RED, 0.0, Value::Null, &disc(0.2)),
+            decal(BLUE, 0.0, Value::Null, &[("quad", [0.05, 0.0, 0.4, 0.11, 0.06])]),
+            decal(RED, 0.0, Value::Null, &disc(0.03)),
         ];
         let (stack, size) = (Stack::new(&d), (64, 64));
-        let paint = |k: usize, _: &Place| (d[k].color, 1.0);
-        let sheet = stack.sheet(size, paint).rgba();
-        for host in [[0.02, 0.085, 0.06], [0.24, 0.028, 0.014], [1.0; 3]] {
-            let want = color_image(size, &stack.bake(size, host, paint));
-            for (px, want) in sheet.chunks(4).zip(want.rgb.chunks(3)) {
-                for k in 0..3 {
-                    let keep = 1.0 - f64::from(px[3]) / 255.0;
-                    let got = srgb(Decode::Srgb.value(px[k]) + keep * host[k]);
-                    assert!(got.abs_diff(want[k]) <= 2, "{got} is not {}", want[k]);
+        // the first and the last one have one material
+        let of = [0, 1, 0];
+        let masks = data_image(size, &stack.bake(size, [0.0; 3], |k, _| {
+            ([0, 1, 2].map(|m| f64::from(u8::from(of[k] == m))), 1.0)
+        }));
+        for host in [HOST, [1.0; 3], [0.24, 0.028, 0.014]] {
+            for paint in [[RED, BLUE], [[0.95, 0.72, 0.06], [0.0; 3]]] {
+                let want = color_image(size, &stack.bake(size, host, |k, _| (paint[of[k]], 1.0)));
+                for (w, want) in masks.rgb.chunks(3).zip(want.rgb.chunks(3)) {
+                    let w = [w[0], w[1]].map(|b| f64::from(b) / 255.0);
+                    for k in 0..3 {
+                        let c = (1.0 - w[0] - w[1]) * host[k] + w[0] * paint[0][k] + w[1] * paint[1][k];
+                        // half a level of each mask, and half an sRGB level, which is 1.14 of 255 at white
+                        assert!((c - Decode::Srgb.value(want[k])).abs() <= (0.5 + 0.5 + 1.15) / 255.0);
+                    }
                 }
             }
         }

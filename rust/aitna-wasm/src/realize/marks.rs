@@ -54,7 +54,7 @@ pub(super) fn lift(parts: &mut [PartOut], ir: &aitna_core::ir::AssetIR, base_dir
     }
     for p in parts.iter_mut() {
         let Some(mats) = &mut p.mats else { continue };
-        // the build did this to the slots with a decal, and the host is one material with the others
+        // the host is one material with the others, so each of them has its constants as numbers
         if mats.slots.iter().any(|s| !s.decal.is_empty()) {
             mats.slots
                 .iter_mut()

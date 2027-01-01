@@ -137,6 +137,8 @@ export function createPanel(container, params, { onChange, first = [], labels = 
       return !!found;
     },
     title: (name) => rows.get(name)?.variant.title ?? "",
+    /** The param whose row holds `node`, or "". */
+    nameAt(node) { return [...rows].find(([, { el }]) => el.contains(node))?.[0] ?? ""; },
     /** Mark the row that the compiler works on, or none. */
     busy(name) { for (const [key, { el }] of rows) el.classList.toggle("busy", key === name); },
     say(text, bad = false) { status.textContent = text; status.classList.toggle("bad", bad); },

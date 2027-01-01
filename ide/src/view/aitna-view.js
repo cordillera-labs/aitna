@@ -331,6 +331,10 @@ class AitnaView extends HTMLElement {
         },
       },
     });
+    // The compiler prepares other options only for a reader who goes to the controls. A finger that
+    // goes there counts, but it does not load the compiler.
+    const want = (e) => this.#live?.want(this.#panel?.nameAt(e.target) ?? "");
+    for (const type of ["pointerover", "pointerdown", "focusin"]) box.addEventListener(type, want, { signal });
     if (!prebuilt) { this.#live.start(); return; }
     build(prebuilt);
     // The compiler is the largest file. It loads when the reader goes to the panel, and it then makes the
@@ -365,7 +369,7 @@ class AitnaView extends HTMLElement {
         const start = performance.now();
         this.#busy("pieces");
         const bytes = await live.pieces(sent);
-        if (!live.needs) this.#busy("");
+        if (live.idle) this.#busy("");
         if (!bytes.error) this.#status(`Broken again in ${((performance.now() - start) / 1000).toFixed(1)} s`);
         return bytes;
       } });

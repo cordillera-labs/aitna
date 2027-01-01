@@ -53,6 +53,7 @@ use wasm_bindgen::prelude::*;
 mod draws;
 mod link;
 mod marks;
+mod masks;
 mod merge;
 mod mesh_cache;
 mod pack;
@@ -1163,11 +1164,7 @@ fn finish_parts(
     for (k, &i) in live.iter().enumerate() {
         if let Some(pm) = resolved.get(k) {
             match &pm.error {
-                None => {
-                    let mut pm = pm.clone();
-                    pm.slots.iter_mut().for_each(|s| settle(s, base_dir));
-                    parts[i].mats = Some(pm);
-                }
+                None => parts[i].mats = Some(pm.clone()),
                 Some(why) => {
                     finish_notes.push(dropped_finish_note(&parts[i].name, why, body, src, &li))
                 }
@@ -2009,9 +2006,6 @@ struct TexBank {
     top_sampler: usize,
     /// Baked PNG bytes by the exact bake input (see [`TexBank::baked`]).
     memo: HashMap<String, MemoRaster>,
-    /// Does the raster of a decal over a plain colour hold the marks alone? The viewport adds
-    /// the host (`three.rs`).
-    marks_alone: bool,
 }
 
 #[cfg(test)]
@@ -2214,7 +2208,13 @@ impl BakeWarm {
     /// Plan the staged bake of `parts` at the automatic texture size.
     fn new(parts: &[PartOut], base_dir: Option<&Path>, prof: &Profile) -> BakeWarm {
         BakeWarm {
-            plan: solid_plan(parts, base_dir, &TextureSizes::default(), prof.textures),
+            plan: solid_plan(
+                parts,
+                base_dir,
+                &TextureSizes::default(),
+                prof.textures,
+                false,
+            ),
             uv_unit: uv_units(parts),
             memo: HashMap::new(),
         }
@@ -2932,12 +2932,19 @@ fn solid_trees(
     solid.then_some(out)
 }
 
-/// Write each composed texture with one value of a slot with decals as a number. A host with no
-/// texture needs no atlas, so it stays small.
-fn settle(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
-    if !slot.decal.is_empty() {
-        settle_host(slot, base_dir);
+/// A slot with decals, with each composed texture of one value as a number. A host with no
+/// texture needs no atlas, so it stays small. `None` when nothing changes.
+fn settled(
+    slot: &aitna_core::finish::Slot,
+    base_dir: Option<&Path>,
+) -> Option<aitna_core::finish::Slot> {
+    use aitna_core::texbake;
+    if slot.decal.is_empty() || !slot.tex.iter().any(|(_, v)| texbake::is_tree(v)) {
+        return None;
     }
+    let mut slot = slot.clone();
+    settle_host(&mut slot, base_dir);
+    Some(slot)
 }
 
 fn settle_host(slot: &mut aitna_core::finish::Slot, base_dir: Option<&Path>) {
@@ -3529,7 +3536,7 @@ fn export_plan(
     sizes: &TextureSizes,
     prof: &Profile,
 ) -> SolidPlan {
-    let mut plan = solid_plan(parts, base_dir, sizes, prof.textures);
+    let mut plan = solid_plan(parts, base_dir, sizes, prof.textures, false);
     let slots = parts.iter().filter_map(|p| p.mats.as_ref());
     let other = |s: &aitna_core::finish::Slot| {
         let drawn = |(_, v): &(String, serde_json::Value)| v.to_string().contains("\"image\":\"");
@@ -3543,7 +3550,7 @@ fn export_plan(
         // which this count leaves out, and with no geometry of a clip.
         let small = aitna_core::texbake::TexRes::Px(aitna_core::atlas::MIN_PX).into();
         let warm = BakeWarm {
-            plan: solid_plan(parts, base_dir, &small, prof.textures),
+            plan: solid_plan(parts, base_dir, &small, prof.textures, false),
             uv_unit: uv_units(parts),
             memo: HashMap::new(),
         };
@@ -3570,12 +3577,14 @@ fn solid_bakes(
     plan
 }
 
-/// Collect the inputs of every SOLID slot (see [`SolidPlan`]).
+/// Collect the inputs of every SOLID slot (see [`SolidPlan`]). `masks` leaves out the decals
+/// that the viewport shows as masks ([`marks`]).
 fn solid_plan(
     parts: &[PartOut],
     base_dir: Option<&Path>,
     sizes: &TextureSizes,
     budget: aitna_core::raster_budget::Budget,
+    masks: bool,
 ) -> SolidPlan {
     use aitna_core::{atlas, texbake};
     let mut accs: BTreeMap<String, SolidAcc> = BTreeMap::new();
@@ -3595,6 +3604,12 @@ fn solid_plan(
         if pm.slots.is_empty() {
             continue;
         }
+        let hosts: Vec<Option<aitna_core::finish::Slot>> = (pm.slots.iter())
+            .map(|s| match masks && masks::split(s) {
+                true => Some(masks::host(s)),
+                false => settled(s, base_dir),
+            })
+            .collect();
         let tex_space = mesh.texture_space();
         let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
             Some((p, t)) => (p, t),
@@ -3617,6 +3632,7 @@ fn solid_plan(
             let Some(slot) = pm.slots.get(si) else {
                 continue;
             };
+            let slot = hosts[si].as_ref().unwrap_or(slot);
             if not_solid.contains(&slot.name) {
                 continue;
             }
@@ -4385,7 +4401,10 @@ fn glow(pbr: &serde_json::Value) -> [f64; 3] {
     let c = pbr
         .get("emission_color")
         .and_then(serde_json::Value::as_array);
-    let at = |k: usize| c.and_then(|c| c.get(k)?.as_f64()).unwrap_or(0.0) * s;
+    let at = |k: usize| {
+        let c = c.and_then(|c| c.get(k)?.as_f64());
+        aitna_core::link::mul(c.unwrap_or(0.0), s)
+    };
     [at(0), at(1), at(2)]
 }
 
@@ -4559,6 +4578,8 @@ fn gltf_material(
     uv_unit: f64,
 ) -> serde_json::Value {
     use aitna_core::texbake;
+    let own = settled(slot, base_dir);
+    let slot = own.as_ref().unwrap_or(slot);
     let pbr = &slot.pbr;
     let mut extras = serde_json::Map::new();
 
@@ -4691,7 +4712,6 @@ fn gltf_material(
             let png = bank.solid_png(b, "strip.base_colour", &st.img);
             (bank.add(png, "image/png", false, bin, views), st.scale)
         });
-    let alone = bank.marks_alone && three::on_a_number(slot);
     let base_tex = if base_strip.is_some() {
         None
     } else if let Some(img) = solid.and_then(|b| b.base.as_ref()) {
@@ -4715,11 +4735,7 @@ fn gltf_material(
         raster("base_colour", true, bank, bin, views)
     } else {
         let p = DecalPaints::new(slot, base_dir, texture_size, sets);
-        let png = if alone {
-            p.colours().png()
-        } else {
-            aitna_core::decal::color_image(p.size, &p.colour(plain_colour(slot))).png()
-        };
+        let png = aitna_core::decal::color_image(p.size, &p.colour(plain_colour(slot))).png();
         cover = decal_maps(slot, &p, &mut |png| bank.add_decal(png, bin, views));
         // A decal must NOT tile: the footprint is one place on the host.
         Some((bank.add_decal(png, bin, views), None))
@@ -4733,7 +4749,7 @@ fn gltf_material(
             serde_json::json!([1.0, 1.0, 1.0, 1.0])
         }
         // an untextured decal: the raster still carries the colour.
-        None if !slot.decal.is_empty() && !alone => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+        None if !slot.decal.is_empty() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         Some(t) => t
             .get("colors")
             .and_then(|c| c.get(0))
@@ -5518,6 +5534,7 @@ fn build_glb(
                 tiles: &metric_sets.tiles[..k_max],
                 normal_set: &normal_set,
                 solid: &solid,
+                masks: false,
                 shape,
                 first: first.map(|w| &w.packed),
                 morph,
@@ -6786,7 +6803,7 @@ mini = shape {{
         )
         .unwrap();
         let real = realize_parts(&ir, body, src, None, realize_shaded, &Fineness::default());
-        let mut plan = solid_plan(&real.parts, None, &TextureSizes::default(), budget);
+        let mut plan = solid_plan(&real.parts, None, &TextureSizes::default(), budget, false);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();
         let rows = chosen.layouts.iter().map(|(name, lay)| {
@@ -6860,6 +6877,7 @@ mini = shape {{
                 keys,
                 details,
                 spare_core,
+                Decals::Baked,
             );
             assert!(!out.glb.is_empty(), "{}", out.review);
             (out.glb, out.review)
