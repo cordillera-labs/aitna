@@ -1,0 +1,8 @@
+{
+  "baked": "3d3335e02b2caf6b:bf966aefaeeaa9f0c4d444f31d104b7903d2358123579e4346a02cdd7ad6c7a4",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "3d3335e02b2caf6b:bf966aefaeeaa9f0c4d444f31d104b7903d2358123579e4346a02cdd7ad6c7a4",
+  "rel": "aitna/eval/programs/whole_wall_probe.aitna"
+}
