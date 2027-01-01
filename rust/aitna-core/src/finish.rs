@@ -231,17 +231,8 @@ fn f64_at(v: &Value, k: &str, dflt: f64) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(dflt)
 }
 
-pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
-    let a = v.as_array()?;
-    if a.len() < 3 {
-        return None;
-    }
-    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
-}
-
-pub fn is_texture(v: &Value) -> bool {
-    v.get("$").and_then(Value::as_str) == Some("TextureDef")
-}
+pub use crate::texbake::is_texture;
+pub(crate) use crate::texbake::vec3;
 
 /// A texture channel's record, exactly as `material_equiv._texture_info` reads it
 /// back off the graph `_tex_color_socket` builds.
