@@ -26,35 +26,10 @@
  * a `break` (`shared/explosion.js`), whose file has one mesh for each of its materials.
  */
 import * as THREE from "three";
+import { DEPTH_FRAGMENT, DEPTH_VERTEX, GHOST_FRAGMENT, GHOST_VERTEX, HEAD, MAX, RAY } from "../shared/shaders/view/cut.js";
 
-const MAX = 3;
 const FACE_LIGHT = 0.35;
 const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
-const HEAD = `
-uniform vec4 cutPlane[${MAX}]; uniform int cutCount;
-varying highp vec3 vCutW;
-bool cutGone(vec3 p) {
-  if (cutCount == 0) return false;
-  for (int i = 0; i < ${MAX}; i++) if (i < cutCount && dot(p, cutPlane[i].xyz) <= cutPlane[i].w) return false;
-  return true;
-}
-`;
-
-// Where the ray through `to` leaves the removed region: `cameraPosition + leave * ray`, on the plane
-// `last`. `cutOut` when it does not leave the region before `most` times its length.
-const RAY = (to, most) => `
-  vec3 ray = ${to} - cameraPosition;
-  float enter = 0.0, leave = 1e20; int last = -1;
-  for (int i = 0; i < ${MAX}; i++) {
-    if (i >= cutCount) break;
-    float along = dot(ray, cutPlane[i].xyz), gap = cutPlane[i].w - dot(cameraPosition, cutPlane[i].xyz);
-    if (along > 0.0) enter = max(enter, gap / along);
-    else if (along < 0.0 && gap / along < leave) { leave = gap / along; last = i; }
-    else if (along == 0.0 && gap >= 0.0) leave = -1.0;
-  }
-  bool cutOut = last < 0 || leave <= enter || leave > ${most};
-  if (last < 0) { last = 0; leave = 1.0; }
-  vec3 at = cameraPosition + leave * ray;`;
 // The order of the draws: the closed parts and their caps at 0, then the depth of the caps, and
 // then the rest.
 const [DEPTH, REST] = [0.5, 0.75];
@@ -141,34 +116,15 @@ ${RAY("vCutW", "1.0001")}
 const depthMaterial = (uniforms) => new THREE.ShaderMaterial({
   uniforms, colorWrite: false, depthFunc: THREE.AlwaysDepth,
   stencilWrite: true, stencilWriteMask: 0, stencilRef: 1, stencilFunc: THREE.EqualStencilFunc,
-  vertexShader: `varying highp vec3 vCutW;
-void main() {
-  gl_Position = vec4(position.xy, 1.0, 1.0);
-  vec4 far = inverse(projectionMatrix * viewMatrix) * gl_Position; vCutW = far.xyz / far.w;
-}`,
-  fragmentShader: `${HEAD} uniform highp mat4 projectionMatrix;
-void main() {${RAY("vCutW", "1.0")}
-  if (cutOut) discard;
-  vec4 clip = projectionMatrix * viewMatrix * vec4(at, 1.0);
-  gl_FragDepth = 0.5 + 0.5 * clip.z / clip.w;
-}`,
+  vertexShader: DEPTH_VERTEX,
+  fragmentShader: DEPTH_FRAGMENT,
 });
 
 const ghostMaterial = (uniforms) => new THREE.ShaderMaterial({
   uniforms: { ...uniforms, tint: { value: new THREE.Color(0x9cc4ff) } },
   transparent: true, depthWrite: false,
-  vertexShader: `varying highp vec3 vCutW; varying vec3 vN, vV;
-void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0); vCutW = w.xyz;
-  vec4 v = viewMatrix * w; vV = -v.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * v;
-}`,
-  fragmentShader: `${HEAD} uniform vec3 tint; varying vec3 vN, vV;
-void main() {
-  if (!cutGone(vCutW)) discard;
-  float edge = 1.0 - abs(dot(normalize(vN), normalize(vV)));
-  gl_FragColor = vec4(tint, 0.035 + 0.35 * edge * edge * edge);
-  #include <colorspace_fragment>
-}`,
+  vertexShader: GHOST_VERTEX,
+  fragmentShader: GHOST_FRAGMENT,
 });
 
 // ---- facts of a geometry -----------------------------------------------------

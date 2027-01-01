@@ -1,0 +1,18 @@
+# The clock of the outer shape drives the colour of a part two shapes down, and that of each copy in a row.
+lamp = shape {
+  param glow: ratio in 0..1 = 0.5
+  part bulb = sphere(0.05)
+  finish bulb with: material(base_colour: (0.1, 0.1, 0.1), emission: (glow, 0.4 * glow, 0.05), emission_strength: 2 + glow)
+}
+socket = shape {
+  param power: ratio in 0..1 = 0.5
+  part cup = cyl(0.04, 0.05) |> move((0, 0, -0.06))
+  part light = lamp(glow: power * power)
+  finish cup with: material(base_colour: (0.5, 0.5, 0.5))
+}
+clock_in_nested_paint_probe = shape {
+  param pulse: ratio in 0..1 = 0.25
+  part one = socket(power: pulse)
+  part row = linear(count: 2, offset: (0.2, 0, 0), at: (0.4, 0, 0)) of { socket(power: 1 - pulse) }
+  animate pulse pingpong period: 2
+}
