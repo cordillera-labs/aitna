@@ -4515,8 +4515,13 @@ The user saw three pictures for each question and said "Grain improvements look 
   copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
   Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
 - **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
-- **How a wall finds its solid.** A solid can hold copies with several texture spaces. A triangle of the wall takes the space of the
-  face of the solid beside it, and passes it on to the next one.
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. Each flat face of the wall takes ONE space:
+  the one that lies beside the greatest length of its rim. Between equal lengths it is the space of the piece that no combinator moved. A face of the
+  wall with no face of the solid beside it takes the space of the walls beside it, in the same way.
+- **Why one space for a flat face (2027-01-01).** The first build passed the space on from triangle to triangle. A cut through a block with turned
+  pins then showed wedges of the grain of a pin in the area of the block, and the wedges moved with the triangulation. The x-ray of the IDE did not
+  show them, and its pixel test found the difference. The pictures that the user saw hold no such case. The refinement is ours.
+  Its limit: a flat cut across two flush pieces with different spaces shows the grain of one of them.
 - A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
 
 ### `align` is a placement, so the grain goes along (2026-12-31)
