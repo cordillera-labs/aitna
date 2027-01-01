@@ -35,9 +35,41 @@ literal that is the default of a `param`; a name that already stands for the num
 The message offers the repair that fits: a `let` for a size that is one decision, a `param` only if a user of the model would change it, and no number at
 all where a place on the shape says it. It must not push each size into a `param`: a slider that nobody wants is worse than a number.
 
+## The second fault: placed by hand, not attached
+
+A typed number in a `move` often stands for a mount that the author did not write:
+
+```aitna
+part base = cube((0.4, 0.4, 0.1))
+part post = prism(16, 0.03, 0.5) |> move((0, 0, 0.30))   # 0.30 = 0.10 / 2 + 0.50 / 2: the post stands on the base
+```
+
+The post touches the base at this one size. With a taller base it sinks in, and with a joint below the base it stays behind. Strong evidence, all from
+facts that the compiler has:
+
+- the part touches a neighbour with two flat faces in one plane, or its axis is the axis of a joint or a hole of the neighbour;
+- nothing binds the two (`I-LOOSE` finds this today);
+- the distance in its `move` is a literal, and it equals a sum of half sizes of the two parts.
+
+The line then says what the contact means and gives the code: "`post` stands on the top of `base` only because 0.30 fits these two sizes.
+`attach post to: (planar(normal: (0, 0, 1)) on base) @ center`". For a joint: the axis of the `hinge` is typed, and a pin or a hole of the host has that axis.
+
+Silent if the value of the `move` comes from names that the two parts share: that is a computed place, and it follows a change. Silent for an
+instance or a copy of a `map` with a computed place.
+
+## What the language has today
+
+- `S-MAGIC` (opt-in, `check --styles`): a literal that stands three or more times in one shape. It does not know what a number means, and it does not
+  read the lines of an `attach`. On `hexapod.aitna` as it was it says nothing. Rule 2 replaces it, and the old code stays as a name that the
+  message of `W-IGNORE` explains.
+- `I-LOOSE` (review): two parts touch and nothing binds them. It is right and weak: `inlaid_table` had 1551 rows. The second fault above is the part of these rows
+  that has a proof, so it gets a code of its own (proposed `I-HAND-PLACED`), and the same pair gives no `I-LOOSE` row.
+- `I-MOUNT`: two joints share sizes and do not ride each other. It reads names and no literals.
+
 ## Steps
 
 1. Rule 2 in the checker with a count over the corpus. Read 30 hits by hand. Go on only if most are true.
 2. Rule 1 in the review, where the boxes are.
-3. Repair the hits in the showcase models, with no visible change, and list the rest as known.
-4. Docs: `errors/advice.md`, and the pattern "attach by a place on the drawing" in the cheatsheet, which does not show it today.
+3. `I-HAND-PLACED` in the review, on top of the contacts of `I-LOOSE`. Count first, as for rule 2.
+4. Repair the hits in the showcase models, with no visible change, and list the rest as known.
+5. Docs: `errors/advice.md`, and the pattern "attach by a place on the drawing" in the cheatsheet, which does not show it today.
