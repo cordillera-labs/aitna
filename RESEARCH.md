@@ -69,6 +69,11 @@ machines of the entry above, the union of all runs has 1589 pairs that can meet.
 - **The rest of a param is its default.** `AssetIR::param_values` holds the BOUND values only. The first version read 0 for the rest of a param, and
   found three clashes in `octopod_strider` at a stature that the model does not have. The `rangeset` poses had the same mistake.
 
+## `AssetIR::param_values` has the BOUND values, and no default (2027-01-01)
+
+A `param` that no caller sets is not in `param_values`. The `rangeset` poses read 0 for it, so an axis went to its ends with the others
+at 0 and not at their defaults. No golden had a param in a set with a default other than 0. **Read `param_values`, and then `params[name]["default"]`.**
+
 ## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
 
 `inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in

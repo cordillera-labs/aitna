@@ -1860,17 +1860,6 @@ mod tests {
         }
     }
 
-    /// While one axis of a set goes to its ends, a param stays at its default and not at 0.
-    #[test]
-    fn a_param_of_a_rangeset_rests_at_its_default() {
-        let src = crossing("rangeset both = [p, z over 0..0.597]")
-            .replace("  part shuttle", "  param p: ratio in 0..1 = 0.534\n  part shuttle")
-            .replace("-> a: ratio in 0..1 rest: 0", "-> a = p");
-        let clash_samples = ClashSamples { domain: 0, search: 0, ..Default::default() };
-        let r = run_with(&src, Tier::Mechanism, true, Options { clash_samples, ..Default::default() });
-        assert_eq!(pairs(&r), [("lift", "shuttle")]);
-    }
-
     /// A param that moves a joint through a formula is an axis of the search, and a param that
     /// builds the parts again stays at rest.
     #[test]
@@ -1929,6 +1918,23 @@ mod tests {
             // the `animation` tier plays the clips, and there is none
             assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
         }
+    }
+
+    /// While one axis of a set goes to its ends, a param stays at its default and not at 0: the two cubes
+    /// meet only there.
+    #[test]
+    fn a_param_of_a_rangeset_rests_at_its_default() {
+        let src = "t = shape {
+  param p: ratio in 0..1 = 0.534
+  part shuttle = box((0, 0, 0), (0.01, 0.01, 0.01))
+  part lift = box((0.537, 0, -0.6), (0.547, 0.01, -0.59))
+  joint x = slide shuttle to: (segment((0, 0, 0), (1, 0, 0))) -> a = p
+  joint z = slide lift to: (segment((0, 0, 0), (0, 0, 1))) -> b: ratio in 0..1 rest: 0
+  rangeset both = [p, z over 0..0.597]
+}";
+        let clash_samples = ClashSamples { domain: 0, ..Default::default() };
+        let r = run_with(src, Tier::Mechanism, true, Options { clash_samples, ..Default::default() });
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
     }
 
     /// Two arms with a tip each are ONE entry of the list, and its pose names no joint that does
