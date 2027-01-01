@@ -3984,8 +3984,13 @@ now exist, and both are cheap:
 - `ide/src/main.js::loadCore` reads the same two values from the worker at
   start-up and writes `stale wasm bundle` into the build pill on a mismatch.
 
-**The build order is `build-wasm.sh` FIRST, then `npm run build`.** A CI job that
-runs only the second step builds against whatever stale artifact is cached.
+**`npm run build` in `ide/` now builds the core first** (2027-01-01). Before, it was
+`vite build` alone, and it put the old core in the page. The two guards did not help:
+they compare a version and one arity, and a core of an older commit can have both. On
+2027-01-01 that cost a run of the browser tests: 14 tests failed on a merged branch, because
+the core was from before the merge. Cargo decides if the core is fresh, so no list of source
+files can go stale. `vite build` alone, `test:unit` and `test:browser` still use the core
+that is there.
 
 ## The Rust compile has no `source_root`, so an IMPORTED node's `source_ref.path` is ABSOLUTE
 
