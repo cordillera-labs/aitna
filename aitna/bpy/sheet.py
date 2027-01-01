@@ -16,6 +16,7 @@ STRAIGHT = 1e-3
 # The cosine of the turn at a tip where the new corner is 10 widths away from the old one. The outline
 # goes round a sharper tip with a spike, and the spike goes far over the walls.
 TIP = -0.98
+UNEVEN = 1.5                                     # the ratio of the tangents of an arc that is no circle
 AXIS_COS = 1.0 - 1.0e-12
 
 
@@ -1532,6 +1533,14 @@ def arc_point(p0, p1, n0, n1, t):
     ax = muls(axis, 1.0 / la)
     slide = dot(sub(p1, p0), ax)
     q1 = sub(p1, muls(ax, slide))
+    # where the two tangents differ much no circle touches both ends: a conic with the same tangents
+    a, b = dot(sub(q1, p0), n1) / la, -dot(sub(q1, p0), n0) / la
+    if a * b > 0.0 and max(abs(a), abs(b)) > UNEVEN * min(abs(a), abs(b)):
+        q, turn = sub(q1, p0), math.atan2(la, dot(n0, n1))
+        s, e = math.sin(0.5 * turn * t), math.sin(0.5 * turn * (1.0 - t))
+        at, end = 2.0 * s * e * math.cos(0.5 * turn), s * s
+        p = muls(add(muls(cross(ax, n0), a * at), muls(q, end)), 1.0 / (e * e + at + end))
+        return add(add(p0, p), muls(ax, slide * dot(p, q) / dot(q, q)))
     rho = dot(sub(q1, p0), dn) / den
     c = muls(add(sub(p0, muls(n0, rho)), sub(q1, muls(n1, rho))), 0.5)
     chord = sub(q1, p0)

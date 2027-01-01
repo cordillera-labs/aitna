@@ -252,6 +252,9 @@ const OPENED: &str = "a `bevel` or a `round` cannot close the solid again after 
      corners do not fit. Make the `radius:` smaller, or select the edges with `edges(…)` and \
      leave out the ones at that corner";
 
+/// The ratio of the two tangents of an arc from which no circle stands for it: [`arc_point`].
+const UNEVEN: f64 = 1.5;
+
 /// How [`cut`] moves the outline of a face.
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
@@ -2153,6 +2156,18 @@ fn arc_point(p0: Vec3, p1: Vec3, n0: Vec3, n1: Vec3, t: f64) -> Vec3 {
     // along the edge — comes back as a spiral through the original vertex.
     let slide = dot(sub(p1, p0), ax);
     let q1 = sub(p1, muls(ax, slide));
+    // The lengths of the two tangents, from each end to the corner. A circle has equal ones. Where two
+    // cuts with different angles meet they can differ much, and the mean circle below would leave the
+    // solid. A conic with the same ends and the same tangents stays inside the corner.
+    let (a, b) = (dot(sub(q1, p0), n1) / la, -dot(sub(q1, p0), n0) / la);
+    if a * b > 0.0 && a.abs().max(b.abs()) > UNEVEN * a.abs().min(b.abs()) {
+        let (q, turn) = (sub(q1, p0), libm::atan2(la, dot(n0, n1)));
+        let (s, e) = (libm::sin(0.5 * turn * t), libm::sin(0.5 * turn * (1.0 - t)));
+        let w = [2.0 * s * e * libm::cos(0.5 * turn), s * s]; // at the corner and at `q1`, from `p0`
+        let sum = e * e + w[0] + w[1];
+        let p = add(muls(cross(ax, n0), a * w[0] / sum), muls(q, w[1] / sum));
+        return add(add(p0, p), muls(ax, slide * dot(p, q) / dot(q, q)));
+    }
     let rho = dot(sub(q1, p0), dn) / den;
     // The two tangency constraints `c = p0 − rho·n0` and `c = q1 − rho·n1` are
     // consistent only when both ends sit on a common circle. On a lathed rim
