@@ -713,8 +713,8 @@ not re-survey the rest of the work.
 - **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
   in DECISIONS; the three measurements are in the plan's §J.
 - **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
-  designed as a useful authoring lint (plan Q11). The four radial seeds stay
-  red until then.
+  designed as a useful authoring lint (plan Q11). The four radial seeds are
+  known until then (`KNOWN_DEGENERATE` in `test_geo.py`; the suite is red for a new one, and for one that is right again).
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.

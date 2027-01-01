@@ -3,10 +3,8 @@ name: Aitna Blender suites
 # The suites that need the reference backend. Blender comes from PyPI
 # (`tools/blender/install.sh`) and renders with the software drivers of Mesa.
 #
-# A pull request runs the suites that are green on `main`. One suite is red
-# there for a known cause, so only a manual run includes it:
-#   test_geo            the radial seeds 11, 23, 35 and 39 (TODO.md)
-# The change that makes one of them green adds it to the pull-request list.
+# A pull request runs all suites but `test_geo`. The daily run (`conformance-daily.yml`)
+# and a manual run take them all.
 
 on:
   pull_request:
@@ -19,9 +17,15 @@ on:
       - 'tools/blender/**'
       - '.github/workflows/blender.yml'
   workflow_dispatch:
+  workflow_call:          # the daily run
+    inputs:
+      all:
+        description: 'Run each suite, also in a pull request'
+        type: boolean
+        default: false
 
 concurrency:
-  group: aitna-blender-${{ github.event.pull_request.number || github.ref }}
+  group: aitna-blender-${{ inputs.all && 'daily-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,7 +41,7 @@ jobs:
       fail-fast: false        # each suite says its own result
       matrix:
         suite: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
+          ${{ fromJSON(github.event_name == 'pull_request' && !inputs.all
           && '["test_rig_parity + test_mechanisms", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]'
           || '["test_rig_parity + test_mechanisms", "test_geo", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]') }}
     steps:
