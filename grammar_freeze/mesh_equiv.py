@@ -946,6 +946,14 @@ def selftest() -> list[str]:
     got = [(m["closed"], m["euler"]) for m in (mesh_metrics(wv, wt), mesh_metrics(wv, wt, polys=wp))]
     if got[0][0] or got[1] != (True, 2):
         bad.append(f"two polygons with one chord: {got}")
+    # The polygons still show a fault: one is missing, or one is there twice. `compare_part` must
+    # then fail against the closed mesh on `closed`.
+    whole = mesh_metrics(wv, wt, polys=wp)
+    for name, faulty in (("one polygon removed", wp[1:]), ("one triangle polygon removed", wp[:-1]),
+                         ("one polygon doubled", wp + wp[:1]), ("one triangle polygon doubled", wp + wp[-1:])):
+        m = mesh_metrics(wv, wt, whole["probe_box"], polys=faulty)
+        if m["closed"] or "closed" not in {k for k, _ in compare_part(whole, m)}:
+            bad.append(f"{name}: reads as closed")
     # A flipped winding inverts the signed volume.
     flipped = [(a, c, b) for a, b, c in rt]
     case("winding flipped", rv, flipped, True, "volume")
