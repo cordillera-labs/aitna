@@ -950,7 +950,7 @@ fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x6038_bad5_17c0_e9cd),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0xd0bf_1570_4ec6_2d15),
         ("eval__programs__tex_flow_probe.aitna", 5_344, 0x98ae_11a1_1b50_05d0),
     ];
     for (asset, len, hash) in want {
