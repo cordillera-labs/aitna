@@ -1359,6 +1359,19 @@ def clip_and_outside(name, clip, other, what):
             f"motions. Put that line in each clip that needs it, or remove it")
 
 
+def param_and_joint(name, other, what):
+    """A line on a joint, and a line on a param that its DOF follows, in one clip."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. A joint has one motion: "
+            f"animate the param or the joint, and not both")
+
+
+def once_and_loop(name, other, what):
+    """Two lines outside the clips on the params of one joint. One plays one time and one repeats."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. One of the lines plays one time "
+            f"and the other repeats, so the export makes two animations, and a joint can be in one of them. Give "
+            f"both lines one mode, or put them in one `clip NAME = {{ … }}`")
+
+
 def clip_twice(name, a, b):
     """Two clips of the assembly whose names in the file are equal. A path is the instances from
     the root and the clip."""

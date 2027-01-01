@@ -1537,6 +1537,7 @@ impl Sem {
             self.err_at(at, code, msg);
         }
         self.check_clips(body);
+        self.check_one_motion(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -4698,6 +4699,47 @@ dom.span,
             if let Some((other, what)) = both {
                 self.err_at(*span, "E-ANIM", crate::vocab::clip_and_outside(name, &clip.name, other, what));
             }
+        }
+    }
+
+    /// `check_one_motion`: E-ANIM for two lines of one clip, or outside the clips, that give one
+    /// joint two motions. Two PARAMS of one joint are one motion, when they are in one animation
+    /// of the file.
+    fn check_one_motion(&mut self, body: &[Stmt]) {
+        struct Row<'a> {
+            name: &'a str,
+            clip: Option<&'a str>,
+            span: Span,
+            once: bool,
+            moved: Vec<(String, String)>,
+        }
+        let param = |k: &str| k.starts_with("param ");
+        let mut rows: Vec<Row<'_>> = Vec::new();
+        for s in body {
+            let StmtKind::Animate { name, clip, mode, domain, .. } = &s.kind else { continue };
+            let row = Row {
+                name,
+                clip: clip.as_ref().map(|c| c.name.as_str()),
+                span: s.span,
+                once: self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body) == "once",
+                moved: Self::moved_by(body, name),
+            };
+            let found = rows.iter().filter(|r| r.clip == row.clip).find_map(|r| {
+                let (_, what) =
+                    row.moved.iter().find(|(k, _)| !param(k) && r.moved.iter().any(|i| i.0 == *k))?;
+                let [mine, its] = [&row.moved, &r.moved].map(|m| m.iter().any(|(k, _)| param(k)));
+                if mine != its {
+                    Some(crate::vocab::param_and_joint(name, r.name, what))
+                } else if mine && row.clip.is_none() && row.once != r.once {
+                    Some(crate::vocab::once_and_loop(name, r.name, what))
+                } else {
+                    None
+                }
+            });
+            if let Some(msg) = found {
+                self.err_at(row.span, "E-ANIM", msg);
+            }
+            rows.push(row);
         }
     }
 
