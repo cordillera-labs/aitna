@@ -1,0 +1,12 @@
+[package]
+name = "aitna-measure"
+version = "0.3.0"
+description = "Measurement for the Aitna language: pure functions from numbers to numbers."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# The ONE dependency: the sine and the cosine of an arc must have the same bits on each platform
+# (`aitna-core/Cargo.toml` has the reason and the ruling).
+libm = { version = "0.2.16", default-features = false }

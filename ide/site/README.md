@@ -12,9 +12,10 @@ node --test ide/site/pages.test.mjs      # moves sliders on the built pages
 (cd ide/site && npm run preview)         # http://127.0.0.1:5198/
 ```
 
-`node ide/site/build.mjs --models ide/site/small/models.json` builds three small models in seconds, and the same tests
-run on them. A pull request does this, unless it changes the pages, the viewer or a model. `ROLES` in the test says which
-model shows each thing. The daily run tests the real models.
+`node ide/site/build.mjs --models ide/site/small/models.json` builds four small models in seconds, and the same tests
+run on them. Each pull request does this. The daily run builds and tests the real models, and a deploy does so before it
+publishes. `ROLES` in the test says which model shows each thing. Run the real site by hand after a large change of the
+viewer.
 
 `models.json` is the only list of the models. Add an entry there, and the index, the page
 `/<name>/`, the poster and the link preview follow. The address of a page is stable.
@@ -83,7 +84,7 @@ of `manual` get no control.
 On a narrow page the picture keeps the top half of the screen, and the controls scroll below it. Only the
 picture turns and zooms the model: one finger turns it, and two fingers zoom.
 
-A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
+A model with a `break` gets the slider "explode". Its first pieces come from a file, and a change
 breaks the model again in the browser. An instant change of a colour paints the pieces that are there.
 
 A parameter that only chooses a variation is a SEED: each read of it is inside an argument `seed:`

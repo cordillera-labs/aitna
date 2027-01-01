@@ -4,30 +4,9 @@
       "code": "I-LOOSE",
       "parts": [
         "floor",
-        "on_beside__0__peg"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "floor",
-        "on_beside__1__peg"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "floor",
-        "on_beside__2__peg"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "floor",
+        "on_beside__0__peg",
+        "on_beside__1__peg",
+        "on_beside__2__peg",
         "on_beside__3__peg"
       ],
       "suppressed": false

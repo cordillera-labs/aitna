@@ -54,6 +54,7 @@ sys.path.insert(0, REPO)
 import bpy                                                        # noqa: E402
 from aitna.bpy import render as RN                                # noqa: E402
 from aitna.bpy import evaluator as E                              # noqa: E402
+from aitna.bpy import realize as Rz                               # noqa: E402
 from aitna.checker import unsuppressed, unused_rows                            # noqa: E402
 from aitna import picks  # noqa: E402
 from aitna.parser_postfreeze import parse                         # noqa: E402
@@ -124,6 +125,7 @@ def review(path):
         "islands": analysis["islands"],
         "pieces": analysis["pieces"],
         "eval_skips": sorted({f"{s}.{p}: {e}" for s, p, e in E.EVAL_SKIPS}),
+        "unbuilt": list(Rz.UNBUILT),
     }
     # `W-DETACH` builds the model once for each sample and clears the scene, so it
     # comes after every read of this build.

@@ -36,12 +36,29 @@ fn framed(a: f64, b: f64, w: f64) -> f64 {
     (a + b) * w * w - 4.0 * w * w * w / 3.0
 }
 
+/// A cone with its tip cut off, `h` high, from a disc of radius `a` to one of radius `b`.
+fn frustum(a: f64, b: f64, h: f64) -> f64 {
+    h / 3.0 * (disc(a) + disc(b) + (disc(a) * disc(b)).sqrt())
+}
+
+/// How far a cut of width `w` moves a corner of the polygon: the width is on a side of it.
+fn corner(w: f64) -> f64 {
+    w / (std::f64::consts::PI / 48.0).cos()
+}
+
 #[test]
 fn the_volumes_are_those_of_geometry() {
     for (program, part, want) in [
         // AF-393: a plate with a bore, less four chamfers of 0.8 mm on its long edges
         ("edges_beside_bore_probe", "block", 0.06 * 0.04 * 0.03 - disc(0.004) * 0.03 - 4.0 * 0.0008 * 0.0008 / 2.0 * 0.06),
         ("flat_faces_only_probe", "p", arm_and_drum() - framed(0.1, 0.16, 0.008)),
+        // AF-311: a cut round one side of a block and round both rims of its bore, and one round both rims of a drum
+        (
+            "whole_wall_probe",
+            "bored",
+            0.4 * 0.4 * 0.4 - disc(0.1) * 0.36 - 2.0 * frustum(0.1, 0.1 + corner(0.02), 0.02) - framed(0.4, 0.4, 0.02),
+        ),
+        ("whole_wall_probe", "capped", disc(0.1) * 0.18 + 2.0 * frustum(0.1, 0.1 - corner(0.01), 0.01)),
         ("soft_offset_probe", "zero", 0.4 * 0.4 * 0.4),
         // the cube, and the two ends of the rod that stand out of it
         ("soft_weld_probe", "zero", 0.4 * 0.4 * 0.4 + disc(0.15) * 0.3),

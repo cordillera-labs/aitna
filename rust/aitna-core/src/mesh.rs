@@ -5,7 +5,7 @@
 
 use crate::detail;
 use crate::mat4::{Mat4, Vec3};
-use crate::shade::NormalField;
+use crate::normal_field::NormalField;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
 /// with an optional per-triangle PROVENANCE id.
@@ -45,6 +45,9 @@ pub struct Mesh {
     /// The table [`Mesh::tex`] indexes. It is empty when `tex` is empty;
     /// otherwise entry 0 is the identity.
     pub tex_maps: Vec<Mat4>,
+    /// Private to [`Mesh::tex_intern`]. Each write to an entry of `tex_maps` empties it.
+    #[doc(hidden)]
+    pub tex_index: TexIndex,
     /// The smooth surfaces this mesh samples ([`crate::shade`]). It moves with
     /// the mesh, and no geometry reads it.
     pub field: NormalField,
@@ -67,6 +70,8 @@ pub struct Mesh {
     /// The detail of the export that made this mesh. A finish finds the faces of an operand at the
     /// same detail.
     pub(crate) detail: Option<detail::Detail>,
+    /// Was the mesh made inside [`crate::csg::patterned`]? The finish makes the operands in the same way.
+    pub(crate) grain: bool,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -108,6 +113,50 @@ pub(crate) fn add(a: Vec3, b: Vec3) -> Vec3 {
 
 pub(crate) fn muls(a: Vec3, s: f64) -> Vec3 {
     [a[0] * s, a[1] * s, a[2] * s]
+}
+
+/// Where each map of [`Mesh::tex_maps`] stands, so that a bent solid, which has one map for
+/// each triangle, does not search its table for each of them. It holds the first `seen`
+/// entries and reads the rest when it is asked. A clone starts empty.
+#[derive(Debug, Default)]
+pub struct TexIndex {
+    seen: usize,
+    at: std::collections::HashMap<[u64; 12], u32>,
+}
+
+impl Clone for TexIndex {
+    fn clone(&self) -> TexIndex {
+        TexIndex::default()
+    }
+}
+
+/// Up to this number of maps a linear search is used.
+pub(crate) const TEX_SHORT: usize = 32;
+
+/// The numbers of `m`, with one zero for `0.0` and `-0.0`: equal maps have equal keys.
+fn tex_key(m: &Mat4) -> [u64; 12] {
+    std::array::from_fn(|k| (m.m[k] + 0.0).to_bits())
+}
+
+impl PartialEq for TexIndex {
+    /// Two meshes are equal whatever each of them has looked up.
+    fn eq(&self, _: &TexIndex) -> bool {
+        true
+    }
+}
+
+impl TexIndex {
+    /// The last entry of `maps` that equals `m`.
+    fn find(&mut self, maps: &[Mat4], m: &Mat4) -> Option<u32> {
+        if maps.len() <= TEX_SHORT {
+            return maps.iter().rposition(|e| e == m).map(|k| k as u32);
+        }
+        for (k, e) in maps.iter().enumerate().skip(self.seen) {
+            self.at.insert(tex_key(e), k as u32);
+        }
+        self.seen = maps.len();
+        self.at.get(&tex_key(m)).copied()
+    }
 }
 
 impl Mesh {
@@ -216,9 +265,7 @@ impl Mesh {
     }
 
     /// The index of `m` in [`Mesh::tex_maps`], appended when it is not there.
-    /// The identity is index 0. The table is short (one entry per placement),
-    /// so a linear search from the end, where the last entry added usually
-    /// matches, is enough.
+    /// The identity is index 0.
     fn tex_intern(&mut self, m: &Mat4) -> u32 {
         if self.tex_maps.is_empty() {
             self.tex_maps.push(Mat4::IDENT);
@@ -226,8 +273,8 @@ impl Mesh {
         if *m == Mat4::IDENT {
             return 0;
         }
-        if let Some(k) = self.tex_maps.iter().rposition(|e| e == m) {
-            return k as u32;
+        if let Some(k) = self.tex_index.find(&self.tex_maps, m) {
+            return k;
         }
         self.tex_maps.push(m.clone());
         (self.tex_maps.len() - 1) as u32
@@ -272,14 +319,23 @@ impl Mesh {
         );
         self.tex.clear();
         self.tex_maps.clear();
+        self.tex_index = TexIndex::default();
         if maps.iter().all(|m| *m == Mat4::IDENT) {
             return;
         }
-        for (i, m) in maps.iter().enumerate() {
-            let k = self.tex_intern(m);
-            self.tex.resize(i, 0);
+        // a bent solid has a map for each triangle, so this does not search the table
+        self.tex_maps.push(Mat4::IDENT);
+        let mut known: std::collections::HashMap<[u64; 12], u32> = Default::default();
+        for m in std::iter::once(&Mat4::IDENT).chain(maps) {
+            let k = *known.entry(tex_key(m)).or_insert_with(|| {
+                if *m != Mat4::IDENT {
+                    self.tex_maps.push(m.clone());
+                }
+                (self.tex_maps.len() - 1) as u32
+            });
             self.tex.push(k);
         }
+        self.tex.remove(0);
     }
 
     /// LEFT-multiply every triangle's texture map by `c`: `T ← c·T`. The
@@ -301,6 +357,7 @@ impl Mesh {
         maps.push(Mat4::IDENT);
         maps.extend(self.tex_maps.iter().map(|e| c.matmul(e)));
         self.tex_maps = maps;
+        self.tex_index = TexIndex::default();
         for k in self.tex.iter_mut() {
             *k += 1;
         }
@@ -446,6 +503,7 @@ impl Mesh {
             for e in self.tex_maps.iter_mut().skip(1) {
                 *e = mat.matmul(&e.matmul(&inv));
             }
+            self.tex_index = TexIndex::default();
         }
         if mat.linear_det() < 0.0 {
             self.flip();

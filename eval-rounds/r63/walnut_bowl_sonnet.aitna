@@ -1,0 +1,20 @@
+import std "materials" as mat
+
+walnut_bowl = shape {
+  # Outline of the bowl as (radius, 0, height): underside, outer wall, rim, inner wall, floor.
+  let outline: Path = polyline([
+    (0, 0, 0), (0.075, 0, 0), (0.105, 0, 0.008), (0.132, 0, 0.023),
+    (0.150, 0, 0.042), (0.159, 0, 0.058), (0.160, 0, 0.063), (0.158, 0, 0.067),
+    (0.1535, 0, 0.068), (0.149, 0, 0.067), (0.147, 0, 0.063), (0.138, 0, 0.045),
+    (0.121, 0, 0.029), (0.097, 0, 0.018), (0.068, 0, 0.013), (0, 0, 0.012),
+    (0, 0, 0)
+  ])
+  let bowl: Solid = outline |> fill |> revolve(tau)
+
+  # One loop handle on each side; the ends of each loop are inside the bowl wall.
+  let right_handle: Solid = sweep(disc(0.009)) along (arc((0.145, 0, 0.056), 0.05, -90°, 90°))
+  let left_handle: Solid = sweep(disc(0.009)) along (arc((-0.145, 0, 0.056), 0.05, 90°, 270°))
+
+  part body = weld([bowl, right_handle, left_handle], fillet: 0.005)
+  finish body with: mat.walnut
+}

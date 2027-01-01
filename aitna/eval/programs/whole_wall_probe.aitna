@@ -1,0 +1,8 @@
+# `faces(s, normal:)` takes a curved wall as one face: one cut runs round the side of the block and the two rims of its bore, and
+# the other one round the two rims of the drum (AF-311).
+whole_wall_probe = shape {
+  let block: Solid = cube(0.4) ∖ cyl(0.1, 3)
+  let drum: Solid = cyl(0.1, 0.2)
+  part bored = block |> bevel(∂ faces(block, normal: (1, 0, 0)), radius: 0.02)
+  part capped = drum |> bevel(∂ faces(drum, normal: (1, 0, 0)), radius: 0.01) |> move((0, 0, 0.5))
+}

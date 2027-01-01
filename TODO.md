@@ -12,7 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235), and a
+`Sweep` its law and its `up`. An incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -32,10 +33,10 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 
 ## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
 
-BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). Next, the
-strong form: sample for each PAIR of parts only the joints that move that pair. A cheap test of the boxes can read thousands of poses, and
-the meshes are measured only where the boxes meet. Measure the cost first. A pose with a driver param compiles the whole program: that is
-most of the time of `strike_craft`, and the samples of one compile (`perf/pose-samples`) can replace it.
+BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). The
+strong form is BUILT too (branch `feat/pair-poses`): a search for each PAIR of parts, over the joints that move that pair (`clash/seek.rs`). It adds
+13 % to the review of all programs with joints. It finds `hook` in `cab_shell` of `tower_crane`, and the bottom bolt of `escape_pod_hatch` in its
+keeper; both programs had rows of the same kind before.
 
 REPAIRS in our own examples, each one a true contact that the new poses show: the spreader of `harbor_crane` rises through the machine room
 with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
@@ -104,8 +105,12 @@ of an option names no line.
 
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
-BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
-clips that play one after the other, then `poses`, the poses that the review tests.
+BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
+the viewer and the editor; two steps that overlap.
+
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. BUILT on `feat/instance-joints`: `left.swing`, a joint of an
+instance, in `animate` and in a `rangeset`. Open: the sets and the clips that an instance brings (`left.reach` in a set, `left.grab` as a step); `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
@@ -172,7 +177,7 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
-OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+OPEN: a patch or a selected face as
 geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
 or edge selection (AF-221). The language has no `if`, so no program has one.
 
@@ -325,9 +330,9 @@ the others are probes.
 Alex chose the direction on 2026-12-29: `k(s)`, a number or a pair, scales any profile along its
 rail, and `φ(s)` turns it. The design, its
 limits and its open points are in the last section of
-[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). Order: a blind eval
-for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
-the other steps here.
+[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). The spelling is ruled and both kernels have it, on `feat/sweep-scale-twist`.
+The start frame, `up:` and `W-FRAME-JUMP` are ruled and built there. The three new wire fields
+open IR 9.0. Next: the library function `helix`, a chart for a wall whose section changes, and the carved leg as the test.
 
 ### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
 
@@ -708,8 +713,8 @@ not re-survey the rest of the work.
 - **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
   in DECISIONS; the three measurements are in the plan's §J.
 - **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
-  designed as a useful authoring lint (plan Q11). The four radial seeds stay
-  red until then.
+  designed as a useful authoring lint (plan Q11). The four radial seeds are
+  known until then (`KNOWN_DEGENERATE` in `test_geo.py`; the suite is red for a new one, and for one that is right again).
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.

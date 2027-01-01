@@ -33,14 +33,14 @@ export function contactSheet(cells) {
   canvas.width = columns * (TILE_W + GAP) - GAP;
   canvas.height = Math.ceil(cells.length / columns) * (TILE_H + GAP) - GAP;
   const g = canvas.getContext("2d");
-  g.fillStyle = "#0b0e13";
+  g.fillStyle = "#0b0e10";
   g.fillRect(0, 0, canvas.width, canvas.height);
   for (const { index, state, canvas: image } of cells) {
     const x = (index % columns) * (TILE_W + GAP);
     const y = Math.floor(index / columns) * (TILE_H + GAP);
     if (image) g.drawImage(image, x, y, TILE_W, TILE_H);
     else {
-      g.fillStyle = "#171e2a";
+      g.fillStyle = "#1b2024";
       g.fillRect(x, y, TILE_W, TILE_H);
       g.fillStyle = "#ffc857";
       g.font = "600 22px sans-serif";

@@ -43,6 +43,8 @@ is normative.
 
 ### shapes/
 
+- [Bend a solid](shapes/bend.md): Bend a straight solid along a path: a chair bow, a glulam beam, a bent rod. The grain of the wood bends with it.
+  *Also: bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend.*
 - [Cut with a plane](shapes/cut-with-a-plane.md): Slice a solid with a half space, or take its flat cross section.
   *Also: halfspace, section, plane, fill, split, slice, bisect, clip, trim, half, dome, cross section, projection, slanted cut.*
 - [Extrude](shapes/extrude.md): Raise a flat shape into a plate, a prism or a tube.
@@ -51,6 +53,8 @@ is normative.
   *Also: disc, quad, square, ngon, polygon, annulus, sector, fuse, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
 - [Hull](shapes/hull.md): The tightest body round some shapes: slots, struts, rocks, rounded housings.
   *Also: hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge.*
+- [The length of a path](shapes/length-of-a-path.md): Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.
+  *Also: length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll.*
 - [Loft](shapes/loft.md): A smooth or straight body through two or more sections.
   *Also: loft, skin, morph, blend sections, hull of ship, fuselage, duct, adapter, tapered, square to round.*
 - [Paths](shapes/paths.md): Lines and curves: the rails of a sweep, the profile of a revolve, the route of a cable.
@@ -59,8 +63,8 @@ is normative.
   *Also: revolve, lathe, spin, rotate_extrude, turned, vase, cup, bowl, bottle, wheel, axisymmetric.*
 - [Solids](shapes/solids.md): The seven basic solids, their sizes, and where each one has its origin.
   *Also: cube, box, cyl, cone, prism, sphere, torus, ring, donut, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true.*
-- [Sweep](shapes/sweep.md): Pull a profile along a path: pipes, cables, handles, frames, rails.
-  *Also: sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut.*
+- [Sweep](shapes/sweep.md): Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.
+  *Also: sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut.*
 - [Walls and thickness](shapes/thickness.md): Hollow a solid, thicken a sheet, or make a shape larger or smaller.
   *Also: shell, thicken, offset, hollow, solidify, wall thickness, inset, outset, grow, shrink, minkowski, box with lid, enclosure.*
 
@@ -122,6 +126,8 @@ is normative.
   *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
 - [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
   *Also: which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+- [Move a joint of a ready-made part](motion/instance-joints.md): Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.
+  *Also: instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace.*
 - [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
@@ -130,6 +136,8 @@ is normative.
   *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
+- [Joints that never move together](motion/rangeset.md): `rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.
+  *Also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.
@@ -138,6 +146,8 @@ is normative.
   *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
   *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
+- [A machine with two arms](motion/two-arms.md): Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.
+  *Also: robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place.*
 
 ### materials/
 
@@ -192,6 +202,8 @@ is normative.
   *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
+- [Settings that go together](controls/loadouts.md): A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.
+  *Also: preset, variant, configuration, config, profile, style set, product variant, skin, saved settings.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
   *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
 - [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.
@@ -207,6 +219,8 @@ is normative.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
+- [One motion after the other](export/sequences.md): `sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.
+  *Also: timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage.*
 - [Textures in the file](export/textures.md): How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.
   *Also: bake, baking, texture size, resolution, texel density, file size, compress, blurry, pixelated, 4k, 1024, optimize, VRAM, memory.*
 - [One design, many variants](export/variants.md): Build one file many times with other values: sizes, counts, styles.
@@ -241,6 +255,8 @@ is normative.
   *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [The grain runs across a board](errors/grain-across.md): What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.
+  *Also: wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS.*
 - [Hide a message](errors/ignore.md): A comment that hides one message of the tools on one line, when the design is right as it is.
   *Also: suppress warning, noqa, eslint-disable, pragma, false positive, disable lint, silence, aitna-ignore.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.
