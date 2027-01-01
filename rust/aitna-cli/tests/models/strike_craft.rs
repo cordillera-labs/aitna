@@ -36,7 +36,8 @@ fn narrowed(mast: &str, turret: &str, fold: &str) -> String {
         assert!(text[at..end].contains(option), "`{head}` has no option {option}");
         text.replace_range(at..end, &format!("{option}> = {option}"));
     }
-    text
+    // a loadout names an option that is gone now, and the compiler refuses that
+    text.split_inclusive('\n').filter(|line| !line.trim_start().starts_with("loadout ")).collect()
 }
 
 fn review(label: &str, picks: [&str; 3], params: &str) {
