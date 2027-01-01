@@ -7428,6 +7428,20 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
 
+## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
+
+A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Agent, Parts,
+Sliders, Motion and History. The agent is the main way to make a model, so it has the first tab and is not in
+the menu. The drawer is closed, half or full. The three buttons for model, split and code are
+gone. The code does not work well on a phone, so it is in the menu and behind "Show the code" of a part.
+
+A tap on a part, in the list or on the model, SELECTS it: the part is marked in the model, and the drawer
+shows its properties and its tools. It does not go to the line of the code. A desktop has the code beside
+the model, so there a tap still goes to the line.
+
+The editor has the look of the site and of the demo pages: the tokens of `ide/site/brand`, and one hot
+colour for what is selected or is the main action.
+
 ## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
 
 Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
