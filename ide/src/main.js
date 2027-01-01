@@ -6514,6 +6514,7 @@ function showControls(some) {
   $("controls").hidden = !some;
   if (controlsBtn) controlsBtn.disabled = !some;
 }
+let channelHelpOpen = false;    // each build draws the card again, and a channel that plays builds all the time
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
@@ -6552,13 +6553,16 @@ function buildControls({ rewind = false } = {}) {
     help.textContent = "?";
     help.title = "how the channels move the model";
     help.setAttribute("aria-label", help.title);
-    help.setAttribute("aria-expanded", "false");
     const note = document.createElement("div");
     note.className = "note";
-    note.hidden = true;
     note.textContent = "joint channels animate at display speed. Geometry channels "
       + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-    help.onclick = () => { note.hidden = !note.hidden; help.setAttribute("aria-expanded", String(!note.hidden)); };
+    const showHelp = () => {
+      note.hidden = !channelHelpOpen;
+      help.setAttribute("aria-expanded", String(channelHelpOpen));
+    };
+    help.onclick = () => { channelHelpOpen = !channelHelpOpen; showHelp(); };
+    showHelp();
     h.appendChild(help);
     box.append(h, note);
   }
