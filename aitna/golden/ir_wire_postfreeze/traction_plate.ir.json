@@ -22,6 +22,7 @@
         "flow": null,
         "flow_width": null,
         "ior": null,
+        "label": "steel",
         "metallic": 1.0,
         "mid": "m0",
         "name": null,

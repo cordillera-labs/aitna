@@ -6,6 +6,8 @@
 //! * `fuzz_sem`: random programs. Each code of the reference is a code of the Rust checker;
 //! * `aitna.test_imported_names`: a use of a declared name has the same diagnostics when the
 //!   name comes from an import;
+//! * `aitna.test_declared_sorts`: a joint reads the declared kind of its driver, and a value
+//!   with no known sort gives no new diagnostic (AF-360, AF-361);
 //! * `aitna.test_double_names`: two declarations with one name give no internal error;
 //! * `aitna.test_slot_sorts`: each argument of a built-in head with a value of each sort;
 //! * `canon_completeness`: each field of the AST has a row that says if the canon reads it;
@@ -60,6 +62,11 @@ fn an_imported_name_gets_each_check_of_a_local_name() {
 #[test]
 fn two_declarations_with_one_name_never_stop_the_checker() {
     holds(&["aitna.test_double_names", "--rust"]);
+}
+
+#[test]
+fn a_declared_sort_is_read_and_an_unknown_one_is_not_guessed() {
+    holds(&["aitna.test_declared_sorts", "--rust"]);
 }
 
 #[test]

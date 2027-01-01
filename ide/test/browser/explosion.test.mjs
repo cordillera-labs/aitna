@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openCup, type } from "./design.mjs";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openModel, siteModel, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -83,7 +83,7 @@ test("an edit makes the pieces again, and no break has no slider", async (t) => 
 
 test("another paint is on the pieces at once, and the exact build breaks nothing again", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "breakable_crate.aitna", "breakable_crate");
+  await openModel(page, "crate", siteModel("crate"));
   const ready = () => page.waitForFunction(() => {
     const t = window.__ideTest;
     return t.instantTest().sliders.includes("paint") && !t.instantTest().shown && !t.isBuilding()
@@ -102,8 +102,8 @@ test("another paint is on the pieces at once, and the exact build breaks nothing
   const [boards] = Object.keys(green.looks).filter((n) => green.looks[n].join() === "0.02,0.085,0.06");
   const red = await pick("red_lead");
   assert.equal(red.instant, true);
-  same([red.looks[boards], red.looks.aitna_decal], [[0.24, 0.028, 0.014], [0.24, 0.028, 0.014]]);
-  same(red.looks.aitna_finish, green.looks.aitna_finish);
+  same([red.looks[boards], red.looks["walls_finish.001"]], [[0.24, 0.028, 0.014], [0.24, 0.028, 0.014]]);
+  same(red.looks.oak, green.looks.oak);
   await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
   await ready();
   await page.waitForTimeout(1000);

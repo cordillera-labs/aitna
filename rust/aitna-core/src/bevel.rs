@@ -73,14 +73,18 @@
 //! exactly 0.2 from `(0.8, 0.8, 0.8)`. The port reproduces both surfaces. A corner
 //! where outer and inner edges meet lies on no sphere; [`Patch`] makes its surface.
 
+mod ball;
+mod seam;
+mod sheet;
+
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::region::{self, Regions};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The reference's `limit_method = "ANGLE"` at 40°, in radians
 /// (`realize.py::_bevel`).
-const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
+pub(crate) const ANGLE_LIMIT: f64 = 40.0 * core::f64::consts::PI / 180.0;
 
 /// The reference floors the modifier width here (`max(1e-4, width)`).
 const WIDTH_FLOOR: f64 = 1.0e-4;
@@ -158,6 +162,8 @@ struct Corner {
     next: u32,
     /// The corner point after the offset.
     pt: Vec3,
+    /// The normal of the face there.
+    n: Vec3,
     /// The prev edge `(prev, v)` is beveled.
     bev_prev: bool,
     /// The next edge `(v, next)` is beveled.
@@ -190,10 +196,78 @@ pub fn bevel(
     ends: &[(Vec3, Vec3)],
     owners: Option<&crate::select::Owners>,
 ) -> Result<Mesh, String> {
-    Ok(cut(m, width, segments, flat, sel, ends, owners, false)?.unwrap_or_else(|| m.clone()))
+    let take = || (NARROW_CUT.with(|c| c.take()), WIDE_CUT.with(|c| c.take()), MISSED.with(|c| c.get()));
+    let was = take();
+    let run = |way: Way| {
+        MISSED.with(|c| c.set(was.2));
+        let out = cut(m, width, segments, flat, sel, ends, owners, way);
+        (out, take())
+    };
+    let (mut out, mut now) = run(Way::Facets);
+    if now.0.is_some() || now.1.is_some() {
+        // a facet of a curve can be in the way: cut the wall and not its facets
+        let (wide, facet) = (now.1.is_some(), now.0.is_some_and(|c| c.facet));
+        // the old cut keeps its result where it has the whole width
+        let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
+        let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
+        let none = (Ok(None), (None, None, was.2));
+        let new = ends.is_empty() && !done;
+        // first with the full radius over each rim (AF-482); a chamfer has no ball
+        let balls = if new && sel.is_none() && segments > 1 { run(Way::Balls) } else { none.clone() };
+        let sheets = if matches!(balls.0, Ok(Some(_))) || !new { balls } else { run(Way::Sheets) };
+        let fits = matches!(sheets.0, Ok(Some(_)));
+        // the old cut knows where it folds a face
+        let mut sheets = sheets;
+        if let (Some(cut), Some(at)) = (&mut sheets.1 .0, now.1.and_then(|c| c.at)) {
+            if cut.at[0].is_nan() {
+                (cut.at, cut.long) = (at, 0.0);
+            }
+        }
+        (out, now) = if fits && sheets.1 .0.is_none() {
+            sheets
+        } else {
+            let joined = joined.unwrap_or_else(|| run(Way::Joined));
+            // where a straight edge is the limit, the two cuts can differ by a rounding only
+            let part = if facet { 1.0 } else { TOLD };
+            let wider = joined.1 .1.is_some()
+                || joined.1 .0.zip(sheets.1 .0).is_some_and(|(j, s)| s.built * part >= j.built);
+            if fits && wider { sheets } else { joined }
+        };
+    }
+    let out = out?;
+    NARROW_CUT.with(|c| c.set(was.0));
+    WIDE_CUT.with(|c| c.set(was.1));
+    MISSED.with(|c| c.set(now.2));
+    if let Some(c) = now.0 {
+        note_narrow_cut(c);
+    }
+    if let Some(c) = now.1.filter(|n| WIDE_CUT.with(|c| c.get().is_none_or(|o| n.fits < o.fits))) {
+        WIDE_CUT.with(|w| w.set(Some(c)));
+    }
+    Ok(out.unwrap_or_else(|| m.clone()))
 }
 
-/// [`bevel`]. With `whole_width`, `None` when the solid has no room for the width.
+/// A cut must leave a closed solid closed, or no boolean and no fill of it is right.
+const OPENED: &str = "a `bevel` or a `round` cannot close the solid again after this cut: its \
+     corners do not fit. Make the `radius:` smaller, or select the edges with `edges(…)` and \
+     leave out the ones at that corner";
+
+/// How [`cut`] moves the outline of a face.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// The outline of each flat facet. The cut can come out narrower than its source says.
+    Facets,
+    /// [`Way::Facets`], after [`join_facets`] where that gives the whole width.
+    Joined,
+    /// [`Way::Joined`], and `None` when the solid has no room for the width.
+    WholeWidth,
+    /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
+    Sheets,
+    /// [`Way::Sheets`] with each crease that a fill runs into, and `None` when there is none.
+    Balls,
+}
+
+/// [`bevel`], in one [`Way`].
 #[allow(clippy::too_many_arguments)]
 fn cut(
     m: &Mesh,
@@ -203,8 +277,9 @@ fn cut(
     sel: Option<&[(Vec3, Vec3)]>,
     ends: &[(Vec3, Vec3)],
     owners: Option<&crate::select::Owners>,
-    whole_width: bool,
+    way: Way,
 ) -> Result<Option<Mesh>, String> {
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets | Way::Balls);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -217,6 +292,9 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
+    let on_sheets = matches!(way, Way::Sheets | Way::Balls);
+    let flipped = if on_sheets { flip_needles(m) } else { None };
+    let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
         if let Some((p, far)) = end_on_edge(m, p, back) {
@@ -249,14 +327,23 @@ fn cut(
     }
 
     // ---------------------------------------------------------------- pick
-    let face_edges = r.face_edges();
+    let mut face_edges = r.face_edges();
     let mut beveled: HashMap<(u32, u32), ()> = HashMap::new();
+    let mut soft: Vec<(u32, u32)> = Vec::new();
     match sel {
         None => {
             for e in &face_edges {
                 if e.angle > ANGLE_LIMIT {
                     beveled.insert((e.a, e.b), ());
                 }
+            }
+            seam::whole(m, &r, &face_edges, &mut beveled);
+            if way == Way::Balls {
+                soft = seam::creases(m, &r, &face_edges, &beveled);
+                if soft.is_empty() {
+                    return Ok(None);
+                }
+                beveled.extend(soft.iter().map(|e| (*e, ())));
             }
         }
         Some(named) => {
@@ -299,8 +386,44 @@ fn cut(
     let ekey = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
     let is_bev = |a: u32, b: u32| beveled.contains_key(&ekey(a, b));
 
+    // ---------------------------------------------------------- the sheets
+    let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
+    if on_sheets {
+        let Some(mut s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
+        let size = extent(m);
+        if !soft.is_empty() {
+            let Some(all) = s.corners(&r, &beveled, &soft, size) else { return Ok(None) };
+            s.corners = all;
+        }
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, segs, size) else { return Ok(None) };
+        if let Some(low) = low {
+            let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
+            let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));
+            note_narrow_cut(NarrowCut { asked: width, built: low.built, facet: false, at, long });
+            w = low.built;
+        }
+        face_edges.retain(|e| beveled.contains_key(&(e.a, e.b)));
+        sheets = Some((s, off));
+    }
+
     // -------------------------------------------------------- corner points
-    let mut corners = corner_points(&r, &beveled, w);
+    let mut corners = match &sheets {
+        None => corner_points(&r, &beveled, w),
+        Some((s, off)) => {
+            let mut all = Vec::new();
+            for lp in s.loops.iter().flatten() {
+                for (k, &v) in lp.iter().enumerate() {
+                    let (prev, next) = (lp[(k + lp.len() - 1) % lp.len()], lp[(k + 1) % lp.len()]);
+                    // the new point names the corner, because one sheet can have two at one vertex
+                    let id = off.at[&(prev, v)];
+                    let node = &off.nodes[id];
+                    let (bev_prev, bev_next) = (is_bev(prev, v), is_bev(v, next));
+                    all.push(Corner { region: id as u32, v, prev, next, pt: node.pos, n: node.n, bev_prev, bev_next });
+                }
+            }
+            all
+        }
+    };
 
     // ------------------------------------------------------------- the clamp
     // `use_clamp_overlap` is ON in both reference paths, and it is GLOBAL:
@@ -315,7 +438,7 @@ fn cut(
     // a 0.18 x 0.06 x 0.008 bar to 0.004 (`0.008/2`), a 48-gon cap to its
     // apothem, and a lathe's side quad imposes nothing because its unbeveled
     // vertical edges move the corner PERPENDICULAR to the rim edge.
-    {
+    if sheets.is_none() {
         let mut lim = f64::INFINITY;
         let on_curve: HashMap<(u32, u32), ()> =
             face_edges.iter().filter(|e| e.angle <= ANGLE_LIMIT).map(|e| ((e.a, e.b), ())).collect();
@@ -366,10 +489,10 @@ fn cut(
                 }
             }
         }
-        if ends.is_empty() {
+        if matches!(way, Way::Joined | Way::WholeWidth) && ends.is_empty() {
             if let Some((m, sel)) = join_facets(m, &joins, sel, 2.0 * w) {
                 let (wide, missed) = (WIDE_CUT.with(|c| c.get()), MISSED.with(|c| c.get()));
-                let past = cut(&m, width, segments, flat, sel.as_deref(), ends, owners, true)?;
+                let past = cut(&m, width, segments, flat, sel.as_deref(), ends, owners, Way::WholeWidth)?;
                 if past.is_some() {
                     return Ok(past);
                 }
@@ -391,7 +514,7 @@ fn cut(
         }
         if !inner.is_empty() && lim < w * (1.0 - 1e-9) {
             // a stop is as long as the cut is wide, so its tip moves too
-            return cut(whole, lim, segments, flat, sel, ends, owners, false);
+            return cut(whole, lim, segments, flat, sel, ends, owners, Way::Facets);
         }
         if lim < w {
             w = lim;
@@ -484,6 +607,14 @@ fn cut(
                 }
             }
         };
+        // a sheet has its own stops, and a chord where a cut ends at it
+        let ch = match &sheets {
+            None => ch,
+            Some((_, off)) => match off.chord.get(&(c.prev, c.v)) {
+                Some(i) => vec![c.pt, off.nodes[*i.last().expect("a corner")].pos],
+                None => vec![c.pt],
+            },
+        };
         chain.insert((c.region, c.v), ch);
     }
 
@@ -497,6 +628,20 @@ fn cut(
     // share ONE output vertex, or the strips that meet there are stitched to
     // coincident-but-distinct indices and the mesh is not edge-manifold.
     let mut byp: HashMap<(u32, [u64; 3]), u32> = HashMap::new();
+    if let Some((_, off)) = &sheets {
+        out.pos = off.nodes.iter().map(|n| n.pos).collect();
+        moved = corners.iter().map(|c| ((c.region, c.v), c.region)).collect();
+        for (f, ts) in &off.faces {
+            let src = r.dominant_src(m, *f as usize);
+            let prov = r.dominant_prov(m, *f as usize);
+            for t in ts {
+                match src {
+                    Some(i) => out.push_tri_from(*t, m, i),
+                    None => out.push_tri(*t, prov),
+                }
+            }
+        }
+    }
     for c in &corners {
         let ch = &chain[&(c.region, c.v)];
         if ch[0] == r.pos[c.v as usize] || moved.contains_key(&(c.region, c.v)) {
@@ -524,7 +669,9 @@ fn cut(
     // the second point of a two-point chain gets its own index
     for c in &corners {
         let ch = chain[&(c.region, c.v)].clone();
-        if ch.len() == 2 {
+        if let Some(i) = sheets.as_ref().and_then(|(_, off)| off.chord.get(&(c.prev, c.v))) {
+            tail.insert((c.region, c.v), *i.last().expect("a corner") as u32);
+        } else if ch.len() == 2 {
             let k = (c.v, bits(ch[1]));
             let idx = *byp.entry(k).or_insert_with(|| {
                 out.pos.push(ch[1]);
@@ -567,7 +714,8 @@ fn cut(
     // point INSIDE a face. That point stays, and the outline can go past it. Any other
     // outline stays convex, so each of its triangles stays inside, and it needs no check.
     // The check is quadratic in the size of the region.
-    for (rid, reg) in r.regions.iter().enumerate() {
+    let facets = if sheets.is_none() { &r.regions[..] } else { &[] };
+    for (rid, reg) in facets.iter().enumerate() {
         let dom = r.dominant_prov(m, rid);
         // the source triangle a rebuilt face copies its id and its texture map
         // from; `None` only for an empty region, which emits nothing
@@ -714,7 +862,46 @@ fn cut(
     // on each side of it, which is the meridian plane the torus needs. Giving
     // each edge its own arc instead lands a 7x triangle budget and a corner
     // sliver at every rim vertex.
+    // the normal of a face at a corner, and beside a directed edge of its outline
+    let mut corner_n: HashMap<(u32, u32), Vec3> = corners.iter().map(|c| ((c.region, c.v), c.n)).collect();
+    // the second corner of an outline at one old point has a name of its own too
+    let mut second: HashMap<(u32, u32), u32> = HashMap::new();
+    if let Some((_, off)) = &sheets {
+        for c in &corners {
+            if let Some(&i) = off.chord.get(&(c.prev, c.v)).and_then(|w| w.last()) {
+                second.insert((c.region, c.v), i as u32);
+                moved.insert((i as u32, c.v), i as u32);
+                chain.insert((i as u32, c.v), vec![off.nodes[i].pos]);
+                corner_n.insert((i as u32, c.v), off.nodes[i].n);
+            }
+        }
+    }
+    let corner_n = corner_n;
+    let edge_n = |g: u32, a: u32, b: u32| match &sheets {
+        None => r.regions[g as usize].normal,
+        Some((s, _)) => s.edge_normal((a, b)).unwrap_or_else(|| corner_n[&(g, a)]),
+    };
+    // the corners at the end `v` of an edge, on its two sides
+    let next_at: HashMap<(u32, u32), u32> =
+        corners.iter().map(|c| ((c.v, c.next), *second.get(&(c.region, c.v)).unwrap_or(&c.region))).collect();
+    let corners_of = |e: &region::FaceEdge, v: u32| match &sheets {
+        None => (e.r0, e.r1),
+        Some((_, off)) if v == e.a => (next_at[&(e.a, e.b)], off.at[&(e.b, e.a)] as u32),
+        Some((_, off)) => (off.at[&(e.a, e.b)] as u32, next_at[&(e.b, e.a)]),
+    };
     let mut rings: HashMap<((u32, u32), u32), Vec<u32>> = HashMap::new();
+    // where steps of a curve vanish beside a pivot, some points of the solid share a ring
+    let mut shared: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    let mut used: HashMap<u32, HashSet<u32>> = HashMap::new();
+    let balls = sheets.as_ref().filter(|(s, _)| !s.corners.soft.is_empty());
+    if balls.is_some() {
+        for c in corners.iter().filter(|c| cycles.iter().any(|k| corners[k[0]].v == c.v)) {
+            [Some(&c.region), second.get(&(c.region, c.v))].into_iter().flatten().for_each(|i| {
+                used.entry(*i).or_default().insert(c.v);
+            });
+        }
+    }
+    let many = |i: &u32| used.get(i).is_some_and(|v| v.len() > 1);
     let mut merged: HashMap<u32, ()> = HashMap::new();
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
@@ -722,7 +909,8 @@ fn cut(
         let gaps: Vec<usize> = (0..n)
             .filter(|&k| is_bev(v, corners[cyc[k]].next))
             .collect();
-        if gaps.len() != 2 {
+        let two = |ci: &usize| corners[*ci].region != *second.get(&(corners[*ci].region, v)).unwrap_or(&corners[*ci].region);
+        if gaps.len() != 2 || cyc.iter().any(two) {
             continue;
         }
         // the two runs of regions between the gaps, and their end points
@@ -742,7 +930,7 @@ fn cut(
             let mut acc = [0.0, 0.0, 0.0];
             let mut k = from;
             loop {
-                acc = add(acc, r.regions[corners[cyc[k]].region as usize].normal);
+                acc = add(acc, corners[cyc[k]].n);
                 if k == to {
                     break;
                 }
@@ -756,21 +944,35 @@ fn cut(
         let i_e = at!(corners[cyc[(g0 + 1) % n]].region, v);
         // each edge from `v`: its direction, and the normals of its two faces from a0 to b0
         let edge = |g: usize| {
-            let normal = |k: usize| r.regions[corners[cyc[k % n]].region as usize].normal;
-            let next = r.pos[corners[cyc[g]].next as usize];
-            (unit(sub(next, r.pos[v as usize])), normal(g), normal(g + 1))
+            let q = corners[cyc[g]].next;
+            let (one, other) = (corners[cyc[g % n]].region, corners[cyc[(g + 1) % n]].region);
+            (unit(sub(r.pos[q as usize], r.pos[v as usize])), edge_n(one, v, q), edge_n(other, q, v))
         };
         let ((d0, n00, n01), (d1, n11, n10)) = (edge(g0), edge(g1));
         let sides = [(d0, n00, n01), (d1, n10, n11)];
         let mut ring = vec![i_s];
-        for k in 1..segs {
+        let share = many(&i_s) || many(&i_e);
+        let got = shared.get(&(i_s.min(i_e), i_s.max(i_e))).filter(|_| share);
+        if let Some(got) = got {
+            ring = if got[0] == i_s { got.clone() } else { got.iter().rev().copied().collect() };
+            ring.pop();
+        }
+        for k in ring.len()..segs {
             let t = k as f64 / segs as f64;
+            if share {
+                out.pos.push(arc_point(a0, b0, corner_n[&(i_s, v)], corner_n[&(i_e, v)], t));
+                ring.push((out.pos.len() - 1) as u32);
+                continue;
+            }
             let p = mitre_point(a0, b0, r.pos[v as usize], &sides, t)
                 .unwrap_or_else(|| arc_point(a0, b0, ns, ne, t));
             out.pos.push(p);
             ring.push((out.pos.len() - 1) as u32);
         }
         ring.push(i_e);
+        if share {
+            shared.insert((i_s.min(i_e), i_s.max(i_e)), ring.clone());
+        }
         let e0 = ekey(v, corners[cyc[g0]].next);
         let e1 = ekey(v, corners[cyc[g1]].next);
         let rev: Vec<u32> = ring.iter().rev().copied().collect();
@@ -799,36 +1001,42 @@ fn cut(
         if !beveled.contains_key(&(e.a, e.b)) {
             continue;
         }
-        let (n0, n1) = (
-            r.regions[e.r0 as usize].normal,
-            r.regions[e.r1 as usize].normal,
-        );
+        let (n0, n1) = (edge_n(e.r0, e.a, e.b), edge_n(e.r1, e.b, e.a));
         for &v in &[e.a, e.b] {
-            let i0 = at!(e.r0, v);
-            let i1 = at!(e.r1, v);
+            let (g0, g1) = corners_of(e, v);
+            let i0 = at!(g0, v);
+            let i1 = at!(g1, v);
             if let Some(ring) = rings.get(&((e.a, e.b), v)) {
                 // a shared ring: orient it r0 -> r1 for this edge
-                if ring.first() == Some(&i0) {
+                if out.pos[ring[0] as usize] == out.pos[i0 as usize] {
                     continue;
                 }
                 let rev: Vec<u32> = ring.iter().rev().copied().collect();
                 rings.insert(((e.a, e.b), v), rev);
                 continue;
             }
-            let p0 = chain[&(e.r0, v)][0];
-            let p1 = chain[&(e.r1, v)][0];
+            let p0 = chain[&(g0, v)][0];
+            let p1 = chain[&(g1, v)][0];
             let mut ring = vec![i0];
             if i0 == i1 {
                 // the tip of a stop: every line of the strip ends in one point
                 rings.insert(((e.a, e.b), v), vec![i0; segs + 1]);
                 continue;
             }
+            if let Some(got) = shared.get(&(i0.min(i1), i0.max(i1))) {
+                let got = if got[0] == i0 { got.clone() } else { got.iter().rev().copied().collect() };
+                rings.insert(((e.a, e.b), v), got);
+                continue;
+            }
             for k in 1..segs {
-                let p = arc_point(p0, p1, n0, n1, k as f64 / segs as f64);
+                let p = arc_point(p0, p1, corner_n[&(g0, v)], corner_n[&(g1, v)], k as f64 / segs as f64);
                 out.pos.push(p);
                 ring.push((out.pos.len() - 1) as u32);
             }
             ring.push(i1);
+            if many(&i0) || many(&i1) {
+                shared.insert((i0.min(i1), i0.max(i1)), ring.clone());
+            }
             rings.insert(((e.a, e.b), v), ring);
         }
         let ra = rings[&((e.a, e.b), e.a)].clone();
@@ -838,12 +1046,28 @@ fn cut(
             let ids = [(e.a, e.b), (e.b, e.a)].into_iter().filter_map(|k| side.get(&k).copied());
             claims.push((first, o.made(ids)));
         }
-        for k in 0..ra.len() - 1 {
+        let l = ra.len() - 1;
+        // where the outline goes over the lines of a curved wall, the strip has a point too
+        let over = |a: u32, b: u32| -> Vec<u32> {
+            let got = sheets.as_ref().and_then(|(_, off)| off.over.get(&(a, b)));
+            got.map_or(Vec::new(), |ids| ids.iter().map(|i| *i as u32).collect())
+        };
+        let (first_side, last_side) = (over(e.a, e.b), over(e.b, e.a));
+        let mut fans = Vec::new();
+        for k in 0..l {
             // WINDING, verified on the measured cube: `r0` traverses a -> b with
             // its interior on the left, so the strip runs r1-side first.
-            emit_poly(&mut out, &[ra[k + 1], rb[k + 1], rb[k], ra[k]]);
+            let low = if k == 0 { &first_side[..] } else { &[] };
+            let high = if k == l - 1 { &last_side[..] } else { &[] };
+            if low.is_empty() && high.is_empty() {
+                emit_poly(&mut out, &[ra[k + 1], rb[k + 1], rb[k], ra[k]]);
+                continue;
+            }
+            // both sides from `b` to `a`
+            let near: Vec<u32> = [&[rb[k]][..], &low.iter().rev().copied().collect::<Vec<_>>(), &[ra[k]]].concat();
+            let far: Vec<u32> = [&[rb[k + 1]][..], high, &[ra[k + 1]]].concat();
+            fans.extend(emit_band(&mut out, &near, &far).into_iter().map(|(t, p)| (k, t, p)));
         }
-        let l = ra.len() - 1;
         if ra[0] == ra[l] || rb[0] == rb[l] {
             continue; // a stop is no band, so its facets are shaded as a corner is
         }
@@ -851,6 +1075,7 @@ fn cut(
             tris: first..out.tris.len(),
             loop_: [ra[l], rb[l], rb[0], ra[0]],
             cuts: (0..l).map(|k| [ra[k + 1], rb[k + 1], rb[k], ra[k]]).collect(),
+            fans,
             n0,
             n1,
         });
@@ -865,20 +1090,31 @@ fn cut(
         if merged.contains_key(&v) {
             continue;
         }
+        if let Some((s, off)) = balls.filter(|(s, _)| s.corners.pivots.contains_key(&v) || s.corners.feet.contains_key(&v)) {
+            if let Some(o) = owners {
+                claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+            }
+            let work = ball::Work { s, off, rings: &rings, segs, size: extent(m) };
+            if work.fill(&mut out, v).is_none() {
+                return Ok(None);
+            }
+            continue;
+        }
         let mut lp: Vec<u32> = Vec::new();
         let mut planes: Vec<(Vec3, f64)> = Vec::new();
         for &ci in cyc.iter() {
             let c = &corners[ci];
-            let reg = &r.regions[c.region as usize];
-            planes.push((reg.normal, reg.d));
+            planes.push((c.n, if sheets.is_some() { dot(c.n, c.pt) } else { r.regions[c.region as usize].d }));
             push_unique(&mut lp, at!(c.region, v));
+            let between = sheets.as_ref().and_then(|(_, off)| off.chord.get(&(c.prev, c.v)));
+            between.into_iter().flatten().for_each(|&i| push_unique(&mut lp, i as u32));
             if let Some(&t1) = tail.get(&(c.region, v)) {
                 push_unique(&mut lp, t1);
             }
             if let Some(ring) = rings.get(&(ekey(v, c.next), v)) {
                 let ring = ring.clone();
-                let head = at!(c.region, v);
-                let mid: Vec<u32> = if ring.first() == Some(&head) {
+                let head = tail.get(&(c.region, v)).copied().unwrap_or(at!(c.region, v));
+                let mid: Vec<u32> = if out.pos[ring[0] as usize] == out.pos[head as usize] {
                     ring[1..ring.len() - 1].to_vec()
                 } else {
                     ring[1..ring.len() - 1].iter().rev().copied().collect()
@@ -894,29 +1130,39 @@ fn cut(
         if lp.len() < 3 {
             continue;
         }
-        let mut nsum = [0.0, 0.0, 0.0];
-        for (n, _) in &planes {
-            nsum = add(nsum, *n);
-        }
-        let mut newell = [0.0, 0.0, 0.0];
-        for k in 0..lp.len() {
-            newell = add(
-                newell,
-                cross(out.pos[lp[k] as usize], out.pos[lp[(k + 1) % lp.len()] as usize]),
-            );
-        }
-        if dot(newell, nsum) < 0.0 {
-            lp.reverse();
-        }
+        // The walk goes from region to region over the NEXT edge of each corner, so it goes
+        // round the vertex clockwise, seen from outside, and the face that fills the hole goes
+        // the other way. The mean normal of the regions does not say it: where ONE cut ends at
+        // a corner that sticks out, that face looks against it (AF-469).
+        lp.reverse();
         if let Some(o) = owners {
             claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+        }
+        // where a cut ends at an edge that stays sharp, the fill is the flat end of the cut
+        let ends_here = sheets.as_ref().is_some_and(|(_, off)| cyc.iter().any(|&ci| off.chord.contains_key(&(corners[ci].prev, v))));
+        if ends_here {
+            let mut lp = lp.clone();
+            lp.dedup_by(|a, b| out.pos[*a as usize] == out.pos[*b as usize]);
+            if out.pos[lp[0] as usize] == out.pos[lp[lp.len() - 1] as usize] {
+                lp.pop();
+            }
+            if lp.len() < 3 {
+                continue;
+            }
+            let pts: Vec<Vec3> = lp.iter().map(|&i| out.pos[i as usize]).collect();
+            let turn = (1..pts.len() - 1).map(|k| cross(sub(pts[k], pts[0]), sub(pts[k + 1], pts[0])));
+            let n = unit(turn.fold([0.0; 3], add));
+            let fill = if boundary_is_simple(&[pts], n) { triangulate_face(&out.pos, &[lp], n) } else { None };
+            if let Some(fill) = fill {
+                out.tris.extend(fill);
+                continue;
+            }
         }
         if segs > 1 {
             // all the edges are cut: the ring is one arc of `segs` steps for each of them
             let tips: Vec<(u32, Vec3)> = cyc
                 .iter()
-                .map(|&ci| corners[ci].region)
-                .map(|g| (at!(g, v), r.regions[g as usize].normal))
+                .map(|&ci| (at!(corners[ci].region, v), corners[ci].n))
                 .collect();
             let tip = |i: &u32| tips.iter().find(|t| t.0 == *i);
             let whole = lp.len() == cyc.len() * segs;
@@ -939,7 +1185,7 @@ fn cut(
     // solid's inner skin has to stay wound INWARD so that it subtracts. Every
     // face this module emits is already wound explicitly: a region's triangles
     // inherit the input's winding through the substitution, and the strips and
-    // the corner fills take their side from the region normals. The whole
+    // the corner fills take their side from the walk around the vertex. The whole
     // corpus grades identically either way, so this is an invariant held on
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
@@ -952,12 +1198,24 @@ fn cut(
         }
         out.set_prov(prov);
     }
+    // the walls on both sides of an edge that stays have the same point on it, under two names
+    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty() || !s.corners.soft.is_empty()) {
+        let mut first: HashMap<[u64; 3], u32> = HashMap::new();
+        let same: Vec<u32> = (0..off.nodes.len() as u32).map(|i| *first.entry(bits(out.pos[i as usize])).or_insert(i)).collect();
+        out.tris.iter_mut().flatten().for_each(|v| *v = *same.get(*v as usize).unwrap_or(v));
+    }
     // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
     // together, or the rounding of a later turn makes its triangles cross (AF-424).
     if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
         out = joined;
     }
-    Ok((!whole_width || !is_closed(whole) || is_closed(&out)).then_some(out))
+    if way == Way::Balls && ball::folded(&out, first_new, extent(m)) {
+        return Ok(None);
+    }
+    if is_closed(whole) && !is_closed(&out) {
+        return if whole_width { Ok(None) } else { Err(OPENED.into()) };
+    }
+    Ok(Some(out))
 }
 
 /// True when each edge of `m` has one triangle on each side.
@@ -1085,6 +1343,53 @@ fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     Some(out)
 }
 
+/// `m` without its needles, or `None` when it has none. A needle is a triangle whose third point
+/// lies on its longest edge, to the rounding of the kernel ([`NOISE_EDGE`]). Its normal is noise,
+/// so each of its edges can look sharp. The neighbour over the longest edge takes the point.
+pub(crate) fn flip_needles(m: &Mesh) -> Option<Mesh> {
+    let (eps, len) = (NOISE_EDGE * extent(m), |a: u32, b: u32| norm(sub(m.pos[a as usize], m.pos[b as usize])));
+    // the corner opposite the longest edge, where it lies between the ends of that edge
+    let needle = |t: &[u32; 3]| {
+        let k = (0..3).max_by(|&i, &j| len(t[(i + 1) % 3], t[(i + 2) % 3]).total_cmp(&len(t[(j + 1) % 3], t[(j + 2) % 3])))?;
+        let [a, b, c] = [t[(k + 1) % 3], t[(k + 2) % 3], t[k]].map(|v| m.pos[v as usize]);
+        let (d, l) = (unit(sub(b, a)), norm(sub(b, a)));
+        let along = dot(sub(c, a), d);
+        (norm(cross(d, sub(c, a))) <= eps && along > 0.0 && along < l).then_some(k)
+    };
+    let mut tris: Vec<([u32; 3], usize)> = m.tris.iter().copied().zip(0..).collect();
+    let mut found = false;
+    // a needle can lie on a needle, so go on until no one is left
+    for _ in 0..64 {
+        let side: HashMap<(u32, u32), usize> =
+            tris.iter().enumerate().flat_map(|(i, (t, _))| (0..3).map(move |k| ((t[k], t[(k + 1) % 3]), i))).collect();
+        let (mut busy, mut more) = (vec![false; tris.len()], false);
+        for i in 0..tris.len() {
+            let t = tris[i].0;
+            let Some(k) = needle(&t).filter(|_| !busy[i]) else { continue };
+            let (a, b, c) = (t[(k + 1) % 3], t[(k + 2) % 3], t[k]);
+            let Some(&j) = side.get(&(b, a)).filter(|&&j| !busy[j] && needle(&tris[j].0).is_none()) else { continue };
+            let u = tris[j].0;
+            let far = u[(0..3).find(|&x| u[x] != a && u[x] != b)?];
+            if side.contains_key(&(far, c)) || side.contains_key(&(c, far)) {
+                continue;
+            }
+            // `b → a → far` becomes `b → c → far` and `c → a → far`
+            (tris[i], tris[j]) = (([b, c, far], tris[j].1), ([c, a, far], tris[j].1));
+            (busy[i], busy[j], more, found) = (true, true, true, true);
+        }
+        if !more {
+            break;
+        }
+    }
+    let mut out = Mesh::new();
+    out.pos = m.pos.clone();
+    out.field = m.field.clone();
+    for (t, i) in tris {
+        out.push_tri_from(t, m, i);
+    }
+    found.then_some(out)
+}
+
 thread_local! {
     /// The worst cut that folds a face since the last [`take_wide_cut`].
     static WIDE_CUT: std::cell::Cell<Option<WideCut>> = const { std::cell::Cell::new(None) };
@@ -1119,7 +1424,8 @@ pub(crate) struct NarrowCut {
     pub built: f64,
     /// The edge that sets the limit is a facet of a curve.
     pub facet: bool,
-    /// The middle of that edge, in the frame of the part, and its length.
+    /// The middle of that edge, in the frame of the part, and its length. The length is 0 where a
+    /// wall has no room, and `at` is not a number when the place is not known.
     pub at: Vec3,
     pub long: f64,
 }
@@ -1727,6 +2033,7 @@ fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<
                     prev,
                     next,
                     pt,
+                    n: reg.normal,
                     bev_prev: bp,
                     bev_next: bn,
                 });
@@ -1761,6 +2068,34 @@ fn emit_poly(out: &mut Mesh, loop_: &[u32]) {
     if lp.len() >= 3 {
         out.face(&lp);
     }
+}
+
+/// Fill the band between two chains of points that go the same way, with the outside on the left
+/// of `near`. The triangles follow the chains, so each point of one side goes to the points of
+/// the other side at the same part of the way. Return each triangle, with that part for each of
+/// its points.
+fn emit_band(out: &mut Mesh, near: &[u32], far: &[u32]) -> Vec<([u32; 3], [f64; 3])> {
+    let part = |c: &[u32]| -> Vec<f64> {
+        let mut at = vec![0.0];
+        for p in c.windows(2) {
+            at.push(at[at.len() - 1] + norm(sub(out.pos[p[1] as usize], out.pos[p[0] as usize])));
+        }
+        let all = at[at.len() - 1].max(1e-300);
+        at.iter().map(|x| x / all).collect()
+    };
+    let (p, q) = (part(near), part(far));
+    let (mut i, mut j, mut made) = (0, 0, Vec::new());
+    while i + 1 < near.len() || j + 1 < far.len() {
+        let step_near = j + 1 == far.len() || (i + 1 < near.len() && p[i + 1] <= q[j + 1]);
+        let t = if step_near { [near[i], near[i + 1], far[j]] } else { [near[i], far[j + 1], far[j]] };
+        let at = if step_near { [p[i], p[i + 1], q[j]] } else { [p[i], q[j + 1], q[j]] };
+        if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
+            out.tris.push(t);
+            made.push((t, at));
+        }
+        if step_near { i += 1 } else { j += 1 }
+    }
+    made
 }
 
 /// The profile at a corner `v` where TWO cut edges meet and each other edge stays sharp. It
@@ -2060,18 +2395,20 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], segs: usize, at: impl Fn(usize, f64, 
 /// 3e-4 of `w³`.
 const PULL: f64 = 0.48;
 
+/// The way between two directions, along the great circle.
+fn slerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+    let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
+    if angle < 1e-9 {
+        return a;
+    }
+    let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
+    muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
+}
+
 /// The directions of a ball corner. Block `i` goes from the corner point `i` of the ring to the
 /// middle of the arc after it (`u = 1`), of the arc before it (`v = 1`), and to `apex`.
 fn ball_patch(dirs: &[Vec3], apex: Vec3, segs: usize) -> impl Fn(usize, f64, f64) -> Vec3 {
     let n = dirs.len() / segs;
-    let slerp = |a: Vec3, b: Vec3, t: f64| {
-        let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
-        if angle < 1e-9 {
-            return a;
-        }
-        let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
-        muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
-    };
     let pull = |s: f64| s * (1.0 + PULL * (1.0 - s));
     let tip: Vec<Vec3> = (0..n).map(|i| dirs[i * segs]).collect();
     let mid: Vec<Vec3> = (0..n).map(|i| slerp(tip[i], tip[(i + 1) % n], 0.5)).collect();
@@ -2331,7 +2668,7 @@ mod tests {
         assert!(m.tris.len() > 12, "the chamfer adds triangles");
         assert_eq!(
             (0..m.tris.len())
-                .filter(|&i| m.prov_of(i) == crate::realize::PROV_UNSET)
+                .filter(|&i| m.prov_of(i) == crate::mesh::PROV_UNSET)
                 .count(),
             m.tris.len() - 12
         );

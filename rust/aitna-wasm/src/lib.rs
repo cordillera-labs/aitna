@@ -16,7 +16,7 @@ mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use realize::{
-    merge_glb_native, pieces_glb_native, realize_glb_native, MergeLevel, MergedGlb,
+    pieces_glb_native, realize_glb_native, Details, MergeLevel, MergedGlb,
 };
 pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
 

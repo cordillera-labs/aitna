@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:bd3a842a13e08a44c5729ae02a0874700356c5b8c5c5bf1441e6d537397df953",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bd3a842a13e08a44c5729ae02a0874700356c5b8c5c5bf1441e6d537397df953",
+  "rel": "aitna/eval/programs/chalice.aitna"
+}

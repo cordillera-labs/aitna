@@ -116,6 +116,7 @@ HEADS = {
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
     "bounds": (_S, "s", "", "", _PART, {}),
+    "length": ("", "segment((0, 0, 0), (0, 0, 1))", "", "", "part body = cube({e})", {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),
@@ -254,7 +255,10 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static SORT_ALIASES: &[(&str, &str)] = &["]
     rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.SORT_ALIASES.items())]
     rows += ["];", ""]
-    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
+    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("RESIZES", vocab.RESIZES),
+                        ("RESIZES_FLAT", vocab.RESIZES_FLAT), ("RESHAPES_FLAT", vocab.RESHAPES_FLAT),
+                        ("PLACE_HEADS", vocab.PLACE_HEADS),
+                        ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
         rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
                  f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
     codes = sorted({c for cs in vocab.CODES.values() for c in cs})
@@ -385,7 +389,7 @@ def cases():
                 [n for n in named if n.split(":")[0] not in one_of] + ([f"{when}: 0.5"] if when else []),
                 kept))})
 
-        # an animated value in each place that takes a number: does it go into the mesh?
+        # an animated value in each place that takes a number: does it change the triangles?
         def animated(name, builds, *call, piped=False):
             top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)
             out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
@@ -401,7 +405,8 @@ def cases():
         for piped in (False, True) if pos and head not in NO_PIPE else (False,):
             for i, p in enumerate(pos):
                 if _with_g(p) and not (piped and i == 0):
-                    animated(f"operand {i}", vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS,
+                    animated(f"operand {i}", (vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS)
+                             and not vocab.resizes(head, i),
                              pos[:i] + [_with_g(p)] + pos[i + 1:], named, clause, piped=piped)
         if head in MORE:               # one more operand is read, or refused beside a list
             before, one, other = MORE[head]
@@ -430,7 +435,8 @@ def cases():
                     tail = [f"{names[i]}: {p}" for i, p in enumerate(pos) if i > at]
                     args = (pos[:at], [f"{name}: {v}"] + tail + keep)
                 if v is g:
-                    animated(name, vocab.builds_mesh(head, name), *args, clause)
+                    animated(name, vocab.builds_mesh(head, name) and not vocab.resizes(head, name), *args,
+                             clause)
                 else:
                     srcs.append(prog(_call(head, *args, clause)))
             out.append({"head": head, "kind": "reads", "name": name, "src": srcs[0],

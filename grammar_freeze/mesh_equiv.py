@@ -263,7 +263,6 @@ a stale one is refused with exit 2, for the reason that file documents.
 """
 from __future__ import annotations
 
-import contextlib
 import glob
 import json
 import math
@@ -274,12 +273,15 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from grammar_freeze import corpus                        # noqa: E402
 
 # Every asset the differential covers — the real-asset set, the same corpus
 # `ir_equiv` grades.
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "mesh_equiv")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "mesh_equiv"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "mesh_equiv_baseline.json")
@@ -356,6 +358,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_2', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_3', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_4', 'probe_dist'): _BEV_R1,
+    # the body of `lib/turret`
+    ('aitna/eval/programs/ready_made_probe.aitna', 'sentry__body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
@@ -363,12 +367,19 @@ _BEVEL_WAVE = {
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
+
+# The reference is wrong and the port is right (RESEARCH, "Blender opens the hull of `spaceship_patrol`").
+_BEV_OPEN = ("Blender's bevel leaves the solid open where a corner of the hexagon is on the seam to a cone. "
+             "The port has a closed solid with volume 0.36751, and before the turn of the polygon "
+             "the reference had that volume too")
+KNOWN_DIVERGENCES.update({
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', _m): _BEV_OPEN
+    for _m in ('aabb', 'volume', 'closed', 'euler', 'probe_dist')})
 
 # AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
 # chamfer along an inner edge of a flat face that a boolean returned as triangles.
@@ -490,6 +501,13 @@ for _p, _r in _SLIVER.items():
     for _m in ("closed", "euler"):
         KNOWN_DIVERGENCES[('aitna/gallery/strike_craft.aitna', _p, _m)] = _r
 
+# A cutter of many small leaves that ends flush with the top of a plate (2026-12-31).
+_FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush with the plate, and says nothing (RESEARCH, "
+              "\"Blender's exact solver drops faces on some placements\"). The volume of the port is that of the plate less the "
+              "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
+for _m in ("volume", "components", "closed", "euler"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
+
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")
@@ -530,19 +548,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
-
-
-@contextlib.contextmanager
-def graded_root():
-    """A root with only the directories of `TARGET_GLOBS` and the library that they import, as
-    links, for a command that walks a tree. The repo holds four times as many programs: the
-    copies of the Rust tests, the examples of the IDE, the rounds of the evals."""
-    with tempfile.TemporaryDirectory(prefix="aitna_graded_") as root:
-        for home in (*(g.split("/**", 1)[0] for g in TARGET_GLOBS), "aitna/assets/lib"):
-            os.makedirs(os.path.dirname(os.path.join(root, home)), exist_ok=True)
-            os.symlink(os.path.join(REPO, home), os.path.join(root, home))
-        yield root
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files))
 
 
 def slug_of(rel: str) -> str:
@@ -1072,8 +1078,7 @@ def load_golden(rel: str) -> dict | None:
 
 def load_index() -> dict | None:
     try:
-        with open(INDEX_PATH) as fh:
-            return json.load(fh)
+        return corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         return None
 
@@ -1236,7 +1241,7 @@ BLENDER = os.environ.get("BLENDER", "blender")
 # `riveted_bulkhead`) legitimately takes minutes. The worker flushes one record
 # per asset, so "the output file has not grown for `_ASSET_STALL`" means the
 # asset in flight is genuinely stuck, and `remaining[0]` names it correctly.
-_ASSET_STALL = 900.0
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0      # a large model gets its time in the daily run
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — see `run_bake`
 
@@ -1405,10 +1410,10 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
     for r in ok:
         write_golden(r, recs[r])
     prune_orphan_goldens(set(ok))
-    _write_json(INDEX_PATH, index_doc(
+    corpus.write_index(INDEX_PATH, index_doc(
         assets=ok, ref_fail=ref_fail, partial=partial, no_shape=no_shape,
         blender=sorted({recs[r].get("blender", "?") for r in ok}),
-        input_hash=hashes))
+        input_hash=hashes), baked="all")
     print(f"\nwrote {len(ok)} goldens + index → "
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
@@ -1419,7 +1424,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         if os.path.basename(stale) == "index.json":
             continue
@@ -1511,7 +1516,7 @@ def filtered_index(idx: dict, rels: list[str]) -> dict:
     }
 
 
-def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
+def bake_changed(verbose: bool, dump_path: str | None = None, only: str | None = None) -> int:
     """`--bake-goldens --changed`: bake ONLY the assets whose input hash
     moved (or which have no index entry), write each golden as it lands,
     then REBUILD the index from the current enumeration — the commit point
@@ -1527,6 +1532,9 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
     old_members = (set(idx.get("assets", [])) | set(idx.get("ref_fail", {}))
                    | set(idx.get("partial", {})) | set(idx.get("no_shape", [])))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -1546,7 +1554,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
         apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         if dump_path:
@@ -1561,7 +1569,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
             apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(final["assets"]) )
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -1604,7 +1612,7 @@ def seed_cache() -> int:
                       | set(idx.get("partial", {}))
                       | set(idx.get("no_shape", []))) - keep)
     final["input_hash"] = stamp_hashes(rels)
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1622,26 +1630,11 @@ def rust_meshes_files(binary: str, rels: list[str],
                       ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """Like `rust_meshes`, but realizes ONLY `rels` (repo-relative paths) in
     ONE Rust invocation — `--incremental`'s escape from realizing the whole
-    corpus to re-grade one changed asset.
-
-    `cwd=REPO` so a relative `rel` resolves, and the envelope's own `"path"`
-    field comes back as that SAME relative string: the CLI echoes a FILE
-    argument verbatim (only a DIRECTORY argument gets `strip_prefix`-derived
-    relative paths — `rust/aitna-cli/src/main.rs::cmd_realize`), so this
-    matches every other `rel` key in this file without translation."""
+    corpus to re-grade one changed asset."""
     if not rels:
         return {}, {}, None
-    try:
-        out = subprocess.run([binary, "realize", "--json", *rels],
-                             cwd=REPO, capture_output=True, text=True,
-                             check=False, timeout=1800)
-    except (OSError, subprocess.TimeoutExpired) as ex:
-        return {}, {}, f"`aitna realize` did not run: {ex}"
-    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
-    if out.returncode != 0 and not lines:
-        why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
-        return {}, {}, f"the Rust CLI has no usable `realize` subcommand yet ({why})"
-    return parse_realize_ndjson(lines, ms_out)
+    with corpus.graded_root(rels) as root:
+        return rust_meshes(binary, root, ms_out)
 
 
 def rust_meshes(binary: str, root: str,
@@ -1707,8 +1700,9 @@ def parse_realize_ndjson(lines,
 
 
 # ================================================================== baseline ==
+# No gate counts its passes. Each golden is a pass, a skip or a fail, so the count follows from the goldens, and it
+# made two branches that each add a program conflict here.
 _GATED = (
-    ("pass", "up", "PASS"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail (assets)"),
@@ -1934,11 +1928,7 @@ def main(argv: list[str]) -> int:
         return seed_cache()
     if "--bake-goldens" in argv:
         if "--changed" in argv:
-            if only is not None:
-                print("--changed already bakes the minimal set; drop --only",
-                      file=sys.stderr)
-                return 2
-            return bake_changed(verbose, _opt(argv, "--dump-meshes"))
+            return bake_changed(verbose, _opt(argv, "--dump-meshes"), only)
         return bake_goldens(True, verbose, only, _opt(argv, "--dump-meshes"))
     if "--bake-check" in argv:
         return bake_goldens(False, verbose, only, _opt(argv, "--dump-meshes"))
@@ -2013,7 +2003,7 @@ def main(argv: list[str]) -> int:
                                                      binary, verbose, timing)
             ran_incremental = True
         else:
-            with graded_root() as root:
+            with corpus.graded_root(rels) as root:
                 r_meshes, r_errs, unavailable = rust_meshes(binary, root, ms_out)
     if not ran_incremental:
         timing = gate_timing.Table(ms_out)
@@ -2116,11 +2106,11 @@ def main(argv: list[str]) -> int:
               "Re-measure when the port lands — the pin should become "
               "unnecessary.")
 
-    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    stale_pins = sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - known_hits)
     if KNOWN_DIVERGENCES:
         print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
               f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
-        for (rel, part, metric), why in sorted(KNOWN_DIVERGENCES.items()):
+        for (rel, part, metric), why in sorted((k, KNOWN_DIVERGENCES[k]) for k in corpus.in_scope(KNOWN_DIVERGENCES, rels)):
             mark = ("observed" if (rel, part, metric) in known_hits
                     else "NOT OBSERVED (stale pin)")
             print(f"  [{mark}] {rel}::{part} {metric}\n      {why}")
@@ -2128,6 +2118,10 @@ def main(argv: list[str]) -> int:
     counts = {"pass": passes, "skip": len(skips), "fail": len(fails),
               "ref_fail": len(ref_fail), "partial": len(partial),
               "no_shape": len(no_shape), "no_golden": len(no_golden)}
+    if corpus.daily():
+        old = corpus.old_reference(INDEX_PATH, stamp_hashes(rels))
+        return corpus.daily_verdict("mesh", len(fails), corpus.gaps(skips, ref_fail, partial, no_golden) + old,
+                                    len(stale_pins))
     if update:
         old = load_baseline()
         if old is not None:

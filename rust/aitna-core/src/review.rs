@@ -82,19 +82,21 @@ use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{rest_part_worlds, Mesh};
+use crate::realize::Mesh;
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
 mod clash;
 mod coverage;
 mod detach;
+pub mod export;
 pub mod options;
 mod shapes;
 mod solids;
 pub use shapes::Shapes;
 use solids::{Measure, Solid};
 mod lean;
+mod sheet;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};
@@ -148,7 +150,7 @@ impl Tier {
         match self {
             Tier::Off | Tier::Standard => 0,
             Tier::Animation => 250_000,
-            Tier::Mechanism => 400_000,
+            Tier::Mechanism => 1_600_000,
         }
     }
 }
@@ -162,11 +164,13 @@ pub struct Options {
     pub clash_ceiling: Option<u64>,
     /// The samples of one loop of a geometry channel, for `W-DETACH`.
     pub detach_samples: usize,
+    /// One `I-REACH` for each pair, and not one with their number.
+    pub list_reach: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8 }
+        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8, list_reach: false }
     }
 }
 
@@ -217,6 +221,15 @@ pub struct Review {
     /// port declines to resolve. It excuses the `W-FINISH-*` codes on that
     /// asset and nothing else — the geometry codes read no finish.
     pub finish_errors: BTreeMap<String, String>,
+    /// The poses of `W-CLASH` that move two or more joints or params together, at the
+    /// `mechanism` tier. A clash between two of them has no row.
+    pub mixed_poses: usize,
+    /// The params with a range that move no joint, at the `mechanism` tier: each one had its
+    /// value in all poses.
+    pub not_moved: Vec<String>,
+    /// The pairs that overlap at rest, where the motion goes no deeper. `W-CLASH` measured them
+    /// against that overlap alone.
+    pub overlap_at_rest: Vec<[String; 2]>,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -288,6 +301,15 @@ impl Review {
         });
         if !self.breaks.is_empty() {
             out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
+        if self.mixed_poses > 0 {
+            out["mixed_poses"] = self.mixed_poses.into();
+        }
+        if !self.not_moved.is_empty() {
+            out["not_moved"] = self.not_moved.clone().into();
+        }
+        if !self.overlap_at_rest.is_empty() {
+            out["overlap_at_rest"] = serde_json::json!(self.overlap_at_rest);
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -368,31 +390,7 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
-/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
-pub(crate) fn rest_worlds(ir: &AssetIR) -> HashMap<String, crate::mat4::Mat4> {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            rail_turn: j.rail_turn,
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
-    let owner: HashMap<String, String> = ir
-        .parts
-        .iter()
-        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
-        .collect();
-    rest_part_worlds(&joints, &owner)
-}
+pub(crate) use crate::realize::{rest_worlds, vec3_or_zero};
 
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
@@ -529,14 +527,6 @@ fn has_no_object(geo: &serde_json::Value) -> bool {
         Some("Op" | "Smin" | "Bridge") => has_no_object(&geo["a"]) && has_no_object(&geo["b"]),
         _ => false,
     }
-}
-
-fn vec3_or_zero(v: &[f64]) -> Vec3 {
-    [
-        v.first().copied().unwrap_or(0.0),
-        v.get(1).copied().unwrap_or(0.0),
-        v.get(2).copied().unwrap_or(0.0),
-    ]
 }
 
 // ------------------------------------------------------------- SELF-CROSS --
@@ -1024,14 +1014,12 @@ struct Face {
 
 /// Every face of one world mesh, carrying its EXACT plane. A zero-area triangle
 /// has no plane and is dropped — see the section note.
-fn world_faces(mesh: &Mesh) -> Vec<Face> {
-    let mut out = Vec::with_capacity(mesh.tris.len());
-    for t in &mesh.tris {
-        let tri = [
-            mesh.pos[t[0] as usize],
-            mesh.pos[t[1] as usize],
-            mesh.pos[t[2] as usize],
-        ];
+fn world_faces(pos: &[Vec3], tris: &[[u32; 3]]) -> Vec<Face> {
+    let mut out = Vec::with_capacity(tris.len());
+    for t in tris {
+        // What a renderer reads: the GLB holds f32.
+        let at = |i: u32| pos[i as usize].map(|c| f64::from(c as f32));
+        let tri = [at(t[0]), at(t[1]), at(t[2])];
         let Some(key) = face_plane(&tri) else { continue };
         let c = [
             (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
@@ -1041,6 +1029,56 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
         out.push(Face { key, tri, c });
     }
     out
+}
+
+/// The triangles of each mesh whose plane can be the plane of a triangle of another mesh. An exact
+/// plane is slow, and few triangles share one, so [`world_faces`] then has little to do.
+///
+/// Each oriented plane `n · p = d` gives one number, `n · W + S d`. The interval round it holds the
+/// error of the arithmetic, so equal planes have intervals that meet. The test keeps each run of
+/// intervals with triangles of two meshes. A triangle narrower than `1e-7` of its length shows
+/// nothing, and it has no exact direction in `f64`, so the test drops it.
+fn shared_faces(meshes: &[(&[Vec3], Vec<[u32; 3]>)]) -> Vec<Vec<[u32; 3]>> {
+    // A fixed direction with no meaning of its own: clippy sees Euler's constant in it.
+    #[allow(clippy::approx_constant)]
+    const W: Vec3 = [0.739_085_133, 1.202_056_903, 0.577_215_665];
+    const S: f64 = 0.915_965_594;
+    let mut spans: Vec<(f64, f64, usize, usize)> = Vec::new();
+    for (m, (pos, tris)) in meshes.iter().enumerate() {
+        for (k, t) in tris.iter().enumerate() {
+            // the corners that `world_faces` reads
+            let [a, b, c] = t.map(|i| pos[i as usize].map(|x| f64::from(x as f32)));
+            let (u, v) = (sub(b, a), sub(c, a));
+            let n = cross(u, v);
+            let (len, sides) = (dot(n, n).sqrt(), (dot(u, u) * dot(v, v)).sqrt());
+            if len <= 1e-7 * sides {
+                continue;
+            }
+            let n = n.map(|x| x / len);
+            let far = 1.0 + a.iter().map(|x| x.abs()).sum::<f64>();
+            let (at, off) = (dot(n, W) + S * dot(n, a), 64.0 * f64::EPSILON * far * (1.0 + sides / len));
+            spans.push((at - off, at + off, m, k));
+        }
+    }
+    spans.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.2, a.3).cmp(&(b.2, b.3))));
+    let mut keep: Vec<Vec<usize>> = vec![Vec::new(); meshes.len()];
+    let mut from = 0;
+    while from < spans.len() {
+        let (mut to, mut end) = (from + 1, spans[from].1);
+        while to < spans.len() && spans[to].0 <= end {
+            end = end.max(spans[to].1);
+            to += 1;
+        }
+        let run = &spans[from..to];
+        if run.iter().any(|s| s.2 != run[0].2) {
+            run.iter().for_each(|s| keep[s.2].push(s.3));
+        }
+        from = to;
+    }
+    for k in &mut keep {
+        k.sort_unstable();
+    }
+    keep.iter().zip(meshes).map(|(k, m)| k.iter().map(|&i| m.1[i]).collect()).collect()
 }
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:
@@ -1117,9 +1155,15 @@ fn inside(solid: &Island, p: Vec3) -> bool {
 
 /// `W-ZFIGHT` — both faces of the rule. Returns the advisories in no particular
 /// order; the driver sorts.
-fn zfight_advisories(parts: &[(String, Mesh)], solids: &[Arc<Solid>]) -> Vec<Advisory> {
-    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(m)).collect();
-    let mut out = cross_part_zfight(parts, &faces, solids);
+/// `advice` gives the last sentence of a row, for the parts at two indices, the normal of
+/// the shared plane and its area ([`sheet::advice`]).
+fn zfight_advisories(
+    parts: &[(String, Mesh)],
+    solids: &[Arc<Solid>],
+    advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
+) -> Vec<Advisory> {
+    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(&m.pos, &m.tris)).collect();
+    let mut out = cross_part_zfight(parts, &faces, solids, advice, &|_, _, _| true);
     out.extend(doubled_face_advisories(parts, &faces, solids));
     out
 }
@@ -1138,6 +1182,8 @@ fn cross_part_zfight(
     parts: &[(String, Mesh)],
     faces: &[Vec<Face>],
     solids: &[Arc<Solid>],
+    advice: &dyn Fn(usize, usize, Vec3, f64) -> Option<String>,
+    asked: &dyn Fn(usize, usize, &PlaneKey) -> bool,
 ) -> Vec<Advisory> {
     // Grouped by the EXACT plane, then by part. `BTreeMap` rather than a hash
     // map so the walk is deterministic — the verdict is a SET and does not
@@ -1163,7 +1209,7 @@ fn cross_part_zfight(
         let owners: Vec<usize> = by_part.keys().copied().collect();
         for (i, &pa) in owners.iter().enumerate() {
             for &pb in &owners[i + 1..] {
-                if seen.contains(&(pa, pb)) {
+                if seen.contains(&(pa, pb)) || !asked(pa, pb, key) {
                     continue;
                 }
                 let Some((probes, area)) =
@@ -1180,6 +1226,9 @@ fn cross_part_zfight(
                 let (a, b) = (&parts[pa].0, &parts[pb].0);
                 let mut pair = [a.clone(), b.clone()];
                 pair.sort();
+                let remedy = advice(pa, pb, n, area).unwrap_or_else(|| {
+                    "Offset one by a hair, merge them, or trim with a boolean.".into()
+                });
                 let off = n[0] * hit[0] + n[1] * hit[1] + n[2] * hit[2];
                 out.push(Advisory {
                     code: "W-ZFIGHT".into(),
@@ -1187,8 +1236,7 @@ fn cross_part_zfight(
                     msg: format!(
                         "parts '{}' and '{}' have coincident coplanar faces exposed to \
                          view — they will z-fight. The shared plane faces ({:.3}, {:.3}, \
-                         {:.3}) at offset {:.4}, over {:.5} of shared area. Offset one by \
-                         a hair, merge them, or trim with a boolean.",
+                         {:.3}) at offset {:.4}, over {:.5} of shared area. {remedy}",
                         pair[0], pair[1], n[0], n[1], n[2], off, area
                     ),
                 });
@@ -1364,10 +1412,17 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
     let crate::bevel::NarrowCut { asked, built, facet, at, long } = cut;
     let (da, db, dl) = (digits(asked), digits(built), digits(long));
     let built = down(built);
-    let at = place(at);
+    let limit = match long {
+        0.0 => format!("the face at {} has no room for more", place(at)),
+        x if x.is_nan() => "a face has no room for more".into(),
+        _ => format!("the edge at {} is only {long:.dl$} long", place(at)),
+    };
     let why = if facet {
         "The cut stops at the end of one facet of a curve. The kernel causes this limit, so a \
          wider cut can fit. See first if the part is thick enough there for the width."
+    } else if long == 0.0 || long.is_nan() {
+        "A wider cut folds that face. Write the width that is built, make the part thicker there, \
+         or make the hole or the join after the cut."
     } else {
         "A wider cut makes a face or an edge of the part vanish. Write the width that is built, \
          or make the part thicker."
@@ -1377,8 +1432,7 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         parts: vec![part.to_string()],
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
-             {built:.db$} wide: the edge at {at} is only {long:.dl$} long. All edges of \
-             one cut share the smallest width. {why}"
+             {built:.db$} wide: {limit}. All edges of one cut share the smallest width. {why}"
         ),
     }
 }
@@ -2809,21 +2863,46 @@ fn finish_advisories(
     parts: &[(String, Mesh)],
     locals: &[(usize, Mesh)],
 ) -> FinishReview {
+    if locals.len() != parts.len() {
+        return FinishReview { advisories: Vec::new(), errors: BTreeMap::new(), components: Vec::new() };
+    }
+    let parts: Vec<Finished> = parts
+        .iter()
+        .zip(locals)
+        .map(|((name, _), (at, mesh))| Finished { name, geo: &ir.parts[*at].geo, mesh })
+        .collect();
+    finish_rows(ir, &parts, false)
+}
+
+/// A part in its own frame, as the finish pass reads it.
+pub struct Finished<'a> {
+    pub name: &'a str,
+    pub geo: &'a serde_json::Value,
+    pub mesh: &'a Mesh,
+}
+
+/// The `W-FINISH-EMPTY` rows of the flat marks of `ir`: an export says that a mark is not in the
+/// file (AF-463).
+pub fn lost_marks(ir: &AssetIR, parts: &[Finished<'_>]) -> Vec<Advisory> {
+    finish_rows(ir, parts, true).advisories
+}
+
+fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> FinishReview {
     use crate::finish::{export_name, resolve, PartGeo, Selector};
 
     let mut out = Vec::new();
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
     let mut comps: Vec<(String, usize)> = Vec::new();
-    if ir.finishes.is_empty() || locals.len() != parts.len() {
+    if ir.finishes.is_empty() {
         return FinishReview { advisories: out, errors: errs, components: comps };
     }
-    let geos: Vec<PartGeo> = locals.iter().map(|(ix, _)| PartGeo::new(&ir.parts[*ix].geo)).collect();
+    let geos: Vec<PartGeo> = parts.iter().map(|p| PartGeo::new(p.geo)).collect();
     // `owned`: the named object, every namespaced copy under it, or — with no
     // owner named — every part. The reference's `apply_finishes::owned`.
     let index: HashMap<&str, usize> = parts
         .iter()
         .enumerate()
-        .map(|(i, (n, _))| (n.as_str(), i))
+        .map(|(i, p)| (p.name, i))
         .collect();
     let owned = |name: Option<&str>| -> Vec<usize> {
         match name {
@@ -2835,7 +2914,7 @@ fn finish_advisories(
                 }
                 let pre = format!("{n}__");
                 (0..parts.len())
-                    .filter(|&i| parts[i].0.starts_with(&pre))
+                    .filter(|&i| parts[i].name.starts_with(&pre))
                     .collect()
             }
         }
@@ -2872,16 +2951,17 @@ fn finish_advisories(
             .unwrap_or(kind)
             .to_string();
         let decal = sel.get("decal").filter(|d| !d.is_null());
+        if marks_only && decal.is_none() {
+            continue;
+        }
+        let marks = decal.and_then(|d| crate::decal::Decal::read(d, &serde_json::Value::Null));
 
         for i in targets {
-            let mesh = &locals[i].1;
-            let copies = crate::finish::copy_of(&parts[i].0, &ir.parts[locals[i].0].geo, mesh, owner);
-            let each = crate::finish::planar_of_list(f, &copies, mesh);
-            let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
+            let mesh = parts[i].mesh;
+            let idxs = match resolve(mesh, &geos[i], kind, &selector) {
                 Ok(v) => v,
                 Err(why) => {
-                    errs.entry(parts[i].0.clone()).or_insert(why);
+                    errs.entry(parts[i].name.to_string()).or_insert(why);
                     refused = true;
                     continue;
                 }
@@ -2890,14 +2970,14 @@ fn finish_advisories(
                 continue;
             }
             if decal.is_some() {
-                // a flush decal is never an empty match. A layout with no copy paints nothing,
-                // and its author said so.
-                painted += idxs.len();
+                // A layout with no copy paints nothing, and its author said so.
+                if marks.as_ref().is_none_or(|d| d.touches(mesh, &idxs)) {
+                    painted += idxs.len();
+                }
                 continue;
             }
-            // a list means the face of each copy, so more than one face is no surprise
-            if subkind == "planarplane" && !of_list {
-                ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
+            if subkind == "planarplane" {
+                ambiguous = ambiguous.max(face_components(mesh, &idxs));
             }
             painted += idxs.len();
         }
@@ -2913,7 +2993,7 @@ fn finish_advisories(
         let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
         if named.len() > 1 {
             // a run of copies has the name of the array and the part, `bank__body`
-            sub = without_copy_index(&named[0]);
+            sub = without_copy_index(&sel["of"].as_str().map_or_else(|| named[0].clone(), export_name));
         }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
@@ -2932,6 +3012,17 @@ fn finish_advisories(
             });
         }
         if painted == 0 {
+            if decal.is_some() {
+                out.push(Advisory {
+                    code: "W-FINISH-EMPTY".into(),
+                    parts: named.clone(),
+                    msg: format!(
+                        "the mark on '{place}' lies on no face, so it painted nothing — its place \
+                         is off the face, or a boolean cut that face away"
+                    ),
+                });
+                continue;
+            }
             let hint = match subkind.as_str() {
                 "normal" | "planarplane" => {
                     " — a normal that matches no face is usually OFF-AXIS (e.g. (1,1,0) \
@@ -2971,17 +3062,24 @@ fn without_copy_index(name: &str) -> String {
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
 /// owner only, and no owner comes two times (a second finish on the same faces starts again at
-/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
+/// the first copy). The copies of a run differ in the direction too, and their selector then
+/// names the target of the finish in `of` (AF-235). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let of = |f: &'f serde_json::Value| {
+        f["target"][2]["of"].as_str().map(|o| without_copy_index(&crate::finish::export_name(o)))
+    };
     let bare = |f: &'f serde_json::Value| {
         let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
         let bare = without_copy_index(&own);
         (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
     };
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
-        bare(a).is_some_and(|n| Some(n) == bare(b))
-            && a["target"][2] == b["target"][2]
+        let one = match (of(a), of(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => bare(a).is_some_and(|n| Some(n) == bare(b)) && a["target"][2] == b["target"][2],
+        };
+        one
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
@@ -3117,7 +3215,10 @@ pub fn review_with(
         tier,
     ));
     advisories.extend(seat_advisories(ir, &rotor_locals, tier));
-    advisories.extend(zfight_advisories(&parts, &solids));
+    advisories.extend(zfight_advisories(&parts, &solids, &|a, b, n, area| {
+        let part = |i: usize| (parts[i].0.as_str(), &parts[i].1);
+        sheet::advice(part(a), part(b), n, area, ir, motion)
+    }));
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir, shapes));
     advisories.extend(rail_scale_advisories(ir));
@@ -3171,9 +3272,11 @@ pub fn review_with(
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
             out.not_run.extend(clash::open_domains(ir));
+            out.not_moved = clash::held(ir);
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
+                out.mixed_poses = plan.mixed;
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let mut swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 // `W-LEAN` names the correction, so it goes before a clash of the rest pose.
@@ -3185,7 +3288,13 @@ pub fn review_with(
                 advisories.extend(leaning);
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
+                let told = swept.hits.iter().map(|c| c.parts.clone()).chain(swept.refused.iter().cloned()).collect();
+                if let Some(more) = clash::reach(ir, &locals, &plan, &told, tier, ceiling, shapes) {
+                    advisories.extend(clash::reach_advisories(ir, &plan, &more.hits, opts.list_reach));
+                    out.not_run.extend(clash::refusal(more.refused, ceiling).map(|n| NotRun { code: "I-REACH".into(), ..n }));
+                }
                 out.clashes = swept.hits;
+                out.overlap_at_rest = swept.excused;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
                 out.not_run.extend(clash::unbuilt(&swept.failed));
             }
@@ -4256,6 +4365,51 @@ fn mul(a: Vec3, s: f64) -> Vec3 {
 mod tests {
     /// Dekker's remainder is the fused remainder, bit for bit, inside the range
     /// that [`two_product`] gives it, and the ends fall back.
+    /// [`shared_faces`] drops no triangle whose exact plane another mesh has.
+    #[test]
+    fn the_quick_plane_test_keeps_each_plane_that_two_meshes_share() {
+        let mut seed = 7u64;
+        let mut any = |lo: f64, hi: f64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            lo + (hi - lo) * ((seed >> 33) as f64 / (1u64 << 31) as f64)
+        };
+        // each mesh has triangles in planes `x + a y + b z = c` with short binary fractions, which
+        // `f32` holds exactly, and triangles with no rule
+        let mut mesh = |own: u32| {
+            let (mut pos, mut tris): (Vec<Vec3>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+            for k in 0..400u32 {
+                let far = [1.0, 64.0, 4096.0][k as usize % 3];
+                let plane = f64::from(k % 20 + if k % 2 == 0 { 0 } else { 100 * own });
+                for _ in 0..3 {
+                    let snap = |x: f64| (x * 16.0).round() / 16.0;
+                    let (y, z) = (snap(any(-far, far)), snap(any(-far, far)));
+                    let free = if k % 5 == 0 { any(0.0, 1.0) } else { 0.0 };
+                    pos.push([plane / 8.0 - 0.5 * y - 0.25 * z + free, y, z]);
+                }
+                tris.push([3 * k, 3 * k + 1, 3 * k + 2]);
+            }
+            (pos, tris)
+        };
+        let (a, b) = (mesh(1), mesh(2));
+        let keys = |m: &(Vec<Vec3>, Vec<[u32; 3]>)| -> Vec<Option<PlaneKey>> {
+            let corner = |i: u32| m.0[i as usize].map(|x| f64::from(x as f32));
+            m.1.iter().map(|t| face_plane(&t.map(corner))).collect()
+        };
+        let kept = shared_faces(&[(&a.0, a.1.clone()), (&b.0, b.1.clone())]);
+        let (ka, kb) = (keys(&a), keys(&b));
+        let mut both = 0;
+        for (m, mine, other, kept) in [(&a, &ka, &kb, &kept[0]), (&b, &kb, &ka, &kept[1])] {
+            for (t, key) in m.1.iter().zip(mine) {
+                if key.is_some() && other.contains(key) {
+                    both += 1;
+                    assert!(kept.contains(t), "{t:?}");
+                }
+            }
+            assert!(kept.len() < 300, "{} of 400 stay", kept.len());
+        }
+        assert!(both > 200, "{both}");
+    }
+
     #[test]
     fn two_product_matches_the_fused_remainder() {
         let mut x = 0.734_512_9_f64;
@@ -4396,7 +4550,7 @@ mod tests {
         let floor = bm_box([0.0, 0.0, 0.0], [2.0, 2.0, 0.1]);
         let stripe = bm_box([0.5, 0.5, 0.05], [1.5, 1.5, 0.1]);
         let parts = vec![("floor".to_string(), floor), ("stripe".to_string(), stripe)];
-        let out = zfight_advisories(&parts, &solids(&parts));
+        let out = zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "W-ZFIGHT");
         assert_eq!(out[0].parts, vec!["floor".to_string(), "stripe".to_string()]);
@@ -4413,7 +4567,7 @@ mod tests {
         let lower = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         let upper = bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0]);
         let parts = vec![("lower".to_string(), lower), ("upper".to_string(), upper)];
-        assert!(zfight_advisories(&parts, &solids(&parts)).is_empty());
+        assert!(zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None).is_empty());
     }
 
     #[test]
@@ -4423,7 +4577,7 @@ mod tests {
         // exposed.
         let doubled = concat(bm_box([0.0; 3], [1.0, 1.0, 1.0]), bm_box([0.0; 3], [1.0, 1.0, 1.0]));
         let parts = vec![("twin".to_string(), doubled)];
-        let out = zfight_advisories(&parts, &solids(&parts));
+        let out = zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].parts, vec!["twin".to_string()]);
     }
@@ -4431,7 +4585,7 @@ mod tests {
     #[test]
     fn one_body_alone_has_no_doubled_face() {
         let parts = vec![("solo".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        assert!(zfight_advisories(&parts, &solids(&parts)).is_empty());
+        assert!(zfight_advisories(&parts, &solids(&parts), &|_, _, _, _| None).is_empty());
     }
 
     #[test]
@@ -4613,7 +4767,7 @@ mod tests {
         let mut m = Mesh::new();
         m.pos = vec![a[0], a[1], a[2], b[0], b[1], b[2]];
         m.tris = vec![[0, 1, 2], [3, 4, 5]];
-        let fs = world_faces(&m);
+        let fs = world_faces(&m.pos, &m.tris);
         assert_eq!(fs.len(), 2);
         assert_eq!(fs[0].key, fs[1].key);
     }

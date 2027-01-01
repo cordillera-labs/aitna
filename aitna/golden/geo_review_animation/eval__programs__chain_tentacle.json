@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0135104,
+      "depth": 0.0148141,
       "parts": [
         "arm__0__link",
         "arm__1__link"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.021791,
+      "depth": 0.0232836,
       "parts": [
         "arm__1__link",
         "arm__2__link"
@@ -22,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.022692,
+      "depth": 0.0241073,
       "parts": [
         "arm__2__link",
         "arm__3__link"
@@ -32,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0160693,
+      "depth": 0.0176113,
       "parts": [
         "arm__3__link",
         "arm__4__link"

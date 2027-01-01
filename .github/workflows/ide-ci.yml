@@ -6,9 +6,11 @@ on:
       - 'ide/**'
       - 'rust/aitna-wasm/**'
       - 'rust/aitna-core/**'
+      - 'rust/aitna-measure/**'
       - 'rust/Cargo.lock'
       - 'aitna/bpy/evaluator.py'
       - '.github/workflows/ide-ci.yml'
+      - '.github/actions/demo-pages/**'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # One job builds the editor, and the others test it side by side. The browser tests measure
-# time, so on one machine they run one after the other; four machines share them.
+# time, so on one machine they run one after the other; five machines share them.
 jobs:
   build:
     name: Build WASM and the static IDE
@@ -38,7 +40,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libssl-dev python3 brotli
+            ca-certificates curl git build-essential pkg-config libssl-dev python3
       - uses: actions/checkout@v4
       # The versions of rustc and binaryen are those of
       # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
@@ -65,8 +67,11 @@ jobs:
           node-version: 22
       - name: Install wasm-opt
         run: npm install --global --ignore-scripts binaryen@134.0.0
-      # The build ends with the size check of the bundle.
+      # The browser tests wait for this job. So the size check, which compresses the file for
+      # 17 s, is in the job `checks`.
       - name: Build the real Rust/WASM IDE compiler
+        env:
+          AITNA_WASM_SIZE_CHECK: later
         run: rust/aitna-wasm/build-wasm.sh
       - name: Build the production static IDE
         working-directory: ide
@@ -96,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false        # each machine says its own result
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     env:
       CHROMIUM_PATH: /usr/bin/chromium
     steps:
@@ -137,7 +142,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates curl git build-essential pkg-config libssl-dev python3
+            ca-certificates curl git build-essential pkg-config libssl-dev python3 brotli
       - uses: actions/checkout@v4
       # The versions of rustc and binaryen are those of
       # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
@@ -160,7 +165,16 @@ jobs:
         with:
           name: ide-build
           path: ide
+      # The check reads the versions of the tools, so they are those of the job `build`.
+      - name: The size of the compiler
+        run: |
+          set -euo pipefail
+          npm install --global --ignore-scripts binaryen@134.0.0
+          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+          rust/aitna-wasm/check-wasm-size.py ide/src/wasm/aitna_wasm_bg.wasm
       - name: Unit tests
+        if: "!cancelled()"
         working-directory: ide
         run: |
           npm ci
@@ -177,6 +191,8 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           node ide/test/wasm-smoke.mjs
+      - name: Play the clips of a GLB in three.js
+        run: node ide/test/clips-player.mjs
 
   pages:
     name: demo pages and their viewer
@@ -198,36 +214,53 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
       - uses: actions/checkout@v4
-      # The versions of rustc and binaryen are those of
-      # rust/aitna-wasm/wasm-size-baseline.json. The size check fails in CI when they
-      # differ, because the sizes are then not comparable. Change them together.
-      - uses: dtolnay/rust-toolchain@stable
-        env:
-          RUSTUP_VERSION: '1.29.1'
+      # The tests are those of the page, so three small models show each thing. The daily run and a deploy build and test
+      # the real ones.
+      - uses: ./.github/actions/demo-pages
         with:
-          toolchain: 1.98.0
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+          models: ide/site/small/models.json
+      - uses: actions/upload-artifact@v4
         with:
-          workspaces: rust
-          shared-key: ide
-          save-if: false        # `build-cache.yml` writes it on `main`
-      - name: Install lockfile-matched wasm-bindgen CLI
+          name: demo-pages
+          path: ide/dist-site
+          if-no-files-found: error
+          retention-days: 1
+
+  # The tests run one after the other, because the browser draws in software on each core. So two
+  # machines share them.
+  page-tests:
+    name: demo page tests ${{ matrix.part }}
+    needs: pages
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false        # each machine says its own result
+      matrix:
+        part: [1/2, 2/2]
+    env:
+      CHROMIUM_PATH: /usr/bin/chromium
+      PAGES_PART: ${{ matrix.part }}
+    steps:
+      - name: Install prerequisites
         run: |
-          set -euo pipefail
-          version=$(grep -A1 '^name = "wasm-bindgen"$' rust/Cargo.lock | grep version | head -1 | cut -d'"' -f2)
-          test -n "$version"
-          cargo install wasm-bindgen-cli --version "$version" --locked
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git chromium
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install wasm-opt
-        run: npm install --global --ignore-scripts binaryen@134.0.0
-      # The viewer has a bundle of its own, with a size baseline of its own.
-      - name: Build and test the demo pages and their viewer
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-pages
+          path: ide/dist-site
+      - name: Test the pages
         run: |
-          rust/aitna-wasm/build-wasm.sh --viewer
-          (cd ide && npm ci)
-          (cd ide/site && npm ci)
-          node ide/site/build.mjs
+          (cd ide && npm ci)        # Playwright is here, not in `ide/site`
           node --test ide/site/pages.test.mjs

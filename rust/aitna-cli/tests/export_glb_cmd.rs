@@ -187,7 +187,7 @@ fn invalid_texture_size_is_rejected_before_any_output() {
         .arg(asset("beacon_plinth.aitna"))
         .args(["-o"])
         .arg(&out)
-        .args(["--texture-size", "8192"])
+        .args(["--texture-size", "8000"])
         .output()
         .unwrap();
     assert!(!proc.status.success());
@@ -431,6 +431,28 @@ fn the_programs_that_lose_a_part_are_refused() {
     }
 }
 
+/// A mark beside its face is a warning of the export, and not only of the review (AF-463).
+#[test]
+fn a_mark_on_no_face_is_never_silent() {
+    let src = |at: &str| {
+        format!(
+            "a = shape {{\n  part p = cube(1)\n  surface m = disc(0.1) on (planar(normal: (0, 0, 1)) on p) \
+             @ {at}\n  finish m with: material(base_colour: (1, 0, 0))\n}}"
+        )
+    };
+    let (ok, said, glb) = export_source("mark_beside", &src("(1.4, 0.5)"), &[]);
+    assert!(
+        ok && glb.is_some(),
+        "a warning does not stop the export: {said}"
+    );
+    assert!(
+        said.contains("warning W-FINISH-EMPTY: the mark on 'p' lies on no face"),
+        "{said}"
+    );
+    let (_, said, _) = export_source("mark_on", &src("center"), &[]);
+    assert!(!said.contains("warning"), "{said}");
+}
+
 /// The checker does not know the sort of a closure binder. The export still refuses a moved
 /// point there, and does not leave it in its place (AF-221).
 #[test]
@@ -614,7 +636,11 @@ fn an_error_names_the_line_and_holds_no_dump() {
             "cube(pivot((0, 0, 1)))",
             "expected a number, got a Frame",
         ),
-        ("chart", "cube(1) @ (0.5, 0.5)", "this is a Solid"),
+        (
+            "chart",
+            "cube(0.1) |> move(cube(1) @ (0.5, 0.5))",
+            "this is a Solid",
+        ),
     ];
     for (name, expr, why) in cases {
         let src = format!("{name} = shape {{\n  part good = cube(0.3)\n  part bad = {expr}\n}}\n");
@@ -876,7 +902,7 @@ fn each_broken_image_is_in_the_list_and_in_the_json() {
     }
 }
 
-/// `--force` is for images, `--allow-partial` is for lost parts, and neither permits the
+/// `--force` is for images and motions, `--allow-partial` is for lost parts, and neither permits the
 /// other fault or an error in the source. A program with both faults lists both.
 #[test]
 fn each_option_covers_its_own_fault() {
@@ -1116,6 +1142,144 @@ fn a_decal_has_its_own_alpha_and_its_composed_colour() {
     assert!(!mixed.contains(&[255, 255, 255]), "{mixed:?}");
 }
 
+/// One texture with a `frame:` is the mask of the paint and the `alpha:` of the mark, on a part that is
+/// moved and turned (AF-462). The mark covers the whole top. Where the paint wears to red the mark is
+/// gone, so no blue paint shows on the top.
+#[test]
+fn a_mark_wears_where_the_paint_wears() {
+    let tones = |name: &str, frame: &str| {
+        let src = format!(
+            "wear = shape {{\n  let grain = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))\n  \
+             let worn: Texture = smoothstep(pattern(noise, pitch: 0.2{frame}), 0.5, 0.501)\n  \
+             part a = box((-1, -0.7, 0), (1, 0.7, 0.001)) |> rotz(0.05◌) |> move((0.5, 0.2, 0.1))\n  \
+             surface tag = quad(2, 1.4) on (planar(normal: (0, 0, 1)) on a) @ center\n  \
+             finish a with: material(base_colour: mix((0, 0, 1), (1, 0, 0), \
+             mask: smoothstep(pattern(noise, pitch: 0.2, frame: grain), 0.5, 0.501)), roughness: 0.5)\n  \
+             finish tag with: material(base_colour: (0, 1, 0), alpha: 1 - worn, roughness: 0.5)\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{stderr}");
+        let file = file.unwrap();
+        let (doc, bin) = glb_json(&file);
+        let mut n = [0usize; 3];
+        // the raster of the slot with the mark is the one with green in it
+        for image in doc["images"].as_array().unwrap() {
+            let view = image["bufferView"].as_u64().unwrap() as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let len = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
+            let img = aitna_core::png::decode_rgb8(&file[at..at + len]).unwrap();
+            let count = |c: [u8; 3]| img.rgb.chunks(3).filter(|p| **p == c).count();
+            let own = [count([255, 0, 0]), count([0, 255, 0]), count([0, 0, 255])];
+            if own[1] > n[1] {
+                n = own;
+            }
+        }
+        n
+    };
+    let [red, green, blue] = tones("wears", ", frame: grain");
+    assert!(red > 1000 && green > 1000, "{red} {green} {blue}");
+    assert!(
+        blue * 50 < red.min(green),
+        "the paint shows below the mark: {red} {green} {blue}"
+    );
+    // a pattern with no frame reads the mark, and then the two do not agree
+    let [red, green, blue] = tones("apart", "");
+    assert!(blue * 10 > red.min(green), "{red} {green} {blue}");
+}
+
+/// A Texture for `alpha:` is for a mark, and a part refuses it.
+#[test]
+fn a_part_takes_no_texture_for_alpha() {
+    let src = "a = shape {\n  part p = cube(1)\n  \
+               finish p with: material(alpha: pattern(noise, scale: 4))\n}\n";
+    let (ok, stderr, _) = export_source("alpha", src, &[]);
+    assert!(!ok && stderr.contains("wears a MARK away"), "{stderr}");
+}
+
+/// Are two documents equal, but for the last digits of their numbers?
+fn near(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    use serde_json::Value::{Array, Object};
+    match (a, b) {
+        (Array(a), Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| near(a, b)),
+        (Object(a), Object(b)) => {
+            a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| near(v, w)))
+        }
+        _ => match (a.as_f64(), b.as_f64()) {
+            (Some(a), Some(b)) => (a - b).abs() < 1e-5,
+            _ => a == b,
+        },
+    }
+}
+
+/// A selector of a round wall with no `axis:` has the axis of its host, also when the host is turned
+/// in its part (AF-483). So the file is the one of the selector that states the axis.
+#[test]
+fn the_wall_of_a_turned_part_has_its_own_axis() {
+    let export = |name: &str, part: &str, wall: &str, mark: bool| {
+        let paint = "material(base_colour: (0.8, 0.1, 0.1), roughness: 0.4)";
+        let paints = if mark {
+            format!("surface m = quad(0.2, 0.1) on ({wall} on p) @ (75%, 50%)\n  finish m with: {paint}")
+        } else {
+            format!("finish ({wall} on p) with: {paint}")
+        };
+        let src = format!(
+            "a = shape {{\n  part p = {part}\n  finish p with: material(roughness: 0.7)\n  {paints}\n}}\n"
+        );
+        let (ok, stderr, file) = export_source(name, &src, &[]);
+        assert!(ok, "{part}: {stderr}");
+        file.unwrap()
+    };
+    let y = "axis: (0, -1, 0)"; // where the turn puts +Z
+    for (k, (part, head, args, marks)) in [
+        (
+            "cyl(0.16, 0.4) |> rotx(0.25◌) |> move((0.1, 0.2, 0.3))",
+            "cylindrical",
+            "",
+            true,
+        ),
+        (
+            "cyl(0.16, 0.4) |> bevel(0.01) |> rotx(0.25◌)",
+            "cylindrical",
+            "",
+            false,
+        ),
+        ("cone(0.2, 0.4) |> rotx(0.25◌)", "conical", "", false),
+        (
+            "cube(0.5) ∖ (cyl(0.1, 1) |> rotx(0.25◌))",
+            "cylindrical",
+            "facing: inward",
+            false,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for mark in [false, true].into_iter().filter(|m| !m || marks) {
+            let own = export(
+                &format!("own{k}{mark}"),
+                part,
+                &format!("{head}({args})"),
+                mark,
+            );
+            let sep = if args.is_empty() { "" } else { ", " };
+            let said = format!("{head}({args}{sep}{y})");
+            let want = export(&format!("said{k}{mark}"), part, &said, mark);
+            // the turn leaves 6e-17 on the axis, and the UV of a mark reads the axis
+            let (a, b) = (glb_json(&own).0, glb_json(&want).0);
+            assert!(
+                if mark { near(&a, &b) } else { own == want },
+                "{part}, a mark: {mark}"
+            );
+            // the wall has another material than the caps
+            assert_eq!(
+                a["meshes"][0]["primitives"].as_array().unwrap().len(),
+                2,
+                "{part}"
+            );
+        }
+    }
+}
+
 /// A layout with `count: 0` makes no copy on a face: no mark, no relief and no part (AF-459).
 #[test]
 fn a_layout_of_no_copies_makes_nothing_on_a_face() {
@@ -1147,6 +1311,33 @@ fn a_layout_of_no_copies_makes_nothing_on_a_face() {
             assert_eq!(max, &serde_json::json!([1.0, 1.0, 1.0]), "{layout}: {max}");
         }
     }
+}
+
+/// A decal rides a part whose size moves, and no material moves with it.
+#[test]
+fn a_decal_on_a_part_that_grows_is_no_moving_material() {
+    let grows = |mark: &str| {
+        let src = format!(
+            "im = shape {{\n  param t: ratio in 0..1 = 0\n  \
+             part a = box((-0.2, -0.2, 0), (0.2 + 0.4 * t, 0.2, 0.1))\n  \
+             surface m = {mark} on (planar(normal: (0, 0, 1)) on a) @ (50%, 50%)\n  \
+             finish m with: material(base_colour: (0.8, 0.02, 0.02))\n  animate t loop period: 2\n}}\n"
+        );
+        let (ok, stderr, file) = export_source("grows", &src, &[]);
+        assert!(ok, "{stderr}");
+        (stderr, glb_json(&file.unwrap()).0)
+    };
+    let (stderr, doc) = grows("(disc(0.08) ∖ disc(0.04))");
+    assert!(!stderr.contains("W-ANIM-MATERIAL"), "{stderr}");
+    let part = &doc["meshes"][0]["primitives"];
+    let all = part.as_array().unwrap();
+    assert!(
+        all.iter()
+            .all(|p| p["targets"].as_array().is_some_and(|t| t.len() == 1)),
+        "{part}"
+    );
+    // a mark with its own moving size is another picture
+    assert!(grows("disc(0.08 + 0.05 * t)").0.contains("W-ANIM-MATERIAL"));
 }
 
 /// A host whose composed colour has one value is a plain colour, so a mark on it needs no atlas.
@@ -1324,6 +1515,24 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     );
     assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // Two equal materials share one raster. Each one has the loss of it, and no warning.
+    let two = text.replace("let steel:", "let iron: Material = STEEL\n let steel:");
+    let steel = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("let steel: Material = "));
+    let two = two.replace("STEEL", steel.unwrap()).replacen(
+        "finish body with: steel",
+        "part copy = cube((0.4, 0.3, 0.01)) |> move((1, 0, 0))
+           finish body with: steel
+           finish copy with: iron",
+        1,
+    );
+    std::fs::write(&source, two).unwrap();
+    let (ok, copies, err) = export(&[]);
+    assert!(ok && !err.contains("W-TEX-DENSITY"), "{err}");
+    let rows = copies["texture_bake"]["atlases"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{copies}");
+    assert!(rows.iter().all(|r| r["loss"].is_number()), "{copies}");
     // A noise with contrast on 12 plates: no raster holds it, and the export says it.
     let plates: String = (0..12)
         .map(|i| {
@@ -1344,9 +1553,9 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     let spent = budget(&lost);
     assert!(spent["memory"].as_u64() <= spent["memory_limit"].as_u64());
     assert!(spent["file_estimate"].as_u64() <= spent["file_limit"].as_u64());
-    // `--texture-size` is the largest size: the rule still chooses, and a material that
+    // `--max-texture-size` is a limit: the rule still chooses, and a material that
     // needs less keeps less
-    let (ok, small, err) = export(&["--texture-size", "512"]);
+    let (ok, small, err) = export(&["--max-texture-size", "512"]);
     assert!(ok, "{err}");
     assert_eq!(
         (
@@ -1363,7 +1572,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
         ),
     )
     .unwrap();
-    let (ok, plain, err) = export(&["--texture-size", "4096"]);
+    let (ok, plain, err) = export(&["--max-texture-size", "4096"]);
     assert!(
         ok && atlas(&plain)["size"].as_u64() <= Some(1024),
         "{plain} {err}"
@@ -1371,7 +1580,7 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     std::fs::write(&source, &text).unwrap();
     // AF-294: a coarse raster of a small limit is not silent, and the advice removes the
     // warning (below)
-    let (ok, _, err) = export(&["--texture-size", "512"]);
+    let (ok, _, err) = export(&["--max-texture-size", "512"]);
     assert!(ok, "{err}");
     assert!(
         err.contains("W-TEX-DENSITY") && err.contains("--texel-size"),
@@ -1408,6 +1617,221 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     ] {
         let (ok, _, err) = export(bad);
         assert!(!ok && err.contains("--texel-size"), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--texture-memory` is for all pictures of the file. A pattern that repeats along a surface keeps its
+/// size, and the solid patterns share the rest.
+#[test]
+fn the_texture_memory_counts_each_picture_of_the_file() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-memory", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("three.aitna");
+    std::fs::write(
+        &source,
+        "let fine: Material = material(base_colour: texture(pattern: checker, pitch: 0.011, colours: [(0, 0, 0), (1, 1, 1)]))
+         let mild: Material = material(roughness: 0.3 + 0.4 * pattern(noise, pitch: 0.05))
+         let cloth: Material = material(base_colour: 0.5 * pattern(noise, scale: 30))
+         three = shape {
+           part a = cube((1, 1, 0.02))
+           part b = cube((1, 1, 0.02)) |> move((0, 0, 0.2))
+           part c = cyl(0.3, 0.8) |> move((1, 0, 0))
+           finish a with: fine
+           finish b with: mild
+           finish (cylindrical on c) with: cloth uv: chart
+         }",
+    )
+    .unwrap();
+    let glb = dir.join("three.glb");
+    let export = |memory: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_aitna"));
+        let out = command
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&glb)
+            .args(["--texture-memory", memory])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let buf = std::fs::read(&glb).unwrap();
+        let (doc, bin) = glb_json(&buf);
+        let side = |at: usize| u64::from(u32::from_be_bytes(buf[at..at + 4].try_into().unwrap()));
+        let bytes = |image: &serde_json::Value| {
+            let view = &doc["bufferViews"][image["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            side(at + 16) * side(at + 20) * 16 / 3
+        };
+        let images = doc["images"].as_array().unwrap();
+        (
+            images.iter().map(bytes).sum::<u64>(),
+            String::from_utf8(out.stdout).unwrap(),
+        )
+    };
+    for mb in [32, 16, 8] {
+        let (all, said) = export(&format!("{mb}MB"));
+        assert!(all <= mb << 20, "{mb} MB: {all} bytes\n{said}");
+        assert!(said.contains("are images and repeating patterns"), "{said}");
+    }
+    // the cloth alone needs more than this
+    let (all, said) = export("1MB");
+    assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
+    // also with no solid pattern in the model
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(
+        &source,
+        text.replace("finish a with: fine", "")
+            .replace("finish b with: mild", ""),
+    )
+    .unwrap();
+    let (all, said) = export("1MB");
+    assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--texture-size` is exact, for all materials or for one, and the choices that fight it are errors.
+#[test]
+fn a_stated_texture_size_is_the_size_of_the_picture() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-exact", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("two.aitna");
+    let noise =
+        |pitch: &str| format!("material(base_colour: 0.5 * pattern(noise, pitch: {pitch}))");
+    std::fs::write(
+        &source,
+        format!(
+            "let fine: Material = {}
+             let coarse: Material = {}
+             let gold: Material = material(base_colour: (0.9, 0.7, 0.2))
+             two = shape {{
+               part a = cube((0.2, 0.2, 0.02))
+               part b = cube((0.2, 0.2, 0.02)) |> move((0, 0, 0.1))
+               part c = cube((0.2, 0.2, 0.02)) |> move((0, 0, 0.2))
+               finish a with: fine
+               finish b with: coarse
+               finish c with: gold
+             }}",
+            noise("0.01"),
+            noise("0.1")
+        ),
+    )
+    .unwrap();
+    let glb = dir.join("two.glb");
+    let export = |args: &[&str]| {
+        let _ = std::fs::remove_file(&glb);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_aitna"));
+        let out = command
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&glb)
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    // the width of the picture of each material that has one
+    let widths = |args: &[&str]| -> Vec<(String, u32)> {
+        let (ok, err) = export(args);
+        assert!(ok, "{args:?}: {err}");
+        let buf = std::fs::read(&glb).unwrap();
+        let (doc, bin) = glb_json(&buf);
+        let picture = |m: &serde_json::Value| {
+            let texture = m["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64()?;
+            let image = doc["textures"][texture as usize]["source"].as_u64()? as usize;
+            let view = doc["images"][image]["bufferView"].as_u64()? as usize;
+            let at = bin + doc["bufferViews"][view]["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let width = u32::from_be_bytes(buf[at + 16..at + 20].try_into().unwrap());
+            Some((m["name"].as_str()?.to_string(), width))
+        };
+        doc["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(picture)
+            .collect()
+    };
+    let is =
+        |fine: u32, coarse: u32| vec![("fine".to_string(), fine), ("coarse".to_string(), coarse)];
+    assert_eq!(
+        widths(&["--texture-size", "512", "--merge", "none"]),
+        is(512, 512)
+    );
+    let both = [
+        "--texture-size",
+        "512",
+        "--texture-size",
+        "coarse=2048",
+        "--merge",
+        "none",
+    ];
+    assert_eq!(widths(&both), is(512, 2048));
+    // one size with a detail, a texel length or a limit for the rest
+    for rest in [
+        ["--texture-detail", "high"],
+        ["--texel-size", "2mm"],
+        ["--max-texture-size", "1024"],
+    ] {
+        let made = widths(&[
+            "--texture-size",
+            "coarse=512",
+            rest[0],
+            rest[1],
+            "--merge",
+            "none",
+        ]);
+        assert_eq!(made[1].1, 512, "{rest:?}");
+        assert_ne!(made[0].1, 512, "{rest:?}");
+    }
+    // a budget for all: the fine noise is worth more, so the coarse one goes down first
+    let memory = |mb: &str| widths(&["--texture-memory", mb, "--merge", "none"]);
+    assert_eq!(memory("128MB"), widths(&["--merge", "none"]));
+    let small = memory("2MB");
+    assert!(
+        small[0].1 >= small[1].1 && small[1].1 < memory("128MB")[1].1,
+        "{small:?}"
+    );
+    let (ok, _) = export(&["--texture-memory", "1MB", "--texture-size", "fine=1024"]);
+    assert!(ok, "an exact size counts, and stays");
+    for (args, says) in [
+        (
+            &["--texture-size", "corse=512"][..],
+            "no material `corse`. The materials with a pattern are `coarse`, `fine`",
+        ),
+        (&["--texture-size", "gold=512"], "`gold` has no pattern"),
+        (&["--texture-size", "=512"], "needs the name of a material"),
+        (&["--texture-size", "fine=300"], "8192"),
+        (
+            &["--texture-size", "512", "--texture-detail", "high"],
+            "nothing to choose",
+        ),
+        (
+            &["--texture-size", "512", "--texel-size", "1mm"],
+            "Give one of them",
+        ),
+        (
+            &["--texture-size", "fine=2048", "--max-texture-size", "1024"],
+            "above --max-texture-size 1024",
+        ),
+        (&["--texture-memory", "64"], "a number with its unit"),
+        (
+            &["--texture-memory", "64MB", "--texture-size", "512"],
+            "nothing to choose",
+        ),
+        (
+            &["--texel-size", "1mm", "--max-texture-size", "1024"],
+            "limits nothing",
+        ),
+    ] {
+        let (ok, err) = export(args);
+        assert!(
+            !ok && err.contains(says) && !glb.exists(),
+            "{args:?}: {err}"
+        );
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1791,4 +2215,40 @@ fence = shape {
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("parts, all, or none"));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A motion that no GLB shows stops the export, and `--force` writes the file and says so.
+#[test]
+fn a_motion_that_a_glb_cannot_show_stops_the_export() {
+    let src = "s = shape {\n  param q: ratio in 0..1 = 0\n  \
+        part p = cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))\n  animate q pingpong period: 2\n}\n";
+    let (ok, err, file) = export_source("still_motion", src, &[]);
+    assert!(!ok && file.is_none(), "{err}");
+    for part in [
+        "error E-ANIM-TARGET",
+        "part `p`",
+        "motion of `q`",
+        "shear",
+        "Use --force",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+    let (ok, err, file) = export_source("still_motion_forced", src, &["--force"]);
+    assert!(
+        ok && file.is_some() && err.contains("WARNING E-ANIM-TARGET"),
+        "{err}"
+    );
+    let (ok, err, _) = export_source("still_motion_partial", src, &["--allow-partial"]);
+    assert!(!ok, "a lost part is another fault: {err}");
+    let size = src.replace(
+        "cube(0.2) |> rotz(q * tau / 12) |> scale((1, 1 + q, 1))",
+        "cyl(0.1 + 0.1 * q, 0.2)",
+    );
+    let (ok, err, file) = export_source("a_size_moves", &size, &[]);
+    let (doc, _) = glb_json(&file.expect("a file"));
+    assert!(ok && !err.contains("E-ANIM"), "{err}");
+    assert_eq!(
+        doc["animations"][0]["channels"][0]["target"]["path"],
+        "weights"
+    );
 }

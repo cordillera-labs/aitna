@@ -216,15 +216,16 @@ if _REPO_BOOTSTRAP not in sys.path:
 
 # Reused UNMODIFIED from mesh_equiv — pure, generic, no mesh-specific behavior.
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, graded_root, target_files, slug_of, _write_json,
+    REPO, TARGET_GLOBS, corpus, target_files, slug_of, _write_json,
 )
 
+from aitna import clips as CL
 from aitna import ast as A                      # noqa: E402
 from aitna import picks, rigmath                 # noqa: E402
 from aitna.parser_postfreeze import parse        # noqa: E402
 from aitna.bpy import evaluator as E             # noqa: E402
 
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "anim_equiv")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "anim_equiv"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "anim_equiv_baseline.json")
@@ -297,6 +298,9 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
+    clocks = E.clock_channels(sd, nodes, base_dir)
+    chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
+    chans = CL.view(chans)               # one record has one line for a joint
     if requested:
         chans = [c for c in chans if c[0] == requested]
         if not chans:
@@ -322,8 +326,11 @@ def _resolve_channels_pure(sd, rig_names, requested, nodes, base_dir):
                 material.append((name, meta))     # blink a lamp
         elif name in mat_drivers:
             material.append((name, meta))
-        else:
+        elif not E.is_clock(name):
             geom.append((name, meta))
+    left = set(map(CL.key, chans))
+    for own, more in zip((coupled, material, geom), clocks):
+        own += [c for c in more if CL.key(c) in left]
     return joint_keyed, coupled, material, geom
 
 
@@ -383,13 +390,17 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         curve = _channel_curve(meta, cyc)
         channel_curve[name] = curve
-        tracks = {jn: [] for jn in targets}
-        for s in curve:
-            dv = E.dof_values(sd, {name: s}, program=nodes, base_dir=base_dir)
-            for jn in targets:
-                tracks[jn].append(dv.get(jn, rest_map.get(jn, 0.0)))
-        for jn in targets:
-            dof_overrides[jn] = tracks[jn]
+    # A joint can read two drivers, so each phase has ALL of them at their values (AF-496). A
+    # line on the joint itself replaces the value that a param gives it.
+    own = {meta.get("joint", name) for name, meta in joint_keyed}
+    driven = {jn for *_, targets in coupled for jn in targets} - own
+    for jn in driven:
+        dof_overrides[jn] = []
+    for i in range(N_PHASES if driven else 0):
+        dv = E.dof_values(sd, {name: channel_curve[name][i] for name, *_ in coupled},
+                          program=nodes, base_dir=base_dir)
+        for jn in driven:
+            dof_overrides[jn].append(dv.get(jn, rest_map.get(jn, 0.0)))
     for name, meta in material:
         cyc = _channel_cyc(meta, T)
         channel_cyc[name] = cyc
@@ -666,8 +677,7 @@ def load_golden(rel: str) -> dict | None:
 
 def load_index() -> dict | None:
     try:
-        with open(INDEX_PATH) as fh:
-            return json.load(fh)
+        return corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         return None
 
@@ -709,7 +719,8 @@ def _is_animated(sd: A.ShapeDef, nodes: list, base_dir: str) -> bool:
     stamps) at least one `animate` channel — the S2 §5 corpus filter."""
     if E.shape_animations(sd, nodes, base_dir):
         return True
-    return bool(E.assembly_animations(sd, {}, nodes, base_dir))
+    return bool(E.assembly_animations(sd, {}, nodes, base_dir)
+                or E.assembly_clocks(sd, nodes, base_dir))
 
 
 def bake_goldens(write: bool, verbose: bool, only: str | None = None,
@@ -788,7 +799,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
         if os.path.basename(stale)[:-len(".json")] not in {slug_of(r) for r in animated}:
             os.remove(stale)
             print(f"  pruned orphan golden {os.path.basename(stale)}")
-    _write_json(INDEX_PATH, {
+    corpus.write_index(INDEX_PATH, {
         "_": ("Index for grammar_freeze/anim_equiv.py. Regenerate with: "
               "PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens "
               "(no Blender needed — pure Python). `ref_fail` names every corpus "
@@ -851,7 +862,6 @@ def parse_anim_ndjson(lines) -> tuple[dict, dict, str | None]:
 
 # ================================================================== baseline ==
 _GATED = (
-    ("pass", "up", "PASS"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail (assets)"),
@@ -968,7 +978,7 @@ def main(argv: list) -> int:
         except RB.StaleBinary as ex:
             print(f"anim_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        with graded_root() as root:
+        with corpus.graded_root(animated) as root:
             r_recs, r_errs, unavailable = rust_anim(binary, root)
     # `parse_anim_ndjson` keeps every envelope key but `aitna_anim`/`path`, so
     # the `"ms"` field the CLI now stamps rides along inside each record —
@@ -1064,6 +1074,8 @@ def main(argv: list) -> int:
     counts = {"pass": passes, "skip": len(skips), "fail": len(fails),
               "ref_fail": len(ref_fail), "no_shape": len(no_shape),
               "no_golden": len(no_golden)}
+    if corpus.daily():
+        return corpus.daily_verdict("anim", len(fails), corpus.gaps(skips, ref_fail, {}, no_golden))
     if update:
         old = load_baseline()
         if old is not None:

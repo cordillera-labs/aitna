@@ -1,0 +1,372 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/mechanism_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "bolts__0__head": {
+      "slots": [
+        {
+          "area": 0.00329329221,
+          "area_fraction": 1.0,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00329329221
+    },
+    "bolts__1__head": {
+      "slots": [
+        {
+          "area": 0.00329329263,
+          "area_fraction": 1.0,
+          "name": "steel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00329329263
+    },
+    "bolts__2__head": {
+      "slots": [
+        {
+          "area": 0.0032932922,
+          "area_fraction": 1.0,
+          "name": "steel.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0032932922
+    },
+    "bolts__3__head": {
+      "slots": [
+        {
+          "area": 0.0032932922,
+          "area_fraction": 1.0,
+          "name": "steel.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0032932922
+    },
+    "bolts__4__head": {
+      "slots": [
+        {
+          "area": 0.00329329264,
+          "area_fraction": 1.0,
+          "name": "steel.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00329329264
+    },
+    "bolts__5__head": {
+      "slots": [
+        {
+          "area": 0.00329329219,
+          "area_fraction": 1.0,
+          "name": "steel.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00329329219
+    },
+    "deck": {
+      "slots": [
+        {
+          "area": 0.680000019,
+          "area_fraction": 1.0,
+          "name": "deck_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.7,
+                    0.6,
+                    0.4
+                  ],
+                  [
+                    0.12,
+                    0.1,
+                    0.08
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 20.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.680000019
+    },
+    "flag": {
+      "slots": [
+        {
+          "area": 0.0400000025,
+          "area_fraction": 1.0,
+          "name": "flag_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.239999995,
+              0.100000001,
+              0.100000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0400000025
+    },
+    "left__shin": {
+      "slots": [
+        {
+          "area": 0.0580000038,
+          "area_fraction": 1.0,
+          "name": "steel.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0580000038
+    },
+    "left__thigh": {
+      "slots": [
+        {
+          "area": 0.0676000115,
+          "area_fraction": 1.0,
+          "name": "steel.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0676000115
+    },
+    "ram": {
+      "slots": [
+        {
+          "area": 0.028242053,
+          "area_fraction": 1.0,
+          "name": "steel.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.028242053
+    },
+    "right__shin": {
+      "slots": [
+        {
+          "area": 0.0579999975,
+          "area_fraction": 1.0,
+          "name": "steel.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0579999975
+    },
+    "right__thigh": {
+      "slots": [
+        {
+          "area": 0.0676000115,
+          "area_fraction": 1.0,
+          "name": "steel.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0676000115
+    },
+    "vane": {
+      "slots": [
+        {
+          "area": 0.0439999905,
+          "area_fraction": 1.0,
+          "name": "steel.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.569999993,
+              0.600000024,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0439999905
+    }
+  },
+  "shape": "mechanism_probe"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "378136db99634fe9:1ddd6164336d8a8fc465feb64d74a9136d4e3c27e1c61b955afe882d12200615",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1ddd6164336d8a8fc465feb64d74a9136d4e3c27e1c61b955afe882d12200615",
+  "rel": "aitna/eval/programs/own_clock_probe.aitna"
+}

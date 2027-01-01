@@ -1,0 +1,8 @@
+{
+  "baked": "f31dd6fd0f0898c9:2f1f09a1d911e6fedb1de922c21db4cf8381447bf2454d10e1e03367428db3bd",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "2f1f09a1d911e6fedb1de922c21db4cf8381447bf2454d10e1e03367428db3bd",
+  "rel": "aitna/eval/programs/halo_ring.aitna"
+}

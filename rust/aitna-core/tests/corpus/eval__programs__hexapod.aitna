@@ -23,7 +23,7 @@
 # takes the phase as its argument keeps the two apart.
 #
 # SIZES. Every value inside a declared domain works with every other one.
-# `rust/aitna-cli/tests/hexapod.rs` measures the slip of the feet, the clearance and
+# `rust/aitna-cli/tests/models/hexapod.rs` measures the slip of the feet, the clearance and
 # the rams on the meshes.
 import "../../assets/lib/clevis_hinge" as ch
 import "../../assets/lib/piston_ram" as pr
@@ -34,8 +34,8 @@ import "../../assets/lib/piston_ram" as pr
 let soft: Scalar = varpi / varpi
 fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
 # 1 when an option equals k, else 0: the copy count of an optional part
-fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
-fn optional(copies: Scalar, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
+fn when_is(option: index, k: index): count = max(0, 1 - abs(option - k))
+fn optional(copies: count, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
 
 # ---- the gait ---------------------------------------------------------------
 let duty: Scalar = 14 / 24 * soft  # the part of a cycle that a foot is on the ground

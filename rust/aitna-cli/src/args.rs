@@ -23,6 +23,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
     match command {
         "parse" | "module-info" | "materials" | "anim" | "dump" => &[JSON],
         "compile" | "realize" => &[JSON, ("--params", Value)],
+        "measure" => &[JSON, ("--part", Value), ("--params", Value)],
         "check" => &[JSON, ("--styles", MaybeValue)],
         "ir" => &[("--check", Nothing)],
         "textures" => &[JSON, ("--tree", Value)],
@@ -32,6 +33,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--params", Value),
             ("--clash-samples", Value),
             ("--clash-ceiling", Value),
+            ("--list-reach", Nothing),
             ("--timings", MaybeValue),
         ],
         "export glb" => &[
@@ -39,6 +41,8 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--output", Value),
             ("--target", Value),
             ("--texture-size", Value),
+            ("--max-texture-size", Value),
+            ("--texture-memory", Value),
             ("--texel-size", Value),
             ("--clip", Value),
             ("--keys-per-second", Value),
@@ -47,6 +51,10 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--force", Nothing),
             ("--allow-partial", Nothing),
             ("--merge", Value),
+            ("--geometry-detail", Value),
+            ("--texture-detail", Value),
+            // no option: the command names the two above
+            ("--quality", MaybeValue),
             ("--timings", MaybeValue),
         ],
         _ => &[],

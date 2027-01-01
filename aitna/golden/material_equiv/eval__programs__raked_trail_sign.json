@@ -8,7 +8,7 @@
         {
           "area": 0.829222382,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "board_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 1.02905047,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "post_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

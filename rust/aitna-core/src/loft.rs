@@ -18,7 +18,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::mat4::{Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
-use crate::sem::ordinal;
+use crate::vocab::ordinal;
 use crate::shade::{add, cross, dot, len, muls, sub, unit};
 use crate::vecnorm::dist3;
 
@@ -339,6 +339,25 @@ impl Walk {
 
 /// Mesh steps between two sections: `catmull`'s own count.
 const STEPS: usize = 10;
+
+/// The steps from one section to the next one. At `low` and `high` they come from the second
+/// differences of the samples at [`STEPS`].
+fn across(curves: &[Vec<Piece>]) -> usize {
+    if !crate::detail::on() {
+        return STEPS;
+    }
+    let (verts, ids) = grid(curves, false, STEPS);
+    let mut bend = 0.0f64;
+    for span in ids.windows(STEPS + 1).step_by(STEPS) {
+        for w in span.windows(3) {
+            for k in 0..w[1].len() {
+                let [a, b, c] = [0, 1, 2].map(|i| verts[w[i][k] as usize]);
+                bend = bend.max(len(std::array::from_fn(|i| a[i] - 2.0 * b[i] + c[i])));
+            }
+        }
+    }
+    crate::detail::curve(bend * (STEPS * STEPS) as f64, STEPS)
+}
 /// The sin² of the angle below which two tangents give no normal.
 const SINGULAR: f64 = 1e-18;
 /// How far, toward the middle of its cell, a normal then reads.
@@ -591,12 +610,23 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         Geo::Op { op, a: Some(a), b } => {
             is_region(a) && (op == "diff" || b.as_deref().is_some_and(is_region))
         }
+        // ∅ adds nothing to a union, so it does not change the sort of the rest
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {
-            !items.is_empty() && items.iter().all(is_region)
+            items.iter().any(is_region) && items.iter().all(|g| is_region(g) || is_empty(g))
         }
         Geo::Hull { .. } => {
             crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
         }
+        _ => false,
+    }
+}
+
+/// Is `g` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or inside
+/// another bundle (`loft.py::is_empty`)?
+pub(crate) fn is_empty(g: &Geo) -> bool {
+    match g {
+        Geo::Group { items, rig: None, .. } | Geo::Weld { items, .. } => items.iter().all(is_empty),
+        Geo::Xf { child: Some(c), .. } => is_empty(c),
         _ => false,
     }
 }
@@ -1202,7 +1232,7 @@ pub struct Skin {
 
 /// The mesh of `loft([a, b, c, …])`, from its matched curves.
 pub fn skin(curves: &[Vec<Piece>], ruled: bool, capped: bool) -> Skin {
-    let na = if ruled { 1 } else { STEPS };
+    let na = if ruled { 1 } else { across(curves) };
     let (verts, ids) = grid(curves, ruled, na);
     let cells = cells(curves);
     let nodes: Vec<[Node; 2]> =
@@ -1283,7 +1313,7 @@ pub fn capped(sections: &[Geo]) -> bool {
 
 /// The box of the canonical mesh, as a `Path` is measured by its samples.
 pub fn bounds(curves: &[Vec<Piece>], ruled: bool) -> (Vec3, Vec3) {
-    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { STEPS });
+    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { across(curves) });
     let (mut lo, mut hi) = (verts[0], verts[0]);
     for p in &verts {
         for k in 0..3 {

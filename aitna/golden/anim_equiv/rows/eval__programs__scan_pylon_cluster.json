@@ -1,0 +1,6 @@
+{
+  "in": [
+    "assets"
+  ],
+  "rel": "aitna/eval/programs/scan_pylon_cluster.aitna"
+}

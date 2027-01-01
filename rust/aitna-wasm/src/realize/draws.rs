@@ -9,7 +9,7 @@
 //!   node of a part motion and each target of a clip move;
 //! - they belong together: the same named part ([`MergeLevel::Parts`]), or no more than the same
 //!   moving node ([`MergeLevel::All`]);
-//! - their materials have one VALUE ([`material_values`]), and it is not transparent. A viewer
+//! - their materials become one ([`material_values`]), and it is not transparent. A viewer
 //!   sorts transparent draws by their distance, so those stay apart.
 //!
 //! The vertices take the transform of their node, relative to the node of the merged mesh.
@@ -57,29 +57,79 @@ type NamePath = Vec<(String, Vec<usize>)>;
 /// | none | 20 | 31.0 MB |
 const HEAVY_COPY: usize = 32 << 10;
 
-/// Merge the draws of `glb`, the export of the program `src`.
-///
-/// The names come from the compiler ([`aitna_core::ir::PartNode::names`]).
-pub fn merge_glb_native(
-    glb: &[u8],
-    level: MergeLevel,
-    src: &str,
-    path: &str,
-    params_json: &str,
-) -> Result<MergedGlb, String> {
-    let base = Path::new(path).parent().map(|p| match p.as_os_str() {
-        s if s.is_empty() => Path::new("."),
-        _ => p,
-    });
-    let resolver = Default::default();
-    let build = aitna_core::picks::open(src, path, None, params_json, base, &resolver)
-        .map_err(|e| e.to_string())?;
-    let prog = build.program;
-    let (name, body) = shape_at(&prog, entry_index(&prog, path).ok_or(NO_ENTRY)?);
-    let params = &build.params;
-    let ir = compile_entry(name, body, src, path, params, &prog, base, &build.resolver)?;
-    let names = ir.parts.into_iter().map(|p| (p.id, p.names));
-    merge_draws(glb, level, &names.collect())
+/// The names that the pass reads. They come from the compiler ([`aitna_core::ir::PartNode::names`]).
+pub(super) struct Names {
+    parts: HashMap<String, NamePath>,
+    materials: BTreeSet<String>,
+    /// Does the program have a `break`?
+    breaks: bool,
+}
+
+impl Names {
+    pub(super) fn of(ir: aitna_core::ir::AssetIR) -> Names {
+        Names {
+            breaks: !ir.breaks.is_empty(),
+            parts: ir.parts.into_iter().map(|p| (p.id, p.names)).collect(),
+            materials: ir.material_names,
+        }
+    }
+}
+
+impl RealizeOut {
+    /// Can the program have a file of pieces? A caller that makes one compiles the program again.
+    pub fn breaks(&self) -> bool {
+        self.names.as_ref().is_none_or(|n| n.breaks)
+    }
+
+    /// The GLB with fewer draws. The program is not compiled again.
+    pub fn merged(&self, level: MergeLevel) -> Result<MergedGlb, String> {
+        let names = self
+            .names
+            .as_ref()
+            .ok_or("this build has no file to merge")?;
+        merge_draws(&self.glb, level, &names.parts, &names.materials)
+    }
+
+    /// Put the merged file in the place of this one, and its numbers in the `merge` of the review.
+    /// `None` is `--merge none`: the file stays, and the review has its draws.
+    pub(super) fn merge(&mut self, level: Option<MergeLevel>) -> Result<(), String> {
+        let row = match level {
+            Some(level) => {
+                let m = self.merged(level)?;
+                let row = m.review(level);
+                self.glb = m.glb;
+                row
+            }
+            None => {
+                let n = count_draws(&pieces_glb::open(&self.glb)?.0);
+                json!({ "level": "none", "draws": [n, n] })
+            }
+        };
+        self.note("merge", row);
+        Ok(())
+    }
+}
+
+impl MergeLevel {
+    /// The level of a word of `--merge`. `none` is `Some(None)`.
+    pub fn of(word: &str) -> Option<Option<MergeLevel>> {
+        Some(match word {
+            "parts" => Some(MergeLevel::Parts),
+            "all" => Some(MergeLevel::All),
+            "none" => None,
+            _ => return None,
+        })
+    }
+}
+
+impl MergedGlb {
+    /// The `merge` of the review of an export.
+    pub fn review(&self, level: MergeLevel) -> Value {
+        json!({
+            "level": if level == MergeLevel::All { "all" } else { "parts" },
+            "draws": self.draws, "materials": self.materials, "shared_copies": self.shared,
+        })
+    }
 }
 
 /// `legs/post`
@@ -150,6 +200,17 @@ fn first_equal<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> Vec<usize> {
         .collect()
 }
 
+/// The name that the program gives to the material `name` of the file. `oak.001` is a second `oak`.
+fn given_name<'a>(name: &'a str, given: &BTreeSet<String>) -> Option<&'a str> {
+    let base = name
+        .rsplit_once('.')
+        .filter(|(_, n)| n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()));
+    [Some(name), base.map(|b| b.0)]
+        .into_iter()
+        .flatten()
+        .find(|n| given.contains(*n))
+}
+
 /// Combine the materials, the textures and the images of `doc` that have equal values, and give
 /// the new number of each old material.
 ///
@@ -158,9 +219,19 @@ fn first_equal<K: Hash + Eq>(keys: impl IntoIterator<Item = K>) -> Vec<usize> {
 /// (`extras.aitna_texture`) is not, with one exception: `aitna_flow` tells a player to move the
 /// band, so it is a value. A material that a clip drives combines with no other.
 ///
-/// The first material stays. Its `extras.aitna_merged_materials` lists the name of each other
-/// one, with the record of that one where it differs. So nothing goes silently.
-fn material_values(doc: &mut Value, bin: &[u8]) -> Vec<usize> {
+/// A name that the program gives (`given`, [`aitna_core::ir::AssetIR::material_names`]) does not go at
+/// [`MergeLevel::Parts`]: a game looks for a material by its name. So two given names with one value
+/// stay two materials. A name that the compiler makes, `lid_finish`, goes into the first given one.
+///
+/// The first material with a given name stays, or else the first. Its
+/// `extras.aitna_merged_materials` lists the name of each other one, with the record of that one
+/// where it differs. So nothing goes silently.
+fn material_values(
+    doc: &mut Value,
+    bin: &[u8],
+    level: MergeLevel,
+    given: &BTreeSet<String>,
+) -> Vec<usize> {
     let image_of = first_equal(list(doc, "images").iter().enumerate().map(|(i, im)| {
         let bytes = index(&im["bufferView"]).and_then(|v| view_bytes(doc, bin, v));
         // an image with no bytes in the file is equal to no other
@@ -182,7 +253,7 @@ fn material_values(doc: &mut Value, bin: &[u8]) -> Vec<usize> {
             }
         });
     }
-    let first = first_equal(materials.iter().enumerate().map(|(i, m)| {
+    let equal = first_equal(materials.iter().enumerate().map(|(i, m)| {
         let mut m = m.clone();
         m["name"] = match driven.contains(&i) {
             true => i.into(),
@@ -191,20 +262,37 @@ fn material_values(doc: &mut Value, bin: &[u8]) -> Vec<usize> {
         m["extras"] = m["extras"]["aitna_texture"]["aitna_flow"].take();
         m.to_string()
     }));
+    let own: Vec<Option<&str>> = materials
+        .iter()
+        .map(|m| given_name(m["name"].as_str()?, given))
+        .collect();
+    // the first given name of each value, and the material that has it
+    let mut named: HashMap<usize, usize> = HashMap::new();
+    for i in (0..materials.len()).filter(|&i| own[i].is_some()) {
+        named.entry(equal[i]).or_insert(i);
+    }
+    let mut same_name: HashMap<(usize, &str), usize> = HashMap::new();
+    let stay: Vec<usize> = (0..materials.len())
+        .map(|i| match own[i] {
+            Some(name) if level == MergeLevel::Parts => {
+                *same_name.entry((equal[i], name)).or_insert(i)
+            }
+            _ => *named.get(&equal[i]).unwrap_or(&equal[i]),
+        })
+        .collect();
     let mut out: Vec<Value> = Vec::new();
     let mut new = vec![0; materials.len()];
-    for (i, m) in materials.into_iter().enumerate() {
-        if first[i] == i {
-            new[i] = out.len();
-            out.push(m);
-            continue;
-        }
-        new[i] = new[first[i]];
+    for (i, m) in materials.iter().enumerate().filter(|&(i, _)| stay[i] == i) {
+        new[i] = out.len();
+        out.push(m.clone());
+    }
+    for (i, m) in materials.iter().enumerate().filter(|&(i, _)| stay[i] != i) {
+        new[i] = new[stay[i]];
         let stays = &mut out[new[i]];
         let mut row = json!({ "name": m["name"] });
         let record = |m: &Value| m["extras"]["aitna_texture"].clone();
-        if record(&m) != record(stays) {
-            row["aitna_texture"] = record(&m);
+        if record(m) != record(stays) {
+            row["aitna_texture"] = record(m);
         }
         match stays["extras"]["aitna_merged_materials"].as_array_mut() {
             Some(rows) => rows.push(row),
@@ -622,15 +710,16 @@ fn count_draws(doc: &Value) -> usize {
         .sum()
 }
 
-/// The pass itself. `names` has the path of each part id.
+/// The pass itself. `names` has the path of each part id, and `given` is for [`material_values`].
 fn merge_draws(
     glb: &[u8],
     level: MergeLevel,
     names: &HashMap<String, NamePath>,
+    given: &BTreeSet<String>,
 ) -> Result<MergedGlb, String> {
     let (mut doc, bin) = pieces_glb::open(glb)?;
     let before = [count_draws(&doc), list(&doc, "materials").len()];
-    material_values(&mut doc, &bin);
+    material_values(&mut doc, &bin, level, given);
     let doc = doc; // from here the source: `out` is the new document
     let nodes = list(&doc, "nodes");
 
@@ -1000,7 +1089,7 @@ mod tests {
             json!({ "scale": [-1.0, 1.0, 1.0] }),
             json!({ "scale": [1.0, 1.0, 2.0] }),
         ]);
-        let m = merge_draws(&glb, MergeLevel::Parts, &names).unwrap();
+        let m = merge_draws(&glb, MergeLevel::Parts, &names, &BTreeSet::new()).unwrap();
         assert_eq!((m.draws, m.shared), ([3, 1], 0));
         let (doc, bin) = pieces_glb::open(&m.glb).unwrap();
         let node = &doc["nodes"][0];
@@ -1041,7 +1130,9 @@ mod tests {
             let mut doc = plain.clone();
             f(&mut doc);
             let glb = container(&doc, bin.clone());
-            merge_draws(&glb, MergeLevel::All, &names).unwrap().draws[1]
+            merge_draws(&glb, MergeLevel::All, &names, &BTreeSet::new())
+                .unwrap()
+                .draws[1]
         };
         assert_eq!(draws(&|_| {}), 1);
         for (what, f) in [

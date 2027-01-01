@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.00999999,
+      "depth": 0.0117125,
       "parts": [
         "gate",
         "housing"

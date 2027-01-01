@@ -58,7 +58,7 @@
         {
           "area": 0.251304557,
           "area_fraction": 0.331222445,
-          "name": "aitna_finish",
+          "name": "cream",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -78,7 +78,7 @@
         {
           "area": 0.00169128888,
           "area_fraction": 0.0022291392,
-          "name": "aitna_finish.001",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -98,7 +98,7 @@
         {
           "area": 0.500659188,
           "area_fraction": 0.659874865,
-          "name": "aitna_decal",
+          "name": "red.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -118,7 +118,7 @@
         {
           "area": 0.00506334561,
           "area_fraction": 0.00667355075,
-          "name": "aitna_decal.001",
+          "name": "red.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -163,7 +163,7 @@
         {
           "area": 0.00554249398,
           "area_fraction": 0.0167814092,
-          "name": "aitna_finish.002",
+          "name": "red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -188,7 +188,7 @@
         {
           "area": 0.197999985,
           "area_fraction": 0.523809502,
-          "name": "aitna_finish.001",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -208,7 +208,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.002",
+          "name": "cream.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -228,7 +228,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.003",
+          "name": "red.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -248,7 +248,7 @@
         {
           "area": 0.180000002,
           "area_fraction": 0.476190498,
-          "name": "aitna_decal.004",
+          "name": "sign_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

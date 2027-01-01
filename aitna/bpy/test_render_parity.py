@@ -22,10 +22,13 @@ revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
 scene check, `tread_plate` (a plate with five cuts: the texture-space map through
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`),
+`rp_far_pieces` (parts of pieces that lie apart),
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
 flat face), `rp_decal` (each channel of a decal), `rp_decal_on_pattern` (a decal on a face with a
-pattern), `rp_decal_values` (`alpha:`, a composed colour and a layout of 0 marks), `rp_picture_sides`
-(a letter on each side of a box) and `rp_stickers` (marks on a ball, a cone and a tube with a pattern).
+pattern), `mark_on_copies_probe` (decals on the parts of instances and copies, AF-458),
+`rp_decal_values` (`alpha:`, a composed colour and a layout of 0 marks), `rp_decal_wear` (a mark
+that wears with the paint below it), `rp_picture_sides` (a letter on each side of a box),
+`rp_stickers` (marks on a ball, a cone and a tube with a pattern) and `rp_sticker_wear` (the same, worn).
 """
 import os
 import sys
@@ -53,27 +56,32 @@ SLICE = [
     os.path.join(TOOLS, "rp_chart_seams.aitna"),
     os.path.join(TOOLS, "rp_bump_large.aitna"),
     os.path.join(TOOLS, "rp_framed.aitna"),
+    os.path.join(TOOLS, "rp_far_pieces.aitna"),
     os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
     os.path.join(TOOLS, "rp_decal.aitna"),
     os.path.join(TOOLS, "rp_decal_on_pattern.aitna"),
     os.path.join(TOOLS, "rp_decal_values.aitna"),
+    os.path.join(TOOLS, "rp_decal_wear.aitna"),
     os.path.join(TOOLS, "rp_picture_sides.aitna"),
     os.path.join(TOOLS, "rp_stickers.aitna"),
+    os.path.join(TOOLS, "rp_sticker_wear.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
-    "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
+    "tex_patterns_probe", "tex_ring_probe", "mark_on_copies_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
     "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
 
-# The seconds of the assets that take more than one minute in CI (2026-12-31). The others take
-# about 40. `share` reads it, so that no part holds two of the slowest. A wrong number costs time only.
-SECONDS = {"chipped_fire_extinguisher": 203, "tex_ring_probe": 104, "tread_plate": 87,
-           "rp_box_patterns": 74, "rusty_water_tank": 70, "rusty_water_tank_v2": 61}
+# The seconds of each asset in CI, the medians of three runs on 2026-12-31. The other assets take
+# 25 to 30. `share` reads it, so that the parts end together. A wrong number costs time only.
+SECONDS = {"chipped_fire_extinguisher": 202, "tex_ring_probe": 164, "tread_plate": 72,
+           "camo_supply_crate": 38, "rp_bump_large": 38, "rp_chart_seams": 36,
+           "rp_decal": 20, "rp_decal_on_pattern": 20, "rp_plain": 14, "rp_sheet_tiles": 9,
+           "rp_picture_sides": 9}
 
 
 def share(paths, part, parts):
     """The part number `part` (from 1) of `parts`: the slowest asset first, each to the part with the least work."""
-    cost = {p: SECONDS.get(os.path.splitext(os.path.basename(p))[0], 40) for p in paths}
+    cost = {p: SECONDS.get(os.path.splitext(os.path.basename(p))[0], 28) for p in paths}
     bins = [[] for _ in range(parts)]
     for p in sorted(paths, key=lambda p: (-cost[p], p)):
         min(bins, key=lambda b: sum(cost[q] for q in b)).append(p)

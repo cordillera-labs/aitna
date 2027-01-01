@@ -240,7 +240,7 @@ def density_axes(node, span):
     return out
 
 
-def _eval(node, uv, puv, solid=None):
+def _eval(node, uv, puv, solid=None, mark=False):
     """The tree at arrays of samples, in chunks: an (n, 3) linear array."""
     n = len(uv[0])
     out = np.empty((n, 3))
@@ -252,7 +252,7 @@ def _eval(node, uv, puv, solid=None):
                       ([solid[0][k][sl] for k in range(3)],
                        [solid[1][k][sl] for k in range(3)],
                        [solid[2][k][sl] for k in range(3)],
-                       [solid[3][k][sl] for k in range(3)]))
+                       [solid[3][k][sl] for k in range(3)]), mark)
         c = TF.sample_at(O, node, s)
         for k in range(3):
             out[sl, k] = c[k]
@@ -308,16 +308,20 @@ def _bake_kind(kind):
     return kind
 
 
-def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel=""):
+def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel="", decal=None):
     """A SOLID channel: an image node over the `aitna_bake` UV map, and a pending
     bake (`bake_pending`). `channel` names the material channel, which the strip
-    rule groups by (`_split_strips`). Returns the image's colour socket."""
+    rule groups by (`_split_strips`). `decal` is the footprint of a mark, whose leaves with
+    a `frame:` read the part. Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
+    # the polygons of a mark have ONE unwrap, which the paint of the host can have too
+    here = {n.image.as_pointer() for n in nt.nodes if n.type == "TEX_IMAGE" and n.image}
+    group = next((j["group"] for j in _JOBS if j["image"].as_pointer() in here), nt.as_pointer())
     img = _new_image(f"aitna_bake_{kind}", 4, kind == "colour")
     node = _image_node(nt, img, BAKE_UV, "EXTEND", record)
     _JOBS.append({"image": img, "tree": node_tree, "kind": kind, "uv_mode": uv_mode,
-                  "group": nt.as_pointer(), "channel": channel, "node": node})
+                  "group": group, "channel": channel, "node": node, "decal": decal})
     return node.outputs["Color"]
 
 
@@ -405,9 +409,7 @@ def write_box_uvs(objs):
         _co, tex = _positions(me)
         lo, span = _tex_frame(ob, tex)
         lo, span = np.asarray(lo, dtype=float), np.asarray(span, dtype=float)
-        loop_vert = np.empty(len(me.loops), dtype=np.int64)
-        me.loops.foreach_get("vertex_index", loop_vert)
-        at = tex[loop_vert]
+        at = tex
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
         turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
@@ -439,6 +441,121 @@ def footprint_uv(nt, uv):
     node = nt.nodes.new("ShaderNodeUVMap")
     node.uv_map = uv
     return node.outputs["UV"]
+
+
+def is_framed(value, bdir, load_image):
+    """Does a pattern of the texture `value` state a `frame:` (`texbake::is_framed`)?"""
+    return any(n[0] == "leaf" and n[1].get("frame") is not None
+               for n in _walk(tree_of(value, bdir, load_image)))
+
+
+def sticker_at(st, p, near=None):
+    """The footprint coordinate of the points `p` (three rows) on a cone or a sphere: the plane
+    of `chart.sticker_chart`, moved and turned to the mark. On a cone the points stay on the side
+    of the cut that `near` is on."""
+    p = np.asarray(p, dtype=float)
+    o, n, x_, y_ = (np.array([float(c) for c in st[k]]) for k in ("o", "n", "x", "y"))
+    if "sphere" in st:
+        R = float(st["sphere"])
+        q = p - (o - n * R)[:, None]
+        a, b, h = x_ @ q, y_ @ q, n @ q
+        s = np.hypot(a, b)
+        k = R * np.arctan2(s, h) / np.maximum(s, 1e-300)
+        x, y = a * k, b * k
+    else:
+        r, dr, h = (float(v) for v in st["cone"])
+        ln = math.hypot(h, dr)
+        k, side = abs(dr) / ln, 1.0 if dr < 0.0 else -1.0
+        rho0 = r / k
+        a_, e_ = y_ * h - n * dr, y_ * dr + n * h
+        a_, e_ = a_ / np.linalg.norm(a_), e_ / np.linalg.norm(e_)
+        apex = o + y_ * (side * rho0)
+
+        def angle(q):
+            q = q - np.outer(a_, a_ @ q)
+            return np.arctan2(x_ @ q, e_ @ q)
+        q = p - apex[:, None]
+        th, rho = angle(q), np.linalg.norm(q, axis=0)
+        if near is not None:
+            to = angle((np.asarray(near, dtype=float) - apex)[:, None])
+            th = th - 2.0 * np.pi * np.round((th - to) / (2.0 * np.pi))
+        x, y = rho * np.sin(th * k), side * (rho0 - rho * np.cos(th * k))
+    x0, y0, turn = (float(v) for v in st["at"])
+    cs, sn = math.cos(turn), math.sin(turn)
+    return (x - x0) * cs + (y - y0) * sn, (y - y0) * cs - (x - x0) * sn
+
+
+def _tube_at(c, p):
+    """The footprint coordinate of the points `p` (three rows) on a swept tube, from the cells `c`
+    of its mark. A point off the cells is far away."""
+    p = np.asarray(p, dtype=float).T
+    nw = len(c["w"])
+    at = np.asarray(c["at"], dtype=float)
+    xy = np.asarray(c["xy"], dtype=float)
+    out = np.full((len(p), 2), 1e3)
+    best = np.full(len(p), (1e-3 * c["turn"][1]) ** 2)
+    pad = 1e-3 * c["turn"][1]
+    for i in range(len(c["s"]) - 1):
+        for j in range(nw - 1):
+            k = (i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1)
+            lo, hi = at[list(k)].min(axis=0) - pad, at[list(k)].max(axis=0) + pad
+            here = np.nonzero(((p >= lo) & (p <= hi)).all(axis=1))[0]
+            if not len(here):
+                continue
+            for t in ((k[0], k[1], k[2]), (k[0], k[2], k[3])):
+                a, ab, ac = at[t[0]], at[t[1]] - at[t[0]], at[t[2]] - at[t[0]]
+                g = np.array([[ab @ ab, ab @ ac], [ab @ ac, ac @ ac]])
+                if np.linalg.det(g) <= 0.0:
+                    continue
+                ap = p[here] - a
+                u, v = np.linalg.solve(g, np.stack([ap @ ab, ap @ ac]))
+                u = np.clip(u, 0.0, 1.0)
+                v = np.clip(v, 0.0, 1.0 - u)
+                d = ((ap - np.outer(u, ab) - np.outer(v, ac)) ** 2).sum(axis=1)
+                won = d < best[here]
+                best[here[won]] = d[won]
+                out[here[won]] = xy[t[0]] + np.outer(u, xy[t[1]] - xy[t[0]])[won] \
+                    + np.outer(v, xy[t[2]] - xy[t[0]])[won]
+    x0, y0, th = (float(v) for v in c["place"])
+    cs, sn = math.cos(th), math.sin(th)
+    x, y = out[:, 0] - x0, out[:, 1] - y0
+    return x * cs + y * sn, y * cs - x * sn
+
+
+def _footprint_at(decal, p):
+    """`(uv, puv)` of a mark at the points `p` of its host: the coordinate of an image, and the
+    metres of the footprint (`render.py::_decal_pixel`). Where two marks overlap, the later one
+    gives the coordinate."""
+    axis = decal["axis"]
+    dot = lambda q, v: sum(q[k] * v[k] for k in range(3))                     # noqa: E731
+    x = y = u = v = None
+    for m in decal["marks"]:
+        o, n, tu, tv = (np.array([float(c) for c in m[k]]) for k in ("o", "n", "tu", "tv"))
+        hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
+        if "sticker" in m:
+            mx, my = sticker_at(m["sticker"], p)
+        elif "cells" in m:
+            mx, my = _tube_at(m["cells"], p)
+        elif axis is None:
+            q = [p[k] - o[k] for k in range(3)]
+            mx, my = dot(q, tu), dot(q, tv)
+        else:
+            a = np.array([float(c) for c in axis])
+            a = a / np.linalg.norm(a)
+            c = o - n * float(m["radius"])
+            out = (o - c) / np.linalg.norm(o - c)
+            turn = np.cross(a, out)
+            q = [p[k] - c[k] for k in range(3)]
+            s = np.arctan2(dot(q, turn), dot(q, out)) * abs(float(m["radius"]))
+            h = dot([p[k] - o[k] for k in range(3)], a)
+            mx, my = (s * t.dot(turn) + h * t.dot(a) for t in (tu, tv))
+        mu, mv = 0.5 + 0.5 * mx / (hw * DECAL_MARGIN), 0.5 - 0.5 * my / (hh * DECAL_MARGIN)
+        if x is None:
+            x, y, u, v = mx, my, mu, mv
+            continue
+        inside = (np.abs(mx) <= hw) & (np.abs(my) <= hh)
+        x, y, u, v = (np.where(inside, a, b) for a, b in ((mx, x), (my, y), (mu, u), (mv, v)))
+    return (u, v), (x, y)
 
 
 def footprint_socket(nt, value, kind, uv_name, decal, bdir, load_image, record):
@@ -525,12 +642,11 @@ def _overlaps(a, b, eps):
 
 
 class _Chart:
-    __slots__ = ("k", "polys", "lo", "hi", "cells")
+    __slots__ = ("k", "polys", "lo", "hi")
 
     def __init__(self, k):
         self.k, self.polys = k, []          # texels per metre along the two axes
         self.lo, self.hi = [math.inf, math.inf], [-math.inf, -math.inf]
-        self.cells = {}
 
 
 def _chart_density(k, least):
@@ -564,6 +680,95 @@ def _pack(charts, lam, n, rows):
     return at if y + shelf <= rows else None
 
 
+def _fit(charts, fixed, max_px, max_rows, most=0):
+    """`atlas::Sizing::fit`: `(columns, rows, scale, places)` of a raster that holds `charts`."""
+    by_texel = max_rows is not None
+
+    def fits(lam, n):
+        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
+
+    if fixed:
+        n = fixed
+    elif by_texel:
+        n = MIN_PX
+        while n < max_px and not fits(1.0, n):
+            n *= 2
+    else:
+        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
+                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
+        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
+        n = 1
+        while n < side:
+            n <<= 1
+        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
+        while n < most and not fits(1.0, n):    # a long thin chart needs more than its area
+            n *= 2
+    hi, tries = 1.0, 0
+    while not by_texel and fits(hi, n) and tries < 64:
+        hi *= 2.0
+        tries += 1
+    lo = 0.0
+    for _ in range(48):
+        mid = 0.5 * (lo + hi)
+        if fits(mid, n):
+            lo = mid
+        else:
+            hi = mid
+    lam = 1.0 if by_texel and fits(1.0, n) else lo
+    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+    rows = n
+    if by_texel:                    # the raster drops its empty rows
+        used = math.ceil(max(y + MARGIN + (c.hi[1] - c.lo[1]) * (c.k[1] * lam)
+                             for c, (_, y) in zip(charts, at))) + MARGIN
+        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
+    return n, rows, lam, at
+
+
+def _better(a, b, more=1.01):
+    """`atlas::Fit::better_than`."""
+    la, lb = min(a[2], 1.0), min(b[2], 1.0)
+    if la > lb * more or lb > la * more:
+        return la > lb
+    ta, tb = a[0] * a[1], b[0] * b[1]
+    return ta < tb if ta != tb else a[2] > b[2] * more
+
+
+# `atlas::GAPS` and `atlas::MAX_CHARTS`
+GAPS = (0.13, 0.017, 0.0023)
+MAX_CHARTS = 4096
+
+
+def _pieces(chart, flat, part):
+    """`atlas::Chart::pieces`: the chart cut at each empty strip across it that is wider than the
+    share `part` of its longer side."""
+    gap = part * max(chart.hi[0] - chart.lo[0], chart.hi[1] - chart.lo[1])
+    span = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+            for i in chart.polys}
+    done, todo = [], [(chart.polys, 0, 0)]      # polygons, the axis, the axes with no cut
+    while todo:
+        polys, axis, still = todo.pop()
+        if still == 2:
+            c = _Chart(chart.k)
+            c.polys = sorted(polys)
+            for a in (0, 1):
+                c.lo[a] = min(span[i][a][0] for i in polys)
+                c.hi[a] = max(span[i][a][1] for i in polys)
+            done.append(c)
+            continue
+        polys = sorted(polys, key=lambda i: (span[i][axis][0], i))
+        end, cuts = math.inf, [0]
+        for k, i in enumerate(polys):
+            lo, hi = span[i][axis]
+            if lo > end + gap:
+                cuts.append(k)
+            end = max(end, hi) if k else hi
+        cuts.append(len(polys))
+        still = 0 if len(cuts) > 2 else still
+        for a, b in reversed(list(zip(cuts, cuts[1:]))):
+            todo.append((polys[a:b], 1 - axis, still + 1))
+    return done
+
+
 def auto_layout(polys, dens, axes, size=None):
     """The layout of an automatic size. `dens[p]` is the density of part `p` (`density`)
     and `axes[p]` what its patterns need on each axis (`density_axes`). `size` is the number
@@ -584,111 +789,32 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
     density for each axis (`atlas::layout_texel`). Returns a dict: `size` and
     `rows` of the atlas, `corner` (per polygon, the pixel coordinate of each loop), `charts`,
     `folds`, `scale` and `subsamples`."""
-    by_texel = max_rows is not None
     groups = {}
     for i, p in enumerate(polys):
         axis, sign = _group(p["n"])
         groups.setdefault((p["part"], axis, sign), []).append(i)
     flat = [None] * len(polys)
-    charts = []
-    folds = 0
-    poly_chart = [0] * len(polys)
-    for key in sorted(groups):
-        part, axis, _ = key
-        ids = groups[key]
-        glo, ghi = [math.inf, math.inf], [-math.inf, -math.inf]
+    for (_, axis, _), ids in groups.items():
         for i in ids:
-            q = [_proj(v, axis) for v in polys[i]["pos"]]
-            flat[i] = q
-            for c in q:
-                for a in range(2):
-                    glo[a] = min(glo[a], c[a])
-                    ghi[a] = max(ghi[a], c[a])
-        ext = max(ghi[0] - glo[0], ghi[1] - glo[1], 1e-12)
-        eps = 1e-9 * ext
-        g = min(max(math.ceil(math.sqrt(len(ids))), 1), 128)
-        cell = ext / g
-        first = len(charts)
-        for i in ids:
-            q = flat[i]
-            tris = [(q[a], q[b], q[c]) for a, b, c in polys[i]["tris"]]
-            lo = [min(c[0] for c in q), min(c[1] for c in q)]
-            hi = [max(c[0] for c in q), max(c[1] for c in q)]
-            cs = [(cx, cy)
-                  for cx in range(math.floor((lo[0] - glo[0]) / cell),
-                                  math.floor((hi[0] - glo[0]) / cell) + 1)
-                  for cy in range(math.floor((lo[1] - glo[1]) / cell),
-                                  math.floor((hi[1] - glo[1]) / cell) + 1)]
-            live = [t for t in tris if abs(_area2(t)) > 1e-24 * ext * ext]
-            home = None
-            for ci in range(first, len(charts)):
-                ch = charts[ci]
-                clash = False
-                if live:
-                    seen = set()
-                    for cc in cs:
-                        for j in ch.cells.get(cc, ()):
-                            if j in seen:
-                                continue
-                            seen.add(j)
-                            other = [(flat[j][a], flat[j][b], flat[j][c])
-                                     for a, b, c in polys[j]["tris"]]
-                            if any(_overlaps(t, u, eps) for t in live for u in other):
-                                clash = True
-                                break
-                        if clash:
-                            break
-                if not clash:
-                    home = ci
-                    break
-            if home is None:
-                if len(charts) > first:
-                    folds += 1
-                if by_texel:
-                    keep = {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]
-                    k = _chart_density([dens[part][a] for a in keep], 8.0 / ext)
-                else:
-                    k = [dens[part]] * 2
-                charts.append(_Chart(k))
-                home = len(charts) - 1
-            ch = charts[home]
-            ch.polys.append(i)
-            poly_chart[i] = home
-            for a in range(2):
-                ch.lo[a] = min(ch.lo[a], lo[a])
-                ch.hi[a] = max(ch.hi[a], hi[a])
-            for cc in cs:
-                ch.cells.setdefault(cc, []).append(i)
-    def fits(lam, n):
-        return _pack(charts, lam, n, min(n, max_rows or n)) is not None
-
-    if fixed:
-        n = fixed
-    elif by_texel:
-        n = MIN_PX
-        while n < max_px and not fits(1.0, n):
-            n *= 2
-    else:
-        area = sum(((c.hi[0] - c.lo[0]) * c.k[0] + 2 * MARGIN)
-                   * ((c.hi[1] - c.lo[1]) * c.k[1] + 2 * MARGIN) for c in charts)
-        side = max(int(min(math.ceil(math.sqrt(area) * 1.25), max_px)), 1)
-        n = 1
-        while n < side:
-            n <<= 1
-        n = min(max(n, MIN_PX), max(max_px, MIN_PX))
-    hi, tries = 1.0, 0
-    while not by_texel and fits(hi, n) and tries < 64:
-        hi *= 2.0
-        tries += 1
-    lo = 0.0
-    for _ in range(48):
-        mid = 0.5 * (lo + hi)
-        if fits(mid, n):
-            lo = mid
-        else:
-            hi = mid
-    lam = 1.0 if by_texel and fits(1.0, n) else lo
-    at = _pack(charts, lam, n, min(n, max_rows or n)) or [(0, 0)] * len(charts)
+            flat[i] = [_proj(v, axis) for v in polys[i]["pos"]]
+    by_texel = max_rows is not None
+    group = {g: _Group(polys, flat, ids, g[1], [dens[g[0]]] * 3 if not by_texel else dens[g[0]], by_texel)
+             for g, ids in sorted(groups.items())}
+    level0 = [g.open(None) for g in group.values()]
+    charts, folds = [c for cs, _ in level0 for c in cs], sum(f for _, f in level0)
+    fit = _fit(charts, fixed, max_px, max_rows)
+    # the surfaces that lie closer than their margins, at the scale of that raster
+    apart = [c for g, (cs, _) in zip(group.values(), level0)
+             for c in (g.open(g.clear(fit[2])) if any(g.own) else (cs, 0))[0]]
+    if len(charts) < len(apart) <= MAX_CHARTS:
+        charts, fit = apart, _fit(apart, fixed, max_px, max_rows)
+    for part in GAPS:
+        pieces = [p for c in charts for p in _pieces(c, flat, part)]
+        if len(charts) < len(pieces) <= MAX_CHARTS:
+            nxt = _fit(pieces, fixed, max_px, max_rows, fit[0])
+            if _better(nxt, fit):
+                charts, fit = pieces, nxt
+    n, rows, lam, at = fit
     corner = [None] * len(polys)
     for ci, c in enumerate(charts):
         ku, kv = c.k[0] * lam, c.k[1] * lam
@@ -696,16 +822,145 @@ def layout(polys, dens, fixed, max_px, max_rows=None):
         for i in c.polys:
             corner[i] = [(ox + MARGIN + (q[0] - c.lo[0]) * ku,
                           oy + MARGIN + (q[1] - c.lo[1]) * kv) for q in flat[i]]
-    rows = n
-    if by_texel:                    # the raster drops its empty rows
-        used = math.ceil(max(y for c in corner for _, y in c)) + MARGIN
-        rows = min(max(1 << max(used - 1, 0).bit_length(), 4 * MARGIN), n)
     return {"size": n, "rows": rows, "corner": corner, "charts": len(charts), "folds": folds,
             "scale": lam, "subsamples": FINE_SUBSAMPLES if by_texel else SUBSAMPLES}
 
 
+def _surfaces(polys, ids):
+    """`atlas::surfaces`: the connected surface of each of the polygons `ids`, by its smallest index in
+    `ids`. Two polygons are connected when they share a corner of the mesh."""
+    up = list(range(len(ids)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    at = {}
+    for k, i in enumerate(ids):
+        for v in polys[i]["pos"]:
+            a, b = root(k), root(at.setdefault(tuple(v), k))
+            up[max(a, b)] = min(a, b)
+    return [root(k) for k in range(len(ids))]
+
+
+# `atlas::CLEAR`: the distances between two surfaces of one chart, as shares of the group
+CLEAR = (1.0 / 256.0, 1.0 / 64.0, 1.0 / 16.0, 0.25, math.inf)
+
+
+class _Group:
+    """`atlas::Group`: the polygons of one part with one dominant axis of the normal, and one sign of it."""
+
+    def __init__(self, polys, flat, ids, axis, dens, by_texel):
+        self.polys, self.flat, self.ids, self.own = polys, flat, ids, _surfaces(polys, ids)
+        self.box = {i: [(min(q[a] for q in flat[i]), max(q[a] for q in flat[i])) for a in (0, 1)]
+                    for i in ids}
+        self.lo = [min(b[a][0] for b in self.box.values()) for a in (0, 1)]
+        self.ext = max(1e-12, *(max(b[a][1] for b in self.box.values()) - self.lo[a] for a in (0, 1)))
+        k = [dens[a] for a in {0: (1, 2), 1: (0, 2), 2: (0, 1)}[axis]]
+        self.k = _chart_density(k, 8.0 / self.ext) if by_texel else k
+
+    def clear(self, lam):
+        """`atlas::Group::level`: the first distance, in metres, that keeps the margins of two surfaces."""
+        k = min(self.k) * lam
+        return next((c * self.ext for c in CLEAR if c * self.ext * k >= 2 * MARGIN), math.inf)
+
+    def tris(self, i):
+        q = self.flat[i]
+        return [(q[a], q[b], q[c]) for a, b, c in self.polys[i]["tris"]]
+
+    def open(self, clear):
+        """The charts of the group, and the number of folds. A polygon takes the first chart that it does not
+        overlap. A chart holds two surfaces only when more than `clear` metres are between them; at None no
+        distance counts."""
+        ext, box = self.ext, self.box
+        eps = 1e-9 * ext
+        last = int(min(max(math.ceil(math.sqrt(len(self.ids))), 1), 128)) + 1
+        cell = ext / (last - 1)
+        grid = {}                               # cell → [(chart, polygon)]
+        charts, folds = [], 0
+
+        def cells_of(i, grow=0.0):
+            xs, ys = [range(min(max(math.floor((box[i][a][0] - grow - self.lo[a]) / cell), 0), last),
+                            min(max(math.floor((box[i][a][1] + grow - self.lo[a]) / cell), 0), last) + 1)
+                      for a in (0, 1)]
+            return [(x, y) for x in xs for y in ys]
+
+        def hits(i, out, grow, eps):
+            """Add to `out` the charts with a polygon that overlaps the polygon `i`."""
+            mine = [t for t in self.tris(i) if grow or abs(_area2(t)) > 1e-24 * ext * ext]
+            seen = set()
+            for at in cells_of(i, grow) if mine else ():
+                for c, o in grid.get(at, ()):
+                    if c in out or o in seen:
+                        continue
+                    seen.add(o)
+                    if any(_overlaps(t, u, eps) for t in mine for u in self.tris(o)):
+                        out.add(c)
+
+        runs = {}
+        for i, s in zip(self.ids, self.own):
+            runs.setdefault(s if clear is not None else 0, []).append(i)
+        for run in runs.values():
+            # the charts that hold another surface too close to this one
+            near = set(range(len(charts))) if clear == math.inf else set()
+            for i in run if clear else ():
+                if len(near) == len(charts):
+                    break
+                hits(i, near, clear, -clear)
+            for i in run:
+                clash = set(near)
+                hits(i, clash, 0.0, eps)
+                ci = next((c for c in range(len(charts)) if c not in clash), len(charts))
+                if ci == len(charts):
+                    folds += ci > 0
+                    charts.append(_Chart(self.k))
+                ch = charts[ci]
+                ch.polys.append(i)
+                for a in range(2):
+                    ch.lo[a] = min(ch.lo[a], box[i][a][0])
+                    ch.hi[a] = max(ch.hi[a], box[i][a][1])
+                for at in cells_of(i):
+                    grid.setdefault(at, []).append((ci, i))
+        return charts, folds
+
+
+def _skirt(cover, px):
+    """`Atlas::skirt`: give the MARGIN texels round each chart the triangle beside them, so
+    the bake reads the field past the edge of the chart. `px` holds the corners of each
+    triangle in texels."""
+    rows, n = cover.shape
+    a = ((px[:, 1, 0] - px[:, 0, 0]) * (px[:, 2, 1] - px[:, 0, 1])
+         - (px[:, 2, 0] - px[:, 0, 0]) * (px[:, 1, 1] - px[:, 0, 1]))
+    side = np.stack([np.sqrt(((px[:, p] - px[:, q]) ** 2).sum(axis=1))
+                     for p, q in ((1, 2), (2, 0), (0, 1))])
+    high = np.abs(a) / np.maximum(side, 1e-9)       # the three heights
+    for _ in range(MARGIN):
+        ring = np.pad(cover, 1, constant_values=-1)
+        near = np.zeros(cover.shape, dtype=bool)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                near |= ring[dj:dj + rows, di:di + n] >= 0
+        jj, ii = np.nonzero(near & (cover < 0))
+        if not len(jj):
+            break
+        best = np.full(len(jj), -np.inf)
+        pick = np.full(len(jj), -1, dtype=np.int64)
+        for dj in (0, 1, 2):
+            for di in (0, 1, 2):
+                t = ring[jj + dj, ii + di]
+                at = np.nonzero((t >= 0) & (t != pick))[0]
+                tt = t[at]
+                l = _bary_v(px[tt], a[tt], ii[at] + 0.5, jj[at] + 0.5)
+                out = np.min([l[k] * high[k][tt] for k in range(3)], axis=0)
+                win = out > best[at]
+                best[at[win]], pick[at[win]] = out[win], tt[win]
+        cover[jj, ii] = pick
+
+
 def _dilate(v, ok):
-    """`atlas::dilate`: MARGIN rings of the mean of set 8-neighbours, then the
+    """`atlas::dilate`, for a texel that no triangle reaches: MARGIN rings of the mean of set 8-neighbours, then the
     mean of every set texel."""
     h, n = v.shape[:2]
     for _ in range(MARGIN):
@@ -744,17 +999,23 @@ def _tex_frame(ob, tex):
 
 
 def _positions(me):
-    """`(co, tex)`: the vertex positions of a mesh, and its texture-space positions."""
-    nv = len(me.vertices)
-    co = np.empty(nv * 3)
+    """`(co, tex)` of each corner of a mesh: its position, and its texture-space position."""
+    co, at = np.empty(len(me.vertices) * 3), np.empty(len(me.loops), dtype=np.int64)
     me.vertices.foreach_get("co", co)
-    co = co.reshape(nv, 3)
+    me.loops.foreach_get("vertex_index", at)
+    co = co.reshape(-1, 3)[at]
     a = me.attributes.get("aitna_tex")
-    if a is None or a.domain != "POINT" or len(a.data) != nv:
+    if a is None or a.domain != "CORNER":
         return co, co
-    tex = np.empty(nv * 3)
+    tex = np.empty(len(me.loops) * 3)
     a.data.foreach_get("vector", tex)
-    return co, tex.reshape(nv, 3)
+    return co, tex.reshape(-1, 3)
+
+
+def _turned(me):
+    """For each polygon: is its texture space a mirror image of its place?"""
+    a = me.attributes.get("aitna_tex_turned")
+    return [False] * len(me.polygons) if a is None else [d.value for d in a.data]
 
 
 def bake_pending(objs, pixels=True):
@@ -786,16 +1047,8 @@ def bake_pending(objs, pixels=True):
             co, tex = _positions(me)
             lo, span = _tex_frame(ob, tex)
             part_of[oi] = len(parts)
-            near = {}               # the neighbours of a vertex, for `_face_normal`
-            for e in () if np.array_equal(co, tex) else me.edges:
-                a, b = e.vertices
-                near.setdefault(a, []).append(b)
-                near.setdefault(b, []).append(a)
-            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span, "near": near,
-                          "framed": any(n[0] == "leaf" and n[1].get("frame")
-                                        for j in gjobs for n in _walk(j["tree"]))})
-            loop_vert = np.empty(len(me.loops), dtype=np.int64)
-            me.loops.foreach_get("vertex_index", loop_vert)
+            parts.append({"ob": ob, "tex": tex, "lo": lo, "span": span})
+            turned = _turned(me)
             tris_of = {}
             for lt in me.loop_triangles:
                 tris_of.setdefault(lt.polygon_index, []).append(tuple(lt.loops))
@@ -806,11 +1059,10 @@ def bake_pending(objs, pixels=True):
                 loops = list(p.loop_indices)
                 where = {li: k for k, li in enumerate(loops)}
                 tris = [(where[a], where[b], where[c]) for a, b, c in tris_of.get(p.index, [])]
-                pos = [tuple(co[loop_vert[li]]) for li in loops]
+                pos = [tuple(co[li]) for li in loops]
                 polys.append((oi, p.index))
                 recs.append({"part": part_of[oi], "pos": pos, "tris": tris,
-                             "n": tuple(p.normal), "loops": loops,
-                             "verts": [int(loop_vert[li]) for li in loops]})
+                             "n": tuple(p.normal), "loops": loops, "turned": turned[p.index]})
         if not recs:
             continue
         strips, gjobs = _split_strips(gjobs, parts)
@@ -867,7 +1119,7 @@ def _split_strips(gjobs, parts):
     strips = []
     for _group, keys in STRIP_GROUPS:
         jobs = [j for j in gjobs if j.get("channel") in keys]
-        if not jobs:
+        if not jobs or any(j["decal"] for j in jobs):       # a strip has no place on a mark
             continue
         scales = [TF.strip_scale(j["tree"]) for j in jobs]
         if scales[0] is None or any(sc != scales[0] for sc in scales):
@@ -914,7 +1166,7 @@ def _write_strips(strips, recs, polys, meshes, parts):
     for (oi, _), r in zip(polys, recs):
         me = meshes[oi].data
         tex = parts[r["part"]]["tex"]
-        ps = [tex[v] for v in r["verts"]]
+        ps = [tex[li] for li in r["loops"]]
         e1, e2 = ps[1] - ps[0], ps[2] - ps[0]
         d = TF.strip_dir(tuple(np.cross(e1, e2)))
         for scale, name in names.items():
@@ -923,32 +1175,14 @@ def _write_strips(strips, recs, polys, meshes, parts):
                 uvl.data[li].uv = TF.strip_uv(p, d, scale)
 
 
-def _face_normal(tri, part, verts):
-    """The outward unit normal in texture space of the triangle `tri` of the polygon
-    `verts` (`texbake::face_normal`), or zero for no area.
-
-    The texture-space map of a mirrored copy reverses the orientation, and the mesh does not
-    keep the map. An edge that leaves the plane of the polygon shows it: the edge is on the
-    same side of the polygon in both spaces, or the map is a mirror. A flat sheet has no
-    such edge, and no inside."""
+def _face_normal(tri, turned):
+    """The outward unit normal in texture space of the triangle `tri` (`texbake::face_normal`), or
+    zero for no area. `turned` says that the texture space of its face is a mirror image."""
     n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
     size = math.sqrt(float(n @ n))
     if size <= 0.0:
         return np.zeros(3)
-    n = n / size
-    if np.abs(n).max() < TF.ACROSS and not part["framed"]:
-        return n                        # no lattice axis is near, so the side has no use
-    co, tex = part["co"], part["tex"]
-    a, b, c = (co[verts[k]] for k in (0, 1, 2))
-    m = np.cross(b - a, c - a)
-    t = np.cross(tex[verts[1]] - tex[verts[0]], tex[verts[2]] - tex[verts[0]])
-    best = 0.0
-    for v in verts:
-        for w in part["near"].get(v, ()):
-            s, u = float((co[w] - co[v]) @ m), float((tex[w] - tex[v]) @ t)
-            if abs(s * u) > abs(best):
-                best = s * u
-    return -n if best < 0.0 else n
+    return n / (-size if turned else size)
 
 
 def _bake_group(gjobs, recs, parts, lay):
@@ -981,6 +1215,7 @@ def _bake_group(gjobs, recs, parts, lay):
         free = cover[j0:j1 + 1, i0:i1 + 1] == -1
         sel = inside & free
         cover[j0:j1 + 1, i0:i1 + 1][sel] = ti
+    _skirt(cover, px)
     jj, ii = np.nonzero(cover >= 0)
     tid = cover[jj, ii]
     # the corner attributes of each covered texel's triangle
@@ -992,12 +1227,14 @@ def _bake_group(gjobs, recs, parts, lay):
     for ti, (pi, t) in enumerate(zip(tri_poly, tri_k)):
         r = recs[pi]
         pr = parts[r["part"]]
-        vs = [r["verts"][k] for k in t]
-        tex[ti] = pr["tex"][vs]
+        tex[ti] = pr["tex"][[r["loops"][k] for k in t]]
         lo[ti], span[ti] = pr["lo"], pr["span"]
-        normal[ti] = _face_normal(tex[ti], pr, r["verts"])
+        normal[ti] = _face_normal(tex[ti], r["turned"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
+    marked = any(j["decal"] for j in gjobs)
+    pos = np.array([[recs[pi]["pos"][k] for k in t] for pi, t in zip(tri_poly, tri_k)]) \
+        if marked else None
     for sj in range(sv):
         for si in range(su):
             x = ii + (si + 0.5) / su
@@ -1010,8 +1247,11 @@ def _bake_group(gjobs, recs, parts, lay):
             u = [sum(l[k] * uvv[tid, k, c] for k in range(3)) for c in range(2)]
             sol = (p, [lo[tid, c] for c in range(3)], [span[tid, c] for c in range(3)],
                    [normal[tid, c] for c in range(3)])
+            at = [sum(l[k] * pos[tid, k, c] for k in range(3)) for c in range(3)] \
+                if marked else None
             for j in gjobs:
-                acc[id(j)] += _eval(j["tree"], u, u, sol)
+                own = _footprint_at(j["decal"], at) if j["decal"] else (u, u)
+                acc[id(j)] += _eval(j["tree"], *own, sol, bool(j["decal"]))
     for j in gjobs:
         v = np.zeros((rows, n, 3))
         c = acc[id(j)] / (su * sv)

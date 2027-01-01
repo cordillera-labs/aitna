@@ -19,6 +19,31 @@ Signed-off-by: Your Name <your.email@example.com>
 Contributions are licensed under the project's dual `MIT OR Apache-2.0` terms
 (see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)).
 
+## What to run
+
+| Your change | Run | CI |
+|---|---|---|
+| a model in `aitna/gallery/` or `aitna/environments/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI, and `cargo test --release -p aitna-cli --test models NAME::` in `rust/`. No golden, no bake, no gate. | `models.yml` |
+| the compiler: `rust/`, `aitna/*.py`, `aitna/bpy/`, `aitna/eval/programs/`, the spec | the Python gate, the Rust tests, and the gates of the fixed set below | `gates.yml`, `release-cli-deb.yml`, `blender.yml` |
+| nothing: each day, on `main` | every program and model in every gate | `conformance-daily.yml` |
+
+`grammar_freeze/corpus.py` holds the rule for which program runs where (DECISIONS, "Conformance tests the kernels and not
+the models"). A new test program is in the fixed set at once. Put it into `grammar_freeze/daily_only.txt` when it is long and
+tests nothing that a shorter one does not. A line can also name one golden tree, for a program that is slow in one tier. When the daily run finds a difference, write a small neutral program that shows
+it, as in "Adding a differential probe".
+
+```bash
+gh workflow run conformance-daily.yml --ref BRANCH      # the full run on a branch, before a large change of a kernel
+python3 grammar_freeze/daily.py run --store /tmp/store --out /tmp/verdict.json   # the same on your machine: hours
+                                                                                # with an empty store
+```
+
+A test of ONE model goes to `rust/aitna-cli/tests/models`, and only the daily run and a change of that model run it. A test of the
+compiler uses a small program of its own, and no showcase model. `mechanism_probe` has each kind of motion, and `paint_probe` four patterns:
+take one of these before you write a new one.
+
+A release needs a green daily run on its tree. `release-cli-deb.yml` stops without one and prints the command that starts it.
+
 ## Running the tests
 
 The language core is **stdlib-only** — no third-party packages, nothing to install:
@@ -114,11 +139,12 @@ PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate     # the ratchet, CI c
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --selftest # the comparator's own teeth
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blender 5.x
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens --changed --only NAME   # one new program
 ```
 
-A full four-gate sweep costs about 16 minutes, and `mesh_equiv` is two thirds of
-it. Three OPT-IN paths reduce that cost. Each one keeps the default behavior of
-every gate exactly as it is: a plain `--gate` run is always a full sweep, and
+The eight gates on the fixed set cost about 3 minutes on 4 cores. Three OPT-IN
+paths reduce that cost. Each one keeps the default behavior of every gate exactly
+as it is: a plain `--gate` run is always a full sweep, and
 `--update-baseline` always forces a full sweep, so no baseline is ever written
 from cached evidence.
 
@@ -341,26 +367,32 @@ that holds again is red.
 
 Two generators write the programs. `aitna/fuzz.py` (even seeds) holds templates, and
 `aitna/fuzz_sorts.py` (odd seeds) has one function for each sort, in the current spelling.
-A NEW WORD goes into `aitna/vocab.py`, and then `python3 -m aitna.fuzz --coverage` is red
-until a generator writes it: `COVERAGE_OPS` is derived from the vocabulary. Syntax with no
-word of its own has a row in `_COVERAGE_FORMS`.
+A statement that needs more than one value, such as a `clip` with its joints, is a function
+with `@form` in `aitna/fuzz_forms.py`. The seeds take the forms in turn, so no form is rare.
+
+`aitna/fuzz_coverage.py` holds what the programs must use, and it reads that from the code: the
+words of the parser, and each head, option, clause and named choice of `aitna/vocab.py`. After you
+add a word, `python3 -m aitna.fuzz --coverage` is red until a generator writes it. Put the word in
+`EXCLUDED`, with the reason, only when no kernel can build it. A form with no word of its own has
+a row in `SYNTAX`.
 
 The nightly workflow runs seeds that the baseline does not hold, and it is
-red for each finding whose key the baseline does not list.
+red for each finding whose key the baseline does not list. A red run on `main` opens or updates
+the issue "The nightly run of new seeds is red", and a green run closes it.
 
 ## An instant slider equals the full build
 
 The core gives a program from a slider to the numbers of the viewport (`rust/aitna-core/src/link.rs`).
 The law is: at each value of the slider, these numbers are those of a new build, to 1e-6.
 A param that picks a named number or a named `Vec3` is a slider here too, at each of its options.
-`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs three examples and 80 random programs. After a
+`rust/aitna-wasm/tests/slider_link.rs` holds it. CI runs one small machine and 80 random programs. After a
 change to the evaluator, a material, a pattern or a joint, also run every example and 1,200 programs:
 
 ```bash
 cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
 ```
 
-It takes about two minutes after the build. A failure names the slider values and the first number that
+The daily run does this too. It takes about ten minutes after the build. A failure names the slider values and the first number that
 differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
 
 `ide/shared/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run

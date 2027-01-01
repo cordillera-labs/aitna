@@ -45,7 +45,7 @@ Each channel is optional.
 | `transmission:`, `ior:`, `alpha:` | numbers | [glass](glass.md) |
 | `flow:`, `flow_width:` | 0 to 1 | a band of [light](glow.md) that runs along a sweep |
 | `density:` | kg/m³ | the weight: steel is 7850, pine 510, water 1000 |
-| `name:` | `"text"` | the name of the material in the exported file |
+| `name:` | `"text"` | the name of the material in the exported file. Without it, the file has the name of the `let` or the `fn` |
 
 ## Rules
 

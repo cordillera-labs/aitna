@@ -1,15 +1,40 @@
 // The built pages (`ide/dist-site`) in a browser: `node --test ide/site/pages.test.mjs`, after `build.mjs`.
+//
+// The tests are those of the page and not of a model, so they run on two sites. A pull request builds three small
+// models, `build.mjs --models ide/site/small/models.json`. The daily run and a deploy build the real site. `ROLES` says
+// which model shows each thing.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, test as every } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, devices } from "playwright-core";
 
 const OUT = fileURLToPath(new URL("../dist-site/", import.meta.url));
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
 let server, browser, host;
+
+const ROLES = existsSync(join(OUT, "cabinet")) ? {
+  drawers: { page: "cabinet", inner: "Pegs", more: 3, fewer: 0, pull: "Open", param: "open", whole: "Breadth" },
+  still: { page: "tray", lift: "Lift", wood: "Wood", woods: 3 },
+  breaks: { page: "crate", raw: "oak", decal: "walls_finish.001" },
+  paints: { page: "cabinet", pick: "Colour", options: [2, 0] },
+  sliders: { page: "cabinet", hue: "Knob hue", param: "knob_hue", size: "Breadth", from: 0.35 },
+} : {
+  drawers: { page: "bombe_chest", inner: "Dovetails at each corner", more: 1, fewer: 0, pull: "Open top", param: "open_top", whole: "Bulge", slow: true },
+  still: { page: "inlaid_table", lift: "Lift the inlay", wood: "Wood of the inlay", woods: 5 },
+  breaks: { page: "breakable_crate", raw: "oak", decal: "walls_finish.001" },
+  paints: { page: "strike_craft", pick: "Livery", options: [2, 0] },
+  sliders: { page: "night_runner", hue: "Paint hue", param: "paint_hue", size: "Nose length", from: 1 },
+};
+
+// `PAGES_PART=1/2`: each second test, for one of two machines of CI. With no part, all of them run. They run one
+// after the other: the browser draws in software, on each core, so two at a time are slower and go over a limit.
+const [, part, parts] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.PAGES_PART ?? "1/1") ?? [];
+if (!part || +part > +parts) throw new Error(`PAGES_PART is N/M, and not ${process.env.PAGES_PART}`);
+let count = 0;
+const test = (...args) => { if (count++ % parts === part - 1) every(...args); };
 
 before(async () => {
   server = createServer((req, res) => {
@@ -41,6 +66,9 @@ async function open(name) {
       // A quick build shows its sign for less time than two looks of a test are apart.
       const sign = view().querySelector(".busy-sign");
       window.signs = [];
+      window.said = [];
+      const status = view().querySelector(".status");
+      new MutationObserver(() => window.said.push(status.textContent)).observe(status, { childList: true, subtree: true, characterData: true });
       new MutationObserver(() => { if (sign.classList.contains("on")) window.signs.push(sign.textContent); })
         .observe(sign, { attributes: true, childList: true, subtree: true, characterData: true });
       const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("label[for],legend").textContent === label);
@@ -58,28 +86,31 @@ async function open(name) {
   return { page, errors, built, seen: () => page.evaluate(() => seen) };
 }
 
-test("an inner part of the chest says that it changed, and a drawer slides with no build", async () => {
-  const { page, errors, built, seen } = await open("bombe_chest");
-  await page.evaluate(() => set("Dovetails at each corner", 1));
+test("an inner part says that it changed, and a drawer slides with no build", async () => {
+  const { drawers: d } = ROLES;
+  const { page, errors, built, seen } = await open(d.page);
+  await page.evaluate((d) => set(d.inner, d.more), d);
   await built();
-  assert.ok((await page.evaluate(() => signs)).some((t) => t.includes("Dovetails at each corner")), "the page names the change that it builds");
+  assert.ok((await page.evaluate(() => said)).some((t) => t.startsWith(`Building \u00b7 ${d.inner}`)), "the page names the change that it builds");
+  // a build of less than 180 ms shows no sign over the picture
+  if (d.slow) assert.ok((await page.evaluate(() => signs)).some((t) => t.includes(d.inner)), "the sign over the picture names it too");
   assert.match(await page.evaluate(() => view().querySelector(".status").textContent), /^Changed \d+ of \d+ parts in /);
-  await page.waitForFunction(() => seen.findLast((e) => e.type === "aitna-instant")?.names.includes("open_top"), null, { timeout: 60_000 });
-  await page.evaluate(() => { seen.length = 0; set("Open top", 0.7); });
+  await page.waitForFunction((d) => seen.findLast((e) => e.type === "aitna-instant")?.names.includes(d.param), d, { timeout: 60_000 });
+  await page.evaluate((d) => { seen.length = 0; set(d.pull, 0.7); }, d);
   await page.waitForTimeout(1500);
   assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), []);
   assert.deepEqual(errors, []);
   await page.close();
 });
 
-test("the inlay of the table lifts with no build, in a model with no clock", { timeout: 120_000 }, async () => {
-  const { page, errors, seen } = await open("inlaid_table");
+test("an inlay lifts with no build, in a model with no clock", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open(ROLES.still.page);
   // the turn of a model with no clock would change the picture too
   await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
   const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
   const first = await picture();
   assert.equal(await picture(), first);
-  await page.evaluate(() => set("Lift the inlay", 1));
+  await page.evaluate((label) => set(label, 1), ROLES.still.lift);
   await page.waitForTimeout(500);
   assert.notEqual(await picture(), first, "nothing moved");
   assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), []);
@@ -88,12 +119,12 @@ test("the inlay of the table lifts with no build, in a model with no clock", { t
 });
 
 test("a picture that stands has all its pixels, also when the machine was too slow for them", { timeout: 120_000 }, async () => {
-  const { page, errors } = await open("inlaid_table");
+  const { page, errors } = await open(ROLES.still.page);
   const width = () => page.evaluate(() => view().querySelector("canvas").width);
   const play = (word) => page.evaluate((w) => { const b = view().querySelector(".play"); if (b.getAttribute("aria-label") === w) b.click(); }, word);
   const all = await page.evaluate(() => Math.round(view().querySelector("canvas").clientWidth * Math.min(2, devicePixelRatio)));
   await play("Play");
-  // No graphics card draws this page in a test, so the table turns slowly. A fast machine keeps its pixels.
+  // No graphics card draws this page in a test, so the model turns slowly. A fast machine keeps its pixels.
   await page.waitForTimeout(8000);
   assert.ok(await width() <= all);
   await play("Pause");
@@ -106,7 +137,7 @@ test("a picture that stands has all its pixels, also when the machine was too sl
 const looks = (page) => page.evaluate(() => document.querySelector("aitna-view").piecesTest());
 
 test("another paint is on the pieces of the crate at once, and nothing breaks again", async () => {
-  const { page, errors, seen } = await open("breakable_crate");
+  const { page, errors, seen } = await open(ROLES.breaks.page);
   await page.waitForFunction(() => document.querySelector("aitna-view").piecesTest()?.pieces.length > 1, null, { timeout: 60_000 });
   await page.waitForFunction(() => seen.findLast((e) => e.type === "aitna-instant")?.names.includes("paint") ||
     document.querySelector("aitna-view").instantTest().includes("paint"), null, { timeout: 60_000 });
@@ -121,8 +152,9 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   });
   const red = [0.24, 0.028, 0.014];
   assert.deepEqual(now.looks[painted[0]], red);
-  assert.deepEqual(now.looks.aitna_decal, red, "the paint below the stencil");
-  assert.deepEqual(now.looks.aitna_finish, before.looks.aitna_finish, "the oak inside stays");
+  assert.deepEqual(now.looks[ROLES.breaks.decal], red, "the paint below the stencil");
+  assert.ok(before.looks[ROLES.breaks.raw]);
+  assert.deepEqual(now.looks[ROLES.breaks.raw], before.looks[ROLES.breaks.raw], "the oak inside stays");
   await page.waitForTimeout(1500);
   assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
   assert.equal((await looks(page)).made, before.made, "no new pieces");
@@ -136,8 +168,23 @@ test("another paint is on the pieces of the crate at once, and nothing breaks ag
   await page.close();
 });
 
+test("another option of a paint shows with no build", { timeout: 120_000 }, async () => {
+  const { page, errors, seen } = await open(ROLES.paints.page);
+  await page.evaluate(() => { if (view().querySelector(".play").getAttribute("aria-label") === "Pause") view().querySelector(".play").click(); });
+  const picture = () => page.evaluate(() => document.querySelector("aitna-view").snapshot(320, 200, "#fff").toDataURL());
+  const first = await picture();
+  for (const option of ROLES.paints.options) {
+    await page.evaluate(([label, k]) => set(label, k), [ROLES.paints.pick, option]);
+    await page.waitForTimeout(1000);
+    assert.equal(await picture() === first, option === 0, `option ${option}`);
+  }
+  assert.deepEqual((await seen()).filter((e) => e.type === "aitna-model"), [], "no build");
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test("the crate opens in pieces, and another number of pieces breaks it again", async () => {
-  const { page, errors } = await open("breakable_crate");
+  const { page, errors } = await open(ROLES.breaks.page);
   const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart")?.textContent.replace(/.*apart/, "").trim())?.[1],
     null, { timeout: 60_000 }).then((h) => h.jsonValue());
   const before = Number(await count());
@@ -149,7 +196,7 @@ test("the crate opens in pieces, and another number of pieces breaks it again", 
 });
 
 test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120_000 }, async () => {
-  const { page, built, errors } = await open("bombe_chest");
+  const { page, built, errors } = await open(ROLES.drawers.page);
   const picture = () => page.evaluate(() => {
     const shot = document.querySelector("aitna-view").snapshot(320, 200, "#fff");
     return [...shot.getContext("2d").getImageData(0, 0, 320, 200).data];
@@ -161,7 +208,7 @@ test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120
   });
   await page.waitForTimeout(300);
   const first = await picture();
-  await page.evaluate(() => set("Dovetails at each corner", 0));
+  await page.evaluate((d) => set(d.inner, d.fewer), ROLES.drawers);
   await built();
   // the glow takes 1.8 s of frames, and a slow machine needs longer for them
   const off = (now) => now.reduce((n, v, i) => n + (Math.abs(v - first[i]) > 24), 0) / now.length;
@@ -173,7 +220,7 @@ test("a new shape leaves an open drawer open, and the glow ends", { timeout: 120
 });
 
 test("a slider that changes each part gives the glow too", { timeout: 120_000 }, async () => {
-  const { page, built, errors } = await open("bombe_chest");
+  const { page, built, errors } = await open(ROLES.drawers.page);
   // the share of the picture with the color of the glow
   const glow = () => page.evaluate(() => {
     const d = document.querySelector("aitna-view").snapshot(320, 200, "#fff").getContext("2d").getImageData(0, 0, 320, 200).data;
@@ -182,7 +229,7 @@ test("a slider that changes each part gives the glow too", { timeout: 120_000 },
     return n / (d.length / 4);
   });
   const before = await glow();
-  await page.evaluate(() => set("Bulge", 1));
+  await page.evaluate((d) => set(d.whole, 1), ROLES.drawers);
   await built();
   let most = 0, last = 1;
   for (let i = 0; i < 40 && !(most > before + 0.03 && last < before + 0.01); i++) {
@@ -196,7 +243,7 @@ test("a slider that changes each part gives the glow too", { timeout: 120_000 },
 });
 
 test("the seed of the cracks is a number with its own button", { timeout: 60_000 }, async () => {
-  const { page, errors } = await open("breakable_crate");
+  const { page, errors } = await open(ROLES.breaks.page);
   const row = () => page.evaluate(() => {
     const el = view().querySelector(".row.seed");
     return { title: el.querySelector("label").textContent, value: Number(el.querySelector("input").value), rows: view().querySelectorAll(".row.seed").length };
@@ -247,11 +294,12 @@ test("a drag shows its values before it ends, also when the sliders are not read
     }
     return false;
   }, [label, from, done]);
-  await page.goto(`${host}night_runner/`);
-  await page.waitForFunction(() => window.moved("Paint hue", 0.3), null, { timeout: 30_000 });
-  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "the hue waits for the end of the drag");
-  assert.ok(await drag("Nose length", 1, "pictures > 1"), "a slider of the shape shows nothing in the drag");
-  assert.ok(await drag("Paint hue", 0.3, 'instant.includes("paint_hue")'), "after another slider the hue waits again");
+  await page.goto(`${host}${ROLES.sliders.page}/`);
+  const { hue, param, size, from } = ROLES.sliders;
+  await page.waitForFunction((hue) => window.moved(hue, 0.3), hue, { timeout: 30_000 });
+  assert.ok(await drag(hue, 0.3, `instant.includes("${param}")`), "the hue waits for the end of the drag");
+  assert.ok(await drag(size, from, "pictures > 1"), "a slider of the shape shows nothing in the drag");
+  assert.ok(await drag(hue, 0.3, `instant.includes("${param}")`), "after another slider the hue waits again");
   const busy = () => page.evaluate(() => !!document.querySelector("aitna-view").shadowRoot.querySelector(".layout.busy"));
   assert.equal(await busy(), false, "the sign of a build stays");
   assert.deepEqual(errors, []);
@@ -259,13 +307,13 @@ test("a drag shows its values before it ends, also when the sliders are not read
 });
 
 test("another wood of the inlay shows with no build", { timeout: 120_000 }, async () => {
-  const { page, errors, seen } = await open("inlaid_table");
-  const wood = () => page.evaluate(() => {
-    const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("legend")?.textContent === "Wood of the inlay");
+  const { page, errors, seen } = await open(ROLES.still.page);
+  const wood = () => page.evaluate((label) => {
+    const row = [...view().querySelectorAll(".row")].find((r) => r.querySelector("legend")?.textContent === label);
     return [...row.querySelectorAll("label input")].findIndex((i) => i.checked);
-  });
-  const next = (await wood() + 1) % 5;
-  await page.evaluate((i) => set("Wood of the inlay", i), next);
+  }, ROLES.still.wood);
+  const next = (await wood() + 1) % ROLES.still.woods;
+  await page.evaluate(([label, i]) => set(label, i), [ROLES.still.wood, next]);
   await page.waitForTimeout(2500);
   assert.equal(await wood(), next);
   assert.deepEqual([await seen(), await page.evaluate(() => signs)], [[], []], "the pick started a build");
@@ -276,7 +324,7 @@ test("another wood of the inlay shows with no build", { timeout: 120_000 }, asyn
 test("on a phone the picture stays above the controls, and it takes the fingers", { timeout: 60_000 }, async () => {
   const context = await browser.newContext({ ...devices["iPhone 13"] });
   const page = await context.newPage();
-  await page.goto(`${host}night_runner/`);
+  await page.goto(`${host}${ROLES.sliders.page}/`);
   await page.waitForFunction(() => document.querySelector("aitna-view").shadowRoot.querySelectorAll(".row").length > 3, null, { timeout: 30_000 });
   const cdp = await context.newCDPSession(page);
   const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });

@@ -1,0 +1,333 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/together_legs_that_walk.aitna",
+  "eval_skips": [],
+  "parts": {
+    "body": {
+      "slots": [
+        {
+          "area": 0.165776597,
+          "area_fraction": 1.0,
+          "name": "shell_orange",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.165776597
+    },
+    "legs__0__0__arm": {
+      "slots": [
+        {
+          "area": 0.0334438845,
+          "area_fraction": 1.0,
+          "name": "dark_metal",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438845
+    },
+    "legs__0__0__shin": {
+      "slots": [
+        {
+          "area": 0.0263173244,
+          "area_fraction": 1.0,
+          "name": "dark_metal",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0263173244
+    },
+    "legs__0__1__arm": {
+      "slots": [
+        {
+          "area": 0.0334438816,
+          "area_fraction": 1.0,
+          "name": "dark_metal.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438816
+    },
+    "legs__0__1__shin": {
+      "slots": [
+        {
+          "area": 0.026317323,
+          "area_fraction": 1.0,
+          "name": "dark_metal.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.026317323
+    },
+    "legs__0__2__arm": {
+      "slots": [
+        {
+          "area": 0.0334438831,
+          "area_fraction": 1.0,
+          "name": "dark_metal.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438831
+    },
+    "legs__0__2__shin": {
+      "slots": [
+        {
+          "area": 0.0263173247,
+          "area_fraction": 1.0,
+          "name": "dark_metal.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0263173247
+    },
+    "legs__1__0__arm": {
+      "slots": [
+        {
+          "area": 0.0334438841,
+          "area_fraction": 1.0,
+          "name": "dark_metal.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438841
+    },
+    "legs__1__0__shin": {
+      "slots": [
+        {
+          "area": 0.026317326,
+          "area_fraction": 1.0,
+          "name": "dark_metal.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.026317326
+    },
+    "legs__1__1__arm": {
+      "slots": [
+        {
+          "area": 0.0334438832,
+          "area_fraction": 1.0,
+          "name": "dark_metal.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438832
+    },
+    "legs__1__1__shin": {
+      "slots": [
+        {
+          "area": 0.0263173243,
+          "area_fraction": 1.0,
+          "name": "dark_metal.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0263173243
+    },
+    "legs__1__2__arm": {
+      "slots": [
+        {
+          "area": 0.0334438823,
+          "area_fraction": 1.0,
+          "name": "dark_metal.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0334438823
+    },
+    "legs__1__2__shin": {
+      "slots": [
+        {
+          "area": 0.0263173284,
+          "area_fraction": 1.0,
+          "name": "dark_metal.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0599999987,
+              0.0649999976,
+              0.0700000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.800000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0263173284
+    }
+  },
+  "shape": "walker"
+}

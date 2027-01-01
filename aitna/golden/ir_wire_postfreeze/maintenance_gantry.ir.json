@@ -523,7 +523,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "upper::arm::boom"
+        "upper::arm__boom"
       ],
       "uv": ""
     },
@@ -566,7 +566,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "upper::arm::service::frame"
+        "upper::arm__service__frame"
       ],
       "uv": ""
     },
@@ -1160,7 +1160,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "upper::arm::service::floor"
+        "upper::arm__service__floor"
       ],
       "uv": ""
     },
@@ -1190,7 +1190,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "upper::arm::service::inspection_flap"
+        "upper::arm__service__inspection_flap"
       ],
       "uv": ""
     },
@@ -1220,7 +1220,7 @@
       "specificity": -100,
       "target": [
         "part",
-        "upper::arm::service::tool_bracket"
+        "upper::arm__service__tool_bracket"
       ],
       "uv": ""
     },
@@ -1620,7 +1620,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "kind": "provenance"
         }
@@ -14474,7 +14475,8 @@
                       0.0,
                       1.0
                     ]
-                  }
+                  },
+                  "place": true
                 },
                 "op": "union"
               },
@@ -14846,7 +14848,8 @@
                     0.0,
                     1.0
                   ]
-                }
+                },
+                "place": true
               },
               "op": "union"
             },

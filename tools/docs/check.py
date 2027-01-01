@@ -109,8 +109,9 @@ def run(*args):
 
 def build(path):
     """The codes of the export and of the review, and what stopped the export."""
-    failed, _, said = run("export", "glb", path, "-o", path.with_suffix(".glb"), "--texture-size", "256")
-    _, out, _ = run("review", "--json", "--tier=animation", path)
+    failed, _, said = run("export", "glb", path, "-o", path.with_suffix(".glb"), "--max-texture-size", "256")
+    tier = "mechanism" if re.search(r"^\s*rangeset \w", open(path).read(), re.M) else "animation"
+    _, out, _ = run("review", "--json", f"--tier={tier}", path)
     try:
         review = json.loads(out)
     except ValueError:
@@ -123,16 +124,15 @@ def build(path):
 def problems(programs, work):
     paths = []
     for i, q in enumerate(programs):
-        paths.append(work / f"{i:03d}.aitna")
-        paths[-1].write_text(q.source)
+        paths.append(P.write(work / f"{i:03d}", "program.aitna", q.source, q.files))
     _, out, err = run("check", "--json", *paths)
     rust = [json.loads(line) for line in out.splitlines()]
     if len(rust) != len(programs):
         raise SystemExit(f"`aitna check` answered {len(rust)} of {len(programs)} programs: {err}")
     # The rest of a wrong program is not interesting, so it needs a build only for a code of the build.
     checked = []
-    for q, twin in zip(programs, rust):
-        said = check_text(q.source).diagnostics
+    for q, path, twin in zip(programs, paths, rust):
+        said = check_text(q.source, base_dir=str(path.parent)).diagnostics
         mine = {d.code: d.msg for d in said}
         his = {d["code"]: d["msg"] for d in twin["diags"]}
         if not twin["parsed"]:

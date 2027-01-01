@@ -208,7 +208,11 @@ def test_projection_purity():
         _check(f"purity finishes {shape}",
                [ir.geo_to_json(E._ns_finish(f, ir.flat_name)) for f in a.finishes]
                == [ir.geo_to_json(f)
-                   for f in ir.canonical_material_ids(flat.assembly_finishes)])
+                   for f in ir.canonical_material_ids(flat.assembly_finishes, [ir.flat_name(p.id) for p in a.parts])])
+        # an owner is a part, or an instance that stands for the parts whose id starts with it
+        _check(f"finish targets {shape}",
+               all(any(p.id == f.target[1] or p.id.startswith((f.target[1] + "::", f.target[1] + "__"))
+                       for p in a.parts) for f in a.finishes if f.target[0] == "part"))
 
 
 # --------------------------------------------------------------------------- #
@@ -1816,6 +1820,35 @@ def test_instance_records_nested_distribution():
            sorted(p.id for p in a.parts))
 
 
+def test_instance_records_of_a_name():
+    # A name does not change the result (AF-485): each copy of a NAMED instance has its call, and
+    # each reader of a named row has the copies. `tests/instance_records_equiv.rs` has this list too.
+    nodes = parse("""
+u = shape {
+  param w: length = 0.1
+  part a = cube(w)
+}
+rec = shape {
+  let one = u(w: 0.2)
+  let line = linear(count: 2, offset: (0, 1, 0)) of { u(w: 0.3) }
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }
+  part first = line
+  part second = line |> move((9, 0, 0))
+  part grid_of = linear(count: 2, offset: (3, 0, 0)) of { line }
+}
+""")
+    a = ir.compile_ir(nodes[1], {}, program=nodes, source="inline.aitna", instance_records=True)
+    got = [" ".join([r.path] + ([r.callee, str(r.call_args[0].value)] if r.callee else []))
+           for r in a.instance_records]
+    want = ["row::0 u 0.2", "row::1 u 0.2", "first::0 u 0.3", "first::1 u 0.3",
+            "second::0 u 0.3", "second::1 u 0.3", "grid_of::0", "grid_of::0__0 u 0.3",
+            "grid_of::0__1 u 0.3", "grid_of::1", "grid_of::1__0 u 0.3", "grid_of::1__1 u 0.3"]
+    _check("a name: each copy has its record and its call", got == want, got)
+    b = ir.compile_ir(nodes[1], {}, program=nodes, source="inline.aitna")
+    a.instance_records.clear()
+    _check("a name: the records change nothing else", ir.asset_to_json(a) == ir.asset_to_json(b))
+
+
 def test_instance_records_ignore_a_finish_selector():
     # `finish (faces from w)` evaluates `w` a second time, to name its faces. The
     # distribution in `w` must file its copies once, under the part that owns
@@ -2052,13 +2085,15 @@ def main():
               test_material_identity_tokens,
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
+              test_instance_records_of_a_name,
               test_instance_records_ignore_a_finish_selector,
               test_provenance_tells_two_calls_of_one_fn_apart,
               test_instance_records_are_opt_in,
               test_service_tracks_bind_params,
               test_axis_of_a_named_line,
               test_version_gate,
-              test_material_absent_channels):
+              test_material_absent_channels,
+              test_boolean_call_form_spans):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is
         # deliberately lenient — a refused joint/attach degrades with a

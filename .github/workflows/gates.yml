@@ -1,18 +1,25 @@
 name: Aitna gates
 
-# The gates that no other workflow runs (AF-152). Each one is a job of its own, so the time of
-# the slowest job is the time of the workflow. Each gate uses every core (`forkmap`): on 4 cores
-# the texture gate takes 2 min and the material gate 0.5 min. The build comes on top.
-# The Debian workflow runs the mesh, review and IR gates.
-# The paths are those that can reach a gate: a change in `ide/` or in a text cannot.
+# The gates that no other workflow runs (AF-152). Each gate uses every core (`forkmap`). GitHub
+# gives this repository 20 machines, and one pull request started 27 jobs, so jobs waited for a
+# machine. So the short gates share one machine and one build, and a job of its own is for a suite
+# of several minutes. The Debian workflow runs the mesh, review and IR gates.
+# The paths are those that can reach a gate: a change in `ide/`, in a text or in a model cannot.
+# The gates compare the fixed set of programs (`grammar_freeze/corpus.py`). `conformance-daily.yml`
+# compares every program and model, one time a day.
 
 on:
   pull_request:
     paths:
       - 'aitna/**'
+      - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
+      - 'docs/language/together/**'   # their programs are in the fixed set
+      - 'giwri.toml'
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 
@@ -24,49 +31,61 @@ permissions:
   contents: read
 
 jobs:
-  # It needs no build, so a wrong format shows in one minute.
-  format:
+  # One machine and one build of the CLI for each gate that takes less than two minutes. The
+  # format comes first: a wrong one shows before the build.
+  kernels:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: format
+    name: format, documents and kernel parity
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 40
+    env:
+      PYTHONPATH: .
+      AITNA_RUST_BIN: rust/target/release/aitna
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: bash tools/check-format.sh
-
-  parity:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: ${{ matrix.gate }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false        # each gate says its own result
-      matrix:
-        gate: [material, texture, anim]
-    steps:
-      - uses: actions/checkout@v4
+      - name: Format
+        run: bash tools/check-format.sh
+      - name: The documents of the editor are current
+        if: "!cancelled()"
+        run: node ide/tools/sync-docs.mjs --check
       - uses: actions/setup-python@v5
+        if: "!cancelled()"
         with:
           python-version: '3.12'
       # The texture gate takes more than 10 min without numpy.
-      - run: python3 -m pip install numpy==2.5.3
-      - uses: dtolnay/rust-toolchain@stable
+      - if: "!cancelled()"
+        run: python3 -m pip install numpy==2.5.3
       - uses: Swatinem/rust-cache@v2
+        if: "!cancelled()"
         with:
           workspaces: rust
           shared-key: gates-release
           save-if: false        # `build-cache.yml` writes it on `main`
       - name: Build the CLI
+        id: cli
+        if: "!cancelled()"
         working-directory: rust
         run: cargo build --locked --release -p aitna-cli
-      - name: Compare the two kernels, against the ratchet
+      # Each gate says its own result: one that is red does not hide the next one.
+      - name: The language docs
+        if: "!cancelled() && steps.cli.outcome == 'success'"
         env:
-          PYTHONPATH: .
-          AITNA_RUST_BIN: rust/target/release/aitna
-        run: python3 grammar_freeze/${{ matrix.gate }}_equiv.py --gate
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then git fetch --quiet --depth=1 origin "$BASE"; fi
+          python3 tools/docs/check.py ${BASE:+--base "$BASE"}
+      - name: Motion, against the ratchet
+        if: "!cancelled() && steps.cli.outcome == 'success'"
+        run: python3 grammar_freeze/anim_equiv.py --gate
+      - name: Materials, against the ratchet
+        if: "!cancelled() && steps.cli.outcome == 'success'"
+        run: python3 grammar_freeze/material_equiv.py --gate
+      - name: Textures, against the ratchet
+        if: "!cancelled() && steps.cli.outcome == 'success'"
+        run: python3 grammar_freeze/texture_equiv.py --gate
 
   python:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -105,8 +124,7 @@ jobs:
           restore-keys: giwri-python-gate-
       - name: The Python gate
         if: always()
-        run: >-
-          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+        run: python3 tools/ci/python_gate.py
 
   core:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -127,17 +145,15 @@ jobs:
           workspaces: rust
           shared-key: core-tests
           save-if: false        # `build-cache.yml` writes it on `main`
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: nextest@0.9
+      - run: bash tools/ci/install-nextest.sh
       - name: Tests
         working-directory: rust
         # The profile `ci` is optimized and keeps the assertions of a debug build. nextest
         # runs the test files together: `cargo test` runs one after the other, and a few
         # of them are one long test. It has no doc tests.
         run: |
-          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core
-          cargo test --profile ci --locked --doc -p aitna-core
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core -p aitna-measure
+          cargo test --profile ci --locked --doc -p aitna-core -p aitna-measure
       - name: Clippy
         if: always()
         working-directory: rust

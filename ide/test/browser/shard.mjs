@@ -1,14 +1,16 @@
-// `node test/browser/shard.mjs 2/4`: the browser tests of one of the four machines of CI. The
+// `node test/browser/shard.mjs 2/5`: the browser tests of one of the five machines of CI. The
 // files of one machine run one after the other, as in `npm run test:browser`, because a test
 // measures time. The first machines take the slow files by name; the last one takes each file
-// that no machine names, so a new file runs with no change here.
+// that no machine names, so a new file runs with no change here. The times are medians of five
+// runs on 2027-01-01, and the last machine takes 195 s. A machine needs 45 s more before its first test.
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 
 const SLOW = [
-  ["ide-regressions", "live-edit"],                              // 250 s
-  ["xray", "history"],                                           // 250 s
-  ["instant-sliders", "top-bar", "page-policy", "direct-viewport"],   // 225 s
+  ["xray", "shader-kernels"],                                                   // 198 s
+  ["history", "ide-regressions"],                                               // 199 s
+  ["live-edit", "page-policy", "side-by-side"],                                 // 199 s
+  ["phone-and-export", "instant-sliders", "direct-viewport", "variation-sheet"], // 203 s
 ];
 const here = new URL("./", import.meta.url).pathname;
 const all = readdirSync(here).filter((f) => f.endsWith(".test.mjs"));

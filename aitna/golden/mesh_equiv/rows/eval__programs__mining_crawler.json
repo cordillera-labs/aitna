@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:a8f6532ff04d1a1c9d729cdf7cf7a39e9da6f5b72b05377bffe1149eaeff016d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a8f6532ff04d1a1c9d729cdf7cf7a39e9da6f5b72b05377bffe1149eaeff016d",
+  "rel": "aitna/eval/programs/mining_crawler.aitna"
+}

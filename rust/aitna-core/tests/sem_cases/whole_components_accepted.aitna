@@ -1,0 +1,22 @@
+let a: Vec3 = (2, 0, 0)
+let b: Vec3 = (3, 2.5, 0)
+let pairs = [(2, 1.5, 0), (3, 1.5, 0)]
+fn row(n: count): Group = map(count: n) of { i: index -> cube(0.1 + i) }
+inner = shape {
+  param kind: index in 0..5 = 0
+  part p = cube(0.1 + 0.01 * kind)
+}
+s = shape {
+  param pick: Vec3 in <a, b> = a
+  param n: count in 1..5 = 2
+  let c = (n, 0.5, n + 1)
+  part p1 = inner(kind: pick.x)
+  part p2 = inner(kind: a.x)
+  part p3 = row(b.x + 1)
+  part p4 = row(c.z * 2)
+  part p5 = row((2 * a).x)
+  part p6 = row((a + c).x)
+  part p7 = row((0.5 * a).x)
+  part p8 = row(-(-c).x)
+  part p9 = map(pairs) of { v -> row(v.x) }
+}

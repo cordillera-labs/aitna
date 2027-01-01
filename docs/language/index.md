@@ -34,8 +34,8 @@ is normative.
 
 ### start/
 
-- [The commands](start/commands.md): Check a program, review the built form, and export it.
-  *Also: command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code.*
+- [The commands](start/commands.md): Check a program, review the built form, measure it, and export it.
+  *Also: command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code, measure, size, dimensions, bounding box, position, coordinates, distance, clearance, where is it.*
 - [Your first shape](start/first-shape.md): A complete small program, line by line, from an empty file to a GLB that moves.
   *Also: getting started, tutorial, hello world, quickstart, beginner, introduction, basics, syntax, structure of a file.*
 - [Units and directions](start/units-and-directions.md): Lengths are metres, angles are radians, Z is up, and the front looks along +Y.
@@ -51,6 +51,8 @@ is normative.
   *Also: disc, quad, square, ngon, polygon, annulus, sector, fuse, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
 - [Hull](shapes/hull.md): The tightest body round some shapes: slots, struts, rocks, rounded housings.
   *Also: hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge.*
+- [The length of a path](shapes/length-of-a-path.md): Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.
+  *Also: length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll.*
 - [Loft](shapes/loft.md): A smooth or straight body through two or more sections.
   *Also: loft, skin, morph, blend sections, hull of ship, fuselage, duct, adapter, tapered, square to round.*
 - [Paths](shapes/paths.md): Lines and curves: the rails of a sweep, the profile of a revolve, the route of a cable.
@@ -126,8 +128,12 @@ is normative.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
   *Also: module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to.*
+- [A size that moves](motion/moving-size.md): A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.
+  *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
+- [Joints that never move together](motion/rangeset.md): `rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.
+  *Also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.
@@ -186,6 +192,8 @@ is normative.
   *Also: formula, expression, dependent dimension, relation, constant, variable, proportion, parametric design.*
 - [A function](controls/functions.md): A `fn` makes a shape, a number or a material from its arguments, so that you write a form once.
   *Also: module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument.*
+- [Import your own file](controls/import.md): Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.
+  *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
@@ -199,7 +207,7 @@ is normative.
 
 ### export/
 
-- [Clips](export/clips.md): Put the motion into one clip or into several with their own names, and set how many keys they get.
+- [Clips](export/clips.md): `clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*

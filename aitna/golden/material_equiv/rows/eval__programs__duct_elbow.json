@@ -1,0 +1,8 @@
+{
+  "baked": "f31dd6fd0f0898c9:4c7fded9f1fc829acf8c8ef208f5e73e93b579b3b3d8668146b3a339e261397d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4c7fded9f1fc829acf8c8ef208f5e73e93b579b3b3d8668146b3a339e261397d",
+  "rel": "aitna/eval/programs/duct_elbow.aitna"
+}

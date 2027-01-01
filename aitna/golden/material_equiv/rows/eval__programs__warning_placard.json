@@ -1,0 +1,8 @@
+{
+  "baked": "f31dd6fd0f0898c9:e1de91d6ebb798f71f6a72340dfcdfde300f5e409732f0ba283bdd1dfdf18104",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "e1de91d6ebb798f71f6a72340dfcdfde300f5e409732f0ba283bdd1dfdf18104",
+  "rel": "aitna/eval/programs/warning_placard.aitna"
+}

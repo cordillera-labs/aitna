@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | rangeset_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -559,6 +559,26 @@ bare_dom_un    ::= PREFIX_MINUS unary | '√' unary | NUM postfix_op*
                                                (Category-C, 2026-07-13). *)
 postfix_or_block ::= closure | operand
 ```
+
+```
+clip_stmt      ::= 'clip' IDENT '=' '{' NEWLINE*
+                   animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`clip` is not a reserved word** (§1.4): it starts a statement only at the start of a line of a shape
+body, before an IDENT. `part clip = …` stays legal. The block holds `animate` statements only, and at
+least one. In the AST the body of a shape stays FLAT: each line of the block is an `animate_stmt` of the
+body that also has the name of its clip. `clip NAME {`, an empty block and any other statement in the
+block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
+
+```
+rangeset_stmt  ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis  ::= IDENT ( 'over' range | '=' expr )?
+```
+
+**`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
+an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
+semantics §9.3.2.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a

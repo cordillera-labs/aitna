@@ -7,12 +7,34 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `aitna measure` lists the seats of the outer shape only
+
+An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The
+compiler writes a seat (`AssetIR::seats`) for the statements of the shape that it compiles, and the harvest of an instance does not pose
+those of the inner shape. **Exit:** pose them with the parts of the instance, as `pose_finishes` does with the region of a finish.
+
+## Two instances of a shape cannot each have a clip that moves a `param` of it
+
+`left = gripper()` and `right = gripper()`, where `clip grab = { animate close … }` moves a param: `E-ANIM`. A clock is a value that a
+compile takes by the name of the SHAPE, `gripper.close`, so it has one value for both. The author gives each gripper a param of the host.
+**Exit:** a clock with the path of its instance, `left::gripper.close`. The Rust compile knows the name of the instance at the call. The
+Python evaluator does not: it evaluates a part to a value, and gives it the name later. A `let` can also hold one value for two parts.
+
 ## Named choices: the instance records leave out the pick
 
 An instance record (`spec/aitna_asset_ir.md`, "Instance-context records") lists the arguments of the call.
 For `drawer(handle: lever, w: 2)` it lists `w` and not `handle`, because the substitution of the pick
 (`picks.py`, `picks.rs`) removes that argument before the evaluator. The source span of the call is right.
 **Exit:** let the variant carry its chosen names, and add a record `{name, kind: "option", option}`.
+
+## A copy of a named instance has no call in the Python instance records
+
+`let one = flap()` and `radial(3, 1.2) of { one }`: the record of copy 0 names `flap`, and copies 1 and 2 name no
+shape. When a part above reads `one` too, no copy names it. The Python evaluator keeps the value of a `let` after the
+first read (`Env.cache`), so a later read makes no call and `instance_records.note_call` does not run. The Rust core
+names the shape in each record, and that is the answer an author needs. The two agree on the geometry. The
+corpus has no such program, because `instance_records_equiv.rs` would fail.
+**Exit:** keep the call beside the value in `Env.cache`, and write it to the record on each later read.
 
 ## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
@@ -1327,7 +1349,7 @@ convergence story at all.
 **Narrowed 2026-08-02, phase D5.** D5 gave `realize.py` a resolution profile
 (`Quality`, `set_quality`, `agent-plans/2026-08-01-resolution-invariant-denotation.md`)
 that scales the MESH the realizer builds — a swept tube or a revolve shell now
-has more or fewer facets at `--quality fine` / `preview`. The chart's INTERIOR
+has more or fewer facets at `--quality high` / `low`. The chart's INTERIOR
 SAMPLER (`rail_at`, `sec_at`, `mer_at` in `chart.py`, and `_HOST_SEG`'s sagitta
 sink for mark seating) did NOT move: it stays a DENOTATION read — a mounted
 part's pose — and the hard rule this phase drew a line around is that nothing
@@ -1747,33 +1769,6 @@ SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
 triangle the identity at its own level in both realizers, so stamped copies
 inside a filleted weld lose their own maps.
 
-## Nested material-channel animation is DISCOVERED but not DRIVEN
-
-`evaluator.assembly_material_animations` (added investigating a "GIF never
-animates" report — RESEARCH.md, "'The GIF never animates' had THREE different
-causes") finds a sub-shape's own `animate` on a param that feeds ONLY a material
-(no joint DOF), at any nesting depth — e.g. `part head = glow_pod |> move(…)`
-where `glow_pod` declares `animate blink loop` and `finish dome with:material(…,
-blink*k)` and nothing else in `glow_pod` references `blink`. `resolve_channels`
-now NAMES this channel (`head::blink`) in an explicit note instead of silently
-producing a static GIF, but it still does not animate: `render.py`'s native
-material path (`drive_materials`) re-evaluates `E.eval_materials(sd, pv, …)` at
-the TOP shape's OWN params — `pv = {"head::blink": v}` binds nothing, since
-`head::blink` is not a param `sd` has. Driving it needs the material equivalent
-of `dof_values` (which already solves this for a coupled JOINT DOF, evaluating
-the DRIVEN sub-shape directly rather than routing a namespaced key through the
-top shape's own param dict) — a `material_values(sd, name, val, …)` that
-re-evaluates the OWNING sub-shape's `eval_materials` at `{leaf_param: val}` and
-re-namespaces the result's targets by the instance prefix, merged into the
-per-frame manifest the same way `dof_values`' targets merge into `drive_rig`.
-
-Exit: build `material_values`, wire it into `drive_materials`'s per-frame loop
-for a channel `assembly_material_animations` finds, and drop the "not supported
-yet" note. Confirmed absent from the shipped corpus today (a sweep of all
-`aitna/eval/programs/*.aitna` finds none), so this is not blocking a real asset
-— filed so the note in `resolve_channels` has a tracked exit rather than being
-the permanent answer.
-
 ## No gate reads DEFAULT_PERIOD — clip durations are ungraded
 
 Found 2026-08-06 while ratifying `DEFAULT_PERIOD = 1.6`: the rebake produced
@@ -1783,6 +1778,9 @@ rigmath golden pins pose math, not durations. The constant reaches real
 seconds only in the two export bakers (`aitna/bpy/export.py`,
 `anim.rs::build_glb`), whose emitted glTF durations no committed golden
 grades. A wrong periodless duration ships silently.
+
+**Half closed 2026-12-31:** `rust/aitna-wasm/tests/named_clips.rs` reads the key times and the duration of each animation from the GLB of
+the Rust writer, for `clip_probe`. The Blender writer (`aitna/bpy/export.py`) stays without a check.
 
 **Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
 the P-anim-inst report and again at the named-clip landing) grades emitted
@@ -3000,7 +2998,7 @@ texel length, if the Python side gets an export that a user runs.
 `fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
 
 So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
-measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+measures the wheels on the road, and a second test compares the wires of a small form. The daily workflow runs both.
 
 **Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
 small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
@@ -3042,6 +3040,13 @@ can move a baked picture.
   a pulse does not reach its full height either. **Exit:** more keys (`--keys-per-second`), or the same signature.
 - **Two moving steps.** `rotz(w) |> scale(…)` with a moving turn and a moving size is a shear, and the part
   loses both motions. **Exit:** two nodes, one for each step of the chain.
+- **Morph targets.** The tangents of a normal map stay at rest when the shape changes. The targets are chosen
+  for the points, and the normals follow with what is left: up to 1.3° in the tests. The mesh of the file is the
+  one at rest, so a pose with more triangles is refused. **Exit:** a target for the tangents, a measure for the
+  normals, and one mesh for all poses.
+- **The live view** builds the model again for a size, at 8 frames per second. **Exit:** the same targets in the
+  tables of `channel_tracks`.
+- **A `fn` hides a size from the checker.** `leg(w)` with an animated `w` passes, and the export decides.
 
 ## A `weld(…, fillet:)` is too full in a slot that ends narrow (2026-12-29)
 
@@ -3087,7 +3092,7 @@ that rule removes the limit too.
 
 ## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
 
-A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+A pattern that a pixel cannot resolve fades to its mean. `patterns.rs::mean_of` takes the mean of a `smoothstep` or a
 `clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
 a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
 `livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
@@ -3170,6 +3175,25 @@ a clip or an edge that is absent.
 2026-12-29. The Rust half is fast.
 
 **Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.
+
+## Marks, decals and the pieces of a `break` have one detail at each `--geometry-detail` (2026-12-31)
+
+`aitna export glb --geometry-detail low` or `high` gives the curves of a part other points. Three things keep the fixed counts:
+
+- a mark of `emboss` or `engrave`, and a decal: the compile makes their points (`relief.rs`, `eval.rs`, 48 on a circle), and the IR
+  holds them as a mesh. The export gets no curve to sample;
+- the second file with the pieces of a `break` (`pieces.rs` realizes at `standard`).
+
+**Exit:** the IR holds the outline of a mark and its host, and the realizer makes the mesh. That is a change of the wire. For the
+pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDetail`.
+
+## Blender's `--quality` is a factor, and the export's `--geometry-detail` is an error (2026-12-31)
+
+`low` and `high` have the same names in `render.py` and in `aitna export glb`. In Blender they multiply each fixed count by 0.5 and 2
+(`realize.py::PROFILES`). The export reads the radius of each curve (`detail.rs`). So the two kernels agree at `standard` only,
+and the mesh gate runs there.
+
+**Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each detail.
 
 ## A relief on a tube with an edge in its section can fail (2026-12-30)
 

@@ -11,7 +11,8 @@
 //! Every function here is a pure function of the design. The points are fixed, no clock is
 //! read, and `libm` gives the powers, so the command and the browser choose the same sizes.
 
-use crate::atlas::{area2, bary, group_of, interp2, interp3, project, Tri};
+use crate::atlas::{self, area2, bary, group_of, interp2, interp3, project, Tri};
+use crate::detail::Level as Detail;
 use crate::texbake;
 use std::collections::HashMap;
 
@@ -28,7 +29,17 @@ pub struct Budget {
     pub file: u64,
     /// The most columns of one raster.
     pub side: u32,
+    /// A material that loses less than [`Budget::loss`] at its first size can take a smaller one.
+    pub shrinks: bool,
 }
+
+/// The graphics memory for each byte of the rasters in the file, in the budgets below.
+pub const FILE_SHARE: u64 = 8;
+
+/// The [`Budget::loss`] of `--texture-detail low`: twice the one of `standard`.
+pub const LOSS_LOW: f64 = 10.0;
+/// The [`Budget::loss`] of `--texture-detail high`: half the one of `standard`.
+pub const LOSS_HIGH: f64 = 2.5;
 
 impl Budget {
     /// An export with no target, or for a viewer: the full detail.
@@ -37,6 +48,7 @@ impl Budget {
         memory: 128 << 20,
         file: 16 << 20,
         side: texbake::FINE_MAX_PX,
+        shrinks: false,
     };
 
     /// An export for a game engine, which shows many models at once. The engine makes every
@@ -46,7 +58,18 @@ impl Budget {
         memory: 64 << 20,
         file: 16 << 20,
         side: 2048,
+        shrinks: false,
     };
+
+    /// These limits at `--texture-detail`. The budget of the file stays, so `high` asks for more
+    /// and the report names what the budget holds back.
+    pub fn at(self, detail: Detail) -> Budget {
+        match detail {
+            Detail::Low => Budget { loss: LOSS_LOW, shrinks: true, ..self },
+            Detail::Standard => self,
+            Detail::High => Budget { loss: LOSS_HIGH, ..self },
+        }
+    }
 }
 
 impl Default for Budget {
@@ -218,8 +241,24 @@ fn spread(i: usize, step: f64) -> f64 {
     v - v.floor()
 }
 
-/// The triangles in an order that their places give, so that no result depends on the order of
-/// the parts, and the running total of their areas in that order.
+/// The surface that [`loss`] and [`file_bytes`] take their points from. No size of a raster
+/// changes it, so a search makes it once.
+pub struct Surface<'a> {
+    tris: &'a [Tri],
+    /// The triangles in an order that their places give, so that no result depends on the order
+    /// of the parts.
+    order: Vec<usize>,
+    /// The running total of their areas in that order.
+    sums: Vec<f64>,
+}
+
+impl<'a> Surface<'a> {
+    pub fn new(tris: &'a [Tri]) -> Surface<'a> {
+        let (order, sums) = areas(tris);
+        Surface { tris, order, sums }
+    }
+}
+
 fn areas(tris: &[Tri]) -> (Vec<usize>, Vec<f64>) {
     let mut order: Vec<usize> = (0..tris.len()).collect();
     order.sort_by(|&a, &b| {
@@ -249,26 +288,25 @@ fn areas(tris: &[Tri]) -> (Vec<usize>, Vec<f64>) {
 }
 
 /// How much a raster loses of `f` for a viewer whose pixel covers `pixel` metres of the
-/// surface: the RMS difference, over the area of `tris`, between the field and the bilinear reading of
+/// surface: the RMS difference, over the area of `on`, between the field and the bilinear reading of
 /// its raster, each averaged over the pixel. `texel[i]` is the size in metres of a texel on
 /// triangle `i`. The unit is one step of an 8-bit channel. A height counts by the
 /// light that its normals send back, so a height in itself has no weight.
-pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
-    let (order, sums) = areas(tris);
+pub fn loss(on: &Surface, texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
+    let Surface { tris, order, sums } = on;
     if sums.last().is_none_or(|s| *s <= 0.0) {
         return 0.0;
     }
     let step = [pixel / 3.0; 2];
-    let mut acc = 0.0;
-    for i in 0..POINTS {
-        let (at, [u, v]) = point(&sums, i, POINTS);
+    let at_point = |i: usize| -> f64 {
+        let (at, [u, v]) = point(sums, i, POINTS);
         let at = order[at];
         let t = texel[at];
         if t[0].max(t[1]) <= 0.05 * pixel {
-            continue; // the pixel averages hundreds of texels
+            return 0.0; // the pixel averages hundreds of texels
         }
         let Some(face) = Face::new(&tris[at]) else {
-            continue;
+            return 0.0;
         };
         let p = interp2(&face.flat, [1.0 - u - v, u, v]);
         // the place of the point in the grid of texels
@@ -325,15 +363,21 @@ pub fn loss(tris: &[Tri], texel: &[[f64; 2]], pixel: f64, f: Field) -> f64 {
         let d = (0..3)
             .map(|k| (code(truth[k]) - code(shown[k])).abs())
             .fold(0.0, f64::max);
-        acc += d * d;
-    }
-    255.0 * (acc / POINTS as f64).sqrt()
+        d * d
+    };
+    let mut each = vec![0.0; POINTS];
+    atlas::each_block(&mut each, 32, |j, block| {
+        for (k, d) in block.iter_mut().enumerate() {
+            *d = at_point(32 * j + k);
+        }
+    });
+    255.0 * (each.iter().sum::<f64>() / POINTS as f64).sqrt()
 }
 
 /// An estimate of the bytes of the raster of `f` in the file: a few small tiles of it, as PNG,
 /// times the texels that the surface covers.
-pub fn file_bytes(tris: &[Tri], texel: &[[f64; 2]], f: Field) -> u64 {
-    let (order, sums) = areas(tris);
+pub fn file_bytes(on: &Surface, texel: &[[f64; 2]], f: Field) -> u64 {
+    let Surface { tris, order, sums } = on;
     if sums.last().is_none_or(|s| *s <= 0.0) {
         return 0;
     }
@@ -342,28 +386,30 @@ pub fn file_bytes(tris: &[Tri], texel: &[[f64; 2]], f: Field) -> u64 {
         let (axis, _) = group_of(tri);
         covered += 0.5 * area2(&tri.pos.map(|p| project(p, axis))).abs() / (t[0] * t[1]);
     }
-    let mut rgb = Vec::with_capacity(3 * TILES * TILE * TILE);
+    let mut rgb: Vec<u8> = Vec::with_capacity(3 * TILES * TILE * TILE);
     for i in 0..TILES {
-        let (at, [u, v]) = point(&sums, i, TILES);
+        let (at, [u, v]) = point(sums, i, TILES);
         let at = order[at];
         let (t, face) = (texel[at], Face::new(&tris[at]));
         let Some(face) = face else { continue };
         let p = interp2(&face.flat, [1.0 - u - v, u, v]);
-        for y in 0..TILE {
-            for x in 0..TILE {
+        let from = rgb.len();
+        rgb.resize(from + 3 * TILE * TILE, 0);
+        atlas::each_block(&mut rgb[from..], 3 * TILE, |y, row| {
+            for (x, out) in row.chunks_mut(3).enumerate() {
                 let half = 0.5 * TILE as f64;
                 let q = [
                     p[0] + (x as f64 - half) * t[0],
                     p[1] + (y as f64 - half) * t[1],
                 ];
                 let c = face.texel(f, q, t);
-                rgb.extend_from_slice(&match f {
+                out.copy_from_slice(&match f {
                     Field::Colour(_) => c.map(texbake::srgb),
                     Field::Data(_) => c.map(texbake::linear8),
                     Field::Height(..) => c.map(|v| texbake::linear8(0.5 * v + 0.5)),
                 });
             }
-        }
+        });
     }
     let rows = rgb.len() / (3 * TILE);
     if rows == 0 {
@@ -409,12 +455,39 @@ pub struct Spent {
 /// does not fit is refused, and a smaller one can still fit. The caller gives the
 /// materials in a fixed order, which settles a tie.
 pub fn spend(levels: &[Vec<Level>], budget: &Budget) -> Spent {
+    spend_from(levels, &vec![0; levels.len()], budget)
+}
+
+/// [`spend`] where the material `i` starts at the level `start[i]`. When the materials together
+/// need more than the memory of the budget, the step down that costs the least detail for its
+/// memory goes first, until they fit or each one has its smallest size.
+pub fn spend_from(levels: &[Vec<Level>], start: &[usize], budget: &Budget) -> Spent {
+    let at = |f: fn(&Level) -> u64| levels.iter().zip(start).map(|(l, &i)| f(&l[i])).sum();
     let mut out = Spent {
-        level: vec![0; levels.len()],
+        level: start.to_vec(),
         refused: vec![None; levels.len()],
-        memory: levels.iter().map(|l| l[0].memory).sum(),
-        file: levels.iter().map(|l| l[0].file).sum(),
+        memory: at(|l| l.memory),
+        file: at(|l| l.file),
     };
+    while out.memory > budget.memory {
+        let step = |i: usize| {
+            let below = out.level[i].checked_sub(1)?;
+            let (now, less) = (levels[i][out.level[i]], levels[i][below]);
+            let saved = now.memory.saturating_sub(less.memory).max(1);
+            // no loss below the limit counts, as in the steps up
+            let lost = less.loss.max(budget.loss) - now.loss.max(budget.loss);
+            Some((lost / saved as f64, i))
+        };
+        // among steps that cost nothing, the first material goes down first
+        let next = (0..levels.len()).filter_map(step).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = next else {
+            break;
+        };
+        let (now, less) = (levels[i][out.level[i]], levels[i][out.level[i] - 1]);
+        out.memory = out.memory - now.memory + less.memory;
+        out.file = out.file - now.file + less.file;
+        out.level[i] -= 1;
+    }
     loop {
         let mut best: Option<(f64, usize, usize, u64, u64)> = None;
         out.refused = vec![None; levels.len()];
@@ -492,7 +565,7 @@ mod tests {
     }
 
     fn of(tris: &[Tri], texel: f64, pixel: f64, f: Field) -> f64 {
-        loss(tris, &vec![[texel; 2]; tris.len()], pixel, f)
+        loss(&Surface::new(tris), &vec![[texel; 2]; tris.len()], pixel, f)
     }
 
     #[test]
@@ -566,7 +639,7 @@ mod tests {
             let lay = Atlas::layout_texel(&t, &[[500.0; 3]], 1024, 1024);
             let raster = lay.bake_linear(&t, |t, p, uv| f(t, p, uv));
             let real = crate::atlas::encode(&raster, lay.size, true).png().len() as f64;
-            let guess = file_bytes(&t, &lay.texel, Field::Colour(f)) as f64;
+            let guess = file_bytes(&Surface::new(&t), &lay.texel, Field::Colour(f)) as f64;
             // a tile cannot show that a pattern repeats, so the estimate can be too high
             assert!(guess > 0.8 * real && guess < over * real, "{guess} {real}");
         }
@@ -578,7 +651,7 @@ mod tests {
         let base = Atlas::layout(&t, &[4000.0, 9000.0], None, 1024);
         // Part 1 has a pattern along X only, and part 0 one that is tight along Y.
         let axes = [[1000.0, 90_000.0, 0.0], [5000.0, 0.0, 0.0]];
-        let next = Atlas::grown(&t, &axes, &[4000.0, 9000.0], 2048, 2048);
+        let next = Atlas::grown(&crate::atlas::Unwrap::new(&t), &axes, &[4000.0, 9000.0], 2048, 2048);
         assert_eq!((next.size, next.rows), (2048, 2048));
         for (i, (a, b)) in base.texel.iter().zip(&next.texel).enumerate() {
             assert!(b[0] <= 0.55 * a[0], "triangle {i}: {a:?} {b:?}");
@@ -600,6 +673,7 @@ mod tests {
     #[test]
     fn the_budget_goes_to_the_material_that_loses_the_most() {
         let b = Budget {
+            shrinks: false,
             loss: 5.0,
             memory: 60,
             file: 100,
@@ -626,8 +700,33 @@ mod tests {
     }
 
     #[test]
+    fn a_small_budget_takes_the_detail_that_costs_the_least() {
+        let b = Budget {
+            shrinks: false,
+            loss: 5.0,
+            memory: 60,
+            file: 100,
+            side: 4096,
+        };
+        let sizes = |a: f64, b: f64, c: f64| vec![level(a, 5, 1), level(b, 20, 4), level(c, 80, 8)];
+        // the first one loses nothing that a viewer sees, and the second one loses more
+        let all = [sizes(4.0, 2.0, 1.0), sizes(30.0, 9.0, 3.0), sizes(20.0, 8.0, 4.0)];
+        let s = spend_from(&all, &[1, 1, 1], &b);
+        assert_eq!((s.level, s.memory), (vec![1, 1, 1], 60));
+        let small = Budget { memory: 45, ..b };
+        let s = spend_from(&all, &[1, 1, 1], &small);
+        assert_eq!((s.level, s.memory, s.file), (vec![0, 1, 1], 45, 9));
+        assert_eq!(s.refused, [None, Some(2), Some(2)]);
+        // no size fits, so each one has its smallest, and the total says that it is over
+        let none = Budget { memory: 10, ..b };
+        let s = spend_from(&all, &[1, 1, 1], &none);
+        assert_eq!((s.level, s.memory), (vec![0, 0, 0], 15));
+    }
+
+    #[test]
     fn the_file_is_a_limit_of_its_own() {
         let b = Budget {
+            shrinks: false,
             loss: 5.0,
             memory: 1000,
             file: 30,

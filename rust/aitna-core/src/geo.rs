@@ -170,6 +170,24 @@ pub struct Curve {
     pub pieces: Vec<Piece>,
 }
 
+/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
+/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
+/// whether they sample a curve or are the corners of a polyline.
+pub(crate) fn attach_curves(g: &mut Geo, curves: &[Curve]) {
+    if let Geo::Path { pts, pieces, .. } = g {
+        if pieces.is_empty() {
+            let p = points(pts);
+            if let Some(c) = curves.iter().find(|c| c.pts == p) {
+                *pieces = c.pieces.clone();
+            }
+        }
+        return;
+    }
+    for c in g.children_mut() {
+        attach_curves(c, curves);
+    }
+}
+
 /// Read a node from its JSON. It gives the value, and the error, of the derived
 /// `Deserialize`. That one reads the whole subtree into a buffer at EACH node, to find the
 /// tag, so a deep tree costs its depth times its size. This one reads the nodes that make a
@@ -644,6 +662,13 @@ pub enum Geo {
         /// wire never has it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         inside: Option<Box<Geo>>,
+        /// What the program calls this material: the `let` or the `fn` that makes it
+        /// (`crate::eval::called`). A backend uses it where `name` is empty.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        label: Value,
+        /// A `let` of a file or of a shape holds this material, so the label stays.
+        #[serde(skip)]
+        held: bool,
     },
 
     /// An image- or procedure-backed map a material channel can carry
@@ -831,6 +856,62 @@ fn is_one(x: &f64) -> bool {
 }
 fn default_filter() -> String {
     "linear".to_string()
+}
+
+/// The points of a JSON list of triples. A missing number is 0.
+pub(crate) fn points(v: &Value) -> Vec<[f64; 3]> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_array())
+                .map(|p| {
+                    [
+                        p.first().and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                    ]
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The reference's type name for a geo node, the discriminant the provenance hash mixes
+/// (`crate::select`).
+pub(crate) fn geo_kind(g: &Geo) -> &'static str {
+    match g {
+        Geo::Mat4 { .. } => "Mat4",
+        Geo::Prim { .. } => "Prim",
+        Geo::Xf { .. } => "Xf",
+        Geo::Group { .. } => "Group",
+        Geo::Weld { .. } => "Weld",
+        Geo::Hull { .. } => "Hull",
+        Geo::Smin { .. } => "Smin",
+        Geo::Offset { .. } => "Offset",
+        Geo::Bevel { .. } => "Bevel",
+        Geo::Op { .. } => "Op",
+        Geo::Extrude { .. } => "Extrude",
+        Geo::Path { .. } => "Path",
+        Geo::Sweep { .. } => "Sweep",
+        Geo::Revolve { .. } => "Revolve",
+        Geo::Loft { .. } => "Loft",
+        Geo::LoftN { .. } => "LoftN",
+        Geo::Bridge { .. } => "Bridge",
+        Geo::Edges { .. } => "Edges",
+        Geo::Fracture { .. } => "Fracture",
+        Geo::Shell { .. } => "Shell",
+        Geo::MeshData { .. } => "MeshData",
+        Geo::MaterialDef { .. } => "MaterialDef",
+        Geo::TextureDef { .. } => "TextureDef",
+        Geo::TexOp { .. } => "TexOp",
+        Geo::Finish { .. } => "Finish",
+        Geo::SurfaceSel { .. } => "SurfaceSel",
+        Geo::SubSurf { .. } => "SubSurf",
+        Geo::SideRef { .. } => "SideRef",
+        Geo::Faces { .. } => "Faces",
+        Geo::Fill { .. } => "Fill",
+        Geo::Section { .. } => "Section",
+    }
 }
 
 #[cfg(test)]

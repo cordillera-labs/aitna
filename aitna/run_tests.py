@@ -1756,16 +1756,38 @@ asset = shape {
   part row = linear(count: 5, spread: (0..1, 0.3..0.3)) on pad of { cube(0.02) }
 }
 """)
-# Boundary: a 2-tuple `offset:`/`gap:`/`spread:` on a CHARTED linear IS the
-# range spelling (`lo..hi` evaluates to the same plain 2-tuple) and stays
-# valid, now correctly honoured as an absolute fill (was previously
-# mis-truncated to just `lo` — see test_eval.py for the frame-position pin).
-POS["charted_linear_2tuple_is_a_range"] = """
+# Boundary: a range on a charted linear is a band to fill.
+POS["charted_linear_takes_a_range"] = """
 asset = shape {
   let pad: Surface = disc(0.5)
   part row = linear(count: 3, spread: 0.1..0.9) on pad of { cube(0.02) }
 }
 """
+# AF-499: a vector is no range. Both are a pair of numbers in a build, so the sort refuses it,
+# also through a `let` and through a `fn`.
+_ROW = "asset = shape {\n  let pad: Surface = quad(4, 1)\n%s\n}\n"
+for _n, _code, _body in [
+    ("a row with a vector for its step", "E-ARG", "part r = linear(count: 3, gap: (1, 0)) on pad of { cube(0.02) }"),
+    ("a row with a vector for its band", "E-ARG", "part r = linear(count: 3, spread: (0.1, 0.9)) on pad of { cube(0.02) }"),
+    ("a row with the vector of a let", "E-ARG", "let g = (1, 0)\n  part r = linear(count: 3, offset: g) on pad of { cube(0.02) }"),
+    ("a row with the vector of a fn", "E-ARG",
+     "fn row(g: Vec2) = linear(count: 3, gap: g) on pad of { cube(0.02) }\n  part r = row((1, 0))"),
+    ("a row with two spacings", "E-ARG", "part r = linear(count: 3, gap: 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a step with no name beside a spacing", "E-ARG", "part r = linear(3, 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a row with a ratio for its step", "E-SORT", "part r = linear(count: 3, gap: 10%) on pad of { cube(0.02) }"),
+    ("a grid with one band", "E-ARG", "part r = grid(rows: 2, cols: 3, spread: 0.1..0.9) on pad of { cube(0.02) }"),
+    ("a grid with a vector for a band", "E-ARG",
+     "part r = grid(rows: 2, cols: 3, spread: ((0.1, 0.9), 0.2)) on pad of { cube(0.02) }"),
+    ("a band in free space", "E-ARG", "part r = grid(rows: 2, cols: 3, gap: 1..5) of { cube(0.02) }"),
+    ("a step with no name on a cone", "E-CAP", "part r = linear(3, 0.1) on (conical on cone(1, 0.5, 2)) of { cube(0.02) }"),
+]:
+    NEG[f"{_code} {_n}"] = (_code, _ROW % f"  {_body}")
+POS["the_steps_and_the_bands_of_a_row"] = _ROW % """  let band = 1..3
+  part a = linear(count: 3, gap: 1) on pad of { cube(0.02) }
+  part b = linear(count: 3, gap: band) on pad of { cube(0.02) }
+  part c = linear(3, 1) on pad of { cube(0.02) }
+  part d = grid(rows: 2, cols: 3, gap: (1, 0.2)) on pad of { cube(0.02) }
+  part e = grid(rows: 2, cols: 3, gap: (band, 0.2)) on pad of { cube(0.02) }"""
 
 # `inset` frames a 2-D rect (w, h) on the mounted face — same family, `size:`
 # has no third axis either.
@@ -2363,20 +2385,61 @@ thing = shape {
 }
 """)
 
-NEG["E-ANIM channel feeds geometry"] = ("E-ANIM", """
+NEG["E-ANIM a size under a boolean"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  let rod = cyl(0.1, h)
+  part p = cube(0.2) ∪ rod
 }
 """)
 
-NEG["E-ANIM a named size is geometry too (AF-247)"] = ("E-ANIM", """
+NEG["E-ANIM a size under a weld, through two names"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
-  part p = cube(size: k)
+  let a = cube(size: k)
+  let b = a |> move((0.1, 0, 0))
+  part p = weld([b, sphere(0.3)])
+}
+""")
+
+NEG["E-ANIM a round of a solid whose size moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop
+  part p = quad(k, 1) |> extrude(1) |> round(0.1)
+}
+""")
+
+NEG["E-ANIM the number of the sides"] = ("E-ANIM", """
+thing = shape {
+  param k: count in 3..9 = 5
+  animate k loop
+  part p = prism(k, 1, 1)
+}
+""")
+
+POS["a size of a primitive, a flat region, an extrude and a loft can move in a clip"] = """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let h: distance = k * 0.4
+  part p = cyl(0.1, h)
+  part c = cube(size: k)
+  part e = quad(k, 1) |> round(0.1 * k) |> extrude(k)
+  part f = loft([disc(0.1 * k), disc(0.2) |> move((0, 0, k))])
+  part u = (cube(1) ∪ sphere(0.7)) |> move((k, 0, 0))
+}
+"""
+
+NEG["E-ANIM one operand of a boolean moves"] = ("E-ANIM", """
+thing = shape {
+  param k: scale in 0.5..2 = 1
+  animate k loop period: 2
+  let b = cube(1) |> move((k, 0, 0))
+  part u = cube(1) ∪ b
 }
 """)
 
@@ -2409,6 +2472,28 @@ thing = shape {
   param spin: angle in 0..tau = 0
   part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop ease: 0.5
+}
+""")
+
+NEG["E-PARSE a rangeset names no joint of an instance"] = ("E-PARSE", """
+s = shape {
+  part a = cube(1)
+  rangeset q = [a.j]
+}
+""")
+for _w in ("poses", "motion", "mode", "moveset"):
+    NEG[f"E-PARSE `{_w}` in the place of `rangeset`"] = ("E-PARSE", f"""
+s = shape {{
+  part a = cube(1)
+  joint j = slide a to: (segment((0, 0, 0), (1, 0, 0))) -> d: ratio in 0..1 rest: 0
+  {_w} q = [j]
+}}
+""")
+NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
+thing = shape {
+  part jib = box(0.02, 0.3, 0.02)
+  joint swing = spin jib to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..tau rest: 0
+  clip turn { animate swing loop period: 2 }
 }
 """)
 
@@ -2504,7 +2589,7 @@ thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop  # aitna-ignore: E-ANIM
   let h: distance = k * 0.4
-  part p = cyl(0.1, h)
+  part p = cyl(0.1, h) ∪ cube(0.1)
 }
 """)
 
@@ -4229,7 +4314,7 @@ sensor_pod = shape {
   anchor mount = (planar(normal:(0,0,-1)) on housing) @ center
 }
 mast = shape {
-  part spar = cyl(0.03, 1.2)
+  part spar = cyl(0.08, 1.2)      # wider than the pod, so that the pod can sink in
   surface wall = cylindrical(axis:(0,0,1)) on spar
   part pod = sensor_pod()
   attach pod to:(wall @ (0, 0.3)) by:mount
@@ -4248,6 +4333,33 @@ radar_turret = shape {
   joint turn = spin dish_unit to:(wall @ (0, 0.5)) by:foot -> az: angle in 0..tau rest: 0
 }
 """)
+
+# AF-480: the `to:` side. A frame that `@` took from a curved face names no host, so the seat
+# inset is 0. `test_seat_tangent_repairs` puts each repair of the message into the program.
+_HUB = "s = shape {\n  part hub = cyl(0.1, 0.4)\n  part bar = cube((0.05, 0.06, 0.1))\n"
+_WALL = "(cylindrical(axis: (0, 0, 1)) on hub)"
+_SOLE = "(planar(normal: (0, 0, -1)) on bar)"
+_POD = ("pod = shape {\n  part body = cube((0.05, 0.06, 0.1))\n"
+        "  anchor foot = planar(normal: (0, 0, -1)) on body\n}\n")
+_MAST = ("mast = shape {\n  part post = cyl(0.1, 0.4)\n"
+         "  anchor side = (cylindrical(axis: (0, 0, 1)) on post) @ (0.5, 0.3)\n}\n")
+for _name, _src in {
+    "an inline selector": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "`@ center`": f"{_HUB}  attach bar to: ({_WALL} @ center) by: {_SOLE}\n}}\n",
+    "a `surface` name": f"{_HUB}  surface wall = {_WALL}\n  attach bar to: (wall @ (50%, 30%)) by: {_SOLE}\n}}\n",
+    "a `let` that holds the frame": f"{_HUB}  let seat: Frame = {_WALL} @ (0.5, 0.3)\n  attach bar to: seat by: {_SOLE}\n}}\n",
+    "an `anchor` that holds the frame": f"{_HUB}  anchor seat = {_WALL} @ (0.5, 0.3)\n  attach bar to: seat by: {_SOLE}\n}}\n",
+    "a port of an instance": f"{_MAST}{_HUB.replace('cyl(0.1, 0.4)', 'mast()')}  attach bar to: hub.side by: {_SOLE}\n}}\n",
+    "a bare port in `by:`": f"{_POD}{_HUB.replace('cube((0.05, 0.06, 0.1))', 'pod()')}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: foot\n}}\n",
+    "a call as the subject": f"{_POD}{_HUB}  attach pod() to: ({_WALL} @ (0.5, 0.3)) by: foot\n}}\n",
+    "a cone": f"{_HUB.replace('cyl(0.1, 0.4)', 'cone(0.1, 0.05, 0.4)')}  attach bar to: ((conical on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a sphere": f"{_HUB.replace('cyl(0.1, 0.4)', 'sphere(0.1)')}  attach bar to: ((spherical on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a convex `revolve`": f"{_HUB}  let skin: Surface = polyline([(0.12, 0, 0), (0.11, 0, 0.2), (0.05, 0, 0.4)]) |> revolve(tau)\n"
+                          f"  attach bar to: (skin @ (0.5, 0.45)) by: {_SOLE}\n}}\n",
+    "both sides projected": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: ({_SOLE} @ center)\n}}\n",
+    "a joint, with the face in `by:`": f"{_HUB}  joint turn = spin bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE} -> a: angle in 0..tau rest: 0\n}}\n",
+}.items():
+    IMPROVE[f"I-SEAT-TANGENT to: {_name} (AF-480)"] = ("I-SEAT-TANGENT", _src)
 
 LINT["binding named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
@@ -4591,6 +4703,23 @@ tank = shape {
   attach lid to:(wall @ (0, 0.3)) by:mount
 }
 """)
+# AF-480: the `to:` side is silent where the repair would change nothing: the repair itself, a
+# flat host, a bore, a `by:` that is a frame or absent, a face whose form the text does not show,
+# and a foot so wide that no corner of it is over the host.
+for _name, _src in {
+    "the repair": f"{_HUB}  attach bar to: {_WALL} at: (0.5, 0.3) by: {_SOLE}\n}}\n",
+    "a flat host": f"{_HUB}  attach bar to: ((planar(normal: (0, 0, 1)) on hub) @ center) by: {_SOLE}\n}}\n",
+    "a bore": f"{_HUB.replace('0.4)', '0.4) |> shell(0.02)')}  attach bar to: ((cylindrical(axis: (0, 0, 1), facing: inward) on hub) @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "no `by:`": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3))\n}}\n",
+    "a frame in `by:`": f"{_HUB}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: frame(origin: (0, 0, -0.05), normal: (0, 0, -1))\n}}\n",
+    "a `revolve` with a waist": f"{_HUB}  let skin: Surface = polyline([(0.12, 0, 0), (0.06, 0, 0.2), (0.12, 0, 0.4)]) |> revolve(tau)\n"
+                                f"  attach bar to: (skin @ (0.5, 0.5)) by: {_SOLE}\n}}\n",
+    "a foot wider than the host": f"{_HUB.replace('cyl(0.1, 0.4)', 'cyl(0.02, 0.4)')}  attach bar to: ({_WALL} @ (0.5, 0.3)) by: {_SOLE}\n}}\n",
+    "a joint on a flat face of a fixed foot":
+        f"{_HUB}  part foot = cyl(0.04, 0.02)\n  attach foot to: {_WALL} at: (0.5, 0.3) by: (planar(normal: (0, 0, -1)) on foot)\n"
+        f"  joint turn = spin bar to: ((planar(normal: (0, 0, 1)) on foot) @ center) by: {_SOLE} -> a: angle in 0..tau rest: 0\n}}\n",
+}.items():
+    NO_IMPROVE[f"I-SEAT-TANGENT to: {_name} (AF-480)"] = ("I-SEAT-TANGENT", _src)
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
 NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
 strider = shape {
@@ -4800,6 +4929,20 @@ t = shape {
 }
 """)
 
+NO_IMPROVE["a rangeset says which joints move together → no I-COUPLE"] = ("I-COUPLE", """
+gripper = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  part fl = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part fr = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rl = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rr = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint jl = slide fl to:rl -> s: ratio in 0..1 rest: 0
+  joint jr = slide fr to:rr -> s: ratio in 0..1 rest: 0
+  rangeset one = [jl]
+  rangeset two = [jr]
+}
+""")
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0..1 = 0
@@ -5628,6 +5771,55 @@ s = shape {
   attach b to: t
 }
 """)
+NEG["E-PORT-MISSING a surface on a part of an instance is no place"] = ("E-PORT-MISSING", """
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  part b = cube(0.2)
+  attach b to: (side @ center)
+}
+""")
+NEG["E-PORT-MISSING emboss of a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  emboss spot depth: 0.01
+}
+""")
+POS["finish of a name for a mark on a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let t = one.body
+  surface side = planar(normal: (0, 1, 0)) on t
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  surface dots = grid(rows: 2, cols: 2) on side of { disc(0.05) }
+  finish spot with: red
+  finish dots with: red
+}
+"""
+POS["finish of a name for a face of a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  let top = planar(normal: (0, 0, 1)) on one.body
+  let up = top
+  let front = faces(one.body, normal: (1, 0, 0))
+  let whole = one.body
+  surface back = planar(normal: (0, -1, 0)) on whole
+  finish back with: red
+  finish side with: red
+  finish up with: red
+  finish front with: red
+}
+"""
 NEG["E-PORT-MISSING finish of a let that holds nothing"] = ("E-PORT-MISSING", """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
@@ -7058,6 +7250,50 @@ d = shape {
   finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
 }
 """)
+NEG["E-ARG annulus with the radii in the wrong order (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
+""")
+NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
+NEG["E-ANIM a param and its joint in one clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate j over 0..0.5 pingpong period: 2
+}
+""")
+NEG["E-ANIM a joint and its param, inside a clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  clip go = {
+    animate j over 0..0.5 pingpong period: 2
+    animate q pingpong period: 2
+  }
+}
+""")
+NEG["E-ANIM one joint in `loop` and in `once` (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate w once period: 2
+}
+""")
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {
   part b = cube(1)
@@ -8255,10 +8491,10 @@ h = shape {
                          bool(imp) and "E-SHADOW-HEAD" in imp[0].msg,
                          [(x.code, x.msg[:70]) for x in r.diagnostics]))
         rs_src = open(os.path.join(os.path.dirname(__file__), "..", "rust", "aitna-core",
-                                   "src", "sem.rs")).read()
+                                   "src", "vocab.rs")).read()
         blk = rs_src[rs_src.index("pub(crate) const OPERATOR_HEADS"):]
         rs_heads = _re_sh.findall(r'"([^"]+)"', blk[:blk.index("];")])
-        _sh2.append(("sem.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
+        _sh2.append(("vocab.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
                      set(rs_heads) == set(_vocab_sh.OPERATOR_HEADS) and rs_heads == sorted(rs_heads),
                      sorted(set(rs_heads) ^ set(_vocab_sh.OPERATOR_HEADS))))
         anim = ("s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"

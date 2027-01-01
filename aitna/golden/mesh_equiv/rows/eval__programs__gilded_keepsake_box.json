@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:4c0001e1e99cd0303245f0f17e0f7cabcb5d29301d74a96aa102b330a0c709bb",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4c0001e1e99cd0303245f0f17e0f7cabcb5d29301d74a96aa102b330a0c709bb",
+  "rel": "aitna/eval/programs/gilded_keepsake_box.aitna"
+}

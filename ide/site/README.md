@@ -12,6 +12,11 @@ node --test ide/site/pages.test.mjs      # moves sliders on the built pages
 (cd ide/site && npm run preview)         # http://127.0.0.1:5198/
 ```
 
+`node ide/site/build.mjs --models ide/site/small/models.json` builds three small models in seconds, and the same tests
+run on them. Each pull request does this. The daily run builds and tests the real models, and a deploy does so before it
+publishes. `ROLES` in the test says which model shows each thing. Run the real site by hand after a large change of the
+viewer.
+
 `models.json` is the only list of the models. Add an entry there, and the index, the page
 `/<name>/`, the poster and the link preview follow. The address of a page is stable.
 

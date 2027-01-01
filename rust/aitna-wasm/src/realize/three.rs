@@ -385,7 +385,7 @@ fn materials_of(
     let solid = if rasters == Rasters::None {
         HashMap::new()
     } else {
-        let mut plan = solid_plan(parts, base_dir, size, Default::default());
+        let mut plan = solid_plan(parts, base_dir, &size.into(), Default::default());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
         plan.bake_all();
         plan.out
@@ -577,6 +577,7 @@ pub(super) fn build_three_scene(
                 solid: &mats.solid,
                 shape: None,
                 first: None,
+                morph: None,
             },
         );
         triplanar.append(&mut packed.triplanar);
@@ -875,9 +876,11 @@ mod tests {
 
     fn realized(parts: Vec<PartOut>) -> Realized {
         Realized {
+            detail: Default::default(),
             joints: Vec::new(),
             parts,
             finish_notes: Vec::new(),
+            lost_marks: Vec::new(),
             review_parts: Vec::new(),
             sup: Default::default(),
         }

@@ -1,7 +1,7 @@
 //! Face SELECTION on a realized mesh — which triangles a `finish` target names.
 //!
 //! This is the resolver half of the per-face provenance substrate. The stamping
-//! half lives in [`crate::realize`] ([`Mesh::stamp`](crate::realize::Mesh::stamp))
+//! half lives in [`crate::realize`] ([`Mesh::stamp`](crate::mesh::Mesh::stamp))
 //! and in each op that carries the layer through. The reference is
 //! `aitna/bpy/render.py`: `_polys_from_geo` (provenance), `_select_polys` (the
 //! geometric family), `_polys_side` (a slab's front/back) and `_face_components`
@@ -34,7 +34,7 @@
 
 use crate::geo::Geo;
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::{Mesh, PROV_UNSET};
+use crate::mesh::{Mesh, PROV_UNSET};
 use crate::region;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -161,7 +161,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
 
 /// Mix one node's OWN fields — everything except its children.
 fn hash_own(g: &Geo, h: &mut Fnv) {
-    h.str(crate::realize::geo_kind(g));
+    h.str(crate::geo::geo_kind(g));
     match g {
         Geo::Mat4 { m, .. } => {
             for x in m {
@@ -248,6 +248,8 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
                 mid: _,
                 density: _,
                 inside: _,
+                label: _,
+                held: _,
             } = crate::geo::complete(g)
             {
                 for v in [&base_color, &metallic, &roughness, &emission, &normal, &flow, &name] {
@@ -698,43 +700,243 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
     let n = unit(n);
     let c = libm::cos(tol_deg.to_radians());
     (0..m.tris.len())
-        .filter(|&i| {
-            let f = tri_normal(m, i);
-            norm(f) > 1e-9 && dot(unit(f), n) >= c
-        })
+        .filter(|&i| looks_along(m, i, n, c))
         .collect()
 }
 
-/// The `planar` face of EACH copy of an array (`render.py::_polys_each_copy`): of the
-/// triangles of one copy that face `normal`, the ones in its outermost plane. `copy_of` gives
-/// the array item of each triangle, and one copy without it. The tolerance is that of
-/// [`on_plane`], from the size of the copy. A `with:` list on a face of an array reads it (AF-384).
-pub fn each_copy(m: &Mesh, normal: Vec3, copy_of: Option<&[u32]>, tol_deg: f64) -> Vec<usize> {
-    let copy = |i: usize| copy_of.map_or(0, |c| c[i]);
-    // the box and the outermost height of each copy
-    let mut pieces: HashMap<u32, (Vec3, Vec3, f64)> = HashMap::new();
-    for (i, t) in m.tris.iter().enumerate() {
-        let p = pieces.entry(copy(i)).or_insert(([f64::MAX; 3], [f64::MIN; 3], f64::MIN));
-        for &v in t {
+/// Does triangle `i` face the unit direction `n`, within the angle whose cosine is `c`?
+fn looks_along(m: &Mesh, i: usize, n: Vec3, c: f64) -> bool {
+    let f = tri_normal(m, i);
+    norm(f) > 1e-9 && dot(unit(f), n) >= c
+}
+
+/// The point of the great-circle arc from `p` to `q` that is nearest to `n`: the angle to it, and
+/// where it is, from 0 to 1. An arc of no length is the same everywhere, so it gives 0.5.
+fn nearest_on_arc(n: Vec3, p: Vec3, q: Vec3) -> (f64, f64) {
+    let angle = |c: Vec3| libm::atan2(norm(cross(n, c)), dot(n, c));
+    let axis = cross(p, q);
+    if norm(axis) < 1e-6 {
+        return (angle(p), 0.5);
+    }
+    let u = unit(axis);
+    let to = libm::atan2(dot(cross(p, n), u), dot(p, n) - dot(n, u) * dot(p, u));
+    let t = to / libm::atan2(norm(axis), dot(p, q));
+    if t > 0.0 && t < 1.0 {
+        return (libm::asin(dot(n, u).abs().min(1.0)), t);
+    }
+    let (a, b) = (angle(p), angle(q));
+    if a <= b { (a, 0.0) } else { (b, 1.0) }
+}
+
+/// The nearest that the normals of the facet `ns` come to `n`: at any point, and at a point that
+/// is not on a seam. `seam[k]` is the edge from corner `k` to the next one, and `on[k]` says if
+/// corner `k` is on a seam.
+fn facet_reach(n: Vec3, ns: &[Vec3; 3], seam: [bool; 3], on: [bool; 3]) -> (f64, f64) {
+    let det = |a: Vec3, b: Vec3, c: Vec3| dot(a, cross(b, c));
+    let d = det(ns[0], ns[1], ns[2]);
+    if d.abs() > 1e-12 && dot(n, ns[0]) > 0.0 {
+        let w = [det(n, ns[1], ns[2]) / d, det(ns[0], n, ns[2]) / d, det(ns[0], ns[1], n) / d];
+        if w.iter().all(|x| *x > SEAM_T) {
+            return (0.0, 0.0);
+        }
+    }
+    let (mut any, mut inside) = (f64::INFINITY, f64::INFINITY);
+    for k in 0..3 {
+        let j = (k + 1) % 3;
+        let (b, t) = nearest_on_arc(n, ns[k], ns[j]);
+        any = any.min(b);
+        let at_seam = seam[k] || (t < SEAM_T && on[k]) || (t > 1.0 - SEAM_T && on[j]);
+        if !at_seam {
+            inside = inside.min(b);
+        }
+    }
+    (any, inside)
+}
+
+/// A point this near to the end of an edge, as a part of its length, is the end.
+const SEAM_T: f64 = 1e-4;
+/// The largest turn (radians) between two facets of one wall at a point with no normal, the tip of
+/// a cone: the cutoff of the shading fallback.
+const TIP_TURN: f64 = crate::shade::CREASE_DEG * core::f64::consts::PI / 180.0;
+/// Two angles (radians) this near are one angle.
+const SEAM_ANGLE: f64 = 2e-5;
+
+/// `faces(s, normal: n)` for a finish: the triangles of the faces of the SHAPE that look along
+/// `n`, within `tol_deg` (`render.py::_faces_by_normal`).
+///
+/// A flat face looks along its normal. A curved face, such as the wall of a cylinder, is ONE
+/// face, so the filter takes it whole when it looks along `n` somewhere: its facets are the
+/// precision of the mesh, and the language does not name them (DECISIONS, AF-311). The place must
+/// not be the seam where the face goes on smoothly into another one. A rounded edge of a cube
+/// looks along +Z only where it meets the top, and there the face along +Z is the top.
+///
+/// A curved face is a set of facets that one operand or one cut made, joined where the exact
+/// normal goes on. The band of a `round` along one edge is a face, and so is each corner of it. A
+/// facet with no exact normal is judged by itself ([`crate::shade::pieces`]).
+pub fn faces_by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
+    let all: Vec<usize> = (0..m.tris.len()).collect();
+    CurvedFaces::of(m, None).toward(m, &all, n, tol_deg)
+}
+
+/// The curved faces of a mesh, for [`faces_by_normal`] and [`each_copy`]: the facets of one face
+/// are joined, and a facet that is flat has no piece.
+struct CurvedFaces {
+    pieces: Vec<Option<crate::shade::Piece>>,
+    /// The first facet of the face of each facet.
+    face: Vec<usize>,
+    normals: Vec<[Vec3; 3]>,
+    /// The edges of each facet that are on a seam, and its corners.
+    seam: Vec<[bool; 3]>,
+    on: Vec<[bool; 3]>,
+}
+
+impl CurvedFaces {
+    /// `copy_of` gives the array item of each triangle. A face does not go from one copy into
+    /// the next one, also when the two touch.
+    fn of(m: &Mesh, copy_of: Option<&[u32]>) -> CurvedFaces {
+        let pieces = crate::shade::pieces(m);
+        let count = m.tris.len();
+        let mut face: Vec<usize> = (0..count).collect();
+        let mut seam = vec![[false; 3]; count];
+        if pieces.iter().all(Option::is_none) {
+            return CurvedFaces { pieces, face, normals: Vec::new(), seam, on: Vec::new() };
+        }
+        // what a facet belongs to: its copy, the operand or the cut that made it, and the piece of it
+        let own = |i: usize| (copy_of.map_or(0, |c| c[i]), m.prov_of(i), pieces[i]);
+        let ns = crate::shade::corner_normals(m);
+        let key = |v: u32| m.pos[v as usize].map(|x| (x + 0.0).to_bits());
+        let mut edges: HashMap<[[u64; 3]; 2], Vec<(usize, usize)>> = HashMap::new();
+        for (i, t) in m.tris.iter().enumerate() {
             for k in 0..3 {
-                p.0[k] = p.0[k].min(m.pos[v as usize][k]);
-                p.1[k] = p.1[k].max(m.pos[v as usize][k]);
+                let (a, b) = (key(t[k]), key(t[(k + 1) % 3]));
+                edges.entry(if a < b { [a, b] } else { [b, a] }).or_default().push((i, k));
             }
         }
+        fn root(face: &mut [usize], mut i: usize) -> usize {
+            while face[i] != i {
+                face[i] = face[face[i]];
+                i = face[i];
+            }
+            i
+        }
+        type Owner = (u32, u32, Option<crate::shade::Piece>);
+        let mut on: HashSet<([u64; 3], Owner)> = HashSet::new(); // a point, and whose seam it is on
+        for (ends, users) in &edges {
+            let [(i, k), (j, l)] = users[..] else { continue };
+            // the exact normals at the two ends of the edge, in one order for both sides
+            let at = |i: usize, k: usize| {
+                let (p, q) = (ns[i][k], ns[i][(k + 1) % 3]);
+                if key(m.tris[i][k]) == ends[0] { [p, q] } else { [q, p] }
+            };
+            let (a, b) = (at(i, k), at(j, l));
+            let turn = [0, 1].map(|e| libm::atan2(norm(cross(a[e], b[e])), dot(a[e], b[e])));
+            // at the tip of a cone the surface has no normal, so there one end must do
+            let tip = pieces[i].is_some() && own(i) == own(j) && turn[0].max(turn[1]) < TIP_TURN;
+            if (if tip { turn[0].min(turn[1]) } else { turn[0].max(turn[1]) }) > crate::shade::SMOOTH_SIN {
+                continue;
+            }
+            if pieces[i].is_some() && own(i) == own(j) {
+                let (x, y) = (root(&mut face, i), root(&mut face, j));
+                face[x.max(y)] = x.min(y);
+                continue;
+            }
+            for (i, k) in [(i, k), (j, l)] {
+                seam[i][k] = true;
+                on.extend(ends.iter().map(|e| (*e, own(i))));
+            }
+        }
+        for (i, f) in face.clone().into_iter().enumerate() {
+            face[i] = root(&mut face, f);
+        }
+        let on = (0..count).map(|i| m.tris[i].map(|v| on.contains(&(key(v), own(i))))).collect();
+        CurvedFaces { pieces, face, normals: ns, seam, on }
     }
-    let facing = by_normal(m, normal, tol_deg);
-    let height = |i: usize| dot(tri_center(m, i), unit(normal));
-    for &i in &facing {
-        if let Some(p) = pieces.get_mut(&copy(i)) {
-            p.2 = p.2.max(height(i));
+
+    /// The triangles of `own` whose face looks along `n`, in the order of the mesh.
+    fn toward(&self, m: &Mesh, own: &[usize], n: Vec3, tol_deg: f64) -> Vec<usize> {
+        if norm(n) < 1e-9 {
+            return Vec::new();
+        }
+        let n = unit(n);
+        let c = libm::cos(tol_deg.to_radians());
+        let mut reach: HashMap<usize, (f64, f64)> = HashMap::new();
+        for &i in own.iter().filter(|&&i| self.pieces[i].is_some()) {
+            let (any, inside) = facet_reach(n, &self.normals[i], self.seam[i], self.on[i]);
+            let r = reach.entry(self.face[i]).or_insert((f64::INFINITY, f64::INFINITY));
+            *r = (r.0.min(any), r.1.min(inside));
+        }
+        let tol = tol_deg.to_radians();
+        own.iter()
+            .copied()
+            .filter(|&i| match self.pieces[i] {
+                Some(_) => {
+                    let (any, inside) = reach[&self.face[i]];
+                    any <= tol && inside <= any + SEAM_ANGLE
+                }
+                None => looks_along(m, i, n, c),
+            })
+            .collect()
+    }
+}
+
+/// The faces of a selector on an array or an instance, by the direction of EACH copy
+/// (`render.py::_polys_each_copy`, AF-235): of the triangles of a copy that face its
+/// direction, the faces of [`faces_by_normal`] for a `family` (`faces`), and the outermost plane for
+/// `planar`. The tolerance is that of [`on_plane`], from the size of the copy. `copy_of`
+/// gives the array item of each triangle. One direction, or a mesh with no record of its
+/// items, reads the mesh as one piece.
+pub fn each_copy(
+    m: &Mesh,
+    dirs: &[Vec3],
+    copy_of: Option<&[u32]>,
+    family: bool,
+    tol_deg: f64,
+) -> Vec<usize> {
+    let copy_of = copy_of.filter(|_| dirs.len() > 1);
+    let mut items = vec![Vec::new(); dirs.len()];
+    for i in 0..m.tris.len() {
+        match copy_of {
+            Some(c) => items.get_mut(c[i] as usize).into_iter().for_each(|own| own.push(i)),
+            None => items.iter_mut().for_each(|own| own.push(i)),
         }
     }
-    let near = |i: &usize| {
-        let (lo, hi, top) = pieces[&copy(*i)];
-        let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
-        top - height(*i) < (0.02 * size).max(1e-3)
+    let each = dirs.iter().zip(&items);
+    let mut hit: Vec<usize> = if family {
+        let faces = CurvedFaces::of(m, copy_of);
+        each.flat_map(|(&n, own)| faces.toward(m, own, n, tol_deg)).collect()
+    } else {
+        each.flat_map(|(&n, own)| outermost(m, own, n, tol_deg)).collect()
     };
-    facing.into_iter().filter(near).collect()
+    hit.sort_unstable();
+    hit.dedup();
+    hit
+}
+
+/// Of the triangles `own` that face `normal`, the ones in the outermost plane.
+fn outermost(m: &Mesh, own: &[usize], normal: Vec3, tol_deg: f64) -> Vec<usize> {
+    if norm(normal) < 1e-9 {
+        return Vec::new();
+    }
+    let n = unit(normal);
+    let c = libm::cos(tol_deg.to_radians());
+    let (mut lo, mut hi, mut top) = ([f64::MAX; 3], [f64::MIN; 3], f64::MIN);
+    let mut found = Vec::new();
+    for &i in own {
+        for &v in &m.tris[i] {
+            for k in 0..3 {
+                lo[k] = lo[k].min(m.pos[v as usize][k]);
+                hi[k] = hi[k].max(m.pos[v as usize][k]);
+            }
+        }
+        if looks_along(m, i, n, c) {
+            let h = dot(tri_center(m, i), n);
+            top = top.max(h);
+            found.push((i, h));
+        }
+    }
+    let size = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(hi[2] - lo[2]);
+    let near = (0.02 * size).max(1e-3);
+    found.into_iter().filter(|(_, h)| top - h < near).map(|(i, _)| i).collect()
 }
 
 /// Triangles lying IN one plane and facing its normal

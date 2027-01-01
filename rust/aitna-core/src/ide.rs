@@ -20,7 +20,7 @@
 
 use std::path::Path;
 
-use crate::ast::{Stmt, StmtKind};
+use crate::ast::Stmt;
 use crate::ir::AssetIR;
 
 /// The rebuild key: two separable content hashes concatenated, so an
@@ -123,40 +123,7 @@ fn decl_line(part: &str, lines: &[&str]) -> Option<usize> {
     None
 }
 
-/// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /
-/// `render.py::main_shape`): the shape `want` names, else the shape named like
-/// the file stem, else the LAST shape declared.
-pub fn pick_shape<'a>(
-    program: &'a [Stmt],
-    path: &str,
-    want: Option<&str>,
-) -> Result<(&'a str, &'a [Stmt]), String> {
-    let shapes: Vec<(&str, &[Stmt])> = program
-        .iter()
-        .filter_map(|st| match &st.kind {
-            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
-            _ => None,
-        })
-        .collect();
-    if shapes.is_empty() {
-        return Err("no shape in file".into());
-    }
-    if let Some(w) = want.filter(|w| !w.is_empty()) {
-        return shapes
-            .iter()
-            .find(|(n, _)| *n == w)
-            .copied()
-            .ok_or_else(|| format!("shape '{w}' not in file"));
-    }
-    let stem = Path::new(path)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string());
-    Ok(shapes
-        .iter()
-        .find(|(n, _)| Some(*n) == stem.as_deref())
-        .copied()
-        .unwrap_or_else(|| *shapes.last().expect("a non-empty shape list")))
-}
+pub use crate::ast::pick_shape;
 
 /// The `/api/ir` envelope: `{asset, geo_hash, shape, drops}`.
 ///
@@ -185,18 +152,25 @@ pub fn ir_envelope(
 /// the drops point into. The IDE's build session compiles once for each edit
 /// and reads this envelope, the tracks and the realize from that one compile
 /// (live-edit plan, step 2).
+///
+/// `copies` has the channels of the copies ([`crate::anim::copy_channels`]). The wire of the
+/// asset does not have them, and the clip of an export does.
 pub fn ir_envelope_of(ir: &AssetIR, name: &str, src: &str) -> Result<serde_json::Value, String> {
     let mut asset = serde_json::to_value(ir).map_err(|e| e.to_string())?;
     // the 6.0 wire form, as the service writes it (`ir.asset_to_json`)
     crate::wire6::emit(&mut asset);
     let hash = geo_hash(ir);
     let drops = structured_drops(&ir.skips, src);
-    Ok(serde_json::json!({
+    let mut out = serde_json::json!({
         "asset": asset,
         "geo_hash": hash,
         "shape": name,
         "drops": drops,
-    }))
+    });
+    if let Some(copies) = crate::anim::copy_channels(ir) {
+        out["copies"] = copies;
+    }
+    Ok(out)
 }
 
 /// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN

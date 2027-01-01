@@ -2,15 +2,16 @@
 // and the exact build that follows changes nothing that a visitor can see.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openModel, startBrowserHarness } from "./harness.mjs";
+import { RIG } from "./models.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(() => harness?.close());
 
 // The tables of the motion can come after the sliders, and they move the parts of a clock.
-const open = async (page, name, slider) => {
-  await openExample(page, `${name}.aitna`, name);
+const open = async (page, slider) => {
+  await openModel(page, "rig", RIG);
   await page.waitForFunction((p) => {
     const t = window.__ideTest;
     return t.instantTest().sliders.includes(p) && !t.motionState().pending && !t.isBuilding()
@@ -42,6 +43,10 @@ const drag = (page, name, u, { keep = false } = {}) => page.evaluate(async ([par
 const frames = (page) => page.evaluate(() =>
   new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
 
+// Stop each clock at one phase.
+const still = (page, phase) => page.evaluate((p) => window.__ideTest.getState().asset.channels
+  .map((c) => window.__ideTest.setChannelPhase(c.name, p)), phase);
+
 const reader = (page) => page.evaluate(() => {
   window.read = () => ({
     places: Object.fromEntries([...window.__ide.pw].map(([k, m]) => [k, [...m]])),
@@ -69,9 +74,10 @@ const distance = (a, b) => {
 
 test("a slider of a motion moves the parts at once, and the clock runs on", async (t) => {
   const page = await harness.newPage(t);
-  await open(page, "stewart_platform", "z");
+  await open(page, "z");
   await reader(page);
-  await page.evaluate(() => window.__ideTest.setChannelPhase("clock", 0.37));
+  // the fan turns by itself, so it stops too
+  assert.deepEqual(await still(page, 0.37), [true, true]);
   await frames(page);
   const start = await page.evaluate(() => window.read());
   const part = await page.evaluate(() => {
@@ -105,7 +111,7 @@ test("a slider of a motion moves the parts at once, and the clock runs on", asyn
 
 test("a slider of a material writes the numbers that the build writes", async (t) => {
   const page = await harness.newPage(t);
-  await open(page, "iris_hatch", "paint_hue");
+  await open(page, "paint_hue");
   await reader(page);
   const start = await page.evaluate(() => window.read());
   const seen = [];
@@ -131,7 +137,7 @@ test("a slider of a material writes the numbers that the build writes", async (t
 
 test("a pause in a drag starts no build, and the end of the drag does", async (t) => {
   const page = await harness.newPage(t);
-  await open(page, "stewart_platform", "z");
+  await open(page, "z");
   await page.click("#mode-variants");
   const range = page.locator('.variant-slider[data-param="z"]');
   await range.scrollIntoViewIfNeeded();
@@ -156,15 +162,16 @@ test("a pause in a drag starts no build, and the end of the drag does", async (t
 
 test("a slider that the link does not cover waits for its build, and has no mark", async (t) => {
   const page = await harness.newPage(t);
-  await open(page, "iris_hatch", "paint_hue");
+  await open(page, "paint_hue");
   await reader(page);
   const marked = () => page.evaluate(() => [...document.querySelectorAll(".variant-item.is-instant")]
     .map((e) => e.dataset.param).sort());
-  await page.evaluate(() => window.__ideTest.setChannelPhase("aperture", 0.3));
+  // the fan turns by itself, so it stops too
+  assert.deepEqual(await still(page, 0.3), [true, true]);
   await frames(page);
-  assert.deepEqual(await marked(), ["lamp_power", "paint_hue", "paint_value", "wear"]);
+  assert.deepEqual(await marked(), ["paint_hue", "wear", "z"]);
   const start = await page.evaluate(() => window.read());
-  const now = await drag(page, "housing_depth", 0.9, { keep: true });
+  const now = await drag(page, "depth", 0.9, { keep: true });
   assert.equal(now.shown, false);
   // a table that arrives late writes the same rests again, equal but for their last bits
   const off = [distance(start.places, now.places), distance(start.materials, now.materials)];
@@ -174,7 +181,7 @@ test("a slider that the link does not cover waits for its build, and has no mark
   const both = await drag(page, "paint_hue", 0.9);
   assert.equal(both.shown, false);
   assert.equal(distance(start.materials, both.materials), 0);
-  await page.waitForFunction(() => window.__ideTest.instantTest().sliders.length === 4, null,
+  await page.waitForFunction(() => window.__ideTest.instantTest().sliders.length === 3, null,
     { timeout: 120_000 });
   assert.equal((await drag(page, "paint_hue", 0.1)).shown, true);
 });

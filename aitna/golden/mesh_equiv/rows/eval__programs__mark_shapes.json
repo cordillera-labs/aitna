@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:aecbdecb7fd95a4b0ca9a76c5551b014139bb779f587de61e312655880ab354e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "aecbdecb7fd95a4b0ca9a76c5551b014139bb779f587de61e312655880ab354e",
+  "rel": "aitna/eval/programs/mark_shapes.aitna"
+}

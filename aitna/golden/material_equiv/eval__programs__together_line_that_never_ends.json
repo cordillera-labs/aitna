@@ -1,0 +1,833 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/together_line_that_never_ends.aitna",
+  "eval_skips": [],
+  "parts": {
+    "belt": {
+      "slots": [
+        {
+          "area": 0.0706960811,
+          "area_fraction": 1.0,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.699999988,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0706960811
+    },
+    "bottles__0__body": {
+      "slots": [
+        {
+          "area": 0.00609392214,
+          "area_fraction": 1.0,
+          "name": "green",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392214
+    },
+    "bottles__0__cap": {
+      "slots": [
+        {
+          "area": 0.000591199344,
+          "area_fraction": 1.0,
+          "name": "orange",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199344
+    },
+    "bottles__10__body": {
+      "slots": [
+        {
+          "area": 0.00609392196,
+          "area_fraction": 1.0,
+          "name": "green.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392196
+    },
+    "bottles__10__cap": {
+      "slots": [
+        {
+          "area": 0.000591199362,
+          "area_fraction": 1.0,
+          "name": "orange.010",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199362
+    },
+    "bottles__11__body": {
+      "slots": [
+        {
+          "area": 0.0060939221,
+          "area_fraction": 1.0,
+          "name": "green.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0060939221
+    },
+    "bottles__11__cap": {
+      "slots": [
+        {
+          "area": 0.000591199303,
+          "area_fraction": 1.0,
+          "name": "orange.011",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199303
+    },
+    "bottles__12__body": {
+      "slots": [
+        {
+          "area": 0.00609392123,
+          "area_fraction": 1.0,
+          "name": "green.012",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392123
+    },
+    "bottles__12__cap": {
+      "slots": [
+        {
+          "area": 0.000591199303,
+          "area_fraction": 1.0,
+          "name": "orange.012",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199303
+    },
+    "bottles__13__body": {
+      "slots": [
+        {
+          "area": 0.00609392308,
+          "area_fraction": 1.0,
+          "name": "green.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392308
+    },
+    "bottles__13__cap": {
+      "slots": [
+        {
+          "area": 0.00059119941,
+          "area_fraction": 1.0,
+          "name": "orange.013",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00059119941
+    },
+    "bottles__14__body": {
+      "slots": [
+        {
+          "area": 0.00609392351,
+          "area_fraction": 1.0,
+          "name": "green.014",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392351
+    },
+    "bottles__14__cap": {
+      "slots": [
+        {
+          "area": 0.000591199365,
+          "area_fraction": 1.0,
+          "name": "orange.014",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199365
+    },
+    "bottles__15__body": {
+      "slots": [
+        {
+          "area": 0.00609392157,
+          "area_fraction": 1.0,
+          "name": "green.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392157
+    },
+    "bottles__15__cap": {
+      "slots": [
+        {
+          "area": 0.000591199238,
+          "area_fraction": 1.0,
+          "name": "orange.015",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199238
+    },
+    "bottles__1__body": {
+      "slots": [
+        {
+          "area": 0.00609392214,
+          "area_fraction": 1.0,
+          "name": "green.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392214
+    },
+    "bottles__1__cap": {
+      "slots": [
+        {
+          "area": 0.000591199307,
+          "area_fraction": 1.0,
+          "name": "orange.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199307
+    },
+    "bottles__2__body": {
+      "slots": [
+        {
+          "area": 0.00609392195,
+          "area_fraction": 1.0,
+          "name": "green.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392195
+    },
+    "bottles__2__cap": {
+      "slots": [
+        {
+          "area": 0.000591199366,
+          "area_fraction": 1.0,
+          "name": "orange.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199366
+    },
+    "bottles__3__body": {
+      "slots": [
+        {
+          "area": 0.00609392213,
+          "area_fraction": 1.0,
+          "name": "green.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392213
+    },
+    "bottles__3__cap": {
+      "slots": [
+        {
+          "area": 0.000591199298,
+          "area_fraction": 1.0,
+          "name": "orange.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199298
+    },
+    "bottles__4__body": {
+      "slots": [
+        {
+          "area": 0.00609392111,
+          "area_fraction": 1.0,
+          "name": "green.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392111
+    },
+    "bottles__4__cap": {
+      "slots": [
+        {
+          "area": 0.000591199303,
+          "area_fraction": 1.0,
+          "name": "orange.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199303
+    },
+    "bottles__5__body": {
+      "slots": [
+        {
+          "area": 0.00609392328,
+          "area_fraction": 1.0,
+          "name": "green.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392328
+    },
+    "bottles__5__cap": {
+      "slots": [
+        {
+          "area": 0.000591199412,
+          "area_fraction": 1.0,
+          "name": "orange.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199412
+    },
+    "bottles__6__body": {
+      "slots": [
+        {
+          "area": 0.00609392168,
+          "area_fraction": 1.0,
+          "name": "green.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392168
+    },
+    "bottles__6__cap": {
+      "slots": [
+        {
+          "area": 0.000591199249,
+          "area_fraction": 1.0,
+          "name": "orange.006",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199249
+    },
+    "bottles__7__body": {
+      "slots": [
+        {
+          "area": 0.00609392151,
+          "area_fraction": 1.0,
+          "name": "green.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00609392151
+    },
+    "bottles__7__cap": {
+      "slots": [
+        {
+          "area": 0.000591199237,
+          "area_fraction": 1.0,
+          "name": "orange.007",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199237
+    },
+    "bottles__8__body": {
+      "slots": [
+        {
+          "area": 0.006093922,
+          "area_fraction": 1.0,
+          "name": "green.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.006093922
+    },
+    "bottles__8__cap": {
+      "slots": [
+        {
+          "area": 0.000591199352,
+          "area_fraction": 1.0,
+          "name": "orange.008",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.000591199352
+    },
+    "bottles__9__body": {
+      "slots": [
+        {
+          "area": 0.0060939221,
+          "area_fraction": 1.0,
+          "name": "green.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.159999996,
+              0.0599999987,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.150000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0060939221
+    },
+    "bottles__9__cap": {
+      "slots": [
+        {
+          "area": 0.00059119933,
+          "area_fraction": 1.0,
+          "name": "orange.009",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00059119933
+    }
+  },
+  "shape": "bottling_line"
+}

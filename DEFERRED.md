@@ -174,13 +174,6 @@ single-token confirm. (An operator glyph MUST be Unicode class Sm, not Lo: the
 syllabics ᗌ/ᐈ were rejected as Lo + XID_Start — they'd collide with the identifier
 class; `⧐`/`▷` are Sm with no conflict.)
 
-## `clip` language construct — deferred (spelling recorded)
-
-Named animation clips are exported today via CLI flags (`--clip walk=stride,scan`).
-A first-class language `clip` construct is deferred; 4 cold blind-author probes were
-unanimous on the spelling `clip walk: gait, bob`, recorded here so the design isn't
-re-derived when it's picked up.
-
 ## Auto `uv:chart` default — deferred
 
 Geometry-following texture UVs (`uv:chart`) are an explicit opt-in today. Making
@@ -1265,32 +1258,94 @@ That is a new kernel in Python, Rust and Blender.
 
 **Trigger:** an asset with a wide oak part, or a turned one such as a bowl, where the flecks go the wrong way in a render.
 
-## The offset of the exact curve for `bevel` and `round` — PARKED until a design note (2026-12-30)
+## An export that sinks a solid which is level with a visible face of its host (2026-12-29)
 
-A cut works on the flat facets of a curve. The outline of each facet moves in by the width of the cut, in the plane of that facet. Where
-the cut is wider than a facet beside the corner, the kernel stops the cut (AF-310, `W-CUT-NARROW`) or folds the wall (AF-312,
-`W-CUT-WIDE`). Two pipes that cross are the common case.
+**Parked. Trigger:** a real model in which a part and its OWN host get a `W-ZFIGHT` row.
 
-**Tried, and not good enough.** Each try moves mesh points before the cut, so that no short facet is beside the corner.
+The user approved the rule (DECISIONS, "Only a solid that flickers sinks, and only in the export"). It has no
+case today. `W-ZFIGHT` gives 143 pairs of two parts in 361 corpus programs, and none is a guest with its
+host: 125 have no relation, and 18 are two guests of one host. The author gets the row and moves the part.
 
-- A straight corner beside a curve, a bar that is as high as its hub: this works. The end of the short facet goes to the corner. The two
-  ends of the facet move together, so each face stays flat.
-- Two curves that meet, `cyl(0.1, 0.3) ∪ (cyl(0.05, 0.4) |> rotx(pi / 2)) |> bevel(0.01)`: the cut gets its whole width and the mesh is
-  closed. But 54 points go away, both walls become coarse over their whole length, and the cut has folds.
-- A bar that is lower than its hub: a point of the smooth edge goes to the corner of the bar, and the next facet is no longer flat. The
-  fold gets larger.
+What the build needs, when the trigger comes:
 
-- The whole line of the wall goes to the corner of the bar, so both facets stay flat. The fold and the messages go away, but the cut along
-  the upright seam has the width zero on the hub.
+- **The amount** is 2e-3 of the smaller part, with a floor above the step of float32 at that place. Measured
+  on a plate 0.6 m wide, level with the rim of its recess, seen from 10 m: 1744 wrong pixels when flush, 6
+  at 0.5 mm, 5 at 1 mm. At 30 m: 1047, 1289 and 292.
+- **The direction** is against the normal of the plane that the two faces share.
+- **Each part sinks once, relative to its host.** A part on a joint keeps the inset through its clip. Two flush
+  neighbours in one recess must stay flush to each other, so the amount cannot come from each of them alone.
+- **The export says which part it moved,** and `W-ZFIGHT` stays.
 
-The design note is `agent-plans/2026-12-30-exact-offset-of-a-cut.md`: the outline of the whole wall moves, and not the one of a facet. It has
-two open questions.
+## `--max-error 0.2mm`: the detail of an export as a length (2026-12-31)
 
-**What a design must decide.** The line where the cut ends is the offset of the exact edge on the exact surface, and not on a facet. A
-mesh does not know that surface. `shade::NormalField` and the exact curves of the value layer know it for some shapes, so the note must say
-which shapes get the exact offset, and what the others do.
+`--geometry-detail low` and `high` allow an error that is a part of the size of the whole model. So a bolt that is exported alone has more sides
+than the same bolt in a crane. A length would give each part of a kit the same mesh in each file.
 
-**Trigger:** AF-306, AF-307 and AF-308 are done. The two messages stay until then.
+**Why not now.** Nobody asked for it, and three names are easier to choose than a number.
+
+**Trigger.** A person exports the parts of one kit in more than one file at `low` or `high`, and the parts must match.
+
+**The work is small:** `detail.rs::Detail` holds the length already, and only `Quality::detail` computes it from the size.
+
+## Fewer samples in a texture bake (2026-12-31)
+
+The bake of the `bombe_chest` is 83 to 93 % of its export, and almost all of that is the value of the pattern: four samples for each
+texel, and four octaves for each `noise`. `texeval` made each sample cheaper with the same bits. Two more ideas make fewer samples, and
+they change the bytes of the files.
+
+- **One sample where the pattern is smooth.** Find the value at the corners of a texel first, and take the four samples only when the corners
+  differ by more than one step of 255. ESTIMATE, not measured: a third to a half of the bake. The risk is a line thinner than a texel that
+  runs between the corners, so the test must know the finest wave of the pattern.
+- **No octave finer than a texel.** An octave of a `noise` whose wave is shorter than two texels averages to almost nothing. ESTIMATE, not
+  measured: 1 s of the chest. Its large rasters have no such octave; the pores of the oak and of the linings do.
+
+**Why not now.** Each one is a change of the denoted picture by up to a step of 255, so the mesh gate and the render parity must grade it, and
+the user must see it first.
+
+**Trigger.** The time of an export with textures is still a complaint after `texeval`.
+
+## The bake of an export on more than one worker of the browser (parked 2026-12-31)
+
+A browser gives a wasm module one core, so a long bake takes one core. A trial cut each raster into bands of rows, and 2 to 4
+workers baked them. The page held the queue, and a worker that failed gave its band back. The file had the same bytes for each number of workers.
+
+Whole export in headless Chromium on 4 cores, with the peak memory of the page:
+
+| workers | `bombe_chest` | `inlaid_table` | `night_runner` |
+|---|---|---|---|
+| 1 | 32.9 s, 976 MB | 31.9 s, 1918 MB | 10.6 s, 1559 MB |
+| 2 | 21.5 s, 1318 MB | 26.9 s, 2500 MB | 9.9 s, 2062 MB |
+| 3 | 18.1 s, 1453 MB | 26.4 s, 2826 MB | 10.0 s, 2264 MB |
+| 4 | 17.9 s, 1576 MB | 26.9 s, 3211 MB | 10.2 s, 2441 MB |
+
+**Why not now.** Only the chest gains 1.8 times. Each worker must compile and realize the whole model first, and one worker fills the borders, encodes
+and writes. The software drawing of the page took about one of the four cores, so a machine with a graphics card can gain more; nobody measured one.
+
+**Trigger:** the bake on one core is as fast as it gets, and a long bake still takes over 15 s.
+
+## A texture detail that knows what the eye can see (2026-12-31)
+
+`--texture-detail high` gives `glass_paperweight` a file of 9.4 MB, and 2.3 MB at `standard`. The picture is the same: the pattern is black felt
+under glass. The loss of `raster_budget.rs` compares the values of the pattern, and it does not know the light, the glass or how dark a colour is.
+
+**Why not now.** One model shows it, and only at `high`. A rule for dark colours could take detail from a dark wood that a viewer looks at. AF-493 has the cause and a proposed fix.
+
+**Trigger.** A second model whose file grows two times or more for a picture with no visible change.
+
+## Stored answers of the Python kernel, and jobs that a push does not need to run again (2027-01-01)
+
+**Parked. Trigger:** the Python kernel takes more than about 10 minutes of a pull request.
+
+The idea was to keep each answer of the reference kernel under a hash of its inputs, and to skip a job whose inputs did not change since its
+last green run. Both were measured first, on the last 20 pull requests with more than one push (49 pushes, 155 hours of job time).
+
+- **The answers.** All gates that compare the two kernels take at most 237 seconds of one core for Python, with the comparison itself: 143 s for
+  the generated programs, 60 s for their laws, 17 s for the IR, 17 s for the small ones. Mesh and geometry review compare with goldens, and ask no
+  kernel. The kernel is unchanged in 62 % of the commits on `main`. So a store saves less than one minute of a machine with 4 cores.
+- **The jobs.** Of the 93 hours of the second and later pushes, 7 % had no changed input, and 3 % had only changed tests. Most first
+  pushes were cancelled before a job was green, and most later pushes bring a new `main`.
+
+A store also needs a proof that its hash names all inputs, because an old answer hides a fault. One minute does not pay for that.
 
 ## A mark projected from a direction (2026-12-29)
 

@@ -120,6 +120,8 @@ const norm = (v) => Math.hypot(v[0], v[1], v[2]);
 
 const CUBIC_PANELS = 24;
 const ELLIPSE_PANELS = 48;
+const LENGTH_REL = 1e-12;
+const LENGTH_SPLITS = 40;
 const NEWTON_STEPS = 8;
 /** The 5-node Gauss-Legendre rule on [-1, 1], as [node, weight]. */
 const GL5 = (() => {
@@ -191,13 +193,28 @@ function partialLength(pc, t) {
   }
 }
 
-/** The length of a piece with no closed form, by `panels` equal panels of [0, t]. */
+/** The length of a piece with no closed form, by `panels` equal panels of [0, t]. A panel splits
+ *  while its two halves give another value (`curve._speed_integral`). */
 function speedIntegral(pc, t, panels) {
-  const half = t / (2 * panels);
-  let sum = 0;
-  for (let j = 0; j < panels; j++) {
-    const mid = t * (2 * j + 1) / (2 * panels);
+  const rule = (mid, half) => {
+    let sum = 0;
     for (const [x, w] of GL5) sum += half * w * norm(pieceDeriv(pc, mid + half * x));
+    return sum;
+  };
+  const todo = [];
+  let whole = 0;
+  for (let j = panels - 1; j >= 0; j--) {
+    const mid = t * (2 * j + 1) / (2 * panels), half = t / (2 * panels), own = rule(mid, half);
+    whole += own;
+    todo.push([mid, half, own, 0]);
+  }
+  const most = LENGTH_REL * whole / panels;
+  let sum = 0;
+  while (todo.length) {
+    const [mid, half, own, depth] = todo.pop(), h = half / 2;
+    const a = rule(mid - h, h), b = rule(mid + h, h);
+    if (depth === LENGTH_SPLITS || Math.abs(a + b - own) <= most) sum += own;
+    else todo.push([mid + h, h, b, depth + 1], [mid - h, h, a, depth + 1]);
   }
   return sum;
 }
@@ -227,8 +244,10 @@ function invert(pc, s, length) {
     if (f > 0) hi = t; else lo = t;
     const d = norm(pieceDeriv(pc, t));
     if (d <= 1e-6 * length && Math.abs(f) <= 1e-15 * length) return t;     // it turns back here
-    const next = t - f / d;
-    t = next >= lo && next <= hi ? next : (lo + hi) / 2;
+    let next = t - f / d;
+    if (!(next >= lo && next <= hi)) next = (lo + hi) / 2;
+    if (next === t) return t;                 // each later step gives this value again
+    t = next;
   }
   return t;
 }

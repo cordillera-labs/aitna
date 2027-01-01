@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:965632ff285850bf8d8dcee68f54647e1ba9148eaedf792ca8f6758b0e1b38e9",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "965632ff285850bf8d8dcee68f54647e1ba9148eaedf792ca8f6758b0e1b38e9",
+  "rel": "aitna/eval/programs/dish_sensor_bowl.aitna"
+}

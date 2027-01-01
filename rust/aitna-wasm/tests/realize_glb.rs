@@ -46,6 +46,12 @@ fn parse_glb(bytes: &[u8]) -> Glb {
     assert_eq!(&bytes[bin_hdr + 4..bin_hdr + 8], b"BIN\0", "second chunk type");
     let bin = bytes[bin_hdr + 8..bin_hdr + 8 + bin_len].to_vec();
     assert_eq!(bin_hdr + 8 + bin_len, bytes.len(), "BIN chunk ends the file");
+    let declared = doc["buffers"][0]["byteLength"].as_u64().expect("the length of the buffer") as usize;
+    for view in doc["bufferViews"].as_array().expect("buffer views") {
+        let end = view["byteOffset"].as_u64().unwrap_or(0) + view["byteLength"].as_u64().unwrap();
+        assert!(end as usize <= declared, "a view ends at {end}, and the buffer has {declared} bytes");
+    }
+    assert!(declared <= bin.len(), "the buffer has {declared} bytes, and the chunk {}", bin.len());
     Glb { doc, bin }
 }
 
@@ -407,15 +413,15 @@ fn params_bind_and_entry_follows_stem() {
 /// real image and sampler, and the material references a real texture.
 #[test]
 fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
-    let (glb, review) = realize("eval__programs__tex_patterns_probe.aitna");
-    assert_eq!(review["shape"], "tex_patterns_probe");
+    let (glb, review) = realize("eval__programs__paint_probe.aitna");
+    assert_eq!(review["shape"], "paint_probe");
     let doc = &glb.doc;
     let images = doc["images"].as_array().expect("images");
     let textures = doc["textures"].as_array().expect("textures");
     let samplers = doc["samplers"].as_array().expect("samplers");
-    // seven parts, seven distinct patterns, so seven distinct rasters.
-    assert_eq!(images.len(), 7, "one image per distinct pattern");
-    assert_eq!(textures.len(), 7);
+    // five parts and four different pictures: the cap and the foot share the checker
+    assert_eq!(images.len(), 4, "one image per distinct pattern");
+    assert_eq!(textures.len(), 4);
     assert_eq!(samplers.len(), 2, "REPEAT and CLAMP_TO_EDGE");
 
     for img in images {
@@ -452,13 +458,15 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
             "the analytic record still rides along"
         );
     }
-    assert_eq!(textured, 7);
+    assert_eq!(textured, 2, "the drum, and one material for the checker");
 
     // a textured part has a TEXCOORD_0 as long as its positions, and equal corners are
     // one vertex.
     for n in doc["nodes"].as_array().unwrap() {
         let Some(mi) = n["mesh"].as_u64() else { continue };
-        let prim = &doc["meshes"][mi as usize]["primitives"][0];
+        // the primitives of a part share its points
+        let prims = doc["meshes"][mi as usize]["primitives"].as_array().unwrap();
+        let prim = &prims[0];
         let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
         let uv_i = prim["attributes"]["TEXCOORD_0"]
             .as_u64()
@@ -466,10 +474,10 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
         let uv = &doc["accessors"][uv_i as usize];
         assert_eq!(uv["type"], "VEC2");
         assert_eq!(uv["count"], pos["count"], "one UV per position");
-        let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
-        let used: std::collections::HashSet<usize> = read_indices(&glb, prim).into_iter().collect();
+        let corners: Vec<usize> = prims.iter().flat_map(|p| read_indices(&glb, p)).collect();
+        let used: std::collections::HashSet<usize> = corners.iter().copied().collect();
         assert_eq!(used.len() as u64, pos["count"].as_u64().unwrap(), "each vertex is used");
-        assert!(used.len() < idx["count"].as_u64().unwrap() as usize, "equal corners merge");
+        assert!(used.len() < corners.len(), "equal corners merge");
     }
 }
 
@@ -626,17 +634,14 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
         .collect()
 }
 
-/// The Rust/WASM half of the quaternion branch-cut regression. Blender's rig
-/// parity suite reads this SAME canonical solar source and asserts the same
-/// adjacent-key hemisphere invariant before its F-curves are evaluated.
+/// The angle of `vane` comes from `atan2`, so it jumps by a whole turn between two keys. The two quaternions show the
+/// same place and have opposite signs, and a player would turn the long way round between them. Blender's rig parity
+/// suite holds the same for its curves.
 #[test]
-fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../ide/src/examples/solar_concentrator.aitna"); // its imports are inlined
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let out = aitna_wasm::realize_glb(
-        &src, "solar_concentrator.aitna", "", None, None, keys());
+fn rotation_keys_stay_in_one_quaternion_hemisphere() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/eval/programs/mechanism_probe.aitna");
+    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let out = aitna_wasm::realize_glb(&src, "mechanism_probe.aitna", "", None, None, keys());
     let glb = parse_glb(&out.glb());
     let animation = &glb.doc["animations"][0];
     let mut rotation_tracks = 0;
@@ -662,8 +667,8 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
             previous.copy_from_slice(key);
         }
     }
-    // 36 heliostats of two hinges. The three rams slide, so they turn no node.
-    assert_eq!(rotation_tracks, 72);
+    // two legs of two hinges, the vane and the flag. The ram slides, so it turns no node.
+    assert_eq!(rotation_tracks, 6);
     assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
 }
 
@@ -932,13 +937,17 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 ///
 /// Re-pinned a ninth time, deliberately, for the plain `weld` (DECISIONS, "`weld` makes one
 /// solid"): four parts of `weld_probe` have no walls inside. The other two assets do not move.
+///
+/// Re-pinned a tenth time, deliberately, for the names of the materials (DECISIONS, "An exported
+/// material has the name that the program gives it"): only the JSON chunk of the two textured
+/// assets moves.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x5468_56b6_fd76_05a6),
-        ("eval__programs__tex_flow_probe.aitna", 5_348, 0xf1a1_498d_c0e8_8350),
+        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0x6038_bad5_17c0_e9cd),
+        ("eval__programs__tex_flow_probe.aitna", 5_344, 0x98ae_11a1_1b50_05d0),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
@@ -1150,7 +1159,7 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         assert!((*got as f64 - want).abs() < 1e-6);
     }
     assert_eq!(review["target"]["pointer_channels"], 1);
-    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["aitna_finish"]));
+    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["neon_trace"]));
     // The report states the appearance clip's OWN loop — a consumer plays it
     // alongside the node clip, whose duration is a different number.
     assert_eq!(review["target"]["material_clip"]["channels"], serde_json::json!(["phase"]));
@@ -1534,7 +1543,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// Realize a source that reads files: the native entry resolves a path image
 /// against the directory of `path`.
 fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
-    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None, None);
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, &Default::default(), None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -1728,7 +1737,7 @@ fn glass_reaches_the_glb_for_every_target() {
         );
         let path = dir.join("g.aitna");
         let target = Some(target.to_string());
-        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, None, None);
+        let out = aitna_wasm::realize_glb_native(&src, path.to_str().unwrap(), "", None, target, &Default::default(), None, Default::default());
         parse_glb(&out.glb())
     };
     for target in aitna_core::profile::names() {
@@ -2137,7 +2146,7 @@ fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64;
         &aitna_core::texbake::Sample {
             uv: [0.0; 2],
             puv: [0.0; 2],
-            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3] }),
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span, n: [0.0; 3], mark: false }),
         },
     )
 }
@@ -2524,7 +2533,7 @@ fn equal_corners_of_a_textured_part_are_one_vertex() {
 #[test]
 fn a_part_that_the_compile_drops_is_in_the_review() {
     let src = corpus("eval__programs__parts_drawer.aitna");
-    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, None, None);
+    let out = aitna_wasm::realize_glb_native(&src, "parts_drawer.aitna", "", None, None, &Default::default(), None, Default::default());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     let lost: Vec<&str> = review["parts"]
         .as_array()

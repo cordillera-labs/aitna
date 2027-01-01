@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:94e8133fed02aa3f73174b2ecb49316232bb6fd196c31bd5affb8951f769057d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "94e8133fed02aa3f73174b2ecb49316232bb6fd196c31bd5affb8951f769057d",
+  "rel": "aitna/eval/programs/ridge_tent.aitna"
+}

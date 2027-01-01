@@ -257,6 +257,7 @@ impl Checker {
                     self.walk_dof(d, st.span);
                 }
             }
+            StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| self.walk_expr(e)),
             StmtKind::Animate { domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.walk_expr(e);
@@ -271,7 +272,7 @@ impl Checker {
     /// not on the DOF sub-node.
     fn walk_dof(&mut self, d: &Dof, span: Span) {
         match d {
-            Dof::Coupled { name, expr } => {
+            Dof::Coupled { name, expr, .. } => {
                 self.reserved_bind(name, "joint DOF", span);
                 self.walk_expr(expr);
             }

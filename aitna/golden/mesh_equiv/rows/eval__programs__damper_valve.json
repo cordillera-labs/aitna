@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:c2f94d6f9ca359f48430072811407ea9dcad50273fe57158f0fc33f21b13abb0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "c2f94d6f9ca359f48430072811407ea9dcad50273fe57158f0fc33f21b13abb0",
+  "rel": "aitna/eval/programs/damper_valve.aitna"
+}

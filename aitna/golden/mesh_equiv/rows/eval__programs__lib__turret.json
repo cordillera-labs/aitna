@@ -1,0 +1,8 @@
+{
+  "baked": "7eb4d09f2cc9ef33:70862b024fb4d82472326a61b908a50fc17e2284300b6178a1b4b79336f0ed0a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "70862b024fb4d82472326a61b908a50fc17e2284300b6178a1b4b79336f0ed0a",
+  "rel": "aitna/eval/programs/lib/turret.aitna"
+}

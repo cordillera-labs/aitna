@@ -242,8 +242,8 @@ wing_panel = shape {
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
   # the fields of one colour: kind 0 base, 1 block, 2 line
-  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> field(i) } }
-  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> under(i) } }
+  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> field(i) } }
+  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> under(i) } }
   part coat = fields(0, fresh)
   part coat_block = fields(1, fresh)
   part coat_line = fields(2, 1)
@@ -891,12 +891,12 @@ strike_craft = shape {
   part turret_pad = (cyl(0.50, 0.7) |> move((0, 1.45, turret_z + 0.35))) ∖ shoulder(0)
   anchor mast_port = frame(origin: (0, 1.78, mast_z), normal: (0, 0, 1), up: (0, 1, 0))
   anchor turret_port = frame(origin: (0, 1.45, turret_z), normal: (0, 0, -1), up: (0, 1, 0))
-  attach mast_array(present: when_is(mast, 0)) to:mast_port by:foot
-  attach mast_dish(present: when_is(mast, 1)) to:mast_port by:foot
-  attach mast_sensor(present: when_is(mast, 2)) to:mast_port by:foot
-  attach twin_cannon(present: when_is(turret, 0), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
-  attach railgun(present: when_is(turret, 1), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
-  attach missile_box(present: when_is(turret, 2), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
+  attach mast_array(present: floor(when_is(mast, 0))) to:mast_port by:foot
+  attach mast_dish(present: floor(when_is(mast, 1))) to:mast_port by:foot
+  attach mast_sensor(present: floor(when_is(mast, 2))) to:mast_port by:foot
+  attach twin_cannon(present: floor(when_is(turret, 0)), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
+  attach railgun(present: floor(when_is(turret, 1)), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
+  attach missile_box(present: floor(when_is(turret, 2)), heading: turret_heading, lift: turret_lift) to:turret_port by:foot
 
   let paint_base: Material = material(base_colour: faded(condition, base_of(livery)), metallic: 0.05, roughness: 0.48)
   let paint_block: Material = material(base_colour: faded(condition, block_of(livery)), metallic: 0.05, roughness: 0.48)

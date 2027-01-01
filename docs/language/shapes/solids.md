@@ -53,7 +53,7 @@ basic_solids = shape {
 - **To stand a solid on the ground**, move it up by half its height, as the program does. Or raise a flat shape:
   `disc(0.04) |> extrude(0.1)` starts at z = 0.
 - `cube(0.1)` with one number has three equal sides. `cone` with a third number has a flat top.
-- `prism` takes the distance from the centre to a corner, not to a flat side.
+- `prism` takes the distance from the centre to a corner, not to a flat side. It has a flat side toward −Y.
 - Each size also has a name: `cyl(radius: 0.04, height: 0.1)`. Give a size by place or by name, not both.
 - To lay a `cyl` on its side, turn it: `|> roty(90°)` points it along X, and `|> rotx(90°)` along Y.
 - **A ring, or torus, has no word of its own**: `sweep(disc(0.012)) along (circle(0.05))`, see [Sweep](sweep.md). A flat ring is

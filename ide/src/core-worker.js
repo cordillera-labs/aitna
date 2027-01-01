@@ -64,6 +64,7 @@
 //                        (`slider-link.mjs`), at most one compile; `value.more` as above
 //   op "session_link"    { gen, shaders } — `{ link, refused }` after the last step,
 //                        or `{ again: true }`: take the steps again
+//   op "session_motion_notes" { gen, target } — the motion that a GLB cannot show
 //   op "session_close"   { gen }
 //   A session op of a generation older than the newest one seen answers
 //   `{ id, ok: false, stale: true, error: "stale build" }`.
@@ -101,7 +102,7 @@ async function load(compiled) {
   return mod;
 }
 
-function realize(mod, { source, path, params, overlays, target, keys, size }) {
+function realize(mod, { source, path, params, overlays, target, keys, sizes, geometry, textures, merge }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -110,7 +111,10 @@ function realize(mod, { source, path, params, overlays, target, keys, size }) {
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
     keys ? JSON.stringify(keys) : undefined,
-    size || undefined,     // texture_size — none is the automatic size of the target
+    sizes && JSON.stringify(sizes), // {size, sizes: {walnut: 2048}, max}; none is automatic
+    geometry,              // the detail of the mesh: "low", "standard" or "high"; none is "standard"
+    textures,              // the detail of the textures, in the same words
+    merge,                 // the draws: "parts", "all" or "none"; undefined adds no merge to the review
   );
   return realizeReply(out);
 }

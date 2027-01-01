@@ -43,7 +43,7 @@ fn hump(x: Scalar, centre: Scalar, reach: Scalar): Scalar = {
   result (1 - t * t) * (1 - t * t)
 }
 # 1 when a style equals k, else 0: the copy count of an optional assembly
-fn when_is(style_value: Scalar, k: Scalar): Scalar = max(0, 1 - abs(style_value - k))
+fn when_is(style_value: index, k: index): count = max(0, 1 - abs(style_value - k))
 
 # ---- colour -----------------------------------------------------------------
 fn hue_chan(h: Scalar, s: Scalar): Scalar = 1 - s * (0.5 - 0.5 * cos(tau * h))
@@ -644,8 +644,8 @@ night_runner = shape {
   # ---- exhausts ----
   let pipe_x: Scalar = tail_x - 0.03
   let pipe_z: Scalar = mixn(rear_crown - 0.08, sill_z, 0.63)
-  part exhausts = mirror(axis: y) of { (ngon(6, 0.066) ∖ ngon(6, 0.054)) |> extrude(0.20) |> roty(pi / 2) |> move((pipe_x - 0.06, 0.17, pipe_z)) }
-  part afterburners = mirror(axis: y) of { ngon(6, 0.060) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.065, 0.17, pipe_z)) }
+  part exhausts = mirror(axis: y) of { (ngon(6, 0.066) ∖ ngon(6, 0.054)) |> rotz(pi / 6) |> extrude(0.20) |> roty(pi / 2) |> move((pipe_x - 0.06, 0.17, pipe_z)) }
+  part afterburners = mirror(axis: y) of { ngon(6, 0.060) |> rotz(pi / 6) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.065, 0.17, pipe_z)) }
 
   # ---- the side intake core, the camera pods ----
   part intake_core = mirror(axis: y) of { map(count: vent_count) of { i: index ->

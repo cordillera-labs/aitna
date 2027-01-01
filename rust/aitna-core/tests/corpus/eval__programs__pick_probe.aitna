@@ -1,0 +1,58 @@
+# A param that picks a named thing, in each sort: a shape on a port, a solid, a material, a colour and a row of numbers. The review
+# looks at each other option of a pick too, and one option here has a part that stands free in the air.
+let oak: Material = material(base_colour: (0.45, 0.25, 0.1), roughness: 0.6)
+let slate: Material = material(base_colour: (0.1, 0.12, 0.14), roughness: 0.8)
+let lime: Vec3 = (0.4, 0.7, 0.05)
+let rust_red: Vec3 = (0.4, 0.08, 0.02)
+let narrow: Vec3 = (0.3, 0.2, 0)
+let wide: Vec3 = (0.6, 0.3, 1)
+let ball: Solid = sphere(0.1)
+let block: Solid = cube(0.16)
+
+wheel_tool = shape {
+  param spin_to: angle in 0..tau = 0
+  param size: distance in 0.05..0.2 = 0.1
+  part foot_ring = cyl(0.5 * size, 0.04)
+  part wheel = cyl(size, 0.03) |> move((0, 0, 0.1))
+  part pin = cyl(0.01, 0.12) |> move((0, 0, 0.06))
+  joint turn = spin wheel to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a = spin_to
+  anchor foot = frame(origin: (0, 0, -0.02), normal: (0, 0, -1))
+  finish wheel with: slate
+}
+loose_tool = shape {
+  param spin_to: angle in 0..tau = 0
+  part foot_ring = cyl(0.05, 0.04)
+  part lost = cube(0.05) |> move((0, 0, 0.5))
+  anchor foot = frame(origin: (0, 0, -0.02), normal: (0, 0, -1))
+}
+
+# a shape with picks of its own: one call names an option, one passes the pick of its caller on, one gives none
+bracket = shape {
+  param knob: Solid in <ball, block> = ball
+  param coat: Material in <oak, slate> = oak
+  part arm = cube((0.05, 0.05, 0.2))
+  part tip = knob |> move((0, 0, 0.12))
+  finish arm with: coat
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1))
+}
+
+pick_probe = shape {
+  param tool: Shape in <wheel_tool, loose_tool> = wheel_tool
+  param knob: Solid in <ball, block> = ball
+  param top: Material in <oak, slate> = oak
+  param paint: Vec3 in <lime, rust_red> = lime
+  param plan: Vec3 in <narrow, wide> = narrow
+  param turn: angle in 0..tau = 0
+  fn span(k: Vec3): Scalar = k.x + k.y
+  part table = cube((2 * plan.x, 2 * plan.y, 0.1))
+  part feet = group([map(count: floor(2 + 2 * plan.z)) of { i: index -> cyl(0.03, 0.3) |> move((0.12 * i - 0.2, 0, -0.2)) }])
+  part handle = knob |> move((0, 0.3 * span(plan), 0.1))
+  anchor port = frame(origin: (0.15, 0, 0.05), normal: (0, 0, 1))
+  attach tool(spin_to: turn) to:port by:foot
+  part side_named = bracket(knob: block, coat: slate) |> move((-0.6, 0, 0))
+  part side_passed = bracket(knob, coat: top) |> move((-0.9, 0, 0))
+  part side_plain = bracket() |> move((-1.2, 0, 0))
+  finish table with: top
+  finish handle with: material(base_colour: paint, roughness: 0.4)
+  animate turn loop period: 2
+}

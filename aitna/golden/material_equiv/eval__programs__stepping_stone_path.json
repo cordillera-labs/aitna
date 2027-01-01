@@ -6,9 +6,9 @@
     "stones": {
       "slots": [
         {
-          "area": 2.14209827,
-          "area_fraction": 0.443897881,
-          "name": "aitna_finish",
+          "area": 2.1420983,
+          "area_fraction": 0.443897895,
+          "name": "slate",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -26,9 +26,9 @@
           }
         },
         {
-          "area": 0.951503513,
-          "area_fraction": 0.197176011,
-          "name": "aitna_finish.001",
+          "area": 0.951503468,
+          "area_fraction": 0.197176006,
+          "name": "sandstone",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -46,9 +46,9 @@
           }
         },
         {
-          "area": 1.73205377,
-          "area_fraction": 0.358926108,
-          "name": "aitna_finish.002",
+          "area": 1.73205369,
+          "area_fraction": 0.358926099,
+          "name": "granite",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -66,7 +66,7 @@
           }
         }
       ],
-      "total_area": 4.82565556
+      "total_area": 4.82565545
     }
   },
   "shape": "stepping_stone_path"

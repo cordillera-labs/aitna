@@ -8,7 +8,7 @@
         {
           "area": 0.0823995396,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "strut_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0178559808,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -58,7 +58,7 @@
         {
           "area": 1.99444168,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.0294000124,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "thruster_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -108,7 +108,7 @@
         {
           "area": 0.101497166,
           "area_fraction": 1.0,
-          "name": "aitna_finish.005",
+          "name": "gold_foil",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -133,7 +133,7 @@
         {
           "area": 0.0198805983,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -158,7 +158,7 @@
         {
           "area": 0.375292231,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -183,7 +183,7 @@
         {
           "area": 0.562724123,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -208,7 +208,7 @@
         {
           "area": 0.562724123,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -233,7 +233,7 @@
         {
           "area": 0.0250932953,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "sensor_eye",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -262,7 +262,7 @@
         {
           "area": 0.603339225,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -287,7 +287,7 @@
         {
           "area": 0.0718263027,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "hull_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -312,7 +312,7 @@
         {
           "area": 0.302080024,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "dark_cell",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -337,7 +337,7 @@
         {
           "area": 0.302080024,
           "area_fraction": 1.0,
-          "name": "aitna_finish.003",
+          "name": "dark_cell",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -362,7 +362,7 @@
         {
           "area": 0.023505517,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "strut_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -387,7 +387,7 @@
         {
           "area": 0.023505517,
           "area_fraction": 1.0,
-          "name": "aitna_finish.004",
+          "name": "strut_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -412,7 +412,7 @@
         {
           "area": 0.69270122,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "thruster_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

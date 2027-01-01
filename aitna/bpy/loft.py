@@ -19,6 +19,7 @@ import math
 from dataclasses import replace
 
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import shade as _shade
@@ -276,8 +277,8 @@ def rim_pieces(p):
     """The EXACT rim of a planar Prim — the pieces
     `Evaluator._prim_rim` samples, in the prim's LOCAL frame. `None` where `Evaluator._prim_rim` is `None`.
 
-    Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
-    closes through the centre."""
+    Same rim convention: a disc starts at angle 0, an ngon at the left end of its
+    bottom edge, a sector at `a0`, and it closes through the centre."""
     k, q = p.kind, p.params
     if k == "disc":
         return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
@@ -289,9 +290,8 @@ def rim_pieces(p):
         # a regular polygon is EXACTLY its own edges — the vertices sit on the
         # circumcircle, so the rim is a line piece per side, not an arc.
         r, seg = q["r"], max(3, int(q["sides"]))
-        return lines([(r * fmath.cos(2 * math.pi * i / seg),
-                              r * fmath.sin(2 * math.pi * i / seg), 0.0)
-                             for i in range(seg + 1)])
+        ring = [(x, y, 0.0) for x, y in _pathmath.polygon_corners(seg, r)]
+        return lines(ring + ring[:1])
     if k == "sector":
         r, a0, a1 = q["r"], q["a0"], q["a1"]
         o = (0.0, 0.0, 0.0)
@@ -395,12 +395,22 @@ def is_region(geo):
     if isinstance(geo, G.Op):
         return is_region(geo.a) and (geo.op == "diff" or is_region(geo.b))
     if isinstance(geo, (G.Group, G.Weld)):
-        return bool(geo.items) and all(is_region(g) for g in geo.items)
+        # ∅ adds nothing to a union, so it does not change the sort of the rest
+        return any(is_region(g) for g in geo.items) \
+            and all(is_region(g) or is_empty(g) for g in geo.items)
     if isinstance(geo, G.Hull):
         from . import hull
         pts = hull.flat_points(geo)
         return pts is not None and hull.span(pts)[0] == 2
     return isinstance(geo, G.Fill) or isinstance(geo, G.Offset) and is_region(geo.child)
+
+
+def is_empty(geo):
+    """Is `geo` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or
+    inside another bundle?"""
+    if isinstance(geo, G.Weld) or isinstance(geo, G.Group) and geo.rig is None:
+        return all(is_empty(g) for g in geo.items)
+    return isinstance(geo, G.Xf) and is_empty(geo.child)
 
 
 def is_rounded(geo):

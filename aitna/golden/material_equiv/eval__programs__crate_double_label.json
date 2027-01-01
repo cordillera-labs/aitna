@@ -28,7 +28,7 @@
         {
           "area": 2.51999998,
           "area_fraction": 0.611650475,
-          "name": "aitna_finish",
+          "name": "plywood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.800000028,
           "area_fraction": 0.194174763,
-          "name": "aitna_decal",
+          "name": "cargo_label",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -68,7 +68,7 @@
         {
           "area": 0.800000028,
           "area_fraction": 0.194174763,
-          "name": "aitna_decal.001",
+          "name": "cargo_label.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

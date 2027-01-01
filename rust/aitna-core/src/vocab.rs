@@ -62,6 +62,25 @@ pub const MAX_COPIES: usize = 10_000;
 pub const ATTACH_AT: &str =
     "attach `at:` takes a `(u, v)` pair; for the center of the face write `at:(0.5, 0.5)`";
 
+/// `I-SEAT-TANGENT`: `to:` is a frame that a curved face gave (`vocab.py::SEAT_TANGENT`).
+pub fn seat_tangent(fix: &str) -> String {
+    format!(
+        "`to:` is a frame that `@` took from a curved face. A frame names no host, so the part does not \
+         sink into the face: it touches at one line or one point, and its rim stands off. To seat the rim \
+         on the face, write {fix} (--no-improve to silence.)"
+    )
+}
+
+/// `I-SEAT-TANGENT` for a joint (`vocab.py::SEAT_TANGENT_JOINT`).
+pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
+    format!(
+        "a joint seats on a frame, so the part does not sink into this curved face: it touches at one line \
+         or one point, and its rim stands off. For a rim on the face, make a fixed foot, \
+         `attach foot to: {host} at: {at} by: (planar(normal: (0, 0, -1)) on foot)`{host_decl}, and put this \
+         joint on its other face, `to: ((planar(normal: (0, 0, 1)) on foot) @ center)` (--no-improve to silence.)"
+    )
+}
+
 /// The most definitions that one evaluation is inside at one time: a `let`, a `param`, a
 /// `part`, the body of a `fn` and an instance each count as one. The reference holds the
 /// same value (`vocab.MAX_NESTED`). The deepest corpus program has fewer than 20.
@@ -140,6 +159,127 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 }
 
 /// The texts of the errors of `break` (`vocab.py`).
+pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
+     `clip wave = { animate swing once period: 2 }`";
+/// The other words that an author can write for a `rangeset`. `WORD NAME = [` is no statement.
+pub(crate) const RANGESET_WORDS: [&str; 4] = ["poses", "motion", "mode", "moveset"];
+pub(crate) const RANGESET_SYNTAX: &str = "`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is \
+     `lift`, `lift over 0..1` or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`";
+/// An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`.
+pub(crate) fn axis_of_instance(part: &str, axis: &str) -> String {
+    format!(
+        "`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params \
+         only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, \
+         `part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here"
+    )
+}
+/// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
+pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
+pub(crate) fn clip_name_error(name: &str) -> String {
+    format!(
+        "the name `{name}` belongs to the motion outside each clip in the exported file. Give \
+         this clip another name"
+    )
+}
+pub(crate) fn clip_again(name: &str) -> String {
+    format!("two clips have the name `{name}`. Put their lines in one block, or rename one of them")
+}
+pub(crate) fn rangeset_again(name: &str) -> String {
+    format!("two rangesets have the name `{name}`. Rename one of them")
+}
+fn ticked(names: &[&str]) -> String {
+    names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+}
+pub(crate) fn rangeset_unknown(name: &str) -> String {
+    format!(
+        "no joint and no param of this shape has the name `{name}`. An entry of a `rangeset` is a joint, the DOF of \
+         a joint or a param"
+    )
+}
+/// Two or more joints have the DOF `name`.
+pub(crate) fn rangeset_many(name: &str, joints: &[&str]) -> String {
+    format!(
+        "{} joints have a DOF with the name `{name}`. Write the one that you mean: {}",
+        joints.len(),
+        ticked(joints)
+    )
+}
+/// The entry `name` is a joint, or the DOF of one, that follows a formula.
+pub(crate) fn rangeset_follows(name: &str, joint: &str, params: &[&str]) -> String {
+    let what = if name == joint { "the joint" } else { "the DOF of the joint" };
+    let fix = if params.is_empty() {
+        "Its formula has no param, so it does not move".into()
+    } else {
+        format!("Write the param that it follows: {}", ticked(params))
+    };
+    format!("`{name}` is {what} `{joint}`, and it follows a formula. {fix}")
+}
+pub(crate) fn rangeset_twice(axis: &str, name: &str) -> String {
+    let also = if axis == name { String::new() } else { format!(" (`{name}` is its DOF)") };
+    format!("this set has `{axis}` already{also}. One set gives an axis one range or one value")
+}
+pub(crate) fn rangeset_no_range(name: &str) -> String {
+    format!(
+        "`{name}` has no range, so nobody can say which poses it takes. Give one here, `{name} over 0..1`, or hold it, \
+         `{name} = 0`"
+    )
+}
+pub(crate) fn rangeset_outside(name: &str, value: &str, lo: &str, hi: &str) -> String {
+    format!("`{name}` goes from {lo} to {hi}, and this set asks for {value}. A set cannot leave the range of its axis")
+}
+pub(crate) fn rangeset_sort(name: &str, what: &str, got: &str) -> String {
+    format!("`{name}`: {what}, got {got}")
+}
+pub(crate) const RANGESET_OVER: &str = "`over` needs a range, `lo..hi`";
+pub(crate) const RANGESET_VALUE: &str = "`=` needs a number";
+/// A line of a clip, and a line outside each clip that moves the same thing.
+pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside \
+         the clips moves it too. A player runs the lines outside under each clip, so it would get two \
+         motions. Put that line in each clip that needs it, or remove it"
+    )
+}
+/// A line on a joint, and a line on a param that its DOF follows, in one clip.
+pub(crate) fn param_and_joint(name: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' moves {what}, and `animate {other}` moves it too. A joint has one motion: \
+         animate the param or the joint, and not both"
+    )
+}
+/// Two lines outside the clips on the params of one joint. One plays one time and one repeats.
+pub(crate) fn once_and_loop(name: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' moves {what}, and `animate {other}` moves it too. One of the lines plays one time \
+         and the other repeats, so the export makes two animations, and a joint can be in one of them. Give \
+         both lines one mode, or put them in one `clip NAME = {{ … }}`"
+    )
+}
+/// Two clips of the assembly whose names in the file are equal. A path is the instances from the
+/// root and the clip.
+pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] if !inst.is_empty() => format!("the clip `{clip}` of the instance `{}`", inst.join(".")),
+        _ => format!("the clip `{name}` of this shape"),
+    };
+    format!("E-NAME: two clips get the name `{name}` in the file: {} and {}. Rename one of them", of(a), of(b))
+}
+/// A clip of each of two instances moves one param of their shape (`vocab.py::clip_of_two`).
+pub(crate) fn clip_of_two(clock: &str, a: &[String], b: &[String]) -> String {
+    let mut names = clock.rsplit('.');
+    let (param, shape) = (names.next().unwrap_or(clock), names.next().unwrap_or(clock));
+    let of = |p: &[String]| match p {
+        [inst @ .., clip] => format!("the clip `{clip}` of `{}`", inst.join(".")),
+        [] => String::new(),
+    };
+    format!(
+        "E-ANIM: {} and {} move `{param}`, a param of the shape `{shape}`. All instances of a shape share \
+         such a motion, so a player cannot run one of the two clips alone. Give the param in the call, \
+         `{shape}({param}: q)` with a param `q` of this shape, and put `animate q` in a clip here",
+        of(a),
+        of(b)
+    )
+}
 pub(crate) const BREAK_SYNTAX: &str =
     "a `break` names its parts and its cracks: `break crate with: fracture(count: 20, seed: 3)`";
 pub(crate) const BREAK_FORM: &str = "a `break` takes parts of this shape and its cracks: \
@@ -205,6 +345,133 @@ pub const RESERVED_UNBUILT: &[&str] = &["superfrustum"];
 pub fn unbuilt_error(head: &str) -> Option<String> {
     let (_, instead) = UNBUILT.iter().find(|(w, _)| *w == head)?;
     Some(format!("`{head}` is reserved and is not built yet; use {instead}"))
+}
+
+/// The name of item `i` (from 0) of a list in a message (`vocab.py::ordinal`).
+pub(crate) fn ordinal(i: usize) -> String {
+    const NAMES: [&str; 10] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth",
+    ];
+    NAMES.get(i).map_or_else(|| format!("no. {}", i + 1), |s| s.to_string())
+}
+
+/// Easing family names — a bare use is an `Ease` value (`easing.FAMILIES`).
+pub(crate) fn is_ease_family(word: &str) -> bool {
+    EASING_FAMILIES.contains(&word)
+}
+
+/// The words that [`is_ease_family`] knows.
+pub(crate) const EASING_FAMILIES: &[&str] = &[
+    "linear", "sine", "quad", "cubic", "quart", "quint", "expo", "circ", "back", "elastic",
+    "bounce", "spring",
+];
+
+/// Every built-in operator / combinator / selector head a user calls
+/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, the layout heads,
+/// the detail heads, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
+/// selector / combinator / transform literals). A CALLABLE binding may not take
+/// one of these names: E-SHADOW-HEAD in this checker, and a refusal in the
+/// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
+/// kept sorted. `run_tests.py` compares the two sets.
+pub(crate) const OPERATOR_HEADS: &[&str] = &[
+    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
+    "clamp", "cone", "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc",
+    "edges", "elbow", "extrude",
+    "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
+    "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
+    "polygon", "polyline", "prism", "quad", "radial", "rect", "remap", "revolve", "ring", "rotate",
+    "rotx", "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell",
+    "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
+    "thicken", "tubular", "union", "weld",
+];
+
+/// The severity tier of a diagnostic code, faithful to `checker.py`
+/// `Diagnostic.severity`: the HARD set is `error`; then by prefix `S-`→`style`,
+/// `I-`→`improve`, `N-`→`notice`, and everything else (`W-`, plus any `E-` not
+/// in HARD) → `lint`. The IDE / service consumes this per-diagnostic so it can
+/// gutter-mark by tier; `valid` = parsed AND no `error`-tier diagnostic.
+///
+/// The HARD list here is the full `checker.py` set (line 32) — it includes
+/// `E-RANGE-CHAIN`, which the module-aggregation [`HARD`] const above omits
+/// because that code is emitted by the AST-shape layer, never the sem layer, so
+/// it never reaches the import-aggregation path. Severity spans BOTH layers, so
+/// it must classify `E-RANGE-CHAIN` as an error.
+pub fn severity(code: &str) -> &'static str {
+    const HARD_SEV: &[&str] = &[
+        "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-DOF-DRIVER",
+        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
+        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
+        "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
+        "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-UNIT-DIV", "E-POLYGON-FLAT", "E-DECODE",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD", "E-UNBUILT", "E-IGNORE",
+    ];
+    if HARD_SEV.contains(&code) {
+        "error"
+    } else if code.starts_with("S-") {
+        "style"
+    } else if code.starts_with("I-") {
+        "improve"
+    } else if code.starts_with("N-") {
+        "notice"
+    } else {
+        "lint"
+    }
+}
+
+/// The `k` of the name `‹k›` of an open pick (`picks::open_name`).
+pub(crate) fn open_index(name: &str) -> Option<usize> {
+    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
+}
+
+/// `text` with the name of each variant changed back to the name of its shape.
+pub fn plain(text: &str) -> String {
+    if !text.contains('‹') {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('‹') {
+        let (before, mark) = rest.split_at(i);
+        out.push_str(before);
+        let inner = &mark['‹'.len_utf8()..];
+        match inner.find(|c: char| !c.is_ascii_digit() && c != ',') {
+            Some(j) if inner[j..].starts_with('›') => rest = &inner[j + '›'.len_utf8()..],
+            _ => {
+                out.push('‹');
+                rest = inner;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `PARAM_KIND_SORT` (checker.py 270): a `param`/joint-DOF `kind:` KEYWORD
+/// (lowercase — `param x: distance`, distinct from the `ANN_SORT` CAPITALIZED
+/// annotation names above, `let x: Distance`) → its distinct numeric Type
+/// sort. Ported alongside the decision-3/4 `at:`/`spread:` coordinate-space
+/// gates (DECISIONS.md 2026-07-29), which need a `param x: distance`'s NAME
+/// to actually infer DISTANCE — found via `fuzz_sem`'s superset gate: every
+/// `bind(name, "param"/"dof", …)` site in this file had been hardcoding
+/// `Type::new(SCALAR)`, discarding `kind` entirely, so EVERY declared param/
+/// DOF kind (not just Distance) was invisible to sort inference on the Rust
+/// side — a pre-existing, general port gap, not scoped to this slice's
+/// gates. Fixed at its root (this table + the four `bind` call sites that
+/// read it) rather than worked around locally, matching the reference
+/// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
+/// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
+/// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
+/// lowercase). Used to decide whether a spelling needs case normalization.
+pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
+    "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
+];
+
+/// Is `name` the clock of an instance (`gun.flex`)? No name of a param has a dot.
+pub(crate) fn is_clock_name(name: &str) -> bool {
+    name.contains('.')
 }
 
 #[cfg(test)]

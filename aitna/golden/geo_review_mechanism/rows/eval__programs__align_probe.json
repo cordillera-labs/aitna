@@ -1,0 +1,8 @@
+{
+  "baked": "378136db99634fe9:6f736269232b04c3d31276d3930e71ca04167e7a8f8f9e03dcf8b74b9320a568",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6f736269232b04c3d31276d3930e71ca04167e7a8f8f9e03dcf8b74b9320a568",
+  "rel": "aitna/eval/programs/align_probe.aitna"
+}

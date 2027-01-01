@@ -98,8 +98,8 @@ freeze the contract and guard its two seams instead:
 > **Amended 2026-12-29:** a rule of the GLB target, not of the language. See "The checker
 > takes a target; GLB is the default and the primary one".
 
-Animated params may feed ONLY rigid transforms / material channels — meshes NEVER
-rebuild during animation. Consequence: static meshes + a rig manifest wire over
+Animated params may feed ONLY rigid transforms / material channels, and since 2026-12-29 a size
+that keeps the triangles (`vocab.RESIZES`) — meshes NEVER rebuild during animation. Consequence: static meshes + a rig manifest wire over
 once, and the client drives joints with ZERO Blender round-trips; only a
 geometry-hash change forces a rebuild. This is why the whole web-IDE pose loop can
 run client-side. (The frame law is now a pure pose function `aitna/rigmath.py`,
@@ -130,11 +130,17 @@ is the value of the build. `part_motion::frame` finds one rigid frame `B` for ea
 The outer node of the part has the tracks of `T`, `R` and `S`. The mesh node below it has `B⁻¹`.
 The vertices do not change.
 
-`W-ANIM-GEOM` reports a channel that no such frame carries, with the reason and the parts: another
-shape, a shear, a size of 0 at rest, a moving joint axis. It is a warning and not the error for a
-lost part. `W-SEAT-DROPPED` is a warning for the same reason: the part IS in the file, at the place
-of the build. Only its motion is absent. The Blender export skips all of these channels with a
-note, and a Blender render builds the mesh for each frame.
+A change of the SHAPE is morph targets (`shape_motion.rs`, built 2026-12-29). The core of the part
+is built at the keys, in the frame of the mesh at rest, so the node keeps the motion `D(v)` and the
+two compose. The targets are the principal directions of the offsets of the vertices. The export adds
+targets, and keys for their weights, until the largest distance from the exact form is inside 1e-4 of
+the size of the part. A profile has a largest number of targets: 4 for `generic`, from the eight
+morphed attributes that glTF 2.0 asks of each client (position and normal for each target).
+
+`E-ANIM-TARGET` stops an export that cannot show a motion: a distance over that limit, a shear, other
+triangles, a size of 0 at rest, a moving joint axis. `--force` writes the file and says it. The live
+view builds the model again for such a channel, and there the row is `W-ANIM-GEOM`. The Blender export
+skips all of these channels with a note, and a Blender render builds the mesh for each frame.
 
 ## Language decisions owned by spec/ (pointers)
 
@@ -2096,7 +2102,7 @@ circle's is 0.0714 % short of 2πr — `sin(π/48)/(π/48)`, measured 2026-08-02
 correcting the 0.14 % first written here). A wire-format change for travel paths and mount bases. And
 the §F.9 pattern for the two spots with no closed form (cubic arc length, the
 turn integral): fixed-NODE quadrature with normative constants — deterministic
-and source-pure.
+and source-pure. Since 2026-12-31 the arc length also splits a panel until its error is below a bound ("`length(path)`").
 
 **Survey, phases and open riders:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
@@ -2225,6 +2231,9 @@ replacing the named set.
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
+
+**Renamed 2026-12-31 (RULED by Alex).** The names are `low`, `standard` and `high`, the same words as `aitna export glb --geometry-detail`.
+They were `preview`, `standard` and `fine`. The text above has the old names.
 
 ## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
 
@@ -4262,6 +4271,10 @@ It is the measure of `W-CLASH`, so it has the name and the level of `W-CLASH`.
 this is a warning, at the same level as in motion. The way out for an author: a gap of `w · sin θ` for a link of half
 width `w` and an angle `θ`, or ends that taper.
 
+**The depth at rest is the true one (AF-486, 2026-12-31).** The rest pose is one pose, so both kernels search its deepest point by branch
+and bound. The points of `W-OVERLAP` missed the elbow: `chain_probe` has 0.0084 and 0.0149, and Rust read 0.0066 or less. Of 379
+programs, the rule adds the two pairs of `chain_probe` and changes no other verdict.
+
 **An overlap that no motion changes is silent.** The user ruled: a wheel that is slightly inset in a surface and that turns
 is no fault. As drawn, that overlap is in the baseline. Where a `rest:` makes it, the warning goes when the poses of the
 tier move the pair and each pose keeps the depth to the surface tolerance (0.05 % of the smaller part). The
@@ -4493,6 +4506,31 @@ The alternative, measuring in scene space, was rejected: an instance's
 appearance would then depend on where it sits, and an animated joint would make
 its part's texture move across the surface, which would also force a bake per
 pose against E-ANIM.
+
+## The wall of a cut shows the grain of the solid that is cut (RULED 2026-12-31)
+
+The user saw three pictures for each question and said "Grain improvements look good". The coordinating session relayed it.
+
+- **A cut.** `∖` and `∩` make new surface inside the solid on their left. That surface shows the grain of this solid, also where the tool is a
+  copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
+  Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
+- **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. Each flat face of the wall takes ONE space:
+  the one that lies beside the greatest length of its rim. Between equal lengths it is the space of the piece that no combinator moved. A face of the
+  wall with no face of the solid beside it takes the space of the walls beside it, in the same way.
+- **Why one space for a flat face (2027-01-01).** The first build passed the space on from triangle to triangle. A cut through a block with turned
+  pins then showed wedges of the grain of a pin in the area of the block, and the wedges moved with the triangulation. The x-ray of the IDE did not
+  show them, and its pixel test found the difference. The pictures that the user saw hold no such case. The refinement is ours.
+  Its limit: a flat cut across two flush pieces with different spaces shows the grain of one of them.
+- A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
+
+### `align` is a placement, so the grain goes along (2026-12-31)
+
+The user said: "something that feels like it should work is combinators turning planks with end grain staying with the plank". Each
+combinator did so already, but `place(fs) of { f: Frame -> plank |> align(f) }` did not: R18 names the pose of an instance, the seat of an
+`attach` and the copy of a stamper, and not `align`. `align(frame)` puts a finished solid into a frame, as those three do, so its `Xf` has
+the mark `place` too (AF-492). The words of the user are about combinators, and the reading
+for `align` was ours. The user then saw the pictures and approved it (relayed by the coordinating session, 2026-12-31).
 
 ## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
 
@@ -4969,7 +5007,8 @@ as proposed. The plan holds the reasons; this entry is the record.
 - **S3.** A leaf may name its own coordinate with `uv:`, including `uv:solid`.
 - **S4.** A solid leaf takes `frame:` (a `Frame`). A directional pattern varies
   along the frame's normal. The default frame has normal `+X`, so today's
-  direction does not change.
+  direction does not change. (Since 2026-12-31 a leaf on a mark takes it too: "A mark wears with
+  the paint below it".)
 - **S5.** Three tiers: kernels on the wire, each with ONE Aitna-owned normative
   definition (not Blender's GPL code); a library in Aitna source; author code.
 - **S6.** A standard library under a language-owned import root, versioned with
@@ -5489,12 +5528,19 @@ of `rust/aitna-core/src/review/clash.rs`.
    kernels take the least count from 12 up that shares no factor with any `c`
    (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
    from 9 pairs to 20, because 12 samples held its spreader still.
-4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
-   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 1 600 000 at
+   `mechanism` (400 000 until 2026-12-31, when the samples went from 16 to 64): about twice the heaviest corpus asset. A clock would give two
    answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
 5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
    none before, at any tier. A worker of its own runs it after the final frame, so
    no build and no check waits for it.
+
+**A part inside a SOLID that comes out is a clash (AF-498, 2026-12-31).** The baseline is the overlap at rest, because a pin sits in its hole. It
+also excused a part that is drawn fully inside a solid and slides out through the wall, and the same model with another default value had a
+`W-CLASH`. A part that is fully inside a solid is no pin: the solid has no opening. So a pose where it cuts the surface is a row (`clash.rs::escape`,
+`render.py::escape`). Measured first: "each pair that is clear in some pose" gave 25 pairs on the corpus and 7 in the gallery, 6 of them gears
+that are no fault. This rule gives 5 on the corpus, all true, and none in the gallery. A pair that crosses at rest already is still excused. The
+review gives their number, and `overlap_at_rest` in the JSON has the names.
 
 **A review states what it did not measure.** `Review::not_run` holds one row for
 each rule that the tier asks for, that has a subject, and that gave no complete
@@ -5543,6 +5589,26 @@ A RATE ALSO KEEPS EACH TURN BELOW 30° (2026-12-28). A player turns the short wa
 bake multiplies the keys of a clip until no joint turns more than 30° between two of them.
 Three corpus conveyors, `block_and_tackle` and `solar_concentrator` need it. An exact count
 stays as the author gave it.
+
+A CORNER OF A PART IS ONE KEY (derived 2026-12-31, AF-471). Where the speed of a part with no joint changes at once (`min(1, 3 * q)`),
+a clip with a rate gets a key at that moment, and not more keys everywhere. This follows from the limit that the clip has already: a part
+is at most 2 % of its way from the exact motion. A player is farthest from it AT the corner, so the limit is tested there, also where an
+even key is near. A corner that keeps the limit with no key gets none. An exact count (`--keys N`) gets none either. The search finds the
+corner to 5e-6 of the clip, 20 µs in 4 s. That is about 80 steps of the float32 time, and it moves the part by less than 0.02 % of
+a way that takes 3 % of the clip.
+
+No corpus clip has such a corner, so their files do not change. Three corpus models with one small part added, 0.3 m up and down:
+
+| Model | Phase | More keys everywhere | A key at the corner |
+|---|---|---|---|
+| `hexapod`, 4 s | 3 % of the clip | 385 keys, 1,698.3 kB, error 2.1 % | 100 keys, 1,441.8 kB, 1.3 % |
+| `stewart_platform`, 6 s | 3 % | 576 keys, 6,783.6 kB, 1.4 % | 148 keys, 6,627.8 kB, 0.0 % |
+| `maintenance_gantry`, 12 s | 3 % of the domain | 2,304 keys, 3,814.6 kB, 2.2 % | 300 keys, 3,598.1 kB, 1.2 % |
+| `hexapod` | 25 to 33 % | 97 keys, 1,439.1 kB, 1.0 % | the same |
+| `stewart_platform` | 25 to 33 % | 144 keys, 6,626.3 kB, 0.6 % | the same |
+| `maintenance_gantry` | 25 to 33 % | 288 keys, 3,596.8 kB, 2.1 % | 292 keys, 3,597.3 kB, 0.9 % |
+
+Not chosen: dense keys for the track of that part alone. The clip then has more than one list of times, and the file is larger.
 
 A RATE GOES UP TO THE GRID when that costs a quarter more at most. The grid is the least
 count with a key on each extreme of each channel: a `pingpong` with `c` cycles turns at
@@ -6342,6 +6408,54 @@ it's a best practice." The seating-depth law leaves a flat face on a flat host e
 Blender backend then lifts the part by 5e-4 of the host (`realize.apply_seat_lift`, which is our code
 and not a feature of Blender), and the Rust exporter does not. The measurement decides which of the two stays.
 
+**The measurement (2026-12-29).** GLBs of the Rust core in three.js, 24-bit depth, near plane 0.1 m, a
+model 1 m wide that fills 900 × 650 pixels, the worst of 6 views and 2 drawing orders. The number is the
+count of pixels that show the wrong part.
+
+| guest | placed | 3 m | 10 m | 30 m |
+|---|---|---|---|---|
+| block on a face | flush | 0 | 2 | 17 |
+| | 1 mm in | 1 | 8 | 57 |
+| plate level with the rim of its recess | flush | 424 | 1744 | 1047 |
+| | 1 mm in | 0 | 5 | 292 |
+| disc on a face | flush | 8157 | 9600 | 6284 |
+
+- **A seat puts two faces against each other, and no viewer sees either of them.** So a flush seat does not
+  flicker, and an inset makes its edge slightly worse. The lift left the Blender path, and both kernels now
+  export the same place.
+- **What flickers is a pair of faces that look the same way.** In 361 corpus programs `W-ZFIGHT` has 143
+  such pairs of two parts. None of them is a guest and its host: 125 have no relation and 18 are two guests of one host.
+- **See-through parts:** the GLB does not set `doubleSided`, and glTF then draws the front side alone.
+
+## `W-ZFIGHT` reads the numbers that the file holds (2026-12-29)
+
+**Status: built.** The Rust review rounds each world vertex to float32 before it asks for the exact plane of
+a face. A renderer reads float32, and so does the reference in Blender.
+
+- **Before,** a part that met the boolean kernel was in float32 and its neighbour in float64. One plane then
+  had two values, and the review missed a pair that flickers, such as a plate level with the rim of a recess.
+  A sum of two rounded numbers did the same.
+- **The result:** the 12 pinned rows where the two kernels differed are gone from the `standard` and the
+  `animation` tier. Five of the six wrong verdicts of `grammar_freeze/zfight_probes.py` are now the truth. The
+  sixth, `sealed_cavity`, fires as the reference does; one ulp hid it before, and Part 0.2 owns it.
+- **What stays for Part 3** (plane provenance): a plane that float32 itself cannot hold, as in `strut_caps`.
+
+## A flat sheet on a face gets the lines of a decal (2026-12-29)
+
+**Status: built.** Alex: "A flat disk on a surface feels like maybe it should just be a decal though?", and
+"Other flat shapes on a surface should get the same treatment, not just circles."
+
+- **No export changes the sheet.** A part keeps its name, its selectors and its joint, so a silent change into
+  paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
+  replaces the `part` line, and the `finish` that stays or the one to add.
+- **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
+  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+- **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
+  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+- **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
+- The Blender review gives the same pair with the common text. The differential grades the pair.
+
 ## Fields: the name, what an author sees, and `k: 0` (RATIFIED by Alex 2026-12-29)
 
 Alex: "yes, accept all four field sort recommendations". The page is
@@ -6384,6 +6498,8 @@ flicker".
 - Each other part keeps its exact place. The lift of each flush guest in the Blender backend
   (`realize.apply_seat_lift`) goes.
 - The author gets a row that names the pair. The export does not move a part in silence.
+- **Not built yet.** No corpus program has such a guest and host (DEFERRED, "An export that sinks a solid").
+  The lift of the Blender backend is gone, and `W-ZFIGHT` now finds a plate that is level with its recess.
 
 ## Two symmetry changes go to main: #119 and #135 (RATIFIED by Alex 2026-12-29)
 
@@ -6408,10 +6524,25 @@ The question was: switch to the "really touching" rule and fix the two models it
 Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
 the checker accepts the word and the build refuses it, so no working program loses anything.
 
-## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+## `--texture-size N` is exact, for all materials or for one (RULED 2026-12-31)
 
-The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
-texture that size, also a plain one.
+The user: "We might eventually also add a specific texture resolution size. So if somebody wanted 8K for some reason, they could ask for it",
+and then: "Sure, we can have all these export options." This replaces the ruling of 2026-12-29, where `N` was the largest size. WHY: the
+rule for the detail stops the growth and not `N`. On `bombe_chest`, "at most 4096" gave the same 12 sizes as no option, so a person
+who asked for more got nothing.
+
+- **`--texture-size N`** is the width of each picture that the export bakes, up to 8192. A solid material can have half as many rows, when they hold
+  its charts. A plain colour has no picture, a picture with `image:` keeps its size, and a pattern in a 1-D strip keeps the strip.
+- **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
+  material with a pattern has is an error that lists the names.
+- **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **`--texture-memory 64MB`** is the graphics memory of ALL pictures of the model, in place of 128 MB, or of 64 MB for an engine. The unit is needed. An
+  `image:` and a pattern that repeats along a surface keep their size and count first, and the solid patterns share the rest. Below
+  the usual sizes, the step that costs the least visible detail for its memory goes first, down to 256 pixels. Without the option no size
+  goes below the usual one. More memory lets the file grow too, one byte for eight.
+- **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
+- **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
+- **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
 
 ### The IDE keeps every version of a design, and one action is one version (2026-12-29)
 
@@ -6735,6 +6866,8 @@ gives a number to such a param.
 `let tan: Colour = (1, 0.5, 0)` passed, and the value had no check of its sort. `E-SORT` now names the nearest sort. `Colour` gives `Vec3`,
 because the language has no such sort today. A new sort makes its name legal at that time.
 
+The kind of a `param` and the kind of the DOF of a joint follow the same rule (AF-457): `-> s: wibble in 0..1` is `E-SORT`.
+
 ## No file with a value that is no number (2026-12-30)
 
 The export has one guard at its end: each float of an accessor and each number of the JSON chunk is a number that a 32-bit float
@@ -6743,6 +6876,24 @@ holds, or no file is written. `--allow-partial` does not change that.
 **Why at the end.** `acos(2)` was the case that somebody found. A check of `acos` alone leaves each other way to such a value open (a very
 large size, a very large strength of a light), and a viewer shows an empty scene with no reason. The checker and the build still refuse
 the cases that they know, because there the message names the expression.
+
+## An exported material has the name that the program gives it (RULED by the user, 2026-12-31)
+
+"Materials should always be getting their actual names." A material with no `name:` was `aitna_finish.004` in the GLB (AF-454), also
+one of the standard library. It now has the name of the `let` or the `fn` that makes it: `brushed_steel`, `oak`, `file_red`.
+`spec/aitna_asset_ir.md`, "Material identity", has the rule.
+
+- **The outermost name wins.** `brushed_steel` calls `brushed`, which calls `material`. The author wrote `brushed_steel`.
+- **A second name changes nothing.** `let b = a` is one material with two names, and one material has one slot. So the slot has the name
+  that makes the material. A material of the library that is a `fn`, such as `mat.walnut`, is new at each use, so `let top = mat.walnut`
+  is `top`.
+- **A material in a finish has the name of its part,** `lid_finish`. It has no name of its own.
+- **`label` is a field beside `name`.** `name` is what the author states, and the naming law compares it. The label is the one place where
+  a `let` round an expression changes a file, so the law leaves it out.
+- **The plain name goes to a material that has a face.** Before, a finish that another one covers took `aitna_finish`, and the file
+  began at `.001`.
+
+**What it costs.** A script that looks for `aitna_finish.004` finds nothing. That number changed with each new finish.
 
 ## A number can have an exponent (RULED 2026-12-30)
 
@@ -6755,6 +6906,87 @@ the cases that they know, because there the message names the expression.
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
 
+## The direction of a face selector on copies is that of each copy (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should a face direction on repeated parts mean each copy's own
+direction? I recommend yes", and relayed the answer: yes.
+
+- **The rule.** `finish (planar(normal: n) on bank)` reads `n` in the frame of each copy, before the array
+  places it, and paints the outermost face of each part of each copy. The operational semantics,
+  § appearance, has the text.
+- **Before.** The cheatsheet said this, and neither kernel did it. Both read the direction in the world: in
+  a ring of 8, four copies had paint, each on another side. A stair had paint on its highest step only. On an
+  array of assemblies Blender painted the highest part, and the Rust kernel painted each part (AF-235).
+- **Why.** Equal parts in a ring look equal, and a finish inside the shape of the copy already gave this
+  picture.
+- **`planar` is one face, also on `bank.cap`.** Before, `planar` on a member of an array painted every face
+  within 33° of the direction. `solar_concentrator` used that for a mirror of several facets. It now says
+  `faces(…)`, and its export has the same bytes.
+- **The wire is IR 9.0.** The backend needs one direction for each copy, and an older reader would paint a
+  turned copy wrong with no message.
+- **Not in this decision.** The `axis:` of a wall selector on copies stays in the world (AF-425).
+
+## A `part` is geometry (RULED 2026-12-31)
+
+`part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
+accepted them, and only the export stopped.
+
+- **What stays legal.** A Solid, a Surface, a group of them, `empty`, and a value whose sort the checker does not know. No program of
+  the corpus gets the error.
+- **A Path and a FrameSet keep their warnings.** `W-PATH-PART` and `W-FRAMESET-PART` name the repair already.
+- **One mistake has one message.** A part whose value has an error of its own gets no second one.
+- `surface` and `finish` with a group of numbers stay with `agent-plans/2026-08-16-value-returning-map.md`.
+
+## A clip is a block, and one clip plays at a time (RULED by the user, 2026-12-31)
+
+`clip NAME = { animate … }` names the motions that play together. Operational semantics §9.3.1 has the rules.
+
+- **Why the program names its clips.** Before, only `--clip` did, an option of one command. So the review played all motions
+  at once, and it reported a clash for two arms that no motion moves together. Authors put factors in their formulas to switch
+  one motion off while another one plays. The review and the export now read one list of clips.
+- **Why a block and not a list.** Four cold authors once wrote `clip walk: gait, bob`, a list of channels. In a list a joint has
+  one `animate`, so it has one timing in all clips: "close, then lift" and "lower, then open" have no spelling. In a block each clip has
+  its own range, period and curve. In round r59, three of four authors with no hint wrote a block.
+- **A joint that a clip does not name is at rest.** It is the rest-hold that `--clip` always had ("Animation export: N keys always").
+  A player can then go from any clip to any other one, and no joint keeps a pose. `ide/test/clips-player.mjs` plays the 25 pairs of
+  `clip_probe` in three.js.
+- **One `once` line makes the clip play one time,** and a line that repeats runs until it ends. With the common period of all lines,
+  a wave of 2 s with a breath of 4 s would play the wave two times.
+- **A joint does not move in a clip and outside the clips.** A player starts `loop` with each clip, so such a joint would get two motions.
+  The error can become a rule later. A rule cannot become an error.
+- **`gripper__grab` is the clip of an instance,** and the copies of one layout share it. Nobody named the copies apart. The merge of draws has
+  the same rule.
+- **`clip` is no reserved word.** A part can be a clip. The statement needs a name after the word, so the two are never mixed up.
+- **The body stays flat in the AST.** Each line of the block is an `animate` statement with the name of its clip. The readers of
+  the `animate` lines, about thirty in each kernel, see the lines with no change.
+
+- **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
+  (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
+  give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
+
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+
+- **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
+  wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
+- **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
+  with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
+- **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
+- **The names are those of `animate`:** a joint, a param or a DOF. A joint that follows a formula is an error with the param to write. To take
+  it in silence would test one joint and leave its param at rest.
+- **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
+
+**What it costs.** A host cannot name an axis of an instance yet, so two instances of an `arm` cannot be in two sets. `TODO.md` has it.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the
@@ -6762,7 +6994,7 @@ ruling of 2026-12-28, where the merge was off by default.
 
 | level | the key of one draw |
 |---|---|
-| `parts` | the nearest moving node, the names from the root to the part, the material by value |
+| `parts` | the nearest moving node, the names from the root to the part, the material by value and by the name that the program gives |
 | `all` | the nearest moving node, the material by value |
 | `none` | the part itself: the file of the writer, byte for byte |
 
@@ -6777,9 +7009,15 @@ names. The copies of a layout have one name, and nobody named them apart.
   So no pose changes. Joint nodes keep their names and transforms.
 - **What stays alone:** a transparent material (`BLEND`, transmission), because a viewer sorts those draws; and each form that
   the pass does not know (a morph target, a skin, a node with an extension).
-- **The value of a material** is all that a viewer reads, with the bytes of its pictures. A name is no value. The record
+- **The value of a material** is all that a viewer reads, with the bytes of its pictures. The record
   `aitna_texture` is none either, so two copies of one wood in two frames combine when their pictures are equal. `aitna_flow` is a value,
   and a material that a clip drives combines with no other.
+- **A name that the program gives does not go at `parts`.** Two such names with one value stay two materials, because a game looks for
+  a material by its name and recolours one without the other ("An exported material has the name that the program gives it"). `steel`
+  and `steel.001` are one name. A name from a part, `lid_finish`, and `aitna_clay` are no given names: such a material goes into the
+  first given one with its value. At `all` each equal value becomes one, and a given name stays before a made one.
+  `AssetIR::material_names` holds the given names, and it is not on the wire. The rule costs no draw in the seven models that I measured
+  (2026-12-31), and two materials: `hexapod` has 18 at `parts` and 16 at `all`.
 - **Nothing goes silently.** `extras.aitna_merged_parts` lists the parts of a node with the triangles of each one.
   `extras.aitna_merged_materials` lists the names that went, with each texture record that differs. A part that keeps some of its triangles
   names the other node in `extras.aitna_merged_into`.
@@ -6796,10 +7034,371 @@ Draws and size, measured 2026-12-31:
 
 | model | none | parts | all | materials |
 |---|---|---|---|---|
-| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 125, 11.30 MB | 217 → 17 |
+| `inlaid_table` | 292, 10.78 MB | 126, 11.30 MB | 126, 11.30 MB | 217 → 17 |
 | `night_runner` | 58, 10.14 MB | 58, 10.13 MB | 22, 10.24 MB | 38 → 20 |
 | `bombe_chest` | 31, 9.89 MB | 31, 9.89 MB | 16, 9.88 MB | 17 → 14 |
 | `stewart_platform` | 70, 6.18 MB | 65, 6.29 MB | 46, 6.29 MB | 53 → 8 |
 | `iris_hatch` | 76, 3.11 MB | 76, 3.11 MB | 62, 3.27 MB | 44 → 22 |
-| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 16 |
+| `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
+
+## A count is never rounded (RULED 2026-12-30)
+
+The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
+
+- **The checker decides, and not the build.** An expression where a count is expected must be known to be whole. So the author sees the
+  error at once, and a slider for `length` never stops a build that worked at another value.
+- **The type carries the proof.** `Integral` is a facet of a number that has no fraction, as `Whole` is for a plain integer. It goes
+  through a `let`, a block and a closure. `Whole` could not do it: `n + k` with a `Whole` k is a count, and `n + 2 * n` is not.
+- **`count` and `index` are a promise,** so each value that gets one of the two sorts is checked too: an argument, a default, a `let`
+  and the result of a `fn`. Without that, `fn half(n: count): count = n / 2` was a hole.
+- **`Scalar` proves nothing.** A helper `fn when_is(…): Scalar` that serves as a count needs `: count`. The alternative was to look into
+  the body of the `fn` at each call. Then a change inside a `fn` can break a program far from it, and the message has no clear place.
+- **The build refuses too,** where the checker has no sort to read: the element of a list.
+- **The `W-CLASH` sweep asks for whole values of a `count` and an `index`.** Before, it asked `iris_hatch` for 14.541 blades: the ring had 15
+  copies at the step angle of 14.541, a model that no user can build.
+
+## A seed is a whole number (RULED 2026-12-31)
+
+The ruling: a fraction in `seed:` is a static error, "the same way it does for counts" (AF-456).
+
+- **A seed picks one of a list of arrangements,** so no value lies between two of them. With `param r: ratio in 0..1` and `seed: r`, each
+  small move of the slider gave an unrelated pattern, and no message said that the param had the wrong sort.
+- **It is the count rule, and not a second one.** `vocab.WHOLE_ARGS` has the three heads that read `seed:`, and one check reads the table.
+- **For a param, the text names the sort first.** `floor(r)` of a share is 0 at each value but the last, so it is legal and does not help.
+- `hash(i, k)` and `rand(lo, hi, i, k)` stay as they are. Their arguments are inputs of a hash and have no slot `seed:`.
+
+## Conformance tests the kernels and not the models (RULED 2026-12-31)
+
+The user, 2026-12-31: "Compiler conformance testing is not meant to run on modeling at all, and should be fast even on
+compiler development, with an intentional deeper conformance job run periodically (daily? Our development pace is high
+enough that seems reasonable, weekly could be too long)". So there are three speeds:
+
+1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in
+   `rust/aitna-cli/tests/models`.
+2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
+   `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
+3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
+   The reference side lives in a store in the cache and not in the repository.
+
+`grammar_freeze/corpus.py` is the one place of the rule. `corpus.py --check` runs in the Python gate: a program is in the
+fixed set or in the daily run, a name in the list exists, and no golden belongs to a program outside the fixed set.
+
+WHY the models leave: the gallery took 62 % of the time of the eight gates, and it alone reached 677 of the 41,900 lines
+of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the reference, up to an hour. A test
+program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
+differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
+`break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
+The eight gates
+took 186 s on 4 cores on that day, and 950 s before.
+
+### The fixed set is small programs, each aimed at one thing (RULED 2026-12-31)
+
+The user, 2026-12-31: "Regular PRs should be running a focused suite of dedicated regression test models aimed at specific
+features, compositions, and interactions", and on the programs of the eval rounds: "they were written to exercise the syntax of
+a specific feature and are typically quite minimal. So they are actually a much better source of focused test models. Granted, a
+real test model could be potentially even more focused and small."
+
+So the eval programs stay. The measure showed where the cost was: 24 of 334 programs took 241 of 411 core-seconds, and the programs
+that repeat others took 17. The slow ones moved to the daily run in two steps, and small programs reach the same code. The 24 alone
+reached 1879 lines of `aitna-core`. About 280 of them have no small program now, and 80 of these are patterns, which the cases of
+`texture_equiv.py` compare one by one:
+
+- `soft_chain_probe`, `soft_offset_probe`, `soft_shrink_probe`, `soft_weld_probe`, `baked_paint_probe` and `mark_row_probe` replace them.
+  Two past changes of the kernels moved only slow programs: one function for a tree of blends (#133), and marks of any flat shape.
+  Both move the new programs, which was the condition for the change.
+- Twelve programs hold what nine models showed of the language: `clock_through_fn_probe`, `clock_in_nested_paint_probe`,
+  `held_ease_probe`, `port_on_moving_part_probe`, `hung_from_curve_probe`, `tram_on_bend_probe`, `chain_on_clock_probe`,
+  `two_kinds_on_a_ring_probe`, `row_on_ribbon_probe`, `turn_about_own_middle_probe`, `mount_on_elbow_probe` and `coral_arms_probe`.
+- `together_*` is the first program of each page of `docs/language/together`. The PAGE is the source (`gen_docs_programs.py`), so
+  an interaction that the docs promise is one that both kernels agree on. The first run found a fault of the reference (AF-497), and
+  a small program for a fault that only `sensor_tower` showed: Blender's exact solver drops faces, here where a cutter ends flush.
+- One program for each of seven repaired defects. Coverage does not prove that a defect is SEEN: with an old defect put back, the
+  complete fixed set of that day stayed green for six of ten. For five of the six a Rust test went red. For AF-310, a cut that
+  stops at a facet, no `aitna-core` test did, and none of the ten `aitna-cli` test files of the check.
+- `rust/aitna-core/tests/small_programs.rs` has numbers that geometry gives and no build, because a comparison of two kernels is
+  blind to a defect that both have.
+
+The time went down less than the recorded seconds promise. On one machine with 4 cores the eight gates took 204 s with the set before,
+186 s after the first step, and 142 s after the second. Most of what is left is the start and the reference side of each program,
+so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
+
+A new program shows ONE thing, and its first line says what. Measure its time: a small program is not always a fast one. The first
+`baked_paint_probe` took 30 s, because the comparison calculates each texel of a noise in Python, and it takes 2 s with a `wave`.
+
+WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
+`chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
+So a row of the index says which inputs its golden was really baked from (`baked`), and the daily run bakes a row where that is old.
+
+Four past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
+small program that shows it. The daily run alone holds them, and a small program for one of them is welcome:
+
+- A turn breaks the coincident faces of a boolean (`octopod_strider`; RESEARCH).
+- A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (`night_runner`; RESEARCH).
+- The Blender mesh folds a flat face when an operand has faces on one plane (`stewart_platform`; TECH_DEBT).
+- The first corner of a non-convex face can point the wrong way (`sensor_tower`; RESEARCH).
+
+What we pay: a difference that only a large model shows appears up to one day after the change, not in the pull request.
+A red daily run opens one issue with the programs and the commits since the last green run.
+
+**The repair of such a defect comes with a small program (RULED 2026-12-31).** The gallery stays in the daily run, because a large
+model is a rich source of edge cases that nobody expects. When the daily run finds a defect on a large model, the repair adds a small
+program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
+not add the model.
+
+A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
+of each known one. A new one makes the run red.
+
+No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
+the fixed set above 8 s, from the recorded times.
+
+### No showcase model in the tests of a pull request (RULED 2026-12-31)
+
+The user, 2026-12-31: "Complex models, like showcase models, like the Octopod, should not be running in testing on regular
+PRs anyway. Regular PRs should be running a focused suite of dedicated regression test models aimed at specific features,
+compositions, and interactions". So a test has one of two places:
+
+- **It tests one model:** `rust/aitna-cli/tests/models`. The daily run takes it, and so does a pull request that changes the
+  model, a library that the model imports, or the test.
+- **It tests the compiler:** it gets a small program of its own that shows the feature. The same holds for a check that
+  walks over all programs: `corpus.tested` gives it neither the gallery nor `daily_only.txt` in a pull request.
+
+`model_files.rs` holds the first half. A model test that no file compiles, that names no model, or that has no path in
+`models.yml` is red. A test that only a release build runs is red when no job makes that build.
+
+What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
+
+### A release needs a green daily run on its tree (RULED 2026-12-31)
+
+The user, 2026-12-31: "yes, block releases until the daily run passes". `release-cli-deb.yml` publishes only when a green
+run of `conformance-daily.yml` exists for the same TREE. A promotion makes a new commit with the content of `main`, so the
+commits differ and the trees do not. With no such run the job stops and prints the command that starts one. It does not
+start one itself: the run can take hours, and a job that waits for it holds a second machine.
+
+## A finish names its part by the id of the part (RULED 2026-12-31)
+
+The user: "yes to both, use the better rule for joint limits" (AF-431, AF-433).
+
+- **`finishes` follows `parts`, and not the other way.** For a shape inside a shape the finish had `arm::stud::dome` and the part
+  `arm::stud__dome`. The id of a part is what each reader holds, and this side moved 11 lines in 2 goldens.
+- **The compile writes it at its end,** in one place in each kernel, from the list of the parts. The migration of an older wire uses the
+  same function.
+
+## A joint that a formula drives has its exact range (RULED 2026-12-31)
+
+- **The range is exact, or it is `null`.** A reader takes `domain` as a limit. A bound that is wider than the range would show a slider
+  that moves a part to a place where the program never puts it. Interval arithmetic gives such a bound for `a - a`.
+- **The rule is a rule for two parts of a formula,** and not two rules. Parts that share no param combine exactly. Parts that share a
+  param combine exactly when the param moves the result in one direction through both. It covers "each param occurs one time" and "the
+  formula is monotone in each param".
+- **A function that jumps has no range.** The values of `floor(3 * a)` have gaps, and the end of `mod(a, 1)` is not reached.
+- **A migration leaves `null`.** The wire has no formula, so an older file cannot give the range.
+- `cyclic` reads the declared range alone, as before.
+- The proof is `aitna.test_dof_range`: over a grid of the params no value is outside, and both ends are reached, for a table and for
+  random formulas. The Rust test reads the table and wants the same bits.
+- **One range for all builds of a shape.** The options of a pick are in the program before the evaluator reads it, so a formula
+  that read `tint.y` had the range of the current option, and the wire called it exact. `picks.py` and `picks.rs` now mark a joint
+  whose formula reads a pick, and it has no range. The tests hold the law and not the cases: `domain` is equal with each option and
+  at the ends of each param, and it holds `rest`.
+
+## Paint by direction takes a curved face whole (RULED 2026-12-31)
+
+The user: "paint by direction towards the cylinder wall should probably just select the whole cylinder wall. [...] it's meant to be an
+exact denotation, and [...] segments of a cylinder wall are a precision issue, not actually something that the language specifically
+refers to" (AF-311).
+
+- **`finish (faces(s, normal: n))` names faces of the shape.** A flat face looks along its normal, within 33°. A curved face is one face
+  and is taken whole when it looks along `n` somewhere, within the same 33°. So on a block with a bore, a side takes the wall of the
+  bore too, because a part of that wall looks the same way. Before, it took a strip of it.
+- **A touch at a seam does not count.** A rounded edge looks along +Z only where it meets the top. There the face along +Z is the top, so
+  paint on the top does not run over the rounded edges. A direction that is a little off +Z lies inside one rounded edge and takes it.
+- **What one curved face is:** the facets that one operand made, joined where the exact normal goes on. The band of a `bevel` or a
+  `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
+  a rounded cube are one face, and paint on one edge paints all of them.
+- **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
+- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
+  wall there too.
+
+## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
+
+The user: "I think we want to have separate geometry detail and texture detail export settings."
+`aitna export glb --geometry-detail` and `--texture-detail`, each `low|standard|high`. The first one was `--quality` for a day, in
+no release, so there is no alias. The design and the measurements are in
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md).
+
+- **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
+  default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
+  `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
+- **A size that the author gives goes first.** The detail chooses up to `--max-texture-size N`. With `--texel-size`, or `--texture-size N` for all, there
+  is nothing to choose, so the two together are an error.
+- **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
+- **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
+  plane flicker, so they count at each depth.
+
+## A cut moves the outline of a face of the shape (RULED 2026-12-31)
+
+The user said "start the bevel fix" to `agent-plans/completed/2026-12-30-exact-offset-of-a-cut.md`, after a picture of a lever: 20 mm asked, 10.6 mm
+built, and a thin strip that floats over the hub.
+
+- **A curved wall is one face.** A cylinder wall is a row of flat facets in the mesh. The outline that a cut moves is the one of the whole
+  wall, so it can go over the line between two facets.
+- **Both kernels do it (Q1 = a).** The reference has its own cut for this case, `aitna/bpy/sheet.py`, because Blender's bevel works on
+  facets. The other choices were a reference that is the worse picture, or a reference that needs the Rust binary.
+- **One pull request, not two (Q2).** The plan wanted the lever first and the crossing pipes later, because edges of the outline can vanish
+  there. A lever with a cut of 20 mm needs that too, and it is one rule: a step of a curve can vanish, a straight edge cannot.
+- **The new cut runs only where the plain cut has trouble** with a facet of a curve. Everywhere else the mesh is the one of before, to the bit.
+- **When the new outline does not fit,** the old cut and its message stay.
+
+## A mark wears with the paint below it (RULED 2026-12-31)
+
+The user: "The decal item is an easy yes" (AF-462).
+
+`alpha:` of a mark takes a Texture. On each channel of a mark, a pattern with a stated `frame:` reads the PART, at the point of the host
+below, and a pattern with no `frame:` reads the footprint of the mark. This lifts a part of ruling S4, which gave `frame:` to a SOLID
+leaf only: a mark refused it.
+
+- **The `frame:` says which space the author means.** A label with its own grain and a label that wears with the hull are both
+  common, and one mark can have both. So the choice is at the leaf, and not on the `finish` or on the channel.
+- **The alternatives:** `alpha:` that always reads the part needs no frame, but one channel then reads another coordinate than the others. A
+  word on the `finish` makes the whole mark read the part, and then no grain of its own is possible.
+- **`alpha:` of a part stays a number.** A part with holes in its cover is a question of its own: the order of the
+  transparent surfaces, and what is behind them.
+- **`stretch:` with no `frame:` on a mark is `E-ARG`:** it stretches along the normal of the frame.
+- The host of a mark is flat or a round wall, so each texel of the raster of a mark has ONE point of the part (`Host::point` in
+  `decal.rs`), and the raster holds the worn mark in each viewer.
+
+## A cut takes the whole of a seam (RULED 2026-12-31)
+
+The user, on pictures of three ends of a cut (it goes on round, it fades to zero, it stops with a face): "go with the whole seam for
+bevels" (AF-482).
+
+- **The rule.** A `bevel` or a `round` with no selector takes each edge that turns by more than 40°. The seam of two curved bodies can go
+  through 40° on its way. When the cut takes a part of a seam, it takes the whole of it, also where the seam is flatter than 40°.
+- **The 40° stay for every other edge.** A seam that is flatter over its whole length gets no cut.
+- **A seam is a chain of edges between the same two walls,** and a wall is a flat face or one smooth surface. The angle does not find it: a
+  wall with few facets turns more at a facet line than two bodies do that nearly touch.
+- **A selection does not grow.** `edges(…)` names whole edges of the shape already (AF-393), and a range `edge @ lo..hi` has its own stops.
+- **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
+  first facet vanishes, and that was often under 1 % of the width.
+- **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+  This holds for each cut, with a selector and without one, also beside a hole or at the edge of a flat face, where the message was
+  `W-CUT-WIDE`.
+- **A cut that ends at an edge that stays sharp stops with a flat face.** The line of that edge goes on, and the cut ends on it.
+- **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
+  First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
+  full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
+  narrow cut with its warning is better than a folded face (AF-482).
+
+## `length(path)` is the arc length of ONE path (RULED 2026-12-31)
+
+The user: "use length(…) for curves", and "a wiggly catmull rom has a length that we want to be able to measure".
+
+- **The word is `length`.** `arc_length`, `arclength` and `len` give an error that names it.
+- **Each path has one,** and none is too complex. Where there is no closed form, the kernel integrates the exact curve until the error is
+  below 1e-12 of the length. The old rule had a fixed count of steps and no bound: a very sharp turn was wrong by 2e-6. `@ t` and the
+  charts use the same function, so a place on a path and its length agree. A value that was good before keeps its bits.
+- **No sum and no silent first one.** Several paths are an error, and so is a list: `length` does not count.
+- **An edge of a solid counts when its form is known without a mesh.** That is a box, and the rims of a `cyl` and a `cone`. A number from a
+  mesh would change with the realizer, and the two kernels would not agree. For another edge the author binds the path that makes it.
+- **The number is INEXACT** in the value layer. π and an integral are no numbers of the exact field, and one rule is simpler than a rule for
+  each kind of path.
+- **The arithmetic is in the crate `aitna-measure`** (the user: "the measurement functions feel like they deserve their own crate"). It takes
+  numbers and gives numbers. Its one dependency is `libm`, because the sine of an arc must have the same bits on each platform.
+
+## `edges(s)` names real edges only (RULED 2026-12-31)
+
+The user: "Edges should only return real edges." (AF-490).
+
+- **A line between two facets of one smooth surface is no edge.** The facets are the precision of the mesh, as for paint and for
+  `faces(normal:)`. It holds for a selector of a cut, a rail of a `sweep` and a target of `map`. A wire frame of a cylinder is its two rims.
+- **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
+  `round(edges(s), r)` cuts it and `round(r)` does not.
+- **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## A written distance is built, or it is refused (RULED 2026-12-31)
+
+It follows from the rule that a program denotes what it says (AF-499).
+
+- **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
+  distance without a message.
+- **`(a, b)` is a vector and `a..b` is a range, and the checker decides by the sort.** A build has one pair of numbers for both. Before, a row read
+  `gap: (1, 0)` as the band from 1 to 0. Each of the seven rows in the repo with a pair meant a step. *Rejected:* to read `(d, 0)` as the
+  step `d`. A row has one axis, so the second number has no meaning, and `gap: (0.1, 0.9)` would stay a guess.
+- **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
+- **A step by position is the step by name**, as in free space.
+
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for two posts)
+
+The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
+
+- **The meaning.** A ball of the radius r first fills every inside edge of the solid. Then the same ball rounds every outside edge of that
+  result. These are the closing and then the opening of the solid with the ball. The parts of the solid have no order, because the ball rolls
+  over the finished shape.
+- **The radius that is written is the radius that is built.** The user: "that's actually authorial intent". So a round does not get narrower
+  towards a corner, and no step stays there.
+- **Why this order.** Where the ball of an inside edge leaves a face, it pivots over the rim of that face. The rim beside the fill then gets
+  flatter up to the point, and a ball of the same radius touches a narrower and narrower band of it. So the strip of the rim runs out by
+  itself. For two posts of radius 100 mm with their axes 50 mm apart and r = 12 mm, the edge turns by 90° where the pivot starts and by 0° at
+  the point.
+- **What was refused.** The average of both orders: its corner is no surface of a ball. The plain sum of the two fields: it leaves a notch.
+  The other order, rim first, stays possible as an option of the corner. It is not built and has no spelling.
+- **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
+  Without it a small ledge stays at the end of the fill.
+- **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
+  measured on each wall, as before. Pictures go to the user before it lands.
+- **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
+  centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
+  where a closed form exists.
+- **The way there.** BUILT for `round` with no selector (2026-12-31): the corners at which the present cut finds no new corner (AF-482,
+  OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
+  Then all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
+  lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
+  goes round the rim, and the centre of the round ball is two radii away from it.
+
+## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
+
+- **A lost mark never stops the build.** It is `W-FINISH-EMPTY`, as each other finish that paints nothing (`spec/`, §3.9). The review had the
+  rule already, but only for a face with no triangle. The export now prints the row too, because an author who exports does not read the review.
+- **The box of the mark decides,** and not its outline: a ring round a corner of the face counts as painted. One copy of a layout on the face is
+  enough. `W-LAYOUT` speaks for a copy that is over the edge.
+- **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
+  same choice in another spelling.
+- **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
+  limit below a boolean, and AF-495 has the rest.
+
+## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
+
+`aitna measure` prints where each part is (AF-8). Its boxes come from the mesh at the detail `standard`, at rest or at the
+values of `--params`, and the output says so. A program cannot read them: the size of a shape in the language is `bounds(s)` and
+`length(…)`, which are exact and depend on no mesh. The place of a seat comes from the compiler, so it is exact.
+
+`--params` takes the params of the shape and the free values of its joints, because an author who asks for a clearance asks at a
+pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
+for the defaults (AF-258).
+
+**The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+This closes AF-442: one rule for a polygon, wherever it stands.
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. An author thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. They were looked at before and after.

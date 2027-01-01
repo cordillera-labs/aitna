@@ -248,8 +248,8 @@ wing_panel = shape {
   let aged: Scalar = min(condition, 1)
   let fresh: Scalar = 1 - aged
   # the fields of one colour: kind 0 base, 1 block, 2 line
-  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> field(i) } }
-  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: shown * when_is(style_field(tip, i), kind)) of { k: index -> under(i) } }
+  fn fields(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> field(i) } }
+  fn glazes(kind: Scalar, shown: Scalar) = map(count: 5) of { i: index -> map(count: floor(shown * when_is(style_field(tip, i), kind))) of { k: index -> under(i) } }
   part coat = fields(0, fresh)
   part coat_block = fields(1, fresh)
   part coat_line = fields(2, 1)
@@ -463,7 +463,7 @@ radiator = shape {
   let fold: angle = tilt
   let half: Scalar = root_len / 2
   part panel = vane(span_len: span_len, root_len: root_len, rake: rake)
-  part lugs = mirror(axis:y) of { box((-0.09, half + 0.01, -0.09), (0.07, half + 0.08, 0.07)) |> bevel(0.02 * style_edge) }
+  part lugs = mirror(axis:y) of { box((-0.09, half, -0.09), (0.07, half + 0.08, 0.07)) |> bevel(0.02 * style_edge) }
   joint turn = hinge panel to:(axis(segment((0, 1, 0), (0, -1, 0)))) -> a = fold
   finish lugs with: frame_metal
 }
@@ -480,8 +480,8 @@ louvre = shape {
 
 # a steering nozzle: it points aft in space, and down in air
 steer_bell = shape {
-  part cup = group([sphere(0.17), revolve(polyline([(0.10, 0, 0.08), (0.13, 0, 0.12), (0.19, 0, 0.30), (0.215, 0, 0.50), (0.195, 0, 0.50), (0.165, 0, 0.30), (0.10, 0, 0.12), (0.10, 0, 0.08)])) |> rotx(0.25◌), rod((-0.205, 0, 0), (0.205, 0, 0), 0.05)])
-  part throat = (cyl(0.115, 0.02) |> rotx(0.25◌) |> move((0, -0.182, 0)))
+  part cup = group([sphere(0.17), revolve(polyline([(0.10, 0, 0.08), (0.13, 0, 0.12), (0.19, 0, 0.30), (0.215, 0, 0.50), (0.195, 0, 0.50), (0.165, 0, 0.30), (0.10, 0, 0.12), (0.10, 0, 0.08)])) |> rotx(0.25◌), rod((-0.21, 0, 0), (0.21, 0, 0), 0.05)])
+  part throat = (cyl(0.115, 0.02) |> rotx(0.25◌) |> move((0, -0.18, 0)))
   finish cup with: bare_metal
   finish throat with: drive_glow
 }
@@ -513,7 +513,8 @@ mast_array = shape {
     mirror(axis:x) of { on_collar(rod((0.10, 0.08, 0.05), up_boom(0.45), 0.012)) }])
   part elements = map(count: 9) of { i: index ->
     (rod(up_boom(0.52 + 0.054 * i) + (-0.78 + 0.062 * i, 0, 0), up_boom(0.52 + 0.054 * i) + (0.78 - 0.062 * i, 0, 0), 0.014) ∖ rod(up_boom(0.45), up_boom(0.80), 0.044)) ∖ rod(up_boom(0.80), up_boom(1), 0.026) }
-  part tuner = (block(0.20, 0.20, 0.42, 0.03) ∖ rod((0, 0, -1), (0, 0, 1), 0.085)) |> rotx(-0.536) |> move(up_boom(0.36))
+  # two clamp rings in the bore hold the tuner on the boom
+  part tuner = ((block(0.20, 0.20, 0.42, 0.03) ∖ rod((0, 0, -1), (0, 0, 1), 0.085)) ∪ ((rod((0, 0, 0.115), (0, 0, 0.145), 0.087) ∪ rod((0, 0, -0.145), (0, 0, -0.115), 0.087)) ∖ rod((0, 0, -1), (0, 0, 1), 0.062))) |> rotx(-0.536) |> move(up_boom(0.36))
   part lamp = (sphere(0.05) |> move(up_boom(1) + (0, 0.015, 0.03))) ∖ rod(up_boom(0.8), up_boom(1), 0.026)
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
   finish base with: frame_metal
@@ -824,7 +825,7 @@ strike_craft = shape {
   part coat_aged = map(count: aged) of { k: index -> group([coat_form(), crest_base, scoop_form()]) }
   part coat_block_aged = map(count: aged) of { k: index -> group([block_form(), crest_band, brow_cap |> move(bow)]) }
   part crest_inside = crest_core
-  part vent_slats = mirror(axis:x) of { linear(count: style_slats, offset: (0, 0.78 / (style_slats - 1), 0), at: (0.375, -2.49, 1.70)) of { cube((0.10, 0.016, 0.198)) |> rotz(style_slat_turn) } }
+  part vent_slats = mirror(axis:x) of { linear(count: style_slats, offset: (0, 0.78 / (style_slats - 1), 0), at: (0.375, -2.49, 1.70)) of { cube((0.10, 0.016, 0.2)) |> rotz(style_slat_turn) } }
 
   # ---- the sponsons: the wing roots bolt to them ----
   let pocket: Solid = box((1.40, -1.33, 0.37), (1.7, -1.07, 0.63))

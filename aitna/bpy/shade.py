@@ -80,7 +80,9 @@ def split(p, folds=None):
 
 
 class NormalField:
-    """`patches` is a list of `(p, n)` triangles, `rims` of `(a, b, ta, tb)` segments."""
+    """`patches` is a list of `(p, n, piece)` triangles, `rims` of `(a, b, ta, tb)` segments.
+    `piece` says what the triangle samples (`shade.rs::Piece`): one of `PIECES`, or "guess",
+    which `crease` makes and where the surface can be flat."""
 
     def __init__(self):
         self.patches = []
@@ -102,22 +104,22 @@ class NormalField:
         # the cofactor matrix: its columns are the cross products of the columns
         c = (cross(cols[1], cols[2]), cross(cols[2], cols[0]), cross(cols[0], cols[1]))
         nrm = lambda n: add(add(muls(c[0], n[0]), muls(c[1], n[1])), muls(c[2], n[2]))
-        for p, n in old:
-            self.push([xp(q) for q in p], [nrm(q) for q in n])
+        for p, n, piece in old:
+            self.push([xp(q) for q in p], [nrm(q) for q in n], piece)
 
-    def push(self, p, n):
+    def push(self, p, n, piece="wall"):
         """Record one triangle; a flat one records nothing."""
         f = face_normal(p)
         if f == _ZERO:
             return
         n = [_on_side(q, f) for q in n]
         if any(dot(q, f) <= _FLAT for q in n):
-            self.patches.append((tuple(tuple(q) for q in p), tuple(n)))
+            self.patches.append((tuple(tuple(q) for q in p), tuple(n), piece))
 
-    def push_poly(self, p, n):
+    def push_poly(self, p, n, piece="wall"):
         """Record one polygon, as the triangles of the shared split."""
         for i, j, k in split(p):
-            self.push((p[i], p[j], p[k]), (n[i], n[j], n[k]))
+            self.push((p[i], p[j], p[k]), (n[i], n[j], n[k]), piece)
 
     def push_rim(self, a, b, t):
         c = unit(sub(b, a))
@@ -233,7 +235,7 @@ def _tree(patches):
     import numpy as np
     if not patches:
         return None
-    pts = np.array([p for p, _ in patches], "f8")
+    pts = np.array([p for p, _, _ in patches], "f8")
     lo, hi, mid = pts.min(axis=1), pts.max(axis=1), pts.sum(axis=1)
 
     def build(ids):
@@ -268,33 +270,59 @@ def _near(tree, x, eps):
 
 
 class Reader:
-    """Reads a list of `(p, n)` triangles at a face (`shade.rs::Reader`)."""
+    """Reads a list of `(p, n, piece)` triangles at a face (`shade.rs::Reader`)."""
 
     def __init__(self, patches, scale):
         self.patches = patches
-        self.facets = [face_normal(p) for p, _ in patches]
+        self.facets = [face_normal(p) for p, _, _ in patches]
         self.eps = 1e-9 + MATCH_REL * scale
         self.tree = _tree(patches)
 
-    def find(self, x, f, poly):
+    def find(self, x, f, poly, turn=1e-3, eps=None):
         """The index of the patch that holds the point `x` of a face with normal `f` and
-        corners `poly`, and the weights of `x` in it; or None."""
-        best = None
-        for j in _near(self.tree, x, self.eps):
+        corners `poly`, and the weights of `x` in it; or None. `1 − cos` of the angle between the
+        two normals is at most `turn`, and the patch is at most `eps` away."""
+        best, eps = None, eps or self.eps
+        for j in _near(self.tree, x, eps):
             p, g = self.patches[j][0], self.facets[j]
             off = 0.0 if f == _ZERO else 1.0 - abs(dot(f, g))
-            if off > 1e-3:
+            if off > turn:
                 continue
             fit = max(abs(dot(sub(q, p[0]), g)) for q in poly)
-            if fit > self.eps:
+            if fit > eps:
                 continue
             d, b = _nearest(p, x)
-            if d > self.eps:
+            if d > eps:
                 continue
-            key = (max(d, fit) / self.eps + 1e3 * off, j)
+            key = (max(d, fit) / eps + 1e3 * off, j)
             if best is None or key < best[0]:
                 best = (key, b)
         return (best[0][1], best[1]) if best else None
+
+    def one_wall(self, ends, f, g):
+        """Do two flat faces, each `(normal, outline)`, lie on one smooth surface along their
+        common line `ends`? (`shade.rs::Reader::one_wall`)"""
+        def on_face(x, n, poly):
+            # a boolean can leave a face so thin that its own normal is some degrees off
+            return self.find(x, n, [x]) or self.find(x, n, poly, 0.034, 30.0 * self.eps)
+
+        def normal(x, n, poly):
+            got = on_face(x, n, poly)
+            return self._eval(*got, n) if got else n
+
+        def agree(a, b):
+            return dot(a, b) > 0.0 and length(cross(a, b)) < SMOOTH_SIN
+        if all(agree(normal(x, *f), normal(x, *g)) for x in ends):
+            return True
+        mid = muls(add(*ends), 0.5)
+        j, k = on_face(mid, *f), on_face(mid, *g)
+        if j is None or k is None:
+            return False
+        p, q = self.patches[j[0]], self.patches[k[0]]
+        shared = [(a, b) for a in range(3) for b in range(3)
+                  if length(sub(p[0][a], q[0][b])) <= self.eps]
+        return len(shared) >= 2 and any(
+            agree(_on_side(p[1][a], f[0]), _on_side(q[1][b], g[0])) for a, b in shared)
 
     def _eval(self, j, b, f):
         n = self.patches[j][1]
@@ -351,6 +379,22 @@ def smooth_faces(polys, field):
     return [rd.face(p) for p in polys]
 
 
+PIECES = ("wall", "strip", "fill")
+
+
+def pieces(polys, patches):
+    """The piece of CURVED surface that each polygon samples; None for a flat one, and for one
+    that only a guess of `crease` calls curved (`shade.rs::pieces`)."""
+    out = [None] * len(polys)
+    for piece in PIECES:
+        known = NormalField()
+        known.patches = [q for q in patches if q[2] == piece]
+        for i, n in enumerate(smooth_faces(polys, known)):
+            if n is not None and out[i] is None:
+                out[i] = piece
+    return out
+
+
 # --------------------------------------------------------------------------- #
 #  the ops that make new surface                                               #
 # --------------------------------------------------------------------------- #
@@ -376,7 +420,7 @@ def crease(polys, field):
                 if dot(geo[j], geo[i]) > lim:
                     s = add(s, muls(geo[j], a))
             ns.append(s)
-        field.push_poly(p, ns)
+        field.push_poly(p, ns, "guess")
 
 
 def mesh_polys(me):
@@ -436,28 +480,31 @@ def offset_field(field, src, out_co):
     return out
 
 
-def bevel_field(field, src, dst, segs, flat=False):
+def bevel_field(field, src, dst, segs, flat=False, cut=None):
     """The field of a bevel (`shade.rs::bevel_field` states the rules). Blender's bevel
     does not say which faces it made, so a face of the result that lies in a face of the
     source is a source face, pulled in, and each other face is new. `src` and `dst` are
-    `(co, idx)`."""
+    `(co, idx)`. `cut` is the `sheet.Cut` that made `dst`, when it is not from Blender: it
+    knows its faces."""
     out = NormalField()
     out.patches = list(field.patches)
     flat = flat or segs == 1
     if flat and not field.patches:
         return out
     (sco, sidx), (dco, didx) = src, dst
-    source = Reader([((sco[p[i]], sco[p[j]], sco[p[k]]), None)
+    source = Reader([((sco[p[i]], sco[p[j]], sco[p[k]]), None, "wall")
                      for p in sidx for i, j, k in split([sco[v] for v in p])],
                     scale_of(sco))
     polys = [[dco[i] for i in p] for p in didx]
     geo = [face_normal(p) for p in polys]
     is_old = []
-    for p, f in zip(polys, geo):
+    for p, f in zip(polys, geo) if cut is None else ():
         i, j, k = split(p)[0]
         t = [p[i], p[j], p[k]]
         c = muls(add(add(t[0], t[1]), t[2]), 1.0 / 3.0)
         is_old.append(source.find(c, face_normal(t), t) is not None)
+    if cut is not None:
+        is_old = [kind == "face" for kind, _ in cut.made]
     smooth = smooth_faces([p for p, o in zip(polys, is_old) if o], field)
     thin, pulled = 1e-6 * scale_of(dco), Reader(field.patches, scale_of(dco))
     corner, it = {}, iter(smooth)            # (face, vertex) -> source normal
@@ -492,7 +539,7 @@ def bevel_field(field, src, dst, segs, flat=False):
                 by_edge.setdefault((min(v, w), max(v, w)), []).append(fi)
     key = lambda a, b: (min(a, b), max(a, b))
     strips, taken = [], set()
-    for (v, w), g0 in side_of.items():
+    for (v, w), g0 in side_of.items() if cut is None else ():
         chain, a, b, rows = [], v, w, [(v, w)]
         while True:
             nxt = [f for f in by_edge.get(key(a, b), ())
@@ -517,9 +564,20 @@ def bevel_field(field, src, dst, segs, flat=False):
                 for x, y, e in ((v, a, 0), (w, b, 1)):
                     at[rows[k][e]] = at[rows[k + 1][e]] = _between(
                         corner[g0, x], corner[g1, y], t)
-                out.push_poly(polys[fi], [at[x] for x in didx[fi]])
+                out.push_poly(polys[fi], [at[x] for x in didx[fi]], "strip")
+        for rows, (ra, rb), n0, n1 in cut.bands if cut is not None else ():
+            def best(v, f):
+                return max(old_at.get(v, (f,)), key=lambda q: dot(q, f))
+            for k, row in enumerate(rows):
+                t = (k + 0.5) / len(rows)
+                na, nb = (unit(_between(best(r[0], n0), best(r[-1], n1), t)) for r in (ra, rb))
+                for fi, at in row:               # `at` goes from `rb` to `ra`
+                    at = at or [float(v in (ra[k], ra[k + 1])) for v in didx[fi]]
+                    out.push_poly(polys[fi], [add(muls(nb, 1.0 - x), muls(na, x)) for x in at], "strip")
         return out                           # the corner faces of a chamfer are flat
     way = {}
+    for rows, (ra, rb), _, _ in cut.bands if cut is not None else ():
+        way.update({fi: unit(sub(dco[rb[0]], dco[ra[0]])) for row in rows for fi, _ in row})
     for chain, (v, w, _, _), _, _, _ in strips:
         way.update(dict.fromkeys(chain, unit(sub(dco[w], dco[v]))))
     fan = {}
@@ -561,7 +619,7 @@ def bevel_field(field, src, dst, segs, flat=False):
             ns = [muls(sub(dco[v], c), math.copysign(1.0, r)) for v in p]
         else:
             ns = [at(v, geo[fi], way.get(fi)) for v in p]
-        out.push_poly(polys[fi], ns)
+        out.push_poly(polys[fi], ns, "strip" if fi in way else "fill")
     return out
 
 
@@ -733,6 +791,7 @@ def lathe_field(polys, chain, sides, closed):
 
 
 NORMAL_ATTR = "custom_normal"
+PIECE_ATTR = "aitna_piece"      # face int: 0, or 1 + the index in `PIECES`
 
 
 def apply(obj, field):
@@ -752,4 +811,8 @@ def apply(obj, field):
     if (old := me.attributes.get(NORMAL_ATTR)) is not None:
         me.attributes.remove(old)
     me.attributes.new(NORMAL_ATTR, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", flat)
+    of = [0 if p is None else 1 + PIECES.index(p) for p in pieces(polys, field.patches)]
+    if (old := me.attributes.get(PIECE_ATTR)) is not None:
+        me.attributes.remove(old)
+    me.attributes.new(PIECE_ATTR, "INT", "FACE").data.foreach_set("value", of)
     me.update()

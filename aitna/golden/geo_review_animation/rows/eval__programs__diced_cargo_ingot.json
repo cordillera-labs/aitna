@@ -1,0 +1,8 @@
+{
+  "baked": "378136db99634fe9:2110d145519c9e6e2908d56f76b7a568f039cce0d170ba329b3dfa2d1aad1917",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "2110d145519c9e6e2908d56f76b7a568f039cce0d170ba329b3dfa2d1aad1917",
+  "rel": "aitna/eval/programs/diced_cargo_ingot.aitna"
+}

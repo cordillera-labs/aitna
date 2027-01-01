@@ -12,7 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235). An
+incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -30,10 +31,46 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
+
+BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). Next, the
+strong form: sample for each PAIR of parts only the joints that move that pair. A cheap test of the boxes can read thousands of poses, and
+the meshes are measured only where the boxes meet. Measure the cost first. A pose with a driver param compiles the whole program: that is
+most of the time of `strike_craft`, and the samples of one compile (`perf/pose-samples`) can replace it.
+
+REPAIRS in our own examples, each one a true contact that the new poses show: the spreader of `harbor_crane` rises through the machine room
+with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
+touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
+through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
+and 1 of `banked_racetrack` stand on one spot, because `gap:` on a swept ribbon does not give its distance (AF-499). `escape_pod_hatch` turns the hatch with the bolts
+out (0.017): the machine never does that, so it needs an interlock and no other shape.
+
+## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
+
+BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
+the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
+`grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
+
+**The focused set (branches `test/focused-set` and `test/small-language-programs`).** BUILT (DECISIONS, "The fixed set is small
+programs"). A repaired defect brings its small program with it. Four past differences still have none (DECISIONS, the list).
+
+## 2026-12-31 — the detail of an export (MERGED)
+
+[agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
+Blender names and the export panel of the editor are built.
+
+**Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
+a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
+the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+NEXT, all RULED by the user on 2026-12-31, each a small branch: `--texture-size N` as an exact size, also for one material (`walnut=4096`) and up to 8192, with
+`--max-texture-size N` for the old meaning (`feat/texture-sizes`); `--texture-memory 64MB` as the budget of the whole model; the same options in the
+export panel of the editor.
+
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
 BUILT: `--merge parts|all|none`, on by default (DECISIONS, "An export merges the copies inside a named part"). Open: a ruling on
-the limit of 32 KiB for a copy; the "export glb" button of the editor, which does not merge; one palette for all plain colours of a moving
+the limit of 32 KiB for a copy; the triangles and the draws in the export panel BEFORE a download; one palette for all plain colours of a moving
 group (the engine-ready plan, Part 3, rule 2), which is the large gain for a machine.
 
 ## 2026-12-29 — the history of a design in the IDE (MERGED as #155)
@@ -66,11 +103,27 @@ records leave out the pick (TECH_DEBT); how one GLB carries all the options (the
 crane, the hexapod and the iris hatch still number their options with `when_is`; a row of the review
 of an option names no line.
 
+## 2026-12-31 — named clips (branch `feat/named-clips`)
+
+BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
+clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
+
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
+(`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
+
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
 BUILT: AF-303, with AF-272 and AF-302. `rust/aitna-core/src/part_motion.rs` holds the method, and `DECISIONS.md`,
 "Animation lowers to node-TRS + morph weights", holds the rule. AF-304 (`animate` with the name of a DOF) is BUILT too. Open:
-the three limits in `TECH_DEBT.md`. A size that changes the SHAPE is still reported and not exported.
+the three limits in `TECH_DEBT.md`.
+
+## 2026-12-29 — a size that moves (branch `feat/moving-sizes`)
+
+BUILT, step 1 of `agent-plans/2026-12-29-moving-sizes.md`: a size of a primitive, a flat region, an `extrude` or a
+`loft` moves in a GLB clip as morph targets, with a measured error. Next, in this order: a tube with joints for a
+large bend, the live view, a boolean over a moving size, and the target that renders frame by frame (its plan:
+`agent-plans/2026-12-29-frame-target.md`).
 
 ## 2026-12-29 — the direct viewport (MERGED as #52)
 
@@ -92,7 +145,7 @@ Waiting for a ruling: the vertices of a part as functions of the params, and the
 `aitna/environments/speedway.aitna` is the first environment, in its second form: textured road, wire
 fence, the stand as a building with 5,400 people, pits with crews, 46 race cars, woods and hills.
 The user is content with the look for now. It has no goldens and no copy in the IDE examples:
-TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/speedway.rs`
+TECH_DEBT and `aitna/environments/README.md` say why. `rust/aitna-cli/tests/models/speedway.rs`
 measures each wheel against the road. The first form, for timing comparisons, is the file at commit
 59f26045.
 
@@ -117,8 +170,10 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
   gap. The pins can only get fewer.
 - `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
   the operand is a motion of the result, the full range changes nothing, and pieces compose.
-- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
-  `vocab.py`, so a new word that no program uses is red.
+- `aitna/fuzz_sorts.py` writes the current spelling. `aitna/fuzz_coverage.py` reads each word,
+  option, clause and named choice from `vocab.py` and the parser, and one that no program uses is red.
+  `aitna/fuzz_forms.py` is the table of forms, and a new statement goes there.
+- A red nightly run opens one issue on `main`, and a green one closes it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
@@ -129,7 +184,7 @@ or edge selection (AF-221). The language has no `if`, so no program has one.
 ## 2026-12-28 — `solar_concentrator` as a showcase (branch `feat/solar-concentrator-showcase`)
 
 The mirror field keeps its idea and its `drive`, and it is now a solar plant at 1:10 with 12
-params. `rust/aitna-cli/tests/solar_concentrator.rs` reflects the sun on each facet of the exported
+params. `rust/aitna-cli/tests/models/solar_concentrator.rs` reflects the sun on each facet of the exported
 GLB and asks that the ray enters the receiver. AF-100 to AF-109 and AF-190 file what the asset exposed.
 With #83 the first frame in the browser takes 0.7 s, and the asset moves after 0.9 s (AF-101 and
 AF-190, both fixed). AF-108 is fixed. Open, for a ruling: AF-106. **AF-100** is the cheap one to fix
@@ -137,7 +192,7 @@ first: `max(a, b, c)` drops `c` with no message.
 
 ## 2026-12-28 — `iris_hatch` as a showcase asset (branch `feat/iris-hatch-showcase`)
 
-A powered iris on the mechanism library. `rust/aitna-cli/tests/iris_hatch.rs` measures the
+A powered iris on the mechanism library. `rust/aitna-cli/tests/models/iris_hatch.rs` measures the
 seal, the free hole, the pins in their slots and the blade clearance, and reviews random
 settings (`AITNA_IRIS_SETTINGS=200` for the long run). Open: AF-120, AF-122 to AF-129 and AF-180 to AF-183. **AF-123**
 decides the first frame of each asset that stamps a rigged unit: 1.0 s without the
@@ -147,7 +202,7 @@ the default. AF-121 kept it out, and that defect is fixed.
 ## 2026-12-28 — the hexapod as a showcase (branch `feat/hexapod-showcase`)
 
 `aitna/eval/programs/hexapod.aitna` is rebuilt: solved leg kinematics, two library rams per
-leg, a moving track. `rust/aitna-cli/tests/hexapod.rs` measures the gait on the meshes. It
+leg, a moving track. `rust/aitna-cli/tests/models/hexapod.rs` measures the gait on the meshes. It
 exposed AF-110 to AF-118. #83 fixed AF-111, the slow first frame. AF-118 is half fixed. One
 open entry limits the asset: **AF-112**, an exported clip runs the track backwards in the last
 1/24 of the loop.
@@ -2150,7 +2205,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).
