@@ -963,6 +963,12 @@ the probe was on the tangent, outside. For a cut along Z each candidate is a sea
 with a true inside empty. Random solids on PARALLEL axes did not find it, because their circles cross and a crossing is no seam. Solids on
 ONE axis do. When a test draws random places, give it the special places too.
 
+### The farthest point of an arc: each turn between its two angles counts (2027-01-01)
+
+`piece_stationary` looked for the farthest points of an arc in the five turns around the angle 0. The angles of an author have no limit:
+`sector(1, 20, 24)` has all its points in the turns after those. The function found none, so `bounds`, a `loft` and a chart took the two
+ends for the extent, with no error. It now takes the turns from the angles of the piece.
+
 ### The SCREW on-axis merge: a meridian edge on the axis has NO face
 
 The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
