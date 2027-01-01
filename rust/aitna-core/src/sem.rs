@@ -4756,7 +4756,7 @@ dom.span,
             let name = a.name.as_str();
             let param = params.iter().rev().find(|p| p.0 == name).map(|p| p.1);
             match (param, &a.value) {
-                _ if crate::anim::is_member(name) => self.err_at(at, "E-NAME", vocab::loadout_member(name)),
+                _ if vocab::is_member(name) => self.err_at(at, "E-NAME", vocab::loadout_member(name)),
                 (None, _) => self.err_at(at, "E-NAME", vocab::loadout_unknown(name, &names, joint(name))),
                 _ if seen.contains(name) => self.err_at(at, "E-ARG", vocab::loadout_twice(name)),
                 (_, None) => self.err_at(at, "E-ARG", vocab::loadout_value(name)),
