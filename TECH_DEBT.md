@@ -3211,3 +3211,12 @@ from the ball. With a `depth` less than that, the floor is above the middle of a
 `sphere(0.2)` the limit is 1.9 mm. A wall of a cylinder has the same limit at 0.21 % of `r`. A raised mark has no such limit.
 
 **Exit:** a finer mesh of the host below a mark.
+
+## Blender leaves the blades of `desk_fan` open (2027-01-01)
+
+`weld(place(ring(count: 3, radius: 0)) of { blade() })` has three blades that overlap at one axis and lie flush. Since the
+change for AF-491, `realize.py::_dissolve_flat` keeps the line between two flat faces with two texture spaces. The mesh of the Blender
+reference is then open, and its volume is 3.6120e-05 and not 3.6246e-05. The Rust mesh is closed and keeps the volume, so an
+export is correct. `mesh_equiv.py` lists the part as a fault of the reference.
+
+**Exit:** the clean-up after the boolean closes the mesh first, and keeps the seams of the texture after that.

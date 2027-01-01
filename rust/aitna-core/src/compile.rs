@@ -6993,7 +6993,7 @@ fn mark_decal_region(
         ExprKind::Name(n) => n.as_str(),
         _ => "?",
     };
-    let placed = crate::relief::placed_marks(&ch, &mark, name, false)?;
+    let placed = crate::eval::placed_marks(&ch, &mark, name, false)?;
     let (Some("region"), Some(host_sel)) =
         (host_tgt[0].as_str(), host_tgt.get(2).and_then(Value::as_object))
     else {

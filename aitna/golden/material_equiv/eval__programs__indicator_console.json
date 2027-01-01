@@ -57,7 +57,7 @@
       "slots": [
         {
           "area": 0.0156727093,
-          "area_fraction": 0.125,
+          "area_fraction": 0.125000001,
           "name": "mat_0",
           "pbr": {
             "alpha": 1.0,
@@ -105,7 +105,7 @@
         },
         {
           "area": 0.0156727116,
-          "area_fraction": 0.125000018,
+          "area_fraction": 0.125000019,
           "name": "mat_2",
           "pbr": {
             "alpha": 1.0,
@@ -128,8 +128,8 @@
           }
         },
         {
-          "area": 0.0156727073,
-          "area_fraction": 0.124999984,
+          "area": 0.0156727074,
+          "area_fraction": 0.124999985,
           "name": "mat_3",
           "pbr": {
             "alpha": 1.0,
@@ -153,7 +153,7 @@
         },
         {
           "area": 0.0156727104,
-          "area_fraction": 0.125000009,
+          "area_fraction": 0.12500001,
           "name": "mat_4",
           "pbr": {
             "alpha": 1.0,
@@ -176,8 +176,8 @@
           }
         },
         {
-          "area": 0.0156727107,
-          "area_fraction": 0.125000012,
+          "area": 0.0156727103,
+          "area_fraction": 0.125000008,
           "name": "mat_5",
           "pbr": {
             "alpha": 1.0,
@@ -200,8 +200,8 @@
           }
         },
         {
-          "area": 0.0156727104,
-          "area_fraction": 0.125000009,
+          "area": 0.0156727105,
+          "area_fraction": 0.12500001,
           "name": "mat_6",
           "pbr": {
             "alpha": 1.0,

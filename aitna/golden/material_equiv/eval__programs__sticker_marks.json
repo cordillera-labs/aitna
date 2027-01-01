@@ -8,7 +8,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_finish",
+          "name": "cream",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.004",
+          "name": "red.005",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.005",
+          "name": "steel.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -68,7 +68,7 @@
         {
           "area": 0.498627419,
           "area_fraction": 1.0,
-          "name": "aitna_decal.006",
+          "name": "red.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -92,7 +92,7 @@
       "slots": [
         {
           "area": 0.183216368,
-          "area_fraction": 0.986351208,
+          "area_fraction": 0.986345266,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -111,9 +111,9 @@
           }
         },
         {
-          "area": 0.00141529222,
-          "area_fraction": 0.00761927114,
-          "name": "aitna_finish.001",
+          "area": 0.00141641123,
+          "area_fraction": 0.00762524943,
+          "name": "red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -131,9 +131,9 @@
           }
         },
         {
-          "area": 0.00111999342,
-          "area_fraction": 0.00602952059,
-          "name": "aitna_finish.002",
+          "area": 0.00111999343,
+          "area_fraction": 0.00602948432,
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -151,13 +151,13 @@
           }
         }
       ],
-      "total_area": 0.185751654
+      "total_area": 0.185752773
     },
     "funnel": {
       "slots": [
         {
-          "area": 0.334541107,
-          "area_fraction": 0.993876794,
+          "area": 0.33454136,
+          "area_fraction": 0.993866465,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -176,9 +176,9 @@
           }
         },
         {
-          "area": 0.0020610847,
-          "area_fraction": 0.00612320642,
-          "name": "aitna_finish.001",
+          "area": 0.00206458432,
+          "area_fraction": 0.00613353496,
+          "name": "red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -196,13 +196,13 @@
           }
         }
       ],
-      "total_area": 0.336602191
+      "total_area": 0.336605944
     },
     "globe": {
       "slots": [
         {
-          "area": 0.498466165,
-          "area_fraction": 0.990777957,
+          "area": 0.498690804,
+          "area_fraction": 0.990782073,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -222,8 +222,8 @@
         },
         {
           "area": 0.00463966361,
-          "area_fraction": 0.00922204305,
-          "name": "aitna_finish.002",
+          "area_fraction": 0.00921792721,
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -241,14 +241,14 @@
           }
         }
       ],
-      "total_area": 0.503105829
+      "total_area": 0.503330467
     },
     "hat": {
       "slots": [
         {
           "area": 0.125305149,
           "area_fraction": 0.307618483,
-          "name": "aitna_finish",
+          "name": "cream",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -268,7 +268,7 @@
         {
           "area": 0.000645884049,
           "area_fraction": 0.00158561618,
-          "name": "aitna_finish.001",
+          "name": "red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -288,7 +288,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal",
+          "name": "steel.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -308,7 +308,7 @@
         {
           "area": 0.0,
           "area_fraction": 0.0,
-          "name": "aitna_decal.001",
+          "name": "steel.003",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -328,7 +328,7 @@
         {
           "area": 0.279172625,
           "area_fraction": 0.685356189,
-          "name": "aitna_decal.002",
+          "name": "red.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -348,7 +348,7 @@
         {
           "area": 0.00221580907,
           "area_fraction": 0.00543971122,
-          "name": "aitna_decal.003",
+          "name": "red.002",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -391,9 +391,9 @@
           }
         },
         {
-          "area": 0.00435410734,
-          "area_fraction": 0.0212036978,
-          "name": "aitna_finish.001",
+          "area": 0.00435410718,
+          "area_fraction": 0.0212036971,
+          "name": "red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -413,7 +413,7 @@
         {
           "area": 0.0209283114,
           "area_fraction": 0.101917007,
-          "name": "aitna_decal.007",
+          "name": "steel.001",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -438,7 +438,7 @@
         {
           "area": 0.356512618,
           "area_fraction": 0.905316477,
-          "name": "aitna_finish",
+          "name": "cream",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -458,7 +458,7 @@
         {
           "area": 0.0372862656,
           "area_fraction": 0.0946835229,
-          "name": "aitna_decal.008",
+          "name": "red.004",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

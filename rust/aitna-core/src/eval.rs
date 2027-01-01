@@ -45,16 +45,64 @@ pub struct ReliefWrap {
     pub mesh: Geo,
 }
 
+/// `_placed_marks`: `(chart, mark, sticker)` for each anchor of `mark` on the face `ch`. A face
+/// with a flat development holds all of them in one chart. On a cone or a sphere each anchor has
+/// its own, and the place of the shape about its anchor is in metres there.
+pub fn placed_marks(
+    ch: &chart::Chart,
+    mark: &Mark,
+    name: &str,
+    relief: bool,
+) -> Result<Vec<(Option<chart::Sticker>, MarkGeom)>, String> {
+    if ch.metric {
+        return Ok(mark.instances(ch).iter().map(|m| (None, m.geom())).collect());
+    }
+    let mut out = Vec::new();
+    let who = if name == "?" { "a mark".into() } else { format!("the mark '{name}'") };
+    for (i, (u, v)) in mark.positions().into_iter().enumerate() {
+        let st = chart::Sticker::new(ch, u, v).ok_or_else(|| relief::no_mark_here(ch))?;
+        let m = mark.at_anchor(i).instances(&st.chart()).swap_remove(0).geom();
+        let fp = relief::relief_footprint(&st.chart(), &m, 0.0, "emboss");
+        let pts: Vec<relief::P2> = relief::loops_on_sticker(&fp, &st).into_iter().flatten().collect();
+        let far = pts.iter().map(|p| crate::vecnorm::hypot2(p.0, p.1)).fold(0.0, f64::max);
+        if st.is_tube() {
+            if !pts.iter().all(|p| st.fits(p.0, p.1, 1.0)) {
+                return Err(format!(
+                    "E-CAP: {who} goes more than half way round this tube and would meet \
+                     itself, or the rail has a corner below it. Half of the way round is {:.3} m. \
+                     Make the mark smaller, or move its anchor (§3.9)",
+                    st.reach
+                ));
+            }
+        } else if far > 0.999 * st.reach {
+            return Err(format!(
+                "E-CAP: {who} reaches {far:.3} m from its anchor and would meet itself on \
+                 this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
+                 around the body (§3.9)",
+                st.reach
+            ));
+        }
+        if relief && !pts.iter().all(|p| st.holds(p.0, p.1)) {
+            return Err(format!(
+                "E-CAP: {who} goes past the edge of its face, and a relief has no \
+                 surface there. Move its anchor, or make it smaller (§3.9)"
+            ));
+        }
+        out.push((Some(st), m));
+    }
+    Ok(out)
+}
+
 /// A resolved relief record used across the §3.9 pass (`_resolve_relief` output):
 /// the mark's chart/profile/footprint + host + accumulated source spans.
-pub(crate) struct GroupRec {
-    pub(crate) name: String,
+struct GroupRec {
+    name: String,
     kind: String,
     owner: String,
     ch: crate::chart::Chart,
     mg: MarkGeom,
     depth: f64,
-    pub(crate) fp: relief::Footprint,
+    fp: relief::Footprint,
     /// `mark.host` — the surface value (`same_host` group-frame test).
     host: Geo,
     /// accumulated `_span_of` source spans (`[l,c,el,ec]`).
@@ -2500,7 +2548,7 @@ impl<'a> Env<'a> {
                 ExprKind::Name(n) => n.as_str(),
                 _ => "?",
             };
-            for (sticker, mg) in relief::placed_marks(&ch, &mark, name, true)? {
+            for (sticker, mg) in placed_marks(&ch, &mark, name, true)? {
                 // `Chart` boxes its sample/contains closures and so is not `Clone`; it is a
                 // pure function of the host Geo and of the anchor, so each record charts the
                 // SAME host again (the reference shares one object, with equal values)
@@ -2680,7 +2728,8 @@ impl<'a> Env<'a> {
         // corner of the chart
         let sticker = match m0.fp.sticker {
             Some(_) if same_host => {
-                Some(relief::group_sticker(&g.iter().map(|&i| &recs[i]).collect::<Vec<_>>())?)
+                let of = |&i: &usize| (recs[i].name.as_str(), &recs[i].fp);
+                Some(relief::group_sticker(&g.iter().map(of).collect::<Vec<_>>())?)
             }
             _ => None,
         };
@@ -2822,7 +2871,7 @@ impl<'a> Env<'a> {
             // an edge of the section of a tube is no curvature: `off_chord` below measures it
             let round = sticker.as_ref().map_or(0.0, |st| st.round());
             if let Some(r) = radius.map(|r| r.max(round)) {
-                sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| st.facet_cos()));
+                sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| relief::sticker_facet_cos(st)));
                 let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
                 let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;

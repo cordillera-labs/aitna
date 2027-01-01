@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.049901,
+      "depth": 0.0499375,
       "parts": [
         "camera_body",
         "yaw_base"

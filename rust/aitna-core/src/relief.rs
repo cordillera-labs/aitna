@@ -36,10 +36,22 @@ pub const COINCIDENCE_EPS_FRAC: f64 = 5e-4;
 pub const STRIP_PHASE: f64 = 0.381966;
 
 pub const HOST_SEG: f64 = 48.0; // realize's `_CYL_SEG` — the curved-host facet count
+const BALL_SEG: f64 = 32.0; // realize's `SPH_SEG`, the facets round a ball
 
 /// The lowest place of a facet of a round wall, as a part of the radius.
 pub fn facet_cos() -> f64 {
     libm::cos(std::f64::consts::PI / HOST_SEG)
+}
+
+/// [`facet_cos`] of the host of a sticker. A ball has half as many facets from pole to pole as
+/// round, so the middle of a facet lies below the face in two directions.
+pub fn sticker_facet_cos(st: &Sticker) -> f64 {
+    if st.is_ball() {
+        let c = libm::cos(std::f64::consts::PI / BALL_SEG);
+        c * c
+    } else {
+        facet_cos()
+    }
 }
 const MAX_STEPS: i64 = 64; // conform-tessellation cap per profile axis
 
@@ -852,67 +864,20 @@ pub fn loops_on_sticker(fp: &Footprint, st: &Sticker) -> Loops {
     loops.iter().map(moved).collect()
 }
 
-/// `_placed_marks`: `(chart, mark, sticker)` for each anchor of `mark` on the face `ch`. A face
-/// with a flat development holds all of them in one chart. On a cone or a sphere each anchor has
-/// its own, and the place of the shape about its anchor is in metres there.
-pub fn placed_marks(
-    ch: &Chart,
-    mark: &crate::eval::Mark,
-    name: &str,
-    relief: bool,
-) -> Result<Vec<(Option<Sticker>, MarkGeom)>, String> {
-    if ch.metric {
-        return Ok(mark.instances(ch).iter().map(|m| (None, m.geom())).collect());
-    }
-    let mut out = Vec::new();
-    let who = if name == "?" { "a mark".into() } else { format!("the mark '{name}'") };
-    for (i, (u, v)) in mark.positions().into_iter().enumerate() {
-        let st = Sticker::new(ch, u, v).ok_or_else(|| no_mark_here(ch))?;
-        let m = mark.at_anchor(i).instances(&st.chart()).swap_remove(0).geom();
-        let fp = relief_footprint(&st.chart(), &m, 0.0, "emboss");
-        let pts: Vec<P2> = loops_on_sticker(&fp, &st).into_iter().flatten().collect();
-        let far = pts.iter().map(|p| hypot2(p.0, p.1)).fold(0.0, f64::max);
-        if st.is_tube() {
-            if !pts.iter().all(|p| st.fits(p.0, p.1, 1.0)) {
-                return Err(format!(
-                    "E-CAP: {who} goes more than half way round this tube and would meet \
-                     itself, or the rail has a corner below it. Half of the way round is {:.3} m. \
-                     Make the mark smaller, or move its anchor (§3.9)",
-                    st.reach
-                ));
-            }
-        } else if far > 0.999 * st.reach {
-            return Err(format!(
-                "E-CAP: {who} reaches {far:.3} m from its anchor and would meet itself on \
-                 this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
-                 around the body (§3.9)",
-                st.reach
-            ));
-        }
-        if relief && !pts.iter().all(|p| st.holds(p.0, p.1)) {
-            return Err(format!(
-                "E-CAP: {who} goes past the edge of its face, and a relief has no \
-                 surface there. Move its anchor, or make it smaller (§3.9)"
-            ));
-        }
-        out.push((Some(st), m));
-    }
-    Ok(out)
-}
-
 /// `_group_sticker`: the one chart for marks that overlap on a cone or a sphere, that of the
 /// mark in the middle. A row can overlap in a chain that goes round the body, and no one chart
 /// holds it.
-pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&'a Sticker, String> {
+/// `marks` holds the name and the footprint of each.
+pub(crate) fn group_sticker<'a>(marks: &[(&str, &'a Footprint)]) -> Result<&'a Sticker, String> {
     let far = |st: &Sticker| {
         let to = |f: &Footprint| {
             let (own, (u, v, ..)) = (f.sticker.as_ref().unwrap_or(st), f.plane);
             let (x, y) = own.find_in(st, u, v);
             hypot2(x, y) + hypot2(f.hw, f.hh)
         };
-        marks.iter().map(|m| to(&m.fp)).fold(0.0, f64::max)
+        marks.iter().map(|m| to(m.1)).fold(0.0, f64::max)
     };
-    let mut all = marks.iter().filter_map(|m| m.fp.sticker.as_ref());
+    let mut all = marks.iter().filter_map(|m| m.1.sticker.as_ref());
     let mut best = all.next().ok_or("a sticker is missing")?;
     for st in all {
         if far(st) < far(best) * (1.0 - 1e-9) {
@@ -920,16 +885,16 @@ pub(crate) fn group_sticker<'a>(marks: &[&'a crate::eval::GroupRec]) -> Result<&
         }
     }
     let holds = if best.is_tube() {
-        let mut all = marks.iter().flat_map(|m| loops_on_sticker(&m.fp, best)).flatten();
+        let mut all = marks.iter().flat_map(|m| loops_on_sticker(m.1, best)).flatten();
         all.all(|p| best.fits(p.0, p.1, 1.0))
     } else {
         far(best) <= 0.5 * best.reach
     };
     if marks.len() > 1 && !holds {
         let mut names: Vec<&str> = Vec::new();
-        for m in marks {
-            if !names.contains(&m.name.as_str()) {
-                names.push(&m.name);
+        for &(name, _) in marks {
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
         return Err(format!(

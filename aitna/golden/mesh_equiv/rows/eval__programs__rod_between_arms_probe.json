@@ -1,8 +1,8 @@
 {
-  "baked": "23a77be068129a0b:ef3106776a4d275841f1b4c65d5eb099475e1e9ade05a12a9788eeaf002b10be",
+  "baked": "67dbfdf3edd0e304:ef3106776a4d275841f1b4c65d5eb099475e1e9ade05a12a9788eeaf002b10be",
   "in": [
     "assets"
   ],
-  "input_hash": "23a77be068129a0b:ef3106776a4d275841f1b4c65d5eb099475e1e9ade05a12a9788eeaf002b10be",
+  "input_hash": "ef3106776a4d275841f1b4c65d5eb099475e1e9ade05a12a9788eeaf002b10be",
   "rel": "aitna/eval/programs/rod_between_arms_probe.aitna"
 }

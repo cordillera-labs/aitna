@@ -1,8 +1,19 @@
 //! The geodesics of the wall of a swept tube, for a mark on it (op-sem §3.9). The twin of
 //! `Bends` and `_tube_sticker` in `chart.py`.
 
-use crate::chart::{add, cross, dot, mul, norm, sub, Frame4, SampleFn};
 use crate::mat4::Vec3;
+use crate::mesh::{add, cross, dot, muls as mul, sub};
+
+/// The point, the normal and the two tangents (`chart::Frame4`).
+type Frame4 = (Vec3, Vec3, Vec3, Vec3);
+type SampleFn = std::rc::Rc<dyn Fn(f64, f64) -> Frame4>;
+
+/// A vector of the length 1, as `chart.py::_norm`.
+fn norm(a: Vec3) -> Vec3 {
+    let l = dot(a, a).sqrt();
+    let l = if l == 0.0 { 1.0 } else { l };
+    a.map(|c| c / l)
+}
 use std::f64::consts::PI;
 use std::rc::Rc;
 
@@ -264,7 +275,7 @@ impl Tube {
             let w = self.walk(x, y).1;
             (lo, hi) = (lo.min(w - len), hi.max(w + len));
         }
-        let mean = |k: usize| crate::compile::neumaier_sum(b.sec.iter().map(|p| p[k])) / n as f64;
+        let mean = |k: usize| crate::vecnorm::sum(b.sec.iter().map(|p| p[k])) / n as f64;
         let (cx, cy) = (mean(0), mean(1));
         let mut far = 0.0_f64;
         for i in 0..n {

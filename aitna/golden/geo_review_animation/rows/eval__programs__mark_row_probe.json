@@ -1,8 +1,8 @@
 {
-  "baked": "543a3ab9298766f5:23e3ec83ced841da697c7bc5ca319be4a834a17050d64b226a53b5deb1dc9d4b",
+  "baked": "6fef2da7cedd4d16:23e3ec83ced841da697c7bc5ca319be4a834a17050d64b226a53b5deb1dc9d4b",
   "in": [
     "assets"
   ],
-  "input_hash": "543a3ab9298766f5:23e3ec83ced841da697c7bc5ca319be4a834a17050d64b226a53b5deb1dc9d4b",
+  "input_hash": "23e3ec83ced841da697c7bc5ca319be4a834a17050d64b226a53b5deb1dc9d4b",
   "rel": "aitna/eval/programs/mark_row_probe.aitna"
 }

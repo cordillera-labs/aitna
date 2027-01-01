@@ -322,17 +322,8 @@ impl StickerOn {
 }
 
 impl Sticker {
-    /// The lowest place of a facet of the host, as a part of the radius. A ball has `SPH_SEG`
-    /// facets round and half of that from pole to pole, so the middle of a facet lies below the
-    /// face in two directions.
-    pub fn facet_cos(&self) -> f64 {
-        match self.on {
-            StickerOn::Sphere { .. } => {
-                let c = libm::cos(std::f64::consts::PI / crate::realize::SPH_SEG as f64);
-                c * c
-            }
-            _ => crate::relief::facet_cos(),
-        }
+    pub fn is_ball(&self) -> bool {
+        matches!(self.on, StickerOn::Sphere { .. })
     }
 
     /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.

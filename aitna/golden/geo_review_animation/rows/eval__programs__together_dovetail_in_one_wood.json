@@ -1,8 +1,8 @@
 {
-  "baked": "fb7e9cb27b1c5156:1be2844edfbf8f3df8c6d2a7314eccac8f2edb911cc52c3c1bc8dc7f61468474",
+  "baked": "6fef2da7cedd4d16:1be2844edfbf8f3df8c6d2a7314eccac8f2edb911cc52c3c1bc8dc7f61468474",
   "in": [
     "assets"
   ],
-  "input_hash": "fb7e9cb27b1c5156:1be2844edfbf8f3df8c6d2a7314eccac8f2edb911cc52c3c1bc8dc7f61468474",
+  "input_hash": "1be2844edfbf8f3df8c6d2a7314eccac8f2edb911cc52c3c1bc8dc7f61468474",
   "rel": "aitna/eval/programs/together_dovetail_in_one_wood.aitna"
 }
