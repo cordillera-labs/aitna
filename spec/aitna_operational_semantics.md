@@ -559,15 +559,17 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       result with the same ball. Where the ball of the fill leaves the face, it pivots over
                       the rim and still touches the wall. A crease that the fill runs into is filled too,
                       also where it is flatter than 40°. This holds for a flat face with each wall and each
-                      crease at a right angle to it.
+                      crease at a right angle to it. A `bevel` has the same places: each of its bands is the
+                      flat strip between the two lines where the ball would touch.
                       The same order holds at a corner of three flat faces where inside and outside edges
                       have a cut, and one face stands at a right angle to the edge between the two others:
                       the front of a step, and a tower on a plate. Each other corner where both kinds of
                       edges meet takes a smooth surface between the three arcs.
-                      Each other such point keeps the outline of each flat facet: a `bevel`, a cut with a
-                      selector, a face that leans. Then the message also says if a
-                      facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
-                      face there, the review gives `W-CUT-WIDE`.
+                      A `bevel` of one step has a flat face there.
+                      Each other such point keeps the outline of each flat facet: a cut with a selector, a
+                      face that leans. Then the message also says if a facet of a curve is the limit, and a
+                      wider cut can fit. Where the plain cut folds a face there, the review gives
+                      `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that

@@ -7249,6 +7249,14 @@ def test_post_corner():
         bm.free()
         (PASS if not (narrow or wide) and abs(got - 1.38574) < 1e-5 else FAIL).append(
             f"round of two posts at '{at}': {narrow}, {wide}, volume {got}")
+    # a `bevel` of one step: the band goes over the rim with its whole width (it was 0.18 mm before)
+    for solid, width, want in ((posts, 0.012, 0.01107805), (posts, 0.006, 0.01115093),
+                               (posts.replace("-0.06", "0"), 0.012, 0.0110807)):
+        bm, narrow, wide = built(f"{solid} |> bevel({width})")
+        got, opened = bm.calc_volume(signed=True), sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        bm.free()
+        (PASS if not (opened or narrow or wide) and abs(got - want) < 1e-5 * want else FAIL).append(
+            f"bevel({width}) of {solid}: {opened} open edges, {narrow}, {wide}, volume {got}, want {want}")
     bm, narrow, _ = built("(cyl(0.1118, 0.3) ∪ (cyl(0.0643, 0.1553) |> move((-0.0432, 0.0391, -0.0137))))"
                           " |> round(0.0047)")
     bm.free()

@@ -8868,7 +8868,7 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
 
-**OPEN 1: the corner rule. FIXED for `round` on upright posts with flat tops (2026-12-31), OPEN for the rest.** The outline of a wall can go
+**OPEN 1: the corner rule. FIXED on upright posts with flat tops, for `round` (2026-12-31) and for `bevel` (2027-01-01), OPEN for the rest.** The outline of a wall can go
 all the way round the end of another face, with an angle near 360°. Two round posts of different heights that touch have such a point where
 the lower top meets the higher wall. The new corner of a side and the next one is then far away, or nowhere.
 
@@ -8892,13 +8892,12 @@ before.
 
 **What keeps the old rule and its message:**
 
-- a `bevel`. Its form at this corner waits for the user;
 - a cut with a selector;
 - a top that is not flat, or that leans, and a wall that is not at a right angle to it;
 - a crease that is not parallel to the normal of that top;
 - a corner with more than three edges.
 
-`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
+`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` was built 0.18 mm wide. It has its 12 mm now.
 
 **FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
 flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:

@@ -237,8 +237,8 @@ pub fn bevel(
         let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none() && j.1 .3.is_none());
         let none = (Ok(None), (None, None, was.2, None));
         let new = ends.is_empty() && !done;
-        // first with the full radius over each rim (AF-482); a chamfer has no ball
-        let balls = if new && segments > 1 { with_balls() } else { none.clone() };
+        // first with the full radius over each rim (AF-482)
+        let balls = if new { with_balls() } else { none.clone() };
         let sheets = if left(&balls) == 1.0 || !new { balls.clone() } else { run(Way::Sheets) };
         // the outlines fit, and a strip can fold: then the largest width with no fold (AF-501)
         let mut sheets = match sheets.1 .3 {
@@ -466,7 +466,7 @@ fn cut(
         let Some(mut s) = sheet::join(&r, &face_edges, &beveled, way == Way::FacetBalls) else { return Ok(None) };
         let size = extent(m);
         if with_balls {
-            match s.corners(&r, &beveled, &soft, PLAIN.with(|c| c.get()), size) {
+            match s.corners(&r, &beveled, &soft, [PLAIN.with(|c| c.get()), segs > 1], size) {
                 Some(all) if !all.is_empty() => s.corners = all,
                 _ => return Ok(None),
             }

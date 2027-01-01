@@ -964,10 +964,11 @@ def _widths(s, v, q, corners, ways):
     return out
 
 
-def find_corners(s, soft, plain=False):
+def find_corners(s, soft, plain=False, round_=True):
     """Give the sheets `s` the corners of the creases `soft`. The faces beside each cut edge there must
     stand at a right angle, because each wall takes the width of the cut. With `plain`, the plain cut
-    has its whole width, so each crease with a cut of its own keeps that."""
+    has its whole width, so each crease with a cut of its own keeps that. A `round` has the two
+    corners of flat faces too."""
     at, s.soft, made, late = {}, set(soft), [], []
     for loops in s.loops.values():
         for loop in loops:
@@ -987,7 +988,7 @@ def find_corners(s, soft, plain=False):
             if mine:
                 raise NoFit
             continue
-        flat = not any(s.side[c[0], v] in s.curved for c in corners)
+        flat = round_ and not any(s.side[c[0], v] in s.curved for c in corners)
         # the crease is the flattest inside edge
         inner = sorted((q for q in ends if turn(q, v) < 0.0), key=lambda q: abs(turn(q, v)))
         rims = [q for q in ends if q not in inner]
@@ -1953,15 +1954,14 @@ def cut(co, idx, chosen, width, segs, tessellate, patches=(), plain=False):
     idx, soft = flip_needles(co, idx), set()
     if chosen is None:
         chosen = whole_seams(co, idx, sharp(co, idx), patches)
-        if segs > 1:                             # a `bevel` has no ball, and its form is not ruled yet
-            soft = creases(co, idx, chosen, patches)
+        soft = creases(co, idx, chosen, patches)
     # First with the full radius over each rim (AF-482). Where a curved wall has no outline that fits,
     # the corners of flat faces can still have their balls. The widest cut counts.
     best = None
-    for facets in (False, True) if segs > 1 else ():
+    for facets in (False, True):
         try:
             s = Sheets(co, idx, chosen if facets else chosen | soft, facets)
-            find_corners(s, set() if facets else soft, plain)
+            find_corners(s, set() if facets else soft, plain, segs > 1)
             if not s.pivots and not s.feet and not s.towers:
                 raise NoFit
             out = _build(s, width, segs, tessellate)

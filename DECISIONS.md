@@ -7220,11 +7220,12 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
   Without it a small ledge stays at the end of the fill.
 - **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
-  measured on each wall, as before. Pictures go to the user before it lands.
+  measured on each wall, as before. So a bevel has the written width on each wall, and where the free top of a low post runs out, the two
+  bands run together into a point where the walls meet (RULED 2027-01-01 on pictures: "Right side bevel is good.", BUILT).
 - **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
   centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
   where a closed form exists.
-- **The way there.** BUILT for `round` with no selector (2026-12-31): the corners at which the present cut finds no new corner (AF-482,
+- **The way there.** BUILT for `round` with no selector (2026-12-31), and for `bevel` (2027-01-01): the corners at which the present cut finds no new corner (AF-482,
   OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
   Also BUILT (2027-01-01): each corner of three flat faces with three cut edges, two of them inside or one, where one face stands at a
   right angle to the edge between the two others. The question was asked with pictures, and the answer was "Yes, fill first, then Round."
@@ -7234,7 +7235,7 @@ The user, on pictures of the corner where the top of a low post meets a higher o
   The ball of the round comes down between the two fills until its centre is on that edge. There it touches the whole torus at once.
 - **Each crease keeps its width there.** The fill of a crease with another angle than 90° has the ball that makes it as wide as the cut.
 - **What keeps the old corner:** a wall that is curved beside the corner, a corner where no face stands at a right angle to the edge of the
-  other two, more than three edges, and a `bevel`. In the corpus, 6 of the 14 mixed corners of `scan_pylon_cluster` are like that.
+  other two, more than three edges, and a `bevel` of one step. In the corpus, 6 of the 14 mixed corners of `scan_pylon_cluster` are like that.
 - **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
   lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
   goes round the rim, and the centre of the round ball is two radii away from it.

@@ -312,8 +312,9 @@ impl Sheets {
     /// The corners of the creases `soft`, and all those like them in the solid. The faces beside each
     /// other cut edge there must stand at a right angle, because each wall takes the width of the
     /// cut. With `plain`, the plain cut has its whole width, so each crease with a cut of its own
-    /// keeps that. `None` where a crease ends in another way.
-    pub(in crate::bevel) fn corners(&self, r: &Regions, cut: &HashMap<Edge, ()>, soft: &[Edge], plain: bool, size: f64) -> Option<Corners> {
+    /// keeps that. A `round` has the two corners of flat faces too. `None` where a crease ends in
+    /// another way.
+    pub(in crate::bevel) fn corners(&self, r: &Regions, cut: &HashMap<Edge, ()>, soft: &[Edge], [plain, round]: [bool; 2], size: f64) -> Option<Corners> {
         let mut out = Corners { soft: soft.iter().copied().collect(), by_facet: self.corners.by_facet, curved: HashSet::new(), ..Corners::default() };
         let mut at: BTreeMap<u32, Vec<Corner>> = BTreeMap::new();
         for lp in self.loops.iter().flatten() {
@@ -354,7 +355,7 @@ impl Sheets {
                 let d = unit(sub(r.pos[e.1 as usize], r.pos[e.0 as usize]));
                 dot(d, n).abs() > 1.0 - 1e-6
             };
-            let flat = !corners.iter().any(|c| self.corners.curved.contains(&self.side[&(c[0], v)]));
+            let flat = round && !corners.iter().any(|c| self.corners.curved.contains(&self.side[&(c[0], v)]));
             if let (true, Some(up), [rim]) = (flat && !mine && right(&crease), up.filter(right), &rims[..]) {
                 let base = corners.iter().copied().find(|c| !has(c, *rim))?;
                 let normal = |c: &Corner| self.facets[self.side[&(c[0], v)] as usize].n;
