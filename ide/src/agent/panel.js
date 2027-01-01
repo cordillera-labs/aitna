@@ -550,8 +550,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
         + "The refused answer is not part of the conversation. Press **clear** before you ask "
         + "in another way, because the request is still in the history.",
       [STOP_REASONS.MAX_TOKENS]:
-        "The answer reached the output limit and is not complete (stop reason: max_tokens). "
-        + "No unfinished tool call ran. Say \"continue\" to go on, or ask for a smaller step.",
+        result.detail,
       [STOP_REASONS.CONTEXT_FULL]:
         "The conversation is too long for the model. Press **clear** to start a new one.",
     }[result.stop];

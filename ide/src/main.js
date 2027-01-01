@@ -3188,6 +3188,7 @@ const partMeshes = new Map();                 // flat part name -> [Mesh]
 const explosion = new Explosion({
   scene,
   bar: $("explosion-bar"),
+  row: $("explosion-row"),
   request: async () => {
     const path = scenePath || curPath;
     const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },

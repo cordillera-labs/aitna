@@ -27,6 +27,7 @@ export const DEFAULT_LIMITS = {
   maxTokens: 8192,         // per model response, unless the provider states its own
   hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
   retries: 2,              // new tries of one call when the provider is busy
+  goOns: 2,                // times that one turn goes on after an answer was cut off
 };
 
 export const STOP_REASONS = {
@@ -60,6 +61,20 @@ const sleep = (ms, signal) => new Promise((go) => {
 /** The stop reasons of the two wire shapes that end a turn without an answer. */
 const REFUSED = ["refusal", "content_filter"];
 const CUT_OFF = ["max_tokens", "length"];
+const GO_ON = "(From the editor, not from the person.) Your last answer reached its length limit, and no unfinished "
+  + "tool call ran. Go on with the request now. Think briefly, and take one small step at a time, with a tool call.";
+
+/** What the person reads when the answers stay too long. It says whose limit it was. */
+function cutOff({ usage: { output }, text, toolCalls }, limit) {
+  const size = output.toLocaleString("en-US");
+  return [
+    text || toolCalls.length ? "The model ran out of room in the middle of its answer."
+      : "The model ran out of room before it said anything. It probably spent the whole answer on thinking.",
+    output && (output < 0.9 * limit ? `It stopped after ${size} tokens. That is a limit of the model or its provider, and not of this page.`
+      : `One answer can have ${limit.toLocaleString("en-US")} tokens here.`),
+    "Ask for a smaller step, or choose another model in **settings**.",
+  ].filter(Boolean).join(" ");
+}
 
 const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch (error) { console.error(error); /* a UI sink must never break the loop */ } };
 
@@ -77,7 +92,7 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
  * @param {object} [o.limits]
  * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
  * @param {object} [o.events]  { assistant, tool, usage, error, phase }. `phase` says what goes on now:
- *   { phase: "wait" | "think" | "write" | "call" | "retry", name, until }
+ *   { phase: "wait" | "think" | "write" | "call" | "again" | "retry", name, until }
  * @param {function} [o.pause]  (ms, signal) -> Promise: the wait before a new try
  * @param {object} [o.budget]  { usd, input, output } carried across turns
  * @param {function} [o.spent]  money that others spent under the same hard stop, in USD
@@ -95,6 +110,7 @@ export async function runAgentTurn({
   };
   let steps = 0;
   let toolCalls = 0;
+  let cuts = 0;
 
   const finish = (stop, detail, trouble = null) => {
     emit(events, "stop", { stop, detail });
@@ -106,7 +122,7 @@ export async function runAgentTurn({
   async function call(request) {
     let shown = "";
     const say = (name, tool) => { const key = `${name} ${tool || ""}`; if (key !== shown) { shown = key; phase(name, { name: tool }); } };
-    say("wait");
+    say(cuts ? "again" : "wait");
     try {
       const response = await fetchImpl(request.url, {
         method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal,
@@ -133,7 +149,7 @@ export async function runAgentTurn({
     steps += 1;
 
     const request = provider.buildRequest({
-      system, messages, tools, maxTokens: cfg.maxTokens,
+      system, messages, tools, maxTokens: cfg.maxTokens, brief: cuts > 0,
     });
     let answer;
     for (let tries = 0; ; tries++) {
@@ -184,7 +200,10 @@ export async function runAgentTurn({
           result: { ok: false, error: "the response was cut off, so this call did not run" },
         })));
       }
-      return finish(full ? STOP_REASONS.CONTEXT_FULL : STOP_REASONS.MAX_TOKENS);
+      if (full) return finish(STOP_REASONS.CONTEXT_FULL);
+      // A model can think until the limit and say nothing. It goes on by itself, and thinks less.
+      if (cuts < cfg.goOns) { cuts += 1; provider.pushUser(messages, GO_ON); continue; }
+      return finish(STOP_REASONS.MAX_TOKENS, cutOff(parsed, cfg.maxTokens));
     }
     if (!parsed.toolCalls.length) return finish(STOP_REASONS.DONE);
 
