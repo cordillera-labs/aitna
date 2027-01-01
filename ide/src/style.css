@@ -959,6 +959,18 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   flex: 0 0 auto; padding: 8px 10px; border-bottom: 1px solid var(--edge);
   max-height: 46%; overflow-y: auto;
 }
+#chat-chats { overflow-y: auto; max-height: 60%; padding: 4px 10px; border-bottom: 1px solid var(--edge); }
+#chat-chats[hidden] { display: none; }
+.chat-list { list-style: none; margin: 0; padding: 0; }
+.chat-list-row { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--edge); }
+.chat-list-row.on strong { color: var(--accent); }
+.chat-list-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: 6px 0; border: 0; background: none; text-align: left; clip-path: none; }
+.chat-list-open > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-list-open strong { font-size: 12.5px; font-weight: 500; }
+.chat-list-open span, .chat-list-none { color: var(--dim); font-size: 11px; }
+.chat-list-drop { flex: none; font-size: 11px; }
+.chat-list-drop[data-sure] { color: var(--err); border-color: var(--err); }
 .chat-setup-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11px; }
 .chat-setup-row > span { flex: 0 0 96px; color: var(--dim); }
 .chat-setup-row input, .chat-setup-row select {

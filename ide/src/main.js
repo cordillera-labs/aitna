@@ -88,6 +88,7 @@ import { makeWorkerClient } from "./core-client.js";
 import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { CHAT_STORE, createChats } from "./agent/chats.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
@@ -3189,6 +3190,7 @@ const partMeshes = new Map();                 // flat part name -> [Mesh]
 const explosion = new Explosion({
   scene,
   bar: $("explosion-bar"),
+  row: $("explosion-row"),
   request: async () => {
     const path = scenePath || curPath;
     const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
@@ -7708,8 +7710,16 @@ const agentPanel = installAgentPanel({
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: showChat,
+  chats: createChats(browserStore(CHAT_STORE)),
+  // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
+  openDesign: async (path) => {
+    if (path === curPath || isShared(path)) return;
+    if (isExample(path) || (await loadFileList()).includes(path)) await openFile(path);
+  },
+  onChats: (any) => { for (const button of document.querySelectorAll("[data-chats]")) button.disabled = !any; },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
+    place: curPath,
     lintTier,
     styleLint: styleLintOn,
     ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
@@ -9499,6 +9509,14 @@ $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
 $("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
 $("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
+async function saveChats(all) {
+  const text = await agentPanel.transcript(all);
+  if (!text) { pill("pill-build", "no chat is on screen", "warn"); return; }
+  downloadBlob(new Blob([text], { type: "text/markdown" }), `aitna-chat${all ? "s" : ""}-${new Date().toISOString().slice(0, 10)}.md`);
+}
+for (const button of document.querySelectorAll("[data-chats]")) {
+  button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
