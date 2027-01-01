@@ -16,6 +16,8 @@
 //! plain attribute, never serialized), so this evaluator reproduces them
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
+pub(crate) mod ease;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -1128,7 +1130,7 @@ impl<'a> Env<'a> {
     ///
     /// [`Env::eval`] answers with a [`Val`], and an `Ease` is not a `Val` (no
     /// corpus construct passes a curve around as a value). The animation baker
-    /// therefore walks the ease EXPRESSION itself (`crate::anim::eval_ease`),
+    /// therefore walks the ease EXPRESSION itself (`ease::eval_ease`),
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
@@ -2978,7 +2980,7 @@ impl<'a> Env<'a> {
             Some(Expr { kind: ExprKind::Closure { params, body }, .. }) if !params.is_empty() => {
                 RailFn::Closure(&params[0].0, body)
             }
-            Some(e) => match crate::anim::eval_ease(e, self, 0) {
+            Some(e) => match ease::eval_ease(e, self, 0) {
                 Some(ease) => RailFn::Ease(ease),
                 None => RailFn::Value(self.eval(e)?),
             },
