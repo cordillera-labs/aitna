@@ -162,13 +162,14 @@ pub mod texbake;
 pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
+pub mod texture_sizes;
 /// Stage timings of the build pipeline: the one definition of each stage that
 /// the CLI `--timings` record and the wasm `timings` envelope field read.
 pub mod timings;
 pub mod token;
 pub mod types;
 pub mod units;
-pub mod vecnorm;
+pub use aitna_measure::norm as vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};

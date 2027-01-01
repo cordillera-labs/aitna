@@ -67,6 +67,8 @@ pub struct Mesh {
     /// The detail of the export that made this mesh. A finish finds the faces of an operand at the
     /// same detail.
     pub(crate) detail: Option<detail::Detail>,
+    /// Was the mesh made inside [`crate::csg::patterned`]? The finish makes the operands in the same way.
+    pub(crate) grain: bool,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's

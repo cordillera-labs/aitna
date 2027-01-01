@@ -1756,16 +1756,38 @@ asset = shape {
   part row = linear(count: 5, spread: (0..1, 0.3..0.3)) on pad of { cube(0.02) }
 }
 """)
-# Boundary: a 2-tuple `offset:`/`gap:`/`spread:` on a CHARTED linear IS the
-# range spelling (`lo..hi` evaluates to the same plain 2-tuple) and stays
-# valid, now correctly honoured as an absolute fill (was previously
-# mis-truncated to just `lo` — see test_eval.py for the frame-position pin).
-POS["charted_linear_2tuple_is_a_range"] = """
+# Boundary: a range on a charted linear is a band to fill.
+POS["charted_linear_takes_a_range"] = """
 asset = shape {
   let pad: Surface = disc(0.5)
   part row = linear(count: 3, spread: 0.1..0.9) on pad of { cube(0.02) }
 }
 """
+# AF-499: a vector is no range. Both are a pair of numbers in a build, so the sort refuses it,
+# also through a `let` and through a `fn`.
+_ROW = "asset = shape {\n  let pad: Surface = quad(4, 1)\n%s\n}\n"
+for _n, _code, _body in [
+    ("a row with a vector for its step", "E-ARG", "part r = linear(count: 3, gap: (1, 0)) on pad of { cube(0.02) }"),
+    ("a row with a vector for its band", "E-ARG", "part r = linear(count: 3, spread: (0.1, 0.9)) on pad of { cube(0.02) }"),
+    ("a row with the vector of a let", "E-ARG", "let g = (1, 0)\n  part r = linear(count: 3, offset: g) on pad of { cube(0.02) }"),
+    ("a row with the vector of a fn", "E-ARG",
+     "fn row(g: Vec2) = linear(count: 3, gap: g) on pad of { cube(0.02) }\n  part r = row((1, 0))"),
+    ("a row with two spacings", "E-ARG", "part r = linear(count: 3, gap: 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a step with no name beside a spacing", "E-ARG", "part r = linear(3, 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a row with a ratio for its step", "E-SORT", "part r = linear(count: 3, gap: 10%) on pad of { cube(0.02) }"),
+    ("a grid with one band", "E-ARG", "part r = grid(rows: 2, cols: 3, spread: 0.1..0.9) on pad of { cube(0.02) }"),
+    ("a grid with a vector for a band", "E-ARG",
+     "part r = grid(rows: 2, cols: 3, spread: ((0.1, 0.9), 0.2)) on pad of { cube(0.02) }"),
+    ("a band in free space", "E-ARG", "part r = grid(rows: 2, cols: 3, gap: 1..5) of { cube(0.02) }"),
+    ("a step with no name on a cone", "E-CAP", "part r = linear(3, 0.1) on (conical on cone(1, 0.5, 2)) of { cube(0.02) }"),
+]:
+    NEG[f"{_code} {_n}"] = (_code, _ROW % f"  {_body}")
+POS["the_steps_and_the_bands_of_a_row"] = _ROW % """  let band = 1..3
+  part a = linear(count: 3, gap: 1) on pad of { cube(0.02) }
+  part b = linear(count: 3, gap: band) on pad of { cube(0.02) }
+  part c = linear(3, 1) on pad of { cube(0.02) }
+  part d = grid(rows: 2, cols: 3, gap: (1, 0.2)) on pad of { cube(0.02) }
+  part e = grid(rows: 2, cols: 3, gap: (band, 0.2)) on pad of { cube(0.02) }"""
 
 # `inset` frames a 2-D rect (w, h) on the mounted face — same family, `size:`
 # has no third axis either.
@@ -5776,6 +5798,42 @@ s = shape {
   attach b to: t
 }
 """)
+NEG["E-PORT-MISSING a surface on a part of an instance is no place"] = ("E-PORT-MISSING", """
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  part b = cube(0.2)
+  attach b to: (side @ center)
+}
+""")
+NEG["E-PORT-MISSING a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  finish spot with: red
+}
+""")
+POS["finish of a name for a face of a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  let top = planar(normal: (0, 0, 1)) on one.body
+  let up = top
+  let front = faces(one.body, normal: (1, 0, 0))
+  let whole = one.body
+  surface back = planar(normal: (0, -1, 0)) on whole
+  finish back with: red
+  finish side with: red
+  finish up with: red
+  finish front with: red
+}
+"""
 NEG["E-PORT-MISSING finish of a let that holds nothing"] = ("E-PORT-MISSING", """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }

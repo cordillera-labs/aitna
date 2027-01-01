@@ -51,6 +51,8 @@ is normative.
   *Also: disc, quad, square, ngon, polygon, annulus, sector, fuse, 2D, sketch, profile, region, face, circle, rectangle, washer, pie, hole, plate, linear_extrude.*
 - [Hull](shapes/hull.md): The tightest body round some shapes: slots, struts, rocks, rounded housings.
   *Also: hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge.*
+- [The length of a path](shapes/length-of-a-path.md): Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.
+  *Also: length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll.*
 - [Loft](shapes/loft.md): A smooth or straight body through two or more sections.
   *Also: loft, skin, morph, blend sections, hull of ship, fuselage, duct, adapter, tapered, square to round.*
 - [Paths](shapes/paths.md): Lines and curves: the rails of a sweep, the profile of a revolve, the route of a cable.

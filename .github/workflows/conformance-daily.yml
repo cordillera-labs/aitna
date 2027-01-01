@@ -137,7 +137,7 @@ jobs:
         if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
         working-directory: rust
         run: >-
-          cargo test --release --locked --no-fail-fast -p aitna-core
+          cargo test --release --locked --no-fail-fast -p aitna-core -p aitna-measure
           --test instance_records_equiv --test joint_rests --test fn_memo_corpus
       # Each mechanism runs clear at each setting. A pull request runs only the tests of a model that it changes.
       # nextest fails when a filter finds no test.
