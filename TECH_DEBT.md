@@ -1425,7 +1425,7 @@ a 48-gon lathe, an L-notch's concave edge, and a selective bevel of four
 edges. On a solid that came out of the CSG kernel it drifts by 1e-4 to 1e-3
 relative in volume — about 15 corpus parts, listed by name in the plan.
 
-A bisection on 2026-08-03 named the mechanism and removed two parts from the
+A bisection on 2026-08-03 named the mechanism and removed one part from the
 class:
 
 * **`scan_pylon_cluster::dish` is NOT a bevel defect.** Its PRE-bevel union
@@ -1434,14 +1434,6 @@ class:
   `shell(0.018)` of a cone — a two-component hollow skin — and the union with
   the spine and the trunnion leaves the inner skin standing. That belongs to
   the `shell`/boolean stack, not here.
-* **`instrument_console::cabinet` has no "end cap" to shrink.** Its two loft
-  profiles are COPLANAR (`quad … |> move((0, ∓d/2, 0))`, both at `z = 0`), so
-  the part is a zero-volume, self-overlapping FLAT PLATE: the golden records
-  `volume 0.0`, `closed true`, and an AABB with `z` from 0 to 0. The reference
-  bevels only the two `y`-end knife edges of that plate (20 verts, 36 tris,
-  `x` unchanged at ±0.5, `y` inset by the full width); the port insets all four
-  sides and keeps the outline as well (16 verts). This is a degenerate-input
-  match, not a rule.
 * **The rest is a TERMINATION difference at the boolean's seam.** The clearest
   witness is `lib/turret::body` (an 8-gon prism unioned with a box, chamfer
   0.008): 80 reference vertices against 85, and the two meshes agree on EVERY
