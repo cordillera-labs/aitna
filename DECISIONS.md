@@ -6518,6 +6518,9 @@ The question was: switch to the "really touching" rule and fix the two models it
 - Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
   0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
 - The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+- The copies of one part that one joint moves give one row of `W-FLOAT`, with their count, one example and
+  all their names (relayed by the coordinating session, 2027-01-01). WHY: `inlaid_table` with its inlay
+  raised has 166 parts in the air for one reason, and 166 rows hide each other warning.
 
 ## `field(s)` retires (RATIFIED by Alex 2026-12-29)
 
