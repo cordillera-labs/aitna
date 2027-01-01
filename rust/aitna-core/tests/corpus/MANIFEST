@@ -50,6 +50,9 @@ _neg_42.aitna REJECT
 _neg_43.aitna REJECT
 _neg_44.aitna REJECT
 _neg_45.aitna REJECT
+_neg_46.aitna REJECT
+_neg_47.aitna REJECT
+_neg_48.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -245,6 +248,7 @@ eval__programs__junction_box_v2.aitna ACCEPT
 eval__programs__keypad_grid_probe.aitna ACCEPT
 eval__programs__kitchen_rail.aitna ACCEPT
 eval__programs__kneeling_walker.aitna ACCEPT
+eval__programs__landing_gear.aitna ACCEPT
 eval__programs__landing_halo.aitna ACCEPT
 eval__programs__lattice_launch_tower.aitna ACCEPT
 eval__programs__length_probe.aitna ACCEPT

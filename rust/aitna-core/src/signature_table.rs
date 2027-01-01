@@ -621,6 +621,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("W-ANIM-CLIP", &["build"]),
     ("W-ANIM-DEAD", &["check", "build"]),
     ("W-ANIM-GEOM", &["build"]),
+    ("W-ANIM-JUMP", &["check"]),
     ("W-ANIM-KEYS", &["build"]),
     ("W-ANIM-MATERIAL", &["check", "build"]),
     ("W-ANIM-MULTI", &["check"]),
