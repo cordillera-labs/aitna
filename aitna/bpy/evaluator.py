@@ -2999,15 +2999,15 @@ class Env:
         if isinstance(prof, tuple) and prof and prof[0] != "segment":
             return self._sweep_point(n, self._v3(prof), rail, up)
         law = self._sweep_law(n, rail.pts, _law.TURN)
-        start = None if up else _frame_law.curve_start(rail.pts, self._path_at(rail, rail.pts, 0.0)[1])
-        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up, start)
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up,
+                       *_chart.rail_ends(self, rail, rail.pts))
 
     def _sweep_up(self, n, rail):
         """The `up:` of a sweep, or None. One along the rail at some point has no answer there."""
         if "up" not in n.named:
             return None
         up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
-        why = _frame_law.parallel_up(rail.pts, up)
+        why = _frame_law.parallel_up(rail.pts, up, _chart.rail_ends(self, rail, rail.pts))
         if why:
             raise EvalError(why)
         return up

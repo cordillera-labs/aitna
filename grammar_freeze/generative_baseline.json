@@ -15,7 +15,7 @@
     "rust export: a boolean needs a solid; the operand is open or passes through itself": [170, 251, 283, 295, 384, 408, 432, 436, 561, 605, 759, 803, 841, 872, 1039, 1078, 1189, 1216, 1246, 1279, 1294, 1525, 1552, 1777, 1846],
     "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 147, 149, 419, 433, 479, 601, 609, 701, 851, 927, 1193, 1207, 1239, 1267, 1279, 1281, 1429, 1437, 1683, 1745, 1847, 1861, 1933, 1941],
     "rust export: the booleans of the part leave no material": [31, 48, 159, 171, 278, 285, 303, 809, 893, 919, 969, 1011, 1103, 1144, 1149, 1155, 1209, 1222, 1260, 1445, 1551, 1565, 1687, 1709, 1737, 1872, 1889, 1985, 1987],
-    "rust export: the tube folds through itself in the bend": [16, 20, 28, 46, 66, 70, 96, 106, 118, 150, 206, 248, 254, 292, 340, 358, 426, 486, 592, 642, 672, 736, 770, 778, 914, 964, 980, 982, 1178, 1320, 1348, 1366, 1372, 1516, 1526, 1656, 1698, 1768, 1784, 1834, 1848, 1918, 1992],
+    "rust export: the tube folds through itself in the bend": [16, 20, 28, 66, 70, 96, 106, 118, 150, 206, 248, 254, 292, 340, 358, 426, 486, 592, 642, 672, 736, 770, 778, 914, 964, 980, 982, 1178, 1320, 1348, 1366, 1372, 1516, 1526, 1656, 1698, 1768, 1784, 1834, 1848, 1918, 1992],
     "rust: the layout is larger than the face, and the kernel says how many frames miss it": [1740],
     "rust: the surface has no single (u, v) chart, so a seat on it has no frame": [28, 184, 426, 980]
   },

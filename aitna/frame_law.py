@@ -65,12 +65,11 @@ def across(ts):
     return next((c for c in PLAIN if margin[c] > 0.42), max(PLAIN, key=margin.get))
 
 
-def parallel_up(pts, up):
+def parallel_up(pts, up, ends=(None, None)):
     """The message for an `up:` with no answer somewhere on the rail `pts`, or None. The rail has the
     direction of `up` at a point, or passes through it between two points."""
     closed = is_loop(pts)
-    own = pts[:-1] if closed else pts
-    tg = tangents(own, closed)
+    tg = rail_tangents(pts, ends)
     u = _unit(up)
     seg = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total, walked, at = sum(seg) or 1.0, 0.0, None
@@ -128,32 +127,40 @@ def tangents(pts, closed):
     return [_unit(one(i)) for i in range(n)]
 
 
-def curve_start(pts, start):
-    """`start`, the exact direction of a rail at its start, when the polyline `pts` cannot tell it:
-    an OPEN rail whose first step has another direction. Else None."""
+def curve_ends(pts, start, end):
+    """The exact directions `start` and `end` of a rail at its two ends, each one only when the
+    polyline `pts` cannot tell it: an OPEN rail whose step there has another direction. Else None."""
     if is_loop(pts):
-        return None
-    chord = _unit(_sub(pts[1], pts[0]))
-    turned = _len(_cross(start, chord)) > 1e-9 and _dot(start, chord) > 0
-    return tuple(start) if turned else None
+        return None, None
+
+    def one(t, a, b):
+        chord = _unit(_sub(b, a))
+        return tuple(t) if _len(_cross(t, chord)) > 1e-9 and _dot(t, chord) > 0 else None
+    return one(start, *pts[:2]), one(end, *pts[-2:])
 
 
-def rail_frames(pts, start=None, up=None):
-    """The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of
-    an OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
+def rail_tangents(pts, ends=(None, None)):
+    """The direction at each point of a rail with the exact `ends` (`curve_ends`); a closed one is
+    without its repeated point."""
+    if is_loop(pts):
+        return tangents(pts[:-1], True)
+    tg = tangents(pts, False)
+    tg[0], tg[-1] = ends[0] or tg[0], ends[1] or tg[-1]
+    return tg
+
+
+def rail_frames(pts, ends=(None, None), up=None):
+    """The frame `(P, X, Y)` at each point of the polyline `pts`. `ends` are the exact directions of
+    an OPEN rail at its two ends (`curve_ends`). On a CLOSED rail (the last point
     repeats the first) the turn that is left after one round is spread by arc length, and the last
     frame is the first one. With `up` each frame is `axes_up` of its tangent, and nothing is carried."""
-    closed = is_loop(pts)
+    closed, tg = is_loop(pts), rail_tangents(pts, ends)
     if closed:
         pts = pts[:-1]
-    tg = tangents(pts, closed)
     if up is not None:
         out = [(p, *(axes_up(t, up) or axes(t))) for p, t in zip(pts, tg)]
         return out + out[:1] if closed else out
-    if closed or start is None or _len(_cross(start, tg[0])) <= 1e-9:
-        u, v = axes(tg[0])
-    else:
-        u, v = turn(axes(start), start, tg[0])
+    u, v = axes(tg[0])
     out = [(pts[0], u, v)]
     for i in range(1, len(pts)):
         u, v = turn((u, v), tg[i - 1], tg[i])

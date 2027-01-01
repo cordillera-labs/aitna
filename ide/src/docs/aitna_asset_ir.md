@@ -165,7 +165,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
-  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
     stand 90° from the picture that an 8.x reader drew.
@@ -290,11 +290,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has three optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has four optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
-  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
-  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
-  and where `up` is there. A node without them holds a constant
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
+  directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
+  has the same direction. The two end sections are normal to them. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.

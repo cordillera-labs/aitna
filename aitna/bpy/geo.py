@@ -573,9 +573,10 @@ class Sweep:
     law: list = field(default=None, metadata={"wire": "nondefault"})
     # the direction that the Y of the profile follows along the rail (`frame_law.axes_up`)
     up: "Vec" = field(default=None, metadata={"wire": "nondefault"})
-    # the exact direction in which a curved rail starts (`frame_law.curve_start`): the points of the
-    # rail do not hold it, and the first section reads it
+    # the exact directions in which a curved rail starts and ends (`frame_law.curve_ends`): the
+    # points of the rail do not hold them, and the two end sections are normal to them
     start: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    end: "Vec" = field(default=None, metadata={"wire": "nondefault"})
 
 
 @dataclass

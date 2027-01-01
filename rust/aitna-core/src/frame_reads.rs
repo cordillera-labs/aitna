@@ -64,7 +64,7 @@ pub(crate) fn note(kind: Kind, span: Span, t: [f64; 3]) {
 
 /// Note a sweep or a row with no `up:` along `pts`, which starts in the direction `t`.
 pub(crate) fn note_along(kind: Kind, span: Span, t: [f64; 3], pts: &[[f64; 3]]) {
-    push(kind, span, t, || crate::frame_law::rail_tangents(pts).into());
+    push(kind, span, t, || crate::frame_law::rail_tangents(pts, [None; 2]).into());
 }
 
 fn push(kind: Kind, span: Span, t: [f64; 3], all: impl FnOnce() -> Rc<[[f64; 3]]>) {
@@ -80,7 +80,7 @@ fn push(kind: Kind, span: Span, t: [f64; 3], all: impl FnOnce() -> Rc<[[f64; 3]]
 pub(crate) fn note_stated(span: Span, pts: &[[f64; 3]], up: [f64; 3]) {
     if SINK.with(|s| s.borrow().is_some()) {
         if let Some((at, turn, t)) = crate::frame_law::fastest_turn(pts, up) {
-            note(Kind::Stated { up, at, turn, fix: crate::frame_law::across(crate::frame_law::rail_tangents(pts).iter()).0 }, span, t);
+            note(Kind::Stated { up, at, turn, fix: crate::frame_law::across(crate::frame_law::rail_tangents(pts, [None; 2]).iter()).0 }, span, t);
         }
     }
 }

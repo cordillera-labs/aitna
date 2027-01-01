@@ -2714,6 +2714,24 @@ def test_rail_frames_follow_the_section():
     ok("an arch turns each copy by 15 degrees", all(map(near, got, want)), f"{got}")
 
 
+def test_the_end_sections_are_square_to_the_curve():
+    # the last step of the points leans by half of one segment, and the exact direction does not (AF-307)
+    from aitna import frame_law
+    for extra in ("", ", up: (0, 0, 1)", ", twist: { s -> pi * s }"):
+        g = dict(E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05)" + extra
+                                     + ") along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True))["p"]
+        fr = frame_law.rail_frames(g.rail.pts, (g.start, g.end), g.up)
+        lean = [abs(sum(a * b for a, b in zip(axis, t)))
+                for (_, x, y), t in ((fr[0], (0, 1, 0)), (fr[-1], (-1, 0, 0))) for axis in (x, y)]
+        ok(f"the end sections of a sweep along an arc are square to it{extra}", max(lean) < 1e-12, f"{lean}")
+    try:
+        E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05), up: (1, 0, 0)) "
+                            "along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True)
+        ok("an `up:` along the exact end of a curved rail is an error", False)
+    except E.EvalError as exc:
+        ok("an `up:` along the exact end of a curved rail is an error", "at 100 % of its length" in str(exc), str(exc))
+
+
 def test_attach_mate_pylon_chain():
     # Stepped-pylon v2 (plan §7 step 3): tiers stack FLUSH by mating inline
     # selector ports — no hand-computed z ladder. Chained targets ride the
@@ -8500,6 +8518,7 @@ CASES = (
     test_attach_frame_mate,
     test_attach_nonframe_by_inert,
     test_rail_frames_follow_the_section,
+    test_the_end_sections_are_square_to_the_curve,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,
