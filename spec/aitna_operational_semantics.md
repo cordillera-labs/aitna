@@ -2186,6 +2186,28 @@ The implementation is one pass on the AST after the picks and before the checker
 (`aitna/fn_defaults.py`, `fn_defaults.rs`). It writes a variant of the `fn` beside the `fn`:
 `f‹0›(a) = { let b = d_b  result … }` for a call that gives param 0 only.
 
+### 4.4 `loadout`: a named set of values for the params
+
+    loadout scout = [leg_length = 1.4, livery = glacier]
+
+**Meaning.** Let `s` be a shape with the params `p₁ … pₖ` and their defaults `d₁ … dₖ`. A `loadout` names a partial map `L` from the params
+to constants. Its model is the build of `s` with `pᵢ = L(pᵢ)` where `L` has a value, and with `pᵢ = dᵢ` elsewhere. So a loadout is ONE model, and
+it does not depend on what a caller showed before. The statement itself changes no build: each build has the values that its caller gives.
+
+- **An entry** is `param = value`, and the param is one of the same shape (`E-NAME`). An entry with no value, or with `over`, is `E-ARG`, and so
+  is a second entry for one param.
+- **A value is a constant:** it reads no param of the shape, also not through a `let` or a `fn` (`E-ARG`). It has the sort of the param
+  (`E-SORT`) and lies in its domain (`E-ARG`). A `count` and an `index` take a whole number from 0 up.
+- **A pick** (§4.2) takes the NAME of an option.
+- **Names.** Two loadouts of a shape have two names. `default` is the build with no value, and `all` is the word of the tools for each loadout,
+  so no loadout takes those names (`E-NAME`).
+- **The IR** has the map in `loadouts`, in the form that a build takes from outside. An entry that a caller adds goes on top.
+- No loadout takes the values of another, and an instance cannot ask for a loadout of its shape.
+
+(`checker.py::check_loadout`, `sem.rs::check_loadout`, `evaluator.py::shape_loadouts`, `compile.rs::shape_loadouts`.)
+
+---
+
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
 
 For `attach B to:a [by:B.anchor] …`, let `d = dim(typeof(a))`. The checker

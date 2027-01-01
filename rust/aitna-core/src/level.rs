@@ -468,7 +468,7 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
             StmtKind::Param { .. }
             | StmtKind::Where(_)
             | StmtKind::Animate { .. }
-            | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. }
+            | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. }
             | StmtKind::Import { .. } => {}
         }
     }
