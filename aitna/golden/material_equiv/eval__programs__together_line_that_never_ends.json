@@ -6,7 +6,7 @@
     "belt": {
       "slots": [
         {
-          "area": 0.0706960811,
+          "area": 0.0706960805,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0706960811
+      "total_area": 0.0706960805
     },
     "bottles__0__body": {
       "slots": [

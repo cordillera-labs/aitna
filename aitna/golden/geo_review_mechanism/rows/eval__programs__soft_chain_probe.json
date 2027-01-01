@@ -1,8 +1,8 @@
 {
-  "baked": "fb7e9cb27b1c5156:776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
+  "baked": "04f51046997054c9:776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
   "in": [
     "assets"
   ],
-  "input_hash": "fb7e9cb27b1c5156:776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
+  "input_hash": "776b9d232394518a281beddae210f23d54e4e13dc9fc403a95e10a74a5fea76b",
   "rel": "aitna/eval/programs/soft_chain_probe.aitna"
 }

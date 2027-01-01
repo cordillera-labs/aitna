@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.04,
+      "depth": 0.037595,
       "parts": [
         "base_plate",
         "forearm"

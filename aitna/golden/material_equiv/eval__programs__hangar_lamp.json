@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.00735898515,
-          "area_fraction": 0.0368192571,
+          "area": 0.00735898507,
+          "area_fraction": 0.0368192567,
           "name": "lens_glow",
           "pbr": {
             "alpha": 1.0,
@@ -50,7 +50,7 @@
           }
         }
       ],
-      "total_area": 0.199867833
+      "total_area": 0.199867834
     },
     "arms__1__arm_assembly": {
       "slots": [
@@ -75,8 +75,8 @@
           }
         },
         {
-          "area": 0.00735898514,
-          "area_fraction": 0.0368192571,
+          "area": 0.00735898508,
+          "area_fraction": 0.0368192568,
           "name": "lens_glow",
           "pbr": {
             "alpha": 1.0,

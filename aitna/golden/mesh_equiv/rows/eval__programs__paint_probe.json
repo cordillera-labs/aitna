@@ -1,8 +1,8 @@
 {
-  "baked": "9b2d521787e00c71:597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
+  "baked": "1042d1a78fb38ce0:597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
   "in": [
     "assets"
   ],
-  "input_hash": "9b2d521787e00c71:597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
+  "input_hash": "597ce98cea65d9ecede49fe8feb047d7e05c03e3fac6bfb919c461d47cf306f0",
   "rel": "aitna/eval/programs/paint_probe.aitna"
 }
