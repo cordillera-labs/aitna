@@ -27,7 +27,8 @@ use serde_json::{json, Map, Value};
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{field_path, finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
+use crate::tree::{field_path, finish_entries, finish_lets, peel_transforms};
+use crate::vocab::OPERATOR_HEADS;
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
