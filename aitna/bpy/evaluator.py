@@ -9224,6 +9224,44 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
     return out
 
 
+def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
+    """The `rangeset` of a shape: `[{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]`. An
+    axis is the joint or the param that an `animate` of the same name drives, and a joint has its range
+    in the unit of its row (`shape_animations`). `joints` are the rows of the build. Rust twin:
+    `compile.rs::shape_rangesets`."""
+    sets = [st for st in sd.body if isinstance(st, A.RangesetStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params = shape_params(sd, program, base_dir)
+    free = {j["name"]: j for j in joints if not j.get("drivers")}
+    out = []
+    for st in sets:
+        axes = []
+        for a in st.axes:
+            row = free.get(animated_joint(sd, a.name))
+            k = row["dof_scale"] if row else 1.0
+            name = row["name"] if row else a.name
+            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+            if a.value is not None:
+                got = [float(env.eval(a.value)) * k]
+            else:
+                dom = _domain_range(env, a.over)
+                dom = _scaled(dom, k) if dom is not None else own
+                if not isinstance(dom, tuple):
+                    raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
+                got = [float(dom[0]), float(dom[1])]
+            if isinstance(own, tuple):
+                lo, hi = sorted(map(float, own))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                for v in got:
+                    if not lo - slack <= v <= hi + slack:
+                        raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
+            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+        out.append({"name": st.name, "axes": axes})
+    return out
+
+
 def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
     """Evaluate an Ease expression to its callable [0,1]→ℝ (standalone helper)."""
     return Env(sd, {}, base_dir=base_dir,

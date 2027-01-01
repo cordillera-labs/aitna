@@ -6954,6 +6954,29 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
+
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+
+- **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
+  wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
+- **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
+  with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
+- **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
+- **The names are those of `animate`:** a joint, a param or a DOF. A joint that follows a formula is an error with the param to write. To take
+  it in silence would test one joint and leave its param at rest.
+- **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
+
+**What it costs.** A host cannot name an axis of an instance yet, so two instances of an `arm` cannot be in two sets. `TODO.md` has it.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the

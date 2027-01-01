@@ -936,6 +936,11 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
         "clip_probe",
     ),
+    (
+        "aitna/eval/programs/rangeset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
+        "rangeset_probe",
+    ),
 ]
 
 

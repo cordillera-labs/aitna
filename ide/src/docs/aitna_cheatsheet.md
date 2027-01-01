@@ -1504,6 +1504,13 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
+        rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
+        For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
+        for a crane. A robot with two arms that never work together needs one set for each way of use. An entry is a joint,
+        its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
+        W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
+        a clash and does not repair it: write `over` only where something real stops the joint.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob

@@ -570,6 +570,7 @@ fn cmd_review(args: &Args) -> ExitCode {
         };
         opts.clash_ceiling = Some(n);
     }
+    opts.list_reach = args.has("--list-reach");
     let mut sink = args.all("--timings").next_back().map(TimingsSink::new);
     let paths = &args.files;
     // The envelope is the same bytes with and without `--timings`: the record
