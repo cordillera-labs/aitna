@@ -81,7 +81,7 @@
     "gears__0__door": {
       "slots": [
         {
-          "area": 0.0136719969,
+          "area": 0.0136720023,
           "area_fraction": 1.0,
           "name": "paint.001",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0136719969
+      "total_area": 0.0136720023
     },
     "gears__0__leg": {
       "slots": [
         {
-          "area": 0.0216959997,
+          "area": 0.0216959945,
           "area_fraction": 1.0,
           "name": "steel",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.0216959997
+      "total_area": 0.0216959945
     },
     "gears__0__wheel": {
       "slots": [
@@ -181,7 +181,7 @@
     "gears__1__door": {
       "slots": [
         {
-          "area": 0.0136720236,
+          "area": 0.0136720023,
           "area_fraction": 1.0,
           "name": "paint.002",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.0136720236
+      "total_area": 0.0136720023
     },
     "gears__1__leg": {
       "slots": [
@@ -231,7 +231,7 @@
     "gears__1__wheel": {
       "slots": [
         {
-          "area": 0.0211633998,
+          "area": 0.0211633913,
           "area_fraction": 1.0,
           "name": "rubber.002",
           "pbr": {
@@ -251,7 +251,7 @@
           }
         }
       ],
-      "total_area": 0.0211633998
+      "total_area": 0.0211633913
     },
     "wing": {
       "slots": [

@@ -585,7 +585,8 @@ fn cmd_review(args: &Args) -> ExitCode {
         return ExitCode::from(2);
     }
     let mut opts = aitna_core::review::Options::default();
-    // `N` or `N,M`: the samples of the animation, and of the domain box.
+    // `N`, `N,M` or `N,M,W`: the samples of the animation and of the domain box, and the work of
+    // the search for one pair.
     if let Some(v) = args.value("--clash-samples") {
         let ns: Option<Vec<usize>> = v.split(',').map(|n| n.trim().parse().ok()).collect();
         opts.clash_samples = match ns.as_deref() {
@@ -593,10 +594,13 @@ fn cmd_review(args: &Args) -> ExitCode {
                 aitna_core::review::ClashSamples { path: *path, ..opts.clash_samples }
             }
             Some([path, domain]) if *path >= 2 => {
-                aitna_core::review::ClashSamples { path: *path, domain: *domain }
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, ..opts.clash_samples }
+            }
+            Some([path, domain, search]) if *path >= 2 => {
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, search: *search as u64 }
             }
             _ => {
-                eprintln!("aitna: --clash-samples={v:?}: write N or N,M with N of at least 2");
+                eprintln!("aitna: --clash-samples={v:?}: write N or N,M or N,M,W with N of at least 2");
                 return ExitCode::from(2);
             }
         };
@@ -836,8 +840,8 @@ fn review_file_envelope(
     }
     if out.mixed_poses > 0 {
         eprintln!(
-            "aitna review: {rel}: {} mixed poses of the joints. A contact between them can stay unseen; \
-             `--clash-samples=12,256` reads more",
+            "aitna review: {rel}: {} mixed poses of the joints, and a search for each two parts. A thin contact can stay \
+             unseen; `--clash-samples=12,256` reads more",
             out.mixed_poses
         );
     }

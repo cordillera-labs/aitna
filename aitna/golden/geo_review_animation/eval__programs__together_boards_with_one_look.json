@@ -4,22 +4,8 @@
       "code": "I-LOOSE",
       "parts": [
         "left__board",
-        "shelves__0__board"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "left__board",
-        "shelves__1__board"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "left__board",
+        "shelves__0__board",
+        "shelves__1__board",
         "shelves__2__board"
       ],
       "suppressed": false
@@ -28,22 +14,8 @@
       "code": "I-LOOSE",
       "parts": [
         "right__board",
-        "shelves__0__board"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "right__board",
-        "shelves__1__board"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "right__board",
+        "shelves__0__board",
+        "shelves__1__board",
         "shelves__2__board"
       ],
       "suppressed": false

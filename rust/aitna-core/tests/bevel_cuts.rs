@@ -93,7 +93,7 @@ fn a_range_that_has_no_meaning_is_refused() {
         ("post |> bevel((∂ top) @ 0.2..0.7, radius: 0.02)", "closed rim"),
         ("post |> bevel(((∂ top) ∩ (∂ front)) @ 0.7..0.3, radius: 0.02)", "goes up"),
         ("post |> move(((∂ top) ∩ (∂ front)) @ 0.5)", "not built"),
-        ("sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)) @ 0.2..0.7)", "an EDGE"),
+        ("(sweep(disc(0.1)) along (segment((0, 0, 0), (0, 0, 1)))) @ 0.2..0.7", "a part of a Path"),
     ] {
         let e = build(part).err().unwrap_or_else(|| panic!("{part} builds"));
         assert!(e.contains(says), "{part}: {e}");

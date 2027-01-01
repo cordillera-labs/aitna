@@ -3064,31 +3064,19 @@ the corner is then chipped by about one step.
 **Exit:** refine the hidden lattice only in the cells near such a slot, or compute the line where the grown
 surfaces meet and measure the distance to it. A half step everywhere costs four times the triangles.
 
-## The contact tolerance grows with the scene, and `I-LOOSE` stops at 600 pieces (2026-12-29)
+## Two rules still have a tolerance that grows with the scene (2026-12-29)
 
-`contact_eps` is 0.003 of the diagonal of the scene. On an asset of 1 m that is 3 mm. On the
-speedway, with its hills, it is 9.3 m. So `W-FLOAT` there reports only a part that is more than 9.3 m
-from all others, and a part 5 m in the air gives nothing. `I-LOOSE` says that two parts touch when
-they have a gap. It also does not run on a model of more than 600 separate pieces, and says nothing
-about it. A `not_run` row is the honest form, but the tests of three showcases ask for a complete
-review, and the exit below makes the row unnecessary.
+The contact of two parts has no share of a size now (`rust/aitna-core/src/review/contact.rs`). Two rules keep 0.003 of the
+diagonal of the scene, which is 9.3 m on the speedway:
 
-**Measured, and not built:** a tolerance of 0.003 of the diagonal of the SMALLER part of each pair,
-with the ground rule as it is, in the Rust core over 353 files at the `animation` tier.
+- **The ground rule of `W-FLOAT`** (`ground_top`). A part that is less than 9.3 m over the lowest point
+  there counts as standing. An exact ground is wrong too: in six probe sheets the samples lie side by
+  side, one of them dips 0.7 to 18 mm under the others, and 24 parts then float.
+- **`W-DETACH`** (`contact_tolerance`), which asks for the parts that come apart in a geometry channel.
+  On a large scene it can miss one.
 
-- 81 rows of `I-LOOSE` go away in 16 files. All 81 pairs have a gap, from 1.5 mm to 45 mm, so the
-  rows were false.
-- 3 rows of `W-FLOAT` arrive, and they are true: `wheel__rim` of `valve_stand` (gap 1.6 mm),
-  `display_screen` of `console` (5 mm) and `kerb_stripes` of `banked_racetrack` (45 mm).
-- The speedway stays silent.
-- `I-LOOSE` without its limit then gives no row on the three corpus models over 600 pieces. With the
-  tolerance of today it gives a false one on `portal_harbor_crane`: `boom_head` and `falls_d` are
-  8.5 mm apart.
-- The same tolerance in the ground rule is wrong: 26 more parts float, and nearly all of them stand on
-  the ground of a probe scene.
-
-**Exit:** the ruling is made (DECISIONS, "Contact is touch or overlap, with no share of a size"). The build of
-that rule removes the limit too.
+**Exit:** a word for the ground (AF-273), and the contact of `rust/aitna-core/src/review/contact.rs` for `W-DETACH`. Each
+needs its own measurement.
 
 ## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
 
@@ -3194,3 +3182,17 @@ pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDe
 and the mesh gate runs there.
 
 **Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each detail.
+
+## The Python reference does not search for a clash (2027-01-01)
+
+`clash/seek.rs` moves the joints of a pair to where its two parts come nearer. `render.py` reads the samples only, and the review gates run the
+port with `--clash-samples=…,0`, so they compare the same poses. Each pose that the search finds takes the test that the gates compare
+(`clash.rs::measure`). `tests/clash_search.rs` holds two laws on random machines and on real programs: an independent boolean of the two parts
+has a volume at the pose of each new clash, and the search loses no pair. A review in Blender can still miss a clash that `aitna review` reports.
+
+**Exit:** the distance of two meshes in `render.py`, and the same order of the steps.
+
+## The search for a clash holds a param that builds the parts again
+
+`seek` keeps such a param at rest, because each value is a new mesh. The 64 samples move it, over 16 values. A program with more drivers than
+`tape::MAX_PARAMS`, or with a DOF that the tape cannot follow, has no search. **Exit:** a search at each of the 16 models.
