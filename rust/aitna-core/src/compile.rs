@@ -7045,6 +7045,11 @@ fn mark_decal_region(
     // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
     // decal at each position, stacked on the host face (the render composites them).
     // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
+    if placed.iter().any(|(st, _)| st.as_ref().is_some_and(|st| st.is_tube())) {
+        // the cells say where, also past the edge of a side
+        host_sel.remove("side");
+        host_sel.remove("walls");
+    }
     let mark_recs: Vec<Value> = placed
         .into_iter()
         .map(|(sticker, mg)| {

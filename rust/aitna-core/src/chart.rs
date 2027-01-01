@@ -123,9 +123,24 @@ pub struct Chart {
     pub seat: Option<crate::seat::SeatHost>,
     /// How a swept tube bends, for the sticker of a mark on it.
     pub(crate) bends: Option<std::rc::Rc<crate::tube::Bends>>,
+    /// The facets of a loft, for the same.
+    net: Option<crate::net::Lazy>,
+    /// Of a part of a tube: the whole tube and `[u0, u1, v0, v1]`, for the same sticker.
+    window: Option<Box<(Chart, [f64; 4])>>,
 }
 
 impl Chart {
+    /// The same points, for the sticker of a part of this tube.
+    fn sampler(&self) -> Chart {
+        Chart {
+            domain_u: self.domain_u,
+            domain_v: self.domain_v,
+            bends: self.bends.clone(),
+            net: self.net.clone(),
+            ..Chart::new(self.sample_fn.clone(), self.e_u, self.e_v)
+        }
+    }
+
     fn new(sample_fn: SampleFn, e_u: f64, e_v: f64) -> Chart {
         Chart {
             sample_fn,
@@ -140,7 +155,7 @@ impl Chart {
             domain_u: Domain::Bounded,
             domain_v: Domain::Bounded,
             flat: false,
-            seat: None,            bends: None,
+            seat: None,            bends: None,            net: None,            window: None,
         }
     }
 
@@ -183,6 +198,8 @@ impl Chart {
                 l
             }
         };
+        let window = self.window.map(|w| Box::new((w.0.transformed(mat.clone()), w.1)));
+        let net = self.net.map(|n| n.transformed(mat.clone(), s));
         let inner = self.sample_fn;
         let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
             let (o, n, tu, _tv) = inner(u, v);
@@ -207,6 +224,8 @@ impl Chart {
             // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
             seat: self.seat.map(|h| h.scaled(s)),
             bends: self.bends.map(|b| b.scaled(s).into()),
+            net,
+            window,
         }
     }
 }
@@ -296,6 +315,24 @@ enum StickerOn {
         e: V3,
     },
     Tube(crate::tube::Tube),
+    /// The wall of a loft, and its chart.
+    Net(std::rc::Rc<crate::net::Net>, Face),
+}
+
+/// The points of a chart. It is a closure, so its anchor says which one it is.
+#[derive(Clone)]
+struct Face(SampleFn);
+
+impl std::fmt::Debug for Face {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Face")
+    }
+}
+
+impl PartialEq for Face {
+    fn eq(&self, _: &Face) -> bool {
+        true
+    }
 }
 
 impl StickerOn {
@@ -326,9 +363,24 @@ impl Sticker {
         matches!(self.on, StickerOn::Sphere { .. })
     }
 
-    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.
+    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet. A part
+    /// of a tube, as one side of square tubing, takes that of the whole tube, so a mark goes on past
+    /// the edge of that part.
     pub fn new(ch: &Chart, u: f64, v: f64) -> Option<Sticker> {
         use crate::seat::SeatHost;
+        if let Some(w) = &ch.window {
+            let (whole, [u0, u1, v0, v1]) = &**w;
+            return Sticker::new(whole, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v);
+        }
+        if let Some(wall) = &ch.net {
+            let wall = wall.wall();
+            let u = u - u.floor();
+            let (o, n, x, _tv) = ch.sample(u, v);
+            let net = crate::net::Net::new(wall.clone(), (v * wall.e_s, u * wall.e_w), x, n)?;
+            let on = StickerOn::Net(net.into(), Face(ch.sample_fn.clone()));
+            let reach = 0.5 * wall.round(v * wall.e_s);
+            return Some(Sticker { anchor: (u, v), reach, o, n, x, y: cross(n, x), on });
+        }
         if let Some(bends) = &ch.bends {
             let fold = |x: f64, d: Domain| if d == Domain::Periodic { x - x.floor() } else { x };
             let (u, v) = (fold(u, ch.domain_u), fold(v, ch.domain_v));
@@ -366,7 +418,7 @@ impl Sticker {
         match &self.on {
             StickerOn::Sphere { r, .. } => w["sphere"] = serde_json::json!(r),
             StickerOn::Cone { r, dr, h, .. } => w["cone"] = serde_json::json!([r, dr, h]),
-            StickerOn::Tube(_) => {}
+            StickerOn::Tube(_) | StickerOn::Net(..) => {}
         }
         w
     }
@@ -438,6 +490,14 @@ impl Sticker {
     pub fn sample(&self, x: f64, y: f64) -> Frame4 {
         match self.on {
             StickerOn::Tube(ref t) => t.sample(x, y),
+            StickerOn::Net(ref net, ref face) => {
+                let (s, w, way) = net.walk(x, y);
+                let (e_s, e_w) = net.size();
+                let u = w / e_w;
+                let n2 = face.0(u - u.floor(), s / e_s).1;
+                let tu = norm(sub(way, mul(n2, dot(way, n2))));
+                (net.point(x, y), n2, tu, cross(n2, tu))
+            }
             StickerOn::Sphere { r, c } => {
                 let d = (x * x + y * y).sqrt();
                 if d < 1e-15 {
@@ -472,7 +532,7 @@ impl Sticker {
     pub fn locate(&self, p: V3) -> (f64, f64) {
         match self.on {
             // a point of a tube has no closed form: `find` takes the place on the wall
-            StickerOn::Tube(_) => (f64::INFINITY, 0.0),
+            StickerOn::Tube(_) | StickerOn::Net(..) => (f64::INFINITY, 0.0),
             StickerOn::Sphere { r, c } => {
                 let q = norm(sub(p, c));
                 let (a, b, h) = (dot(q, self.x), dot(q, self.y), dot(q, self.n));
@@ -503,6 +563,10 @@ impl Sticker {
                 let (s, w, _) = t.walk(x, y);
                 Place::Wall(s, w)
             }
+            StickerOn::Net(net, _) => {
+                let (s, w, _) = net.walk(x, y);
+                Place::Wall(s, w)
+            }
             _ => Place::Point(self.sample(x, y).0),
         }
     }
@@ -511,6 +575,7 @@ impl Sticker {
     pub fn find(&self, p: Place) -> (f64, f64) {
         match (&self.on, p) {
             (StickerOn::Tube(t), Place::Wall(s, w)) => t.find(s, w, true),
+            (StickerOn::Net(net, _), Place::Wall(s, w)) => net.find(s, w),
             (_, Place::Point(p)) => self.locate(p),
             _ => (f64::INFINITY, 0.0),
         }
@@ -525,6 +590,13 @@ impl Sticker {
     pub fn cells(&self, hw: f64, hh: f64, at: [f64; 3]) -> Option<serde_json::Value> {
         match &self.on {
             StickerOn::Tube(t) => Some(t.cells(hw, hh, at)),
+            StickerOn::Net(net, _) => {
+                let walk = |x: f64, y: f64| {
+                    let (s, w, _) = net.walk(x, y);
+                    (s, w)
+                };
+                Some(net.cells(crate::tube::footprint_box(walk, hw, hh, at), at))
+            }
             _ => None,
         }
     }
@@ -533,6 +605,7 @@ impl Sticker {
     pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
         match &self.on {
             StickerOn::Tube(t) => t.off_chord(pts, len),
+            StickerOn::Net(net, _) => net.off_chord(pts, len),
             _ => 0.0,
         }
     }
@@ -546,8 +619,18 @@ impl Sticker {
         }
     }
 
+    /// On a tube, the larger of its length and the way round.
+    pub fn size(&self) -> Option<f64> {
+        let (s, w) = match &self.on {
+            StickerOn::Tube(t) => t.size(),
+            StickerOn::Net(net, _) => net.size(),
+            _ => return None,
+        };
+        Some(s.max(w))
+    }
+
     pub fn is_tube(&self) -> bool {
-        matches!(self.on, StickerOn::Tube(_))
+        matches!(self.on, StickerOn::Tube(_) | StickerOn::Net(..))
     }
 
     /// Does the line to `(x, y)` stay where the map has one answer? `part` is the part of the reach
@@ -555,14 +638,17 @@ impl Sticker {
     pub fn fits(&self, x: f64, y: f64, part: f64) -> bool {
         match &self.on {
             StickerOn::Tube(t) => t.fits(x, y),
+            StickerOn::Net(net, _) => net.fits(x, y),
             _ => (x * x + y * y).sqrt() <= part * self.reach,
         }
     }
 
     /// Is `(x, y)` on the face?
     pub fn holds(&self, x: f64, y: f64) -> bool {
-        if let StickerOn::Tube(t) = &self.on {
-            return t.holds(x, y);
+        match &self.on {
+            StickerOn::Tube(t) => return t.holds(x, y),
+            StickerOn::Net(net, _) => return net.holds(x, y),
+            _ => {}
         }
         let StickerOn::Cone { r0, dr, k, s, rho0, .. } = self.on else { return true };
         let down = rho0 - s * y;
@@ -603,7 +689,7 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         domain_u: Domain::Bounded,
         domain_v: Domain::Bounded,
         flat: false,
-        seat: None,        bends: None,
+        seat: None,        bends: None,        net: None,        window: None,
     }
 }
 
@@ -1059,6 +1145,15 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let domain_v = restrict(parent.domain_v, v0, v1);
     let flat = parent.flat;
     let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
+    let window = match &parent.window {
+        _ if parent.bends.is_some() || parent.net.is_some() => Some((parent.sampler(), [u0, u1, v0, v1])),
+        Some(w) => {
+            let (whole, [a0, a1, b0, b1]) = &**w;
+            let (a, b) = (a1 - a0, b1 - b0);
+            Some((whole.sampler(), [a0 + a * u0, a0 + a * u1, b0 + b * v0, b0 + b * v1]))
+        }
+        None => None,
+    };
     let inner = parent;
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -1082,6 +1177,8 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         flat,
         seat,
         bends: None,
+        net: None,
+        window: window.map(Box::new),
     }
 }
 
@@ -1124,6 +1221,8 @@ fn side(parent: Chart, which: &str) -> Chart {
         flat,
         seat,
         bends: None,
+        net: None,
+        window: None,
     }
 }
 
@@ -1929,7 +2028,14 @@ fn tubular_on_solid(host: &Geo, facing: &str, way: Option<V3>) -> Chart {
         let mut ch = match what {
             Sides::Round(_, ch) => return Ok(*ch),
             Sides::Tube(tube) => tube.chart(),
-            Sides::Loft(base) => surface_chart(base),
+            Sides::Loft(base) => {
+                let mut ch = surface_chart(base);
+                if ch.charted {
+                    let (base, e_u) = (base.clone(), ch.e_u);
+                    ch.net = Some(crate::net::Lazy::new(move || loft_wall(&base, e_u)));
+                }
+                ch
+            }
         };
         if !ch.charted {
             return Ok(ch);
@@ -2190,7 +2296,18 @@ fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
         let o = lerp_dir(pa, pb, v);
         let (a1, b1) = walk.at((u + 1e-3).min(1.0));
         let (a0, b0) = walk.at((u - 1e-3).max(0.0));
-        let t_u = norm(sub(lerp_dir(a1, b1, v), lerp_dir(a0, b0, v)));
+        let (mut past, mut back) = (lerp_dir(a1, b1, v), lerp_dir(a0, b0, v));
+        let at = |u: f64| {
+            let (a, b) = walk.at(u);
+            lerp_dir(a, b, v)
+        };
+        let (e, f) = (sub(past, at(u + 1e-3 - 1e-7)), sub(at(u - 1e-3 + 1e-7), back));
+        let inside = (1e-3..=1.0 - 1e-3).contains(&u);
+        if inside && dot(e, f) < 0.98 * (dot(e, e) * dot(f, f)).sqrt() {
+            // near a corner of the profile: the tangent is the one of its own side
+            (past, back) = (at(u + 1e-7), at(u - 1e-7));
+        }
+        let t_u = norm(sub(past, back));
         let t_v = norm(sub(pb, pa));
         let n = norm(cross(t_u, t_v));
         (o, n, t_u, t_v)
@@ -2234,10 +2351,9 @@ fn loft_through(sections: &[Geo], curves: &[Vec<Piece>], ruled: bool) -> Chart {
     ch
 }
 
-/// `_loft_grid`: the facets of the wall of a solid loft.
-fn loft_grid(base: &Geo) -> Facets {
+/// `_loft_columns`: the `u` of each column of the facets of a solid loft.
+fn loft_columns(base: &Geo) -> Vec<f64> {
     let (row, steps) = loft::wall_outline(base).unwrap_or_default();
-    let ch = surface_chart(base);
     let pts = loft::outline_samples(&row, &steps);
     let lens: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
     let total = neumaier_sum(lens.iter().copied());
@@ -2246,11 +2362,26 @@ fn loft_grid(base: &Geo) -> Facets {
         acc += d;
         us.push(acc / total);
     }
+    us
+}
+
+/// `_loft_wall`: the facets of a solid loft with their measures, for a mark on them.
+fn loft_wall(base: &Geo, e_u: f64) -> crate::net::Wall {
+    let grid = loft_grid(base);
+    let round = || crate::vecnorm::sum(grid.at[..=grid.cols].windows(2).map(|p| dist3(p[0], p[1])));
+    let e_u = if e_u == 0.0 { round() } else { e_u };
+    let diagonal = if matches!(base, Geo::LoftN { .. }) { 1 } else { -1 };
+    crate::net::Wall::new(grid.cols, grid.at, loft_columns(base), e_u, diagonal)
+}
+
+/// `_loft_grid`: the facets of the wall of a solid loft.
+fn loft_grid(base: &Geo) -> Facets {
+    let (ch, mut us) = (surface_chart(base), loft_columns(base));
     let rows = match base {
         Geo::LoftN { curves, ruled, .. } => (curves.len() - 1) * if *ruled { 1 } else { loft::STEPS },
         _ => 1,
     };
-    let n = lens.len();
+    let n = us.len() - 1;
     us[n] = 0.0; // the seam
     let row = |i: usize| us.iter().map(move |&u| (u, i as f64 / rows as f64));
     Facets { cols: n, at: (0..=rows).flat_map(row).map(|(u, v)| ch.sample(u, v).0).collect() }

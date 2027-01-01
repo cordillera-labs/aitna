@@ -170,6 +170,11 @@ impl PartialEq for Tube {
 }
 
 impl Tube {
+    /// The length of the tube and the way round it.
+    pub fn size(&self) -> (f64, f64) {
+        (self.b.e_s, self.b.e_w)
+    }
+
     pub(crate) fn new(
         b: Rc<Bends>,
         (face, ring): (SampleFn, bool),
@@ -303,19 +308,14 @@ impl Tube {
     /// first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint itself,
     /// `s` and then `w`.
     pub fn cells(&self, hw: f64, hh: f64, [x0, y0, th]: [f64; 3]) -> serde_json::Value {
-        let (cs, sn) = (libm::cos(th), libm::sin(th));
-        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-        for i in 0..64 {
-            let k = f64::from(i % 16) / 8.0 - 1.0;
-            let (x, y) = [(k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k)][i as usize / 16];
-            let (x, y) = (x * hw, y * hh);
-            let (s, w, _) = self.walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs);
-            lo = (lo.0.min(s), lo.1.min(w));
-            hi = (hi.0.max(s), hi.1.max(w));
-        }
+        let walk = |x: f64, y: f64| {
+            let (s, w, _) = self.walk(x, y);
+            (s, w)
+        };
+        let [s0, s1, w0, w1] = footprint_box(walk, hw, hh, [x0, y0, th]);
         let b = &self.b;
         let ring = if self.ring { b.e_s } else { 0.0 };
-        let (ls, lw) = (lines(&b.ss, ring, lo.0, hi.0), lines(&b.ws, b.e_w, lo.1, hi.1));
+        let (ls, lw) = (lines(&b.ss, ring, s0, s1), lines(&b.ws, b.e_w, w0, w1));
         let nodes = || ls.iter().flat_map(|&s| lw.iter().map(move |&w| (s, w)));
         serde_json::json!({
             "s": ls,
@@ -323,10 +323,31 @@ impl Tube {
             "at": nodes().map(|(s, w)| self.at(s, w).0).collect::<Vec<_>>(),
             "xy": nodes().map(|(s, w)| self.find(s, w, false)).collect::<Vec<_>>(),
             "turn": [ring, b.e_w],
-            "box": [lo.0, hi.0, lo.1, hi.1],
+            "box": [s0, s1, w0, w1],
             "place": [x0, y0, th],
         })
     }
+}
+
+/// The `s` from and to, and the `w` from and to, of the box of a footprint. `walk` gives the place of a
+/// point of the plane.
+pub(crate) fn footprint_box(
+    walk: impl Fn(f64, f64) -> (f64, f64),
+    hw: f64,
+    hh: f64,
+    [x0, y0, th]: [f64; 3],
+) -> [f64; 4] {
+    let (cs, sn) = (libm::cos(th), libm::sin(th));
+    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for i in 0..64 {
+        let k = f64::from(i % 16) / 8.0 - 1.0;
+        let (x, y) = [(k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k)][i as usize / 16];
+        let (x, y) = (x * hw, y * hh);
+        let (s, w) = walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+        lo = (lo.0.min(s), lo.1.min(w));
+        hi = (hi.0.max(s), hi.1.max(w));
+    }
+    [lo.0, hi.0, lo.1, hi.1]
 }
 
 /// The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes on past

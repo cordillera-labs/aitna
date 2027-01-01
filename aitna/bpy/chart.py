@@ -21,6 +21,7 @@ from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
+from . import net as _net
 from .. import vocab
 from .. import frame_law as _frame_law
 
@@ -104,7 +105,8 @@ def _xform_dir(mat, d):
 
 class Chart:
     """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
-    bends = None        # how a swept tube bends (`Bends`), for `_tube_sticker`
+    bends = None        # how a swept tube bends (`Bends`), or the facets of a loft (`Wall`), for a sticker
+    window = None       # of a part of a tube: `(whole, u0, u1, v0, v1)`, for `sticker_chart`
     anchor = None       # `(u, v)` on the face, for the chart of a sticker (`sticker_chart`)
 
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
@@ -190,7 +192,8 @@ class Chart:
                      domain_u=self.domain_u, domain_v=self.domain_v,
                      flat=self.flat, seat=seat_scaled(self.seat, s),
                      seat_reason=self.seat_reason)
-        out.bends = self.bends and self.bends.scaled(s)
+        out.bends = self.bends and self.bends.transformed(mat, s)
+        out.window = self.window and (self.window[0].transformed(mat), *self.window[1:])
         return out
 
 
@@ -1849,7 +1852,7 @@ class Bends:
                 at += seglen[i] * ku
                 self.ss.append(at)
 
-    def scaled(self, k):
+    def transformed(self, _mat, k):
         """The same tube at `k` times the size."""
         out = object.__new__(Bends)
         out.E_s, out.E_w, out.closed = self.E_s * k, self.E_w * k, self.closed
@@ -1962,6 +1965,8 @@ def tubular_on_solid(ev, host, facing="outward", way=None):
     if kind == "chart":
         return what[1]
     ch = what.chart() if kind == "tube" else surface_chart(ev, what)
+    if ch.charted and kind == "loft":
+        ch.bends = _net.Lazy(lambda e_u=ch.E_u: _loft_wall(ev, what, e_u))
     if ch.charted and way is not None:
         side = _loft.side_toward(*(what.outline() if kind == "tube" else _loft_outline(what)), way)
         if isinstance(side, str):
@@ -2137,7 +2142,14 @@ def _loft_ribbon(ev, loft):
         # the tangent along the profile AT `v`, not the first profile's tangent
         a1, b1 = walk.at(min(1.0, u + 1e-3))
         a0, b0 = walk.at(max(0.0, u - 1e-3))
-        t_u = _norm(_sub(_lerp_dir(a1, b1, v), _lerp_dir(a0, b0, v)))
+        past, back = _lerp_dir(a1, b1, v), _lerp_dir(a0, b0, v)
+        e = _sub(past, _lerp_dir(*walk.at(u + 1e-3 - 1e-7), v))
+        f = _sub(_lerp_dir(*walk.at(u - 1e-3 + 1e-7), v), back)
+        if 1e-3 <= u <= 1.0 - 1e-3 and _dot(e, f) < 0.98 * math.sqrt(_dot(e, e) * _dot(f, f)):
+            # near a corner of the profile: the tangent is the one of its own side
+            past = _lerp_dir(*walk.at(u + 1e-7), v)
+            back = _lerp_dir(*walk.at(u - 1e-7), v)
+        t_u = _norm(_sub(past, back))
         t_v = _norm(_sub(pb, pa))
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
@@ -2152,18 +2164,33 @@ def _loft_ribbon(ev, loft):
 def _loft_grid(ev, loft):
     """The facets of the wall of a solid loft: `{"cols": n, "at": [...]}`. Node `i * (n + 1) + k` is
     sample `k` of row `i`."""
-    row, steps = _loft_outline(loft)
-    ch, pts = surface_chart(ev, loft), _curve.sample_pieces(row, steps)
+    ch, us = surface_chart(ev, loft), _loft_columns(loft)
+    n = len(us) - 1
+    rows = 1 if isinstance(loft, G.Loft) else \
+        (len(loft.curves) - 1) * (1 if loft.ruled else _loft.STEPS)
+    return {"cols": n,
+            "at": [ch.sample(u if k < n else 0.0, i / rows)[0]
+                   for i in range(rows + 1) for k, u in enumerate(us)]}
+
+
+def _loft_columns(loft):
+    """The `u` of each column of these facets."""
+    pts = _curve.sample_pieces(*_loft_outline(loft))
     lens = [math.dist(p, q) for p, q in zip(pts, pts[1:])]
     total, us, acc = sum(lens), [0.0], 0.0
     for d in lens:
         acc += d
         us.append(acc / total)
-    rows = 1 if isinstance(loft, G.Loft) else \
-        (len(loft.curves) - 1) * (1 if loft.ruled else _loft.STEPS)
-    return {"cols": len(lens),
-            "at": [ch.sample(u if k < len(lens) else 0.0, i / rows)[0]
-                   for i in range(rows + 1) for k, u in enumerate(us)]}
+    return us
+
+
+def _loft_wall(ev, loft, e_u):
+    """The same facets with their measures, for a mark on them (`net.Wall`)."""
+    grid = _loft_grid(ev, loft)
+    n, at = grid["cols"], grid["at"]
+    lens = [math.dist(p, q) for p, q in zip(at[:n], at[1:])]
+    us = _loft_columns(loft)
+    return _net.Wall(n, at, us, e_u or sum(lens), 1 if isinstance(loft, G.LoftN) else -1)
 
 
 def _loft_outline(loft):
@@ -2348,13 +2375,20 @@ def _subrange(parent, sub):
         s0, s1 = seat[3], seat[4]
         seat = ("revolve", seat[1], seat[2],
                 s0 + (s1 - s0) * v0, s0 + (s1 - s0) * v1)
-    return Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
-                 charted=charted, reason=reason,
-                 metric=parent.metric, metric_reason=parent.metric_reason,
-                 simply=True,
-                 domain_u=_restrict(parent.domain_u, u0, u1),
-                 domain_v=_restrict(parent.domain_v, v0, v1),
-                 flat=parent.flat, seat=seat, seat_reason=parent.seat_reason)
+    out = Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
+                charted=charted, reason=reason,
+                metric=parent.metric, metric_reason=parent.metric_reason,
+                simply=True,
+                domain_u=_restrict(parent.domain_u, u0, u1),
+                domain_v=_restrict(parent.domain_v, v0, v1),
+                flat=parent.flat, seat=seat, seat_reason=parent.seat_reason)
+    if parent.bends is not None:
+        out.window = (parent, u0, u1, v0, v1)
+    elif parent.window is not None:
+        whole, a0, a1, b0, b1 = parent.window
+        out.window = (whole, a0 + (a1 - a0) * u0, a0 + (a1 - a0) * u1,
+                      b0 + (b1 - b0) * v0, b0 + (b1 - b0) * v1)
+    return out
 
 
 def _side(parent, side):
@@ -2389,7 +2423,15 @@ def sticker_chart(ch, u, v):
     face and `ŷ = n̂ × x̂`, so a shape is never mirrored. The chart is metric, so a relief and
     a decal take it as they take a wall. `reach` is the radius of the largest disc about the
     anchor that does not meet itself, and `holds(x, y)` says if a point is on the face.
-    None for a face that has no such map yet."""
+    None for a face that has no such map yet.
+
+    A part of a tube, as one side of square tubing, takes the map of the whole tube, so a mark goes
+    on past the edge of that part."""
+    if ch.window is not None:
+        whole, u0, u1, v0, v1 = ch.window
+        return sticker_chart(whole, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
+    if isinstance(ch.bends, _net.Lazy):
+        return _net_sticker(ch, u, v)
     if ch.bends is not None:
         return _tube_sticker(ch, u, v)
     if ch.seat is None or ch.seat[0] not in ("cone", "sphere"):
@@ -2583,36 +2625,82 @@ def _tube_sticker(ch, u, v):
                     part = (px * dy - py * dx) / across
                     far = max(far, abs(1.0 - part) * math.sqrt(qx * qx + qy * qy))
         return far
-    out.off_chord = off_chord
-
-    def lines(knots, turn, lo, hi):
-        """The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes
-        on past its seam."""
-        n = len(knots) - 1
-        ks = range(-n, 2 * n + 1) if turn else range(n + 1)
-        at = [knots[k % n] + turn * (k // n) if turn else knots[k] for k in ks]
-        first = max([k for k, x in enumerate(at) if x <= lo] or [0])
-        last = min([k for k, x in enumerate(at) if x >= hi] or [len(at) - 1])
-        return at[max(0, first - 1):last + 2]
+    out.off_chord, out.size = off_chord, (B.E_s, B.E_w)
 
     def cells(hw, hh, x0, y0, th):
         """The part of the mesh below a footprint: the lines `s` and `w`, and for each node (`w`
         first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint
         itself, `s` and then `w`."""
-        cs, sn = fmath.cos(th), fmath.sin(th)
-        ss, ws = [], []
-        for i in range(64):
-            k = (i % 16) / 8.0 - 1.0
-            x, y = ((k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k))[i // 16]
-            x, y = x * hw, y * hh
-            s, w, _turn = walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs)
-            ss.append(s)
-            ws.append(w)
+        ss, ws = _footprint_places(walk, hw, hh, x0, y0, th)
         ring = B.E_s if ch.domain_v == DOMAIN_PERIODIC else 0.0
-        ls, lw = lines(B.ss, ring, min(ss), max(ss)), lines(B.ws, B.E_w, min(ws), max(ws))
+        ls, lw = _lines(B.ss, ring, min(ss), max(ss)), _lines(B.ws, B.E_w, min(ws), max(ws))
         return {"s": ls, "w": lw,
                 "at": [ch.sample(w / B.E_w, s / B.E_s)[0] for s in ls for w in lw],
                 "xy": [find((s, w), False) for s in ls for w in lw],
                 "turn": [ring, B.E_w], "box": [min(ss), max(ss), min(ws), max(ws)]}
+    out.cells = cells
+    return out
+
+
+def _lines(knots, turn, lo, hi):
+    """The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes
+    on past its seam."""
+    n = len(knots) - 1
+    ks = range(-n, 2 * n + 1) if turn else range(n + 1)
+    at = [knots[k % n] + turn * (k // n) if turn else knots[k] for k in ks]
+    first = max([k for k, x in enumerate(at) if x <= lo] or [0])
+    last = min([k for k, x in enumerate(at) if x >= hi] or [len(at) - 1])
+    return at[max(0, first - 1):last + 2]
+
+
+def _footprint_places(walk, hw, hh, x0, y0, th):
+    """The `s` and the `w` of points on the edge of the box of a footprint."""
+    cs, sn = fmath.cos(th), fmath.sin(th)
+    ss, ws = [], []
+    for i in range(64):
+        k = (i % 16) / 8.0 - 1.0
+        x, y = ((k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k))[i // 16]
+        x, y = x * hw, y * hh
+        s, w, _turn = walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs)
+        ss.append(s)
+        ws.append(w)
+    return ss, ws
+
+
+def _net_sticker(ch, u, v):
+    """`sticker_chart` of the wall of a loft: its facets laid flat about the anchor (`net.Net`)."""
+    W = ch.bends.wall()
+    u = u - math.floor(u)
+    _o, n, way, _tv = ch.sample(u, v)
+    s0, w0 = v * W.e_s, u * W.e_w
+    N = _net.Net(W, s0, w0, way, n)
+    if not N.flat:
+        return None
+
+    def smp(x, y):
+        s, w, way = N.walk(x, y)
+        p, n2, _tu, _tv = ch.sample(w / W.e_w, s / W.e_s)
+        tu = _norm(_sub(way, _mul(n2, _dot(way, n2))))
+        return (N.point(x, y), n2, tu, _cross(n2, tu))
+
+    def find(place):
+        s, w = place
+        return N.find(s, w - W.e_w * math.floor((w - w0) / W.e_w + 0.5))
+    out = Chart(smp, 1.0, 1.0, metric=True, contains=lambda _x, _y: True)
+    out.anchor, out.face, out.wire = (u, v), "tube", None
+    out.place, out.find = (lambda x, y: N.walk(x, y)[:2]), find
+    out.reach = 0.5 * W.round(s0)
+    out.fits = lambda x, y, _part=1.0: N.fits(x, y)
+    out.holds = lambda x, y: -1e-9 * W.e_s <= N.walk(x, y)[0] <= W.e_s * (1.0 + 1e-9)
+    out.off_chord, out.size = N.off_chord, (W.e_s, W.e_w)
+
+    def cells(hw, hh, x0, y0, th):
+        ss, ws = _footprint_places(N.walk, hw, hh, x0, y0, th)
+        ls, lw = _lines(W.ss, 0.0, min(ss), max(ss)), N.columns(min(ws), max(ws))
+        return {"s": ls, "w": [W.w(k) for k in lw],
+                "at": [W.node(W.ss.index(s), k) for s in ls for k in lw],
+                "xy": [N.xy.get((W.ss.index(s), k), N.FAR) for s in ls for k in lw],
+                "turn": [0.0, W.e_w], "box": [min(ss), max(ss), min(ws), max(ws)],
+                "diagonal": W.diagonal}
     out.cells = cells
     return out

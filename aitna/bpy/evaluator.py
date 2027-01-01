@@ -6963,9 +6963,10 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             R = min((r for x, y in near[::max(1, len(near) // 16)] for d in ((0.1, 0.0), (0.0, 0.1))
                      if (r := _curv_radius(ch, x, y, (d[0] * span2d, d[1] * span2d)))),
                     default=None)
-            if R and sticker.face == "tube":
+            if sticker.face == "tube" and (R or sticker.off_chord(
+                    [p for fp in fps2d for c in fp["loops"] for p in c], 0.25 * span2d) > 1e-6 * span2d):
                 # an edge of the section is no curvature: `off_chord` below measures it
-                R = max(R, 0.9 * sticker.reach / math.pi)
+                R = max(R or 0.0, 0.9 * sticker.reach / math.pi)
         else:
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
@@ -6975,6 +6976,9 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                 low = fmath.cos(math.pi / _SPH_SEG)
                 low = low * low
             sag = R * (1.0 - low)
+            if sticker is not None and sticker.face == "tube":
+                # a side that hardly bends: no facet is longer than the body
+                sag = min(sag, max(sticker.size) ** 2 / (8.0 * R))
             step = R * (TAU / (96.0 if sticker is None else 48.0))
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
@@ -6993,6 +6997,8 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             raise EvalError(
                 "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go "
                 f"round it. Make it at least {1000.0 * off / 0.9:.2f} mm deep, or move it off the edge (§3.9)")
+    maxdepth = max(abs(f["dz"]) for f in fps2d)
+    sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
     cuts = [] if region else None
     if region and sag:
         # a group with a region lifts to a wall of flat strips, and the arrangement cuts the
@@ -7015,13 +7021,15 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
                      if max(x0, y0 - k * step) < min(x1, y1 - k * step)]
 
     if sticker is not None and cuts:
-        flat = functools.lru_cache(None)(flat)
+        node = _relief_nodes(sticker, edge, (max(-f["dz"] if f["dz"] < 0.0 else sink for f in fps2d),
+                                            max(f["dz"] if f["dz"] > 0.0 else sink for f in fps2d)),
+                             [math.floor(f(v) / step - _STRIP_PHASE) for v in (xs, ys) for f in (min, max)])
 
         def lift(x, y, z):
             i, j = math.floor(x / step - _STRIP_PHASE), math.floor(y / step - _STRIP_PHASE)
             t, s = x / step - _STRIP_PHASE - i, y / step - _STRIP_PHASE - j
-            a, c = flat(edge(i), edge(j), z), flat(edge(i + 1), edge(j + 1), z)
-            b = flat(edge(i + 1), edge(j), z) if t >= s else flat(edge(i), edge(j + 1), z)
+            a, c = node(i, j, z), node(i + 1, j + 1, z)
+            b = node(i + 1, j, z) if t >= s else node(i, j + 1, z)
             hi, lo = max(t, s), min(t, s)
             return tuple(a[q] * (1.0 - hi) + b[q] * (hi - lo) + c[q] * lo for q in range(3))
     elif cuts:
@@ -7030,8 +7038,6 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             t = x / step - _STRIP_PHASE - k
             a, b = flat(edge(k), y, z), flat(edge(k + 1), y, z)
             return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
-    maxdepth = max(abs(f["dz"]) for f in fps2d)
-    sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
     raised, cut = _arrange.region_meshes(fps2d, span2d, sink, subdiv=subdiv, cuts=cuts,
                                          twin=sticker is not None)
     ix = part_ix[m0["owner"]]
@@ -7055,6 +7061,72 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         mesh = G.MeshData(verts=verts, faces=faces, spans=spans)
         geo = G.Op(op, geo, mesh)
     raw_parts[ix] = (pname, geo)
+
+
+def _relief_nodes(sticker, edge, h, box):
+    """`node(i, j, z)`: the corner of the cells of a relief at `edge(i)`, `edge(j)` of the plane of
+    the sticker, `z` off the surface. `h` is how far the relief goes below it and above it, and `box` the first and the last cell
+    in `i` and then in `j`.
+
+    Next to an edge of a body, normals square to its two sides would cross below the surface. So
+    there a corner takes the mean of the normals about it, as long as needed to stay on its own side
+    of the next one: the floor then goes round the edge in a mitre. The mean is divided by its part
+    square to the surface, so each flat side has a flat floor at the depth of the mark."""
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    @functools.lru_cache(None)
+    def at(i, j):
+        return sticker.sample(edge(i), edge(j))[:2]
+
+    @functools.lru_cache(None)
+    def mean(i, j):
+        """The mean normal between the corners `i` and `i + 1`."""
+        a, b, lo, hi = at(i, j)[1], at(i + 1, j)[1], 0.0, 1.0
+        if dot(a, b) < 0.99:                          # where between them is the edge?
+            for _ in range(30):
+                t = 0.5 * (lo + hi)
+                n = sticker.sample(edge(i + t), edge(j))[1]
+                lo, hi = (t, hi) if dot(n, a) >= dot(n, b) else (lo, t)
+        t = 0.5 * (lo + hi)
+        return [p * t + q * (1.0 - t) for p, q in zip(a, b)]
+
+    def normals(wide):
+        @functools.lru_cache(None)
+        def normal(i, j):
+            n = at(i, j)[1]
+            if not wide:
+                return n
+            near = [mean(i + q, j) for q in range(-wide, wide)]
+            m = [sum(p[z] for p in near) for z in range(3)]
+            size = max(dot(m, n), 0.2 * (2 * wide))
+            return m[0] / size, m[1] / size, m[2] / size
+        return normal
+
+    def crosses(normal):
+        """Does a corner go through the floor at a corner near it?"""
+        for j in range(box[2], box[3] + 2):
+            for i in range(box[0], box[1] + 1):
+                for to in ((i + 1, j), (i + 2, j), (i + 3, j), (i + 1, j + 1)):
+                    d = [b - a for a, b in zip(at(i, j)[0], at(*to)[0])]
+                    dn = [b - a for a, b in zip(normal(i, j), normal(*to))]
+                    slack = 0.05 * math.sqrt(dot(d, d))
+                    for n in (at(i, j)[1], at(*to)[1]):
+                        off, turn = dot(d, n), dot(dn, n)
+                        z = h[0] if off * turn > 0.0 else h[1]
+                        if z * abs(turn) > 0.95 * abs(off) + slack:
+                            return True
+        return False
+
+    wide, normal = 0, normals(0)
+    while sticker.face == "tube" and wide < 32 and crosses(normal):
+        wide = max(1, 2 * wide)
+        normal = normals(wide)
+
+    def node(i, j, z):
+        o, n = at(i, j)[0], normal(i, j)
+        return (o[0] + n[0] * z, o[1] + n[1] * z, o[2] + n[2] * z)
+    return node
 
 
 def _mark_poly_2d(m, cx, cy, frame=None):
@@ -8618,6 +8690,8 @@ def _pose_footprint(m: dict, mat: "G.Mat4") -> dict:
                         "xy": [(x * k, y * k) for x, y in c["xy"]],
                         "turn": [v * k for v in c["turn"]], "box": [v * k for v in c["box"]],
                         "place": [c["place"][0] * k, c["place"][1] * k, c["place"][2]]}
+        if "diagonal" in c:
+            out["cells"]["diagonal"] = c["diagonal"]
     if "sticker" in m:
         s, k = m["sticker"], max(su, sv)
         out["sticker"] = {**s, "o": mat.xform_point(s["o"]),
@@ -8716,6 +8790,8 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
             at = [m_i.u, m_i.v, fmath.atan2(m_i.turn[1], m_i.turn[0])]
             if c_i.face == "tube":
                 rec["cells"] = {**c_i.cells(fp["hw"], fp["hh"], *at), "place": at}
+                for key in ("walls", "side"):    # the cells say where, also past the edge of a side
+                    sel.pop(key, None)
             else:
                 rec["sticker"] = {**c_i.wire, "at": at}
         marks.append(rec)

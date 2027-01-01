@@ -17,6 +17,8 @@
 //! resolution → (raised, cut) proto-meshes. Gated by `overlap_relief_probe`
 //! (RESEARCH.md §3.9 endpoint-exact welds / 1e-7 off-line note is load-bearing).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 pub use crate::arrange::{region_meshes, Fp2d, Loops, ProtoFace, P2};
@@ -25,6 +27,7 @@ use crate::outline2::Region;
 use std::sync::Arc;
 use crate::chart::{surface_chart, Chart, Sticker};
 use crate::geo::Geo;
+use crate::shade::{dot, sub};
 use crate::vecnorm::hypot2;
 use serde_json::{json, Value};
 
@@ -984,6 +987,102 @@ pub fn no_mark_here(ch: &Chart) -> String {
 /// Chart the host surface value of a mark (`_chart.surface_chart(env, mark.host)`).
 pub fn chart_host(host: &Geo) -> Chart {
     surface_chart(host)
+}
+
+/// The corners of the cells of a relief on a sticker: the twin of `_relief_nodes`.
+///
+/// Next to an edge of a body, normals square to its two sides would cross below the surface. So there
+/// a corner takes the mean of the normals about it, as long as needed to stay on its own side of the
+/// next one: the floor then goes round the edge in a mitre. The mean is divided by its part square to
+/// the surface, so each flat side has a flat floor at the depth of the mark.
+pub(crate) struct ReliefNodes<'a> {
+    sticker: Sticker,
+    edge: Box<dyn Fn(f64) -> f64 + 'a>,
+    wide: i64,
+    /// The point and the normal of the surface at a corner.
+    face: RefCell<HashMap<(i64, i64), ([f64; 3], [f64; 3])>>,
+    /// The mean normal from a corner to the next one in `i`.
+    between: RefCell<HashMap<(i64, i64), [f64; 3]>>,
+    /// The normal that the relief takes at a corner.
+    normal: RefCell<HashMap<(i64, i64), [f64; 3]>>,
+}
+
+impl<'a> ReliefNodes<'a> {
+    /// `h` is how far the relief goes below the surface and above it, and `cells` the first and the last cell in `i`
+    /// and then in `j`.
+    pub(crate) fn new(
+        sticker: Sticker,
+        edge: Box<dyn Fn(f64) -> f64 + 'a>,
+        h: [f64; 2],
+        cells: [i64; 4],
+    ) -> ReliefNodes<'a> {
+        let mut nodes =
+            ReliefNodes { sticker, edge, wide: 0, face: RefCell::default(), between: RefCell::default(), normal: RefCell::default() };
+        while nodes.sticker.is_tube() && nodes.wide < 32 && nodes.crosses(h, cells) {
+            nodes.wide = (2 * nodes.wide).max(1);
+            nodes.normal.borrow_mut().clear();
+        }
+        nodes
+    }
+
+    fn face(&self, i: i64, j: i64) -> ([f64; 3], [f64; 3]) {
+        *self.face.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let (o, n, _, _) = self.sticker.sample((self.edge)(i as f64), (self.edge)(j as f64));
+            (o, n)
+        })
+    }
+
+    /// The mean normal between the corners `i` and `i + 1`.
+    fn mean(&self, i: i64, j: i64) -> [f64; 3] {
+        *self.between.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let (a, b) = (self.face(i, j).1, self.face(i + 1, j).1);
+            let (mut lo, mut hi) = (0.0, 1.0);
+            if dot(a, b) < 0.99 {
+                // where between them is the edge?
+                for _ in 0..30 {
+                    let t = 0.5 * (lo + hi);
+                    let n = self.sticker.sample((self.edge)(i as f64 + t), (self.edge)(j as f64)).1;
+                    (lo, hi) = if dot(n, a) >= dot(n, b) { (t, hi) } else { (lo, t) };
+                }
+            }
+            let t = 0.5 * (lo + hi);
+            std::array::from_fn(|z| a[z] * t + b[z] * (1.0 - t))
+        })
+    }
+
+    fn normal(&self, i: i64, j: i64) -> [f64; 3] {
+        *self.normal.borrow_mut().entry((i, j)).or_insert_with(|| {
+            let n = self.face(i, j).1;
+            if self.wide == 0 {
+                return n;
+            }
+            let near: Vec<_> = (-self.wide..self.wide).map(|q| self.mean(i + q, j)).collect();
+            let m: [f64; 3] = std::array::from_fn(|z| crate::vecnorm::sum(near.iter().map(|p| p[z])));
+            let size = dot(m, n).max(0.2 * (2 * self.wide) as f64);
+            m.map(|v| v / size)
+        })
+    }
+
+    /// Does a corner go through the floor at a corner near it?
+    fn crosses(&self, h: [f64; 2], [i0, i1, j0, j1]: [i64; 4]) -> bool {
+        let near = |i, j| [(i + 1, j), (i + 2, j), (i + 3, j), (i + 1, j + 1)];
+        let pair = |(i, j), (k, l)| {
+            let (a, b) = (self.face(i, j), self.face(k, l));
+            let (d, dn) = (sub(b.0, a.0), sub(self.normal(k, l), self.normal(i, j)));
+            let slack = 0.05 * dot(d, d).sqrt();
+            [a.1, b.1].iter().any(|&n| {
+                let (off, turn) = (dot(d, n), dot(dn, n));
+                let z = if off * turn > 0.0 { h[0] } else { h[1] };
+                z * turn.abs() > 0.95 * off.abs() + slack
+            })
+        };
+        (j0..=j1 + 1).any(|j| (i0..=i1).any(|i| near(i, j).into_iter().any(|to| pair((i, j), to))))
+    }
+
+    pub(crate) fn at(&self, i: i64, j: i64, z: f64) -> [f64; 3] {
+        let (o, n) = (self.face(i, j).0, self.normal(i, j));
+        [o[0] + n[0] * z, o[1] + n[1] * z, o[2] + n[2] * z]
+    }
 }
 
 #[cfg(test)]

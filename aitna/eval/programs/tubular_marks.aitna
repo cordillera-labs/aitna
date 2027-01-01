@@ -1,0 +1,33 @@
+# Marks on the sides of a body (§3.9): a decal, a raised and a cut mark on one side and over a corner. `@ center` of one
+# side is its middle. A mark over a corner folds there, and the floor of a cut goes round the corner in a mitre.
+# expect: three parts; the letter upright on the front of the tower and of the bar; the steel plates go round a corner.
+# tags: tubular, decal, emboss, engrave, loft, extrude
+# camera: (1, -1.6, 0.9)
+tubular_marks = shape {
+  let red: Material = material(base_colour: (0.80, 0.10, 0.08), roughness: 0.4)
+  let cream: Material = material(base_colour: (0.90, 0.86, 0.74), roughness: 0.6)
+  let steel: Material = material(base_colour: (0.45, 0.48, 0.52), metallic: 0.8, roughness: 0.35)
+  let letter: Surface = (quad(0.03, 0.12) |> move((-0.03, 0, 0))) ∪ (quad(0.09, 0.03) |> move((0, 0.045, 0))) ∪ (quad(0.06, 0.03) |> move((-0.01, 0, 0)))
+
+  part tower = loft([quad(0.4, 0.3), quad(0.25, 0.18) |> move((0, 0, 0.34))])
+  finish tower with: cream
+  surface tower_front = tubular(direction: (0, -1, 0)) on tower
+  surface tower_f = letter on tower_front @ center
+  finish tower_f with: red
+  surface tower_plate = quad(0.12, 0.05) on (tubular on tower) @ (28.57%, 75%)
+  engrave tower_plate depth: 0.012 with: steel
+
+  part bar = extrude(quad(0.2, 0.2), 0.5) |> rotz(20°) |> move((0.45, 0, 0))
+  finish bar with: cream
+  surface bar_f = letter on (tubular(direction: (0, -1, 0)) on bar) @ center
+  emboss bar_f depth: 0.01 with: red
+  surface bar_plate = quad(0.12, 0.05) on (tubular on bar) @ (25%, 80%)
+  emboss bar_plate depth: 0.01 with: steel
+  surface bar_band = disc(0.03) on (tubular on bar) @ (25%, 20%)
+  finish bar_band with: steel
+
+  part cup = loft(disc(0.1), disc(0.16) |> move((0, 0, 0.3))) |> move((0.9, 0, 0))
+  finish cup with: cream
+  surface cup_row = linear(count: 8, spread: 0%..87.5%) on (tubular on cup) of { disc(0.03) }
+  finish cup_row with: red
+}
