@@ -31,7 +31,7 @@
     "fender": {
       "slots": [
         {
-          "area": 1.77209492,
+          "area": 1.77209493,
           "area_fraction": 1.0,
           "name": "galvanised",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.77209492
+      "total_area": 1.77209493
     },
     "float_drum": {
       "slots": [

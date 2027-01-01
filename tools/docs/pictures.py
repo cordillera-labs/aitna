@@ -96,7 +96,7 @@ def make(pages, work):
     for p in pages:
         name, job = p.picture.stem, shot(p)
         program = P.write(work / name, "program.aitna", p.program, p.files)
-        export(cli, program, work / f"{name}.glb", "--texture-size", "2048")
+        export(cli, program, work / f"{name}.glb", "--max-texture-size", "2048")
         # the pieces of a `break` are in the file beside the model
         job = {**job, "glb": str(work / f"{name}{'.pieces' if 'apart' in job else ''}.glb")}
         if "frames" in job:      # one half of the frames for each of the two Blender processes

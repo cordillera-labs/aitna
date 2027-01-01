@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "plinth",
+    "shaft"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/candy_column.aitna",
+  "shape": "candy_column",
+  "tier": "animation"
+}

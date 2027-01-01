@@ -413,7 +413,7 @@ test("source and structure panes use the IDE dark scrollbar palette",
     for (const [pane, style] of Object.entries(styles)) {
       assert.equal(style.colorScheme, "dark", `${pane} pane did not request dark controls`);
       assert.equal(style.scrollbarWidth, "thin", `${pane} pane scrollbar is not theme-sized`);
-      assert.match(style.scrollbarColor, /rgb\(38, 50, 66\).*rgb\(11, 14, 19\)/,
+      assert.match(style.scrollbarColor, /rgb\(43, 52, 58\).*rgb\(11, 14, 16\)/,
         `${pane} pane uses ${style.scrollbarColor}`);
     }
   });
@@ -468,7 +468,7 @@ const reviewed = (page, tier) => page.waitForFunction((want) => {
 // The motion check of these three rings takes many seconds. A review that is stopped in it keeps the rows of the model at
 // rest, and the agent does not wait for the end.
 test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, async (t) => {
-  const LEFT = [["W-CLASH", "unfinished"]];
+  const LEFT = [["W-FRAME-JUMP", "unfinished"], ["W-CLASH", "unfinished"]];
   const page = await harness.newPage(t);
   await openModel(page, "crowd", CROWD);
   await page.click("#settings-menu > summary");
@@ -499,7 +499,7 @@ test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, asy
   await page.waitForFunction(() => window.__ideTest.getState().coreReview?.state === "done");
   const stopped = await state();
   assert.deepEqual([stopped.floats, stopped.left, stopped.pill],
-    [[["stray"]], LEFT, "⚠ 1 check incomplete"]);
+    [[["stray"]], LEFT, "⚠ 2 checks incomplete"]);
   assert.match(stopped.says, /stopped by hand/);
 });
 
@@ -569,6 +569,31 @@ test("a new design gets its review while a channel of the old one plays", { time
       .some((a) => a.code === "W-FLOAT" && a.parts.includes(`stray_${n}`)), k, { timeout: 30_000 });
   }
 });
+
+// A change of the level drops the rows on screen and starts a build that brings new ones. A build of an edit replaces that
+// build, and it finds its model on screen already. The pill then said nothing and the list was empty, as for a clean model.
+for (const [says, showsFirst] of [["", false], [", also of a model that a channel showed first", true]]) {
+  test(`an edit beside a change of the level keeps the review${says}`, { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openModel(page, "hinge", CLASHING_HINGE);
+    await reviewed(page, "standard");
+    await page.evaluate(async ([text, first]) => {
+      const ide = window.__ideTest;
+      if (first) {
+        ide.setSource(text);
+        await ide.rebuildChannelTest();
+      }
+      const level = document.querySelector("#lint-tier-select");
+      level.value = "animation";
+      level.dispatchEvent(new Event("change", { bubbles: true }));
+      await ide.setParamTest("swing", 0);      // the build of the edit, before the build of the level has an answer
+    }, [CLASHING_HINGE.replace("(0.1, 0.1, 0.6)", "(0.1, 0.1, 0.5)"), showsFirst]);
+    await reviewed(page, "animation");
+    const { review, pillReview } = await page.evaluate(() => window.__ideTest.getState());
+    assert.deepEqual(review?.advisories.filter((a) => a.code === "W-CLASH").map((a) => a.parts), [["arm", "post"]]);
+    assert.equal(pillReview, "");
+  });
+}
 
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {

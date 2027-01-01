@@ -31,7 +31,7 @@ seated_parts = shape {
 ![A grey block with a post on its top and a knob on its front, and a small orange lamp on the wall of the post](../images/place-on-a-face.webp)
 
 <!-- signature planar -->
-`planar(normal: (0, 0, 1)) on s`. Names: `normal:` `facing:`.
+`planar(normal: (0, 0, 1)) on s`. Names: `normal:`.
 <!-- end -->
 <!-- signature cap -->
 `cap(at: end) on s`. Names: `at:`.

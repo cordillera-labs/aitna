@@ -245,7 +245,7 @@
     "left__thigh": {
       "slots": [
         {
-          "area": 0.0720000133,
+          "area": 0.0676000115,
           "area_fraction": 1.0,
           "name": "steel.006",
           "pbr": {
@@ -265,12 +265,12 @@
           }
         }
       ],
-      "total_area": 0.0720000133
+      "total_area": 0.0676000115
     },
     "ram": {
       "slots": [
         {
-          "area": 0.0621470367,
+          "area": 0.028242053,
           "area_fraction": 1.0,
           "name": "steel.008",
           "pbr": {
@@ -290,7 +290,7 @@
           }
         }
       ],
-      "total_area": 0.0621470367
+      "total_area": 0.028242053
     },
     "right__shin": {
       "slots": [
@@ -320,7 +320,7 @@
     "right__thigh": {
       "slots": [
         {
-          "area": 0.0720000133,
+          "area": 0.0676000115,
           "area_fraction": 1.0,
           "name": "steel.007",
           "pbr": {
@@ -340,7 +340,7 @@
           }
         }
       ],
-      "total_area": 0.0720000133
+      "total_area": 0.0676000115
     },
     "vane": {
       "slots": [

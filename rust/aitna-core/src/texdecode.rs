@@ -340,6 +340,8 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Sequence { .. } => {}
+            StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {} // a number, or the name of an option
             StmtKind::Break { subject, fracture } => {
                 self.expr(subject, scopes);
                 self.expr(fracture, scopes);

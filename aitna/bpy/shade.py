@@ -116,6 +116,14 @@ class NormalField:
         if any(dot(q, f) <= _FLAT for q in n):
             self.patches.append((tuple(tuple(q) for q in p), tuple(n), piece))
 
+    def push_known(self, p, n):
+        """Record one face whose normals are known, with their side (`shade.rs::record_known`). A
+        facet with almost no height keeps them, because its own normal is a rounding."""
+        for t in split(p):
+            q = [p[i] for i in t]
+            if face_normal(q) != _ZERO:
+                self.patches.append((tuple(tuple(x) for x in q), tuple(unit(n[i]) for i in t), "fill"))
+
     def push_poly(self, p, n, piece="wall"):
         """Record one polygon, as the triangles of the shared split."""
         for i, j, k in split(p):
@@ -485,10 +493,13 @@ def bevel_field(field, src, dst, segs, flat=False, cut=None):
     does not say which faces it made, so a face of the result that lies in a face of the
     source is a source face, pulled in, and each other face is new. `src` and `dst` are
     `(co, idx)`. `cut` is the `sheet.Cut` that made `dst`, when it is not from Blender: it
-    knows its faces."""
+    knows its faces, and in `known` the normals of the faces of a ball that runs over a rim."""
     out = NormalField()
     out.patches = list(field.patches)
     flat = flat or segs == 1
+    known = cut.known if cut is not None else {}
+    for fi in sorted(known):
+        out.push_known([dst[0][i] for i in dst[1][fi]], known[fi])
     if flat and not field.patches:
         return out
     (sco, sidx), (dco, didx) = src, dst
@@ -582,7 +593,7 @@ def bevel_field(field, src, dst, segs, flat=False, cut=None):
         way.update(dict.fromkeys(chain, unit(sub(dco[w], dco[v]))))
     fan = {}
     for fi, p in enumerate(didx):
-        if not is_old[fi] and not _no_width(polys[fi], thin):    # else it is a rounding
+        if not is_old[fi] and fi not in known and not _no_width(polys[fi], thin):    # else it is a rounding
             for k, v in enumerate(p):
                 fan.setdefault(v, []).append(
                     (way.get(fi), muls(geo[fi], _corner_angle(polys[fi], k))))
@@ -600,7 +611,7 @@ def bevel_field(field, src, dst, segs, flat=False, cut=None):
         return v
 
     for fi, p in enumerate(didx):
-        if not is_old[fi] and fi not in way:
+        if not is_old[fi] and fi not in way and fi not in known:
             r = [root(v) for v in p]
             patch.update(dict.fromkeys(r, min(r)))
     # the rim of each fill: the vertices that a strip also has, with their normals
@@ -611,7 +622,7 @@ def bevel_field(field, src, dst, segs, flat=False, cut=None):
             rim.setdefault(root(v), []).append((dco[v], n))
     balls = {r: _corner_ball(pn) for r, pn in rim.items()}
     for fi, p in enumerate(didx):
-        if is_old[fi]:
+        if is_old[fi] or fi in known:
             continue
         ball = None if fi in way else balls.get(root(p[0]))
         if ball:

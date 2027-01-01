@@ -21,7 +21,7 @@
     "perch",
     "post"
   ],
-  "pieces": 5,
+  "pieces": 4,
   "rel": "aitna/eval/programs/seat_inset_probe.aitna",
   "shape": "seat_inset_probe",
   "tier": "standard"

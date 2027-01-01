@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "arm__base"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "arm__base",
+    "arm__tip",
+    "cap",
+    "far",
+    "flag",
+    "post"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/two_drivers_probe.aitna",
+  "shape": "two_drivers_probe",
+  "tier": "animation"
+}

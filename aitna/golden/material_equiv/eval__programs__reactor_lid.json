@@ -6,7 +6,7 @@
     "handwheel": {
       "slots": [
         {
-          "area": 0.259907251,
+          "area": 0.259907252,
           "area_fraction": 1.0,
           "name": "wheel_metal",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.259907251
+      "total_area": 0.259907252
     },
     "stem": {
       "slots": [

@@ -4,6 +4,8 @@
       "code": "I-LOOSE",
       "parts": [
         "bore_pads__0__body",
+        "bore_pads__1__body",
+        "bore_pads__2__body",
         "wall"
       ],
       "suppressed": false
@@ -13,22 +15,6 @@
       "parts": [
         "bore_pads__1__body",
         "bore_pads__2__body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pads__1__body",
-        "wall"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pads__2__body",
-        "wall"
       ],
       "suppressed": false
     },

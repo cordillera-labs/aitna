@@ -104,8 +104,8 @@
         0.0199999996
       ],
       "closed": false,
-      "components": 31,
-      "euler": 83,
+      "components": 23,
+      "euler": 52,
       "genus": null,
       "probe_box": [
         -0.408965788,
@@ -181,9 +181,9 @@
         0.110121677,
         0.0582390997
       ],
-      "ref_tris": 13562,
-      "ref_verts": 6829,
-      "volume": 0.0086835451
+      "ref_tris": 13722,
+      "ref_verts": 6893,
+      "volume": 0.0086680662
     }
   },
   "shape": "table_top"

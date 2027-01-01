@@ -1,0 +1,25 @@
+import std "materials" as mat
+
+cutting_board_maple = shape {
+  let board_length: distance = 0.45
+  let board_width: distance = 0.28
+  let board_thickness: distance = 0.025
+  let end_piece_width: distance = 0.05
+  let middle_length: distance = board_length - 2 * end_piece_width
+  let strip_width: distance = board_width / 5
+  let end_x: distance = middle_length / 2 + end_piece_width / 2
+
+  let strip: Solid = cube((middle_length, strip_width, board_thickness))
+  let end_piece: Solid = cube((end_piece_width, board_width, board_thickness))
+
+  part strip_1 = strip |> move((0, -2 * strip_width, board_thickness / 2))
+  part strip_2 = strip |> move((0, -strip_width, board_thickness / 2))
+  part strip_3 = strip |> move((0, 0, board_thickness / 2))
+  part strip_4 = strip |> move((0, strip_width, board_thickness / 2))
+  part strip_5 = strip |> move((0, 2 * strip_width, board_thickness / 2))
+  part end_near = end_piece |> move((end_x, 0, board_thickness / 2))
+  part end_far = end_piece |> move((-end_x, 0, board_thickness / 2))
+
+  finish [strip_1, strip_2, strip_3, strip_4, strip_5] with: mat.maple
+  finish [end_near, end_far] with: mat.maple(mat.along_y)
+}

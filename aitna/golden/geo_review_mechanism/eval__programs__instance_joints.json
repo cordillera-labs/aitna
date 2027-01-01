@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "I-REACH",
+      "parts": [],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "cranes__0__foot",
+    "cranes__0__unit__beam",
+    "cranes__0__unit__post",
+    "cranes__0__unit__tool",
+    "cranes__1__foot",
+    "cranes__1__unit__beam",
+    "cranes__1__unit__post",
+    "cranes__1__unit__tool",
+    "left__beam",
+    "left__post",
+    "left__tool",
+    "right__beam",
+    "right__post",
+    "right__tool"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/instance_joints.aitna",
+  "shape": "instance_joints",
+  "tier": "mechanism"
+}

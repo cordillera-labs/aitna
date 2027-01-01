@@ -1,0 +1,33 @@
+# A twisted stone column on a square plinth.
+# The square section tapers from 30 cm to 18 cm and turns two full times.
+candy_column = shape {
+  let column_height: Distance = 2.4
+  let bottom_width: Distance = 0.3
+  let top_width: Distance = 0.18
+  let turn_count = 2
+  let plinth_width: Distance = 0.5
+  let plinth_height: Distance = 0.2
+
+  # The fraction of the bottom width that the section loses at the top.
+  let taper = 1 - top_width / bottom_width
+
+  # The plinth stands on the ground.
+  part plinth = box((-plinth_width/2, -plinth_width/2, 0),
+                    (plinth_width/2, plinth_width/2, plinth_height))
+                |> bevel(0.015)
+
+  # The rail starts on the top face of the plinth.
+  let spine: Path = segment((0, 0, plinth_height), (0, 0, plinth_height + column_height))
+
+  # `s` is 0 at the bottom and 1 at the top. The scale comes before the turn.
+  part column = sweep({ s -> quad(bottom_width, bottom_width)
+                             |> scale(1 - taper * s)
+                             |> rotz(turn_count * tau * s) }) along spine
+
+  let stone: Material = material(
+    base_colour: texture(pattern:noise, pitch:0.04, colours:[(0.42, 0.39, 0.34), (0.56, 0.52, 0.45)]),
+    roughness: 0.85,
+    normal: texture(pattern:noise, pitch:0.02, range:(0, 0.6)))
+
+  finish all with:stone
+}

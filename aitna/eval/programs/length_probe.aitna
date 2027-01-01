@@ -1,0 +1,39 @@
+# The arc length of each kind of path. The X size of each block is one length; the answers are in
+# `length_probe` of `rust/aitna-core/tests/eval_geo.rs`.
+length_probe = shape {
+  let r: Scalar = 0.5
+  let bow: Path = arc((0, 0, 0), r, 0, pi)
+  let helix: Path = catmull([(1, 0, 0), (0, 1, 0.25), (-1, 0, 0.5), (0, -1, 0.75), (1, 0, 1)])
+  let wiggle: Path = catmull([(0, 0, 0), (1, 2, 0), (2, -1, 1), (3, 2, 0), (1, 1, 3)])
+  let loop: Path = catmull([(0, 0, 0), (1, 0.2, 0), (1.1, 1, 0.3), (0, 0, 0)])
+  let bent: Path = elbow(from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.3)
+  let sharp: Path = catmull([(0, 0, 0), (1, 0, 0), (1, 0.001, 0), (0, 0, 0)])
+  let s: Solid = cube((2, 1, 0.5)) |> rotz(20°) |> move((3, 0, 0))
+  let top: Surface = planar(normal: (0, 0, 1)) on s
+  let front: Surface = planar(normal: (0, -1, 0)) on s
+  let c: Solid = cyl(0.25, 1)
+  let edge: Path = (∂ top) ∩ (∂ front)
+  fn slab(i: index, l: distance): Solid = cube((l, 1, 1)) |> move((0, 0, 2 * i))
+
+  part a01 = slab(0, length(segment((0, 0, 0), (3, 4, 0))))
+  part a02 = slab(1, length(circle(r)))
+  part a03 = slab(2, length(bow))
+  part a04 = slab(3, length(polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)])))
+  part a05 = slab(4, length(helix))
+  part a06 = slab(5, length(wiggle))
+  part a07 = slab(6, length(loop))
+  part a08 = slab(7, length(bent))
+  part a09 = slab(8, length(sharp))
+  part a10 = slab(9, length(wiggle |> rotx(0.4) |> move((1, 2, 3))))
+  part a11 = slab(10, length(wiggle |> scale(2)))
+  part a12 = slab(11, length(circle(1) |> scale((10, 1, 1))))
+  part a13 = slab(12, length(wiggle |> scale((-1, 1, 1))))
+  part a14 = slab(13, length(edge))
+  part a15 = slab(14, length(∂ top))
+  part a16 = slab(15, length(∂ (planar(normal: (0, 0, 1)) on c)))
+  part a17 = slab(16, length(∂ quad(2, 1)))
+  part a18 = slab(17, length(∂ polygon([(0, 0), (3, 0), (3, 4)])))
+  part a19 = slab(18, length(∂ (quad(1, 2) |> round(0.1))))
+  part a20 = slab(19, length(path(axis(segment((0, 0, 0), (0, 0, 2))))))
+  part a21 = slab(20, length(edge @ 25%..75%))
+}

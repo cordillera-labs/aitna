@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0101242,
+      "depth": 0.0102069,
       "parts": [
         "left_arm",
         "right_arm"

@@ -168,7 +168,8 @@ def render_one(source: Path, args, cli_fingerprint: str, renderer_fingerprint: s
         if args.target:
             command.extend(["--target",args.target])
         if args.texture_size is not None:
-            command.extend(["--texture-size",args.texture_size])
+            if args.texture_size != "auto":
+                command.extend(["--max-texture-size",args.texture_size])
         review_json=run(command,timeout=180,cwd=source.parent)
         review=json.loads(review_json)
         if review.get("error") or not review.get("parts"):
@@ -244,7 +245,7 @@ def main(argv=None):
     parser.add_argument("--size",type=int,default=512,help="Pixels per rendered view (128..4096)")
     parser.add_argument("--target",default=None,help="Optional Aitna GLB target profile")
     parser.add_argument("--texture-size",choices=["auto","256","512","1024","2048"],default=None,
-                        help="Procedural GLB bake resolution (requires Aitna CLI with --texture-size)")
+                        help="Largest side of a baked texture (the CLI's --max-texture-size)")
     parser.add_argument("--force",action="store_true",help="Disable export/render caches")
     parser.add_argument("--watch",action="store_true",help="Re-render when a source file changes; Ctrl-C to stop")
     args=parser.parse_args(argv)

@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+aitna-measure = { path = "../aitna-measure" }
 # libm is REQUIRED: it is the ONE normative implementation of the transcendental
 # functions the geometry uses (DECISIONS, ruling Q-e). `f64::sin` and its
 # siblings call the PLATFORM libm, which differs between glibc, musl and the
