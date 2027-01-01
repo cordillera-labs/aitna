@@ -1013,6 +1013,10 @@ the node.
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
 folds through itself is REFUSED, not healed").
 
+**Built in part 2027-01-01:** where parts of the tube that are not neighbours on the rail overlap, the
+sweep is their union (`DECISIONS.md`, "A `sweep` denotes the region that its profile covers"). This entry
+keeps the other case, a profile that is wider than its bend.
+
 A tube whose profile is wider than its bend has a defensible denotation the
 refusal does not give it: the VOLUME the profile sweeps. It is continuous in
 the parameters — the shape keeps changing smoothly as the bend tightens past

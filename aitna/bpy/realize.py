@@ -641,10 +641,14 @@ def _face_triangles(f):
     """The triangles of one bmesh face as position triples, by the shared rule
     (`realize.rs::triangulate`)."""
     p = [v.co.copy() for v in f.verts]
-    if len(p) == 4:
-        if _quad_folds(p):
-            return [[p[0], p[1], p[3]], [p[1], p[2], p[3]]]
-    return [[p[0], p[k], p[k + 1]] for k in range(1, len(p) - 1)]
+    return [[p[k] for k in t] for t in _face_corners(f)]
+
+
+def _face_corners(f):
+    """The triangles of `_face_triangles`, as numbers of corners of the face."""
+    if len(f.verts) == 4 and _quad_folds([v.co for v in f.verts]):
+        return [(0, 1, 3), (1, 2, 3)]
+    return [(0, k, k + 1) for k in range(1, len(f.verts) - 1)]
 
 
 def _extrude_wall(prof_geo, height, mat):
@@ -796,8 +800,9 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
     along the rail; closed loops wrap and cap, open chains neither (see
     _profile_section).
 
-    `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
-    false for an `Edges` rail — an edge trace is decoration, not an operand.
+    With `check`, a tube whose wall passes through itself is the region that it covers, or a
+    refusal (`_covered`). It is false for an `Edges` rail — an edge trace is decoration, not an
+    operand.
 
     `field` receives the wall's normals. `rail_sides` holds the rail's step tangents.
     `up` is the `up:` of the sweep (`frame_law.axes_up`), and `start` the exact direction of a
@@ -833,30 +838,39 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
         acc += s; u_ring.append(acc / total)
     nsec = max(len(verts2d), 1)
     uv = bm.loops.layers.uv.new("UVMap")
+    ends, of_loop = [], []
     for si, i in enumerate(span):            # side walls: bridge each loop
         a, b = rings[i], rings[(i + 1) % n]
         ui, uj = u_ring[si], u_ring[si + 1]
-        for loop, closed in loops:
+        for li, (loop, closed) in enumerate(loops):
             L = len(loop)
             for k in (range(L) if closed else range(L - 1)):
                 p, q = loop[k], loop[(k + 1) % L]
                 f = bm.faces.new([a[p], a[q], b[q], b[p]])
+                of_loop.append(li)
                 vp, vq = p / nsec, q / nsec
                 for lp, (uu, vv) in zip(f.loops, ((ui, vp), (ui, vq), (uj, vq), (uj, vp))):
                     lp[uv].uv = (uu, vv)
+        ends.append(len(of_loop))
     if field is not None:
         _sweep_field(field, rings, frames, loops, sides,
                      rail_sides or _shade.path_sides([], [tuple(p) for p in rail_pts]),
                      rail_closed)
-    # The refusal is decided HERE, on the wall faces alone and before the caps join
-    # them — see `_check_walls` for why the caps must stay out of it.
     if check and faces:
-        _check_walls(bm, pts)
+        at = [[tuple(v.co) for v in ring] for ring in rings]
+        wrap = [0] * rail_closed
+        region = _covered(bm, ends, faces, lambda r: rings[r % n], rail_closed,
+                          lambda: _law.folds([frames[i] for i in [*range(n), *wrap]],
+                                             [at[i] for i in [*range(n), *wrap]], loops), pts)
+        if region is not None:
+            return region
     if not rail_closed:
         for f in faces:                      # caps: closed sections only, OPEN rail only
             bm.faces.new([rings[0][vid] for vid in reversed(f)])
             bm.faces.new([rings[-1][vid] for vid in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if rail_closed and faces:
+        _turn_holes(bm, of_loop, _law.holes(verts2d, loops))
     bm.normal_update()
     return bm
 
@@ -899,9 +913,11 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
         d = wall.along(r, end, p)
         return _shade.cross(_shade.add(_shade.muls(u, x), _shade.muls(v, y)), d)
 
+    if closed:
+        bv.append([bv[0][to[p]] for p in range(len(verts2d))])
+    ends, of_loop = [], []
     for r in range(last):
-        a = bv[r]
-        b = [bv[0][to[p]] for p in range(len(verts2d))] if closed and r + 1 == last else bv[r + 1]
+        a, b = bv[r], bv[r + 1]
         for li, (loop, wraps) in enumerate(loops):
             for k in range(len(loop) if wraps else len(loop) - 1):
                 p, q = loop[k], loop[(k + 1) % len(loop)]
@@ -917,12 +933,19 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
                         del norms[other]
                     del corner[other]
                 f = bm.faces.new([c[0] for c in corner])
+                of_loop.append(li)
                 for lp, (_, i, _, c) in zip(f.loops, corner):
                     lp[uv].uv = (rows[i][0], v_of[c])
                 if norms:
                     field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
+        ends.append(len(of_loop))
     if faces:
-        _check_walls(bm, rail_pts, _law.folds(poses, rings, loops))
+        if _law.folds(poses, rings, loops):
+            _refuse_fold(rail_pts)
+        region = _covered(bm, ends, faces, lambda r: bv[r] if rows[r][1] else None, closed,
+                          lambda: False, rail_pts)
+        if region is not None:
+            return region
     if not closed:
         for f in faces:
             if rows[0][1]:
@@ -931,6 +954,8 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
                 bm.faces.new([bv[-1][i] for i in f])
     if all(wraps for _, wraps in loops):      # a ribbon keeps the front of its construction
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if closed and faces:
+            _turn_holes(bm, of_loop, _law.holes(verts2d, loops))
     bm.normal_update()
     return bm
 
@@ -1002,26 +1027,23 @@ def _tri_crosses(p, q, touch=0.0):
     return edge_through(p, q) or edge_through(q, p)
 
 
-def _walls_self_cross(bm, seams=False, touch=0.0):
-    """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
-    only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
-    tube that merely touches itself is not a crossing. Each quad splits exactly as the
-    Rust port splits it (`_face_triangles`), so both sides decide the same triangles.
-    `seams` takes the vertices at one position as ONE vertex, so that the two sides of a
-    seam are neighbours (AF-280; `csg.rs::self_crosses_at_seams`)."""
+def _crossing_faces(bm, seams=False, touch=0.0):
+    """The pairs of faces `(i, j)`, `i < j`, that cross. The BVH self-overlap is the BROADPHASE
+    only: the exact `_tri_crosses` predicate decides each pair that it reports, so a tube that
+    merely touches itself is not a crossing. Each quad splits exactly as the Rust port splits it
+    (`_face_triangles`), so both sides decide the same triangles. `seams` takes the vertices at one
+    position as ONE vertex, so that the two sides of a seam are neighbours (AF-280;
+    `csg.rs::self_crosses_at_seams`)."""
     bm.faces.ensure_lookup_table()
     if len(bm.faces) < 4:
-        return False
+        return
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
     fan = [_face_triangles(f) for f in bm.faces]
     fv = [{tuple(v.co) if seams else v for v in f.verts} for f in bm.faces]
     for i, j in tree.overlap(tree):
-        if i >= j or (fv[i] & fv[j]):
-            continue
-        if any(_tri_crosses(a, b, touch) for a in fan[i] for b in fan[j]):
-            return True
-    return False
+        if i < j and not fv[i] & fv[j] and any(_tri_crosses(a, b, touch) for a in fan[i] for b in fan[j]):
+            yield i, j
 
 
 def _min_turn_radius(pts):
@@ -1088,33 +1110,101 @@ def _bent(obj, field, rail, at):
     return out, own
 
 
-def _check_walls(bm, rail_pts=(), folded=False):
-    """REFUSE a swept tube whose WALL folds through itself, and say why.
+def _covered(bm, ends, caps, ring, closed, folds, rail_pts):
+    """A tube whose WALL passes through itself denotes the region that the profile covers
+    (`realize.rs::covered`, DECISIONS "A `sweep` denotes the region that its profile covers").
+    Return that region as a new bmesh, or None when no wall crosses: the one lofted skin is then
+    that region.
 
-    When the rail's turn radius drops below the profile's, the inner wall sweeps past the
-    centreline and the lofted skin self-intersects. Such a skin is not a Solid: it bounds
-    no well-defined volume, every downstream boolean reads a wrong divergence integral,
-    and the Rust kernel refuses it as an operand outright. Aitna therefore refuses it
-    HERE, at the sweep that caused it, rather than three constructs later at the union
-    that consumed it.
+    - Steps that are not neighbours cross: a coil with a small pitch, or a knot. The rail is cut
+      into runs in which nothing crosses, and the closed tubes of the runs are united.
+    - Neighbour steps cross, or a section goes back along the rail (`folds()`): the profile is wider
+      than the bend. The tube of one step is inside out there, so no union of steps exists, and the
+      realizer REFUSES the sweep.
 
-    `bm` carries the WALL faces ONLY, and the caller applies the test only to a sweep that
-    HAS end caps — a closed section, so a Solid. Both restrictions are load-bearing. An
-    open ribbon bounds no volume, so it cannot fold through itself in this sense. And a
-    cap lies in the plane of its own boundary ring only up to rounding, so an exact
-    predicate reads that rounding as a strict sign change and reports a crossing that is
-    not there — measured on `guard_rail::beam`, where the wall is clean and only the
-    end cap "crossed" it. Blender's f32 mesh storage rounds the same coordinates flat,
-    which is why the two backends disagreed until the caps came out of the test.
-
-    This replaces a voxel REMESH that used to "heal" the skin into an outer hull. That
-    heal was not a denotation: its voxel size was read off the object's own bounding box,
-    so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
-    grid, and on this corpus it returned a mesh that was not even watertight. A form the
-    author cannot predict from the program is worse than a refusal the author can fix."""
+    `bm` carries the WALL faces ONLY, and `ends` the count of faces up to the end of each step.
+    `ring(r)` gives the vertices of the section `r`, or None where the section is one point. The
+    caller asks only for a section that HAS end caps, because an open ribbon bounds no volume. The
+    caps are not in the test: a cap lies in the plane of its own ring only up to rounding, and the
+    exact predicate reads that rounding as a crossing (`guard_rail::beam`)."""
     size = max((abs(x) for v in bm.verts for x in v.co), default=0.0)
-    if not (folded or _walls_self_cross(bm, touch=_TOUCH_REL * size)):
-        return
+    step, n = [i for i, (a, b) in enumerate(zip([0, *ends], ends)) for _ in range(a, b)], len(ends)
+    crossed = {(min(step[i], step[j]), max(step[i], step[j]))
+               for i, j in _crossing_faces(bm, touch=_TOUCH_REL * size)}
+    if not crossed:
+        return None
+    if any(j - i < 2 or closed and j - i == n - 1 for i, j in crossed) or folds():
+        _refuse_fold(rail_pts)
+    bm.faces.ensure_lookup_table()
+    pieces = []
+    for start, end in _law.runs(crossed, n):
+        piece, own = bmesh.new(), {}
+        uv, uv_of = piece.loops.layers.uv.new("UVMap"), bm.loops.layers.uv["UVMap"]
+
+        def face(verts):
+            return piece.faces.new([own.get(v) or own.setdefault(v, piece.verts.new(v.co)) for v in verts])
+        for f in bm.faces[ends[start - 1] if start else 0:ends[end - 1]]:
+            for tri in _face_corners(f):
+                for a, b in zip(tri, face([f.loops[k].vert for k in tri]).loops):
+                    b[uv].uv = f.loops[a][uv_of].uv
+        for cap in caps:
+            if (r := ring(start)) is not None:
+                face([r[i] for i in reversed(cap)])
+            if (r := ring(end)) is not None:
+                face([r[i] for i in cap])
+        bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
+        pieces.append(_obj_from_bm(piece, "sweep_run"))
+    whole = _union_closed(pieces)
+    out = bmesh.new()
+    out.from_mesh(whole.data)
+    bpy.data.objects.remove(whole, do_unlink=True)
+    bm.free()
+    _drop_scraps(out, _TOUCH_REL * size)
+    return out
+
+
+def _drop_scraps(bm, thin):
+    """Remove the closed surfaces that are thinner than `thin` (`csg.rs::without_scraps`). Where two
+    sections lie almost in one plane, the union leaves such a sheet inside the solid. The mean
+    thickness of a closed surface is `2·|volume| / area`."""
+    for faces in _face_islands(bm):
+        volume, area = 0.0, 0.0
+        o = tuple(faces[0].verts[0].co)
+        for a, b, c in (t for f in faces for t in _face_triangles(f)):
+            a, b, c = (_shade.sub(tuple(p), o) for p in (a, b, c))
+            n = _shade.cross(_shade.sub(b, a), _shade.sub(c, a))
+            volume += sum(x * y for x, y in zip(a, n)) / 6
+            area += _shade.length(n) / 2
+        if 2 * abs(volume) <= thin * area:
+            bmesh.ops.delete(bm, geom=faces, context="FACES")
+
+
+def _union_closed(objs):
+    """The union of closed solids in ONE step of the MANIFOLD solver, the kernel of the Rust port
+    (`csg.rs::union_in_kernel`). The EXACT solver leaves edges with one face where the sections of two
+    turns of a coil lie in one plane."""
+    whole, *rest = objs
+    tools = bpy.data.collections.new("sweep_runs")
+    for o in rest:
+        tools.objects.link(o)
+    mod = whole.modifiers.new("bool", "BOOLEAN")
+    mod.operation, mod.solver, mod.operand_type, mod.collection = "UNION", "MANIFOLD", "COLLECTION", tools
+    _apply_mod(whole, mod)
+    for o in rest:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.collections.remove(tools)
+    return whole
+
+
+def _turn_holes(bm, of_loop, holes):
+    """Turn the walls of the holes of a closed hollow tube (`realize.rs::turn_holes`). Such a tube
+    has no cap, so each wall is a surface of its own, and `recalc_face_normals` turns each one out.
+    `of_loop` holds the loop of each face."""
+    bmesh.ops.reverse_faces(bm, faces=[f for f, li in zip(bm.faces, of_loop) if holes[li]])
+
+
+def _refuse_fold(rail_pts):
+    """REFUSE a tube that is wider than a bend of its rail, and say why."""
     turn = _min_turn_radius(list(rail_pts))
     hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "
             f"fit inside it." if turn < float("inf") else "")
@@ -5483,13 +5573,13 @@ def cut_miss_advisories():
 def loft_cross_advisories(parts):
     """W-LOFT-CROSS — a loft through three or more sections whose wall passes through
     itself. `parts` is the assembly's `(name, geo)` list. The test is the one that
-    refuses a self-crossing `sweep` (`_walls_self_cross`), on the canonical mesh of the
+    refuses a self-crossing `sweep` (`_crossing_faces`), on the canonical mesh of the
     wall. It is an advisory and not a refusal (smooth-loft plan, L7)."""
     out = []
     for name, geo in parts:
         for g in _loft_nodes(geo):
             bm = _bm_loft_mesh(_loft.skin(g.curves, g.ruled, False))
-            hit = _walls_self_cross(bm, seams=True)
+            hit = any(True for _ in _crossing_faces(bm, seams=True))
             bm.free()
             if hit:
                 out.append({

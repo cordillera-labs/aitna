@@ -389,8 +389,8 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   p Point | Vec            → Path{Framed}  (a curve beside the rail)
                   `scale:` and `twist:` change the section along the rail (below)
-                  a TUBE whose skin folds through itself is REFUSED at realize
-                  (the self-crossing side-condition below this block)
+                  a TUBE that runs into itself is ONE solid, and a tube that is wider
+                  than its bend is REFUSED at realize ("A tube that passes through itself" below)
 bend s along: r : s Solid, r Path{Framed} → Solid     (a map of space, "The bend" below)
                   each other sort for s ⇒ E-SORT; no `along:`, or one that is no Path ⇒ E-SORT
                   `up:` as in `sweep`: the Z of the solid follows it
@@ -457,27 +457,29 @@ takes twice as many steps, again and again. The fold test reads the exact curvat
 depend on the steps. Between two planes `B` is the mix of the two sections. The axes at a step are
 normal to the EXACT tangent there, also at the two ends.
 
-**`sweep` self-crossing is a build-time side-condition.** A swept tube whose
-profile is wider than the rail's turn radius folds through itself: the inner wall
-sweeps past the centreline and the lofted skin self-intersects. Such a skin is not
-a `Solid` — it bounds no well-defined volume, and the CSG kernel refuses it as an
-operand. The realizer therefore REFUSES the sweep itself, at the construct that
-caused it, and names the profile and the rail's tightest turn radius. The decision
-uses the kernel's exact proper-crossing predicate (a strict sign change of an
-edge's endpoints against the other triangle's plane, with a strictly interior hit),
-so a tube that only touches itself still builds. Each position is rounded, so a touch
-can read as a crossing. A crossing that is not deeper than `2⁻²²` times the largest
-coordinate of the wall, two steps of an f32, is therefore a touch and not a fold. The mesh stays watertight. The
-operand gate of the kernel has the same limit, because it rounds each position to an f32. The test
-runs on the tube's WALL faces, before the end caps join them: a cap is coplanar
-with its own boundary ring only up to rounding, and an exact predicate reads that
-rounding as a crossing. The refusal does not apply to an OPEN ribbon — it bounds no
-volume — nor to an `Edges` rail, where the sweep is a decorative edge TRACE rather
-than an operand. Like
-non-coplanar CSG above, coordinates decide this, so it is build-time by design and
-not a static refinement. Rationale and the measured cost of the earlier voxel
-"heal" it replaces: `DECISIONS.md`, "A `sweep` that folds through itself is
-REFUSED, not healed".
+**A tube that passes through itself.** A `sweep` of a region denotes the set of points that the
+region covers on its way along the rail. An overlap is a part of that set, and it counts one time.
+The realizer builds the skin between the sections, and then it looks for two triangles of the WALL
+that cross:
+
+- **No triangles cross.** The skin with its caps is the solid.
+- **Two parts of the tube that are not neighbours on the rail cross:** a coil with a small pitch,
+  or a knot. The result is the union of the parts. It is ONE solid, and its mesh is watertight.
+- **Two neighbour steps cross:** the profile is wider than the turn radius of the rail. The inner
+  wall goes past the centre of the turn, the skin is inside out there, and no boolean can read it.
+  The realizer REFUSES the sweep, and names the profile and the tightest turn radius.
+
+The test is the exact proper-crossing predicate of the kernel: an edge goes strictly through the
+interior of the other triangle. So a tube that only touches itself is the first case. Each position
+is rounded, so a touch can read as a crossing. A crossing that is not deeper than `2⁻²²` times the
+largest coordinate of the wall, two steps of an f32, is therefore a touch. The operand gate of the
+kernel has the same limit. The end caps are not in the test, because a cap lies in the plane of its
+own ring only up to rounding.
+
+The rule does not apply to an OPEN ribbon, which bounds no volume, or to an `Edges` rail, where the
+sweep is a decorative edge TRACE and no operand. Coordinates decide the case, so it is a build-time
+condition and no static refinement. Rationale: `DECISIONS.md`, "A `sweep` denotes the region that
+its profile covers".
 
 Semantic selectors (§10) — name a feature by meaning, parameter-robust (the
 checker types/sorts them; whether the named feature exists is the backend's job,

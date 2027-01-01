@@ -588,7 +588,7 @@ use crate::mesh::boundary_loops;
 
 /// The tightest DISCRETE turn radius of a rail polyline — the smallest
 /// circumradius `abc / 4A` of three consecutive points
-/// (`realize.py::_min_turn_radius`). Advisory only: [`check_sweep`] decides on
+/// (`realize.py::_min_turn_radius`). Advisory only: [`covered`] decides on
 /// the exact crossing predicate, and this number only goes in the message.
 fn min_turn_radius(pts: &[Vec3]) -> Option<f64> {
     let mut best = f64::INFINITY;
@@ -603,34 +603,62 @@ fn min_turn_radius(pts: &[Vec3]) -> Option<f64> {
     best.is_finite().then_some(best)
 }
 
-/// REFUSE a swept tube whose WALL folds through itself, and say why
-/// (`realize.py::_check_walls`).
+/// The wall of a tube, in the steps of its rail.
+struct Walls<'a> {
+    /// The wall faces only.
+    mesh: &'a Mesh,
+    /// The count of triangles up to the end of each step.
+    ends: &'a [usize],
+    /// The faces of the section, and the vertices of ring `r`: `None` where the section is one point.
+    caps: &'a [Vec<usize>],
+    ring: &'a dyn Fn(usize) -> Option<Vec<u32>>,
+    closed: bool,
+}
+
+/// A tube whose WALL passes through itself denotes the region that the profile covers
+/// (`realize.py::_covered`, DECISIONS "A sweep denotes the region that its profile covers").
+/// `Ok(None)`: no wall crosses, and the one lofted skin is that region.
 ///
-/// When the rail's turn radius drops below the profile's, the inner wall sweeps
-/// past the centreline and the lofted skin self-intersects. Such a skin is not
-/// a Solid: it bounds no well-defined volume, and the kernel refuses it as a
-/// boolean operand. The refusal lands HERE, at the sweep that caused it, rather
-/// than at the union that later consumed it.
+/// - Steps that are not neighbours cross: a coil with a small pitch, or a knot. The rail is cut into
+///   runs in which nothing crosses, and the closed tubes of the runs are united.
+/// - Neighbour steps cross, or a section goes back along the rail (`folds`): the profile is wider than
+///   the bend. The tube of one step is inside out there, so no union of steps exists, and the
+///   realizer REFUSES the sweep.
 ///
-/// `m` carries the WALL faces ONLY, and the caller applies the test only to a
-/// sweep that has END CAPS — a closed section, so a Solid. Both restrictions are
-/// load-bearing:
-///
-/// * an OPEN ribbon bounds no volume, so it cannot fold through itself in the
-///   sense this refusal means;
-/// * a cap lies in the plane its own boundary ring lies in, up to rounding. An
-///   exact predicate on approximately-coplanar inputs reads that rounding as a
-///   strict sign change, so a cap tested against the wall it caps reports a
-///   crossing that is not there. Measured on `guard_rail::beam`: wall-vs-wall
-///   clean, wall-vs-end-cap "crossing", and the reference disagreed only
-///   because Blender stores the same coordinates in f32 and the rounding
-///   vanishes. The WALL is where a fold is real and where the two backends
-///   agree.
-fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
-    if !crate::csg::self_crosses(m) {
-        return Ok(());
+/// The caller asks only for a section with END CAPS, because an open ribbon bounds no volume. The caps
+/// are not in the test: a cap lies in the plane of its own ring only up to rounding, and the exact
+/// predicate reads that rounding as a crossing (`guard_rail::beam`).
+fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Option<Mesh>, String> {
+    let n = w.ends.len();
+    let step: Vec<usize> = (0..w.mesh.tris.len()).map(|t| w.ends.partition_point(|&e| e <= t)).collect();
+    let crossed = crate::csg::crossing_parts(w.mesh, &step);
+    if crossed.is_empty() {
+        return Ok(None);
     }
-    Err(fold_error(rail))
+    if crossed.iter().any(|&(i, j)| j - i < 2 || (w.closed && j - i == n - 1)) || folds() {
+        return Err(fold_error(rail));
+    }
+    let pieces: Vec<Mesh> = sweep_law::runs(&crossed, n)
+        .into_iter()
+        .map(|run| {
+            let first = if run.start == 0 { 0 } else { w.ends[run.start - 1] };
+            let mut m = Mesh { tris: w.mesh.tris[first..w.ends[run.end - 1]].to_vec(), ..Mesh::new() };
+            m.pos.clone_from(&w.mesh.pos);
+            for cap in w.caps {
+                if let Some(ring) = (w.ring)(run.start) {
+                    m.face(&cap.iter().rev().map(|&i| ring[i]).collect::<Vec<u32>>());
+                }
+                if let Some(ring) = (w.ring)(run.end) {
+                    m.face(&cap.iter().map(|&i| ring[i]).collect::<Vec<u32>>());
+                }
+            }
+            m.recalc_normals();
+            m
+        })
+        .collect();
+    let mut out = crate::csg::union_in_kernel(&pieces)?;
+    out.field.clone_from(&w.mesh.field);
+    Ok(Some(out))
 }
 
 fn fold_error(rail: &[Vec3]) -> String {
@@ -650,11 +678,7 @@ fn fold_error(rail: &[Vec3]) -> String {
 
 /// Sweep a profile along a rail polyline (`realize.py::_bm_sweep`).
 ///
-/// A sweep whose WALL folds through itself is refused by [`check_walls`], on
-/// the same exact crossing predicate the kernel applies to a boolean operand.
-/// The reference used to voxel-remesh such a skin into an outer hull; that heal
-/// is gone from both sides (`DECISIONS.md`, "A `sweep` that folds through itself
-/// is REFUSED, not healed").
+/// A tube whose WALL passes through itself is the region that it covers, or a refusal ([`covered`]).
 ///
 /// `check` is false for an `Edges` rail — an edge TRACE is decoration, not an
 /// operand, and a thin tube round a closed rim's 90° corner overlaps by a hair
@@ -710,6 +734,7 @@ fn bm_sweep(
         let (_, u, v) = &frames[i];
         add(muls(*u, t[0]), muls(*v, t[1]))
     };
+    let (mut ends, mut of_loop) = (Vec::with_capacity(span), Vec::new());
     for i in 0..span {
         let i1 = (i + 1) % n;
         let (a, b) = (&rings[i], &rings[i1]);
@@ -736,12 +761,21 @@ fn bm_sweep(
                 ];
                 smooth_face(&mut m, &l4, &n4);
             }
+            of_loop.resize(m.tris.len(), li);
         }
+        ends.push(m.tris.len());
     }
-    // The refusal is decided HERE, on the wall faces alone and before the caps
-    // join them — see [`check_walls`] for why the caps must stay out of it.
     if check && !caps.is_empty() {
-        check_walls(&m, &pts)?;
+        let ring = |r: usize| Some(rings[r % n].clone());
+        let folds = || {
+            let at: Vec<Vec<Vec3>> =
+                (0..=span).map(|r| rings[r % n].iter().map(|&v| m.pos[v as usize]).collect()).collect();
+            sweep_law::folds(&(0..=span).map(|r| frames[r % n]).collect::<Vec<_>>(), &at, &loops)
+        };
+        let walls = Walls { mesh: &m, ends: &ends, caps: &caps, ring: &ring, closed: rail_closed };
+        if let Some(region) = covered(&walls, folds, &pts)? {
+            return Ok(region);
+        }
     }
     if !rail_closed {
         for cap in &caps {
@@ -752,7 +786,21 @@ fn bm_sweep(
         }
     }
     m.recalc_normals();
+    if rail_closed && !caps.is_empty() {
+        turn_holes(&mut m, &of_loop, &sweep_law::holes(&verts2d, &loops));
+    }
     Ok(m)
+}
+
+/// Turn the walls of the holes of a closed hollow tube (`realize.py::_turn_holes`). Such a tube has no
+/// cap, so each wall is a surface of its own, and `recalc_normals` turns each one out. `of_loop` holds
+/// the loop of each triangle.
+fn turn_holes(m: &mut Mesh, of_loop: &[usize], holes: &[bool]) {
+    for (t, &l) in m.tris.iter_mut().zip(of_loop) {
+        if holes[l] {
+            t.swap(1, 2);
+        }
+    }
 }
 
 /// A sweep whose section changes along the rail ([`sweep_law`]): one ring for each row of `law`
@@ -795,6 +843,7 @@ fn law_sweep(
         let (_, u, v) = &poses[q];
         unit(cross(add(muls(*u, x), muls(*v, y)), wall.along(r, end, p)))
     };
+    let (mut ends, mut of_loop) = (Vec::with_capacity(last), Vec::new());
     for r in 0..last {
         let (a, b) = (&ids[r], &ids[r + 1]);
         for (li, (l, wraps)) in loops.iter().enumerate() {
@@ -825,13 +874,18 @@ fn law_sweep(
                     smooth_face(&mut m, &face, &n);
                 }
             }
+            of_loop.resize(m.tris.len(), li);
         }
+        ends.push(m.tris.len());
     }
     if !caps.is_empty() {
         if sweep_law::folds(&poses, &rings, &loops) {
             return Err(fold_error(rail));
         }
-        check_walls(&m, rail)?;
+        let ring = |r: usize| (!tip(r)).then(|| ids[r].clone());
+        if let Some(region) = covered(&Walls { mesh: &m, ends: &ends, caps: &caps, ring: &ring, closed }, || false, rail)? {
+            return Ok(region);
+        }
     }
     if !closed {
         for cap in &caps {
@@ -847,6 +901,9 @@ fn law_sweep(
     }
     if loops.iter().all(|(_, wraps)| *wraps) {
         m.recalc_normals(); // a ribbon keeps the front of its construction
+        if closed && !caps.is_empty() {
+            turn_holes(&mut m, &of_loop, &sweep_law::holes(&verts2d, &loops));
+        }
     }
     Ok(m)
 }
@@ -4001,6 +4058,54 @@ mod tests {
                 f(&pts);
             }
         }
+    }
+
+    /// Six times the volume of a closed mesh.
+    fn volume6(m: &Mesh) -> f64 {
+        m.tris.iter().map(|t| t.map(|v| m.pos[v as usize])).map(|[a, b, c]| dot(a, cross(b, c))).sum()
+    }
+
+    /// A tube of a coil or a knot that runs into itself is the region that it covers: one watertight
+    /// solid, with the volume of the overlap counted one time.
+    #[test]
+    fn a_tube_that_runs_into_itself_far_along_the_rail_is_one_solid() {
+        let turn = |i: usize, n: usize| core::f64::consts::TAU * i as f64 / n as f64;
+        let coil = |pitch: f64| -> Vec<Vec3> {
+            (0..=90).map(|i| (turn(i, 30), i as f64 / 30.0)).map(|(a, t)| [0.3 * a.cos(), 0.3 * a.sin(), pitch * t]).collect()
+        };
+        let mut knot: Vec<Vec3> = (0..60)
+            .map(|i| turn(i, 60))
+            .map(|a| [a.sin() + 2.0 * (2.0 * a).sin(), a.cos() - 2.0 * (2.0 * a).cos(), -0.6 * (3.0 * a).sin()])
+            .map(|p| muls(p, 0.12))
+            .collect();
+        knot.push(knot[0]);
+        let flat = [[0.0; 3], [0.8, 0.0, 0.0], [0.8, 0.6, 0.0], [0.3, 0.6, 0.0], [0.3, -0.4, 0.01]];
+        for (name, rail, r) in [("coil", &coil(0.07)[..], 0.05), ("knot", &knot, 0.06), ("flat", &flat, 0.05)] {
+            let prof = disc_at(r, 0.0);
+            let m = swept(Some(&prof), rail, true).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(crate::csg::operand_passes_gate(&m), "{name}: the tube is open");
+            // the plain loft counts the overlap two times
+            let plain = swept(Some(&prof), rail, false).unwrap();
+            assert!(volume6(&m) > 0.5 * volume6(&plain) && volume6(&m) < 0.995 * volume6(&plain), "{name}");
+        }
+        // turns that do not meet keep the plain loft
+        let prof = disc_at(0.03, 0.0);
+        let (m, plain) = (swept(Some(&prof), &coil(0.07), true).unwrap(), swept(Some(&prof), &coil(0.07), false).unwrap());
+        assert_eq!((m.pos, m.tris), (plain.pos, plain.tris));
+    }
+
+    /// A hollow pipe around a closed rail has no cap, and the wall of its hole still faces the hole.
+    #[test]
+    fn a_closed_hollow_pipe_keeps_its_hole() {
+        let ring: Vec<Vec3> = (0..=64)
+            .map(|i| core::f64::consts::TAU * f64::from(i % 64) / 64.0)
+            .map(|a| [0.3 * a.cos(), 0.3 * a.sin(), 0.0])
+            .collect();
+        let tube = |p: Geo| volume6(&swept(Some(&p), &ring, true).unwrap());
+        let params = serde_json::json!({ "inner": 0.03, "outer": 0.05 });
+        let pipe = Geo::Prim { kind: "annulus".into(), params, x: None };
+        let want = tube(disc_at(0.05, 0.0)) - tube(disc_at(0.03, 0.0));
+        assert!((tube(pipe) / want - 1.0).abs() < 1e-9);
     }
 
     #[test]

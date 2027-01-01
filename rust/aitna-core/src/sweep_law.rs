@@ -316,6 +316,41 @@ pub fn folds(poses: &[Pose], rings: &[Vec<Vec3>], loops: &[(Vec<usize>, bool)]) 
     })
 }
 
+/// The steps of a rail in the longest runs in which no two steps cross (`sweep_law.py::runs`).
+/// `crossed` holds the pairs `(i, j)` of steps that cross, with `i < j`.
+pub fn runs(crossed: &std::collections::BTreeSet<(usize, usize)>, steps: usize) -> Vec<std::ops::Range<usize>> {
+    let (mut out, mut start) = (Vec::new(), 0);
+    for j in 1..steps {
+        if crossed.iter().any(|&(a, b)| b == j && a >= start) {
+            out.push(start..j);
+            start = j;
+        }
+    }
+    out.push(start..steps);
+    out
+}
+
+/// For each loop of a section, is it the rim of a hole (`sweep_law.py::holes`)? A hole lies inside an
+/// odd number of the other loops. The test takes the middle of the first edge, because two loops can
+/// share a point.
+pub fn holes(verts: &[[f64; 2]], loops: &[(Vec<usize>, bool)]) -> Vec<bool> {
+    let inside = |[x, y]: [f64; 2], l: &[usize]| {
+        (0..l.len()).fold(false, |odd, k| {
+            let ([ax, ay], [bx, by]) = (verts[l[k]], verts[l[(k + 1) % l.len()]]);
+            odd ^ ((ay > y) != (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay))
+        })
+    };
+    loops
+        .iter()
+        .enumerate()
+        .map(|(i, (l, _))| {
+            let (a, b) = (verts[l[0]], verts[l[1]]);
+            let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            loops.iter().enumerate().filter(|&(j, (o, _))| j != i && inside(mid, o)).count() % 2 == 1
+        })
+        .collect()
+}
+
 /// The derivative at `x[0]` of the parabola through three points `(s, point)`.
 fn slope(x: [(f64, Vec3); 3]) -> Vec3 {
     let [(a, p), (b, q), (c, r)] = x;
@@ -389,4 +424,26 @@ pub fn smooth_rows(
 pub fn tangent(rows: &[(Row, Option<usize>)], r: usize, near: usize, t: Vec3) -> [f64; 2] {
     let k = if rows[r].0[1] != 0.0 { &rows[r].0 } else { &rows[near].0 };
     spin(rows[r].0[3], k[1] * t[0], k[2] * t[1])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_runs_are_the_longest_ones_with_no_crossing_inside() {
+        // steps 0 to 9, and each step crosses the one that lies four later
+        let crossed = (0..6).map(|i| (i, i + 4)).collect();
+        assert_eq!(runs(&crossed, 10), [0..4, 4..8, 8..10]);
+        assert_eq!(runs(&[(2, 7)].into(), 10), [0..7, 7..10]);
+        assert_eq!(runs(&[].into(), 10), [0..10]);
+    }
+
+    #[test]
+    fn a_hole_lies_inside_an_odd_number_of_loops() {
+        let square = |x: f64, r: f64| [[x - r, -r], [x + r, -r], [x + r, r], [x - r, r]];
+        let verts = [square(0.0, 4.0), square(0.0, 3.0), square(0.0, 1.0), square(9.0, 1.0)].concat();
+        let loops: Vec<_> = (0..4).map(|i| ((4 * i..4 * i + 4).collect(), true)).collect();
+        assert_eq!(holes(&verts, &loops), [false, true, false, false]);
+    }
 }
