@@ -103,6 +103,19 @@ the shared part, and it can be odd beside it. `rest_depth` climbs from each such
 - **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
 - **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
 
+## A place on a body reads its exact box, so a size typed by hand in `@ (u, v)` goes wrong (2027-01-01)
+
+The box that `@ center`, `@ (u, v)` and a face read is the proven box of the shape (`extent::place_box`). Before, a prism
+of 16 sides gave the box of its circle. `hexapod.aitna` had the radius of that circle typed in the seat of a ram,
+`(fold_y + 0.036) / (femur_length + 0.072)`, so the ram left its pin by 0.5 mm. No lint saw it. Only
+`hexapod::the_default_walks` did, and that test runs in the daily run alone.
+
+- **A seat must not repeat a size of its host.** Draw the host as a `let`, and attach `by:` the same place on that drawing:
+  the offsets cancel. `hexapod.aitna` shows it (`top_of`).
+- **The normal of the `by:` frame points INTO the host.** `frame(origin: PLACE, normal: (0, 0, -1), up: (0, -1, 0))` keeps a piece
+  where it is drawn on a top face. With `PLACE` alone the piece stands on its head, and no diagnostic says so.
+- **A mount on a `let` piece does not ride the part that holds the piece.** Make the piece a part of its own.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
