@@ -570,6 +570,31 @@ test("a new design gets its review while a channel of the old one plays", { time
   }
 });
 
+// A change of the level drops the rows on screen and starts a build that brings new ones. A build of an edit replaces that
+// build, and it finds its model on screen already. The pill then said nothing and the list was empty, as for a clean model.
+for (const [says, showsFirst] of [["", false], [", also of a model that a channel showed first", true]]) {
+  test(`an edit beside a change of the level keeps the review${says}`, { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openModel(page, "hinge", CLASHING_HINGE);
+    await reviewed(page, "standard");
+    await page.evaluate(async ([text, first]) => {
+      const ide = window.__ideTest;
+      if (first) {
+        ide.setSource(text);
+        await ide.rebuildChannelTest();
+      }
+      const level = document.querySelector("#lint-tier-select");
+      level.value = "animation";
+      level.dispatchEvent(new Event("change", { bubbles: true }));
+      await ide.setParamTest("swing", 0);      // the build of the edit, before the build of the level has an answer
+    }, [CLASHING_HINGE.replace("(0.1, 0.1, 0.6)", "(0.1, 0.1, 0.5)"), showsFirst]);
+    await reviewed(page, "animation");
+    const { review, pillReview } = await page.evaluate(() => window.__ideTest.getState());
+    assert.deepEqual(review?.advisories.filter((a) => a.code === "W-CLASH").map((a) => a.parts), [["arm", "post"]]);
+    assert.equal(pillReview, "");
+  });
+}
+
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, { renderer: "glb" });

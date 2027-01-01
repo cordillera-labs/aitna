@@ -7730,6 +7730,33 @@ def test_grain_of_a_copy():
                                           f"{ends} an end{', open: ' + c['open'] if 'open' in c else ''}")
         except Exception as exc:
             FAIL.append(f"grain: {c['name']} raised {type(exc).__name__}: {exc}")
+    # a cut through a block with turned pins, and one along two flush mirrored halves: the whole face
+    # of the cut has the grain of the block, and of the half that did not move
+    for name, solid, axis, at in _CUT_FACES:
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(f"t = shape {{\n  part a = {solid}\n}}\n")
+            seen = wrong = 0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                for p in me.polygons:
+                    co = [me.vertices[v].co for v in p.vertices]
+                    if all(abs(v[axis] - at) < 1e-5 for v in co):
+                        seen += 1
+                        wrong += any((tex[i].vector - v).length > 1e-4 for i, v in zip(p.loop_indices, co))
+            (PASS if seen and not wrong else FAIL).append(f"grain: {name}: {wrong} of {seen} faces have the grain of another piece")
+        except Exception as exc:
+            FAIL.append(f"grain: {name} raised {type(exc).__name__}: {exc}")
+
+
+_PINS = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })"
+# (name, solid, axis of the normal of the cut face, its place)
+_CUT_FACES = [
+    ("a plane through a block with pins", f"({_PINS}) ∩ box((-2, 0.03, -2), (2, 2, 2))", 1, 0.03),
+    ("a corner out of a block with pins", f"({_PINS}) ∖ box((0, -2, 0.25), (2, 0.03, 2))", 2, 0.25),
+    ("a groove along two flush halves",
+     "weld(mirror(axis: x) of { box((0, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-2, 0.1, 0.2), (2, 0.3, 2))", 2, 0.2),
+]
 
 
 def main():

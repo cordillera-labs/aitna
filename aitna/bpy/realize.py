@@ -1573,34 +1573,88 @@ def _number_maps(obj, one, first):
 
 def _tex_by_face(obj, maps, of_tool):
     """Write the texture space of a cut from the numbers of `_number_maps`. The faces with a number
-    from `of_tool` on are walls of the cut. A wall shows the grain of the solid that is CUT (AF-487), so
-    it takes the map of the face of that solid beside it, and passes it on to the next wall. The twin
-    is `csg.rs::wall_sources`."""
+    from `of_tool` on are walls of the cut, and `_wall_maps` gives each one its map."""
     me = obj.data
     at = [d.value for d in me.attributes[_MAP_ATTR].data]
     me.attributes.remove(me.attributes[_MAP_ATTR])
     turned = me.attributes.get(TURNED_ATTR)
-    todo = [i for i, k in enumerate(at) if k < of_tool]
-    if len(todo) < len(at):
-        edges, beside, seen = [p.edge_keys for p in me.polygons], {}, set(todo)
-        for i, keys in enumerate(edges):
-            for k in keys:
-                beside.setdefault(k, []).append(i)
-        for i in todo:                  # the list grows, so the walls come in the order of their distance
-            for k in edges[i]:
-                for o in beside[k]:
-                    if o not in seen:
-                        seen.add(o)
-                        todo.append(o)
-                        at[o] = at[i]
-                        if turned is not None:
-                            turned.data[o].value = turned.data[i].value
+    for i, source in _wall_maps(me, at, maps, of_tool).items():
+        if turned is not None:
+            turned.data[i].value = turned.data[source].value
+        at[i] = at[source]
     co, tex = _corner_co(me), _tex_values(obj)
     for p, k in zip(me.polygons, at):
         if maps[k] is not None:
             s, e = p.loop_start, p.loop_start + p.loop_total
             tex[s:e] = co[s:e] @ maps[k][:3] + maps[k][3]
     _tex_attr(obj).data.foreach_set("vector", tex.ravel())
+
+
+# Two texture maps with each entry this close are one map.
+_ONE_MAP = 1e-4
+
+
+def _wall_maps(me, at, maps, of_tool):
+    """For each wall of a cut, a face of the solid that is CUT whose map the wall takes (AF-487). That
+    solid can hold several maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the
+    greatest length of its rim. A face with no face of the solid beside it takes its map from the walls
+    beside it, in the same way. The twin is `csg.rs::wall_sources`."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    wall = [i for i, k in enumerate(at) if k >= of_tool]
+    if not wall or len(wall) == len(at):
+        return {}
+    edges, beside = [p.edge_keys for p in me.polygons], {}
+    for i, keys in enumerate(edges):
+        for k in keys:
+            beside.setdefault(k, []).append(i)
+    long = {k: (me.vertices[k[0]].co - me.vertices[k[1]].co).length for i in wall for k in edges[i]}
+    normal = {i: me.polygons[i].normal for i in wall}
+    face = {}                          # wall -> the flat face that it is a part of
+    for i in wall:
+        if i in face:
+            continue
+        face[i], todo = i, [i]
+        for w in todo:
+            for o in (o for k in edges[w] for o in beside[k]):
+                if o in normal and o not in face and normal[w].dot(normal[o]) > 1.0 - 1e-6:
+                    face[o] = i
+                    todo.append(o)
+    kinds, of_number = [], {}          # the maps, each one time, with a face that has it
+
+    def kind(i):
+        k = at[i]
+        if k not in of_number:
+            m = maps[k]
+            of_number[k] = None if m is None else next(
+                (n for n, (e, _) in enumerate(kinds) if np.abs(e - m).max() < _ONE_MAP), len(kinds))
+            if of_number[k] == len(kinds):
+                kinds.append((m, i))
+        return of_number[k]
+
+    def longest(rim):
+        # between equal rims: the map nearest to the identity, then the lesser one, entry by entry
+        most = max(rim.values())
+        def key(n):
+            m = kinds[n][0]
+            far = np.abs(m - np.vstack([np.eye(3), np.zeros(3)])).sum()
+            return [round(1e3 * float(x)) for x in (far, *m.ravel())]
+        return min((n for n, d in rim.items() if d >= most * (1.0 - 1e-4)), key=key)
+
+    known = {}                         # flat face -> its map
+    while True:
+        rims = {}
+        for i in wall:
+            if face[i] in known:
+                continue
+            for k in edges[i]:
+                for o in beside[k]:
+                    n = known.get(face[o]) if o in face else kind(o)
+                    if n is not None:
+                        rim = rims.setdefault(face[i], {})
+                        rim[n] = rim.get(n, 0.0) + long[k]
+        if not rims:
+            return {i: kinds[known[face[i]]][1] for i in wall if face[i] in known}
+        known.update({f: longest(rim) for f, rim in rims.items()})
 
 
 def _face_map(co, tex, normal, turned):
