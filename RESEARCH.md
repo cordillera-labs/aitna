@@ -8218,3 +8218,24 @@ Three more facts came from 600 random reliefs on cones and spheres, which all bu
   owner −1. That was correct for the strips of a wall, which are parallel.
 - **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
   of its length alone puts a mark on the other side of the ball at the distance 0.
+
+## The repair after a boolean folded a thin sheet (2027-01-01)
+
+`realize.py::_valence_anomalies` counts the edges that go wrong when near vertices become one, and a count above zero
+starts a repair that welds at 0.05 mm. It is for two patches that lie on each other with no common vertex. But a sheet of
+glue of 0.6 mm in `glulam_arch` started it too: the steps of the bend cross the diagonal of a side beside its edge, so two
+corners of one face are 0.01 mm apart. The weld folded those faces, and the sheet lost 0.3 to 0.6 % of its volume, also
+beside a cut that did not touch it. The Blender boolean was exact.
+
+**The rule:** two patches on each other enclose nothing, so a true repair keeps the volume. `_clean_coincident` refuses one
+that changes it by more than 1e-4: a repair moves 6e-6 at most in the corpus, and the glue lost 2e-3 and more. The same repair had opened the globe of
+`sticker_marks`, and its two pins are gone. Do not skip
+the near corners of one face instead. That was correct for the glue, but the `round` of the hull of `spaceship_patrol` needs
+the short edges away, and without the weld its area grew by 8 %.
+
+## A part keeps its coarse mesh when a cut almost touches it (2027-01-01)
+
+`--geometry-detail high` keeps the `standard` mesh of a part when the two have a different number of pieces, and the
+export says so. A hole that is almost tangent to a thin sheet does this: one mesh of the sheet touches the hole and the
+other does not. The finer parts beside it then cover the coarse sheet. Lines of glue on `glulam_arch` went away like that.
+Look for "has the mesh of `standard`" in the output, and move the hole.

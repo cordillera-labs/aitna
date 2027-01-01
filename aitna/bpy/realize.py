@@ -1703,7 +1703,10 @@ def _clean_coincident(o):
         _dissolve_flat(trial)
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)
-        if after < before:
+        # Two patches on each other enclose nothing, so the repair keeps the volume. A weld that changes it has folded
+        # the faces of a thin part, whose corners are as near (RESEARCH, "The repair after a boolean folded a thin sheet").
+        whole = abs(bm.calc_volume())
+        if after < before and abs(abs(trial.calc_volume()) - whole) <= _REPAIR_VOLUME * whole:
             bm.free()
             bm = trial
         else:
@@ -1713,6 +1716,7 @@ def _clean_coincident(o):
     bm.free()
 
 
+_REPAIR_VOLUME = 1e-4     # of the volume. A repair moves 6e-6 at most in the corpus, and a folded sheet of glue 2e-3
 _DISSOLVE_ANGLE = 0.001   # rad; `_clean_coincident` fuses faces that meet below it
 
 

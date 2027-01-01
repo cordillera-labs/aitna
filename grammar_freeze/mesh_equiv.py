@@ -370,6 +370,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
+    # the end of the bow and its first facet meet at 90° and half a step
+    ('aitna/gallery/two_bows.aitna', 'sawn__bow', 'aabb'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
 
@@ -481,10 +483,6 @@ for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
     ] = _STICKER_W1
-    KNOWN_DIVERGENCES[('aitna/eval/programs/sticker_marks.aitna', 'globe', _m)] = (
-        "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
-        "open at this angle. With the triangle turned by 7° its mesh is closed. The "
-        "port's mesh is closed, and volume, aabb and probe_dist agree")
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
 _SLIVER = {

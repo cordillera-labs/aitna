@@ -1215,6 +1215,28 @@ def test_a_turned_weld_has_no_triangle_outside_its_faces():
         FAIL.append(f"turned weld: raised {type(exc).__name__}: {exc}")
 
 
+def test_a_cut_of_a_thin_sheet_keeps_its_volume():
+    # The steps of the bend cross the diagonals of a sheet of 0.6 mm beside its edges. The repair after a boolean read
+    # those short edges as a fault and folded them (RESEARCH, "The repair after a boolean folded a thin sheet").
+    from aitna.parser_postfreeze import parse as _parse
+    sheet = "(cube((9.4, 0.0006, 0.16)) |> bend(along: arc((0, 0, 0), 5.88, 38°, 142°)))"
+    src = f"t = shape {{\n  part whole = {sheet}\n  part cut = {sheet} ∖ (cube((1, 1, 1)) |> move((0, -2, 0)))\n}}"
+    try:
+        Rnd.clear_scene()
+        vol = {}
+        for o in Rnd.build(_parse(src), {})[0]:
+            me = o.data
+            me.calc_loop_triangles()
+            tris = [[me.vertices[i].co for i in t.vertices] for t in me.loop_triangles]
+            vol[o.name] = sum(a.dot(b.cross(c)) for a, b, c in tris) / 6
+        if abs(vol["cut"] - vol["whole"]) < 1e-4 * vol["whole"]:
+            PASS.append("boolean: a cut beside a thin bent sheet keeps its volume")
+        else:
+            FAIL.append(f"thin bent sheet: {vol}")
+    except Exception as exc:
+        FAIL.append(f"thin bent sheet: raised {type(exc).__name__}: {exc}")
+
+
 # --- sweep: a non-angle animated channel must honour its declared domain
 SWEEP_DIST = """
 t = shape {
@@ -8377,6 +8399,7 @@ def main():
     test_weld_coplanarity()
     test_weld_operand_unions()
     test_a_turned_weld_has_no_triangle_outside_its_faces()
+    test_a_cut_of_a_thin_sheet_keeps_its_volume()
     test_sweep_respects_distance_domain()
     check("zfight fires on flush exposed coincidence", ZF_DECAL, "standard",
           present=["W-ZFIGHT"])
