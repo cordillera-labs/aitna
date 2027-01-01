@@ -704,8 +704,12 @@ fn realize_envelope(
 
 /// The `loadout` whose values are exactly those of this build.
 fn loadout_of<'a>(ir: &'a aitna_core::ir::AssetIR, params_json: &str) -> Option<&'a str> {
-    let values = aitna_core::picks::values_from_json(params_json).ok().filter(|v| !v.is_empty())?;
-    let same = |l: &&aitna_core::ir::LoadoutRec| l.values.len() == values.len() && l.values.iter().all(|(k, v)| values.get(k) == Some(v));
+    let values = aitna_core::picks::values_from_json(params_json)
+        .ok()
+        .filter(|v| !v.is_empty())?;
+    let same = |l: &&aitna_core::ir::LoadoutRec| {
+        l.values.len() == values.len() && l.values.iter().all(|(k, v)| values.get(k) == Some(v))
+    };
     ir.loadouts.iter().find(same).map(|l| l.name.as_str())
 }
 
