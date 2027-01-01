@@ -6075,6 +6075,7 @@ function changeVariantParam(name, value) {
   // Update the preview warning and LOCK IN state without destroying a
   // slider while the pointer is dragging it. Recompile refreshes the full UI.
   refreshVariantPreviewStatus();
+  shownLoadouts?.show(paramVals);
   sheetPanel?.refresh();
   scheduleVariantCompile();
   if (!sliding) return;
@@ -6263,6 +6264,7 @@ function designsLine(params) {
   return designText(countDesigns(params, source, [...importedSources(source).values()]));
 }
 let variantPaneKey = null;
+let shownLoadouts = null;                    // the row of the loadouts on screen, and the design that it is of
 
 // ---- the params that pick a named thing (`src/picks/`) ----
 const pickNotice = createPickNotice($("shared-banner"));
@@ -6310,9 +6312,11 @@ function renderVariantPane() {
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
   const designs = designsLine(params);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
+  const key = JSON.stringify([params, asset?.loadouts, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
+  const design = scenePath || curPath, lastLoadout = shownLoadouts?.design === design ? shownLoadouts.last() : null;
+  shownLoadouts = null;
   renderVariants(container, params, paramVals, {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
@@ -6320,9 +6324,11 @@ function renderVariantPane() {
     onRandom: randomizeVariantParam,
     onRandomAll: randomizeAllVariantParams,
     onToggleLock: toggleVariantLock,
+    onLoadout: ({ values }) => applyVariantOverrides(values),
+    onLoadoutShown: (bar) => { shownLoadouts = { ...bar, design }; },
     onLockIn: lockInVariantDefaults,
     onShowSource: () => setPaneView("source", true),
-  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures, asset, lastLoadout,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
   markInstant(container, instant.sliders);
 }
