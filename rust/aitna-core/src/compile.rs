@@ -3334,8 +3334,9 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
     let Some(sel) = target.get_mut(2).filter(|s| s.is_object()) else { return };
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "planarplane" => plane(sel),
-        "capplanes" => {
+        "capplanes" | "wall" => {
             sel["planes"].as_array_mut().into_iter().flatten().for_each(plane);
+            sel.get_mut("at").and_then(Value::as_array_mut).into_iter().flatten().for_each(point);
         }
         "lateral" => dir(&mut sel["axis"], DirLaw::Vector),
         "tubular" => {
@@ -6868,9 +6869,13 @@ fn finish_target(
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
         ExprKind::Clause { word, head, arg } if word == "on" => {
-            match selector_region(head, Some(arg), subject, names, env) {
-                Some(t) => t,
-                None => whole(subject),
+            if clause_head(head) == Some("wall") {
+                wall_region(head, arg, names, env)?
+            } else {
+                match selector_region(head, Some(arg), subject, names, env) {
+                    Some(t) => t,
+                    None => whole(subject),
+                }
             }
         }
         // `faces from <operand>` — the BOOLEAN-PROVENANCE selector: the operand's
@@ -7293,6 +7298,51 @@ fn selector_region(
         }
         _ => None,
     }
+}
+
+/// The name of a selector: `wall`, or `wall(direction: d)`.
+fn clause_head(head: &Expr) -> Option<&str> {
+    match &head.kind {
+        ExprKind::Name(h) => Some(h),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(h) => Some(h),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `wall on <loft>`: all but the planes of its two ends, or the side toward `direction:`.
+fn wall_region(
+    pick: &Expr,
+    host_expr: &Expr,
+    names: &FinishNames,
+    env: &mut Env,
+) -> Result<(Value, i64), String> {
+    let host = env.eval(host_expr)?.geo()?;
+    let way = match &pick.kind {
+        ExprKind::Call { named, .. } => named.iter().find(|(k, _)| k == "direction"),
+        _ => None,
+    };
+    let way = way.map(|(_, e)| env.eval(e)?.v3()).transpose()?;
+    let params = way.map_or(json!({}), |w| json!({ "direction": w }));
+    let sel = Geo::SurfaceSel { kind: "wall".into(), host: Some(Box::new(host.clone())), params };
+    let ch = chart::surface_chart(&sel);
+    if !ch.charted {
+        return Err(format!("E-CAP: cannot paint this face — {}", ch.reason));
+    }
+    let planes: Vec<Value> = ["start", "end"]
+        .iter()
+        .filter_map(|w| cap_plane(host_expr, w, env))
+        .map(|(p, n)| json!({ "point": p, "normal": n }))
+        .collect();
+    let mut sel = json!({ "kind": "wall", "planes": planes });
+    if let Some((cols, side, at)) = way.and_then(|w| chart::wall_side(&host, w)) {
+        sel["cols"] = json!(cols);
+        sel["side"] = json!([side.k.0, side.k.1]);
+        sel["at"] = json!(at);
+    }
+    Ok((json!(["region", names.owner(host_expr), sel]), 3))
 }
 
 /// `_planar_plane` (`evaluator.py:4856`): (point, outward-normal) in WORLD of a

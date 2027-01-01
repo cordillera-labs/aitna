@@ -2073,6 +2073,76 @@ fn loft_through(sections: &[Geo], curves: &[Vec<Piece>], ruled: bool) -> Chart {
     ch
 }
 
+/// `_wall_on_loft`: the side of a solid loft, all round between its two end caps. `u` is the
+/// fraction of the arc length of the first section, and `v` runs from the first section to the last
+/// one. With `way`, the one side that a ray from the middle of the first section meets; `u` and
+/// `v` then run over that side alone (op-sem §3.8).
+fn wall_on_loft(host: &Geo, way: Option<V3>) -> Chart {
+    let (base, mat) = peel_xf(host);
+    let solid = match base {
+        Geo::LoftN { sections, .. } => loft::capped(sections),
+        Geo::Loft { a: Some(a), b: Some(b), .. } => loft::capped(&[(**a).clone(), (**b).clone()]),
+        _ => {
+            let say = match base {
+                Geo::Sweep { .. } => "; for this body write `tubular on` it",
+                Geo::Prim { kind, .. } => match kind.as_str() {
+                    "cyl" => "; for this body write `cylindrical on` it",
+                    "cone" => "; for this body write `conical on` it",
+                    "sphere" => "; for this body write `spherical on` it",
+                    "prism" => "; for this body write `planar(normal: …) on` it, which names one flat side",
+                    _ => "",
+                },
+                _ => "",
+            };
+            return uncharted(format!("`wall` needs the solid of one `loft`{say}"));
+        }
+    };
+    if !solid {
+        return uncharted(
+            "this `loft` joins outlines, so it is a surface already: mount on the loft itself, \
+             without `wall`",
+        );
+    }
+    let mut ch = surface_chart(base);
+    if let (true, Some(way), Some((row, steps))) = (ch.charted, way, loft::wall_outline(base)) {
+        match loft::side_toward(&row, &steps, way) {
+            Err(why) => return uncharted(why),
+            Ok(s) => ch = subrange(ch, s.u.0, s.u.1, 0.0, 1.0),
+        }
+    }
+    if ch.charted && !mat_is_identity(&mat) { ch.transformed(mat) } else { ch }
+}
+
+/// `wall_side`: the facets of the wall of a loft, and the columns of them on the side toward `way`.
+/// Node `i * (n + 1) + k` is sample `k` of row `i`.
+pub(crate) fn wall_side(host: &Geo, way: V3) -> Option<(usize, loft::Side, Vec<V3>)> {
+    let (base, mat) = peel_xf(host);
+    let (row, steps) = loft::wall_outline(base)?;
+    let side = loft::side_toward(&row, &steps, way).ok()?;
+    let ch = surface_chart(base);
+    let pts = loft::outline_samples(&row, &steps);
+    let lens: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = neumaier_sum(lens.iter().copied());
+    let (mut us, mut acc) = (vec![0.0], 0.0);
+    for d in &lens {
+        acc += d;
+        us.push(acc / total);
+    }
+    let rows = match base {
+        Geo::LoftN { curves, ruled, .. } => (curves.len() - 1) * if *ruled { 1 } else { loft::STEPS },
+        _ => 1,
+    };
+    let n = lens.len();
+    let mut at = Vec::with_capacity((rows + 1) * (n + 1));
+    for i in 0..=rows {
+        for (k, &u) in us.iter().enumerate() {
+            let p = ch.sample(if k < n { u } else { 0.0 }, i as f64 / rows as f64).0;
+            at.push(mat.xform_point(p));
+        }
+    }
+    Some((n, side, at))
+}
+
 // --------------------------------------------------------------------------- //
 //  Cap family + planar-cut (faces) charts — Phase 2 Slice 5c                   //
 // --------------------------------------------------------------------------- //
@@ -2586,6 +2656,7 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
                      `cap on X at:start|end`; `caps` is for finishing both ends at once",
                 ),
                 "tubular" => tubular_on_sweep(host, facing_of(params, facing)),
+                "wall" => wall_on_loft(host, params.get("direction").and_then(v3_of)),
                 other => uncharted(format!("unknown surface selector {other}")),
             }
         }

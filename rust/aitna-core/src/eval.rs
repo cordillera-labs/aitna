@@ -3357,6 +3357,10 @@ impl<'a> Env<'a> {
                     let v = self.eval(e)?.v3()?;
                     params.insert("axis".into(), vec_json(v));
                 }
+                if let Some(e) = named.iter().find(|(k, _)| k == "direction").map(|(_, e)| e) {
+                    let v = self.eval(e)?.v3()?;
+                    params.insert("direction".into(), vec_json(v));
+                }
                 // `facing:` is an enum word read literally from the AST.
                 if let Some(Expr {
                     kind: ExprKind::Name(w),
@@ -6314,6 +6318,7 @@ fn selector_head(head: &Expr) -> Option<&'static str> {
         "conical" => Some("conical"),
         "spherical" => Some("spherical"),
         "tubular" => Some("tubular"),
+        "wall" => Some("wall"),
         _ => None,
     }
 }

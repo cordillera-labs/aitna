@@ -854,6 +854,7 @@ fn resolve_in(
                 .unwrap_or_default();
             Ok(select::on_planes(mesh, &planes, select::NORMAL_TOL_DEG))
         }
+        "wall" => Ok(on_wall(mesh, sel)),
         "lateral" => Ok(lateral(
             mesh,
             as_vec3(sel.get("axis")),
@@ -954,6 +955,56 @@ fn resolve_in(
         // "whole"/unknown → the whole part, as the reference's final `return`.
         _ => Ok((0..mesh.tris.len()).collect()),
     }
+}
+
+/// `render.py::_polys_on_wall`: the triangles of the wall of a loft, which are all that are not on
+/// the planes of its two ends. With a `side`, those whose middle is nearest to a facet of that side.
+fn on_wall(mesh: &Mesh, sel: &Value) -> Vec<usize> {
+    use crate::mat4::Vec3;
+    let list = |k: &str| sel.get(k).and_then(Value::as_array).into_iter().flatten();
+    let planes: Vec<_> =
+        list("planes").map(|p| (as_vec3(p.get("point")), as_vec3(p.get("normal")))).collect();
+    let caps: HashSet<usize> =
+        select::on_planes(mesh, &planes, select::NORMAL_TOL_DEG).into_iter().collect();
+    let wall = (0..mesh.tris.len()).filter(|i| !caps.contains(i));
+    let ends: Vec<i64> = list("side").filter_map(Value::as_i64).collect();
+    let (&[k0, k1], Some(n)) = (&ends[..], sel.get("cols").and_then(Value::as_u64)) else {
+        return wall.collect();
+    };
+    let n = n as usize;
+    let at: Vec<Vec3> = list("at").filter_map(vec3).collect();
+    let sub = |p: Vec3, q: Vec3| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let dot = |p: Vec3, q: Vec3| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let mut facets: Vec<(i64, Vec3, Vec3, Vec3)> = Vec::new();
+    for i in 0..(at.len() / (n + 1)).saturating_sub(1) {
+        for k in 0..n {
+            let j = i * (n + 1) + k;
+            let [a, b, c, d] = [at[j], at[j + 1], at[j + n + 2], at[j + n + 1]];
+            facets.push((k as i64, a, sub(b, a), sub(c, a)));
+            facets.push((k as i64, a, sub(c, a), sub(d, a)));
+        }
+    }
+    let n = n as i64;
+    let here = |i: &usize| {
+        let p = mesh.tris[*i].map(|v| mesh.pos[v as usize]);
+        let mid: Vec3 = std::array::from_fn(|c| (p[0][c] + p[1][c] + p[2][c]) / 3.0);
+        let mut best = (f64::INFINITY, 0);
+        for &(k, o, e, f) in &facets {
+            let q = sub(mid, o);
+            let (ee, ef, ff) = (dot(e, e), dot(e, f), dot(f, f));
+            let (qe, qf) = (dot(q, e), dot(q, f));
+            let den = (ee * ff - ef * ef).max(1e-300);
+            let u = ((ff * qe - ef * qf) / den).clamp(0.0, 1.0);
+            let v = ((ee * qf - ef * qe) / den).clamp(0.0, 1.0 - u);
+            let off: Vec3 = std::array::from_fn(|c| q[c] - e[c] * u - f[c] * v);
+            let far = dot(off, off);
+            if far < best.0 {
+                best = (far, k);
+            }
+        }
+        [best.1, best.1 - n, best.1 + n].iter().any(|k| (k0..k1).contains(k))
+    };
+    wall.filter(here).collect()
 }
 
 /// `render.py::_polys_lateral` — the CURVED native face of a primitive.
@@ -1086,7 +1137,7 @@ fn bake_chart_uv(
     } else {
         sel.get("kind").and_then(Value::as_str).unwrap_or("")
     };
-    if subk == "tubular" {
+    if subk == "tubular" || subk == "wall" {
         return None; // a tube needs rail arc-length — the reference defers too
     }
     let corners = |i: usize| {

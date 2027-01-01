@@ -327,6 +327,153 @@ impl Walk {
 }
 
 // --------------------------------------------------------------------------- //
+//  The sides of a wall                                                         //
+// --------------------------------------------------------------------------- //
+
+/// One side of the wall of a loft: its range of the arc length, and the samples at its two ends.
+/// An end can be past the start of the outline.
+pub struct Side {
+    pub u: (f64, f64),
+    pub k: (i64, i64),
+}
+
+/// `_sides`: the breaks between the sides of the closed outline `row`, as indices of its samples.
+/// A side is a straight part, or a run of curved pieces that go on with no corner.
+fn sides(row: &[Piece], steps: &[usize]) -> Vec<usize> {
+    let (mut at, mut long) = (0, Vec::new());
+    for (pc, n) in row.iter().zip(steps) {
+        at += n;
+        if curve::piece_length(pc) > JOINT_EPS {
+            long.push((pc, at));
+        }
+    }
+    let line = |pc: &Piece| matches!(pc, Piece::Line { .. });
+    let mut out = Vec::new();
+    for (i, &(pc, end)) in long.iter().enumerate() {
+        let last = i == long.len() - 1;
+        let nxt = long[if last { 0 } else { i + 1 }].0;
+        let a = crate::shade::unit(curve::piece_deriv(pc, 1.0));
+        let b = crate::shade::unit(curve::piece_deriv(nxt, 0.0));
+        // the cosine between two pieces that run on with no corner
+        let on = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 1.0 - 1e-9;
+        if !(on && line(pc) == line(nxt)) {
+            out.push(if last { 0 } else { end });
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The pieces of the first section of a loft that is not a point, with the sample count of each
+/// (`chart.py::_wall_outline`).
+pub(crate) fn wall_outline(loft: &Geo) -> Option<(Vec<Piece>, Vec<usize>)> {
+    match loft {
+        Geo::LoftN { curves, .. } => {
+            let rows = section_samples(curves);
+            let k = rows.iter().position(|r| kind(r) != Kind::Point)?;
+            Some((curves[k].clone(), span_steps(curves)))
+        }
+        Geo::Loft { a, b, .. } => {
+            let mut row = Vec::new();
+            for s in [a, b] {
+                let s = s.as_deref()?;
+                let (p, m) = rounded(s, false).or_else(|| section(s).ok())?;
+                row = curve::transform_pieces(&p, &m);
+                if kind(&curve::sample_pieces(&row)) != Kind::Point {
+                    break;
+                }
+            }
+            let steps = row.iter().map(curve::canonical_steps).collect();
+            Some((row, steps))
+        }
+        _ => None,
+    }
+}
+
+/// The samples of an outline, `steps[j]` for piece `j`.
+pub(crate) fn outline_samples(row: &[Piece], steps: &[usize]) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::new();
+    for (pc, &n) in row.iter().zip(steps) {
+        let skip = usize::from(!out.is_empty());
+        out.extend(curve::sample_piece(pc, n).into_iter().skip(skip));
+    }
+    out
+}
+
+/// `side_toward`: the side of the closed outline `row` that the ray from its middle along `way`
+/// meets. The middle is the centroid of the area, and the ray lies in the plane of the outline.
+pub(crate) fn side_toward(row: &[Piece], steps: &[usize], way: Vec3) -> Result<Side, &'static str> {
+    use crate::mesh::{cross, dot, sub};
+    use crate::shade::unit;
+    let pts = outline_samples(row, steps);
+    let n = pts.len() - 1;
+    let o = pts[0];
+    let mut nn = [0.0f64; 3];
+    for w in pts.windows(2) {
+        let c = cross(sub(w[0], o), sub(w[1], o));
+        nn = [nn[0] + c[0], nn[1] + c[1], nn[2] + c[2]];
+    }
+    let nn = unit(nn);
+    let (mut area, mut mid) = (0.0f64, [0.0f64; 3]);
+    for e in pts.windows(2) {
+        let (p, q) = (sub(e[0], o), sub(e[1], o));
+        let w = dot(cross(p, q), nn);
+        area += w;
+        mid = [0, 1, 2].map(|i| mid[i] + w * (p[i] + q[i]));
+    }
+    let mid = [0, 1, 2].map(|i| o[i] + mid[i] / (3.0 * area));
+    let way = unit(way);
+    let up = dot(way, nn);
+    let way = [0, 1, 2].map(|i| way[i] - up * nn[i]);
+    if dot(way, way) < 1e-12 {
+        return Err("`direction:` runs along this loft, and the sides of its wall stand round it. Give a \
+                    direction that points out to one side; `cap(at: end) on` the loft is its end");
+    }
+    let way = unit(way);
+    let left = cross(nn, way);
+    let lens: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = neumaier_sum(lens.iter().copied());
+    let (mut best, mut hit, mut acc) = (None::<f64>, 0.0, 0.0);
+    for (e, len) in pts.windows(2).zip(&lens) {
+        let (p, q) = (sub(e[0], mid), sub(e[1], mid));
+        let (a, b) = (dot(p, left), dot(q, left));
+        // the outline runs round `nn`, so this is a way out
+        if a <= 0.0 && 0.0 < b {
+            let f = a / (a - b);
+            let far = dot(p, way) + (dot(q, way) - dot(p, way)) * f;
+            if far > 0.0 && best.is_none_or(|best| far < best) {
+                (best, hit) = (Some(far), (acc + len * f) / total);
+            }
+        }
+        acc += len;
+    }
+    if best.is_none() {
+        return Err("the middle of this section lies outside its outline, and no side lies along \
+                    `direction:`. Use a place on the whole wall, `wall on s @ (u, v)`");
+    }
+    let breaks = sides(row, steps);
+    if breaks.is_empty() {
+        return Err("the wall of this loft has no corner, so it is ONE side all round. Leave out \
+                    `direction:`");
+    }
+    let (mut at, mut acc) = (vec![0.0], 0.0);
+    for d in &lens {
+        acc += d;
+        at.push(acc / total);
+    }
+    let us: Vec<f64> = breaks.iter().map(|&k| at[k]).collect();
+    if us.iter().any(|u| (hit - u).abs() < 1e-6 || (hit - u).abs() > 1.0 - 1e-6) {
+        return Err("`direction:` points at the corner between two sides. Turn it to one of them");
+    }
+    let j = us.iter().filter(|&&u| u < hit).count();
+    let (n, k) = (n as i64, |i: usize| breaks[i] as i64);
+    let last = us.len() - 1;
+    let (k0, u0) = if j > 0 { (k(j - 1), us[j - 1]) } else { (k(last) - n, us[last] - 1.0) };
+    let (k1, u1) = if j <= last { (k(j), us[j]) } else { (k(0) + n, us[0] + 1.0) };
+    Ok(Side { u: (u0, u1), k: (k0, k1) })
+}
+
+// --------------------------------------------------------------------------- //
 //  Three or more sections (op-sem §3.4, "A loft through three or more          //
 //  sections")                                                                  //
 // --------------------------------------------------------------------------- //
@@ -338,7 +485,7 @@ impl Walk {
 // normal and a reader of the wire need no arc length.
 
 /// Mesh steps between two sections: `catmull`'s own count.
-const STEPS: usize = 10;
+pub(crate) const STEPS: usize = 10;
 
 /// The steps from one section to the next one. At `low` and `high` they come from the second
 /// differences of the samples at [`STEPS`].

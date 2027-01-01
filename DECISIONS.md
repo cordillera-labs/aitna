@@ -7494,3 +7494,19 @@ numbers of the copies are one row. It names the first pair, the number of pairs 
 - `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
 - **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
 - `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.
+
+## The side of a loft is `wall on s`, and a direction picks one side of it (RULED 2027-01-01)
+
+The name is `wall` and not `tubular`, because the side of a loft is often no tube: a square that is lofted has four sides with corners between
+them.
+
+- **`@` on the whole wall goes by arc length.** The first number of `wall on s @ (u, v)` is the fraction of the length of the first section, from
+  its start. A longer side takes a larger part of it, as on each path. The alternative was an equal part for each side. It keeps the middle of a
+  side at one number, but then the percentage has a second meaning.
+- **A direction picks a side.** `wall(direction: d) on s` is the side that the ray from the middle of the first section along `d` meets. The sides
+  of a polygon have no names. `d` is in the frame of the loft, as `normal:` of `planar` is, so a body that turns takes its sides with it.
+- **A side is a surface of its own.** Its `(u, v)` runs from corner to corner, so `@ center` is its middle at each size of the body. The way to a fixed
+  place is: first the side, then a place on it.
+- **Where one side ends.** At a corner, and where a straight part of the section goes into a curve. So a rounded rectangle has four sides and four
+  round corners. A section with no corner has one side, and a direction there is an error.
+- **`wall` stays a free name.** A `part`, a `let`, a `surface` and a `fn` can have it, and a `fn wall` of the author wins over the selector.
