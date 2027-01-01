@@ -141,6 +141,17 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────  point : Point      frame : Frame      ring … : FrameSet
 ```
 
+*The corners of a regular polygon.* `ngon(n, r)` and the two caps of `prism(n, r, h)` have the
+corners `c_k = r·(sin φ_k, −cos φ_k)` with `φ_k = π(2k − 1)/n`, `k = 0 … n − 1`. The angle `φ` runs
+counter-clockwise from −Y. So the edge from `c₀` to `c₁` is parallel to X on the −Y side, for each
+`n`, and `r` is the distance from the centre to a corner. The corners go counter-clockwise from
+the left end of that edge, as those of a `quad` do. The law holds for each use: the plain shape,
+`extrude`, `round`, a section of a `loft` or a `sweep`, a mark, a chart and `∂`.
+(`pathmath.polygon_corners`, `pathmath::polygon_corners`.)
+`planar(normal: d) on` a `prism` or an extruded `ngon` charts the flat side that faces along
+`d`: its centre is at `r·cos(π/n)`, and its width is `2r·sin(π/n)`. Where a corner points along `d`, the
+chart lies at the corner.
+
 ### 3.2 Transforms (isometry vs non-uniform scale)
 
 ```
@@ -536,9 +547,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
                       correct face. The same holds for a width that takes a corner of a face through
-                      another edge of that face. Without sel, the kernel builds the largest width that
-                      fits, and the review gives `W-CUT-NARROW`. With sel, the cut keeps its width and
-                      folds the face, and the review gives `W-CUT-WIDE` with the largest width that fits.
+                      another edge of that face. The kernel builds the largest width that fits, and the
+                      review gives `W-CUT-NARROW`, with sel and without it.
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
@@ -552,10 +562,12 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       other edge, and a seam that is flatter over its whole length gets no cut.
                       Where a wall has no room for the width, the kernel builds the largest width that
                       fits, and `W-CUT-NARROW` gives that width and the place.
-                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
-                      a wall, and a point where the wall goes round the end of another face (an angle
-                      of 320° or more). Then the message also says if a facet
-                      of a curve is the limit, and a wider cut can fit.
+                      A cut of a selection can end at an edge that stays sharp. The new outline of each
+                      wall stops there on the line of that edge, and a flat face ends the cut.
+                      One case keeps the outline of each flat facet: a point where the wall goes round
+                      the end of another face (an angle of 320° or more). Then the message also says if a
+                      facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
+                      face there, the review gives `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -659,8 +671,8 @@ realizer, the chart and the shading normal read only them. `loft.matched` and
 *A section* is a `Path`, or a filled region with an exact outline: `disc`, `quad`,
 `ngon`, `polygon`, `sector` or `fill` of a closed Path, under any transforms, with or
 without `|> round(r)`. A `polygon` can be concave, have any number of vertices, and go in
-either direction. The outline starts at angle 0 for a `disc` and an `ngon`,
-at the corner `(−w/2, −h/2)` for a `quad`, at the first point of a `polygon`. A region
+either direction. The outline starts at angle 0 for a `disc`, at the left end of the bottom
+edge for a `quad` and an `ngon` (§3.1), at the first point of a `polygon`. A region
 with a hole and a boolean of regions are `E-CAP`.
 
 A region with rounded corners has the outline of "Rounded corners of a flat region" below.
@@ -947,13 +959,21 @@ the upper end.
     `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
     `F(T) = (s₀ + s₁)·T` otherwise, which is `|s₁² − s₀²|/√a`.
 
-- `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
-  `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
+- `Cubic`, and an `Arc` that is an ellipse: no closed form. COMPOSITE GAUSS-LEGENDRE, 5
+  nodes per panel over `K` equal panels of `[0, T]`, with `K = 24` for a `Cubic` and `K = 48`
+  for an ellipse, and a panel is split where its value is not good enough (below).
   Panel `j ∈ [0, K)` has half-width `h = T/(2·K)` and centre
   `m_j = T·(2j+1)/(2·K)`; the term at node `ξ_i` with weight `w_i` is
-  `h · w_i · |p′(m_j + h·ξ_i)|`. The `5·K` terms are summed in PANEL-MAJOR,
-  node order by a compensated sum (`sum()` in Python 3.12+,
-  `pathmath::neumaier_sum` in Rust).
+  `h · w_i · |p′(m_j + h·ξ_i)|`. The terms are summed in the order of the curve
+  by a compensated sum (`sum()` in Python 3.12+, `aitna_measure::norm::sum` in Rust).
+
+  The error is below `1e-12` of the length. Let `Q` be the sum of the `5·K` terms. The two
+  halves of a panel have the half-width `h/2` and the centres `m − h/2` and `m + h/2`. When
+  the sum of the 10 terms of the halves differs from the sum of the 5 terms of the panel by
+  more than `1e-12 · Q / K`, the two halves take the place of the panel, and each one gets the
+  same test. A panel is halved 40 times at most. Else the panel keeps its own 5 terms, so a
+  smooth curve has the value of the plain rule bit for bit. A turn where the speed is 0 or
+  almost 0 needs about 20 halvings.
 
   The 5-node rule on `[−1, 1]` is DERIVED, never transcribed — every constant is
   a closed form over integer literals and `sqrt`, and IEEE-754 `sqrt` is
@@ -967,10 +987,9 @@ the upper end.
   weights = (w_outer, w_inner, w_mid, w_inner, w_outer)
   ```
 
-  `K = 24` is measured, not guessed. Over the 107 distinct cubic pieces the
-  corpus evaluates, against the same rule at 1024 panels, the worst RELATIVE
-  error is 3.5e-12. The sweep: `K = 8` → 2.2e-8, `12` → 2.9e-10, `16` → 5.2e-11,
-  `24` → 3.5e-12, `32` → 2.4e-13.
+  The plain rule alone is not enough. Over the 107 distinct cubic pieces of the corpus of
+  2026-08 its worst RELATIVE error was 3.5e-12, but it is 2.2e-6 at a turn of a `catmull` with
+  almost no speed, and 1.1e-7 on an ellipse with an aspect of 30 (against `mpmath`, 30 digits).
 
 **Arc-length inversion inside one piece.** Given `s ∈ [0, L]`, the parameter `t`
 with `F(pc, t) = s`. A `Line` and a circle travel at constant speed, so `t = s/L`
@@ -999,6 +1018,23 @@ converged point a fixed point of the iteration, so running out the step count
 costs nothing. A NaN candidate still fails the test and bisects. Measured over
 the same 107 cubics: the residual reaches the quadrature floor by 6 steps and
 does not move after it.
+
+**`length(P)`.** The arc length of the path `P`, a `Distance`: the sum of the lengths of its
+pieces in the read frame, as in "`@ t` over a whole piece list" below. It is an INEXACT number
+(§7), also when the exact value is a whole number. It reads no mesh, so no quality and no
+resolution changes it. A closed path gives the whole way round.
+
+- The rim of a flat shape is a path: `length(∂ quad(2, 1)) = 6`. The rim of an `annulus` is
+  two circles ⇒ E-SORT.
+- An edge of a solid is a path (§10). Its length is defined where the form of the solid gives it
+  with no mesh: `∂ F` and `(∂ F) ∩ (∂ G)` for two flat faces of a `cube` or a `box`, and `∂ F`
+  for an end of a `cyl` or a `cone`, each one also after a transform. A part of an edge,
+  `edge @ a..b`, has `|b − a|` of the whole. Each other edge ⇒ E-CAP. Two faces that do not
+  meet ⇒ E-CAP.
+- A `Group` of paths (`edges(s)`), a list, a `Surface`, a `Solid`, an `Axis` or a number ⇒ E-SORT.
+
+Implementations: `chart.path_or_edge_length`, `edges::path_or_edge_length`, over the crate
+`aitna-measure`, which knows no part and no IR.
 
 **The carried transform.** Pieces are LOCAL to the value; the transform above
 them stays an `Xf` wrapper, and the reader composes it
@@ -1324,10 +1360,28 @@ silently sheared map. A pattern then takes the 2-D reading of each face (*The me
 § appearance). So `finish box with: tiles uv: chart` puts the pattern on each side of the box.
 A set of faces is one plane when `‖Σ Aᵢn̂ᵢ‖ ≥ 0.9999 · Σ Aᵢ` over its faces.
 
+**The direction of a face selector on copies** is that of EACH COPY. Let the part `bank` hold the
+copies `Tᵢ·gᵢ`, where `Tᵢ` is the pose that the array, its body and the pipes after it give to copy
+`i`. `finish (planar(normal: n) on bank)` reads the direction `nᵢ = Tᵢ⁻ᵀ n` (the covector law of
+§3.2.1) in copy `i`, and it paints the outermost face along `nᵢ` of EACH part of the copy.
+`faces(bank, normal: n)` paints every face of copy `i` that looks along `nᵢ`. `… on bank.cap` reads the
+same direction and only that part. In detail:
+
+- A copy that is an instance has the frame of its shape. A copy that is one solid has its frame before
+  the transforms on its outside, as `planar on s` reads the frame of `s`.
+- An instance that is not in an array is one copy.
+- In an array of arrays of instances, each instance is a copy. In an array of arrays of solids, each
+  item of the outer array is a copy.
+- `group([…])` and `slab |> panel(…)` make one part from pieces, and no copies: `planar` names one face.
+- A seat (`attach`, `by:`) moves the direction with the copy.
+- A part on the carriage of a `travel` joint reads the direction in the frame of its geometry, as a
+  finish inside the shape does (§3.7).
+
+The wire holds `nᵢ` (`aitna_asset_ir.md`, "The faces of each copy").
+
 **A `with:` list on a face selector** follows the law of the list on an array (§3): copy `i` takes
 entry `i mod len`. `finish (planar(normal: (0,0,1)) on tiles) with: [a, b]` paints the top of each
-copy. With a list, `planar` names the outermost face along the normal of EACH part of each copy
-(`select::each_copy`). On a part that is no array, a list paints its first entry.
+copy. On a part that is no array, a list paints its first entry.
 
 **A list as the TARGET** is one finish for each entry, in the order of the list:
 `finish [t₀ … tₙ₋₁] with: m` ≡ `finish tᵢ with: m` for each `i`, and
@@ -1451,7 +1505,9 @@ selects the coordinate that the leaf reads:
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
-joint pose does not move the field across the surface. Every operation of a tree is point
+joint pose does not move the field across the surface. A surface that a cut makes (`a ∖ b`, `a ∩ b`) lies inside `a`, so it reads
+the `M_tex` of `a`, and that of the piece of `a` beside it when `a` holds several copies. In `a ∪ b` each face keeps its own
+`M_tex`, also where two faces lie in one plane. Every operation of a tree is point
 by point, so the leaves of one tree can take different readings: in a `box` finish, an
 image leaf reads the box projection and a procedural leaf in the same tree reads `p`.
 
@@ -1618,8 +1674,8 @@ the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. Th
 has one period of `t = x / p`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
-smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels, or the side that `--texture-size` states, or a smaller
+`--max-texture-size`), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
 With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
 is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
@@ -1646,8 +1702,14 @@ spread:(a..b, …)   RATIO range     → fill that normalized band, even-spaced 
 ```
 A **scalar is always the GAP**; a **range is always the EXTENT** — decided locally, never
 by context (so `spread:(0.8,0.8)` is unambiguously an 0.8 gap; "fill 80%" is the range
-`spread:(0.1..0.9,…)`). (`linear` spells its pitch `offset:`, taking the same length /
-ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
+`spread:(0.1..0.9,…)`). A length range starts at the edge: `gap: a..b` fills the coordinates `a/E` to
+`b/E`. (`linear` spells its pitch `offset:` or `gap:`, taking the same length /
+ratio / range forms.) A `linear` walks one axis, so its spacing is ONE scalar or ONE range, and a vector
+is `E-ARG`: a build cannot tell `(a, b)` from `a..b`, so the checker decides by the sort (`Vec` or `Range`),
+also through a `let` or a parameter. A `grid` takes a scalar for both axes or an item for each axis; one range
+for both, or a vector for one axis, is `E-ARG`. In free space a `grid` has no face to fill, so a range is
+`E-ARG`. A layout on a face has one spacing: a second one is `E-ARG`. A step by position (`linear(5, 0.2)`,
+`grid(2, 5, 0.2)`) is the step by name. A ratio in a metric spacing is `E-SORT`. Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
 metric forms (`gap:` and `gap` ranges) require a **metric-rectangular** surface — a flat
 face, a cylinder, or an arc-length ribbon; on a cone / curved-meridian shell / sphere use
 `spread` (their charts are normalized-only, table above).

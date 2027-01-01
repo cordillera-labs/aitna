@@ -12,7 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235). An
+incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -2204,7 +2205,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).

@@ -77,6 +77,9 @@ Solid(3)      cube(s) | cube((x, y, z)) · box((xmin,ymin,zmin), (xmax,ymax,zmax
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
                 `let` name of one, a Frame or an axis; any other arg is refused)
 Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
+              A regular polygon stands on a FLAT EDGE: `ngon(n, r)` and `prism(n, r, h)` have an edge along X on the −Y side.
+                So 3 and 5 have a corner at the top (+Y), 4 stands as a `quad`, 6 has corners on ±X, 8 has flats on ±X and ±Y.
+                The flat sides are at `r * cos(pi / n)` from the centre. For another turn write `|> rotz(pi / n)`.
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
 Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
@@ -101,6 +104,10 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
               `catmull` is smooth there too, so it does not matter which point you start with.)
+              length(path)   the ARC LENGTH of a path, a number: the distance along it, not between its ends. For each
+              path, also a wiggly `catmull` and a scaled one, and exact (no mesh). A board that fits an arc:
+              `cube((length(bow), 0.02, 0.05))`. ONE path: a group, a list or a solid is E-SORT. For one edge of a box
+              write `length((∂ top) ∩ (∂ front))`; the rim of a `cyl`/`cone` works too, another edge is E-CAP.
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
@@ -457,10 +464,8 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edge
                                   (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
-                                  the wall beside a hole folds the face when it has a selector: the review
-                                  gives `W-CUT-WIDE` with the largest width that fits. With no selector the
-                                  kernel builds that width (`W-CUT-NARROW`). A cut that is too wide for a
-                                  thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
+                                  the wall beside a hole, or too wide for a thin face, is built with the
+                                  largest width that fits: `cube((1, 1, 0.06)) |> bevel(0.05)`
                                   gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
@@ -848,6 +853,7 @@ unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
 gap:(δu,δv)     metric pitch — arc-length BETWEEN adjacent frames   (flat face / cylinder / ribbon only)
 spread:(σu,σv)  normalized pitch — the gap BETWEEN adjacent frames as a fraction of the extent (ANY surface)
 spread:(a..b,…) RATIO range → FILL that normalized band edge-to-edge (a range per axis; ANY surface)
+gap:(a..b,…)    LENGTH range → FILL the band from a to b, measured from the edge u = 0 (v = 0)
 at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
 ```
 **A SCALAR `spread`/`gap` is the per-element PITCH, not a fill fraction.** `spread:(0.8,0.8)`
@@ -855,7 +861,9 @@ puts adjacent frames 0.8 of the extent apart — a 5-wide grid then runs 4×0.8 
 across and most frames fall off the face (`W-LAYOUT`). To lay N items evenly ACROSS a face
 (or a sub-patch), give a RATIO RANGE — `spread:(0.1..0.9, 0.1..0.9)` fills that band — or drop
 the keyword entirely (a bare `grid(rows:R, cols:C, …) on S` fills the whole `0..1` chart).
-`linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
+A `linear` walks one axis, so it takes ONE step or ONE range: `gap: 0.2`, `gap: 0.1..0.9` (`offset:` is the
+same word on a face). `gap: (0.2, 0)` is a vector and is `E-ARG`; `at: (u, v)` moves the row off the middle.
+A call has one spacing: `gap:` beside `spread:` is `E-ARG`. `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
 (non-fatal, the part still builds); frames that merely wrap a PERIODIC axis do NOT — the
@@ -2033,8 +2041,10 @@ asset = shape {
   target: `part knob = button(…)`, then `finish knob.cap with:red`, and `finish desk.lamp.lid with:red` for a part of a part. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
-    paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
-    the other parts too (AF-108).
+    paints that face of EACH part of each copy, in the copy's own frame. So on a ring,
+    `normal:(1,0,0)` is the SAME side of each copy (the outward side with `radial`), and on a stair
+    each step gets its top. `… on bank.cap` paints the `cap` of each copy only. `planar` is ONE face
+    of each part; for all the faces that look that way, `finish (faces(bank, normal:(0,0,1)))`.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s

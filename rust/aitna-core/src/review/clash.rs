@@ -908,7 +908,10 @@ fn rest_depth(a: &Island, b: &Island, floor: f64, enough: f64, slack: f64) -> f6
             if top <= enough {
                 continue;
             }
-            if v.1 && v.0 > best {
+            // The ray of `inside` is wrong in a part of solids that overlap. So the winding numbers
+            // look at the start: a climb from a wrong start costs up to 1500 points, and its end
+            // is refused. One pair of `strike_craft` had thousands of them, in two minutes.
+            if v.1 && v.0 > best && winds(a, m) && winds(b, m) {
                 climb(m, v.0, r, &mut best);
             }
             if top > best + slack {
@@ -1294,6 +1297,12 @@ fn measure(
     let swap = a.solid.verts.len() > b.solid.verts.len();
     let (still, mover) = if swap { (&a.solid, &b.solid) } else { (&b.solid, &a.solid) };
     let turn = |rel: &Floats| if swap { rel.mat().ortho_inverse() } else { rel.mat() };
+    let rel0 = turn(&j.rel0);
+    // The pair fires from the rest pose only when it is there deeper than `base + beat`, and the
+    // points of `depth` give a lower bound of `base`. So the search first asks for that depth
+    // alone. Two flat faces that overlap have one depth over a whole area, and its exact value
+    // takes minutes.
+    let low = j.still.map_or(0.0, |_| depth(mover, still, &rel0, 0.0, true, &mut 0));
     let mut deepest = |confirm: bool| {
         let mut best = None;
         let mut worst = beat;
@@ -1304,7 +1313,12 @@ fn measure(
             let at_rest = j.still == Some(*s);
             let mut d = depth(mover, still, &turn(rel), worst, confirm || at_rest, work);
             if at_rest {
-                d = true_depth_over(&moved(mover, &turn(rel)), still, d, j.eps / 16.0);
+                let (mover, slack) = (moved(mover, &turn(rel)), j.eps / 16.0);
+                let asked = low + beat;
+                let fires = d > asked || rest_depth(&mover, still, d, asked + slack, slack) >= asked + slack;
+                if fires {
+                    d = true_depth_over(&mover, still, d, slack);
+                }
             }
             if d > worst {
                 worst = d;
@@ -1321,7 +1335,6 @@ fn measure(
         let Some((d, s, _)) = deepest(true)? else { return Ok(None) };
         (worst, pose) = (d, s);
     }
-    let rel0 = turn(&j.rel0);
     let mut base = depth(mover, still, &rel0, 0.0, true, work);
     if base > 0.0 && worst - base > beat {
         base = rest_depth(&moved(mover, &rel0), still, base, worst - beat, j.eps / 16.0);

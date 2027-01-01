@@ -54,6 +54,7 @@ attach_to_frameset.aitna E-SORT
 bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME
 bare_grid_3tuple_gap.aitna E-ARG
+bare_grid_band.aitna E-ARG
 bare_grid_gap_ratio.aitna E-SORT
 bevel_flat_region.aitna W-BEVEL-FLAT
 bevel_smoothed_solid.aitna E-CAP
@@ -94,7 +95,12 @@ cells_seed_of_a_grid.aitna E-ARG
 charted_at_3tuple.aitna E-ARG
 charted_at_let_distance.aitna E-SORT
 charted_grid_3tuple_gap.aitna E-ARG
+charted_grid_one_band.aitna E-ARG
+charted_grid_vector_band.aitna E-ARG
 charted_linear_3tuple_offset.aitna E-ARG
+charted_linear_ratio_step.aitna E-SORT
+charted_linear_vector_step.aitna E-ARG
+charted_two_spacings.aitna E-ARG
 clamp_shadow_head.aitna E-SHADOW-HEAD
 clip_and_another_outside.aitna CLEAN
 clip_and_outside_joint.aitna E-ANIM

@@ -587,6 +587,14 @@ fn cut(
                 }
             }
         };
+        // a sheet has its own stops, and a chord where a cut ends at it
+        let ch = match &sheets {
+            None => ch,
+            Some((_, off)) => match off.chord.get(&(c.prev, c.v)) {
+                Some(i) => vec![c.pt, off.nodes[*i.last().expect("a corner")].pos],
+                None => vec![c.pt],
+            },
+        };
         chain.insert((c.region, c.v), ch);
     }
 
@@ -641,7 +649,9 @@ fn cut(
     // the second point of a two-point chain gets its own index
     for c in &corners {
         let ch = chain[&(c.region, c.v)].clone();
-        if ch.len() == 2 {
+        if let Some(i) = sheets.as_ref().and_then(|(_, off)| off.chord.get(&(c.prev, c.v))) {
+            tail.insert((c.region, c.v), *i.last().expect("a corner") as u32);
+        } else if ch.len() == 2 {
             let k = (c.v, bits(ch[1]));
             let idx = *byp.entry(k).or_insert_with(|| {
                 out.pos.push(ch[1]);
@@ -833,13 +843,27 @@ fn cut(
     // each edge its own arc instead lands a 7x triangle budget and a corner
     // sliver at every rim vertex.
     // the normal of a face at a corner, and beside a directed edge of its outline
-    let corner_n: HashMap<(u32, u32), Vec3> = corners.iter().map(|c| ((c.region, c.v), c.n)).collect();
+    let mut corner_n: HashMap<(u32, u32), Vec3> = corners.iter().map(|c| ((c.region, c.v), c.n)).collect();
+    // the second corner of an outline at one old point has a name of its own too
+    let mut second: HashMap<(u32, u32), u32> = HashMap::new();
+    if let Some((_, off)) = &sheets {
+        for c in &corners {
+            if let Some(&i) = off.chord.get(&(c.prev, c.v)).and_then(|w| w.last()) {
+                second.insert((c.region, c.v), i as u32);
+                moved.insert((i as u32, c.v), i as u32);
+                chain.insert((i as u32, c.v), vec![off.nodes[i].pos]);
+                corner_n.insert((i as u32, c.v), off.nodes[i].n);
+            }
+        }
+    }
+    let corner_n = corner_n;
     let edge_n = |g: u32, a: u32, b: u32| match &sheets {
         None => r.regions[g as usize].normal,
         Some((s, _)) => s.edge_normal((a, b)).unwrap_or_else(|| corner_n[&(g, a)]),
     };
     // the corners at the end `v` of an edge, on its two sides
-    let next_at: HashMap<(u32, u32), u32> = corners.iter().map(|c| ((c.v, c.next), c.region)).collect();
+    let next_at: HashMap<(u32, u32), u32> =
+        corners.iter().map(|c| ((c.v, c.next), *second.get(&(c.region, c.v)).unwrap_or(&c.region))).collect();
     let corners_of = |e: &region::FaceEdge, v: u32| match &sheets {
         None => (e.r0, e.r1),
         Some((_, off)) if v == e.a => (next_at[&(e.a, e.b)], off.at[&(e.b, e.a)] as u32),
@@ -853,7 +877,8 @@ fn cut(
         let gaps: Vec<usize> = (0..n)
             .filter(|&k| is_bev(v, corners[cyc[k]].next))
             .collect();
-        if gaps.len() != 2 {
+        let two = |ci: &usize| corners[*ci].region != *second.get(&(corners[*ci].region, v)).unwrap_or(&corners[*ci].region);
+        if gaps.len() != 2 || cyc.iter().any(two) {
             continue;
         }
         // the two runs of regions between the gaps, and their end points
@@ -937,7 +962,7 @@ fn cut(
             let i1 = at!(g1, v);
             if let Some(ring) = rings.get(&((e.a, e.b), v)) {
                 // a shared ring: orient it r0 -> r1 for this edge
-                if ring.first() == Some(&i0) {
+                if out.pos[ring[0] as usize] == out.pos[i0 as usize] {
                     continue;
                 }
                 let rev: Vec<u32> = ring.iter().rev().copied().collect();
@@ -1017,13 +1042,15 @@ fn cut(
             let c = &corners[ci];
             planes.push((c.n, if sheets.is_some() { dot(c.n, c.pt) } else { r.regions[c.region as usize].d }));
             push_unique(&mut lp, at!(c.region, v));
+            let between = sheets.as_ref().and_then(|(_, off)| off.chord.get(&(c.prev, c.v)));
+            between.into_iter().flatten().for_each(|&i| push_unique(&mut lp, i as u32));
             if let Some(&t1) = tail.get(&(c.region, v)) {
                 push_unique(&mut lp, t1);
             }
             if let Some(ring) = rings.get(&(ekey(v, c.next), v)) {
                 let ring = ring.clone();
-                let head = at!(c.region, v);
-                let mid: Vec<u32> = if ring.first() == Some(&head) {
+                let head = tail.get(&(c.region, v)).copied().unwrap_or(at!(c.region, v));
+                let mid: Vec<u32> = if out.pos[ring[0] as usize] == out.pos[head as usize] {
                     ring[1..ring.len() - 1].to_vec()
                 } else {
                     ring[1..ring.len() - 1].iter().rev().copied().collect()
@@ -1046,6 +1073,26 @@ fn cut(
         lp.reverse();
         if let Some(o) = owners {
             claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+        }
+        // where a cut ends at an edge that stays sharp, the fill is the flat end of the cut
+        let ends_here = sheets.as_ref().is_some_and(|(_, off)| cyc.iter().any(|&ci| off.chord.contains_key(&(corners[ci].prev, v))));
+        if ends_here {
+            let mut lp = lp.clone();
+            lp.dedup_by(|a, b| out.pos[*a as usize] == out.pos[*b as usize]);
+            if out.pos[lp[0] as usize] == out.pos[lp[lp.len() - 1] as usize] {
+                lp.pop();
+            }
+            if lp.len() < 3 {
+                continue;
+            }
+            let pts: Vec<Vec3> = lp.iter().map(|&i| out.pos[i as usize]).collect();
+            let turn = (1..pts.len() - 1).map(|k| cross(sub(pts[k], pts[0]), sub(pts[k + 1], pts[0])));
+            let n = unit(turn.fold([0.0; 3], add));
+            let fill = if boundary_is_simple(&[pts], n) { triangulate_face(&out.pos, &[lp], n) } else { None };
+            if let Some(fill) = fill {
+                out.tris.extend(fill);
+                continue;
+            }
         }
         if segs > 1 {
             // all the edges are cut: the ring is one arc of `segs` steps for each of them
@@ -1086,6 +1133,12 @@ fn cut(
             prov[from..to].fill(id);
         }
         out.set_prov(prov);
+    }
+    // the walls on both sides of an edge that stays have the same point on it, under two names
+    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty()) {
+        let mut first: HashMap<[u64; 3], u32> = HashMap::new();
+        let same: Vec<u32> = (0..off.nodes.len() as u32).map(|i| *first.entry(bits(out.pos[i as usize])).or_insert(i)).collect();
+        out.tris.iter_mut().flatten().for_each(|v| *v = *same.get(*v as usize).unwrap_or(v));
     }
     // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
     // together, or the rounding of a later turn makes its triangles cross (AF-424).

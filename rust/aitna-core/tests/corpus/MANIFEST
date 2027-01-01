@@ -145,6 +145,7 @@ eval__programs__conveyor_tee.aitna ACCEPT
 eval__programs__coolant_cluster.aitna ACCEPT
 eval__programs__coolant_loop.aitna ACCEPT
 eval__programs__cooling_towers.aitna ACCEPT
+eval__programs__copy_faces_probe.aitna ACCEPT
 eval__programs__coral_arms_probe.aitna ACCEPT
 eval__programs__coral_heatsink.aitna ACCEPT
 eval__programs__cracked_concrete_slab.aitna ACCEPT
@@ -250,6 +251,7 @@ eval__programs__kneeling_walker.aitna ACCEPT
 eval__programs__landing_gear.aitna ACCEPT
 eval__programs__landing_halo.aitna ACCEPT
 eval__programs__lattice_launch_tower.aitna ACCEPT
+eval__programs__length_probe.aitna ACCEPT
 eval__programs__lib__fasteners.aitna ACCEPT
 eval__programs__lib__idles.aitna ACCEPT
 eval__programs__lib__materials.aitna ACCEPT
@@ -350,6 +352,7 @@ eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__rocker_link.aitna ACCEPT
 eval__programs__rod_between_arms_probe.aitna ACCEPT
 eval__programs__row_on_ribbon_probe.aitna ACCEPT
+eval__programs__row_step_probe.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__rusty_water_tank.aitna ACCEPT
 eval__programs__rusty_water_tank_v2.aitna ACCEPT

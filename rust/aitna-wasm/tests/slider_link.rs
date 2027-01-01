@@ -465,6 +465,8 @@ fn what_a_program_cannot_say_refuses_the_slider() {
          "part b = cube((p, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (p, 0.5, 0.5), metallic: 0, roughness: 0.4)"),
         ("a random number",
          "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (hash(p), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
+        ("the length of a path",
+         "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (0.2 * length(arc((0, 0, 0), p, 0, pi)), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
         ("the alpha of a decal that shows nothing now",
          "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: max(0, p - 0.5))"),
         ("the wear of a decal",
@@ -864,7 +866,7 @@ fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
             "crate.aitna",
             &json!(at).to_string(),
             None,
-            Some(256),
+            &Default::default(),
         );
         let glb = glb.unwrap().expect("pieces");
         let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
