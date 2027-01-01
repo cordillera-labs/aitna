@@ -8014,3 +8014,10 @@ more tests had `#[ignore]` and a comment that asks a person to run them. All wer
 - **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
 - **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
 - `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
+
+## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
+
+`ball.rs::folded` refuses a corner where a face lies back on the next one. It compared the area of a triangle with the size of the solid. A flat face
+with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
+were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
+face, so it did not see the fault, and the two kernels gave two widths.

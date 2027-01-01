@@ -8,12 +8,12 @@
 //!
 //! `aitna/bpy/realize.py::_whole_seams` is the twin.
 
-use super::ANGLE_LIMIT;
+use super::{cross, dot, sub, ANGLE_LIMIT};
 use crate::mat4::Vec3;
 use crate::mesh::Mesh;
 use crate::region::{FaceEdge, Regions};
 use crate::shade::{scale_of, Reader};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn root(of: &mut [u32], mut i: u32) -> u32 {
     while of[i as usize] != i {
@@ -28,16 +28,9 @@ fn join(of: &mut [u32], a: u32, b: u32) {
     of[a.max(b) as usize] = a.min(b);
 }
 
-/// Add to `cut` the rest of each seam that has an edge in it.
-pub(super) fn whole(m: &Mesh, r: &Regions, edges: &[FaceEdge], cut: &mut HashMap<(u32, u32), ()>) {
-    // a seam that is cut in part has an end of the cut, and most solids have none
-    let mut ends: HashMap<u32, u32> = HashMap::new();
-    for v in cut.keys().flat_map(|e| [e.0, e.1]) {
-        *ends.entry(v).or_default() += 1;
-    }
-    if m.field.patches.is_empty() || !ends.values().any(|n| *n == 1) {
-        return;
-    }
+/// The edges that are no line inside one wall, and the chain of each: a chain goes between the same
+/// two walls.
+fn seams<'a>(m: &Mesh, r: &Regions, edges: &'a [FaceEdge]) -> Vec<(&'a FaceEdge, u32)> {
     let exact = Reader::new(&m.field, scale_of(&m.pos));
     let outline: Vec<Vec<Vec3>> =
         r.regions.iter().map(|g| g.loops.iter().flatten().map(|v| r.pos[*v as usize]).collect()).collect();
@@ -61,13 +54,63 @@ pub(super) fn whole(m: &Mesh, r: &Regions, edges: &[FaceEdge], cut: &mut HashMap
             join(&mut chain, first, i as u32);
         }
     }
-    let mut taken = vec![false; seams.len()];
-    for (i, e) in seams.iter().enumerate() {
-        taken[root(&mut chain, i as u32) as usize] |= cut.contains_key(&(e.a, e.b));
+    let of: Vec<u32> = (0..seams.len() as u32).map(|i| root(&mut chain, i)).collect();
+    seams.into_iter().zip(of).collect()
+}
+
+/// Add to `cut` the rest of each seam that has an edge in it.
+pub(super) fn whole(m: &Mesh, r: &Regions, edges: &[FaceEdge], cut: &mut HashMap<(u32, u32), ()>) {
+    // a seam that is cut in part has an end of the cut, and most solids have none
+    let mut ends: HashMap<u32, u32> = HashMap::new();
+    for v in cut.keys().flat_map(|e| [e.0, e.1]) {
+        *ends.entry(v).or_default() += 1;
     }
-    for (i, e) in seams.iter().enumerate() {
-        if taken[root(&mut chain, i as u32) as usize] {
-            cut.insert((e.a, e.b), ());
+    if m.field.patches.is_empty() || !ends.values().any(|n| *n == 1) {
+        return;
+    }
+    let seams = seams(m, r, edges);
+    let taken: HashSet<u32> = seams.iter().filter(|(e, _)| cut.contains_key(&(e.a, e.b))).map(|q| q.1).collect();
+    cut.extend(seams.iter().filter(|q| taken.contains(&q.1)).map(|(e, _)| ((e.a, e.b), ())));
+}
+
+/// The seams that a fill runs into: each is a flat inside edge between two walls that the cut does
+/// not take. At its ends the cut has an inside and an outside edge, or two outside edges at a flat
+/// base, and at one end at least the first.
+pub(super) fn creases(m: &Mesh, r: &Regions, edges: &[FaceEdge], cut: &HashMap<(u32, u32), ()>) -> Vec<(u32, u32)> {
+    if m.field.patches.is_empty() {
+        return Vec::new();
+    }
+    // does the solid go on round the edge, or stick out there
+    let outside = |e: &FaceEdge| {
+        let (f, g) = (r.regions[e.r0 as usize].normal, r.regions[e.r1 as usize].normal);
+        dot(cross(f, g), sub(r.pos[e.b as usize], r.pos[e.a as usize])) > 0.0
+    };
+    let mut rows: BTreeMap<u32, Vec<&FaceEdge>> = BTreeMap::new();
+    let mut at: HashMap<u32, Vec<(&FaceEdge, u32)>> = HashMap::new();
+    for (e, c) in seams(m, r, edges) {
+        rows.entry(c).or_default().push(e);
+        [e.a, e.b].iter().for_each(|v| at.entry(*v).or_default().push((e, c)));
+    }
+    let is_cut = |e: &FaceEdge| cut.contains_key(&(e.a, e.b));
+    let mut out = Vec::new();
+    for (c, row) in &rows {
+        if row.iter().any(|e| is_cut(e) || outside(e) || e.angle < 1e-3) {
+            continue;
+        }
+        let mut ends: BTreeMap<u32, u32> = BTreeMap::new();
+        row.iter().flat_map(|e| [e.a, e.b]).for_each(|v| *ends.entry(v).or_default() += 1);
+        // at each end: how many of the two cut edges there are outside edges
+        let kinds: Vec<Option<usize>> = ends
+            .iter()
+            .filter(|e| *e.1 == 1)
+            .map(|(v, _)| {
+                let rest: Vec<&FaceEdge> = at[v].iter().filter(|e| e.1 != *c).map(|e| e.0).collect();
+                (rest.len() == 2 && rest.iter().all(|e| is_cut(e))).then(|| rest.iter().filter(|e| outside(e)).count())
+            })
+            .collect();
+        if matches!(kinds[..], [Some(1), Some(1 | 2)] | [Some(2), Some(1)]) {
+            out.extend(row.iter().map(|e| (e.a, e.b)));
         }
     }
+    out
 }

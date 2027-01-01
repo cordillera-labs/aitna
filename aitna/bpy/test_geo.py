@@ -7200,6 +7200,45 @@ def test_whole_seams():
                 f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
 
 
+def test_post_corner():
+    """The ball of a fill pivots over the rim at the corner of two posts (AF-482).
+    `rust/aitna-core/tests/post_corner.rs` holds the same table."""
+    import bmesh
+
+    def built(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {part}\n}}"), {})
+        bm = bmesh.new()
+        bm.from_mesh(objs[0].data)
+        return bm, [c[2] for c in Rz.NARROW_CUTS], len(Rz.WIDE_CUTS)
+
+    def flat(f):                                 # a face with no height has a normal of noise
+        return f.calc_area() * 2.0 < 2e-5 * max(e.calc_length() for e in f.edges)
+    posts = "(cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))))"
+    for solid, radius, want, most in (
+            (posts, 0.012, 0.01113002, 23.0),
+            (posts, 0.006, 0.01116436, 23.0),
+            (posts.replace("-0.06", "0"), 0.012, 0.01113166, 23.0),
+            ("(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.05, 0, 0))))", 0.012, 0.0081932, 23.0),
+            ("(cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035))))",
+             0.0046, 0.01593424, 32.0)):
+        bm, narrow, wide = built(f"{solid} |> round({radius})")
+        got = bm.calc_volume(signed=True)
+        opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        turn = max(math.degrees(e.calc_face_angle(0.0)) for e in bm.edges
+                   if not any(flat(f) for f in e.link_faces))
+        bm.free()
+        ok = not opened and not narrow and not wide and turn < most
+        (PASS if ok and abs(got - want) < 1e-4 * want else FAIL).append(
+            f"round({radius}) of {solid}: {opened} open edges, {len(narrow) + wide} messages, "
+            f"an edge of {turn:.1f} deg, volume {got}, want {want}")
+    bm, narrow, _ = built("(cyl(0.1118, 0.3) ∪ (cyl(0.0643, 0.1553) |> move((-0.0432, 0.0391, -0.0137))))"
+                          " |> round(0.0047)")
+    bm.free()
+    ok = len(narrow) == 1 and abs(narrow[0] - 0.003569) < 2e-6
+    (PASS if ok else FAIL).append(f"a low top with no room for the ball is built {narrow} wide")
+
+
 def test_real_edges():
     """`edges(s)` names no line between two facets of a curved wall (AF-490).
     `rust/aitna-core/tests/real_edges.rs` holds the same tables."""
@@ -7551,6 +7590,7 @@ def main():
     test_bevel_ends()
     test_wall_cuts()
     test_whole_seams()
+    test_post_corner()
     test_real_edges()
     test_paint_by_direction()
     test_faces_normal()
