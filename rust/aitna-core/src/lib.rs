@@ -132,6 +132,7 @@ pub mod pyjson;
 pub mod raster_budget;
 pub mod realize;
 mod param_domain;
+mod param_fault;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to

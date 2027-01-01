@@ -8,7 +8,7 @@
 
 layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
 layer syntax: ast checker depth easing fold level lexer outline parser probe signatures signcall suppress tree units vocab
-layer numbers: exactnum mat4 tape wire6
+layer numbers: exactnum mat4 param_fault tape wire6
 layer form: arrange curve detail exact2d geo geom normal_field pathmath rigmath shape_motion
 layer mesh: bevel bridge csg csg_store hull mass mesh region sdf select shade solidify
 layer surface: chart edges hull_points loft outline2 relief seat
@@ -34,4 +34,3 @@ compile -> param_domain    # the domain of a param is checked in the compile
 fn_memo -> eval            # `Val` and `FnDecl`: the memo keeps values, so they need a module of their own
 picks -> eval              # the option of a param is an expression, and its value comes from the evaluator
 picks -> fn_defaults       # a pick in the default of a `fn` param
-sem -> param_domain        # the text and the faults of a domain

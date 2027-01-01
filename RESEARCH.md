@@ -7702,7 +7702,7 @@ open). A number of turns is what a clip wants, and the language can say it: a pa
   the shank of the hook, and the review said so.
 - **It found a corner of `cleat_belt`** where the smallest rail gives a bore below the domain of the cleat.
 - **A range test needs a slack.** A JSON number is an f64, so `0.3` is below the exact `3/10`. The last key of a
-  clip is computed. The slack is 1e-9 (`param_domain.rs::SLACK`).
+  clip is computed. The slack is 1e-9 (`param_fault.rs::SLACK`).
 - **The reference drops a refused instance, and a dropped instance has no joint.** `dof_values` read each missing
   joint as 0, so a clip would hold a pose in silence. It now raises the error.
 
