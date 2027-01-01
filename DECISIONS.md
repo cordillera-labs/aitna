@@ -7156,6 +7156,11 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+- **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
+  First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
+  full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
+  narrow cut with its warning is better than a folded face (AF-482).
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
@@ -7166,3 +7171,28 @@ The user: "Edges should only return real edges." (AF-490).
 - **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+
+The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
+
+- **The meaning.** A ball of the radius r first fills every inside edge of the solid. Then the same ball rounds every outside edge of that
+  result. These are the closing and then the opening of the solid with the ball. The parts of the solid have no order, because the ball rolls
+  over the finished shape.
+- **The radius that is written is the radius that is built.** The user: "that's actually authorial intent". So a round does not get narrower
+  towards a corner, and no step stays there.
+- **Why this order.** Where the ball of an inside edge leaves a face, it pivots over the rim of that face. The rim beside the fill then gets
+  flatter up to the point, and a ball of the same radius touches a narrower and narrower band of it. So the strip of the rim runs out by
+  itself. For two posts of radius 100 mm with their axes 50 mm apart and r = 12 mm, the edge turns by 90° where the pivot starts and by 0° at
+  the point.
+- **What was refused.** The average of both orders: its corner is no surface of a ball. The plain sum of the two fields: it leaves a notch.
+  The other order, rim first, stays possible as an option of the corner. It is not built and has no spelling.
+- **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
+  Without it a small ledge stays at the end of the fill.
+- **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
+  measured on each wall, as before. Pictures go to the user before it lands.
+- **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
+  centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
+  where a closed form exists.
+- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
+  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
