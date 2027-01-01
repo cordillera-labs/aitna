@@ -1726,11 +1726,6 @@ fn open_name(k: usize) -> String {
     format!("‹{k}›")
 }
 
-/// The `k` of an [`open_name`].
-pub(crate) fn open_index(name: &str) -> Option<usize> {
-    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
-}
-
 /// The program of the build of `shape` with `values`, with each `Vec3` pick left open that
 /// can be: no option of it reads another pick, and each instance that takes it knows all its
 /// options, and `skip` does not name it. `None` when there is no such pick.
