@@ -481,10 +481,6 @@ for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
     ] = _STICKER_W1
-    KNOWN_DIVERGENCES[('aitna/eval/programs/sticker_marks.aitna', 'globe', _m)] = (
-        "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
-        "open at this angle. With the triangle turned by 7° its mesh is closed. The "
-        "port's mesh is closed, and volume, aabb and probe_dist agree")
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
 _SLIVER = {
@@ -517,10 +513,15 @@ for _m in ("euler", "genus"):
 TOPOLOGY = ("components", "closed", "euler", "genus")
 
 # Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run: (program, part) -> reason.
-# Volume, AABB and the probe distances stay gated on such a part. The table is empty. It held the two
+# Volume, AABB and the probe distances stay gated on such a part. It held the two
 # tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
 # which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
-REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}
+REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {
+    ("aitna/eval/programs/sticker_marks.aitna", "globe"): (
+        "Blender's cut of the small triangle on the ball, beside a raised plate, leaves a sliver open in some runs and in "
+        "others not: of 11 bakes of one source (2027-01-01), 5 were open, with euler 3, 4 or 6, and 6 were closed. The cause is "
+        "not found. The port's mesh is closed"),
+}
 
 
 def excused(rel: str, part: str, metric: str) -> str | None:
