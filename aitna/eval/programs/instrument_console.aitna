@@ -5,8 +5,8 @@ instrument_console = shape {
   # ── proportions ──────────────────────────────────────────────────────────
   let cabinet_w: distance = 1
   let cabinet_d: distance = 0.7  # depth front-to-back
-  let cabinet_h: distance = 0.9  # rear wall height
-  let wedge_h_front: distance = 0.35  # front wall is shorter → wedge profile
+  let cabinet_h: distance = 0.72  # rear wall height
+  let wedge_h_front: distance = 0.35  # front wall is shorter, so the top slopes at the tilt of the panel
   let panel_w: distance = 0.82
   let panel_h: distance = 0.52
   let panel_thick: distance = 0.04
@@ -25,8 +25,8 @@ instrument_console = shape {
   # ── cabinet body — wedge profile ─────────────────────────────────────────
   # The cabinet solid: loft a taller rear profile to a shorter front profile,
   # producing the wedge whose top surface slopes down toward the operator.
-  # Both profiles are filled quads (Surface) → loft gives a capped Solid.
-  part cabinet = loft(quad(cabinet_w, cabinet_h) |> move((0, -(cabinet_d / 2), 0)), quad(cabinet_w, wedge_h_front) |> move((0, cabinet_d / 2, 0))) |> bevel(0.02)
+  # Both profiles are filled quads that stand upright, so the loft is a capped Solid.
+  part cabinet = loft(quad(cabinet_w, cabinet_h) |> rotx(90°) |> move((0, -(cabinet_d / 2), cabinet_h / 2)), quad(cabinet_w, wedge_h_front) |> rotx(90°) |> move((0, cabinet_d / 2, wedge_h_front / 2))) |> bevel(0.02)
   # ── tilted panel slab ─────────────────────────────────────────────────────
   # The panel sits on top of the cabinet, tilted toward the operator.
   # It lives in local XY (normal +Z), then we rotate it by tilt_angle about X.
@@ -37,8 +37,8 @@ instrument_console = shape {
   # Normal is +Z before tilt; after rotx(-tilt_angle) the normal becomes
   # (0, -sin(tilt_angle), cos(tilt_angle)) — facing up and toward the operator.
   let panel_face: Surface = quad(panel_w, panel_h)
-  # Panel slab (thickened, then tilted)
-  part panel_body = panel_face |> thicken(panel_thick) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  # Panel slab: under the face, so that the keys stand on it. Then tilted.
+  part panel_body = panel_face |> thicken(panel_thick) |> move((0, 0, -panel_thick)) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
   # ── grid of identical square keys on the panel ────────────────────────────
   # Keys are cubes sitting flush on panel_face (base at z=0 faces outward).
   # grid … on panel_face seats them in the panel's local frame (+Z = panel normal).
