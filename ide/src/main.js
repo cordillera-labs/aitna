@@ -88,6 +88,7 @@ import { makeWorkerClient } from "./core-client.js";
 import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { CHAT_STORE, createChats } from "./agent/chats.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
@@ -1306,6 +1307,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  const leaving = agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   stashCurrentBuffer();
@@ -1313,6 +1316,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  agentPanel.opened(path);
   if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
@@ -1407,6 +1411,8 @@ function hideUpdateBanner() {
 
 // `act` is the kind of the action for the history: "open", "new" or "import".
 async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  const leaving = path !== scenePath && agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
@@ -1426,6 +1432,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
     return;
   }
   if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  agentPanel.opened(path);
   await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
     params: openVersions(path, source, act) });
   updateSaveButton();
@@ -1499,7 +1506,7 @@ async function forkNow() {
   dirtyPaths.delete(curPath);
   dirtyPaths.delete(name);
   curPath = name;
-  if (wasScene) scenePath = name;
+  if (wasScene) { scenePath = name; agentPanel.moved(pathBeforeFork, name); }
   // The versions of the example or the shared design go on in the new design.
   if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
@@ -2371,6 +2378,7 @@ async function deleteCurrentDesign() {
       versionsOf = null;
     }
     await ws.remove(name);
+    await agentPanel.gone(name).catch((e) => console.warn("the chats did not leave the design:", e));
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
@@ -3188,6 +3196,7 @@ const partMeshes = new Map();                 // flat part name -> [Mesh]
 const explosion = new Explosion({
   scene,
   bar: $("explosion-bar"),
+  row: $("explosion-row"),
   request: async () => {
     const path = scenePath || curPath;
     const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
@@ -7707,8 +7716,16 @@ const agentPanel = installAgentPanel({
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: showChat,
+  chats: createChats(browserStore(CHAT_STORE)),
+  // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
+  openDesign: async (path) => {
+    if (isShared(path)) return;
+    if (isExample(path) || (await loadFileList()).includes(path)) await openFile(path);
+  },
+  onChats: (any) => { for (const button of document.querySelectorAll("[data-chats]")) button.disabled = !any; },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
+    place: scenePath,
     lintTier,
     styleLint: styleLintOn,
     ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
@@ -9498,6 +9515,14 @@ $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
 $("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
 $("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
+async function saveChats(all) {
+  const text = await agentPanel.transcript(all);
+  if (!text) { pill("pill-build", "no chat is on screen", "warn"); return; }
+  downloadBlob(new Blob([text], { type: "text/markdown" }), `aitna-chat${all ? "s" : ""}-${new Date().toISOString().slice(0, 10)}.md`);
+}
+for (const button of document.querySelectorAll("[data-chats]")) {
+  button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));

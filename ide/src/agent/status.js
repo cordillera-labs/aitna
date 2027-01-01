@@ -20,6 +20,7 @@ export function phaseWords({ phase, name = "", at = 0, until = 0, stops = false 
     case "tool": return { kind: "work", title: "Working", detail: DOES[name] || name };
     case "ideas": return { kind: "work", title: "Working", detail: name };
     case "retry": return { kind: "wait", title: "The model is busy", detail: `tries again in ${Math.max(1, Math.ceil((until - now) / 1000))} s` };
+    case "again": return { kind: "wait", title: "Goes on", detail: "the last answer was too long" };
     case "start": return { kind: "wait", title: "Starting", detail: "" };
     default: return { kind: "wait", title: "Waiting for the model", detail: now - at > SLOW_S * 1000 ? "no sign of it yet" : "" };
   }

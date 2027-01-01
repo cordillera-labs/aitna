@@ -16,7 +16,7 @@
  *
  * Each adapter exposes the same seven members:
  *   id, label, models          — identity for the settings UI
- *   buildRequest(state)        -> { url, headers, body }
+ *   buildRequest(state)        -> { url, headers, body }. With `state.brief` the model thinks less
  *   readStream(body, onPhase)  -> the JSON of the call, put together from its stream
  *   parseResponse(json)        -> { text, toolCalls, stopReason, usage, raw }
  *   pushUser(messages, text)   — append the visitor's turn
@@ -81,7 +81,7 @@ export function anthropicProvider(config = {}) {
     maxTokens: LARGE_MAX_TOKENS,
     price: ANTHROPIC_MODELS.find((m) => m.id === model) || null,
 
-    buildRequest({ system, messages, tools, maxTokens }) {
+    buildRequest({ system, messages, tools, maxTokens, brief }) {
       return {
         url: `${base}/v1/messages`,
         headers: {
@@ -92,7 +92,8 @@ export function anthropicProvider(config = {}) {
           // Part C names it as the price of a self-serve, server-free connection.
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        body: { model, max_tokens: maxTokens, system, messages, tools, stream: true },
+        body: { model, max_tokens: maxTokens, system, messages, tools, stream: true,
+          ...(brief ? { output_config: { effort: "low" } } : {}) },
       };
     },
 
@@ -214,7 +215,10 @@ export function openaiProvider(config = {}) {
 
     pushAssistant(messages, parsed) {
       const { content, tool_calls: calls } = parsed.message;
-      if (content || calls?.length) messages.push(parsed.message);
+      // A call that was cut off has arguments that are no JSON, and a server can refuse such a history.
+      const whole = (call) => { try { JSON.parse(call.function.arguments); return call; }
+        catch { return { ...call, function: { ...call.function, arguments: "{}" } }; } };
+      if (content || calls?.length) messages.push(calls?.length ? { ...parsed.message, tool_calls: calls.map(whole) } : parsed.message);
     },
 
     // A chat-completions `tool` message carries TEXT only — the wire has no
@@ -252,6 +256,11 @@ export function openrouterProvider(config = {}) {
     id: "openrouter",
     label: "OpenRouter",
     maxTokens: LARGE_MAX_TOKENS,
+    buildRequest(state) {
+      const request = wire.buildRequest(state);
+      if (state.brief) request.body.reasoning = { effort: "low" };
+      return request;
+    },
     // OpenRouter states the cost of each request in `usage.cost` (USD). The spend
     // estimate and the hard stop use it, because this page holds no price list.
     parseResponse(json) {

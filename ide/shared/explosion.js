@@ -30,7 +30,7 @@ const Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 const matrix = (m) => (m ? new THREE.Matrix4().set(...m) : new THREE.Matrix4());
 
 export class Explosion {
-  #scene; #changed; #request; #cancel; #restOf; #lend; #bar; #input; #note;
+  #scene; #changed; #request; #cancel; #restOf; #lend; #bars; #inputs; #notes;
   #breaks = [];            // the parts of each `break`, as the pose engine names them
   #key = "";               // the program that they come from
   #pieces = [];            // { group, parts, rest, nodes: [{ node, home, away }] }, one for each `break`
@@ -46,35 +46,43 @@ export class Explosion {
    * before it reads the program calls `sent()` when it reads it: the pieces are then those of the program of that moment. `restOf(part)` is the
    * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves. `changed()` says that
    * the next frame differs, for a viewport that draws only then. `lend` is that of `DirectScene`. `name` is the text
-   * beside the slider.
+   * beside the slider. `row` is a second place for the same slider.
    */
-  constructor({ scene, bar, request, cancel, restOf, lend = () => null, changed = () => {}, name = "pieces" }) {
+  constructor({ scene, bar, request, cancel, restOf, lend = () => null, changed = () => {}, name = "explode", row = null }) {
     this.#scene = scene;
     this.#changed = changed;
     this.#request = request;
     this.#cancel = cancel;
     this.#restOf = restOf;
     this.#lend = lend;
-    this.#bar = bar;
-    this.#input = Object.assign(document.createElement("input"),
-      { type: "range", min: 0, max: 1, step: 0.01, value: 0, id: "explosion-slider" });
-    this.#input.setAttribute("aria-label", "pull the pieces apart");
-    this.#note = document.createElement("span");
-    this.#note.className = "explosion-note";
-    const label = document.createElement("label");
-    label.htmlFor = this.#input.id;
-    label.textContent = name;
-    label.title = "pull the pieces of the break apart. The design does not change";
-    bar.replaceChildren(label, slideTrack(this.#input), this.#note);
-    this.#input.addEventListener("input", () => {
-      if (this.#busy) this.#note.textContent = this.value ? BREAKING : "";
-      if (this.value) this.#load();
-      this.#changed();
+    this.#bars = [bar, row].filter(Boolean);
+    this.#notes = [];
+    this.#inputs = this.#bars.map((place, i) => {
+      const input = Object.assign(document.createElement("input"),
+        { type: "range", min: 0, max: 1, step: 0.01, value: 0, id: i ? "explosion-slider-row" : "explosion-slider" });
+      input.setAttribute("aria-label", "pull the pieces apart");
+      const note = document.createElement("span");
+      note.className = "explosion-note val";
+      const label = document.createElement("label");
+      label.htmlFor = input.id;
+      label.textContent = name;
+      label.title = "pull the pieces of the break apart. The design does not change";
+      place.replaceChildren(label, slideTrack(input), note);
+      this.#notes.push(note);
+      input.addEventListener("input", () => {
+        this.value = input.value;
+        if (this.#busy) this.#say(this.value ? BREAKING : "");
+        if (this.value) this.#load();
+        this.#changed();
+      });
+      return input;
     });
   }
 
-  get value() { return Number(this.#input.value); }
-  set value(apart) { this.#input.value = apart; }
+  #say(text) { for (const note of this.#notes) note.textContent = text; }
+
+  get value() { return Number(this.#inputs[0].value); }
+  set value(apart) { for (const input of this.#inputs) if (input.value !== String(apart)) input.value = apart; }
 
   /** Are there pieces of the program on screen now? */
   get ready() { return !!this.#key && this.#made === this.#key; }
@@ -84,7 +92,7 @@ export class Explosion {
 
   /** What the viewport shows now, for a test. */
   state() {
-    return { shown: !this.#bar.hidden, value: this.value, note: this.#note.textContent,
+    return { shown: !this.#bars[0].hidden, value: this.value, note: this.#notes[0].textContent,
       pieces: this.#pieces.flatMap((b) => b.nodes.map(({ node }) => (
         node.getWorldPosition(new THREE.Vector3()).toArray()))),
       looks: Object.fromEntries([...this.#materials].map((m) => [m.name, m.color.toArray()])), made: this.#count };
@@ -99,13 +107,13 @@ export class Explosion {
     this.#names = null;
     this.#breaks = breaks;
     this.#key = key;
-    this.#bar.hidden = !breaks.length;
-    this.#note.textContent = "";
+    for (const place of this.#bars) place.hidden = !breaks.length;
+    this.#say("");
     if (this.#busy && !this.value) this.#cancel();
     if (breaks.length) {
       if (this.value) this.#load();
     } else {
-      this.#input.value = 0;
+      this.value = 0;
       this.#show([], "");
     }
   }
@@ -155,7 +163,7 @@ export class Explosion {
       this.#names = null;
     };
     sent();
-    this.#note.textContent = this.value ? BREAKING : "";
+    this.#say(this.value ? BREAKING : "");
     this.#count++;
     let answer;
     try {
@@ -186,7 +194,7 @@ export class Explosion {
     }).filter((b) => b.nodes.length), key);
     if (!old && this.#names && !this.#wear(this.#names)) { old = true; this.#made = ""; }
     const count = this.#pieces.reduce((n, b) => n + b.nodes.length, 0);
-    this.#note.textContent = answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`;
+    this.#say(answer.error?.slice(0, 120) ?? `${count} piece${count === 1 ? "" : "s"}`);
     this.#changed();
     if (old) this.#load();
   }
