@@ -261,7 +261,7 @@ def clash_pins(tier: str) -> dict:
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# paints (a relief-sugar target the wire cannot narrow),
 # so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")

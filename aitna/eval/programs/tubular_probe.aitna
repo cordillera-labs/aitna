@@ -1,0 +1,46 @@
+# `tubular on` the sides of a body that an outline makes along a way: a loft, square tubing, a prism, a polygon bar. The
+# sides are flat, they bulge, or they have round corners between them; a vase has one side all round. Each `direction:`
+# is in the frame of its body, so it turns with the body. `u` runs round the outline and `v` along.
+let grey = material(base_colour: (0.6, 0.62, 0.65))
+let red = material(base_colour: (0.8, 0.08, 0.05))
+let blue = material(base_colour: (0.05, 0.2, 0.7))
+tubular_probe = shape {
+  part body = loft([quad(0.4, 0.16), quad(0.25, 0.1) |> move((0, 0, 0.34))]) |> rotz(20°)
+  part soft = loft([quad(0.4, 0.2) |> round(0.05), quad(0.3, 0.2) |> round(0.05) |> move((0, 0, 0.17)), quad(0.25, 0.12) |> round(0.03) |> move((0, 0, 0.34))]) |> move((0.5, 0, 0))
+  part hex = loft(ngon(6, 0.14), ngon(6, 0.08) |> move((0, 0, 0.34))) |> move((1, 0, 0))
+  part vase = loft([disc(0.1), disc(0.14) |> move((0, 0, 0.15)), disc(0.06) |> move((0, 0, 0.34))]) |> move((1.4, 0, 0))
+  surface front = tubular(direction: (0, -1, 0)) on body
+  part knob = cyl(0.02, 0.06)
+  attach knob to: (front @ center)
+  finish all with: grey
+  finish front with: red
+  finish (tubular(direction: (0, 1, 0)) on body) with: red
+  finish (tubular(direction: (0, 1, 0)) on soft) with: blue
+  finish (tubular(direction: (1, 0, 0)) on soft) with: red
+  finish (tubular(direction: (0, 1, 0)) on hex) with: red
+  finish (tubular on vase) with: blue
+
+  # the middle of a side stays the middle when the body changes its size, and `@` on all of the sides goes by length
+  part peg = cone(0.015, 0.05) |> move((0, 0, 0.025))
+  attach peg to: ((tubular(direction: (1, 0.5, 0)) on hex) @ (50%, 25%))
+  part pin = cone(0.015, 0.05) |> move((0, 0, 0.025))
+  attach pin to: ((tubular on body) @ (12.5%, 50%))
+  part studs = linear(count: 6, spread: 0%..83.3%) on (tubular on vase) of { sphere(0.012) }
+
+  # square tubing: the outline, its bore, and one side of each, straight and round a bend
+  part bar = sweep(quad(0.12, 0.12) ∖ quad(0.09, 0.09)) along segment((0, 0.5, 0), (0.4, 0.5, 0))
+  finish (tubular on bar) with: blue
+  finish (tubular(facing: inward) on bar) with: red
+  part bend = sweep(quad(0.1, 0.06)) along arc((0.9, 0.5, 0), 0.2, 0°, 180°)
+  finish (tubular(direction: (0, 0, 1)) on bend) with: red
+  part rivets = grid(rows: 5, cols: 1, spread: (0, 20%..80%), at: (50%, 0)) on (tubular(direction: (0, 0, 1)) on bend) of { sphere(0.01) }
+  part six = prism(6, 0.1, 0.2) |> move((1.4, 0.5, 0.1))
+  finish (tubular(direction: (0, -1, 0)) on six) with: red
+  part wedge = polygon([(0, 0), (0.2, 0), (0, 0.2)]) |> extrude(0.2) |> move((1.7, 0.4, 0))
+  finish (tubular(direction: (1, 1, 0)) on wedge) with: blue
+  part case = (quad(0.2, 0.12) |> round(0.03)) ∖ disc(0.03) |> extrude(0.1) |> move((2.1, 0.5, 0))
+  finish (tubular on case) with: blue
+  finish (tubular(facing: inward) on case) with: red
+  part drum = cyl(0.08, 0.2) |> move((0, 0.9, 0.1))
+  finish (tubular on drum) with: blue
+}

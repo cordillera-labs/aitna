@@ -426,8 +426,8 @@ pub(crate) fn side_toward(row: &[Piece], steps: &[usize], way: Vec3) -> Result<S
     let up = dot(way, nn);
     let way = [0, 1, 2].map(|i| way[i] - up * nn[i]);
     if dot(way, way) < 1e-12 {
-        return Err("`direction:` runs along this loft, and the sides of its wall stand round it. Give a \
-                    direction that points out to one side; `cap(at: end) on` the loft is its end");
+        return Err("`direction:` runs along this body, and its sides stand round it. Give a direction that \
+                    points out to one side; `cap(at: end) on` the body is its end");
     }
     let way = unit(way);
     let left = cross(nn, way);
@@ -449,11 +449,11 @@ pub(crate) fn side_toward(row: &[Piece], steps: &[usize], way: Vec3) -> Result<S
     }
     if best.is_none() {
         return Err("the middle of this section lies outside its outline, and no side lies along \
-                    `direction:`. Use a place on the whole wall, `wall on s @ (u, v)`");
+                    `direction:`. Use a place on all of the sides, `tubular on s @ (u, v)`");
     }
     let breaks = sides(row, steps);
     if breaks.is_empty() {
-        return Err("the wall of this loft has no corner, so it is ONE side all round. Leave out \
+        return Err("this body has no corner round it, so it has ONE side all round. Leave out \
                     `direction:`");
     }
     let (mut at, mut acc) = (vec![0.0], 0.0);
@@ -847,22 +847,95 @@ fn round_parts(
     }
 }
 
+/// The exact outline of a flat region, and the outline of each of its holes.
+pub(crate) fn outlines(geo: &Geo) -> Result<(Vec<Piece>, Vec<Vec<Piece>>), &'static str> {
+    let (mut outer, holes) = contours(geo, &|g| g)?;
+    if outer.len() != 1 {
+        return Err(MANY);
+    }
+    if !holes.is_empty() {
+        // `apart` reads a ring before and after a `round`, and here the two are one
+        let rings: Option<Vec<Contour>> =
+            outer.iter().chain(&holes).map(|c| pieces_ring(c).map(|r| (r.clone(), r))).collect();
+        let rings = rings.ok_or("has a hole beside a curve that is no arc")?;
+        if !apart(&rings[0], &rings[1..]) {
+            return Err("has a hole that touches its outline or another hole");
+        }
+    }
+    Ok((outer.remove(0), holes))
+}
+
+const MANY: &str = "is not one outline with holes in it";
+
+/// The outer outlines and the holes of a region.
+type Outlines = (Vec<Vec<Piece>>, Vec<Vec<Piece>>);
+
+/// The outlines of a region, as [`round_parts`] walks it.
+fn contours(geo: &Geo, wrap: &dyn Fn(Geo) -> Geo) -> Result<Outlines, &'static str> {
+    let all = |items: &[&Geo]| {
+        let (mut outer, mut holes) = (Vec::new(), Vec::new());
+        for g in items {
+            let (o, h) = contours(g, wrap)?;
+            outer.extend(o);
+            holes.extend(h);
+        }
+        if items.len() != 1 && !holes.is_empty() { Err(MANY) } else { Ok((outer, holes)) }
+    };
+    match geo {
+        Geo::Xf { mat, child: Some(c), place } => contours(c, &|g| {
+            wrap(Geo::Xf { mat: mat.clone(), child: Some(Box::new(g)), place: *place })
+        }),
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "diff" => {
+            let (outer, mut holes) = contours(a, wrap)?;
+            let (more, inner) = contours(b, wrap)?;
+            if !inner.is_empty() {
+                return Err(MANY);
+            }
+            holes.extend(more);
+            Ok((outer, holes))
+        }
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "union" => all(&[a, b]),
+        Geo::Group { items, .. } => all(&items.iter().collect::<Vec<_>>()),
+        Geo::Weld { items, fillet, .. } if *fillet == 0.0 => all(&items.iter().collect::<Vec<_>>()),
+        Geo::Prim { kind, params, .. } if kind == "annulus" => {
+            let ro = crate::chart::geom_param(params, "outer", 0.5);
+            let disc = |r: f64| {
+                let params = serde_json::json!({ "r": r });
+                contours(&Geo::Prim { kind: "disc".into(), params, x: None }, wrap)
+            };
+            Ok((disc(ro)?.0, disc(crate::chart::geom_param(params, "inner", ro * 0.5))?.0))
+        }
+        _ => {
+            let g = wrap(geo.clone());
+            let got = rounded(&g, false).map_or_else(|| section(&g), Ok);
+            let (p, m) = got.map_err(|_| "has no exact outline")?;
+            let mut row = curve::transform_pieces(&p, &m);
+            row.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
+            Ok((vec![row], Vec::new()))
+        }
+    }
+}
+
 /// The ring of a region of lines and arcs.
 fn ring(geo: &Geo) -> Result<Ring, &'static str> {
     let (p, m) = section(geo).map_err(|_| BOOLEAN)?;
-    let pieces = curve::transform_pieces(&p, &m);
+    pieces_ring(&curve::transform_pieces(&p, &m)).ok_or(BOOLEAN)
+}
+
+/// [`ring`] of an outline. `None` where a piece is no line and no arc.
+fn pieces_ring(pieces: &[Piece]) -> Option<Ring> {
     let mut off = 0.0f64;
-    for pc in &pieces {
+    for pc in pieces {
         match pc {
             Piece::Arc { radius, a0, a1, u, v, .. } => {
                 let half = 0.5 * (a1 - a0).abs() / curve::canonical_steps(pc) as f64;
                 off = off.max(radius * (1.0 - libm::cos(half)) * (len(*u) + len(*v)));
             }
             Piece::Line { .. } => {}
-            _ => return Err(BOOLEAN),
+            _ => return None,
         }
     }
-    Ok((curve::sample_pieces(&pieces), off))
+    Some((curve::sample_pieces(pieces), off))
 }
 
 /// Are all `holes` inside `outer`, and does no contour touch another one, both before and

@@ -3334,10 +3334,7 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
     let Some(sel) = target.get_mut(2).filter(|s| s.is_object()) else { return };
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "planarplane" => plane(sel),
-        "capplanes" | "wall" => {
-            sel["planes"].as_array_mut().into_iter().flatten().for_each(plane);
-            sel.get_mut("at").and_then(Value::as_array_mut).into_iter().flatten().for_each(point);
-        }
+        "capplanes" => sel["planes"].as_array_mut().into_iter().flatten().for_each(plane),
         "lateral" => dir(&mut sel["axis"], DirLaw::Vector),
         "tubular" => {
             for cap in sel["caps"].as_array_mut().into_iter().flatten() {
@@ -3345,6 +3342,9 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
                 dir(&mut cap[1], DirLaw::Covector);
             }
             sel["rail"].as_array_mut().into_iter().flatten().for_each(point);
+            for wall in sel.get_mut("walls").and_then(Value::as_array_mut).into_iter().flatten() {
+                wall["at"].as_array_mut().into_iter().flatten().for_each(point);
+            }
         }
         // a family, or a narrowed provenance
         _ if sel.get("normal").is_some() => {
@@ -6869,8 +6869,8 @@ fn finish_target(
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
         ExprKind::Clause { word, head, arg } if word == "on" => {
-            if clause_head(head) == Some("wall") {
-                wall_region(head, arg, names, env)?
+            if clause_head(head) == Some("tubular") {
+                tubular_target(head, arg, names, env)?
             } else {
                 match selector_region(head, Some(arg), subject, names, env) {
                     Some(t) => t,
@@ -7283,24 +7283,25 @@ fn selector_region(
             let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": false });
             Some((json!(["region", owner, sel]), 3))
         }
-        // `tubular on <sweep>` → the swept-tube WALL: the two rail-end cap planes to
-        // EXCLUDE (`_tube_caps`; a closed rail has none) + the rail centreline
-        // (`_tube_rail`) so `facing:inward` tells bore from outer. Slice 5c.
+        // `tubular on <body>` is [`tubular_target`]: this one has no body
         "tubular" => {
-            let facing = match named_get("facing") {
-                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
-                _ => "outward",
-            };
-            let caps = on_host.map(|h| tube_caps(h, env)).unwrap_or_else(|| json!([]));
-            let rail = on_host.map(|h| tube_rail(h, env)).unwrap_or(Value::Null);
-            let sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
+            let facing = facing_word(named_get("facing"));
+            let sel = json!({ "kind": "tubular", "caps": [], "facing": facing, "rail": Value::Null });
             Some((json!(["region", owner, sel]), 3))
         }
         _ => None,
     }
 }
 
-/// The name of a selector: `wall`, or `wall(direction: d)`.
+/// The word of a `facing:` argument.
+fn facing_word(facing: Option<&Expr>) -> &str {
+    match facing {
+        Some(Expr { kind: ExprKind::Name(f), .. }) => f,
+        _ => "outward",
+    }
+}
+
+/// The name of a selector: `tubular`, or `tubular(direction: d)`.
 fn clause_head(head: &Expr) -> Option<&str> {
     match &head.kind {
         ExprKind::Name(h) => Some(h),
@@ -7312,37 +7313,62 @@ fn clause_head(head: &Expr) -> Option<&str> {
     }
 }
 
-/// `wall on <loft>`: all but the planes of its two ends, or the side toward `direction:`.
-fn wall_region(
+/// `_tubular_target`: the finish region of `tubular on s`. It has the planes of the end caps, which
+/// it leaves out, and what names one wall or one side ([`chart::tubular_region`]). A round primitive
+/// gives the `lateral` region of its own selector.
+fn tubular_target(
     pick: &Expr,
     host_expr: &Expr,
     names: &FinishNames,
     env: &mut Env,
 ) -> Result<(Value, i64), String> {
     let host = env.eval(host_expr)?.geo()?;
-    let way = match &pick.kind {
-        ExprKind::Call { named, .. } => named.iter().find(|(k, _)| k == "direction"),
+    let named = |k: &str| match &pick.kind {
+        ExprKind::Call { named, .. } => named.iter().find(|(n, _)| n == k).map(|(_, e)| e),
         _ => None,
     };
-    let way = way.map(|(_, e)| env.eval(e)?.v3()).transpose()?;
-    let params = way.map_or(json!({}), |w| json!({ "direction": w }));
-    let sel = Geo::SurfaceSel { kind: "wall".into(), host: Some(Box::new(host.clone())), params };
-    let ch = chart::surface_chart(&sel);
-    if !ch.charted {
-        return Err(format!("E-CAP: cannot paint this face — {}", ch.reason));
+    let facing = facing_word(named("facing"));
+    let way = named("direction").map(|e| env.eval(e)?.v3()).transpose()?;
+    let region = |sel: Value| Ok((json!(["region", names.owner(host_expr), sel]), 3));
+    let (sweep, law, hollow) = match chart::peel_xf(&host).0 {
+        Geo::Sweep { law, profile, .. } => {
+            let section = profile.as_deref().map(|p| chart::peel_xf(p).0);
+            let round = matches!(section, Some(Geo::Prim { kind, .. }) if kind == "disc" || kind == "annulus");
+            (true, !law.is_empty(), round)
+        }
+        _ => (false, false, false),
+    };
+    // a sweep with a law has no coordinates, and a finish of the whole wall needs none
+    let (walls, side) = if law && way.is_none() && facing == "outward" {
+        (Vec::new(), None)
+    } else {
+        match chart::tubular_region(&host, facing, way) {
+            Err(why) => return Err(format!("E-CAP: cannot paint this face — {why}")),
+            Ok(chart::SideRegion::Round(shape)) => {
+                let axis = crate::geom::wall_axis(&host).unwrap_or([0.0, 0.0, 1.0]);
+                return region(
+                    json!({ "kind": "lateral", "axis": axis, "shape": shape, "facing": facing }),
+                );
+            }
+            // the distance from the rail tells the bore of a pipe from its outside
+            Ok(chart::SideRegion::Walls(..)) if hollow && way.is_none() => (Vec::new(), None),
+            Ok(chart::SideRegion::Walls(walls, side)) => (walls, side),
+        }
+    };
+    let caps = if sweep {
+        tube_caps(host_expr, env)
+    } else {
+        ["start", "end"].iter().filter_map(|w| cap_plane(host_expr, w, env)).map(|c| json!(c)).collect()
+    };
+    let rail = if hollow { tube_rail(host_expr, env) } else { Value::Null };
+    let mut sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
+    if !walls.is_empty() {
+        sel["walls"] = walls.iter().map(|w| json!({ "cols": w.cols, "at": w.at })).collect();
     }
-    let planes: Vec<Value> = ["start", "end"]
-        .iter()
-        .filter_map(|w| cap_plane(host_expr, w, env))
-        .map(|(p, n)| json!({ "point": p, "normal": n }))
-        .collect();
-    let mut sel = json!({ "kind": "wall", "planes": planes });
-    if let Some((cols, side, at)) = way.and_then(|w| chart::wall_side(&host, w)) {
-        sel["cols"] = json!(cols);
-        sel["side"] = json!([side.k.0, side.k.1]);
-        sel["at"] = json!(at);
+    if let Some((k0, k1)) = side {
+        sel["side"] = json!([k0, k1]);
     }
-    Ok((json!(["region", names.owner(host_expr), sel]), 3))
+    region(sel)
 }
 
 /// `_planar_plane` (`evaluator.py:4856`): (point, outward-normal) in WORLD of a

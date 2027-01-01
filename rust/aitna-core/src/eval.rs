@@ -6318,7 +6318,6 @@ fn selector_head(head: &Expr) -> Option<&'static str> {
         "conical" => Some("conical"),
         "spherical" => Some("spherical"),
         "tubular" => Some("tubular"),
-        "wall" => Some("wall"),
         _ => None,
     }
 }

@@ -5596,7 +5596,7 @@ dom.span,
         let metric_kw = spacing.iter().map(|(k, _)| *k).find(|k| *k != "spread");
         if let Some(mk) = metric_kw {
             if let Some(cd) = self.mount_curved_head(host) {
-                if matches!(cd.as_str(), "conical" | "spherical" | "tubular" | "wall") {
+                if matches!(cd.as_str(), "conical" | "spherical" | "tubular") {
                     self.err(
                         "E-CAP",
                         format!(
@@ -7597,7 +7597,7 @@ m.span,
         // selector's own head.
         matches!(
             base_head(base),
-            Some("planar" | "cylindrical" | "spherical" | "tubular" | "wall")
+            Some("planar" | "cylindrical" | "spherical" | "tubular")
         )
     }
 
@@ -11358,7 +11358,7 @@ m.span,
                 };
                 group_of(elem, &[])
             }
-            "cylindrical" | "conical" | "spherical" | "tubular" | "wall" => {
+            "cylindrical" | "conical" | "spherical" | "tubular" => {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, skip_named);
                 for p in pos {
@@ -13240,7 +13240,7 @@ fn anchor_decl_sort(expr: &Expr, dm: &HashMap<&str, &Expr>) -> Option<&'static s
                 | "path" => Some(PATH),
                 "frame" | "pivot" => Some(FRAME),
                 "point" => Some(POINT),
-                "planar" | "cylindrical" | "spherical" | "tubular" | "wall" => Some(SURFACE),
+                "planar" | "cylindrical" | "spherical" | "tubular" => Some(SURFACE),
                 _ => None,
             };
         }
@@ -14210,7 +14210,7 @@ fn paints_nothing<'a>(target: &'a Expr, body: &'a [Stmt]) -> Option<&'a str> {
         head = inner;
     }
     const FACES: &[&str] =
-        &["planar", "cylindrical", "conical", "spherical", "tubular", "wall", "faces", "cap", "caps"];
+        &["planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps"];
     let selects = call_head(head).is_some_and(|h| FACES.contains(&h));
     if selects || !matches!(head.kind, ExprKind::Call { .. } | ExprKind::Bin(..)) {
         return None;
