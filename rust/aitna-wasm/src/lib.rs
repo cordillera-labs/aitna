@@ -654,6 +654,7 @@ pub fn channel_tracks(
                         program: &b.program,
                         base_dir: base,
                         resolver: &b.resolver,
+                        view: None,
                     };
                     match aitna_core::anim::channel_tracks_exact(&a, path, n) {
                         Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,

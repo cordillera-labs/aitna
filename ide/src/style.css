@@ -322,6 +322,8 @@ body.resizing #gl { pointer-events: none; }
 :is(.variant-lock, .variant-random, .variant-reset) svg { width: 18px; height: 18px; }
 .variant-lock[aria-pressed="true"] { color: var(--accent); background: none; }
 .variant-item input:disabled, .variant-item select:disabled { opacity: .55; cursor: not-allowed; }
+.clips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.clips button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
 .loadouts { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
 .loadouts button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, var(--panel)); }
 .loadouts button.changed { border-style: dashed; border-color: var(--accent); }
