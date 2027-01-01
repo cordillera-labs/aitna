@@ -1,29 +1,28 @@
 {
   "_": "Committed ratchet for grammar_freeze/generative.py --gate: the seeds of each known gap, refusal and uncompared program. It may only shrink. Regenerate with --update-baseline and COMMIT the diff with its cause.",
   "seeds": 2000,
-  "programs_sha256": "aaf2045b2d271a3338cf330b8cfa092c0a0e178ea42e814e67c43521c2b8c318",
+  "programs_sha256": "e0eb52d84f250220b1b20f091437fb1a20add67d005c4b359158695875a7afdf",
   "gap": {
-    "rust compile: `nub` is a shape, and this position needs geometry: write `part a = nub(…)` and use `a` here": [239, 263, 515, 791, 1081, 1343, 1619, 1895, 1913],
-    "rust export: a piece of `pcs_b` has no volume: Empty": [1139]
+    "rust compile: `nub` is a shape, and this position needs geometry: write `part a = nub(…)` and use `a` here": [249, 263, 537, 825, 835, 1113, 1137, 1401, 1689, 1977]
   },
   "refusal": {
     "python: the layout is larger than the face, and the kernel says how many frames miss it": [1740],
     "python: the surface has no single (u, v) chart, so a seat on it has no frame": [28, 184, 980, 1107, 1541, 1793],
-    "rust compile: a solid that is smooth all round has no edge": [43, 235, 253, 483, 713, 1383, 1403, 1863],
+    "rust compile: a solid that is smooth all round has no edge": [43, 503, 737, 743, 983, 1463, 1703, 1943],
     "rust compile: the surface has no single (u, v) chart, so a seat on it has no frame": [1107, 1541, 1793],
-    "rust export: a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)": [1475, 1705, 1845],
-    "rust export: a boolean needs a solid; the operand is open or passes through itself": [170, 251, 283, 295, 408, 432, 436, 449, 495, 759, 803, 872, 1039, 1078, 1189, 1216, 1246, 1279, 1294, 1461, 1525, 1552, 1777, 1833, 1846],
+    "rust export: a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)": [483, 1203],
+    "rust export: a boolean needs a solid; the operand is open or passes through itself": [170, 251, 283, 295, 408, 432, 436, 759, 803, 872, 1039, 1078, 1189, 1216, 1246, 1279, 1294, 1525, 1552, 1777, 1833, 1846],
     "rust export: a boolean needs a solid; the skin of the operand crosses itself": [964, 1293],
-    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 131, 149, 265, 419, 479, 601, 637, 701, 851, 927, 933, 1239, 1279, 1281, 1429, 1437, 1683, 1745, 1847, 1933, 1941],
-    "rust export: a solid cannot bend over a corner": [168, 174, 181, 257, 334, 380, 383, 395, 510, 584, 601, 723, 802, 830, 836, 841, 859, 871, 1119, 1221, 1231, 1285, 1321, 1332, 1364, 1388, 1599, 1617, 1743, 1783, 1873, 1876, 1907],
-    "rust export: the booleans of the part leave no material": [29, 31, 48, 114, 243, 278, 285, 303, 319, 363, 381, 527, 567, 645, 695, 715, 790, 809, 833, 893, 903, 919, 969, 1011, 1035, 1057, 1087, 1103, 1109, 1144, 1149, 1209, 1222, 1255, 1260, 1317, 1325, 1445, 1551, 1565, 1709, 1737, 1763, 1823, 1834, 1872, 1887, 1889, 1967, 1985, 1987],
-    "rust export: the path turns tighter than the solid is thick": [131, 164, 185, 203, 287, 289, 294, 323, 403, 417, 507, 549, 580, 650, 903, 911, 928, 1105, 1111, 1116, 1156, 1220, 1243, 1285, 1320, 1323, 1373, 1418, 1437, 1464, 1477, 1487, 1497, 1519, 1610, 1613, 1617, 1621, 1698, 1713, 1785, 1797, 1893, 1922],
-    "rust export: the solid is longer than the closed path of its bend": [1127, 1144, 1166, 1494, 1552, 1723, 1858],
+    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 149, 235, 419, 479, 601, 609, 701, 851, 927, 1043, 1239, 1279, 1281, 1429, 1437, 1683, 1745, 1791, 1847, 1933, 1941],
+    "rust export: a solid cannot bend over a corner": [168, 171, 174, 181, 257, 279, 334, 380, 395, 510, 519, 584, 601, 637, 723, 802, 830, 836, 841, 859, 897, 947, 1081, 1119, 1185, 1221, 1231, 1285, 1332, 1364, 1388, 1425, 1597, 1599, 1617, 1743, 1873, 1876, 1905, 1907],
+    "rust export: the booleans of the part leave no material": [29, 31, 48, 114, 171, 278, 285, 303, 444, 645, 695, 790, 809, 827, 833, 877, 893, 903, 919, 969, 1011, 1035, 1047, 1057, 1087, 1103, 1109, 1144, 1149, 1209, 1222, 1255, 1260, 1317, 1325, 1445, 1539, 1551, 1565, 1709, 1737, 1763, 1823, 1834, 1872, 1889, 1967, 1985, 1987],
+    "rust export: the path turns tighter than the solid is thick": [164, 185, 287, 289, 294, 323, 433, 507, 549, 580, 650, 903, 911, 928, 1105, 1111, 1116, 1156, 1220, 1243, 1285, 1320, 1323, 1373, 1418, 1437, 1464, 1477, 1497, 1610, 1613, 1617, 1621, 1698, 1785, 1791, 1797, 1811, 1893, 1922],
+    "rust export: the solid is longer than the closed path of its bend": [193, 1127, 1144, 1166, 1494, 1552, 1858],
     "rust export: the tube folds through itself in the bend": [2, 16, 28, 66, 70, 96, 118, 150, 248, 254, 292, 340, 358, 486, 592, 642, 672, 736, 770, 778, 980, 982, 1320, 1366, 1372, 1516, 1526, 1656, 1698, 1768, 1784, 1834, 1848, 1918, 1992],
     "rust: the layout is larger than the face, and the kernel says how many frames miss it": [1740],
     "rust: the surface has no single (u, v) chart, so a seat on it has no frame": [28, 184, 980]
   },
   "uncompared": {
-    "python: the reference needs Blender for this program": [0, 1, 15, 21, 30, 34, 43, 79, 87, 91, 94, 107, 115, 152, 155, 173, 174, 189, 207, 220, 230, 235, 236, 253, 270, 278, 282, 285, 293, 302, 312, 317, 319, 322, 323, 324, 352, 356, 357, 388, 392, 405, 424, 472, 483, 502, 506, 510, 518, 547, 550, 558, 566, 577, 580, 595, 613, 638, 639, 664, 679, 680, 685, 689, 707, 713, 723, 725, 728, 740, 752, 761, 762, 769, 788, 790, 825, 826, 829, 845, 848, 850, 854, 869, 875, 884, 899, 912, 918, 920, 926, 941, 948, 959, 968, 969, 970, 975, 976, 977, 989, 993, 995, 1024, 1027, 1039, 1051, 1072, 1074, 1080, 1083, 1086, 1100, 1114, 1116, 1130, 1132, 1134, 1140, 1145, 1200, 1215, 1230, 1235, 1267, 1290, 1297, 1310, 1311, 1312, 1339, 1348, 1373, 1377, 1383, 1391, 1393, 1403, 1409, 1421, 1439, 1441, 1447, 1450, 1463, 1469, 1470, 1486, 1490, 1563, 1571, 1577, 1621, 1658, 1669, 1670, 1681, 1688, 1721, 1753, 1755, 1776, 1788, 1807, 1841, 1844, 1845, 1846, 1848, 1863, 1874, 1899, 1929, 1961, 1963, 1967, 1992, 1996]
+    "python: the reference needs Blender for this program": [0, 1, 15, 21, 30, 34, 43, 79, 91, 94, 99, 107, 115, 152, 155, 174, 189, 220, 230, 236, 263, 270, 278, 282, 285, 293, 302, 312, 319, 322, 324, 329, 337, 352, 356, 375, 388, 392, 405, 424, 471, 472, 475, 502, 503, 506, 510, 518, 547, 550, 558, 566, 569, 571, 580, 595, 613, 638, 664, 679, 680, 685, 689, 707, 723, 725, 728, 737, 740, 743, 752, 762, 769, 788, 789, 790, 825, 826, 829, 845, 848, 850, 854, 869, 875, 884, 912, 918, 920, 926, 933, 948, 959, 968, 969, 970, 975, 976, 977, 983, 989, 993, 995, 1024, 1039, 1072, 1074, 1080, 1086, 1095, 1100, 1114, 1116, 1130, 1132, 1134, 1140, 1191, 1200, 1215, 1230, 1235, 1239, 1290, 1297, 1310, 1311, 1312, 1339, 1348, 1377, 1391, 1393, 1409, 1421, 1439, 1441, 1447, 1450, 1463, 1470, 1486, 1490, 1523, 1563, 1571, 1621, 1647, 1658, 1670, 1681, 1688, 1703, 1705, 1717, 1743, 1753, 1755, 1767, 1776, 1788, 1807, 1844, 1845, 1846, 1848, 1874, 1899, 1943, 1961, 1963, 1985, 1992, 1996]
   }
 }
