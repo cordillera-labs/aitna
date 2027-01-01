@@ -10,13 +10,20 @@
     {
       "code": "W-FLOAT",
       "parts": [
+        "step_off_the_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
         "step_on_ribbon"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 25,
+  "islands": 29,
   "ok": true,
   "parts": [
     "band_of_a_grid",
@@ -24,10 +31,11 @@
     "band_on_ribbon",
     "drum",
     "slab",
+    "step_off_the_rail",
     "step_on_ribbon",
     "step_with_no_name"
   ],
-  "pieces": 10,
+  "pieces": 14,
   "rel": "aitna/eval/programs/row_step_probe.aitna",
   "shape": "row_step_probe",
   "tier": "standard"

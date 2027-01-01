@@ -5022,6 +5022,47 @@ def test_charted_combinator_arg_shape_arity():
     arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
     ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
 
+    # On a ribbon that bends in its own plane, a length is measured along the line that the copies
+    # stand on, and not along the rail (AF-499).
+    flat = "sweep(segment((-2, 0, 0), (2, 0, 0))) along "
+    corner = flat + "polyline([(0, 0, 0), (8, 0, 0), (8, 8, 0)])"
+    for v in (0, 0.25, 0.5, 1):
+        c = row_of(corner, f"linear(count: 5, gap: 2, at: (0.5, {v}))")
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"bent ribbon: the step of a row at v = {v}", all(abs(x - 2) < 1e-9 for x in d), str(d))
+    bend = flat + "arc((0, 0, 0), 10, 0°, 180°)"
+    for v, r in ((0, 12), (0.5, 10), (1, 8)):
+        c = row_of(bend, f"linear(count: 3, gap: 1..5, at: (0.5, {v}))")
+        turn = [math.atan2(p[1], p[0]) * r for p in c]
+        ok(f"bent ribbon: a band in metres at v = {v}",
+           all(abs(b - a - 2) < 2e-3 for a, b in zip(turn, turn[1:])), str(turn))
+
+    def refused(host, call):
+        try:
+            row_of(host, call)
+        except E.EvalError as ex:
+            return str(ex).startswith("E-CAP")
+        return False
+    two_rows = "grid(rows: 2, cols: 5, gap: (1, 0.5))"
+    ok("bent ribbon: a grid of two rows has no one step", refused(bend, two_rows))
+    ok("bent ribbon: a grid of one row has it", not refused(bend, "grid(rows: 1, cols: 5, gap: 1, at: (0.5, 0))"))
+    ok("bent ribbon: fractions stay legal", not refused(bend, "grid(rows: 2, cols: 5, spread: (0..1, 0..1))"))
+    # a bend out of the plane of the ribbon leaves all lines equal: an arch, and an upright wall
+    # (the arch starts on a vertical, where the profile stays as it is drawn from above)
+    arch = "sweep(segment((0, -2, 0), (0, 2, 0))) along (arc((0, 0, 0), 10, 0°, 180°) |> rotx(90°))"
+    wall = "sweep(segment((2, -1, 0), (2, 1, 0))) along arc((0, 0, 0), 10, 0°, 180°)"
+    for name, host, r in (("an arch", arch, 10), ("an upright wall", wall, 8)):
+        c = row_of(host, two_rows)[1:4]
+        d = [2 * r * math.asin(math.dist(a, b) / (2 * r)) for a, b in zip(c, c[1:])]
+        ok(f"{name}: a grid of two rows has the step", all(abs(x - 1) < 1e-3 for x in d), str(d))
+        c = row_of(host, "radial(count: 4, radius: 0.5)")
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"{name}: a circle has its radius", all(abs(x - 0.5 * math.sqrt(2)) < 1e-3 for x in d), str(d))
+    for h in ("ring", "radial"):
+        ok(f"bent ribbon: a {h} is no circle", refused(bend, f"{h}(count: 4, radius: 1)"))
+    ok("straight ribbon: a circle is legal",
+       not refused(flat + "segment((0, 0, 0), (8, 0, 0))", "ring(count: 4, radius: 1)"))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
