@@ -119,7 +119,7 @@ fn the_review_says_what_it_read() {
 }";
     let (env, err) = review("read", src, "mechanism");
     assert_eq!((&env["mixed_poses"], &env["not_moved"]), (&68.into(), &serde_json::json!(["width"])));
-    assert!(err.contains("68 mixed poses of the joints. A contact between them can stay unseen"), "{err}");
+    assert!(err.contains("68 mixed poses of the joints, and a search for each two parts. A thin contact can stay"), "{err}");
     assert!(err.contains("not moved: width (no joint follows them"), "{err}");
     let (env, err) = review("read-less", src, "animation");
     assert!(env["mixed_poses"].is_null() && env["not_moved"].is_null() && !err.contains("mixed"), "{err}");

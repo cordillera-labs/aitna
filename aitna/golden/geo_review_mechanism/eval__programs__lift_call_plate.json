@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.00195085,
+      "depth": 0.00196699,
       "parts": [
         "left_button",
         "plate"
@@ -12,7 +12,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.00195085,
+      "depth": 0.00199038,
       "parts": [
         "plate",
         "right_button"

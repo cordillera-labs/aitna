@@ -35,7 +35,7 @@ landing_gear = shape {
   part wing = box((-0.6, -0.12, 0.04), (0.6, 0.14, 0.07))
   part flaps = box((-0.5, 0.14, 0.045), (0.5, 0.21, 0.065))
   part beacon = cyl(0.012, 0.02) |> move((0, 0, 0.081))
-  part gears = linear(count: 2, offset: (0.7, 0, 0)) of { gear() }
+  part gears = linear(count: 2, offset: (0.7, 0, 0)) of { gear() } |> move((-0.35, 0, 0))
   joint flap = slide flaps to: (segment((0, 0, 0), (0, 0.05, -0.03))) -> f: ratio in 0..1 rest: 0
   joint sweep = spin beacon to: (axis(segment((0, 0, 0.07), (0, 0, 0.1)))) -> b: angle in 0..tau rest: 0
   finish wing with: paint

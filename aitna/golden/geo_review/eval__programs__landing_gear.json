@@ -16,7 +16,7 @@
     "gears__1__wheel",
     "wing"
   ],
-  "pieces": 4,
+  "pieces": 8,
   "rel": "aitna/eval/programs/landing_gear.aitna",
   "shape": "landing_gear",
   "tier": "standard"

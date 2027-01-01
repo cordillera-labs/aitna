@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # One job builds the editor, and the others test it side by side. The browser tests measure
-# time, so on one machine they run one after the other; seven machines share them.
+# time, so on one machine they run one after the other; five machines share them.
 jobs:
   build:
     name: Build WASM and the static IDE
@@ -101,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false        # each machine says its own result
       matrix:
-        shard: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7]
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     env:
       CHROMIUM_PATH: /usr/bin/chromium
     steps:
@@ -214,23 +214,11 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2        # the first parent of the merge commit is the base
-      # The tests are those of the page, so three small models show each thing. The real models come in when a change
-      # touches the pages, the viewer, what it shares with the editor, or a model; the daily run builds them too.
-      - name: The small site or the real one
-        id: site
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          real='^(ide/(site|shared|src/view|src/examples)/|\.github/(actions/demo-pages/|workflows/ide-ci))'
-          models=ide/site/models.json
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && files=$(git diff --name-only HEAD^1 HEAD) && ! grep -qE "$real" <<< "$files"; then
-            models=ide/site/small/models.json
-          fi
-          echo "models=$models" | tee -a "$GITHUB_OUTPUT"
+      # The tests are those of the page, so three small models show each thing. The daily run and a deploy build and test
+      # the real ones.
       - uses: ./.github/actions/demo-pages
         with:
-          models: ${{ steps.site.outputs.models }}
+          models: ide/site/small/models.json
       - uses: actions/upload-artifact@v4
         with:
           name: demo-pages
