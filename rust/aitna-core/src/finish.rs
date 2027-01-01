@@ -409,7 +409,7 @@ pub fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
     // one field glTF core cannot carry: it rides as the string "flow".
     let (ecolor, estrength) = match vec3(&em) {
         Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
-        Some(c) if crate::link::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        Some(c) if crate::tape::above(strength, 1e-9) || strength < -1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
         _ => (Value::Null, Value::Null),
     };
     json!({
