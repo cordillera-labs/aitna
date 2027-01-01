@@ -1204,8 +1204,11 @@ def test_a_turned_weld_has_no_triangle_outside_its_faces():
         me.calc_loop_triangles()
         area = sum(t.area for t in me.loop_triangles)
         want = sum(p.area for p in me.polygons)
-        if abs(area - want) < 1e-6 * want:
-            PASS.append("weld: the triangles of a turned weld cover its faces")
+        sides = [n for p in me.polygons for n in p.edge_keys]
+        if len(sides) != 2 * len(me.edges) or len(set(sides)) != len(me.edges):
+            FAIL.append("turned weld: an edge without two faces, so the cleanup opened the surface")
+        elif abs(area - want) < 1e-6 * want:
+            PASS.append("weld: a turned weld is closed, and its triangles cover its faces")
         else:
             FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
     except Exception as exc:

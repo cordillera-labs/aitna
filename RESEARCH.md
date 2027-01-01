@@ -2391,6 +2391,10 @@ not on the probe.
 
 ## Blender's EXACT boolean is NONDETERMINISTIC on a tangent union — the mesh differential's integer metrics see it, the float ones do not
 
+**Corrected 2027-01-01.** The solver gives other last digits in each run, and that is all. The change of `closed` and
+`euler` came from our own cleanup after the union: `remove_doubles` tore the mesh in some runs. With `_weld_near`
+30 tanks of 30 are closed, with 1392 triangles and euler 2. The rule below stays true for the last digits.
+
 Found while baking the first `mesh_equiv` golden set (`grammar_freeze/mesh_equiv.py`,
 2026-08-03). Three bakes of `aitna/eval/programs/fuel_depot.aitna` in a row, same
 process, same source, same Blender 5.2.0 LTS, gave part `tank_left` **1390, then
@@ -3034,6 +3038,10 @@ shells, the volume counted the overlap twice, and two faces in one place rendere
   into pieces, and `calc_loop_triangles` folded one triangle of a face with 73 corners over its edge: the face
   has 7,344 mm², its triangles 7,681 mm². The volume does not show it, because the fold cancels; a probe distance
   does. So the reference builds a plain `weld` in its own frame and then places it, as the Rust kernel does.
+- **A weld of near vertices can open a closed mesh.** The copies keep their own grain, so the flat tops stay
+  three faces, and the next cut leaves slivers with two corners less than 1e-6 m apart. `remove_doubles` made
+  the corners one, dropped the slivers, and left 17 edges without two faces. `realize.py::_weld_near` tries the
+  weld first. When that opens the surface, `dissolve_degenerate` collapses the short edges one by one.
 
 ## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
 
@@ -4592,6 +4600,9 @@ wall is not "rounder than the reference's". That pin's real cause is the f32
 quantization asymmetry; TECH_DEBT carries it as its own entry.
 
 ## The Blender bake drifts TOPOLOGY on a re-realized shared Solid (fuel_depot)
+
+**Corrected 2027-01-01: the cause was ours.** `_clean_coincident` ran `remove_doubles` on a closed union with vertices
+very near to each other, and it tore the mesh in two of the three outcomes. The entry before this one has the numbers.
 
 **Found 2026-08-14, during the stamp_press golden rebake; cause settled
 the same day by experiment.** Two bakes of UNCHANGED source do not agree
@@ -8076,15 +8087,15 @@ more tests had `#[ignore]` and a comment that asks a person to run them. All wer
 - **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
 - `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
 
-## Blender opens the hull of `spaceship_patrol` (2026-12-31)
+## The cleanup after a union opened the hull of `spaceship_patrol`, and not the bevel of Blender (2026-12-31, corrected 2027-01-01)
 
 The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
-cone, so 6 sharp edges end at one seam. With a flat edge at the bottom (AF-442) the Blender mesh is open, its volume is 0.3692, and
-two corners stick out by 0.015. The port has a closed solid, volume 0.3675. That is the volume of both kernels before the turn, and the
-turn is a quarter turn of the same solid. So the solid is not the cause.
+cone. With a flat edge at the bottom (AF-442) the reference was open, its volume was 0.3692, and two corners stuck out by 0.015. The first
+reading was a fault of the bevel, and the gates held seven rows as known.
 
-Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
-does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).
+The mesh was wrong before the bevel. The EXACT solver gives a closed union with pairs of vertices less than 5e-5 m apart, and
+`remove_doubles` tore it. Since `_weld_near` collapses the short edges there, the reference has volume 0.36751, as the port. The rows
+are gone. The one row of the box that stood before the turn is back (`_BEV_R2`): the two bevels differ by 0.04 mm there. Look at the input of an operation before you blame it: count the edges without two faces after each step.
 
 ## A moved outline needs a limit at a sharp tip (2026-12-31, AF-482)
 

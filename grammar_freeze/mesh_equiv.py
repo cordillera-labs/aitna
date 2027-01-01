@@ -366,19 +366,12 @@ _BEVEL_WAVE = {
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
-
-# The reference is wrong and the port is right (RESEARCH, "Blender opens the hull of `spaceship_patrol`").
-_BEV_OPEN = ("Blender's bevel leaves the solid open where a corner of the hexagon is on the seam to a cone. "
-             "The port has a closed solid with volume 0.36751, and before the turn of the polygon "
-             "the reference had that volume too")
-KNOWN_DIVERGENCES.update({
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', _m): _BEV_OPEN
-    for _m in ('aabb', 'volume', 'closed', 'euler', 'probe_dist')})
 
 # AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
 # chamfer along an inner edge of a flat face that a boolean returned as triangles.
@@ -500,30 +493,11 @@ for _m in ("volume", "components", "closed", "euler"):
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")
 
-# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run.
-# This is not a port divergence and not a tolerance question: `--bake-check`
-# measured it directly — three bakes of `fuel_depot` in a row gave `tank_left`
-# 1390/1392/1390 triangles and `closed` False/True/False, and `tank_right` and
-# `tank_left` disagree WITHIN one bake although they are the same solid
-# translated. Volume moves by 3e-5 relative across those bakes, which is inside
-# the volume tolerance; `closed` and `euler` are integers, so they flip.
-#
-# The cause is in the source: `tank_capsule = tank_body ∪ tank_cap_pos ∪
-# tank_cap_neg` unions a cylinder with two caps that are EXACTLY tangent at its
-# ends — the near-degenerate boolean class RESEARCH.md already records for
-# Blender's EXACT solver. Volume, AABB and the probe distances stay gated for
-# these parts; only the integers are excused, by name, with this reason.
-#
-# A pin here is EVIDENCE, not an excuse: it is one of the concrete reasons the
-# ratified kernel swap exists (`manifold` guarantees deterministic, watertight
-# boolean output on exactly this input class). When the port lands, re-measure —
-# a pin that the port makes unnecessary should be deleted.
-REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_left"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_right"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-}
+# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run: (program, part) -> reason.
+# Volume, AABB and the probe distances stay gated on such a part. The table is empty. It held the two
+# tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
+# which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
+REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}
 
 
 def excused(rel: str, part: str, metric: str) -> str | None:
