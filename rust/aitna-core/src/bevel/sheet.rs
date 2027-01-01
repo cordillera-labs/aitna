@@ -26,7 +26,7 @@ use crate::region::{FaceEdge, Regions};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod pivot;
-pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows};
+pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows, Tower};
 
 type P2 = [f64; 2];
 type Edge = (u32, u32);
@@ -130,7 +130,7 @@ pub(super) struct Sheets {
 }
 
 /// Join the regions of `r` over each smooth edge that is not cut.
-pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> Option<Sheets> {
+pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>, by_facet: bool) -> Option<Sheets> {
     let mut of: Vec<u32> = (0..r.regions.len() as u32).collect();
     fn root(of: &mut [u32], mut i: u32) -> u32 {
         while of[i as usize] != i {
@@ -140,7 +140,12 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
         i
     }
     let mut inner: HashSet<Edge> = HashSet::new();
+    let mut corners = Corners { by_facet, ..Corners::default() };
     for e in edges.iter().filter(|e| e.angle <= ANGLE_LIMIT && !cut.contains_key(&(e.a, e.b))) {
+        corners.curved.extend([e.r0, e.r1]);
+        if by_facet {
+            continue;
+        }
         let (a, b) = (root(&mut of, e.r0), root(&mut of, e.r1));
         of[a.max(b) as usize] = a.min(b);
         inner.insert((e.a, e.b));
@@ -175,7 +180,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
     let mut seen: HashSet<Edge> = HashSet::new();
     let mut starts: Vec<Edge> = side.keys().copied().filter(|e| !is_inner(e.0, e.1)).collect();
     starts.sort_unstable();
-    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new(), corners: Corners::default() };
+    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new(), corners };
     let mut rim: HashSet<u32> = HashSet::new();
     for &e0 in &starts {
         if seen.contains(&e0) {
@@ -902,6 +907,8 @@ impl Sheets {
                 }
             } else if let Some(rows) = work.rows.feet.get(&v).filter(|_| self.corners.feet[&v].base == here) {
                 points = rows.iter().map(|q| (q[0], sides[j].facet)).collect();
+            } else if let Some(rows) = work.rows.towers.get(&v).filter(|_| self.corners.towers[&v].base == here) {
+                points = rows.last()?.iter().map(|q| (q.0, sides[j].facet)).collect();
             }
             if !points.is_empty() {
                 chains.insert(j, pivot::chain(work, &mut sides, i, j, &points)?);

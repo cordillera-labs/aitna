@@ -1623,6 +1623,8 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     chosen = {emap[k] for k in asked if k in emap}
     if len(chosen) < len(asked):
         _MISSED.append((len(asked) - len(chosen), len(asked)))
+    # a union can split a flat face with a hole: the line inside that face is no edge (AF-490)
+    chosen = {e for e in chosen if e.calc_face_angle(math.pi) > 1e-5}
     if not chosen:
         bm.free(); return obj, None
     bm.normal_update()
@@ -1696,7 +1698,9 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
     `obj`, the cut has no selector, and `sheet.cut` finds its edges itself. Return its `Cut`, or
     None when the plain cut is as good or the new outline does not fit (`bevel.rs::bevel`)."""
     narrow, wide = _limits(bm, chosen, width)
-    if not narrow and not wide:
+    bm.verts.index_update()
+    mixed = segs > 1 and _sheet.mixed(*_mesh_of(obj), {tuple(v.index for v in e.verts) for e in chosen})
+    if not narrow and not wide and not mixed:
         return None
     facet = any(n[2] for n in narrow)
 
@@ -1708,7 +1712,7 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
     bm.edges.index_update()
     # the old cut keeps its result where it has the whole width
     old = None if wide or facet else joined()
-    if old == ([], []):
+    if old == ([], []) and not mixed:
         return None
     me = obj.data
     pairs = {tuple(sorted(v.index for v in e.verts)) for e in chosen}
@@ -1718,9 +1722,12 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
                               max(1, int(segs)),
                               lambda loops: mathutils.geometry.tessellate_polygon(
                                   [[Vector(p) for p in loop] for loop in loops]),
-                              patches or ())
+                              patches or (), old == ([], []))
     except _sheet.NoFit:
         return None
+    if old == ([], []) and (low is not None and low[0] < 0.98 * width
+                            or not (cut.s.feet or cut.s.towers)):
+        return None                              # no ball runs over a corner
     if low is not None:
         if low[1] is None:                       # the old cut knows where it folds a face
             at = next((w[2] for w in wide if w[2] is not None), None)

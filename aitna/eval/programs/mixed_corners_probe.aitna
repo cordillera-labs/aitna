@@ -1,0 +1,7 @@
+# A round fills the inside edges first, and then it rounds the outside ones. The two corners where both kinds
+# meet: the front of a step, and a tower on a plate. Their faces there are parts of a torus.
+mixed_corners_probe = shape {
+  part ledge = (box((-0.1, -0.1, -0.1), (0.1, 0, 0)) ∪ box((-0.1, -0.1, -0.01), (0, 0, 0.1))) |> round(0.012)
+  part tower = (cube((0.2, 0.2, 0.06)) ∪ (cube((0.08, 0.1, 0.16)) |> move((0, 0, 0.08)))) |> round(0.01) |> move((0.3, 0, 0))
+  part slope = polygon([(-0.1, -0.1), (0.1, -0.1), (0.1, 0), (0.01, 0), (-0.04, 0.09), (-0.1, 0.09)]) |> extrude(0.12) |> round(0.012) |> move((-0.3, 0, 0))
+}

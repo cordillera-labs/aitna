@@ -205,7 +205,30 @@ pub fn bevel(
         (out, take())
     };
     let run = |way: Way| at_width(way, width);
+    let left = |r: &(Result<Option<Mesh>, String>, Said)| match r.0 {
+        Ok(Some(_)) => r.1 .0.map_or(1.0, |c| c.built / c.asked),
+        _ => 0.0,
+    };
+    // the wider one of the two ways with balls
+    let with_balls = || {
+        let first = run(Way::Balls);
+        let second = if left(&first) < 1.0 { Some(run(Way::FacetBalls)) } else { None };
+        match second {
+            Some(second) if left(&second) > left(&first) => second,
+            _ => first,
+        }
+    };
     let (mut out, mut now) = run(Way::Facets);
+    // where inside and outside edges meet, the inside ones are filled first
+    if MIXED.with(|c| c.take()) && ends.is_empty() {
+        PLAIN.with(|c| c.set(now.0.is_none() && now.1.is_none() && now.3.is_none()));
+        let first = with_balls();
+        PLAIN.with(|c| c.set(false));
+        let whole = first.1 .0.is_none_or(|c| c.built >= TOLD * c.asked);
+        if matches!(first.0, Ok(Some(_))) && whole {
+            (out, now) = first;
+        }
+    }
     if now.0.is_some() || now.1.is_some() || now.3.is_some() {
         // a facet of a curve can be in the way: cut the wall and not its facets
         let (wide, facet) = (now.1.is_some() || now.3.is_some(), now.0.is_some_and(|c| c.facet));
@@ -215,13 +238,16 @@ pub fn bevel(
         let none = (Ok(None), (None, None, was.2, None));
         let new = ends.is_empty() && !done;
         // first with the full radius over each rim (AF-482); a chamfer has no ball
-        let balls = if new && sel.is_none() && segments > 1 { run(Way::Balls) } else { none.clone() };
-        let sheets = if matches!(balls.0, Ok(Some(_))) || !new { balls } else { run(Way::Sheets) };
+        let balls = if new && segments > 1 { with_balls() } else { none.clone() };
+        let sheets = if left(&balls) == 1.0 || !new { balls.clone() } else { run(Way::Sheets) };
         // the outlines fit, and a strip can fold: then the largest width with no fold (AF-501)
         let mut sheets = match sheets.1 .3 {
             Some(at) => widest_flat(width, sheets.1 .0.map_or(width, |c| c.built), at, |w| at_width(Way::Sheets, w)),
             None => sheets,
         };
+        if left(&balls) > 0.0 && left(&balls) >= left(&sheets) {
+            sheets = balls;
+        }
         let fits = matches!(sheets.0, Ok(Some(_)));
         // the old cut knows where it folds a face
         if let (Some(cut), Some(at)) = (&mut sheets.1 .0, now.1.and_then(|c| c.at)) {
@@ -309,8 +335,12 @@ enum Way {
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
     Sheets,
-    /// [`Way::Sheets`] with each crease that a fill runs into, and `None` when there is none.
+    /// [`Way::Sheets`] with each crease that a fill runs into and with the balls of the corners, and
+    /// `None` when there is no such corner.
     Balls,
+    /// The same with each facet of a curve as a face of its own: the corners of flat faces can have
+    /// their balls where a curved wall has no outline that fits.
+    FacetBalls,
 }
 
 /// [`bevel`], in one [`Way`].
@@ -325,7 +355,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets | Way::Balls);
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets | Way::Balls | Way::FacetBalls);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -338,7 +368,8 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
-    let on_sheets = matches!(way, Way::Sheets | Way::Balls);
+    let on_sheets = matches!(way, Way::Sheets | Way::Balls | Way::FacetBalls);
+    let with_balls = matches!(way, Way::Balls | Way::FacetBalls);
     let flipped = if on_sheets { flip_needles(m) } else { None };
     let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
@@ -386,9 +417,6 @@ fn cut(
             seam::whole(m, &r, &face_edges, &mut beveled);
             if way == Way::Balls {
                 soft = seam::creases(m, &r, &face_edges, &beveled);
-                if soft.is_empty() {
-                    return Ok(None);
-                }
                 beveled.extend(soft.iter().map(|e| (*e, ())));
             }
         }
@@ -435,11 +463,13 @@ fn cut(
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
     if on_sheets {
-        let Some(mut s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
+        let Some(mut s) = sheet::join(&r, &face_edges, &beveled, way == Way::FacetBalls) else { return Ok(None) };
         let size = extent(m);
-        if !soft.is_empty() {
-            let Some(all) = s.corners(&r, &beveled, &soft, size) else { return Ok(None) };
-            s.corners = all;
+        if with_balls {
+            match s.corners(&r, &beveled, &soft, PLAIN.with(|c| c.get()), size) {
+                Some(all) if !all.is_empty() => s.corners = all,
+                _ => return Ok(None),
+            }
         }
         let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, segs, size) else { return Ok(None) };
         if let Some(low) = low {
@@ -1081,6 +1111,25 @@ fn cut(
                 rings.insert(((e.a, e.b), v), vec![i0; segs + 1]);
                 continue;
             }
+            // a crease beside the edge of a tower goes round the ball of that edge
+            let level = sheets.as_ref().and_then(|(s, off)| {
+                let t = s.corners.towers.get(&v)?;
+                let q = if v == e.a { e.b } else { e.a };
+                let k = [(0, t.base[0]), (segs, t.base[2])].iter().find(|x| x.1 == q)?.0;
+                Some(off.rows.towers[&v].iter().map(|row| row[k].0).collect::<Vec<Vec3>>())
+            });
+            if let Some(mut level) = level {
+                if norm(sub(p0, level[segs])) < norm(sub(p0, level[0])) {
+                    level.reverse();
+                }
+                for p in &level[1..segs] {
+                    out.pos.push(*p);
+                    ring.push((out.pos.len() - 1) as u32);
+                }
+                ring.push(i1);
+                rings.insert(((e.a, e.b), v), ring);
+                continue;
+            }
             if let Some(got) = shared.get(&(i0.min(i1), i0.max(i1))) {
                 let got = if got[0] == i0 { got.clone() } else { got.iter().rev().copied().collect() };
                 rings.insert(((e.a, e.b), v), got);
@@ -1149,7 +1198,7 @@ fn cut(
         if merged.contains_key(&v) {
             continue;
         }
-        if let Some((s, off)) = balls.filter(|(s, _)| s.corners.pivots.contains_key(&v) || s.corners.feet.contains_key(&v)) {
+        if let Some((s, off)) = sheets.as_ref().filter(|(s, _)| s.corners.has(v)) {
             if let Some(o) = owners {
                 claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
             }
@@ -1275,9 +1324,9 @@ fn cut(
     }
     // All edges beside a ball have a cut. Each other cut can end at a sharp edge of the solid, and
     // that edge is no fold.
-    let limit = if way == Way::Balls { -0.1 } else { DOUBLE };
+    let limit = if with_balls { -0.1 } else { DOUBLE };
     if let Some(at) = ball::folded(&out, first_new, extent(m), limit).or_else(|| ball::outside(&out, m, extent(m))) {
-        if way == Way::Balls {
+        if with_balls {
             return Ok(None);
         }
         FOLD.with(|c| c.set(Some(at)));
@@ -1492,6 +1541,16 @@ thread_local! {
 thread_local! {
     /// The cut that lost the largest part of its width since the last [`take_narrow_cut`].
     static NARROW_CUT: std::cell::Cell<Option<NarrowCut>> = const { std::cell::Cell::new(None) };
+}
+
+thread_local! {
+    /// The plain cut of this solid has its whole width.
+    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+thread_local! {
+    /// A corner of the last [`cut`] has inside and outside edges, and no ball.
+    static MIXED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 thread_local! {
@@ -2379,6 +2438,14 @@ fn emit_round_corner(
         && norm(apex) > 0.5
         && dirs.iter().all(|d| dot(*d, apex) > 0.1);
     if let (false, Some(tips)) = (ok, tips) {
+        // an outside edge is an arc whose ends lie behind the planes of each other
+        let outside = |i: usize| {
+            let ((p, a), (q, b)) = (tips[i], tips[(i + 1) % tips.len()]);
+            dot(sub(q, p), sub(b, a)) > 0.0
+        };
+        if (1..tips.len()).any(|i| outside(i) != outside(0)) {
+            MIXED.with(|c| c.set(true));
+        }
         let patch = Patch::of(tips, at, segs);
         return emit_blocks(out, lp, segs, |i, u, v| patch.at(i, u, v));
     }

@@ -90,7 +90,58 @@ pub(in crate::bevel) struct Foot {
     /// The corners on the two walls, beside the first and the second edge of the base.
     walls: [Corner; 2],
     pub n: Vec3,
-    bed: Bed,
+    /// Where the ball lies. `None`: the walls are flat with these normals, and the crease has a cut of
+    /// its own, as wide as the others.
+    bed: Result<Bed, [Vec3; 2]>,
+}
+
+/// An outside edge stands upright on a flat face, as the edge of a tower on a plate. The ball `c` of
+/// the fill goes round the edge, so the fill is a part of a torus there. The ball `m` of the round
+/// comes down between the two fills until its centre is on the edge, and there it touches the whole
+/// torus.
+pub(in crate::bevel) struct Tower {
+    pub base: Corner,
+    /// The other end of the upright edge.
+    pub edge: u32,
+    at: Vec3,
+    n: Vec3,
+    /// The normals of the walls beside the first and the second edge of the base.
+    walls: [Vec3; 2],
+}
+
+/// The points of a tower for one step of the fill, from the one wall to the other, and the normals.
+type Level = Vec<(Vec3, Vec3)>;
+
+impl Tower {
+    /// For each step of the fill from the walls down to the base: its [`Level`].
+    fn levels(&self, w: f64, segs: usize) -> Vec<Level> {
+        let (slerp, [f, g], n, v) = (super::super::slerp, self.walls, self.n, self.at);
+        let half = 0.5 * libm::acos(dot(f, g).clamp(-1.0, 1.0));
+        let r = w / libm::tan(half); // of the round: its strip is `w` wide
+        let part = |x: usize| x as f64 / segs as f64;
+        let level = |k: usize| {
+            let down = FRAC_PI_2 * part(k);
+            let (sin, cos) = (libm::sin(down), libm::cos(down));
+            let deep = (w + r) * cos - w; // of `m` under both walls
+            if deep > 0.0 {
+                let flat = muls(add(f, g), -0.5 * deep / libm::cos(half).powi(2));
+                let m = add(add(v, flat), muls(n, w - (w + r) * sin));
+                let way = [f, g].map(|x| add(muls(x, cos), muls(n, sin)));
+                let point = |x: usize| {
+                    let out = slerp(way[0], way[1], part(x));
+                    (add(m, muls(out, r)), out)
+                };
+                return (0..=segs).map(point).collect();
+            }
+            let point = |x: usize| {
+                let out = slerp(f, g, part(x));
+                let p = add(add(v, muls(out, w - w * cos)), muls(n, w - w * sin));
+                (p, add(muls(out, cos), muls(n, sin)))
+            };
+            (0..=segs).map(point).collect()
+        };
+        (0..=segs).map(level).collect()
+    }
 }
 
 /// All of them in one solid.
@@ -98,10 +149,15 @@ pub(in crate::bevel) struct Foot {
 pub(in crate::bevel) struct Corners {
     pub pivots: BTreeMap<u32, Pivot>,
     pub feet: BTreeMap<u32, Foot>,
+    pub towers: BTreeMap<u32, Tower>,
     /// The edges of the creases.
     pub soft: HashSet<Edge>,
+    /// Each facet of a curve is a face of its own, so a ball cannot go over a curved wall.
+    pub by_facet: bool,
+    /// The facets of curved walls.
+    pub curved: HashSet<u32>,
     /// The outline edge before each one.
-    before: HashMap<Edge, Edge>,
+    pub before: HashMap<Edge, Edge>,
 }
 
 /// The places at one width.
@@ -111,6 +167,7 @@ pub(in crate::bevel) struct Rows {
     /// For each step round the ball of a foot: the point on the base, the ball that rounds and the
     /// point on the fill.
     pub feet: BTreeMap<u32, Vec<[Vec3; 3]>>,
+    pub towers: BTreeMap<u32, Vec<Level>>,
     /// The width of each edge of a crease, on the wall that walks it.
     pub width: HashMap<Edge, f64>,
 }
@@ -136,6 +193,18 @@ fn on_planes(p: [(Vec3, f64); 3]) -> Option<Vec3> {
     let [(a, x), (b, y), (c, z)] = p;
     let det = dot(a, cross(b, c));
     (det.abs() > 1e-12).then(|| muls(add(add(muls(cross(b, c), x), muls(cross(c, a), y)), muls(cross(a, b), z)), 1.0 / det))
+}
+
+impl Corners {
+    /// No ball runs over a corner.
+    pub fn is_empty(&self) -> bool {
+        self.pivots.is_empty() && self.feet.is_empty() && self.towers.is_empty()
+    }
+
+    /// The new faces of the corner `v` come from the places of its balls.
+    pub fn has(&self, v: u32) -> bool {
+        self.pivots.contains_key(&v) || self.feet.contains_key(&v) || self.towers.contains_key(&v)
+    }
 }
 
 impl Sheets {
@@ -242,9 +311,10 @@ impl Sheets {
 
     /// The corners of the creases `soft`, and all those like them in the solid. The faces beside each
     /// other cut edge there must stand at a right angle, because each wall takes the width of the
-    /// cut. `None` where a crease ends in another way.
-    pub(in crate::bevel) fn corners(&self, r: &Regions, cut: &HashMap<Edge, ()>, soft: &[Edge], size: f64) -> Option<Corners> {
-        let mut out = Corners { soft: soft.iter().copied().collect(), ..Corners::default() };
+    /// cut. With `plain`, the plain cut has its whole width, so each crease with a cut of its own
+    /// keeps that. `None` where a crease ends in another way.
+    pub(in crate::bevel) fn corners(&self, r: &Regions, cut: &HashMap<Edge, ()>, soft: &[Edge], plain: bool, size: f64) -> Option<Corners> {
+        let mut out = Corners { soft: soft.iter().copied().collect(), by_facet: self.corners.by_facet, curved: HashSet::new(), ..Corners::default() };
         let mut at: BTreeMap<u32, Vec<Corner>> = BTreeMap::new();
         for lp in self.loops.iter().flatten() {
             let l = lp.len();
@@ -254,7 +324,8 @@ impl Sheets {
                 out.before.insert((c[1], c[2]), (c[0], c[1]));
             }
         }
-        let mut made: Vec<(u32, u32, Option<u32>, Vec<Corner>)> = Vec::new();
+        let mut made: Vec<(u32, u32, Option<u32>, bool, Vec<Corner>)> = Vec::new();
+        let mut late = Vec::new();
         for (&v, corners) in &at {
             let ends: BTreeSet<u32> = corners.iter().flat_map(|c| [c[0], c[2]]).collect();
             let mine = ends.iter().any(|q| out.soft.contains(&key((*q, v))));
@@ -283,16 +354,37 @@ impl Sheets {
                 let d = unit(sub(r.pos[e.1 as usize], r.pos[e.0 as usize]));
                 dot(d, n).abs() > 1.0 - 1e-6
             };
-            if !up.iter().chain(&rims).all(right) || right(&crease) || !edge.iter().all(level) {
+            let flat = !corners.iter().any(|c| self.corners.curved.contains(&self.side[&(c[0], v)]));
+            if let (true, Some(up), [rim]) = (flat && !mine && right(&crease), up.filter(right), &rims[..]) {
+                let base = corners.iter().copied().find(|c| !has(c, *rim))?;
+                let normal = |c: &Corner| self.facets[self.side[&(c[0], v)] as usize].n;
+                let wall = |q: u32| corners.iter().find(|c| **c != base && has(c, q)).map(normal);
+                debug_assert!(has(&base, up) && has(&base, crease));
+                let walls = [wall(base[0])?, wall(base[2])?];
+                out.towers.insert(v, Tower { base, edge: *rim, at: r.pos[v as usize], n: normal(&base), walls });
+                continue;
+            }
+            // a foot with a ball that keeps the width of the crease
+            let foot = flat && up.is_none() && !mine;
+            let old = !foot && (right(&crease) || out.by_facet || plain && !mine);
+            if !up.iter().chain(&rims).all(right) || old || !edge.iter().all(level) {
                 if mine {
                     return None;
                 }
                 continue; // the old rule holds there
             }
-            out.soft.extend(edge);
-            made.push((v, crease, up, corners.clone()));
+            let row = (v, crease, up, foot, corners.clone());
+            if up.is_none() && !foot && !mine {
+                late.push((edge, row)); // only with a pivot on the same crease, which makes it narrow
+                continue;
+            }
+            if !foot {
+                out.soft.extend(edge);
+            }
+            made.push(row);
         }
-        for (v, crease, up, corners) in made {
+        made.extend(late.into_iter().filter(|(edge, _)| edge.iter().any(|e| out.soft.contains(e))).map(|l| l.1));
+        for (v, crease, up, foot, corners) in made {
             let without = |q: u32| corners.iter().copied().find(|c| !has(c, q));
             let floor = without(crease)?;
             let n = self.facets[self.side[&(floor[0], v)] as usize].n;
@@ -309,7 +401,9 @@ impl Sheets {
             } else {
                 let beside = |q: u32| corners.iter().copied().find(|c| *c != floor && has(c, q));
                 let walls = [beside(floor[0])?, beside(floor[2])?];
-                out.feet.insert(v, Foot { v, base: floor, crease, walls, n, bed: bed(walls) });
+                let normals = walls.map(|c| self.facets[self.side[&(c[0], v)] as usize].n);
+                let bed = if foot { Err(normals) } else { Ok(bed(walls)) };
+                out.feet.insert(v, Foot { v, base: floor, crease, walls, n, bed });
             }
         }
         Some(out)
@@ -336,16 +430,26 @@ impl Sheets {
             out.pivots.insert(v, p.places(self, r, &lie, w, segs, size)?);
             self.widths(all, v, p.crease, [p.wall, p.side], lie.ways, &mut out.width)?;
         }
+        out.towers = all.towers.iter().map(|(v, p)| (*v, p.levels(w, segs))).collect();
         for (&v, p) in &all.feet {
-            let lie = p.bed.lie(self, r, w, size)?;
-            let [f, g] = [0, 1].map(|k| self.facets[p.bed.walls[k][lie.steps[k]].f as usize].n);
+            let (centre, ball, [f, g]) = match &p.bed {
+                Ok(bed) => {
+                    let lie = bed.lie(self, r, w, size)?;
+                    self.widths(all, v, p.crease, p.walls, lie.ways, &mut out.width)?;
+                    (lie.centre, w, [0, 1].map(|k| self.facets[bed.walls[k][lie.steps[k]].f as usize].n))
+                }
+                Err([f, g]) => {
+                    let along = dot(*f, *g);
+                    let ball = w * libm::sqrt((1.0 + along) / (1.0 - along)); // of a fill that is `w` wide
+                    (add(r.pos[v as usize], muls(add(*f, *g), ball / (1.0 + along))), ball, [*f, *g])
+                }
+            };
             let row = |k: usize| {
                 let to = muls(super::super::slerp(f, g, k as f64 / segs as f64), -1.0);
-                let on = add(lie.centre, muls(to, 2.0 * w));
-                [on, sub(on, muls(p.n, w)), sub(add(lie.centre, muls(to, w)), muls(p.n, w))]
+                let on = add(centre, muls(to, ball + w));
+                [on, sub(on, muls(p.n, w)), sub(add(centre, muls(to, ball)), muls(p.n, w))]
             };
             out.feet.insert(v, (0..=segs).map(row).collect());
-            self.widths(all, v, p.crease, p.walls, lie.ways, &mut out.width)?;
         }
         Some(out)
     }

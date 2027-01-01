@@ -8127,6 +8127,9 @@ s = shape {
 }
 ```
 
+**REPLACED for flat faces (2027-01-01).** A `round` fills the inside edges first now, so this corner is a part of a torus in both kernels
+(DECISIONS, "`round(r)` fills the inside edges first"). `Patch` stays for the corners that the decision lists.
+
 **What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
 triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 

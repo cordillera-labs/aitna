@@ -560,6 +560,10 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       the rim and still touches the wall. A crease that the fill runs into is filled too,
                       also where it is flatter than 40°. This holds for a flat face with each wall and each
                       crease at a right angle to it.
+                      The same order holds at a corner of three flat faces where inside and outside edges
+                      have a cut, and one face stands at a right angle to the edge between the two others:
+                      the front of a step, and a tower on a plate. Each other corner where both kinds of
+                      edges meet takes a smooth surface between the three arcs.
                       Each other such point keeps the outline of each flat facet: a `bevel`, a cut with a
                       selector, a face that leans. Then the message also says if a
                       facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
