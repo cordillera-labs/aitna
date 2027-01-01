@@ -465,7 +465,10 @@ operand. The realizer therefore REFUSES the sweep itself, at the construct that
 caused it, and names the profile and the rail's tightest turn radius. The decision
 uses the kernel's exact proper-crossing predicate (a strict sign change of an
 edge's endpoints against the other triangle's plane, with a strictly interior hit),
-so a tube that only touches itself still builds and no tolerance enters. The test
+so a tube that only touches itself still builds. Each position is rounded, so a touch
+can read as a crossing. A crossing that is not deeper than `2⁻²²` times the largest
+coordinate of the wall, two steps of an f32, is therefore a touch and not a fold. The mesh stays watertight. The
+operand gate of the kernel has the same limit, because it rounds each position to an f32. The test
 runs on the tube's WALL faces, before the end caps join them: a cap is coplanar
 with its own boundary ring only up to rounding, and an exact predicate reads that
 rounding as a crossing. The refusal does not apply to an OPEN ribbon — it bounds no
