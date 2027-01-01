@@ -5187,11 +5187,22 @@ t = shape {{
     fn the_copies_of_one_pair_are_one_loose_row() {
         let at = |n: &str, x: f64| (n.to_string(), moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [x, 0.0, 0.0]));
         let parts = vec![at("row__0__a", 0.0), at("row__0__b", 1.0), at("row__1__a", 5.0), at("row__1__b", 6.0)];
-        let (touch, _, _) = contact_analysis(&parts, &solids(&parts));
+        let touch = contact_of(&parts).touch;
         let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].parts, ["row__0__a", "row__0__b", "row__1__a", "row__1__b"]);
         assert!(out[0].msg.contains("(2 pairs of the copies of 'row__a' and 'row__b', and this is the first)"));
+    }
+
+    #[test]
+    fn above_the_limit_the_loose_rows_go_by_host() {
+        let mut parts = vec![("grass".to_string(), bm_box([0.0; 3], [1.0; 3]))];
+        let named: HashSet<String> = (0..=LOOSE_ROWS).map(|i| format!("s{i}")).collect();
+        parts.extend(named.iter().map(|n| (n.clone(), bm_box([0.0; 3], [1.0; 3]))));
+        let touch = HashMap::from([("grass".to_string(), named)]);
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].parts[0].as_str(), out[0].parts.len()), ("grass", LOOSE_ROWS + 2));
     }
 
     #[test]
