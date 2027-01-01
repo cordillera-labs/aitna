@@ -2,7 +2,7 @@
  * The chats of this browser: each one stays after a reload, opens again, and goes out as a text file.
  *
  * ONE chat is one conversation. It starts with the first request after "new", and it ends with the next
- * "new". A change of the model does not end it. It names the design that it last worked on.
+ * "new". It belongs to one design (`path`), and opens with it. A change of the AI model does not end it.
  *
  * A chat has two rows in the store. `chats` is small and serves the list. `talks` holds the rest:
  *   rows      what the person sees: `{ who, text, at }`, or `{ who: "tool", name, args, ok, result, at }`
@@ -56,6 +56,10 @@ export function createChats(opening) {
         return { id: info.id, changed: info.changed };
       }).then((at) => Object.assign(chat, at));
     },
+    /** The design `path` is gone. Its chats stay, and belong to no design. */
+    unbind: (path) => tx(true, async (t) => {
+      for (const info of await t.chats.all()) if (info.path === path) await t.chats.put({ ...info, path: null });
+    }),
     remove: (id) => tx(true, async (t) => { await t.chats.delete(id); await t.talks.delete(id); }),
   };
 }

@@ -24,6 +24,14 @@ test("a chat comes back whole, the newest is the first, and a deleted one is gon
   assert.equal(await chats.load(a.id), null);
 });
 
+test("the chats of a deleted design stay, and belong to no design", async () => {
+  const chats = createChats(memoryStore(CHAT_STORE));
+  await chats.save(Object.assign(make("a"), { path: "cup.aitna" }), 2000);
+  await chats.save(Object.assign(make("b"), { path: "bowl.aitna" }), 3000);
+  await chats.unbind("cup.aitna");
+  assert.deepEqual((await chats.list()).map((c) => c.path), ["bowl.aitna", null]);
+});
+
 test("two tabs with the same chat: both stay", async () => {
   const chats = createChats(memoryStore(CHAT_STORE));
   const one = make("bowl");
