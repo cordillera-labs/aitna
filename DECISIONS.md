@@ -7212,8 +7212,20 @@ refers to" (AF-311).
   `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
   a rounded cube are one face, and paint on one edge paints all of them.
 - **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
-- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
-  wall there too.
+- **As geometry too:** the next entry.
+
+## Building on a curved wall takes the whole wall (RULED 2027-01-01)
+
+The user, about `faces(s, normal: n)` as geometry: "if you were attaching something, it would be attached to [...] multiple sections of the
+curve mesh, because the mesh is just an approximation. It is meant to be a single curve." (AF-311).
+
+- **A member of `faces(s)` is a face of the shape,** in a `map`, under `∂` and in a `finish`. `map(faces(cyl(0.1, 0.2)))` has three members. So
+  the count does not change with the detail of the mesh.
+- **`normal:` takes a curved face by the rule of paint.** It is taken whole when it looks along `n` somewhere that is not only a seam. On a
+  block with a bore, the side takes the wall of the bore too. `planar(normal: n) on s` names the one flat face.
+- **The angle stays 15° for geometry and 33° for paint.** The ruling is about what one face is. It does not change which flat faces a selector
+  takes.
+- **A slab on a face keeps the exact outline of the face.** The rim of a cap is a circle, so the side of `f |> thicken(t)` is smooth there.
 
 ## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
 

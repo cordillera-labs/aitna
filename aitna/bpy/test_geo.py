@@ -7470,20 +7470,45 @@ def test_bevel_ends():
 def test_faces_normal():
     """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
     `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
+    import bmesh
     from aitna.bpy import evaluator as E
 
-    def slabs(solid, normal):
+    def slab(solid, filter):
         Rnd.clear_scene()
         objs, _ = Rnd.build(_parse_src(
-            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s, normal: {normal})) of "
+            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s{filter})) of "
             f"{{ f: Surface -> f |> thicken(0.02) }}\n}}"), {})
-        me = objs[0].data
+        return objs[0].data
+
+    def slabs(solid, normal):
+        me = slab(solid, f", normal: {normal}")
         me.calc_loop_triangles()
         return len(me.loop_triangles) // 12
 
+    # a curved face is one face
+    disc = lambda r: 24 * r * r * math.sin(math.tau / 48)
+    wall, side = (disc(0.12) - disc(0.1)) * 0.2, 0.4 * 0.4 * 0.02
+    for solid, filter, want in (
+            ("cyl(0.1, 0.2)", ", normal: (1, 0, 0)", wall),
+            ("cyl(0.1, 0.2)", ", normal: (1, 0.03, 0)", wall),
+            ("cyl(0.1, 0.2) |> rotx(0.7) |> move((1, 2, 3))", ", normal: (1, 0, 0)", wall),
+            ("cyl(0.1, 0.2)", "", wall + 2 * disc(0.1) * 0.02),
+            ("cube(0.4) ∖ cyl(0.1, 3)", ", normal: (1, 0, 0)", side + (disc(0.1) - disc(0.08)) * 0.4)):
+        bm = bmesh.new()
+        bm.from_mesh(slab(solid, filter))
+        got = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if abs(got - want) < 1e-5 * want else FAIL).append(
+            f"a slab on faces(s{filter}) of {solid}: volume {got}, want {want}")
+    me = slab("cyl(0.1, 0.2)", ", normal: (0, 0, 1)")
+    rough = 0
+    for loop, n in zip(me.loops, me.attributes[Rnd.SH.NORMAL_ATTR].data):
+        p, n = me.vertices[loop.vertex_index].co, n.vector
+        rough += abs(n.z) < 0.5 and n.xy.dot(p.xy.normalized()) < 1 - 1e-6
+    (FAIL if rough else PASS).append(f"the side of a slab on a cap is smooth: {rough} corners are not")
+
     posts = "hull([cyl(0.1, 0.2), cyl(0.1, 0.2) |> move((0.5, 0, 0))])"
     for solid, normal, faces in (
-            ("cube(0.4) ∖ cyl(0.1, 3)", "(1, 0, 0)", 1),
             ("cube(0.4) |> round(0.05)", "(0, 0, 1)", 1),
             ("cube(0.4) |> rotz(0.6)", "(cos(0.6), sin(0.6), 0)", 1),
             ("cube(0.4) ∪ (cube(0.2) |> move((0, 0, 0.3)))", "(-1, 0, 0)", 2),
@@ -7491,7 +7516,7 @@ def test_faces_normal():
         got = slabs(solid, normal)
         (PASS if got == faces or faces is None and got else FAIL).append(
             f"faces(normal: {normal}) of {solid}: {got} faces, want {faces or 'one or more'}")
-    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 0)"), ("cube(0.2)", "(1, 1, 1)")):
+    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 1)"), ("cube(0.2)", "(1, 1, 1)")):
         E.EVAL_SKIPS.clear()
         try:
             slabs(solid, normal)

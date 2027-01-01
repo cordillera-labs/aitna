@@ -463,6 +463,7 @@ eval__programs__weather_station.aitna ACCEPT
 eval__programs__weld_probe.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
+eval__programs__whole_wall_probe.aitna ACCEPT
 eval__programs__woodland_camo_jerrycan.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
 eval__programs__worn_ammo_box.aitna ACCEPT

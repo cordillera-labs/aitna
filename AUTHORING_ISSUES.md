@@ -7207,16 +7207,35 @@ m = shape {
 }
 ```
 
+## AF-522 — `planar(normal: …) on s` names one facet of a round wall
+
+**Kind:** a selector that reads the tessellation · both kernels · found with AF-311 (2027-01-01)
+
+**STATUS — OPEN.** A round wall has no flat face, but `∂` of this selector gives the outline of one facet of the mesh, and a cut runs round it:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2)
+  part p = s |> bevel(∂ (planar(normal: (1, 0, 0)) on s), radius: 0.005)
+}
+```
+
+The width of that facet changes with the detail of the mesh.
+
+**Proposed fix.** `E-ARG` when the outermost plane holds a facet of a curved face, with the text "a round wall has no flat face: write
+`faces(s, normal: n)` for the whole wall". `edges.rs::outer_face` and `realize.py::_outer_face` find the plane.
+
 ## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
 
 **Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — FIXED (2026-12-31), for geometry and for a `finish`.**
+**STATUS — FIXED (2026-12-31 for a `finish`, 2027-01-01 for geometry).**
 
-**Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take flat faces of the shape alone, in both kernels. A mesh records
-which facets sample a curved surface (the normal field), and the filter leaves them out. A hull of curves and a soft blend only guess that
-record, so there the filter still reads each facet: the flat side of a hull must not be lost. A filter that names no face stops the build
-and says why. Before, the part was absent with no message. No program of the corpus changes.
+**Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take whole faces of the shape, in both kernels, and a curved wall is one
+face (DECISIONS, "Building on a curved wall takes the whole wall"). A mesh records which facets sample a curved surface (the normal field).
+A hull of curves and a soft blend only guess that record, so there the filter still reads each facet: the flat side of a hull must not be lost.
+A filter that names no face stops the build and says why. Before, the part was absent with no message. For one day the filter took flat faces
+alone. `flat_faces_only_probe` names its flat face with `planar` now, and its shape is the same.
 
 **A `finish`.** It took each facet within 33°, so it painted a strip of a round wall. It paints whole faces of the shape now, and the
 wall of a cylinder is one face (DECISIONS, "Paint by direction takes a curved face whole"). `anodized_valve_block` names the round

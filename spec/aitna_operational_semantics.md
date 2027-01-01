@@ -438,15 +438,16 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       tangent are one edge (the rim of a rounded slot). A seam between two facets of one
       smooth surface is no edge. The realizer reads the tangent from the exact normals of the
       two faces, never from an angle between facets.
-    † The `normal:` of `faces`, where the faces are geometry, takes each FLAT face of the shape
-      within 15° of v. A facet of a curved wall is a sample of the mesh and no face, so
-      `normal:` does not take it. The realizer reads that from the exact normals too. A hull
-      of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
-      normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
-      along v somewhere, within 33° too. The nearest place must not be only the seam where the
-      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
-      beside it. The band of a cut along one smooth rim is one face.
+    † A member of `faces(s)` is a face of the SHAPE. A curved face, such as the wall of a
+      cylinder, is ONE face: its facets are samples of the mesh. The realizer reads that from
+      the exact normals too. A hull of curved operands and a soft blend (`smoothmin`, a weld
+      with a fillet) have no exact normals, so there each facet is a face. The band of a cut
+      along one smooth rim is one face.
+      The `normal:` of `faces` takes each flat face within an angle of v, and a curved face
+      WHOLE when it looks along v somewhere, within that angle too. The angle is 15° where the
+      faces are geometry and 33° in a `finish`. The nearest place must not be only the seam
+      where the face goes on smoothly into another one, so a rounded edge is not taken with the
+      flat face beside it. As geometry, a filter that takes no face is `E-ARG` at build time.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.

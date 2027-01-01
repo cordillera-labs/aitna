@@ -448,10 +448,11 @@ edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) →
                                   with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
-                                  base-plate TOP, the seam floor, without the base's sides). As geometry
-                                  (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
-                                  and no match is `E-ARG`. A `finish` takes flat faces within 33° and a
-                                  round wall WHOLE when it looks that way anywhere (the bore of a block too).
+                                  base-plate TOP, the seam floor, without the base's sides). A round wall is
+                                  ONE face: it is taken WHOLE when it looks that way anywhere (the bore of a
+                                  block too). A flat face is taken within 15° as geometry (`map`, `∂`), where
+                                  no match is `E-ARG`, and within 33° in a `finish`. For one flat face
+                                  and no wall: `planar(normal:(0,0,1)) on s`.
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = each edge that turns
@@ -528,12 +529,9 @@ Multiplicity — an edge value is many edges, so:
 A swept edge-tube carries an **arc-length U** (0..1 along the rail), continuous across an
 assembled loop — the coordinate a travelling emissive trace scrolls along (§ animation).
 
-`∂` on a **curved** face selects a *cone* of facets (those within ~15° of `normal:`), then
-assembly merges them into ONE rim and drops the tessellation seams — so `∂ (planar(normal:(1,0,0))
-on cyl)` is a full-height loop on the +X strip of the wall, not a single facet nor a
-seam-riddled patch. Prefer the shape selectors (`cylindrical`/`spherical`/`faces from …`)
-when you mean a whole curved face; `planar … normal:` on a curved wall gives a facet-cone
-rim whose width tracks the ~15° cone, so it's a *region* rim, not an exact geometric edge.
+`∂` of a **curved** face is the rim of the whole face: `∂ faces(cyl(0.1, 0.2), normal:(1,0,0))` is the
+two rims of the cylinder. Do not write `∂ (planar(normal:(1,0,0)) on cyl)`: `planar` names a flat face,
+and a round wall has none.
 On a **closed rail** (a rim loop, `circle`, `rect`) the sweep mitres the seam corner like
 every other corner and emits an endless tube (no end caps) — a clean 2-manifold torus.
 
