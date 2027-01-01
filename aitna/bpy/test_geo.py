@@ -1020,6 +1020,16 @@ def test_shading_normals():
         except Exception as exc:
             FAIL.append(f"shading normals: {name}: raised {type(exc).__name__}: {exc}")
 
+    # the balls of a fill that runs over a rim (`shading_normals.rs` states the law)
+    rows = _tri_corners(build("t = shape {\n  part a = (cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> "
+                              "move((0.05, 0, -0.06)))) |> round(0.012)\n}\n")[0])
+    near = [(p, n) for p, f, n in rows if dist(p, (0.025, -0.0968, 0.03)) < 0.03 and abs(f[2]) < 0.9999]
+    worst = max(min(abs(math.hypot(p[0] + 0.012 * n[0], p[1] + 0.012 * n[1]) - 0.112),
+                    abs(math.hypot(p[0] - 0.012 * n[0] - 0.05, p[1] - 0.012 * n[1]) - 0.088))
+                for p, n in near)
+    (PASS if len(near) > 500 and worst < 3e-4 else FAIL).append(
+        f"shading normals: the corner of two posts ({len(near)} corners, worst {worst:.1e})")
+
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
@@ -7355,7 +7365,7 @@ def test_wall_cuts():
             ("(cyl(0.1, 0.2) ∪ cube((0.5, 0.05, 0.12)))",
              (0.00792063, 0.00800054)),
             ("(cone(0.12, 0.4) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, -0.1))))",
-             (0.00717917, 0.00722941)),
+             (0.00717917, 0.00722955)),
             ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.08)) |> roty(0.3) |> move((0.15, 0, 0))))",
              (0.00694216, 0.00701282)),
             ("(cyl(0.1, 0.4) ∪ (cyl(0.06, 0.3) |> roty(pi / 2) |> move((0.15, 0, 0))))",
@@ -7365,7 +7375,7 @@ def test_wall_cuts():
             ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.3)) |> move((0.1, 0, 0))))",
              (0.00567862, 0.00572847)),
             ("(sphere(0.1) ∪ (cube((0.3, 0.05, 0.05)) |> move((0.15, 0, 0))))",
-             (0.00457723, 0.00460302))):
+             (0.00457723, 0.00460342))):
         for op, want in zip(("bevel", "round"), volumes):
             bm, ok = build(f"{solid} |> {op}(0.012)")
             got = bm.calc_volume(signed=True)
@@ -7518,6 +7528,39 @@ def test_post_corner():
             bm.free()
         ok = len(narrow) == 1 and all(b < a + 1e-6 for a, b in zip(*boxes))
         (PASS if ok else FAIL).append(f"round({radius}) of {solid} stays in its box: {ok}")
+
+
+def test_doubled_faces():
+    """No cut leaves a face that lies back on the next one (AF-501).
+    `rust/aitna-core/tests/doubled_faces.rs` holds the same table, and the laws on random solids."""
+    import bmesh
+    slot = "(cyl(0.071, 0.26) ∖ (cube((0.2694, 0.054, 0.1025)) |> rotz(1.5707963) |> move((0.0446, -0.0628, 0.03))))"
+    blocks = "(cube((0.1604, 0.0525, 0.1548)) ∪ (cube((0.0859, 0.1848, 0.1452)) |> move((0.1012, -0.0238, -0.0261))))"
+    for part, want, built in (
+            (f"{slot} |> bevel(edges({slot}, normal: (0, -1, 0)), radius: 0.0013)", 0.00354963, None),
+            (f"{blocks} |> round(edges({blocks}, direction: (0, 0, 1)), radius: 0.0042)", 0.00346284, None),
+            ("(((disc(0.0575) |> scale((1, 0.6, 1))) |> extrude(0.2221)) ∪ (cyl(0.0936, 0.1131) |> rotx(-0.3624)"
+             " |> roty(0.2133) |> move((0.0908, -0.0585, -0.0109)))) |> round(0.014)", 0.0043472, None),
+            ("(cyl(0.0657, 0.1606) ∖ (cube((0.2447, 0.1107, 0.1241)) |> rotx(1.5707963) |> roty(1.5707963)"
+             " |> rotz(0.9118) |> move((0.0601, 0.068, -0.0386)))) |> round(0.0177)", 0.0017193, None),
+            ("(((disc(0.0959) |> scale((1, 0.6, 1))) |> extrude(0.1715)) ∪ (cone(0.1009, 0.2032)"
+             " |> rotx(1.5707963) |> move((0.0868, -0.0152, 0.0057)))) |> round(0.014)", 0.00479025, 0.01312)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {part}\n}}"), {})
+        bm = bmesh.new()
+        bm.from_mesh(objs[0].data)
+        opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        got = bm.calc_volume(signed=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="FIXED")
+        least = 1e-5 * Vector(objs[0].dimensions).length
+        high = {f: f.calc_area() * 2.0 > least * max(e.calc_length() for e in f.edges) for f in bm.faces}
+        twice = sum(all(high[f] for f in e.link_faces) and e.calc_face_angle(0.0) > math.radians(179.2)
+                    for e in bm.edges)
+        bm.free()
+        told = [round(c[2], 5) for c in Rz.NARROW_CUTS]
+        ok = not opened and not twice and told == ([built] if built else []) and not Rz.WIDE_CUTS
+        (PASS if ok and abs(got - want) < 3e-4 * want else FAIL).append(
+            f"one face at each place of {part}: {opened} open edges, {twice} doubled, {told}, volume {got}, want {want}")
 
 
 def test_real_edges():
@@ -7933,6 +7976,7 @@ def main():
     test_wall_cuts()
     test_whole_seams()
     test_post_corner()
+    test_doubled_faces()
     test_real_edges()
     test_paint_by_direction()
     test_faces_normal()
