@@ -16,7 +16,7 @@ use crate::geo::Geo;
 use crate::ir::{AssetIR, PartNode};
 use crate::mass::{Body, NoMass};
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::{Mesh, PROV_UNSET};
+use crate::mesh::{Mesh, PROV_UNSET};
 use crate::select::PROV_BAND;
 
 /// What one cell holds of one part (of one copy, when the part is an array).

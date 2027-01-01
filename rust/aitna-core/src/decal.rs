@@ -13,7 +13,7 @@
 
 use crate::mat4::{Mat4, Vec3};
 use crate::outline2::{distance, Loops};
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::relief::P2;
 use crate::texbake::{
     linear8, normal_rgb, slope_of, srgb, Decode, Image, SolidAt, AUTO_MAX_PX, FINE_MAX_ROWS,
