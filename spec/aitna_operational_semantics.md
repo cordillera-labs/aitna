@@ -1662,8 +1662,14 @@ spread:(a..b, …)   RATIO range     → fill that normalized band, even-spaced 
 ```
 A **scalar is always the GAP**; a **range is always the EXTENT** — decided locally, never
 by context (so `spread:(0.8,0.8)` is unambiguously an 0.8 gap; "fill 80%" is the range
-`spread:(0.1..0.9,…)`). (`linear` spells its pitch `offset:`, taking the same length /
-ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
+`spread:(0.1..0.9,…)`). A length range starts at the edge: `gap: a..b` fills the coordinates `a/E` to
+`b/E`. (`linear` spells its pitch `offset:` or `gap:`, taking the same length /
+ratio / range forms.) A `linear` walks one axis, so its spacing is ONE scalar or ONE range, and a vector
+is `E-ARG`: a build cannot tell `(a, b)` from `a..b`, so the checker decides by the sort (`Vec` or `Range`),
+also through a `let` or a parameter. A `grid` takes a scalar for both axes or an item for each axis; one range
+for both, or a vector for one axis, is `E-ARG`. In free space a `grid` has no face to fill, so a range is
+`E-ARG`. A layout on a face has one spacing: a second one is `E-ARG`. A step by position (`linear(5, 0.2)`,
+`grid(2, 5, 0.2)`) is the step by name. A ratio in a metric spacing is `E-SORT`. Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
 metric forms (`gap:` and `gap` ranges) require a **metric-rectangular** surface — a flat
 face, a cylinder, or an arc-length ribbon; on a cone / curved-meridian shell / sphere use
 `spread` (their charts are normalized-only, table above).

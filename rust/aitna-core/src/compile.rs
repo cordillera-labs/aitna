@@ -9588,6 +9588,8 @@ fn axis_positions(
     };
     match spec {
         None => fill(0.0, 1.0),
+        // a metric range is a pair of lengths from the start of the axis
+        Some(AxisSpec::Range(lo, hi)) if metric => fill(lo / e, hi / e),
         Some(AxisSpec::Range(lo, hi)) => fill(lo, hi),
         Some(AxisSpec::Scalar(s)) => {
             let sigma = if metric { s / e } else { s };
@@ -9656,6 +9658,12 @@ fn is_periodic(d: chart::Domain) -> bool {
     d == chart::Domain::Periodic
 }
 
+/// The spacing argument of a `grid` or a `linear` on a face: its name, and its value.
+fn chart_spacing(comb: &Expr) -> Option<(&'static str, &Expr)> {
+    let ExprKind::Call { pos, named, .. } = &comb.kind else { return None };
+    crate::signatures::spacing_args(call_head_name(comb)?, pos, named).first().copied()
+}
+
 /// `_chart_layout` GRID branch → (u, v, θ=0) coords. `rows`/`cols` are positional
 /// (0/1) or colon-named; spacing is `gap` (metric) else `spread` (normalized).
 fn chart_layout_grid(
@@ -9664,15 +9672,16 @@ fn chart_layout_grid(
     env: &mut Env,
 ) -> Result<Vec<(f64, f64, f64)>, String> {
     let (au, av) = chart_anchor(comb, env)?;
-    let metric = has_named(comb, "gap");
+    let spacing = chart_spacing(comb);
+    let metric = spacing.is_some_and(|(k, _)| k != "spread");
     if metric {
         metric_guard(ch)?;
     }
     let rows = built_count("grid", "rows", call_arg(comb, 0, "rows", 1.0, env)?)?;
     let cols = built_count("grid", "cols", call_arg(comb, 1, "cols", 1.0, env)?)?;
     vocab::check_copies("grid", &[rows, cols])?;
-    let (su, sv) = match named_expr(comb, "gap").or_else(|| named_expr(comb, "spread")) {
-        Some(e) => split2_axis(e, env)?,
+    let (su, sv) = match spacing {
+        Some((_, e)) => split2_axis(e, env)?,
         None => (None, None),
     };
     let ucs = axis_positions(su, cols, ch.e_u, metric, au, is_periodic(ch.domain_u));
@@ -9711,21 +9720,14 @@ fn chart_layout_linear(
     env: &mut Env,
 ) -> Result<Vec<(f64, f64, f64)>, String> {
     let (au, av) = chart_anchor(comb, env)?;
-    let metric = has_named(comb, "gap") || has_named(comb, "offset");
+    let spacing = chart_spacing(comb);
+    let metric = spacing.is_some_and(|(k, _)| k != "spread");
     if metric {
         metric_guard(ch)?;
     }
     let count = chart_count(comb, env)?;
-    let mut ospec = None;
-    let mut u_metric = metric;
-    for key in ["offset", "gap", "spread"] {
-        if let Some(e) = named_expr(comb, key) {
-            ospec = Some(first_axis(e, env)?);
-            u_metric = key != "spread";
-            break;
-        }
-    }
-    let us = axis_positions(ospec, count, ch.e_u, u_metric, au, is_periodic(ch.domain_u));
+    let ospec = spacing.map(|(_, e)| first_axis(e, env)).transpose()?;
+    let us = axis_positions(ospec, count, ch.e_u, metric, au, is_periodic(ch.domain_u));
     Ok(us.into_iter().map(|u| (u, av, 0.0)).collect())
 }
 

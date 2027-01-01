@@ -696,6 +696,46 @@ def along_error(named, along, on):
     return None
 
 
+# head -> the arguments that give the step between the copies, in the order that the builds read
+# them. The second item is the place of a step with no name.
+SPACING = {"linear": (("offset", "gap", "spread"), 1), "grid": (("gap", "spread"), 2)}
+
+
+def spacing_args(head, pos, named):
+    """The (name, value) pairs of the spacing arguments of a `linear` or a `grid`. A step with no
+    name has the name of its place (Rust twin: `signatures.rs::spacing_args`)."""
+    if head not in SPACING:
+        return []
+    names, slot = SPACING[head]
+    out = [(names[0], pos[slot])] if len(pos) > slot else []
+    return out + [(k, named[k]) for k in names if k in named]
+
+
+def spacing_error(head, on, given):
+    """The E-ARG text for the spacing of a `linear` or a `grid`, or None. `on`: it lies on a face.
+    `given` holds (name, form) for each spacing argument. The form is "range" (`a..b`), "vector"
+    (`(a, b)`), "nested" (a vector with a vector in it), "ranges" (a vector with a range in it) or
+    None (Rust twin: `signatures.rs::spacing_error`)."""
+    if on and len(given) > 1:
+        a, b = given[0][0], given[1][0]
+        both = f"`{a}:` two times" if a == b else f"`{a}:` and `{b}:`"
+        return f"a `{head}` on a face has one spacing, and this one has {both}. Keep one of them"
+    for k, form in given[:1]:
+        if head == "linear" and on and form == "vector":
+            return (f"a row on a face has one step, so its `{k}:` takes no vector. Write the step "
+                    f"alone, `{k}: 0.2`, or the band that the row fills, `{k}: 0.1..0.9`. "
+                    f"`at: (u, v)` moves the row off the middle")
+        if head == "grid" and not on and form in ("range", "ranges"):
+            return (f"a range fills a face, and a `grid` in free space has none. Write the two "
+                    f"steps: `{k}: (0.1, 0.2)`")
+        if head == "grid" and form == "range":
+            return (f"a `grid` has two directions, so its `{k}:` takes a range for each: "
+                    f"`{k}: (0.1..0.9, 0.2..0.8)`")
+        if head == "grid" and form == "nested":
+            return f"the band of one direction is a range `a..b`: `{k}: (0.1..0.9, 0.2..0.8)`"
+    return None
+
+
 ALONG_OFFSET = ("the `offset:` of a row on a path is ONE distance along the path: "
                 "`linear(count: 9, offset: 0.05) along path of { … }`")
 

@@ -3870,7 +3870,7 @@ nut = shape {
 cyc_r = shape {
   part board = box((-1, -0.4, -0.1), (1, 0.4, 0.1))
   surface top = planar(normal: (0, 0, 1)) on board
-  part studs = linear(count: 3, gap: (0.5, 0)) on top of [bolt, nut]
+  part studs = linear(count: 3, gap: 0.5) on top of [bolt, nut]
 }
 """), {})
         studs = [o for o in objs if o.name.startswith("studs")]
@@ -3898,7 +3898,7 @@ spin = shape {
 rack = shape {
   part board = box((-1, -0.3, -0.05), (1, 0.3, 0.05))
   surface top = planar(normal: (0, 0, 1)) on board
-  part units = linear(count: 4, gap: (0.5, 0)) on top of [flap, spin]
+  part units = linear(count: 4, gap: 0.5) on top of [flap, spin]
 }
 """)
         rack = next(n for n in prog if getattr(n, "name", None) == "rack")

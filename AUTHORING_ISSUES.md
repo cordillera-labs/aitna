@@ -5569,8 +5569,7 @@ text below is the state before the fix. Both files were valid, and no review rul
 - `inner_track_ring`: the pads "on the inward-facing wall" are on the outside. Its text says that `v = 0.5`
   is the inner equator, but op-sem §3.8 says that `v = 0` is. Fix: `at: (0.5, 0)` on the whole wall.
 
-**Proposed rule.** A range that runs down to 0, `spread: (a, 0)`, is almost always the old spelling. The
-checker can steer to `spread: a`.
+**The rule (AF-499, 2026-12-31).** `spread: (a, 0)` on a row is `E-ARG`, and the message gives `spread: a`.
 
 ## AF-179 — a chain of `smoothmin` loses volume at each step
 
@@ -9084,6 +9083,55 @@ or far, I find no difference: the felt is almost black, and it lies behind glass
 **Proposed fix.** Weigh the loss by what the surface can show. For a bump: the diffuse part times the luminance of the base colour, and the gloss as it is
 now. For a surface behind another part: times the transmission of what covers it from each of a few directions, which needs a
 ray for each point. The first one is a small change and answers this case. It also changes sizes at `standard`, so it needs a ruling and new pictures.
+
+## AF-499 — `gap:` on a ribbon does not give the distance that is written
+
+**Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
+
+**STATUS — parts 1 to 4 FIXED on `fix/gap-on-a-ribbon`; parts 5 and 6 are OPEN and need a ruling.**
+
+```aitna
+rows = shape {
+  let b: Path = segment((0, 20, 0), (15.7, 20, 0))
+  let across: Path = segment((-0.1, 0, 0), (0.1, 0, 0))
+  let straight: Surface = sweep(across) along b
+  part on_line = linear(count: 5, gap: (1, 0)) on straight of { cube(0.1) }     # 3.925 apart
+}
+```
+
+The ribbon is not the cause. The same row is wrong on each face that has lengths: a flat face, a `disc`, a cylinder wall, a straight
+`revolve`, a ribbon, and a region of each. A cone, a sphere, a tube, a loft and a slanted `revolve` refuse `gap:` and `offset:` (`E-CAP`).
+
+| | written | built before | now |
+|---|---|---|---|
+| 1 | `linear(gap: (1, 0))`, `offset:` too | the band from 1 to 0, so the whole face, from its end | `E-ARG`, with the repair |
+| 2 | `gap: 1..5`, a row or an axis of a `grid` | 1 and 5 as FRACTIONS: 16 m apart on a face of 16 m, or all copies at the end of a ribbon | the band from 1 m to 5 m |
+| 3 | `linear(5, 1) on s`, `grid(1, 5, 1) on s` | the step is dropped, and the copies fill the face | the step |
+| 4 | two spacings; `grid(gap: 1..5)`; `linear(gap: 10%)` | one is dropped; the steps 1 and 5; 0.1 m | `E-ARG`, `E-ARG`, `E-SORT` |
+
+A build has a pair of numbers for `(1, 0)` and for `1..0`. A rule of 2026-07-28 read both as a band. Each of the seven rows in the repo
+with a pair meant a step (RESEARCH, "A `Range` and a flat 2-tuple").
+
+**Programs that change:** `console` (the dials on the drum and the lamps on the lip), its small copy `row_on_ribbon_probe`, and `banked_racetrack`
+(the stripes and the lamps). They
+have the numbers of their authors now, `gap: 0.09`. No program of the gallery and no example of the editor has such a row.
+The probe is `row_step_probe`.
+
+**Part 5, OPEN — a ribbon that bends in its own plane.** The step is measured along the RAIL. A row that lies off the rail has another
+distance: on an arc of radius 10 with a ribbon 4 wide, `gap: 1` gives 1.2 at `v = 0` and 0.8 at `v = 1`. At a corner of 90° the
+steps of one row differ too, 2.37 and 2.30 for `gap: 2`. A cylinder wall and an arch have one length for each `v`, so they are exact.
+
+*Proposal.* The distance is the arc length of the line that the copies stand on, `u ↦ χ(u, v)` at the `v` of the row. A `linear` and a `grid` of
+one row then have the written step at each `v`. A `grid` of more rows cannot have it in each row and keep its columns straight, so it is
+`E-CAP`, which §3.8 says already for a ribbon that is no rectangle. The repair is `spread:`, or a `linear` for each line. At `v = 1/2` with
+a profile that has its middle on the rail, nothing changes, so no program of the corpus changes.
+
+**Part 6, OPEN — the copies can stand beside the ribbon.** The chart takes the WIDTH of the profile alone, and puts its middle on the rail. With the
+profile `segment((2, 0, 0), (3, 0, 0))` the ribbon lies 2 to 3 beside the rail, and the copies stand on the rail, in the air. A profile that is
+curved has its copies on the chord. This is no matter of `gap:`: `ribbon @ (u, v)` is wrong too.
+
+*Proposal.* `χ(u, v)` puts the point `v` of the profile, by its arc length, in the frame of the section at `u`, as the sweep itself does. It needs a
+number of its own and goes before part 5, because part 5 measures the same line.
 
 ## AF-497 — two flat shapes that do not touch give a wrong mesh in the reference
 

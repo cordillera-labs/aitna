@@ -339,6 +339,7 @@ eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__rocker_link.aitna ACCEPT
 eval__programs__rod_between_arms_probe.aitna ACCEPT
 eval__programs__row_on_ribbon_probe.aitna ACCEPT
+eval__programs__row_step_probe.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__rusty_water_tank.aitna ACCEPT
 eval__programs__rusty_water_tank_v2.aitna ACCEPT

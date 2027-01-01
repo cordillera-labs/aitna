@@ -849,6 +849,7 @@ unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
 gap:(δu,δv)     metric pitch — arc-length BETWEEN adjacent frames   (flat face / cylinder / ribbon only)
 spread:(σu,σv)  normalized pitch — the gap BETWEEN adjacent frames as a fraction of the extent (ANY surface)
 spread:(a..b,…) RATIO range → FILL that normalized band edge-to-edge (a range per axis; ANY surface)
+gap:(a..b,…)    LENGTH range → FILL the band from a to b, measured from the edge u = 0 (v = 0)
 at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
 ```
 **A SCALAR `spread`/`gap` is the per-element PITCH, not a fill fraction.** `spread:(0.8,0.8)`
@@ -856,7 +857,9 @@ puts adjacent frames 0.8 of the extent apart — a 5-wide grid then runs 4×0.8 
 across and most frames fall off the face (`W-LAYOUT`). To lay N items evenly ACROSS a face
 (or a sub-patch), give a RATIO RANGE — `spread:(0.1..0.9, 0.1..0.9)` fills that band — or drop
 the keyword entirely (a bare `grid(rows:R, cols:C, …) on S` fills the whole `0..1` chart).
-`linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
+A `linear` walks one axis, so it takes ONE step or ONE range: `gap: 0.2`, `gap: 0.1..0.9` (`offset:` is the
+same word on a face). `gap: (0.2, 0)` is a vector and is `E-ARG`; `at: (u, v)` moves the row off the middle.
+A call has one spacing: `gap:` beside `spread:` is `E-ARG`. `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
 (non-fatal, the part still builds); frames that merely wrap a PERIODIC axis do NOT — the
