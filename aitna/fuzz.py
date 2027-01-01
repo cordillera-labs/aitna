@@ -201,7 +201,8 @@ def _extract(r):
     rounds the edges and leaves the face centres."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
-    solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
+    if not solid.startswith("box"):   # a bevel can use up the whole face of a thin box
+        solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
     nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)"])
     if solid.lstrip("(").startswith("cyl"):                # its wall is round, and no flat face
         nrm = r.choice(["(0,0,1)", "(0,0,-1)"])

@@ -9074,6 +9074,11 @@ than the number needs. The degree then passed the limit of 512, and the referenc
 grew with the square of the number of keys. It now searches a group of spans at a time. One generated
 program went from 73 s to 4 s, with the same bytes in the GLB.
 
+**Still slow:** `anim::off_way` reads each key of the clip for each bent span, which is also a square.
+`spin … rate: 0.71` with the ease `steps(3)`, beside `period: 2.19`, has a common loop of 21900 s. Its
+export takes more than 60 s before it stops with E-ANIM-TARGET (seed 2027010201281). The checker
+says I-ANIM-LCM for it. One track for each part, made once, would make this linear.
+
 ## AF-505 — a thin tube around a closed rail with a sharp corner is refused as a fold
 
 **Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
@@ -9110,3 +9115,14 @@ comparisons, and it does not read the default value of a `bool` parameter.
 **Proposed fix.** Give the fold the defaults of the `bool` parameters, and `not`, `and` and `or`, in both
 checkers (`_scalar_folder`, `scalar_fold_x`). A corpus program can then get a new warning, so read the
 review of the corpus after the change.
+
+## AF-507 — `bevel` of two coaxial cones with a very small top is refused
+
+**Kind:** a loud refusal with a way out · Rust (`bevel.rs`, `OPENED`) · found by the generative lane,
+seed 2027010200644 (2026-12-31)
+
+**STATUS — OPEN.** `cone(0.26, 0.55, 0.03) ∪ cone(0.3, 0.26, 0.11) |> bevel(0.01)` stops with "its corners
+do not fit". A radius of 0.005 builds, and so does a top of 0.05 with the radius 0.01. The cut of the
+top rim takes a third of its radius, and no wall of the model is that thin.
+
+**Proposed fix.** Find which two cuts do not meet, and name that edge in the message.
