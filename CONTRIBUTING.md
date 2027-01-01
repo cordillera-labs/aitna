@@ -125,9 +125,11 @@ bash tools/blender/install.sh   # root, Python 3.13; Blender 5.2.2, about 1 GB
 The command it installs runs background scripts only, and it renders with no
 GPU (RESEARCH, "Blender runs in a container that cannot download Blender").
 
-CI runs `test_rig_parity`, `test_mechanisms` and `test_render_parity` in Blender on a pull request
-(`.github/workflows/blender.yml`). `test_geo` runs in the daily run
-and in a manual run of that workflow. Run it on your machine when you change geometry.
+CI runs `test_rig_parity` and `test_mechanisms` in Blender on a pull request
+(`.github/workflows/blender.yml`), and `test_render_parity` on the assets whose GLB differs from the one of `main`
+(`tools/ci/parity_exports.py`). `test_geo` and the render parity of each asset run in the daily run
+and in a manual run of that workflow. Run `test_geo` on your machine when you change geometry, and
+`test_render_parity` when you change the render or the bake in `aitna/bpy/`.
 
 The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
 goldens. The gate itself needs NO Blender — only the bake does, which is why the
