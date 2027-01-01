@@ -708,6 +708,12 @@ strike_craft = shape {
   # the turret looks for a target: the clip swings it 63 degrees to each side of its heading, and lifts the gun
   param search: angle in 0..tau = 0
 
+  # whole ships: a calm survey vessel, a sharp raider, a long freighter, and one that nobody painted for years
+  loadout surveyor = [livery = 0, character = 0.15, neck = 9, mast = mast_dish]
+  loadout raider = [livery = 4, character = 1, neck = 2.8, turret = railgun, mast = mast_sensor, condition = 1]
+  loadout freighter = [livery = 2, character = 0.3, neck = 13, turret = twin_cannon, tip_fold = on_hull, condition = 1]
+  loadout relic = [livery = 1, character = 0.7, neck = 5, turret = missile_box, condition = 3, seed = 4]
+
   let c: Scalar = character
   let calm: Scalar = 1 - character
   let aged: Scalar = min(condition, 1)

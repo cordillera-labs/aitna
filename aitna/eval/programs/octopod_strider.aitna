@@ -370,6 +370,11 @@ octopod_strider = shape {
   param beat: angle in 0..tau = 0.3  # one turn of the flashes
   param look: angle in 0..tau = 0.6  # one turn of the scanner
 
+  # a low crawler, a tall wader, and one at the end of its service
+  loadout crawler = [stature = 0.05, step_height = 0.12, paint_hue = 0.58, wear = 0.2]
+  loadout wader = [stature = 1, step_height = 0.3, paint_hue = 0.13, lamp_power = 1]
+  loadout veteran = [stature = 0.45, paint_hue = 0.03, wear = 1, lamp_power = 0.35]
+
   let white: Material = paint((0.66, 0.66, 0.63), wear)
   let pin_drop: Scalar = 0.17 * soft  # the femur pins, under the deck
   let deck_z: Scalar = ride_for(stature) + pin_drop
