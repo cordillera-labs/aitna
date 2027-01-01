@@ -150,7 +150,7 @@ impl<'a> Scope<'a> {
         let states_up = |named: &[(String, Expr)]| named.iter().any(|(k, _)| k == "up");
         match &e.kind {
             ExprKind::Call { head, pos, named } => match &head.kind {
-                ExprKind::Name(h) if h == "pivot" => true,
+                ExprKind::Name(h) if h == "pivot" || h == "bend" => true,
                 ExprKind::Name(h) if h == "frame" => !states_up(named),
                 ExprKind::Name(h) if h == "sweep" => {
                     let profile = pos.first().or(named.iter().find(|(k, _)| k == "profile").map(|(_, v)| v));
