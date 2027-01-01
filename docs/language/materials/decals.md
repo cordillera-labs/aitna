@@ -86,7 +86,7 @@ glider = shape {
 - **A decal that is not on its face is `W-FINISH-EMPTY`**, and the export prints it. Look at the two numbers after `@`.
   A layout with `count: 0`, or with an empty shape, paints nothing and says nothing.
 - In a GLB the decal is in the picture of its part. `aitna export glb --decals layers` gives it a mesh and a material of its own,
-  so that a game can change it: see [The GLB file](../export/glb.md).
+  so that a game can change it: see [Decals that a game changes](../export/decals.md).
 - `emboss label depth: 0.002` raises the same shape, and `engrave` cuts it. Then `finish label`
   paints the raised faces.
 
