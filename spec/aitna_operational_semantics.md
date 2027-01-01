@@ -65,7 +65,8 @@ Type   τ  ::= S{φ…}                                  (a sort + a capability 
 (`extrude`, `∂`, `fill`, coercions).
 
 `Empty(S)` (`∅`/`empty S`) inhabits every type at sort `S` (it is `⊥`): it
-typechecks anywhere an `S{…}` is wanted and is the identity for `∪`.
+typechecks anywhere an `S{…}` is wanted and is the identity for `∪`. A bundle or a
+`weld` of no copy is `∅`, also when it is moved or inside another bundle.
 
 **`Shape` is the UNION of the geometric sorts, and is NOT itself a sort:**
 
@@ -1159,6 +1160,11 @@ surface's own construction, so two backends agree. There are **two chart sources
   pair), `t̂_v = n̂ × t̂_u`. A **boundary-less** primitive (`disc`/ellipse — rotationally
   symmetric, no first edge) falls back to the **construction-local +X** (the same local
   frame the whole language uses; a `rotz` re-aims it — never a global axis or bbox).
+- **The place of `planar(normal: N) on s`** is the side `N` of the bounds of `s`, in the frame
+  of `s`. A part of `s` that is turned gives the bounds of its own points: along an axis `e`,
+  `max over p of (M p)·e`, with `M` the matrix of the part, and not the bounds of its turned
+  box. The bounds of `a ∩ b` are what the two bounds share, and those of `a ∖ b` are those of
+  `a`, so a boolean that removes the farthest point leaves an upper limit.
 
 `Charted` is a **derived structural predicate** (the table below), not a stored facet — like
 "has a `Faces` facet," it is read off the construct. `(½,½)` is the chart's **bbox-center**,
@@ -1817,7 +1823,9 @@ Its consumers are:
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
-    un-raised path.
+    un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
+    the review and in an export. A mark of `∅`, and a layout with no copy, paint nothing with
+    no message. A `finish` of a layout of SOLIDS on a face is `E-SORT`.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the

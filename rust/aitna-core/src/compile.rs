@@ -6299,7 +6299,12 @@ fn mark_host_of<'a>(
     dm: &HashMap<&'a str, &'a Expr>,
     env: &mut Env,
 ) -> Option<&'a Expr> {
-    sem::mark_host(sel, dm, &mut |layout| matches!(env.eval(layout), Ok(Val::Mark(_))))
+    // a layout of ∅ is a mark with no copy
+    sem::mark_host(sel, dm, &mut |layout| match env.eval(layout) {
+        Ok(Val::Mark(_)) => true,
+        Ok(Val::Geo(g)) => crate::loft::is_empty(&g),
+        _ => false,
+    })
 }
 
 /// `_finish_target`: classify a `finish` target AST into a region descriptor.
@@ -6373,6 +6378,10 @@ fn finish_target(
         _ if mark_host_of(subject, dm, env).is_some() => {
             let host = mark_host_of(subject, dm, env).expect("a mark");
             mark_decal_region(subject, host, names, env, reliefs, src)?
+        }
+        // the owner of the face is no answer: that painted the whole part (AF-474)
+        ExprKind::Clause { word, .. } if word == "of" && lies_on_face(subject) => {
+            return Err(NO_MARK_LAYOUT.into());
         }
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
@@ -6455,6 +6464,21 @@ fn mark_relief_region(
 const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or the round wall of a part, \
     named by a selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)";
 
+const NO_MARK_LAYOUT: &str = "E-SORT: this layout puts solids on a face, and a `finish` of a layout \
+    on a face paints flat shapes, as `linear(…) on f of { disc(r) }` does. Make the solids a \
+    `part`, and finish that part (§3.9)";
+
+/// Is `e` a `<layout> on <face> of …`?
+fn lies_on_face(mut e: &Expr) -> bool {
+    while let ExprKind::Clause { word, head, .. } = &e.kind {
+        if word == "on" {
+            return true;
+        }
+        e = head;
+    }
+    false
+}
+
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
 /// flush painted DECAL. The region descriptor is the HOST face's own selector
 /// (so the realizer picks the same faces a whole-face finish would) PLUS a
@@ -6474,8 +6498,17 @@ fn mark_decal_region(
     // lateral, …); its owner becomes the decal region's host part.
     let (host_tgt, _spec) = finish_target(host_on, names, env, reliefs, src)?;
     // evaluate the mark + chart its host EXACTLY as the relief pass does.
-    let Val::Mark(mark) = env.eval(sel)? else {
-        return Err("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)".into());
+    let mark = match env.eval(sel)? {
+        Val::Mark(mark) => mark,
+        Val::Geo(g) if crate::loft::is_empty(&g) => {
+            let mut target = host_tgt;
+            if target[0] != "region" {
+                return Err(NO_DECAL_FACE.into());
+            }
+            target[2]["decal"] = json!({ "marks": [], "axis": Value::Null });
+            return Ok((target, 3));
+        }
+        _ => return Err("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)".into()),
     };
     let ch = crate::relief::chart_host(&mark.host);
     if !ch.charted {

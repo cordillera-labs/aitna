@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "drum",
+    "pin",
+    "plate",
+    "post",
+    "wedge"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/mark_place_probe.aitna",
+  "shape": "mark_place_probe",
+  "tier": "mechanism"
+}
