@@ -277,6 +277,7 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
+            Filled sections in ONE plane have no volume (E-ARG): `quad(w, h)` lies flat, so `|> rotx(90°)` makes it a wall.
             `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band;
             `loft(railA, railB) |> thicken(0.02)` = a panel between two curves.
           loft([a, b, c, …])                   ONE SMOOTH surface THROUGH all sections, in list order (a `catmull` across them):

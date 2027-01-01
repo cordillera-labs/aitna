@@ -3954,10 +3954,19 @@ class Env:
         for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
             raise EvalError(f"E-ARG: {msg}")
 
+    def _refuse_flat_loft(self, secs: list):
+        """A loft of filled sections is a solid, so they must not all lie in one plane. A section
+        whose points only the mesh knows is not read."""
+        if _loft.capped(secs) and not any(_loft.is_empty(s) for s in secs):
+            got = [_hull.flat_points(s) for s in secs]
+            if None not in got and _hull.span([p for pts in got for p in pts])[0] < 3:
+                raise EvalError(f"E-ARG: {_vocab.FLAT_LOFT}")
+
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
         secs = [_seg_path(s) for s in secs]
+        self._refuse_flat_loft(secs)
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
         try:
@@ -3973,7 +3982,9 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
+        secs = [_seg_path(self.eval(p)) for p in n.pos]
+        self._refuse_flat_loft(secs)
+        return G.Loft(*secs)
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))

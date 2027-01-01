@@ -9712,6 +9712,20 @@ over itself". The circle of 0.13 touches each side of the triangle, so the regio
 corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
+
+## AF-521 — a `loft` of sections that lie in one plane is a solid with no volume
+
+**Kind:** a silent error · both kernels · found in `instrument_console` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** `quad(w, h)` lies flat, and a `move` along y keeps it there. So this cabinet was a flat sheet, and no message said so:
+
+```aitna
+part cabinet = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((0, 0.35, 0)))
+```
+
+It is `E-ARG` in both checkers where the text shows the heights as constants, and `E-ARG` in the build in each other case. A solid `hull` had the
+same rule. A loft of outlines or of open paths in one plane is a flat sheet, and it stays legal.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
