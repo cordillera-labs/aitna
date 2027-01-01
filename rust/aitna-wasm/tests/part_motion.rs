@@ -1085,3 +1085,30 @@ fn the_live_view_moves_a_joint_of_two_params() {
     assert_eq!(table["channels"], serde_json::json!({}));
     assert_eq!(table["rebuild"], serde_json::json!(["q", "w"]));
 }
+
+/// Two clocks that meet only after a long time make a clip with hundreds of corners (AF-507).
+/// Each corner once cost a pass over all keys, and this export did not end.
+#[test]
+fn a_clip_with_many_corners_ends() {
+    let src = |p: f64, q: f64| {
+        format!(
+            "s = shape {{\n  param t: ratio in 0..1 = 0\n  part arm = cube(0.5)\n  \
+             joint j = slide arm to: (segment((0, 0, 0), (1, 0, 0))) -> slip: ratio in 0..1 rest: 0\n  \
+             part b = cube(0.5) |> scale((1, 1, 1 + t)) |> move((3, 0, 0))\n  \
+             animate slip pingpong period: {p}\n  animate t pingpong period: {q}\n}}\n"
+        )
+    };
+    let start = std::time::Instant::now();
+    let g = export(&src(2.38, 1.51), "", None);
+    assert!(g.notes("E-ANIM-TARGET").is_empty());
+    let long = g.notes("W-ANIM-KEYS");
+    assert!(long[0].contains("2.38 s and 1.51 s meet again only after 359.38 s"), "{long:?}");
+    assert!(long[0].contains("2.4 s and 1.5 s meet after 12 s"), "{long:?}");
+    // 4,700 turns are more than a clip has keys, so no work goes into them
+    let g = export(&src(2.381, 1.513), "", None);
+    let quick = g.notes("E-ANIM-TARGET");
+    assert!(quick[0].contains("quicker than the most keys"), "{quick:?}");
+    assert!(quick[0].contains("2.381 s and 1.513 s meet again only after 3602.453 s"), "{quick:?}");
+    // half a second each on one core; without the repair, minutes
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
