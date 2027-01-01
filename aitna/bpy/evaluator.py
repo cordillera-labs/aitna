@@ -892,7 +892,7 @@ class Env:
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
-            return v
+            return self._rim_of_region(v) if _loft.is_region(v) else v
         return self.eval(n.operand)
 
     def _ev_Bin(self, n: A.Bin):
@@ -1093,13 +1093,37 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        if part is None or base.span is not None:
-            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
-                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
-        lo, hi = map(float, part)
+        lo, hi = map(float, self.eval(n.coord) if part is None else part)
         if not 0.0 <= lo < hi <= 1.0:
-            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
-        return replace(base, span=(lo, hi))
+            raise EvalError(f"E-ARG: `@ {lo:g}..{hi:g}` of a path: the range goes up, inside 0..1")
+        if part is None:
+            return self._part_of_path(base, lo, hi)
+        a, b = base.span or (0.0, 1.0)          # a part of a part
+        return replace(base, span=(a + (b - a) * lo, a + (b - a) * hi))
+
+    def _rim_of_region(self, v):
+        """`∂ region`: the outline of a flat region, a closed Path of its own."""
+        got = self._geo_path_pieces(v) or _loft.section(v)
+        if isinstance(got, str):
+            raise EvalError(_loft.TWO_RIMS if got == _loft.HOLE else _loft.NO_RIM)
+        pieces = _curve.transform_pieces(*got)
+        return G.Path(_curve.sample_pieces(pieces), pieces=pieces)
+
+    def _part_of_path(self, base, lo, hi):
+        """`path @ lo..hi`, a Path of its own (op-sem §3.7.1, "A part of a path")."""
+        inner = base
+        while isinstance(inner, G.Xf):
+            inner = inner.child
+        pieces = None if isinstance(inner, G.Sweep) else self._geo_path_pieces(base)
+        if not pieces:
+            raise EvalError("E-CAP: `@ lo..hi` takes a part of a Path. For a part of a tube cut its rail: "
+                            "`sweep(p) along (rail @ 0.3..0.7)`")
+        if (lo, hi) == (0.0, 1.0):
+            return base
+        cut = _curve.sub_pieces(pieces, lo, hi)
+        if isinstance(base, tuple):             # a part of a segment is a segment
+            return ("segment", cut[0].a, cut[0].b)
+        return G.Path(_curve.sample_pieces(cut), pieces=cut)
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -6839,16 +6863,17 @@ def _joint_target_x(raw, posed, mat, tup_ok=True):
 
 def _set_joint_x(row, pivx, axx, restx):
     """Write the exact record of a joint row and lower its f64 fields from it:
-    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only."""
+    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only. Each number is in its
+    smallest field, as on the wire, so the next pose of a nested layout stays exact."""
     x = {}
     if pivx is not None:
-        x["pivot"] = pivx
+        x["pivot"] = tuple(map(XN.smallest, pivx))
         row["pivot"] = XN.lower(pivx)
     if axx is not None:
-        x["axis"] = axx
+        x["axis"] = tuple(map(XN.smallest, axx))
         row["axis"] = XN.lower(axx)
     if restx is not None:
-        x["rest"] = restx
+        x["rest"] = XN.smallest(restx)
         row["dof_value"] = float(restx)
     row["x"] = x or None
 
