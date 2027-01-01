@@ -7172,6 +7172,57 @@ Draws and size, measured 2026-12-31:
 | `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
 
+## `--decals layers` gives each mark its own mesh and material (RULED 2026-12-31)
+
+`aitna export glb --decals baked|layers`. `baked` is the default: a decal is in the pictures of its host, the file is as before byte for
+byte, and it is the fastest to draw. With `layers` a game changes the colour of a mark with one number and an emblem with one picture,
+and the host keeps its own material, so its pattern can repeat.
+
+- **One decal on one part is one node, one mesh and one material.** The node is a child of the node of the host, so it moves with it. It has the
+  name `HOST__SURFACE`, and its material has the name of the `surface`: `door__badge` and `badge`. `extras.aitna_mark` holds
+  the name on both. The compiler keeps the name in the record of the finish. The wire does not carry it, because a name is no
+  part of the denotation.
+- **The mesh is the faces of the host below the mark**, so a flat mark covers no hole and a mark on a drum bends with it. A rectangle, a
+  disc and each other convex outline of one loop and at most 64 edges CUTS those faces, and then the mark needs no
+  transparency. For each other outline the faces are cut to the box of the mark, and the alpha of a picture holds the
+  outline. The same holds for a decal whose cut outlines have more than 4,096 edges together.
+- **A picture holds only what a number cannot say.** One colour is `baseColorFactor`. An outline in one colour is a white picture with an alpha,
+  so the number still changes the colour. The metal, the roughness, the light, the light through the body and the bumps are the mark's own.
+  A `flow:` band runs across the box of the mark, on a UV set of its own.
+- **No value goes silently.** `baked` cannot hold `transmission:` and `flow:` of a decal, and says so with `W-FINISH-DROPPED`.
+- **A mark on a part whose size moves has morph targets of its own**, with the weights of its host. A mark has a size in metres, so on a
+  flat face that keeps its direction the targets slide the mark and keep that size (`decal/carry.rs`). On a wall that
+  changes its radius or its height, on a face that turns, or where an edge of the face cuts the mark, the mark follows its face and stretches. A mark in a
+  picture always stretches. The export measures the distance against the program at each key, and names the decal with
+  `W-ANIM-GEOM` when it is more than the tolerance of the part.
+- **The picture has one cell for each shape of mark, not for each mark.** 120 equal dots share one cell. An atlas over all decals would save
+  no draw, because each decal is one draw already and two decals have two materials that a game can change.
+- **The distance from the host is `2 · max(z² / (n · 2²⁴), size / 65535)`**, with a view distance `z` of 20 m, a near plane `n` of 0.1 m and the
+  largest side `size` of the host. The first term is the model of `W-ZFIGHT`. The second is the step of an importer that
+  rounds positions to 16 bits, as Godot does. That is 0.48 mm up to 15.6 m. A mark on a mark stands one more step away.
+- **A mark on a cone, a ball or a bent tube is the same sticker as in a picture.** Each corner of a face goes through the chart of the mark. A
+  pattern with a `frame:` has another look at each place, so such a decal has one cell for each mark.
+- **`alphaMode`:** a mark with no hole is `OPAQUE`. A mark with holes below another mark is `MASK`. Each other mark with holes is `BLEND`. Two
+  `BLEND` meshes on one face are wrong, because a viewer sorts them by their centres: the upper mark was gone in 3 of 8 views.
+  With the rule it is there in all 8, in three.js and in Godot 4.4.1.
+- **The merge** (above) takes marks as it takes parts, with one exception: `BLEND` marks may merge when their hosts are opaque. Two such marks
+  that cover each other have an opaque host between them, so their order does not matter. On a transparent host they stay apart.
+
+Costs, measured 2026-12-31 with `--merge parts`, baked / layers:
+
+| model | draws | triangles | file, kB | texture memory with mipmaps, MiB |
+|---|---|---|---|---|
+| `warning_placard` | 2 / 2 | 300 / 302 | 35.0 / 14.1 | 0.67 / 0.33 |
+| `breakable_crate` | 9 / 9 | 19192 / 19204 | 3730.6 / 3754.5 | 22.67 / 24.00 |
+| `reactor_drum_label` | 2 / 2 | 188 / 240 | 13.2 / 9.4 | 0.67 / 0 |
+| `decal_placard` (5 decals) | 2 / 6 | 44 / 238 | 93.1 / 21.4 | 10.67 / 0.67 |
+| `bullseye_target` | 2 / 3 | 188 / 388 | 85.6 / 15.0 | 10.67 / 0 |
+| `mark_shapes` | 10 / 11 | 7196 / 7971 | 703.2 / 340.5 | 53.33 / 7.33 |
+| a wall with a checker and one mark | 2 / 2 | 12 / 76 | 118.9 / 135.5 | 16.00 / 21.33 |
+| 8 flaps with a hinge and a mark each | 16 / 16 | 96 / 608 | 23.1 / 16.7 | 0.67 / 0 |
+
+A baked mark costs a draw also, because its faces have a material of their own.
+
 ## A count is never rounded (RULED 2026-12-30)
 
 The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).

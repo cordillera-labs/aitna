@@ -23,6 +23,9 @@ use serde_json::Value;
 use std::f64::consts::{PI, TAU};
 use std::rc::Rc;
 
+mod carry;
+pub mod layer;
+
 /// How much bigger than its marks the raster is. The margin carries the HOST material out to
 /// the border of the image, and the sampler clamps to that border, so each face outside the
 /// marks shows the host.
@@ -48,6 +51,8 @@ pub struct Decal {
     pub tex: Option<Value>,
     /// The whole `MaterialDef`: a decal covers each channel of its host.
     pub mat: Value,
+    /// The name of the `surface` that the finish names, when it names one.
+    pub name: Option<String>,
     /// The identity of the decal material (`finish::mat_identity`).
     pub mid: String,
     /// How much of the host it covers.
@@ -351,6 +356,7 @@ impl Decal {
             color: v3(bc).unwrap_or([0.8, 0.8, 0.8]),
             tex: bc.filter(|v| crate::texbake::is_texture(v)).cloned(),
             mat: mdef.clone(),
+            name: rec.get(crate::ir::MARK_NAME).and_then(Value::as_str).map(str::to_string),
             mid: crate::ir::mat_identity(mdef),
             alpha: mdef.get("alpha").and_then(Value::as_f64).map_or(1.0, |a| a.clamp(0.0, 1.0)),
             marks,
@@ -607,6 +613,14 @@ impl Host {
         }
     }
 
+    /// The length of a whole turn along the other axis: that of a rail that closes, or 0.
+    fn up(&self) -> f64 {
+        match self {
+            Host::Tube(all, _) => all[0].turn.0,
+            _ => 0.0,
+        }
+    }
+
     /// The point of a cone or a sphere at a plane coordinate, which [`Spot::local`] reads. It
     /// needs none on the other hosts.
     fn on_sticker(&self, at: P2) -> Option<Vec3> {
@@ -652,14 +666,25 @@ pub struct Place<'a> {
     pub at: P2,
     /// The same as a part of the half extents.
     pub part: P2,
-    host: &'a Host,
-    plane: P2,
+    on: Ground<'a>,
+}
+
+/// What a sample of a mark lies on.
+#[derive(Clone, Copy)]
+enum Ground<'a> {
+    /// A place in the plane of the host.
+    Plane(&'a Host, P2),
+    /// A mark that is a layer of its own ([`layer`]).
+    Mark(&'a Host, &'a Spot),
 }
 
 impl Place<'_> {
     /// The point of the host below, and its normal.
     pub fn below(&self) -> (Vec3, Vec3) {
-        self.host.point(self.plane)
+        match self.on {
+            Ground::Plane(host, at) => host.point(at),
+            Ground::Mark(host, spot) => spot.point(host, self.at),
+        }
     }
 }
 
@@ -707,6 +732,71 @@ impl Spot {
             ds -= turn * (ds / turn).round();
         }
         (ds * self.ax.0 + dt * self.ax.1, ds * self.ay.0 + dt * self.ay.1)
+    }
+
+    /// The footprint coordinate of a point of the host. `None` for a point off the cells of a
+    /// tube.
+    fn at(&self, host: &Host, p: Vec3) -> Option<P2> {
+        if let Some(c) = &self.cells {
+            let (s, w) = c.find(p)?;
+            let (s, w) = c.near(s, w);
+            return Some(c.local(s, w));
+        }
+        let (s, t) = if self.sticker.is_some() { self.c } else { host.at(p) };
+        Some(self.local(s, t, host.turn(), Some(p)))
+    }
+
+    /// The point of the host at the footprint coordinate `(x, y)`, and its normal: the inverse of
+    /// [`Spot::local`].
+    fn point(&self, host: &Host, (x, y): P2) -> (Vec3, Vec3) {
+        if let Some((st, [x0, y0, th])) = &self.sticker {
+            let (cs, sn) = (th.cos(), th.sin());
+            let (p, n, ..) = st.sample(x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+            return (p, n);
+        }
+        let Some(c) = &self.cells else {
+            let (ax, ay) = (self.ax, self.ay);
+            return host.point((self.c.0 + x * ax.0 + y * ay.0, self.c.1 + x * ax.1 + y * ay.1));
+        };
+        // the cells have no inverse in closed form, so walk to the place from the middle
+        let [s0, s1, w0, w1] = c.reach;
+        let (mut s, mut w) = (0.5 * (s0 + s1), 0.5 * (w0 + w1));
+        let inside = |v: f64, all: &[f64]| v.clamp(all[0], all[all.len() - 1]);
+        let e = 1e-4 * c.turn.1;
+        for _ in 0..8 {
+            let at = c.local(s, w);
+            let off = (x - at.0, y - at.1);
+            // a step that leaves the cells goes the other way
+            let es = if s + e > c.s[c.s.len() - 1] { -e } else { e };
+            let ew = if w + e > c.w[c.w.len() - 1] { -e } else { e };
+            let (a, b) = (c.local(s + es, w), c.local(s, w + ew));
+            let (ds, dw) = (((a.0 - at.0) / es, (a.1 - at.1) / es), ((b.0 - at.0) / ew, (b.1 - at.1) / ew));
+            let det = ds.0 * dw.1 - ds.1 * dw.0;
+            if det.abs() < 1e-9 {
+                break;
+            }
+            s = inside(s + (off.0 * dw.1 - off.1 * dw.0) / det, &c.s);
+            w = inside(w + (ds.0 * off.1 - ds.1 * off.0) / det, &c.w);
+        }
+        c.place((s, w)).unwrap_or((self.middle(c), [0.0, 0.0, 1.0]))
+    }
+
+    fn middle(&self, c: &Cells) -> Vec3 {
+        c.at[c.at.len() / 2]
+    }
+
+    /// The corners of a triangle of the host in the footprint coordinate, in metres, where the
+    /// chart of the mark is its own. `None` for a triangle that the chart does not hold.
+    fn corners(&self, mark: &Mark, p: [Vec3; 3]) -> Option<[P2; 3]> {
+        let Some(c) = &self.cells else {
+            return mark.on_sticker(p).map(|q| q.map(|(x, y)| (x * mark.hw.max(1e-12), y * mark.hh.max(1e-12))));
+        };
+        let [a, b, d] = p.map(|p| c.find(p));
+        let at = [a?, b?, d?].map(|(s, w)| {
+            let (s, w) = c.near(s, w);
+            c.local(s, w)
+        });
+        at.iter().all(|q| q.0.abs() < 1e8).then_some(at)
     }
 
     /// The part of a sample of width `w` that the mark covers.
@@ -914,10 +1004,7 @@ impl Stack {
             if q.iter().any(|q| q.0.is_nan()) {
                 continue;
             }
-            let up = match &self.host {
-                Host::Tube(all, _) => all[0].turn.0,
-                _ => 0.0,
-            };
+            let up = self.host.up();
             let q = q.map(|c| {
                 let t = if up > 0.0 { c.1 - up * ((c.1 - q[0].1) / up).round() } else { c.1 };
                 (c.0, t)
@@ -1030,11 +1117,16 @@ impl Stack {
             let (ex, ey) = (e / spot.hw.max(1e-12), e / spot.hh.max(1e-12));
             let at = |i: f64, j: f64| {
                 let (u, v) = (spot.ax, spot.ay);
+                let on = match p.on {
+                    Ground::Plane(host, at) => {
+                        Ground::Plane(host, (at.0 + e * (i * u.0 + j * v.0), at.1 + e * (i * u.1 + j * v.1)))
+                    }
+                    mark => mark,
+                };
                 height(k, &Place {
                     at: (x + i * e, y + j * e),
                     part: (part.0 + i * ex, part.1 + j * ey),
-                    host: p.host,
-                    plane: (p.plane.0 + e * (i * u.0 + j * v.0), p.plane.1 + e * (i * u.1 + j * v.1)),
+                    on,
                 })
             };
             let (dx, dy) = (slope(at(-1.0, 0.0), at(1.0, 0.0)), slope(at(0.0, -1.0), at(0.0, 1.0)));
@@ -1090,7 +1182,7 @@ impl Stack {
                                 continue;
                             }
                             let part = (x / spot.hw.max(1e-12), y / spot.hh.max(1e-12));
-                            let place = Place { at: (x, y), part, host: &self.host, plane: (s, t) };
+                            let place = Place { at: (x, y), part, on: Ground::Plane(&self.host, (s, t)) };
                             let (v, alpha) = paint(*k, spot, &place);
                             for n in 0..3 {
                                 c[n] += (v[n] - c[n]) * cover * alpha;

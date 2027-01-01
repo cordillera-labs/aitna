@@ -281,6 +281,10 @@ aitna export glb aitna/assets/lib/ball_socket.aitna --clip loop=wobble -o ball_s
 # move together, and `none` keeps a node for each copy.
 aitna export glb aitna/gallery/night_runner.aitna --merge all -o night_runner.glb
 
+# Each decal is a thin mesh with a material of its own, with the name of its `surface`, so
+# that a game can change it. The default, `baked`, puts it in the picture of the part.
+aitna export glb aitna/gallery/decal_placard.aitna --decals layers -o placard.glb
+
 # How densely a clip samples the motion. The default is 24 keys for each second of
 # the clip, and 24 at least. `--keys N` is an exact count for each clip.
 aitna export glb aitna/eval/programs/tower_crane.aitna --keys-per-second 12 -o tower_crane.glb

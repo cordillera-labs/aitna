@@ -176,6 +176,7 @@ size and quality:
   --texture-memory SIZE    the graphics memory of all pictures together, for example 64MB
   --texel-size LENGTH      or the length of one pixel on the surface, for example 0.2mm
   --merge LEVEL            parts (the default), all or none: which parts share one mesh
+  --decals PLACE           baked (the default) or layers: where a finish of a flat shape on a face is
 
 problems:
   --force                  export without the images that do not load (the missing-texture marker
@@ -221,6 +222,10 @@ materials become one.
   all    also the named parts that move together
   none   a node for each part and each copy
 A merged node lists its parts in `extras.aitna_merged_parts`.
+
+--decals: `baked` puts a decal in the picture of the part below it, and it is the fastest to draw.
+`layers` makes a thin mesh of its own, 0.5 mm in front of the part. The mesh and its material carry the
+name of the `surface`, so a game changes the mark alone. That name also serves --texture-size NAME=N.
 "#;
 
 const PARSE: &str = r#"Read the grammar of a program, and nothing else. `aitna check` also reads its meaning.

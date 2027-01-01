@@ -3527,6 +3527,15 @@ impl shape_motion::Poses for PartPosesFrom<'_> {
     fn at(&mut self, clip: usize, u: f64) -> usize {
         self.id(clip, Moment::at(u))
     }
+
+    fn marks(&mut self, id: Option<usize>) -> Vec<serde_json::Value> {
+        let rest = part_motion::marks_of(self.ir, self.part);
+        let Some(id) = id.filter(|_| !rest.is_empty()) else { return rest };
+        let (part, at) = (self.part, self.at[id].clone());
+        let now = self.memo.with_parts(self.args, self.ir, |m| Ok(m.parts(at.clone())?.marks.get(part).cloned()));
+        // a pose with the shape of the rest has the marks of the rest
+        now.unwrap_or(rest)
+    }
 }
 
 /// Give the clips the weights of each part whose shape a channel changes. The clips of one

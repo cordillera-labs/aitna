@@ -43,7 +43,8 @@ rig = shape {
 - To move a joint and a size together, let one `param` drive both: `-> s = grow`.
 - For a large bend, use a [joint](joint-on-a-joint.md). A morph target moves each point on a straight line.
 - **`E-ANIM-TARGET`**: the export measures the clip against the exact form, and it stops when a GLB cannot show the motion. The message says why. `--target three` permits more morph targets, and `--force` writes the file with the difference.
-- **`W-ANIM-GEOM`**: the same message as a warning, from the live view of the editor, or a `param` that moves nothing in the file.
+- **`W-ANIM-GEOM`**: the same message as a warning, from the live view of the editor, or a `param` that moves nothing in the file. It also
+  names a decal that stretches with its face. `--decals layers` keeps a decal whole on a flat face, but not on a round wall.
 
 See also: [Start and time a motion](animate.md), [Clips](../export/clips.md).
 

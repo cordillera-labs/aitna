@@ -870,6 +870,7 @@ mod tests {
             first: None,
             normals: vec![[[0.0, -1.0, 0.0]; 3]],
             mats: None,
+            marks: Vec::new(),
             error: None,
         }
     }

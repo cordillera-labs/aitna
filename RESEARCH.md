@@ -8218,3 +8218,12 @@ Three more facts came from 600 random reliefs on cones and spheres, which all bu
   owner −1. That was correct for the strips of a wall, which are parallel.
 - **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
   of its length alone puts a mark on the other side of the ball at the distance 0.
+
+## Two meshes with equal corners are not equal after an import (2026-12-31)
+
+A decal as a mesh of its own can take the exact corners of its host, and three.js then shows it with no fault. Godot 4.4.1 rounds the
+positions of each mesh to 16 bits in the box of THAT mesh, so equal corners move by different amounts, and the host hid 9 % to 59 % of the
+mark. A mesh in front of another one needs a distance that also covers `size / 65535` (`marks::clearance`).
+
+A second trap: a small mark in the `layers` file looks paler from far away than in the baked file. The marks have mipmaps, and the baked
+atlas has none, so it drops texels in place of a mean. Close to the camera the two are equal.

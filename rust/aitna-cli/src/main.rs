@@ -2475,6 +2475,11 @@ fn export_glb(args: &Args) -> ExitCode {
     let Some(merge) = aitna_wasm::MergeLevel::of(merge) else {
         return refuse(format!("--merge must be parts, all, or none, not {merge:?}"));
     };
+    let decals = match args.value("--decals") {
+        None | Some("baked") => aitna_wasm::Decals::Baked,
+        Some("layers") => aitna_wasm::Decals::Layers,
+        Some(value) => return refuse(format!("--decals must be baked or layers, not {value:?}")),
+    };
     let timings = args.all("--timings").next_back().map(TimingsSink::new);
     if args.has("--keys-per-second") && args.has("--keys") {
         return refuse("give one of --keys-per-second and --keys".into());
@@ -2633,7 +2638,7 @@ fn export_glb(args: &Args) -> ExitCode {
                 aitna_core::timings::native_clock,
                 note_reached,
                 || {
-                    aitna_wasm::realize_glb_native(
+                    aitna_wasm::realize_glb_decals(
                         &text,
                         source,
                         params,
@@ -2642,12 +2647,13 @@ fn export_glb(args: &Args) -> ExitCode {
                         &sizes,
                         keys_json,
                         details,
+                        decals,
                     )
                 },
             )
             .0
         }
-        None => aitna_wasm::realize_glb_native(
+        None => aitna_wasm::realize_glb_decals(
             &text,
             source,
             params,
@@ -2656,6 +2662,7 @@ fn export_glb(args: &Args) -> ExitCode {
             &sizes,
             keys_json,
             details,
+            decals,
         ),
     };
     // The stage record goes out first, so a refused build is measured too. It
@@ -2811,7 +2818,7 @@ fn export_glb(args: &Args) -> ExitCode {
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
     let pieces = built
         .breaks()
-        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), &sizes));
+        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), &sizes, decals));
     let pieces = match pieces.transpose() {
         Ok(p) => p.flatten(),
         Err(e) => {

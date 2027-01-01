@@ -21,6 +21,7 @@ pub fn pieces_glb_native(
     params_json: &str,
     profile: Option<&str>,
     sizes: &TextureSizes,
+    decals: Decals,
 ) -> Result<Option<Vec<u8>>, String> {
     let base = Path::new(path).parent();
     let base = base.map(|p| {
@@ -38,6 +39,7 @@ pub fn pieces_glb_native(
         &Default::default(),
         profile,
         sizes,
+        decals,
     )
 }
 
@@ -63,11 +65,13 @@ pub fn pieces_glb_with_overlays(
         &resolver,
         profile.as_deref(),
         &sizes,
+        Decals::Baked,
     )
     .map(Option::unwrap_or_default)
     .map_err(|e| JsError::new(&e))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn from_source(
     src: &str,
     path: &str,
@@ -76,6 +80,7 @@ fn from_source(
     resolver: &aitna_core::modules::Resolver,
     profile: Option<&str>,
     sizes: &TextureSizes,
+    decals: Decals,
 ) -> Result<Option<Vec<u8>>, String> {
     let said = |e: RealizeOut| {
         let review: Value = serde_json::from_str(&e.review).unwrap_or_default();
@@ -99,7 +104,7 @@ fn from_source(
         base,
         &build.resolver,
     )?;
-    pieces_glb(&ir, base, prof, sizes)
+    pieces_glb(&ir, base, prof, sizes, decals)
 }
 
 fn pieces_glb(
@@ -107,6 +112,7 @@ fn pieces_glb(
     base_dir: Option<&Path>,
     prof: &'static Profile,
     sizes: &TextureSizes,
+    decals: Decals,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut parts = Vec::new();
     let mut nodes = Vec::new();
@@ -124,6 +130,11 @@ fn pieces_glb(
                     return Err(format!("part `{}` does not break: {why}", f.part));
                 }
                 kids.push(format!("{name}__{k}"));
+                let mut mats = f.mats.clone();
+                let marks = match decals {
+                    Decals::Layers => mats.lift_decals(),
+                    Decals::Baked => Vec::new(),
+                };
                 parts.push(PartOut {
                     name: format!("{name}__{k}"),
                     part_id: f.part.clone(),
@@ -132,7 +143,8 @@ fn pieces_glb(
                     mesh: Some(f.mesh.clone()),
                     shape: None,
                     first: None,
-                    mats: Some(f.mats.clone()),
+                    mats: Some(mats),
+                    marks,
                     error: None,
                 });
             }

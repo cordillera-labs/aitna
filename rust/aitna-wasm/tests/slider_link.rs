@@ -867,6 +867,7 @@ fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
             &json!(at).to_string(),
             None,
             &Default::default(),
+            aitna_wasm::Decals::Baked,
         );
         let glb = glb.unwrap().expect("pieces");
         let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
