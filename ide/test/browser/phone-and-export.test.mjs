@@ -404,7 +404,7 @@ test("the geometry detail of an export changes its triangles, and names a part t
   const src = `nuts = shape {
   part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))
   part post = cyl(0.01, 0.1) |> move((0.2, 0, 0.1))
-  part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))
+  part nut = prism(12, 0.005, 0.02) |> rotz(pi / 12) |> move((0, 0, 0.1))
   part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))
 }
 `;

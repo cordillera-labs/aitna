@@ -892,6 +892,54 @@ def _tri_corners(o):
     return out
 
 
+def test_a_regular_polygon_stands_on_an_edge():
+    """Each use of `ngon` and `prism` has the corners of `pathmath.polygon_corners`
+    (op-sem §3.1, AF-442). `rust/aitna-core/tests/polygon_corners.rs` is the twin."""
+    import math
+    from aitna.pathmath import polygon_corners
+
+    def points(body):
+        Rnd.clear_scene()
+        nodes = parse("t = shape {\n" + body + "\n}\n")
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        return [tuple(o.matrix_world @ v.co) for o in Rnd.build(nodes, {})[0]
+                for v in o.data.vertices]
+
+    up = "|> move((0, 0, 1))"
+    for what, body in (
+            ("plain", "part a = ngon(N, 1)"),
+            ("extrude", "part a = ngon(N, 1) |> extrude(1)"),
+            ("prism", "part a = prism(N, 1, 1)"),
+            ("two sections", f"part a = loft(ngon(N, 1), ngon(N, 1) {up})"),
+            ("three sections",
+             f"part a = loft([ngon(N, 1), ngon(N, 1) {up}, ngon(N, 1) {up} {up}])"),
+            ("the edge", "part a = sweep(disc(0.000001)) along (∂ (ngon(N, 1)))"),
+            ("a hull", f"part a = hull([ngon(N, 1), ngon(N, 1) {up}])")):
+        bad = []
+        for n in (3, 4, 5, 6, 7, 8, 12):
+            try:
+                got = points("  " + body.replace("N", str(n)))
+                want = polygon_corners(n, 1.0)
+                lost = [c for c in want if not any(math.dist(c, p[:2]) < 1e-5 for p in got)]
+                if lost or max(math.hypot(*p[:2]) for p in got) > 1 + 1e-5:
+                    bad.append((n, lost[:1]))
+            except Exception as exc:
+                bad.append((n, f"{type(exc).__name__}: {exc}"))
+        (FAIL if bad else PASS).append(f"regular polygon: {what} stands on an edge {bad or ''}")
+    for n in (3, 4, 5, 6, 8, 12):
+        got = points(f"  part a = ngon({n}, 1) |> round(0.05) |> extrude(1)")
+        low = min(p[1] for p in got)
+        on = [p[0] for p in got if p[1] < low + 1e-6]
+        good = abs(low + math.cos(math.pi / n)) < 1e-6 and abs(min(on) + max(on)) < 1e-6
+        (PASS if good and max(on) > 0.1 else FAIL).append(
+            f"regular polygon: `round` of {n} sides keeps the flat edge")
+    got = points("  part p = prism(6, 1, 1)\n  part c = cube(0.2) |> move((0, 0, 0.1))\n"
+                 "  attach c to:(planar(normal: (0, -1, 0)) on p) at: (0.5, 0.5)")
+    far = -min(p[1] for p in got)
+    (PASS if abs(far - math.cos(math.pi / 6) - 0.2) < 1e-6 else FAIL).append(
+        f"regular polygon: a part on a flat side touches it ({far:.4f})")
+
+
 def test_shading_normals():
     """The shading normal is the normal of the denoted surface (DECISIONS): the corners
     of `aitna/golden/shading_normals.json`, which the Rust realizer wrote, and the closed
@@ -7679,6 +7727,7 @@ def main():
     test_instanced_idle_channel()
     test_export_once_clip()
     test_polygon_realizes()
+    test_a_regular_polygon_stands_on_an_edge()
     test_non_planar_quad_split()
     test_shading_normals()
     test_smooth_normals_do_not_move_a_box_texture()

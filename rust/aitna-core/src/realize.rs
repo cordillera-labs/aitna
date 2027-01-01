@@ -130,6 +130,12 @@ fn cone_mesh(r0: f64, r1: f64, h: f64, seg: usize, smooth: bool) -> Mesh {
     let mut m = Mesh::new();
     let (z0, z1) = (-h / 2.0, h / 2.0);
     let ring = |m: &mut Mesh, r: f64, z: f64| -> Vec<u32> {
+        if !smooth {
+            // the corners of the polygon, from the top one clockwise, as the ring below
+            let c = crate::pathmath::polygon_corners(seg, r);
+            let at = |k: usize| c[(seg / 2 + 1 + seg - k) % seg];
+            return (0..seg).map(|k| m.vert([at(k)[0], at(k)[1], z])).collect();
+        }
         (0..seg)
             .map(|k| {
                 let a = cone_angle(k, seg);
@@ -231,6 +237,19 @@ pub fn bm_disc(r: f64, seg: usize) -> Mesh {
             let a = circle_angle(k, seg);
             m.vert([r * libm::cos(a), r * libm::sin(a), 0.0])
         })
+        .collect();
+    m.face(&ring);
+    m
+}
+
+/// The face of a regular polygon (`realize.py::_bm_ngon`). The first vertex is the top
+/// corner, as in [`bm_disc`], so a loft between the two starts at one side.
+fn bm_ngon(sides: usize, r: f64) -> Mesh {
+    let c = crate::pathmath::polygon_corners(sides, r);
+    let mut m = Mesh::new();
+    let ring: Vec<u32> = (0..sides)
+        .map(|k| c[(sides / 2 + 1 + k) % sides])
+        .map(|p| m.vert([p[0], p[1], 0.0]))
         .collect();
     m.face(&ring);
     m
@@ -380,7 +399,7 @@ pub fn bm_prim(kind: &str, params: &Value) -> Result<Mesh, String> {
             m
         }
         "quad" => bm_quad(f(params, "w")?, f(params, "h")?),
-        "ngon" => bm_disc(f(params, "r")?, usz(params, "sides")?.max(3)),
+        "ngon" => bm_ngon(usz(params, "sides")?.max(3), f(params, "r")?),
         "polygon" => bm_polygon(&points(params.get("pts").unwrap_or(&Value::Null))),
         "annulus" => {
             let outer = f(params, "outer")?;

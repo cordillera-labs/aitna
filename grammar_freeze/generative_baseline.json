@@ -21,9 +21,9 @@
     "rust export: a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)": [363, 1083, 1963],
     "rust export: a boolean needs a solid; the operand has no volume": [340, 972],
     "rust export: a boolean needs a solid; the operand is open or passes through itself": [170, 189, 251, 263, 283, 295, 384, 408, 432, 436, 803, 872, 1039, 1078, 1189, 1216, 1229, 1246, 1279, 1294, 1525, 1552, 1589, 1777, 1833],
-    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 153, 419, 433, 479, 601, 695, 701, 927, 1133, 1279, 1281, 1429, 1513, 1529, 1683, 1887, 1941],
-    "rust export: the booleans of the part leave no material": [31, 48, 171, 233, 285, 303, 371, 415, 433, 477, 629, 659, 769, 802, 893, 919, 969, 973, 1011, 1027, 1075, 1098, 1119, 1144, 1149, 1155, 1222, 1253, 1260, 1310, 1452, 1455, 1465, 1513, 1551, 1615, 1681, 1709, 1737, 1738, 1797, 1801, 1823, 1872, 1967, 1985],
-    "rust export: the tube folds through itself in the bend": [2, 16, 20, 28, 46, 66, 106, 118, 150, 206, 254, 268, 292, 340, 348, 358, 426, 486, 592, 642, 672, 694, 736, 770, 778, 914, 964, 1002, 1516, 1526, 1656, 1698, 1768, 1784, 1812, 1834, 1918, 1992],
+    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 149, 153, 419, 433, 479, 481, 601, 613, 695, 701, 851, 927, 1133, 1267, 1279, 1281, 1429, 1437, 1513, 1561, 1683, 1745, 1847, 1887, 1933, 1941],
+    "rust export: the booleans of the part leave no material": [31, 48, 171, 233, 285, 303, 415, 802, 809, 893, 919, 969, 1011, 1075, 1098, 1103, 1119, 1144, 1149, 1155, 1222, 1260, 1310, 1445, 1452, 1465, 1551, 1687, 1709, 1737, 1738, 1801, 1823, 1872, 1985, 1987],
+    "rust export: the tube folds through itself in the bend": [2, 20, 28, 46, 66, 106, 118, 150, 206, 254, 292, 348, 358, 426, 486, 592, 642, 672, 694, 736, 770, 778, 914, 964, 1002, 1516, 1526, 1656, 1698, 1768, 1784, 1812, 1834, 1918, 1992],
     "rust: the layout is larger than the face, and the kernel says how many frames miss it": [1740]
   },
   "uncompared": {
