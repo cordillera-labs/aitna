@@ -964,6 +964,16 @@ def test_shading_normals():
         except Exception as exc:
             FAIL.append(f"shading normals: {name}: raised {type(exc).__name__}: {exc}")
 
+    # the balls of a fill that runs over a rim (`shading_normals.rs` states the law)
+    rows = _tri_corners(build("t = shape {\n  part a = (cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> "
+                              "move((0.05, 0, -0.06)))) |> round(0.012)\n}\n")[0])
+    near = [(p, n) for p, f, n in rows if dist(p, (0.025, -0.0968, 0.03)) < 0.03 and abs(f[2]) < 0.9999]
+    worst = max(min(abs(math.hypot(p[0] + 0.012 * n[0], p[1] + 0.012 * n[1]) - 0.112),
+                    abs(math.hypot(p[0] - 0.012 * n[0] - 0.05, p[1] - 0.012 * n[1]) - 0.088))
+                for p, n in near)
+    (PASS if len(near) > 500 and worst < 3e-4 else FAIL).append(
+        f"shading normals: the corner of two posts ({len(near)} corners, worst {worst:.1e})")
+
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded

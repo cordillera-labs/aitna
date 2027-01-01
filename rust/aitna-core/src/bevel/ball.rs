@@ -17,6 +17,9 @@ pub(super) struct Work<'a> {
     pub size: f64,
 }
 
+/// The normals of the new triangles, by their index.
+type Known = HashMap<usize, [Vec3; 3]>;
+
 /// One arc of the fill and one of the round, and the balls that they lie on. `at` holds the last of
 /// the points of the wall and of the side that the arcs end on.
 struct Arcs {
@@ -28,8 +31,8 @@ struct Arcs {
 }
 
 impl Work<'_> {
-    /// Emit the faces of the corner `v`. `None` when its rings do not meet.
-    pub fn fill(&self, out: &mut Mesh, v: u32) -> Option<()> {
+    /// Emit the faces of the corner `v`, and return their normals. `None` when its rings do not meet.
+    pub fn fill(&self, out: &mut Mesh, v: u32) -> Option<Known> {
         match self.s.corners.pivots.get(&v) {
             Some(p) => self.pivot(out, p, &self.off.rows.pivots[&v]),
             None => self.foot(out, &self.s.corners.feet[&v], &self.off.rows.feet[&v]),
@@ -69,7 +72,16 @@ impl Work<'_> {
         ids
     }
 
-    fn foot(&self, out: &mut Mesh, foot: &Foot, rows: &[[Vec3; 3]]) -> Option<()> {
+    /// The way out of the solid at the point `x` of an arc round the centre `o`. `side` is 1 where the
+    /// ball is in the solid and -1 where it is outside. A `bevel` has the chord of the arc, and the
+    /// way out is the same along it.
+    fn way_out(&self, out: &Mesh, arc: &[u32], x: u32, o: Vec3, side: f64) -> Vec3 {
+        let at = |i: u32| out.pos[i as usize];
+        let p = if self.segs > 1 { at(x) } else { muls(add(at(arc[0]), at(arc[1])), 0.5) };
+        muls(unit(sub(p, o)), side)
+    }
+
+    fn foot(&self, out: &mut Mesh, foot: &Foot, rows: &[[Vec3; 3]]) -> Option<Known> {
         let (v, segs) = (foot.v, self.segs);
         let base = self.nodes(foot.base, foot.base[0]);
         let mut fill = self.rings.get(&((v.min(foot.crease), v.max(foot.crease)), v))?.clone();
@@ -81,29 +93,48 @@ impl Work<'_> {
         if base.len() != segs + 1 {
             return None;
         }
-        let mut last: Option<Vec<u32>> = None;
+        let (mut last, mut known): (Option<(Vec<u32>, Vec3)>, _) = (None, Known::new());
         for (k, [_, m, z]) in rows.iter().enumerate() {
             let now = if k == 0 || k == segs {
                 self.ring(out, v, foot.base[if k == 0 { 0 } else { 2 }], base[k])?
             } else {
                 self.arc(out, base[k], fill[k], [foot.n, unit(sub(*z, *m))])
             };
-            if let Some(last) = last {
-                (0..segs).for_each(|x| super::emit_poly(out, &[last[x], last[x + 1], now[x + 1], now[x]]));
+            if let Some((old, o)) = last {
+                let from = out.tris.len();
+                (0..segs).for_each(|x| super::emit_poly(out, &[old[x], old[x + 1], now[x + 1], now[x]]));
+                self.normals(out, from, [(&old, o), (&now, *m)], 1.0, &mut known);
             }
-            last = Some(now);
+            last = Some((now, *m));
         }
-        Some(())
+        Some(known)
     }
 
-    fn pivot(&self, out: &mut Mesh, p: &Pivot, rows: &[Row]) -> Option<()> {
+    /// The normals of the triangles from `from` on, which lie between two arcs with their centres.
+    fn normals(&self, out: &Mesh, from: usize, arcs: [(&[u32], Vec3); 2], side: f64, known: &mut Known) {
+        for (i, t) in out.tris.iter().enumerate().skip(from) {
+            let n = t.map(|v| {
+                let on = |(arc, o): &(&[u32], Vec3)| arc.contains(&v).then(|| self.way_out(out, arc, v, *o, side));
+                // a point of the outline between the two arcs takes the mean
+                arcs.iter().find_map(on).unwrap_or_else(|| {
+                    unit(arcs.iter().fold([0.0; 3], |s, (arc, o)| {
+                        let x = if self.segs > 1 { v } else { arc[0] };
+                        add(s, self.way_out(out, arc, x, *o, side))
+                    }))
+                })
+            });
+            known.insert(i, n);
+        }
+    }
+
+    fn pivot(&self, out: &mut Mesh, p: &Pivot, rows: &[Row]) -> Option<Known> {
         let v = p.v;
         let (up, rim) = (self.nodes(p.wall, p.up), self.nodes(p.side, p.rim));
         let near = |out: &Mesh, ids: &[u32], x: Vec3, low: usize| {
             let far = |k: &usize| norm(sub(out.pos[ids[*k] as usize], x));
             (low..ids.len()).min_by(|a, b| far(a).total_cmp(&far(b)))
         };
-        let mut last: Option<Arcs> = None;
+        let (mut last, mut known): (Option<Arcs>, _) = (None, Known::new());
         for (k, row) in rows.iter().enumerate() {
             let before = last.as_ref().map_or([0, 0], |a| a.at);
             let (at, fill, round) = if k == 0 {
@@ -132,12 +163,16 @@ impl Work<'_> {
                 let turned = p.wall[0] != p.up;
                 let (c, m) = (muls(add(a.c, now.c), 0.5), muls(add(a.m, now.m), 0.5));
                 let between = |ids: &[u32], h: usize| ids[(a.at[h] + 1).min(now.at[h])..now.at[h]].to_vec();
+                let from = out.tris.len();
                 self.strip(out, [&a.fill, &now.fill], [between(&up, 0), Vec::new()], turned, |x| sub(c, x));
+                self.normals(out, from, [(&a.fill, a.c), (&now.fill, now.c)], -1.0, &mut known);
+                let from = out.tris.len();
                 self.strip(out, [&a.round, &now.round], [Vec::new(), between(&rim, 1)], turned, |x| sub(x, m));
+                self.normals(out, from, [(&a.round, a.m), (&now.round, now.m)], 1.0, &mut known);
             }
             last = Some(now);
         }
-        Some(())
+        Some(known)
     }
 
     /// The faces between two arcs. `ends` holds the points of the outlines between their first points

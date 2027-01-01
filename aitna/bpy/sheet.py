@@ -1746,7 +1746,8 @@ def _middle_weight(n):
 
 class Cut:
     """The result. `made[i]` says what the face `i` is: `("face", polygon)`, `("edge", edge)` or
-    `("corner", old point)`. `bands` holds the strips for `shade.bevel_field`."""
+    `("corner", old point)`. `bands` holds the strips for `shade.bevel_field`, and `known` the
+    normals of the faces of a ball."""
 
     def __init__(self, s, off, segs):
         self.s, self.off, self.segs = s, off, segs
@@ -1754,7 +1755,7 @@ class Cut:
         first = {}
         self.same = [first.setdefault(p, i) if s.uncut else i for i, (p, _) in enumerate(off.nodes)]
         self.co, self.idx = [p for p, _ in off.nodes], []
-        self.made, self.bands = [], []
+        self.made, self.bands, self.known = [], [], {}
 
     def name(self, i):
         return self.same[i] if i < len(self.same) else i
@@ -2093,6 +2094,26 @@ def _dress(out, w):
             _cap(out, v, loop, tips, w)
 
 
+def _normals(out, start, arcs, side):
+    """Put down the normals of the faces from `start` on, which lie between two arcs with their centres.
+    `side` is 1 where the ball is in the solid and -1 where it is outside. A `bevel` has the chord of
+    the arc, and the way out is the same along it (`ball.rs::normals`)."""
+    arcs = [([out.name(i) for i in arc], o) for arc, o in arcs]
+
+    def way(arc, x, o):
+        p = out.co[x] if out.segs > 1 else muls(add(out.co[arc[0]], out.co[arc[1]]), 0.5)
+        return muls(unit(sub(p, o)), side)
+
+    def at(v):
+        on = next((a for a in arcs if v in a[0]), None)
+        if on is not None:
+            return way(on[0], v, on[1])
+        # a point of the outline between the two arcs takes the mean
+        return unit(add(*(way(arc, v if out.segs > 1 else arc[0], o) for arc, o in arcs)))
+    for i in range(start, len(out.idx)):
+        out.known[i] = [at(v) for v in out.idx[i]]
+
+
 def _foot(out, v, ring, cyc):
     """The surface of a `Foot`: an arc from the base to the fill for each step of the ring of the
     crease."""
@@ -2113,9 +2134,11 @@ def _foot(out, v, ring, cyc):
             now = [base[k]] + [out.point(arc_point(p, q, foot.n, unit(sub(z, m)), x / segs))
                                for x in range(1, segs)] + [got[k]]
         if last is not None:
+            start, (old, o) = len(out.idx), last
             for x in range(segs):
-                out.face([last[x], last[x + 1], now[x + 1], now[x]], ("corner", v))
-        last = now
+                out.face([old[x], old[x + 1], now[x + 1], now[x]], ("corner", v))
+            _normals(out, start, ((old, o), (now, m)), 1.0)
+        last = now, m
 
 
 def _pivot(out, v, ring, cyc):
@@ -2187,10 +2210,14 @@ def _pivot(out, v, ring, cyc):
             for t in max(((i, j, k), (i, k, l)), ((i, j, l), (j, k, l)), key=looks):
                 out.face(t, what)
     for (a, b, f, g, c, d), (a1, b1, f1, g1, c1, d1) in zip(rows, rows[1:]):
-        c, d = muls(add(c, c1), 0.5), muls(add(d, d1), 0.5)
+        ends = c, d
+        c, d, start = muls(add(c, c1), 0.5), muls(add(d, d1), 0.5), len(out.idx)
         strip(f, f1, {0: [out.name(i) for i in up[a + 1:a1]]}, lambda t: lambda x: unit(sub(c, x)))
+        _normals(out, start, ((f, ends[0]), (f1, c1)), -1.0)
+        start = len(out.idx)
         strip(g, g1, {~(segs - 1): [out.name(i) for i in rim[b + 1:b1]]},
               lambda t: lambda x: unit(sub(x, d)))
+        _normals(out, start, ((g, ends[1]), (g1, d1)), 1.0)
 
 
 def _ball(out, pts, tips, w):

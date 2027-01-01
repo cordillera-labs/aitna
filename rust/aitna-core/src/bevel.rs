@@ -1143,6 +1143,7 @@ fn cut(
     // beveled edge, that edge's ring. A terminating bevel and a rim vertex both
     // collapse this walk to two points and emit nothing, which is what Blender
     // does.
+    let mut known: HashMap<usize, [Vec3; 3]> = HashMap::new(); // the normals of the faces of a ball
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
         if merged.contains_key(&v) {
@@ -1153,8 +1154,9 @@ fn cut(
                 claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
             }
             let work = ball::Work { s, off, rings: &rings, segs, size: extent(m) };
-            if work.fill(&mut out, v).is_none() {
-                return Ok(None);
+            match work.fill(&mut out, v) {
+                Some(n) => known.extend(n),
+                None => return Ok(None),
             }
             continue;
         }
@@ -1247,7 +1249,7 @@ fn cut(
     // corpus grades identically either way, so this is an invariant held on
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
-    crate::shade::bevel_field(m, &mut out, first_new, &strips, flat || segs == 1);
+    crate::shade::bevel_field(m, &mut out, first_new, &strips, flat || segs == 1, &known);
     if !claims.is_empty() {
         let mut prov: Vec<u32> = (0..out.tris.len()).map(|i| out.prov_of(i)).collect();
         let ends = claims.iter().skip(1).map(|c| c.0).chain([prov.len()]);

@@ -8041,3 +8041,13 @@ saw it. The sign is an edge between two triangles with a cosine of −1.
 - **A limit that is less strict is wrong for a cut of a selection.** With a cosine of −0.1, the sharp edges that the author keeps count as folds.
 - **Split a quad in both kernels alike before the test.** A bent quad hides a fold between its two triangles when one normal stands for it.
 - **Two points of a curve can go to one new corner.** Ask for that with the two ids of the new corners, and not with the places.
+
+## A mean of facet normals shades a fan of thin triangles with spikes (2027-01-01, AF-482)
+
+Where a ball runs over a rim, each strip has thin triangles, because the points of the wall and the places of the ball do not pair up. The mean
+of the facets round a point was up to 1.1 mm wrong at the ball centre, and a `bevel` there had one flat normal for each thin triangle. The kernel
+knows the centre of the ball for each arc, so `bevel/ball.rs::normals` and `sheet.py::_normals` give the exact normals to `bevel_field`.
+
+- **A known normal keeps its side** (`record_known`). The other facets turn their normal to the side of the triangle, and the side of a thin
+  triangle is a rounding.
+- **The test is the ball itself.** From each corner, 12 mm along its normal is a centre, and each centre is 12 mm from a wall.
