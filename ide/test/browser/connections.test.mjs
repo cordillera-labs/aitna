@@ -242,6 +242,20 @@ test("edit: an empty field keeps the key, and another address clears it", TIMEOU
   assert.match(await page.innerText(".conn-row"), /no key/);
 });
 
+test("the key step of a paid provider, and of no other one, has the tip about a separate key", TIMEOUT, async (t) => {
+  const page = await open(t, { via: { nvidia: "/via/nvidia/v1" } });
+  await openWizard(page);
+  const tips = {};
+  for (const id of await page.$$eval(".connect-tile", (all) => all.map((n) => n.dataset.provider))) {
+    await page.click(`.connect-tile[data-provider="${id}"]`);
+    await page.locator("#connect-key").waitFor();
+    tips[id] = await page.locator(".connect-note", { hasText: "Tip: make a separate key for this editor, with a low spending limit." }).count();
+    await page.click(".connect-back");
+  }
+  assert.ok(Object.keys(tips).length > 10);
+  assert.deepEqual(Object.keys(tips).filter((id) => !tips[id]), ["nvidia", "ollama", "lmstudio", "custom"]);
+});
+
 test("NVIDIA with no pass-through: the page says why, and shows the two ways", TIMEOUT, async (t) => {
   for (const via of [undefined, null, { nvidia: "//evil.example/v1" }, { other: "/x" }]) {
     const page = await open(t, { via, lists: { ...LISTS, "localhost:8000": ["nvidia/nemotron-3-ultra-550b-a55b"] } });

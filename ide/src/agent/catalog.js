@@ -26,7 +26,7 @@ import { ANTHROPIC_MODELS } from "./prices.js";
 
 export const PROVIDERS = [
   // platform.claude.com/docs/en/api/models/list and /api/overview: path, `x-api-key`, `limit`, `after_id`, key page.
-  { id: "anthropic", name: "Anthropic", note: "Claude. The editor is made with these models.", group: "cloud",
+  { id: "anthropic", name: "Anthropic", note: "The Claude models.", group: "cloud",
     baseUrl: "https://api.anthropic.com", wire: "anthropic", needsKey: true,
     keyPage: "https://platform.claude.com/settings/keys", keyStarts: "sk-ant-",
     recommended: ANTHROPIC_MODELS.map((m) => m.id) },

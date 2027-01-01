@@ -164,6 +164,8 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     line.append(key, look);
     keyPart.append(line);
     if (one.keyPage && !local) keyPart.append(outLink(one.keyPage, `Get a key at ${host(one.keyPage).split("/")[0]}`));
+    // A paid provider. The key of NVIDIA is for a free trial, and a server on this computer costs nothing.
+    if (one.group === "cloud" && !one.blocked) keyPart.append(note("Tip: make a separate key for this editor, with a low spending limit."));
     const paintKey = () => { key.placeholder = draft.kept ? `${draft.old.keyHint} — empty keeps this key` : one.keyStarts && !own ? `${one.keyStarts}…` : ""; };
     paintKey();
 
