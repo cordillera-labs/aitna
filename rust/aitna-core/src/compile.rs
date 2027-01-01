@@ -11928,7 +11928,7 @@ mod tests {
     /// unit tangent straight onto the wire as `mount_basis_u`.
     ///
     /// NOTHING ELSE GATES THE SUMMATION. The only corpus path-sample mount is
-    /// `coolant_loop`'s `elbow`, whose spine is THREE points — two terms, where a
+    /// `coolant_loop`'s `polyline`, whose spine has FOUR points — three terms, where a
     /// compensated and a naive sum agree bit-for-bit — so swapping `neumaier_sum` for
     /// a running `+=` leaves `ir_equiv` at its exact baseline. This 25-point arc is
     /// chosen so they DISAGREE (7.097022004852779 vs …777), which moves `basis_u[0]`
