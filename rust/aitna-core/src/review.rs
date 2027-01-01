@@ -867,7 +867,8 @@ fn group_attaches(ir: &AssetIR) -> Vec<(String, String)> {
 /// `W-FLOAT` — a part that touches no other part and carries no attach or joint.
 /// A lone single-part shape is exempt, and an articulated part belongs to the
 /// rig (`I-CARRY` owns it). So is a part that its joint holds with play
-/// ([`contact::held`]). A part that stands on the ground of the scene
+/// ([`contact::held`]). The copies of one part that one joint moves give one row with all
+/// their names. A part that stands on the ground of the scene
 /// ([`ground_top`]) does not float (DECISIONS, "The severity of each `B-` code").
 fn float_advisories(
     ir: &AssetIR,
@@ -892,19 +893,41 @@ fn float_advisories(
         .collect();
     let held = contact::held(ir, parts, &free);
     let sheet = |name: &str| parts.iter().any(|(n, m)| n == name && is_sheet(m));
-    free.iter()
-        .filter(|name| !held.contains(*name))
-        .map(|name| Advisory {
-            code: "W-FLOAT".into(),
-            parts: vec![name.clone()],
-            msg: format!(
-                "part '{name}' touches no other part and has no attach/joint — it floats \
-                 free; `attach` it to a host (or leave it if it is deliberately a separate \
-                 piece){}",
-                if sheet(name) { SHEET_HINT } else { "" }
-            ),
+    let owner: HashMap<String, &str> =
+        ir.parts.iter().filter_map(|p| Some((obj_name(&p.id), p.owner.as_deref()?))).collect();
+    // The copies of one part that move with one joint are one row, at the place of the first copy.
+    let mut rows: Vec<(Option<(&str, String)>, Vec<String>)> = Vec::new();
+    for name in free.iter().filter(|name| !held.contains(*name)) {
+        let key = owner.get(name).map(|joint| (*joint, without_copy_numbers(name)));
+        match rows.iter_mut().find(|(k, _)| key.is_some() && *k == key) {
+            Some((_, names)) => names.push(name.clone()),
+            None => rows.push((key, vec![name.clone()])),
+        }
+    }
+    rows.into_iter()
+        .map(|(key, names)| {
+            let first = &names[0];
+            let what = match key {
+                Some((joint, _)) if names.len() > 1 => format!(
+                    "{} parts that the joint '{joint}' moves touch no other part, for example '{first}' — they \
+                     float free; `attach` them to a host (or leave them if they are deliberately separate pieces)",
+                    names.len()
+                ),
+                _ => format!(
+                    "part '{first}' touches no other part and has no attach/joint — it floats \
+                     free; `attach` it to a host (or leave it if it is deliberately a separate \
+                     piece)"
+                ),
+            };
+            let hint = if sheet(first) { SHEET_HINT } else { "" };
+            Advisory { code: "W-FLOAT".into(), msg: what + hint, parts: names }
         })
         .collect()
+}
+
+/// `pieces__flowers__3__p` → `pieces__flowers__p`: the copies of one part have one such name.
+fn without_copy_numbers(name: &str) -> String {
+    name.split("__").filter(|w| !w.bytes().all(|b| b.is_ascii_digit())).collect::<Vec<_>>().join("__")
 }
 
 /// What `W-FLOAT` adds for a sheet: a flat shape over a face is a decal and not a part.
@@ -4890,6 +4913,28 @@ t = shape {{
         let hinge = "  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) -> a: angle in 0..1\n";
         assert_eq!(rows_of(&src(hinge), "W-FLOAT"), [["w__rim"]]);
         assert_eq!(rows_of(&src(""), "W-FLOAT"), [["w__hub"], ["w__rim"]]);
+    }
+
+    /// A joint lifts a tray of loose tiles: one row for the copies of each part.
+    #[test]
+    fn the_copies_that_one_joint_lifts_are_one_row() {
+        let src = |joint: &str| {
+            format!("
+tray = shape {{
+  part tiles = linear(count: 3, offset: (0.2, 0, 0)) of {{ cube(0.1) }}
+  part knob = sphere(0.05) |> move((0, 0.5, 0))
+}}
+t = shape {{
+  part base = cube((1, 1, 0.1)) |> move((0, 0, -2))
+  part low = tray() |> move((0, 0, -0.3))
+  part high = map(count: 3) of {{ i: index -> tray() |> move((0, i * 1.0, 1)) }}
+{joint}}}")
+        };
+        let slide = "  joint raise = slide high to: segment((0, 0, 0), (0, 0, 1)) -> z: distance in 0..1\n";
+        let rows = rows_of(&src(slide), "W-FLOAT");
+        assert_eq!(rows.iter().filter(|r| r[0].starts_with("high")).map(Vec::len).collect::<Vec<_>>(), [3, 3], "{rows:?}");
+        assert!(rows.iter().filter(|r| r[0].starts_with("low")).all(|r| r.len() == 1), "{rows:?}");
+        assert!(rows_of(&src(""), "W-FLOAT").iter().all(|r| r.len() == 1));
     }
 
     /// A landscape gets one row for the part that many others touch.

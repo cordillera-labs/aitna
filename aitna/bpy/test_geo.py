@@ -1728,6 +1728,15 @@ def test_contact():
                               ("is absent", "", ["w__hub", "w__rim"])):
         got = [p[0] for c, p in _relations(HELD.format(joint=joint)) if c == "W-FLOAT"]
         (PASS if got == want else FAIL).append(f"contact: a hinge with play {name}: {got}")
+    # a joint lifts trays of loose tiles: one row for the copies of each part
+    tray = ("tray = shape {\n  part tiles = linear(count: 3, offset: (0.2, 0, 0)) of { cube(0.1) }\n"
+            "  part knob = sphere(0.05) |> move((0, 0.5, 0))\n}\nt = shape {\n"
+            "  part base = cube((1, 1, 0.1)) |> move((0, 0, -2))\n"
+            "  part high = map(count: 3) of { i: index -> tray() |> move((0, i * 1.0, 1)) }\n%s}\n")
+    slide = "  joint raise = slide high to: segment((0, 0, 0), (0, 0, 1)) -> z: distance in 0..1\n"
+    for name, joint, want in (("lifts", slide, [3, 3]), ("does not lift", "", [1] * 6)):
+        got = [len(p) for c, p in _relations(tray % joint) if c == "W-FLOAT"]
+        (PASS if got == want else FAIL).append(f"contact: copies that one joint {name}: {got}")
     pairs = [{"code": "I-LOOSE", "parts": ["grass", f"s{i}"], "msg": ""}
              for i in range(Rnd._LOOSE_ROWS + 1)]
     one = Rnd._loose_by_host(pairs)

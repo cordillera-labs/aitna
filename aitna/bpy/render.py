@@ -3060,7 +3060,8 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
       W-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
-        disconnected geometry that likely wants an `attach`.
+        disconnected geometry that likely wants an `attach`. The copies of one part that
+        one joint moves are one row.
       I-LOOSE (intensive) — two parts touch but sit in different attach-components with
         no relation: the overlap counterpart to I-SEAM's gap ("attach, don't raw-move").
     A lone single-part shape and articulated parts are exempt (rig owns the latter).
@@ -3088,11 +3089,22 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
         _p, joints, owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
         play = CT.held(joints, owner, objs, free)
         by = {o.name: o for o in objs}
-        out += [{"code": "W-FLOAT", "parts": [p], "msg":
-                 f"part '{p}' touches no other part and has no attach/joint — it "
-                 f"floats free; `attach` it to a host (or leave it if it is "
-                 f"deliberately a separate piece)"
-                 + (_SHEET_HINT if _is_sheet(by[p]) else "")} for p in free if p not in play]
+        rows = {}         # the copies of one part that one joint moves are one row
+        for p in free:
+            if p not in play:
+                j = owner.get(p)
+                same = "__".join(w for w in p.split("__") if not w.isdigit())
+                rows.setdefault((j, same) if j is not None else p, []).append(p)
+        for key, names in rows.items():
+            first = names[0]
+            what = (f"{len(names)} parts that the joint '{key[0]}' moves touch no other part, for "
+                    f"example '{first}' — they float free; `attach` them to a host (or leave "
+                    f"them if they are deliberately separate pieces)" if len(names) > 1 else
+                    f"part '{first}' touches no other part and has no attach/joint — it "
+                    f"floats free; `attach` it to a host (or leave it if it is "
+                    f"deliberately a separate piece)")
+            out.append({"code": "W-FLOAT", "parts": names,
+                        "msg": what + (_SHEET_HINT if _is_sheet(by[first]) else "")})
     if intensive:
         seen, loose = set(), []
         for p, others in part_touch.items():
