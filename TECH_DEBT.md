@@ -2948,22 +2948,18 @@ The asset bevels the plate first and cuts the window after it.
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
 
-## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+## Two smoke scripts of the IDE are in no CI workflow, and one fails (2026-12-29)
 
-Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+`ide/test/static-smoke.mjs` stopped at the phone layout until the drawer of 2027-01-01, so nobody
+saw the checks after it.
 
-- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
-  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
-  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
-  after it do not run.
 - `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
   compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
   shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
   different lengths. The script also needs `rust/target/release/aitna`, and without it the
   error is only `ENOENT`.
 
-**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
-tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
 
 ## `uv:chart` in the metre tile: three gaps (2026-12-29)

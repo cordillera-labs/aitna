@@ -582,6 +582,19 @@ The first view of a design holds the whole model in the part of the viewport tha
 (`src/view/free-area.js`). When a panel opens or closes, the view does the same again, until the person moves the
 camera. After that it stays where the person put it, also when another design opens.
 
+## The layout on a phone
+
+Below 700 px the editor is the model with a drawer (`src/phone/phone.css`). The drawer is `#editor-pane`:
+`src/phone/drawer.js` gives it the height closed, half or full, and its tabs are Parts, Sliders, Motion and
+History. `#controls` moves into the tab Motion (`placeControls` in `main.js`).
+
+A tap on a part marks it in the model and opens its properties (`showPart` in `main.js`,
+`src/phone/part-view.js`): the size, the material, the joint that moves it, the part that carries it, and the
+sliders that its declaration names. The tools for move, rotate, scale and paint are there, and not over the
+model. The code opens from the menu or from "Show the code".
+
+Each target for a finger is at least 40 px, and `test/browser/phone-and-export.test.mjs` holds this.
+
 ## The direct viewport
 
 The viewport and the cells of the variation sheet are DIRECT by default. **settings → Viewport

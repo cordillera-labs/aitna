@@ -7397,3 +7397,16 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
+
+A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Parts, Sliders,
+Motion and History. The drawer is closed, half or full. The three buttons for model, split and code are
+gone. The code does not work well on a phone, so it is in the menu and behind "Show the code" of a part.
+
+A tap on a part, in the list or on the model, SELECTS it: the part is marked in the model, and the drawer
+shows its properties and its tools. It does not go to the line of the code. A desktop has the code beside
+the model, so there a tap still goes to the line.
+
+The editor has the look of the site and of the demo pages: the tokens of `ide/site/brand`, and one hot
+colour for what is selected or is the main action.

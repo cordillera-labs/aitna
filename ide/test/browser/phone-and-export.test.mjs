@@ -8,51 +8,120 @@ let harness;
 before(async () => { harness = await startBrowserHarness(); });
 after(async () => { await harness?.close(); });
 
-test("phone header and modeling dock stay inside the viewport",
-  { timeout: 240_000 }, async (t) => {
-    const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
-    await openExample(page, "faceted_gem.aitna", "faceted_gem");
-    const result = await page.evaluate(() => {
-      const box = (selector) =>
-        document.querySelector(selector).getBoundingClientRect();
-      const onScreen = (r) => r.left >= -1 && r.right <= innerWidth + 1;
-      const toolBtns = [...document.querySelectorAll("#vtoolbar button")];
-      const mode = box("#mobile-view-modes");
-      const select = box("#file-select");
-      const menu = box("#mobile-menu-btn");
-      const header = box("#topbar");
-      const dock = box("#vtoolbar");
-      const view = box("#view-pane");
-      const tabs = document.querySelectorAll("#mobile-view-modes button");
-      const rowYs = new Set(toolBtns.map((btn) => Math.round(btn.getBoundingClientRect().top)));
-      return {
-        styleHidden: getComputedStyle(document.getElementById("style-lint-control")).display === "none",
-        headerFits: onScreen(header),
-        fileFits: onScreen(select),
-        menuFits: onScreen(menu),
-        modeFits: onScreen(mode) && mode.top >= select.bottom - 2,
-        horizontalScroll: document.documentElement.scrollWidth > innerWidth + 2,
-        dockFits: dock.left >= view.left && dock.right <= view.right + 1
-          && dock.bottom <= view.bottom + 1,
-        toolCount: toolBtns.length,
-        dockRows: rowYs.size,
-        minTarget: Math.min(...toolBtns.map((b) => {
-          const bounds = b.getBoundingClientRect();
-          return Math.min(bounds.width, bounds.height);
-        })),
-        tabCount: tabs.length,
-      };
+// What stands outside the screen or is too small for a finger, of the things that `selector` finds.
+const badTargets = (page, selector, least = 40) => page.evaluate(([find, min]) => [...document.querySelectorAll(find)]
+  .filter((el) => el.checkVisibility())
+  .map((el) => ({ name: el.id || el.textContent.trim().slice(0, 30), box: el.getBoundingClientRect() }))
+  .filter(({ box }) => box.left < -1 || box.right > innerWidth + 1 || Math.min(box.width, box.height) < min)
+  .map(({ name, box }) => `${name}: ${Math.round(box.width)} x ${Math.round(box.height)} at ${Math.round(box.left)}`), [selector, least]);
+const drawer = (page) => page.getAttribute("#layout", "data-drawer");
+
+test("the header, the tools and the tabs of a phone stay on the screen", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 345, height: 760 } });
+  await openExample(page, "faceted_gem.aitna", "faceted_gem");
+  const shown = (selector) => page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.checkVisibility()).length, selector);
+  assert.equal(await shown("#vtoolbar button"), 2, "x-ray and the staged preview");
+  assert.equal(await shown("#editor-rail button"), 4, "the parts, the sliders, the motion and the history");
+  assert.equal(await shown("#style-lint-control, #export-menu, #viewport-context, #controls"), 0, "a control of the desktop");
+  assert.deepEqual(await badTargets(page, "#mobile-menu-btn, #file-select, #vtoolbar button, #editor-rail button"), []);
+  const room = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth,
+    model: document.querySelector("#view-pane").getBoundingClientRect().height / innerHeight,
+    low: document.querySelector("#editor-rail").getBoundingClientRect().bottom - innerHeight }));
+  assert.ok(room.wide <= 0, `the page is ${room.wide} px too wide`);
+  assert.ok(room.model > 0.75, `the model has ${Math.round(room.model * 100)} % of the height`);
+  assert.ok(room.low <= 0, "the tabs are below the screen");
+});
+
+test("the menu of a phone fits, and each of its rows can be reached", { timeout: 240_000 }, async (t) => {
+  for (const [width, height] of [[345, 640], [390, 844], [640, 390]]) {
+    const page = await harness.newPage(t, { viewport: { width, height } });
+    await page.click("#mobile-menu-btn");
+    await page.evaluate(() => { for (const box of document.querySelectorAll("#mobile-menu details")) box.open = true; });
+    assert.deepEqual(await badTargets(page, "#mobile-menu section > button, #mobile-menu label, #mobile-menu select"), [], `${width}`);
+    const end = await page.evaluate(() => {
+      const menu = document.querySelector("#mobile-menu");
+      menu.scrollTop = menu.scrollHeight;
+      return { wide: menu.scrollWidth - menu.clientWidth, last: [...menu.querySelectorAll("section > button")].pop().getBoundingClientRect().bottom - innerHeight };
     });
-    assert.equal(result.styleHidden, true, "desktop style toggle covers phone header");
-    assert.equal(result.headerFits && result.fileFits && result.menuFits && result.modeFits, true,
-      "header elements overlap or escape a 345px phone viewport");
-    assert.equal(result.horizontalScroll, false, "mobile layout scrolls horizontally");
-    assert.equal(result.dockFits, true, "model tools dock escapes canvas");
-    assert.equal(result.toolCount, 9, "all nine model actions must stay reachable");
-    assert.equal(result.dockRows, 2, "modeling tools must form two compact rows");
-    assert.ok(result.minTarget >= 40, `mobile tool targets too small: ${result.minTarget}`);
-    assert.equal(result.tabCount, 3);
-  });
+    assert.ok(end.wide <= 0 && end.last <= 0, `${width}: ${JSON.stringify(end)}`);
+  }
+});
+
+test("the drawer of a phone follows the finger, and a tap of its tab closes it", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "cabinet", siteModel("cabinet"));
+  assert.equal(await drawer(page), "closed");
+  const cdp = await page.context().newCDPSession(page);
+  const pull = async (by) => {
+    const box = await page.locator("#drawer-grip").boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let k = 1; k <= 10; k++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + by * k / 10 }] });
+      await page.waitForTimeout(30);
+    }
+    await page.waitForTimeout(150);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const is = (state) => page.waitForFunction((s) => document.querySelector("#layout").dataset.drawer === s, state, { timeout: 5_000 });
+  await pull(-280); await is("half");
+  await pull(-340); await is("full");
+  await pull(600); await is("closed");
+  await page.tap("#drawer-grip"); await is("half");
+  await page.tap("#drawer-grip"); await is("closed");
+  await page.tap("#mode-history"); await is("half");
+  await page.tap("#mode-variants"); await is("half");
+  await page.tap("#mode-variants"); await is("closed");
+});
+
+test("a tap on a part of the list marks it in the model and shows its properties, and not the code", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "stand", `stand = shape {
+  param tall: distance in 0.2..0.6 = 0.4
+  let steel = material(base_colour: (0.5, 0.5, 0.55), metallic: 1)
+  part foot = cube((0.3, 0.3, 0.02))
+  part post = cyl(0.02, tall) |> move((0, 0, tall / 2))
+  finish [foot, post] with: steel
+}
+`);
+  await page.tap("#mode-tree");
+  const row = page.locator("#tree-view .tree-row", { hasText: "post" });
+  assert.equal(await page.locator("#tree-view .tree-row", { hasText: "tall" }).count(), 0, "a slider is in the list of the parts");
+  await row.tap();
+  const text = await page.innerText("#part-view");
+  assert.match(text, /^\s*post/i);
+  assert.match(text, /4 cm × 4 cm × 40 cm|40 mm × 40 mm × 40 cm/);
+  assert.match(text, /steel/);
+  const state = () => page.evaluate(() => ({ code: document.querySelector("#source-view").checkVisibility(),
+    marked: window.__ideTest.markedParts(), selected: window.__ideTest.getState().selectedTarget?.id }));
+  assert.deepEqual(await state(), { code: false, marked: ["post"], selected: "post" });
+  assert.deepEqual(await badTargets(page, "#part-view button"), []);
+
+  await page.tap('#part-view [data-mode="translate"]');
+  assert.equal(await page.getAttribute('#part-view [data-mode="translate"]', "aria-pressed"), "true");
+  await page.locator("#part-view .part-params button", { hasText: "tall" }).tap();
+  assert.equal(await page.locator('#variants-view [data-param="tall"]').first().isVisible(), true);
+  assert.deepEqual((await state()).marked, ["post"], "the part stays marked while its slider moves");
+  await page.tap("#mode-tree");
+  assert.deepEqual(await state(), { code: false, marked: [], selected: undefined });
+
+  await row.tap();
+  await page.tap("#part-view .part-code");
+  assert.equal((await state()).code, true);
+  const line = await page.evaluate(() => window.__ideEditor.state.doc.lineAt(window.__ideEditor.state.selection.main.head).text);
+  assert.match(line, /part post/);
+});
+
+test("the tab of the motion has the channels, and a wide window takes them back", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 } });
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  await page.click("#mode-motion");
+  assert.equal(await page.locator("#motion-view #controls .ctl-row").first().isVisible(), true);
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.waitForFunction(() => document.querySelector("#view-head > #controls")?.checkVisibility());
+  assert.equal(await page.isVisible("#mode-motion"), false);
+  assert.equal(await page.isVisible("#variants-view"), true);
+});
 
 test("empty mobile Variants drawer leads to source instead of a disabled LOCK IN",
   { timeout: 240_000 }, async (t) => {
@@ -73,7 +142,7 @@ test("empty mobile Variants drawer leads to source instead of a disabled LOCK IN
     assert.equal(empty.randomAll, false);
     await page.click("#variants-view .variant-open-source");
     const source = await page.evaluate(() => ({
-      codeView: document.getElementById("layout").classList.contains("mobile-code"),
+      codeView: document.getElementById("layout").dataset.drawer === "full",
       sourceVisible: !document.getElementById("source-view").hidden,
       sourceSelected: document.getElementById("mode-source").getAttribute("aria-pressed"),
     }));
@@ -93,20 +162,22 @@ test("mobile Variants controls remain usable when parameters are declared",
       const rect = commit.getBoundingClientRect();
       return {
         controls: controls.length,
-        commitVisible: !!commit && rect.width > 0,
-        withinViewport: rect.right <= innerWidth + 1,
+        commitVisible: rect.width > 0,
         buttonText: commit?.textContent || "",
       };
     });
     assert.ok(before.controls >= 2);
-    assert.equal(before.commitVisible && before.withinViewport, true);
+    assert.equal(before.commitVisible, false, "nothing to write into the source yet");
     assert.match(before.buttonText, /LOCK IN/);
     await page.selectOption('#variants-view select[data-param="tooth_count"]', "2");
     const pending = await page.evaluate(() => ({
       enabled: !document.querySelector("#variants-view .variant-lock-in").disabled,
+      right: document.querySelector("#variants-view .variant-lock-in").getBoundingClientRect().right,
+      wide: innerWidth,
       value: document.querySelector("#variants-view .variant-pending-note")?.textContent,
     }));
     assert.equal(pending.enabled, true);
+    assert.ok(pending.right > 0 && pending.right <= pending.wide + 1);
     assert.match(pending.value, /preview change/);
   });
 
@@ -159,10 +230,10 @@ test("phone touch tools and Structure tree suppress native selection without blo
     });
     await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
 
-    // A genuine touchscreen tap must still activate a modeling tool.
-    await page.locator('#vtoolbar button[data-mode="translate"]').tap();
-    assert.equal(await page.locator('#vtoolbar button[data-mode="translate"]')
-      .getAttribute("class").then((s) => s.includes("on")), true);
+    // A genuine touchscreen tap must still activate a tool.
+    await page.tap("#xray-btn");
+    await page.waitForSelector('#xray-btn[aria-pressed="true"]');
+    await page.tap("#xray-btn");
 
     await page.locator("#mode-tree").tap();
     await page.locator("#tree-view .tree-row").first().waitFor();
@@ -170,7 +241,7 @@ test("phone touch tools and Structure tree suppress native selection without blo
       const css = (selector) => getComputedStyle(document.querySelector(selector));
       const tree = document.querySelector("#tree-view");
       const treeRow = tree.querySelector(".tree-row");
-      const tool = document.querySelector('#vtoolbar button[data-mode="translate"]');
+      const tool = document.querySelector('#xray-btn');
       const code = document.querySelector("#source-view .cm-content");
       const contextSuppressed = (element) => {
         const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
@@ -181,13 +252,13 @@ test("phone touch tools and Structure tree suppress native selection without blo
       tree.scrollTop = 160;
       const after = tree.scrollTop;
       return {
-        toolbarSelect: css('#vtoolbar button[data-mode="translate"]').userSelect,
+        toolbarSelect: css('#xray-btn').userSelect,
         treeSelect: getComputedStyle(treeRow.querySelector(".tree-name")).userSelect,
         railSelect: css("#mode-tree").userSelect,
         codeSelect: getComputedStyle(code).userSelect,
         treeTouch: css("#tree-view").touchAction,
         canvasTouch: css("#gl").touchAction,
-        toolTouch: css('#vtoolbar button[data-mode="translate"]').touchAction,
+        toolTouch: css('#xray-btn').touchAction,
         toolbarCallout: contextSuppressed(tool),
         treeCallout: contextSuppressed(treeRow),
         sourceCallout: contextSuppressed(code),
