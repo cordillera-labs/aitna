@@ -92,6 +92,7 @@ import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
+import { coreOptions, readOptions, textureControls } from "./texture-options.js";
 import { DirectScene } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
@@ -4716,20 +4717,13 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
-// The TEXTURE SIZE option of an export (the CLI's `--max-texture-size`), or 0 for the limit of the target. The live view keeps its own size.
-const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048, 4096];
-let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
-if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
-function setExportTextureSize(size) {
-  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
-  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
-  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-    const select = $(id);
-    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
-  }
-}
-const exportTextureSizes = () => (exportTextureSize ? { max: exportTextureSize } : undefined);
+// The rare options for the textures of an export (`texture-options.js`). A name of a material belongs to
+// one design, so that text is kept for each open design, and not for the next visit.
+const TEXTURE_KEY = "aitna-ide-export-texture-options";
+const textureState = readOptions(localStorage.getItem(TEXTURE_KEY), localStorage.getItem("aitna-ide-export-texture-size"));
+const ownSizes = new Map();
+const ownSizesHere = () => ownSizes.get(scenePath || curPath) || "";
+const exportTextureSizes = () => coreOptions(textureState, ownSizesHere());
 // The options of an export that take one word of the CLI, each with its default first:
 // - `--geometry-detail`: how near the mesh is to the exact curves;
 // - `--texture-detail`: how much of a pattern the textures may lose;
@@ -4941,7 +4935,8 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 // of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target,
-    { keys, client: exportClient, sizes: exportTextureSizes(), ...exportWords });
+    { keys, client: exportClient, sizes: exportTextureSizes(), ...exportWords,
+      ...(textureState.size && { textures: "standard" }) });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
@@ -9234,11 +9229,23 @@ for (const option of Object.keys(EXPORT_WORDS)) {
     if (select) select.onchange = () => setExportWord(option, select.value);
   }
 }
-setExportTextureSize(exportTextureSize);
-for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-  const select = $(id);
-  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+const textureOptions = textureControls({
+  places: ["", "mobile-"].map((prefix) => ({ host: $(`${prefix}texture-options`), prefix })),
+  state: textureState,
+  text: ownSizesHere,
+  write: (text) => ownSizes.set(scenePath || curPath, text),
+  names: () => {
+    const source = (scenePath || curPath) ? getSourceForPath(scenePath || curPath) : "";
+    return materialNames(source).filter((n) => !new RegExp(`\\blet\\s+${n}\\s*:\\s*Texture\\b`).test(source));
+  },
+  changed: () => { localStorage.setItem(TEXTURE_KEY, JSON.stringify(textureState)); syncTextureDetail(); },
+});
+// One size for each picture leaves nothing for the detail to choose.
+function syncTextureDetail() {
+  for (const id of ["textures-select", "mobile-textures-select"]) $(id).disabled = Boolean(textureState.size);
 }
+syncTextureDetail();
+$("export-menu").addEventListener("toggle", () => textureOptions.show());
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

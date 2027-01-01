@@ -391,11 +391,27 @@ test("a game-engine target bakes smaller textures, and the visitor's size wins",
   assert.equal(most(await sides()), 4096, "no engine: the full detail");
   await page.locator("#target-select").selectOption("godot");
   assert.equal(most(await sides()), 2048, "a game engine: a lower limit");
-  await page.locator("#texture-size-select").selectOption("512");
-  assert.equal(most(await sides()), 512);
+  await page.locator("#texture-options summary").click();
+  await page.locator("#texture-max").selectOption("512");
+  assert.equal(most(await sides()), 512, "a limit");
+  await page.locator("#texture-max").selectOption("");
+  await page.locator("#texture-memory").selectOption("16MB");
+  const small = await sides();
+  // four bytes a pixel, and a third more for the smaller copies
+  assert.ok(small.reduce((k, side) => k + side ** 2 * 16 / 3, 0) <= 2 ** 24, `${small}`);
+  // one size for each picture: the detail and the limits have nothing to choose
+  await page.locator("#texture-size").selectOption("256");
+  assert.deepEqual([...new Set(await sides())], [256]);
+  assert.ok(await page.locator("#textures-select").isDisabled() && await page.locator("#texture-memory").isDisabled());
+  // a size of one material goes first, and a name that is not there is an error with the names
+  await page.locator("#texture-own").fill("nobody=512");
+  await assert.rejects(sides(), /no material `nobody`/);
+  await page.locator("#texture-own").fill("nobody=500");
+  assert.match(await page.locator("#texture-said").textContent(), /write NAME=SIZE/);
+  await page.locator("#texture-own").fill("");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
-    && document.getElementById("mobile-texture-size-select").value === "512");
+  await page.waitForFunction(() => document.getElementById("texture-size").value === "256"
+    && document.getElementById("mobile-texture-size").value === "256");
 });
 
 test("the geometry detail of an export changes its triangles, and names a part that keeps standard", { timeout: 240_000 }, async (t) => {
