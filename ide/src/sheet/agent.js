@@ -3,28 +3,10 @@
  * sheet, answered as ONE contact-sheet image and one text row for each cell.
  */
 import { buildSheet } from "./engine.js";
-import { MAX_SHEET_CELLS, planSheet, refuseValues, sheetMode, SHEET_MODES } from "./sampler.js";
+import { sheetRequest, sheetRow } from "./request.js";
+import { planSheet } from "./sampler.js";
 
 const TILE_W = 360, TILE_H = 270, GAP = 6;
-
-/** One cell as one line: its number, its state, and the values that are not defaults. */
-export function sheetRow({ index, state, overrides, reason, warning }) {
-  const values = Object.entries(overrides).map(([name, value]) => `${name}=${value}`).join(" ");
-  const why = [reason, warning].filter(Boolean).join(" ").replace(/\s*\n\s*/g, "; ");
-  return `${index + 1} ${state} | ${values || "all defaults"}${why ? ` | ${why}` : ""}`;
-}
-
-/** Check the arguments of `sample_sheet`. Answers `{ error }` or the full settings. */
-export function sheetRequest(input = {}, { params, locked, overrides }) {
-  const { count = 9, seed = 1, mode = sheetMode(null, params), pin = {} } = input;
-  if (!Number.isInteger(count) || count < 1 || count > MAX_SHEET_CELLS)
-    return { error: `count must be a whole number from 1 to ${MAX_SHEET_CELLS}` };
-  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
-    return { error: "seed must be a whole number from 0 to 4294967295" };
-  if (!SHEET_MODES.includes(mode)) return { error: `mode must be one of ${SHEET_MODES.join(", ")}` };
-  const refusal = refuseValues(params, locked, overrides, pin);
-  return refusal ? { error: refusal } : { count, seed, mode, pins: pin };
-}
 
 /** Draw the cells into one PNG. A cell with no image shows its number and its state. */
 export function contactSheet(cells) {

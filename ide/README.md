@@ -512,20 +512,32 @@ address such as `[::1]`: use `localhost`.
 
 ## The page policy
 
-`public/_headers` sends a `Content-Security-Policy`, `Referrer-Policy: no-referrer`
-and `X-Content-Type-Options: nosniff`. Only the scripts of the bundle run, and the
-page calls only the hosts in `connect-src`. The comments in that file give the
-reason for each directive. `vite preview` serves the same headers
-(`tools/headers.mjs` reads the file), and `test/browser/page-policy.test.mjs` runs
-the editor under them. The dev server and the Python service do not send them.
+An API key is worth stealing, so the page is closed on purpose. `public/_headers` has all the headers, and its
+comments give the reason for each directive:
 
-**To add a host** to a copy that you run, add its origin to `connect-src` in
-`public/_headers`, for example `https://llm.example.org`, and build again. A host
-that does not read `_headers` must send the three headers itself.
+- **Only the bundle runs.** `script-src` allows no inline script and no `eval`.
+- **Trusted Types.** The browser refuses a plain string as markup or as the address of a worker. `src/trusted.js`
+  has the one policy of the page: templates of our own source (the tag `html`), and the workers of the bundle. In the
+  editor, write text with `textContent`, and markup with ``setHtml(node, html`…`)``. A unit test looks for `innerHTML`.
+  A browser without Trusted Types runs the same checks of that module, but does not stop a string elsewhere.
+- **Exact hosts.** `connect-src` names each provider and no wildcard for `https`.
+- **The workers reach no host.** A worker takes the policy of its own file, and the rules of `/assets/core-worker-*`
+  and `/assets/render-worker-*` allow no request to a host. So the compiler, which reads each strange design, cannot
+  send anything away. The page gives it the wasm module.
+- No other site can frame the editor, open it with a handle of its window, or load its files. The browser uses `https`
+  only. No script can ask for the camera, the microphone, the place, a payment or a USB device.
 
-The policy does not stop an injected script from all uses of a key: the script
-policy is what stops the injection. Text from a design, a diagnostic or a model
-reaches the page as text nodes, not as HTML.
+`vite preview` serves the same headers (`tools/headers.mjs` reads the file), and
+`test/browser/page-policy.test.mjs` runs the editor under them. The dev server and the Python service do not send them.
+
+**What the policy cannot do.** It cannot stop code that already runs in the page from sending data to a host of the
+list: an allowed provider also accepts the account of an attacker. So the defense is that no strange code gets in: names,
+comments, messages and answers of a model reach the page as text. The policy also comes from the host of the
+editor, so it does not protect from a host that an attacker controls.
+
+**To add a host** to a copy that you run, add its origin to `connect-src` in `public/_headers`, for example
+`https://llm.example.org`, and build again. A host that does not read `_headers` must send the headers itself, and the
+stricter policy with the two worker files.
 
 ## Export
 

@@ -6,6 +6,8 @@
  * `paint({ buf | three, pose })` answers `{ blob, parts }` or `{ error }`, and never rejects.
  */
 import { encode, PICTURE } from "../history/pictures.js";
+import renderWorkerUrl from "../sheet/render-worker.js?worker&url";
+import { startWorker } from "../trusted.js";
 
 const IDLE_MS = 10_000;
 
@@ -20,7 +22,7 @@ export function createPainter() {
     jobs.clear();
   }
   function start() {
-    worker = new Worker(new URL("../sheet/render-worker.js", import.meta.url), { type: "module" });
+    worker = startWorker(renderWorkerUrl);
     worker.onerror = (e) => { e.preventDefault?.(); close(e.message || "the picture worker stopped"); };
     worker.onmessage = async ({ data }) => {
       if (data.op === "fatal") { close(data.error); return; }

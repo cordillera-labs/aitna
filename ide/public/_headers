@@ -24,13 +24,48 @@
 #   frame-ancestors 'none' no page can put the IDE in a frame. The IDE has no embed
 #                          mode; `<aitna-view>` is a different build.
 #
+#   require-trusted-types-for 'script', trusted-types aitna
+#                          the browser refuses a plain string as markup or as the address of
+#                          a worker. `src/trusted.js` has the one policy, `aitna`: templates
+#                          of our own source, and workers of the bundle. No dependency
+#                          needs a policy. A browser without Trusted Types ignores both.
+#
+# A list of hosts cannot stop injected code: it could send a key to an account of its own at
+# a provider of the list. The protection is that no foreign code runs: `script-src`, Trusted
+# Types, and no text from outside that becomes markup.
+#
+# The other headers:
+#   Cross-Origin-Opener-Policy    a page that opens the IDE, or that the IDE opens, gets no
+#                                 handle of its window.
+#   Cross-Origin-Resource-Policy  no other site loads a file of the IDE into its own page.
+#   Strict-Transport-Security     the browser uses https only, for one year. It ignores this
+#                                 on http://localhost.
+#   Permissions-Policy            no script can ask for these devices. The clipboard is not in
+#                                 the list: the share link needs to write to it.
+#
+# A worker takes the policy of its OWN file. So the workers have a stricter one below: no
+# request to any host. The page gives them the compiled wasm module, and the input. A host joins
+# the policies of two rules that match, and then both apply.
+#
 # To let a hosted copy reach another model server, add its origin to connect-src here
 # and build again. The chat panel reads the policy and names a host that it refuses.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai https://generativelanguage.googleapis.com https://api.groq.com https://api.mistral.ai https://api.deepseek.com https://api.x.ai https://api.together.ai https://router.huggingface.co https://api.cerebras.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai https://generativelanguage.googleapis.com https://api.groq.com https://api.mistral.ai https://api.deepseek.com https://api.x.ai https://api.together.ai https://router.huggingface.co https://api.cerebras.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types aitna
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# The compiler worker.
+/assets/core-worker-*
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'none'
+
+# The picture worker. blob: is for the textures inside a GLB, which three.js reads from there.
+/assets/render-worker-*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src blob:
 
 # Cache headers — the §8 invalidation design
 # (agent-plans/2026-08-08-static-serverless-ide.md). Hashed assets are

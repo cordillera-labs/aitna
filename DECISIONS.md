@@ -409,6 +409,16 @@ NVIDIA refuses web pages. The editor therefore accepts a pass-through that its h
 WHY: a list of models in the source is old after a month. A same-origin path needs no new host in the policy, and
 the editor stays complete when the host offers nothing.
 
+## The editor accepts no string as markup, and its workers reach no host (RULED 2027-01-01)
+
+The page policy requires Trusted Types, with ONE policy in `ide/src/trusted.js`. It passes only templates of our own
+source and workers of our own bundle, and it has no default policy. The reference documents become nodes
+(`src/docs/render.js`), not HTML text. Each worker has a policy of its own with no host in it. A visitor cannot add a host
+to the policy of the page.
+
+WHY: visitors put API keys into the page. The list of hosts cannot stop code that runs in it, so the
+page must refuse such code. The compiler is the part that reads strange input, and it needs no network.
+
 ## The viewer has a compiler bundle of its own, and shares its code with the editor (RULED 2026-12-30)
 
 `<aitna-view>` stands in the pages of other people, so each byte that a visitor cannot use costs them time. The cargo

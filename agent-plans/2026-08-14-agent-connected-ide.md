@@ -824,7 +824,9 @@ providers of `catalog.js` and `localhost` and `127.0.0.1` on any port. The chat 
 reads the policy of its own page, and names a base URL that the policy
 refuses. The policy limits where a script can send a key. It does not
 close every path: an allowed provider accepts a request from any
-account. The protection against that is `script-src`.
+account. The protection against that is `script-src`, and since
+2027-01-01 Trusted Types (`ide/src/trusted.js`). The workers have a
+policy of their own that names no host.
 
 - A key stays with the provider and the address that it came with. A
   change of either one clears the key.

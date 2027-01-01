@@ -83,11 +83,20 @@ export async function startBrowserHarness({ preview = false } = {}) {
         if (message.type() !== "error") return;
         const url = message.location?.()?.url || "";
         // The service probe is expected to 404 on this fixture, and so is the question for a pass-through.
-        if (!url.includes("/api/") && !url.endsWith("/via")) errors.push(`${message.text()} ${url}`.trim());
+        // `expected` names the addresses whose stand-in answers with an error.
+        if (!url.includes("/api/") && !url.endsWith("/via") && !options.expected?.test(url)) errors.push(`${message.text()} ${url}`.trim());
       });
       page.on("pageerror", (error) => errors.push(String(error)));
+      // No test calls a real server. A name has no address here (`NO_NETWORK`), so a request that no stand-in took
+      // fails, and it fails the test. "csp" is a request that the page policy stopped before it began.
+      const away = [];
+      context.on("requestfailed", (request) => {
+        const why = request.failure()?.errorText || "";
+        if (/^https?:/.test(request.url()) && !request.url().startsWith(`${HOST}/`) && !/^csp$|ERR_ABORTED/.test(why)) away.push(`${request.url()} (${why})`);
+      });
       t.after(async () => {
         await context.close();
+        assert.deepEqual(away, [], "a test calls another server, and no stand-in answers");
         assert.deepEqual(errors, [], `browser console errors:\n${errors.join("\n")}`);
       });
       await page.goto(`${HOST}/`, { waitUntil: "load" });

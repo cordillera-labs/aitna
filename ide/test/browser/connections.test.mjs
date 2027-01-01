@@ -249,7 +249,7 @@ test("NVIDIA with no pass-through: the page says why, and shows the two ways", T
     await openWizard(page, "nvidia");
     await page.locator(".connect-note", { hasText: "refuse calls from a web page" }).waitFor();
     assert.equal(await page.locator("#connect-key").count(), 0);
-    if (via !== undefined) continue;
+    if (via !== undefined) { await page.close(); continue; }
     await shot(page, "desktop-nvidia");
     await page.click('.connect-tile:has-text("A server of your own")');
     assert.equal(await page.inputValue("#connect-address"), "http://localhost:8000/v1");
@@ -267,6 +267,7 @@ test("NVIDIA with no pass-through: the page says why, and shows the two ways", T
     await atStep(page, "Model");
     assert.deepEqual(await page.$$eval(".connect-body .models-row b", (all) => all.map((n) => n.textContent)), ["NVIDIA: Nemotron 3 Super", "NVIDIA: Nemotron 3 Ultra (free)"]);
     assert.equal((await asked(page)).some((a) => a.host === "integrate.api.nvidia.com"), false);
+    await page.close();
   }
 });
 

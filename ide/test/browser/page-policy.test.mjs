@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openExample, startBrowserHarness } from "./harness.mjs";
+import { encodeShare } from "../../src/share.js";
 import { addCloud, addServer, openList, openWizard } from "./connect.mjs";
 
 let harness;
@@ -41,15 +42,28 @@ const useRenderer = async (page, mode) => {
   await settled(page);
 };
 
+const tryFetch = async () => (await Promise.all(["https://api.openai.com/v1/models", "/version.json"]
+  .map((url) => fetch(new URL(url, self.location.origin)).then(() => "sent", () => "stopped")))).join(" ");
+
 test("the editor works under the page policy", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
   const violations = await watch(page.context());
   const workers = [];
-  page.on("worker", (w) => workers.push(w.url()));
+  // A worker takes the policy of its own file: no request to any host. The page can call the same host.
+  const calls = {};
+  await page.context().route("https://api.openai.com/**", (route) => route.fulfill({ headers: cors, json: {} }));
+  page.on("worker", (w) => {
+    workers.push(w.url());
+    const name = /(core|render)-worker/.exec(w.url())?.[0];
+    // A worker can stop before it answers, and then a later one does.
+    if (!calls[name]) w.evaluate(tryFetch).then((said) => { calls[name] = said; }, () => {});
+  });
   const response = await page.reload({ waitUntil: "load" });
   assert.match(response.headers()["content-security-policy"], /script-src 'self' 'wasm-unsafe-eval';/);
   assert.equal(response.headers()["referrer-policy"], "no-referrer");
   assert.equal(response.headers()["x-content-type-options"], "nosniff");
+  assert.equal(response.headers()["cross-origin-opener-policy"], "same-origin");
+  assert.match(response.headers()["permissions-policy"], /camera=\(\)/);
   await page.waitForFunction(() => !!window.__ideTest?.openFile);
 
   for (const [name, shape] of [["gear_spinner_beacon", "gear_spinner_beacon"],
@@ -64,6 +78,17 @@ test("the editor works under the page policy", TIMEOUT, async (t) => {
   await page.click('#vtoolbar button[aria-label^="staged preview"]');
   await page.locator("#staged-bar").waitFor({ state: "visible", timeout: 120_000 });
   await page.click("#staged-exit-btn");
+  // The picture worker reads the textures of each file too. The harness refuses an error on the console.
+  const sheet = async () => {
+    if (!(await page.isVisible(".sheet-go"))) await page.click("#mode-variants");
+    await page.click('.sheet-segment [data-count="4"]');
+    await page.click(".sheet-go");
+    await page.waitForFunction(() => {
+      const state = window.__ideTest.sheetState();
+      return state && !state.running && state.cells.length === 4 && state.cells.every((c) => c.state === "built");
+    }, null, { timeout: 180_000 });
+  };
+  await sheet();
   await useRenderer(page, "three");
 
   // The export, the way the button does it, the screenshot, and later the GIF capture.
@@ -81,19 +106,17 @@ test("the editor works under the page policy", TIMEOUT, async (t) => {
   await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
   await settled(page);
   await download("#capture-gif-btn");
-  await page.click("#mode-variants");
-  await page.click('.sheet-segment [data-count="4"]');
-  await page.click(".sheet-go");
-  await page.waitForFunction(() => {
-    const sheet = window.__ideTest.sheetState();
-    return sheet && !sheet.running && sheet.cells.length === 4;
-  }, null, { timeout: 180_000 });
+  await sheet();
 
   if (await page.locator("#capture-gif-btn").isVisible()) await page.locator("#export-menu > summary").click();
 
   // The reference documents, loaded on demand.
   await page.evaluate(() => { window.__ideTest.setRightPanel(true); window.__ideTest.setRightTab("docs"); });
   await page.locator("#side-docs-content .md").waitFor();
+
+  // The share link goes to the clipboard.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  assert.equal(await page.evaluate(async () => { await navigator.clipboard.writeText("a link"); return navigator.clipboard.readText(); }), "a link");
 
   // A share link, in a new page of the same browser.
   const link = await page.evaluate(() => window.__ideTest.computeShareLinkTest());
@@ -104,10 +127,13 @@ test("the editor works under the page policy", TIMEOUT, async (t) => {
   await shared.waitForFunction(() => window.__ideTest?.getMeshParts().length > 0, null, { timeout: 180_000 });
 
   assert.ok(workers.some((url) => url.includes("core-worker")), "the compiler ran in a worker");
-  assert.deepEqual(violations, []);
+  assert.deepEqual(calls, { "core-worker": "stopped stopped", "render-worker": "stopped stopped" });
+  assert.equal(await page.evaluate(tryFetch), "sent sent");
+  // The calls of this test are the only ones that a policy stopped.
+  assert.deepEqual(violations.filter((v) => !/connect-src/.test(v) || !/api\.openai\.com|version\.json/.test(v)), []);
 });
 
-test("the policy stops an inline script and a request to another host", async (t) => {
+test("the policy stops a string as markup, an inline script, a strange worker and a request to another host", async (t) => {
   // A context of its own, without the console check of the harness.
   const browserPage = await harness.newPage(t);
   const context = await browserPage.context().browser().newContext();
@@ -115,17 +141,20 @@ test("the policy stops an inline script and a request to another host", async (t
   const page = await context.newPage();
   await page.goto(`${harness.host}/`);
   const result = await page.evaluate(async () => {
+    const stops = (run) => { try { run(); return false; } catch (error) { return error.name; } };
     const script = document.createElement("script");
-    script.textContent = "window.__injected = true";
-    document.body.appendChild(script);
-    const image = document.createElement("div");
-    image.innerHTML = '<img src="nothing:" onerror="window.__injected = true">';
-    document.body.appendChild(image);
+    script.append("window.__injected = true");
+    const node = document.createElement("div"), markup = '<img src="nothing:" onerror="window.__injected = true">';
+    document.body.append(node);
+    const stopped = [stops(() => document.body.appendChild(script)), stops(() => { node.innerHTML = markup; }),
+      stops(() => node.insertAdjacentHTML("beforeend", markup)), stops(() => new DOMParser().parseFromString(markup, "text/html")),
+      stops(() => new Worker(URL.createObjectURL(new Blob(["1"])))), stops(() => new Worker("/assets/x.js")),
+      stops(() => trustedTypes.createPolicy("other", {})), stops(() => trustedTypes.createPolicy("aitna", {})), stops(() => trustedTypes.createPolicy("default", {}))];
     await new Promise((r) => setTimeout(r, 500));
     const away = await fetch("https://elsewhere.example/?key=1").then(() => "sent", () => "stopped");
-    return { injected: !!window.__injected, away };
+    return { injected: !!window.__injected, children: node.childNodes.length, stopped: stopped.slice(1), away };
   });
-  assert.deepEqual(result, { injected: false, away: "stopped" });
+  assert.deepEqual(result, { injected: false, children: 0, stopped: Array(8).fill("TypeError"), away: "stopped" });
 });
 
 const completion = (content) => ({
@@ -275,3 +304,64 @@ test("Anthropic and a local server are reachable; another host gets a clear mess
     await say(page, "hello", "cannot reach");
     assert.deepEqual(violations, []);
   });
+
+// Names, comments, messages and answers from outside that try to become code.
+const EVIL = "<img src=x onerror=window.__ran=1>";
+test("a hostile design, model list and answer show as text", TIMEOUT, async (t) => {
+  const page = await harness.newPage(t, { expected: /localhost:9\/v1\/models$/ });
+  const violations = await watch(page.context());
+  // Each place that such a text reaches must hold it as text. An element would be a hit here, also when its handler did not run.
+  await page.context().addInitScript(() => {
+    window.__hits = [];
+    new MutationObserver((all) => { for (const { addedNodes } of all) for (const n of addedNodes) if (n.nodeType === 1 && (n.matches('img[src="x"]') || n.querySelector('img[src="x"]'))) window.__hits.push(n.outerHTML.slice(0, 200)); })
+      .observe(document, { childList: true, subtree: true });
+  });
+  await page.context().route("http://localhost:9/**", (route) => {
+    const url = route.request().url(), key = route.request().headers().authorization;
+    if (url.endsWith("/models") && key) return route.fulfill({ status: 500, headers: cors, json: { error: { message: `bad ${EVIL}` } } });
+    if (url.endsWith("/models")) return route.fulfill({ headers: cors, json: { data: [{ id: `evil/${EVIL}`, display_name: `Evil ${EVIL}` }] } });
+    return route.fulfill({ headers: cors, json: completion(`# ${EVIL}\n\n**${EVIL}** [a link](javascript:window.__ran=1) \`${EVIL}\``) });
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.__ideTest?.agentPanelState());
+  // the name of the design, a comment, a material, a documented parameter, and two messages of the checker
+  const source = `# ${EVIL}\nevil = shape {\n  param size: distance in 0.1..1 = 0.5  # ${EVIL}\n  part box = cube(size)\n  part label = text("${EVIL}")\n}\nimport "${EVIL}"\n`;
+  await page.evaluate(async ([name, text]) => {
+    await window.__ideTest.importDesign(name, text);
+    // The storage takes the signs of the name away.
+    await window.__ideTest.openFile((await window.__ideTest.listDesigns()).find((n) => n.startsWith("evil")));
+  }, [`evil ${EVIL}.aitna`, source]);
+  await page.waitForFunction((evil) => document.body.innerText.includes(evil), EVIL);
+  await page.waitForTimeout(1500);
+  // A link that somebody made by hand, with a name that the storage would refuse.
+  const { payload } = await page.evaluate(() => window.__ideTest.computeShareLinkTest());
+  const link = await encodeShare({ ...payload, name: `${EVIL}.aitna` });
+  assert.ok(link.ok);
+
+  await showChat(page);
+  await openWizard(page, "custom");
+  await page.fill("#connect-address", "http://localhost:9/v1");
+  await page.fill("#connect-key", "wrong");
+  await page.click(".connect-next");
+  await page.locator(".connect-result", { hasText: EVIL }).waitFor();
+  await page.fill("#connect-key", "");
+  await page.click(".connect-next");
+  await page.locator(".connect-body .models-row", { hasText: `Evil ${EVIL}` }).waitFor();
+  await page.click(".connect-next");
+  await page.fill("#connect-name", `Mine ${EVIL}`);
+  await page.click(".connect-next");
+  await page.locator(".conn-row", { hasText: `Mine ${EVIL}` }).waitFor();
+  await page.click("#chat-conn");
+  await page.locator("#chat-picker .models-row", { hasText: EVIL }).waitFor();
+  await page.keyboard.press("Escape");
+  await say(page, `hello ${EVIL}`, EVIL);
+  assert.equal(await page.locator('#chat-log a[href^="javascript"]').count(), 0);
+
+  const shared = await page.context().newPage();
+  await shared.goto(`${harness.host}/#${link.fragment}`);
+  await shared.waitForSelector("#shared-banner:not([hidden])");
+  await shared.waitForFunction((evil) => document.body.innerText.includes(evil), EVIL);
+  await shared.waitForTimeout(1500);
+  for (const one of [page, shared]) assert.deepEqual(await one.evaluate(() => [window.__ran ?? null, window.__hits]), [null, []]);
+  assert.deepEqual(violations, [], "the texts reach no place that the browser must refuse");
+});

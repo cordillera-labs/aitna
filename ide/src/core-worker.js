@@ -18,13 +18,11 @@
 //
 // One module worker per (re)spawn, `type: "module"` so it can `import` the
 // wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).
-// Lazily inited on the FIRST message, not at construction — spawning a worker
-// is cheap; fetching the multi-MB `.wasm` is not, and stays deferred until work
-// actually arrives.
+// The page loads the multi-MB `.wasm` one time and gives it to each worker.
 //
 // Message in:  { id, op, … }
-//   op "init"     { module } — a compiled module (`shared-module.js`), before every
-//                 other message. It has no reply
+//   op "init"     { module } — the compiled module (`shared-module.js`). The other
+//                 messages wait for it. It has no reply
 //   op "realize"  { source, path, params, overlays, target }
 //   op "pieces"   { source, path, params, overlays, target, size } — the GLB of the pieces
 //                 of each `break`; its `buf` is empty when nothing breaks
@@ -95,10 +93,15 @@
 // JSON, a wasm panic — is caught and answered as `ok: false` with its reason.
 import { realizeReply, serve } from "../shared/session-worker.js";
 
-async function load(compiled) {
-  const mod = await import("./wasm/aitna_wasm.js");
-  // with no module it fetches aitna_wasm_bg.wasm relative to this worker module
-  await mod.default(compiled && { module_or_path: compiled });
+// The page gives the compiled module. The policy of this worker lets it load nothing but scripts of the bundle.
+const given = new Promise((resolve) => {
+  self.addEventListener("message", ({ data }) => { if (data?.op === "init") resolve(data.module); });
+});
+
+async function load() {
+  const [mod, compiled] = await Promise.all([import("./wasm/aitna_wasm.js"), given]);
+  if (!compiled) throw new Error("the compiler did not load");
+  await mod.default({ module_or_path: compiled });
   return mod;
 }
 

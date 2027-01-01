@@ -36,7 +36,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { marked } from "marked";
+import { renderDoc } from "./docs/render.js";
+import { html, setHtml } from "./trusted.js";
 import { aitnaLanguage } from "./lang.js";
 import { legacyMaterialArgEdits } from "./legacy-material-args.js";
 import {
@@ -85,7 +86,7 @@ import { slideTrack } from "../shared/slide.js";
 import { Explosion } from "../shared/explosion.js";
 import { ChangedParts, changedParts, shapesOf } from "../shared/changed-parts.js";
 import { BUSY_CSS, createBusy } from "../shared/busy.js";
-import xrayIcon from "./xray-hand.svg?raw";
+import { XRAY_ICON } from "./xray-icon.js";
 import { makeWorkerClient } from "./core-client.js";
 import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
@@ -1225,7 +1226,7 @@ function displayName(path) {
 async function loadFileList() {
   const designs = await ws.list();
   const sel = $("file-select");
-  sel.innerHTML = "";
+  sel.replaceChildren();
   if (designs.length) {
     const g = document.createElement("optgroup");
     g.label = "my designs";
@@ -1543,7 +1544,7 @@ function showPreviewExportWarning(format, proceed) {
     bg.id = "preview-export-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="preview-export-title">
         <div class="pp-modal-title" id="preview-export-title">Uncommitted variant preview</div>
         <p class="preview-export-description"></p>
@@ -1552,7 +1553,7 @@ function showPreviewExportWarning(format, proceed) {
           <button type="button" class="preview-export-anyway">Export anyway</button>
           <button type="button" class="preview-export-commit">⌖ LOCK IN + export</button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     previewExportModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -1593,7 +1594,7 @@ function showExportWarning({ title, list, why }, proceed) {
     bg.id = "image-export-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="image-export-title">
         <div class="pp-modal-title" id="image-export-title"></div>
         <pre class="image-export-list"></pre>
@@ -1602,7 +1603,7 @@ function showExportWarning({ title, list, why }, proceed) {
           <button type="button" class="image-export-cancel">Cancel</button>
           <button type="button" class="image-export-anyway">Export anyway</button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     imageExportModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -1647,7 +1648,7 @@ function showLostParts(lost, rest, proceed) {
     bg.id = "lost-parts-modal-bg";
     bg.className = "pp-modal-bg";
     bg.hidden = true;
-    bg.innerHTML = `
+    setHtml(bg, html`
       <div class="pp-modal preview-export-modal" aria-labelledby="lost-parts-title">
         <div class="pp-modal-title" id="lost-parts-title">The export would lose a part</div>
         <ul class="lost-parts-list"></ul>
@@ -1655,7 +1656,7 @@ function showLostParts(lost, rest, proceed) {
           <button type="button" class="lost-parts-cancel">Cancel</button>
           <button type="button" class="lost-parts-anyway"></button>
         </div>
-      </div>`;
+      </div>`);
     document.body.appendChild(bg);
     lostPartsModal = bg;
     installModalBehavior(bg, () => hideModal(bg));
@@ -3564,13 +3565,13 @@ function setGizmoMode(mode) {
   }
 }
 
-const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const SVG = (p) => html`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const TOOLS = [
-  ["select", SVG('<path d="M3 2l9.5 5.2-4.2 1.1L6.2 12.5z"/>'), "select", "select \u2014 pick, no gizmo (Q)"],
-  ["translate", SVG('<path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/>'), "move", "move (W)"],
-  ["rotate", SVG('<path d="M3.2 5.2a5.6 5.6 0 1 1-.7 4"/><path d="M2.6 1.8v3.7h3.7"/>'), "rotate", "rotate (E)"],
-  ["scale", SVG('<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-5 5M2.5 13.5l5-5"/>'), "scale", "scale (R)"],
-  ["paint", SVG('<path d="M2.5 2.5h9v3.5h-9zM11.5 4.2h2v4H7.5v2M6.5 10.2h2v4h-2z"/>'), "paint", "paint face \u2014 pick a face, author a finish (P)"],
+  ["select", SVG(html`<path d="M3 2l9.5 5.2-4.2 1.1L6.2 12.5z"/>`), "select", "select \u2014 pick, no gizmo (Q)"],
+  ["translate", SVG(html`<path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/>`), "move", "move (W)"],
+  ["rotate", SVG(html`<path d="M3.2 5.2a5.6 5.6 0 1 1-.7 4"/><path d="M2.6 1.8v3.7h3.7"/>`), "rotate", "rotate (E)"],
+  ["scale", SVG(html`<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-5 5M2.5 13.5l5-5"/>`), "scale", "scale (R)"],
+  ["paint", SVG(html`<path d="M2.5 2.5h9v3.5h-9zM11.5 4.2h2v4H7.5v2M6.5 10.2h2v4h-2z"/>`), "paint", "paint face \u2014 pick a face, author a finish (P)"],
 ];
 const toolBtns = new Map();
 let handlesBtn = null;
@@ -3601,7 +3602,7 @@ function buildToolbar() {
   bar.setAttribute("aria-label", "model tools");
   for (const [mode, icon, label, tip] of TOOLS) {
     const btn = document.createElement("button");
-    btn.innerHTML = `<span class="tool-icon" aria-hidden="true">${icon}</span><span class="tool-label">${label}</span>`;
+    setHtml(btn, html`<span class="tool-icon" aria-hidden="true">${icon}</span><span class="tool-label">${label}</span>`);
     btn.title = tip;
     btn.setAttribute("aria-label", tip);
     btn.dataset.mode = mode;
@@ -3616,14 +3617,14 @@ function buildToolbar() {
   sep.className = "sep desk-only";
   bar.appendChild(sep);
   handlesBtn = document.createElement("button");
-  handlesBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<circle cx="8" cy="8" r="2"/><path d="M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5"/>')}</span><span class="tool-label">handles</span>`;
+  setHtml(handlesBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<circle cx="8" cy="8" r="2"/><path d="M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5"/>`)}</span><span class="tool-label">handles</span>`);
   handlesBtn.title = "anchor / mount handles (H)";
   handlesBtn.setAttribute("aria-label", handlesBtn.title);
   handlesBtn.className = "desk-only";
   handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
   bar.appendChild(handlesBtn);
   controlsBtn = document.createElement("button");
-  controlsBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<path d="M2 4.5h12M2 11.5h12"/><circle cx="10.5" cy="4.5" r="1.8" fill="currentColor"/><circle cx="5.5" cy="11.5" r="1.8" fill="currentColor"/>')}</span><span class="tool-label">controls</span>`;
+  setHtml(controlsBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<path d="M2 4.5h12M2 11.5h12"/><circle cx="10.5" cy="4.5" r="1.8" fill="currentColor"/><circle cx="5.5" cy="11.5" r="1.8" fill="currentColor"/>`)}</span><span class="tool-label">controls</span>`);
   controlsBtn.title = "show / hide controls";
   controlsBtn.setAttribute("aria-label", controlsBtn.title);
   controlsBtn.className = "desk-only";
@@ -3634,7 +3635,7 @@ function buildToolbar() {
   bar.appendChild(controlsBtn);
   xrayBtn = document.createElement("button");
   xrayBtn.id = "xray-btn";
-  xrayBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${xrayIcon}</span><span class="tool-label">x-ray</span>`;
+  setHtml(xrayBtn, html`<span class="tool-icon" aria-hidden="true">${XRAY_ICON}</span><span class="tool-label">x-ray</span>`);
   xrayBtn.title = "x-ray: cut through the model to see inside";
   xrayBtn.setAttribute("aria-label", xrayBtn.title);
   xrayBtn.setAttribute("aria-pressed", "false");
@@ -3646,7 +3647,7 @@ function buildToolbar() {
   // The staged preview (plan Part F). It lives on the viewport toolbar, which
   // the phone layout also shows, so the mode is reachable on every viewport.
   stagedBtn = document.createElement("button");
-  stagedBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/>')}</span><span class="tool-label">staged</span>`;
+  setHtml(stagedBtn, html`<span class="tool-icon" aria-hidden="true">${SVG(html`<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/>`)}</span><span class="tool-label">staged</span>`);
   stagedBtn.title = "staged preview: load the exported glb back and light it (three.js replay)";
   stagedBtn.setAttribute("aria-label", stagedBtn.title);
   stagedBtn.setAttribute("aria-pressed", "false");
@@ -3771,7 +3772,7 @@ function ensurePaintPanel() {
   p.id = "paint-panel";
   p.hidden = true;
   p.setAttribute("aria-label", "Paint face");
-  p.innerHTML = `
+  setHtml(p, html`
     <div class="pp-head"><span>PAINT FACE</span><button class="pp-x" title="close (Esc)">✕</button></div>
     <div class="pp-part">—</div>
     <div class="pp-cands"></div>
@@ -3785,7 +3786,7 @@ function ensurePaintPanel() {
       <datalist id="pp-mat-list"></datalist>
     </div>
     <div class="pp-actions"><button class="pp-apply">apply</button></div>
-    <div class="pp-note"></div>`;
+    <div class="pp-note"></div>`);
   $("view-pane").appendChild(p);
   paintPanel = p;
   paintEls = {
@@ -3816,9 +3817,9 @@ function closePaintPanel() {
 
 function renderCandidates() {
   const el = paintEls.cands;
-  el.innerHTML = "";
+  el.replaceChildren();
   if (!paint || !paint.candidates.length) {
-    el.innerHTML = `<div class="pp-empty">no selector found for this face</div>`;
+    setHtml(el, html`<div class="pp-empty">no selector found for this face</div>`);
     return;
   }
   paint.candidates.forEach((c, i) => {
@@ -3871,7 +3872,7 @@ async function paintPick(clientX, clientY) {
   if (!partName || !hit.face) {
     ensurePaintPanel(); paintPanel.hidden = false;
     paintEls.part.textContent = "unnamed mesh";
-    paint = null; paintEls.cands.innerHTML = "";
+    paint = null; paintEls.cands.replaceChildren();
     paintNote("this mesh has no addressable part", "err");
     return;
   }
@@ -4063,7 +4064,7 @@ function ensureShareModal() {
   const bg = document.createElement("div");
   bg.id = "share-modal-bg";
   bg.hidden = true;
-  bg.innerHTML = `
+  setHtml(bg, html`
     <div class="share-modal" aria-labelledby="share-modal-title">
       <div class="pp-modal-title" id="share-modal-title">Share this design</div>
       <div class="pp-modal-sub">The link carries your source, camera, params, profile and
@@ -4079,7 +4080,7 @@ function ensureShareModal() {
       </label>
       <div class="share-note"></div>
       <div class="share-modal-actions"><button class="pp-modal-cancel" type="button">close</button></div>
-    </div>`;
+    </div>`);
   document.body.appendChild(bg);
   shareModal = bg;
   shareEls = {
@@ -4162,7 +4163,7 @@ function ensureNameModal() {
   const bg = document.createElement("div");
   bg.id = "pp-modal-bg";
   bg.hidden = true;
-  bg.innerHTML = `
+  setHtml(bg, html`
     <div class="pp-modal" aria-labelledby="name-modal-title">
       <div class="pp-modal-title" id="name-modal-title">Name this piece</div>
       <div class="pp-modal-sub">Give this piece a name so you can paint it on its own.</div>
@@ -4171,7 +4172,7 @@ function ensureNameModal() {
         <button class="pp-modal-cancel">cancel</button>
         <button class="pp-modal-ok">name it</button>
       </div>
-    </div>`;
+    </div>`);
   document.body.appendChild(bg);
   nameModal = bg;
   nameEls = {
@@ -6623,7 +6624,7 @@ function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
   const box = $("controls");
-  box.innerHTML = "";
+  box.replaceChildren();
   if (!asset) { showControls(false); syncCaptureButtons(); return; }
   const picked = controlsMedia.matches ? null : selectedTarget;       // a phone shows it in the drawer (`showPart`)
   const chanNames = new Set(asset.channels.map((c) => c.name));
@@ -7182,30 +7183,30 @@ const DOCS_DOC_KEY = "aitna-ide-docs-doc";
 let docsTabDoc = DOCS_TAB_ORDER.includes(localStorage.getItem(DOCS_DOC_KEY))
   ? localStorage.getItem(DOCS_DOC_KEY) : "opsem";
 const SIDE_TAB_META = {
-  cheatsheet: { label: "Cheat sheet", icon: SVG('<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>') },
-  docs:       { label: "Docs",        icon: SVG('<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>') },
-  chat:       { label: "Chat",        icon: SVG('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>') },
+  cheatsheet: { label: "Cheat sheet", icon: SVG(html`<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>`) },
+  docs:       { label: "Docs",        icon: SVG(html`<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>`) },
+  chat:       { label: "Chat",        icon: SVG(html`<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>`) },
 };
 const EDITOR_TAB_META = {
   source: {
     label: "Source",
-    icon: SVG('<path d="M5.5 3 1.5 8l4 5M10.5 3l4 5-4 5M9 1.5 7 14.5"/>'),
+    icon: SVG(html`<path d="M5.5 3 1.5 8l4 5M10.5 3l4 5-4 5M9 1.5 7 14.5"/>`),
   },
   tree: {
     label: "Structure",
-    icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
+    icon: SVG(html`<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>`),
   },
   history: {
     label: "History",
-    icon: SVG('<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>'),
+    icon: SVG(html`<path d="M2.4 4.6A6.2 6.2 0 1 1 1.8 8"/><path d="M2.2 1.8v3h3"/><path d="M8 4.6V8l2.4 1.6"/>`),
   },
   variants: {
     label: "Variants",
-    icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
+    icon: SVG(html`<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>`),
   },
 };
 EDITOR_TAB_META.agent = { label: "Agent", icon: SIDE_TAB_META.chat.icon };
-EDITOR_TAB_META.motion = { label: "Motion", icon: SVG('<circle cx="8" cy="8" r="6.3"/><path d="M6.4 5.2v5.6L11 8z" fill="currentColor" stroke="none"/>') };
+EDITOR_TAB_META.motion = { label: "Motion", icon: SVG(html`<circle cx="8" cy="8" r="6.3"/><path d="M6.4 5.2v5.6L11 8z" fill="currentColor" stroke="none"/>`) };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
@@ -7224,27 +7225,26 @@ const docCache = new Map();   // doc name -> Promise<string markdown>
 // `import()` of the doc's chunk, the first time this tab is opened.
 function loadDoc(name, el) {
   if (!docCache.has(name)) docCache.set(name, docText(name));
-  el.innerHTML = '<div class="doc-loading">loading…</div>';
+  setHtml(el, html`<div class="doc-loading">loading…</div>`);
   docCache.get(name).then((text) => {
     if (typeof text !== "string") throw new Error(`unknown document: ${name}`);
-    el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
+    el.replaceChildren(renderDoc(text));
   }).catch((e) => {
     docCache.delete(name);
-    el.innerHTML = '<div class="doc-error"></div>';
-    el.firstChild.textContent = `failed to load: ${e.message}`;
+    setHtml(el, html`<div class="doc-error">${`failed to load: ${e.message}`}</div>`);
   });
 }
 
 // Build the always-on icon rail (activity bar): one click jumps to any tab.
 function buildSideRail() {
   const rail = $("side-rail");
-  rail.innerHTML = "";
+  rail.replaceChildren();
   for (const t of SIDE_TABS) {
     const b = document.createElement("button");
     b.className = "side-rail-ico";
     b.dataset.tab = t;
     b.dataset.tip = SIDE_TAB_META[t].label;
-    b.innerHTML = SIDE_TAB_META[t].icon;
+    setHtml(b, SIDE_TAB_META[t].icon);
     b.onclick = () => {
       if (sideState.open && sideState.tab === t) { setSideOpen(false); return; }
       setSideTab(t);
@@ -7258,7 +7258,7 @@ function buildEditorRail() {
   for (const tab of Object.keys(EDITOR_TAB_META)) {
     const button = $(`mode-${tab}`);
     if (!button) continue;
-    button.innerHTML = EDITOR_TAB_META[tab].icon;
+    setHtml(button, EDITOR_TAB_META[tab].icon);
     button.dataset.tip = EDITOR_TAB_META[tab].label;
     button.setAttribute("aria-label", EDITOR_TAB_META[tab].label);
   }
@@ -7287,9 +7287,7 @@ function buildDocsSelect() {
   const select = $("side-docs-select");
   if (!select) return;
   if (select.options.length !== DOCS_TAB_ORDER.length) {
-    select.innerHTML = DOCS_TAB_ORDER
-      .map((name) => `<option value="${name}">${DOC_LABEL[name] || name}</option>`)
-      .join("");
+    select.replaceChildren(...DOCS_TAB_ORDER.map((name) => new Option(DOC_LABEL[name] || name, name)));
     select.onchange = () => {
       docsTabDoc = select.value;
       localStorage.setItem(DOCS_DOC_KEY, docsTabDoc);
@@ -9221,7 +9219,7 @@ function paintPart() {
 
 function renderOutline() {
   const box = $("tree-view");
-  box.innerHTML = "";
+  box.replaceChildren();
   treeRows.length = 0;
   if (!outlineData?.shapes?.length) {
     const d = document.createElement("div");
@@ -9560,7 +9558,7 @@ const mobileTarget = $("mobile-target-select");
 const mobileStatus = $("mobile-status");
 function syncMobileStatus() {
   if (!mobileStatus) return;
-  mobileStatus.innerHTML = "";
+  mobileStatus.replaceChildren();
   for (const id of ["pill-check", "pill-build", "pill-mesh", "pill-source"]) {
     const source = $(id);
     if (!source?.textContent || source.textContent === "—") continue;
@@ -9576,7 +9574,7 @@ function setMobileMenu(open) {
   mobileMenuBtn.setAttribute("aria-expanded", String(!!open));
   if (open) {
     const desktopTarget = $("target-select");
-    mobileTarget.innerHTML = desktopTarget.innerHTML;
+    mobileTarget.replaceChildren(...desktopTarget.cloneNode(true).childNodes);
     mobileTarget.value = desktopTarget.value;
     syncViewportRendererControls();
     syncLintTierControls();

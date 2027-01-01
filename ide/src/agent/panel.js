@@ -505,7 +505,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   stopBtn.onclick = () => { controller?.abort(); status.stopping(); };
   settingsBtn.onclick = () => links.show(setup.hidden);
   function startNew() {
-    log.innerHTML = "";
+    log.replaceChildren();
     ideas.cleared();
     show(Object.assign(newChat(), { path: getContext().place }));
   }
