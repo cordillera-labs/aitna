@@ -1034,7 +1034,10 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     if !(a.tex.is_empty() && b.tex.is_empty()) {
         let mut at: Vec<u32> = src.iter().map(|s| s[1]).collect();
         if op != "union" {
-            wall_sources(&out, &mut at);
+            wall_sources(&out, &mut at, |s| {
+                let (m, i) = from(s);
+                m.tex_of(i)
+            });
         }
         let maps: Vec<Mat4> = at.into_iter().map(from).map(|(m, i)| m.tex_of(i)).collect();
         out.set_tex_maps(&maps);
@@ -1043,27 +1046,105 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     Ok(Some(out))
 }
 
-/// `at` holds the source of the texture map of each triangle of a cut ([`from_kernel`]). The wall of a cut
-/// shows the grain of the solid that is CUT, `a` (AF-487), so a triangle of the tool `b` takes the source of the
-/// triangle of `a` beside it, and passes it on to the next one. A triangle that no such way reaches keeps
-/// its own. The twin is `realize.py::_tex_by_face`.
-fn wall_sources(out: &Mesh, at: &mut [u32]) {
-    let mut todo: std::collections::VecDeque<usize> = (0..at.len()).filter(|&i| at[i] & OF_B == 0).collect();
-    if todo.len() == at.len() {
+/// Two texture maps with each entry this close are one map.
+const ONE_MAP: f64 = 1e-4;
+
+/// `at` holds the source of the texture map of each triangle of a cut ([`from_kernel`]), and `map` gives the map
+/// of a source. The wall of a cut shows the grain of the solid that is CUT, `a` (AF-487). `a` can hold several
+/// maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the greatest length of its rim. A face
+/// with no triangle of `a` beside it takes its map from the faces of the wall beside it, in the same way. One map
+/// for each triangle gave a face that changes its grain along the edges of the triangles. The twin is
+/// `realize.py::_wall_maps`.
+fn wall_sources(out: &Mesh, at: &mut [u32], map: impl Fn(u32) -> Mat4) {
+    let wall: Vec<usize> = (0..at.len()).filter(|&i| at[i] & OF_B != 0).collect();
+    if wall.is_empty() || wall.len() == at.len() {
         return;
     }
+    let corner = |v: u32| out.pos[v as usize];
+    let normal = |i: usize| {
+        let [a, b, c] = out.tris[i].map(corner);
+        let n = cross3(sub3(b, a), sub3(c, a));
+        let long = dot3(n, n).sqrt();
+        n.map(|x| if long > 0.0 { x / long } else { 0.0 })
+    };
+    // `(triangle, triangle beside it, length of the edge)`, from each wall triangle
     let sides = Sides::of(&out.tris);
-    while let Some(i) = todo.pop_front() {
-        let t = out.tris[i];
+    let mut beside: Vec<(usize, usize, f64)> = Vec::new();
+    for &i in &wall {
         for k in 0..3 {
-            for o in sides.on_edge(t[k], t[(k + 1) % 3]) {
-                if at[o] & OF_B != 0 {
-                    at[o] = at[i];
-                    todo.push_back(o);
-                }
+            let (v, w) = (out.tris[i][k], out.tris[i][(k + 1) % 3]);
+            let d = sub3(corner(v), corner(w));
+            beside.extend(sides.on_edge(v, w).filter(|&o| o != i).map(|o| (i, o, dot3(d, d).sqrt())));
+        }
+    }
+    // the flat faces of the wall
+    let mut face: Vec<usize> = (0..at.len()).collect();
+    fn root(face: &mut [usize], mut i: usize) -> usize {
+        while face[i] != i {
+            face[i] = face[face[i]];
+            i = face[i];
+        }
+        i
+    }
+    for &(i, o, _) in &beside {
+        if at[o] & OF_B != 0 && dot3(normal(i), normal(o)) > 1.0 - 1e-6 {
+            let (i, o) = (root(&mut face, i), root(&mut face, o));
+            face[i.max(o)] = i.min(o);
+        }
+    }
+    // the maps, each one time, with a source that has it
+    let mut maps: Vec<(Mat4, u32)> = Vec::new();
+    let mut of_source: HashMap<u32, usize> = HashMap::new();
+    let mut map_of = |s: u32| {
+        *of_source.entry(s).or_insert_with(|| {
+            let m = map(s);
+            let one = |e: &(Mat4, u32)| e.0.m.iter().zip(m.m).all(|(x, y)| (x - y).abs() < ONE_MAP);
+            maps.iter().position(one).unwrap_or_else(|| {
+                maps.push((m, s));
+                maps.len() - 1
+            })
+        })
+    };
+    let mut known: Vec<Option<usize>> = at.iter().map(|&s| (s & OF_B == 0).then(|| map_of(s))).collect();
+    loop {
+        let mut rims: std::collections::BTreeMap<usize, std::collections::BTreeMap<usize, f64>> = Default::default();
+        beside.retain(|&(i, _, _)| known[i].is_none());
+        for &(i, o, long) in &beside {
+            if let Some(m) = known[o] {
+                *rims.entry(root(&mut face, i)).or_default().entry(m).or_default() += long;
+            }
+        }
+        let picks: HashMap<usize, usize> = rims.into_iter().map(|(f, rim)| (f, longest(&rim, &maps))).collect();
+        if picks.is_empty() {
+            break;
+        }
+        for &i in &wall {
+            if known[i].is_none() {
+                known[i] = picks.get(&root(&mut face, i)).copied();
             }
         }
     }
+    for i in wall {
+        if let Some(m) = known[i] {
+            at[i] = maps[m].1;
+        }
+    }
+}
+
+/// The map with the longest rim. Between equal rims it is the map nearest to the identity, thus the grain of a
+/// piece that no combinator moved; then the lesser one, entry by entry. The choice does not read the order of the
+/// triangles, so the two kernels agree.
+fn longest(rim: &std::collections::BTreeMap<usize, f64>, maps: &[(Mat4, u32)]) -> usize {
+    let most = rim.values().copied().fold(0.0, f64::max);
+    let key = |k: usize| {
+        let m = &maps[k].0.m;
+        let far: f64 = m.iter().zip(Mat4::IDENT.m).map(|(x, y)| (x - y).abs()).sum();
+        // the last row is the same in each map
+        let rounded = (0..4).flat_map(|c| (0..3).map(move |r| (r, c))).map(|(r, c)| (1e3 * m[4 * r + c]).round() as i64);
+        std::iter::once((1e3 * far).round() as i64).chain(rounded).collect::<Vec<_>>()
+    };
+    let near = rim.iter().filter(|(_, &long)| long >= most * (1.0 - 1e-4)).map(|(&k, _)| k);
+    near.min_by_key(|&k| key(k)).expect("a rim has a map")
 }
 
 /// The kernel's `a op b`, without the layers of the operands.
