@@ -48,4 +48,5 @@ See also: [Hull](hull.md) for the simple case, [Sweep](sweep.md) for one section
 ```aitna wrong
 part bad = loft(disc(0.05), disc(0.03), disc(0.02))   # E-ARG: three sections go in a list, `loft([a, b, c])`
 part bad = loft([disc(0.05), segment((0, 0, 0.1), (0.1, 0, 0.1))])   # E-CAP: a closed section and an open line do not join
+part bad = loft(quad(1, 0.9), quad(1, 0.4) |> move((0, 0.7, 0)))   # E-ARG: both sections lie in one plane; stand them up with `rotx(90°)`, or move one up
 ```

@@ -33,6 +33,8 @@ mod arrange;
 pub mod atlas;
 pub mod ast;
 pub mod bend;
+/// The exact box of a `bend`.
+pub mod bent_extent;
 pub mod bevel;
 pub mod branch;
 pub mod bridge;
@@ -69,6 +71,10 @@ pub mod exact_real;
 /// The number of the exact value layer (`W-ZFIGHT` Part 2): an exact value
 /// with its lowering, or an INEXACT f64.
 pub mod exactnum;
+/// The exact extent of a boolean of solids on one axis.
+pub mod columns;
+/// The exact box of a shape: `bounds(s)`.
+pub mod extent;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
@@ -109,6 +115,8 @@ pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
+/// The exact outlines of flat regions.
+pub mod outlines;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;

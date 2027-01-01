@@ -7610,8 +7610,8 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
   same choice in another spelling.
 - **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
-- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
-  limit below a boolean, and AF-495 has the rest.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. They are the box of
+  `bounds(s)` where it has a proof, and a limit that can be too wide where it has none (AF-495).
 
 ## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
 
@@ -7622,6 +7622,10 @@ values of `--params`, and the output says so. A program cannot read them: the si
 `--params` takes the params of the shape and the free values of its joints, because an author who asks for a clearance asks at a
 pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
 for the defaults (AF-258).
+
+**Two parts (derived 2027-01-01).** `--from A --to B` gives the distance between the two surfaces and the two nearest points
+(`aitna_measure::triangles`). For parts that share volume there is no distance, and the answer is the depth of the deepest shared point, as
+`W-CLASH` measures it. So the two tools never give two depths for one pair.
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
 
@@ -7724,3 +7728,24 @@ others only in the exported file.
 - **A name that an edit took away gives the first clip,** with no message: the row of buttons shows which one plays.
 - **The choice is not in the program and not in a share link.** It is a place to look at, as the time of the clock is.
 - **The GLB of a page with sliders has the first clip alone.** The compiler makes the others when the reader asks.
+
+## `bounds(s)` is exact or an error (RULED 2026-12-31)
+
+`bounds(s)` gives the box of the denoted shape as a `box` solid. To use one size, select an edge of the box and take its length. There is no
+`width_of(s)`, because the box already has faces and edges with names.
+
+**It never estimates, and it reads no mesh.** A box that is a little wrong makes a part that nearly fits, with no message. A box from the
+mesh changes with the tessellation, and a value of the language does not. So each of the six sides has a proof, or `bounds` is an error
+that names the side and the repair. The proof is a support function with the points that reach it (`extent.rs`): a cut that leaves one
+of those points leaves the size.
+
+**An instance is as its shape builds it (derived).** `bounds(a)` reads the value that `a @ center`, `planar(…) on a` and `weld(a)` read, and
+that value is before a joint moves it, also when the joint has a `rest:` that is not 0. Two readings of one name would be worse than one.
+
+**A bent board or rod has a proof (derived 2027-01-01).** On a path in one plane the axes of a `bend` turn with the path, so the farthest
+point is at an end, at a joint of the path, or where the path is square to the direction (`bent_extent.rs`). A box or a `cyl` along X, with
+a cut, a `round` or a `∪` before the bend, has such a proof. A path in space does not: its axes come from the steps of the mesh.
+
+**A place reads the same box (derived 2027-01-01).** `@ center`, `about: center`, a face, a layout on a face and the next copy of a `chain`
+read the proven box. For a shape with no proof they read limits that can be too wide (`extent::place_box`), because these words had an
+answer for each shape before, and an error would refuse programs that are right. No model of the corpus moved by more than the last bits.

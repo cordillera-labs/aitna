@@ -179,6 +179,7 @@ eval__programs__duct_elbow.aitna ACCEPT
 eval__programs__edges_beside_bore_probe.aitna ACCEPT
 eval__programs__edges_probe.aitna ACCEPT
 eval__programs__emit_probe.aitna ACCEPT
+eval__programs__empty_boolean_probe.aitna ACCEPT
 eval__programs__escape_pod_hatch.aitna ACCEPT
 eval__programs__face_identity_probe.aitna ACCEPT
 eval__programs__faces_normal_probe.aitna ACCEPT

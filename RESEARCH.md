@@ -948,6 +948,27 @@ always gives the full-turn box about Z. Port the arm as written; a partial
 revolve gets the full-turn box in both implementations. When you add a Geo
 variant, add its `_geo_aabb` arm in the same change.
 
+### A `round` and a `bevel` add material, and a proof that they only remove is wrong (2027-01-01)
+
+`side(g, p)` of `extent.rs` took a point outside the sharp body as outside the rounded one. That is true at an outside edge. At an inside
+edge the operation makes a fill, so a small solid near the corner was inside the fill, and `bounds` kept its uncut box with no error. The
+fill is inside the hull of the body, and no point of it is farther from the walls than the width. `side` now takes the width off, except
+where `no_fill` shows that one convex solid alone is near. The extent of the rounded body itself was correct, because of the hull.
+
+### A whole circle leaves its seam two times (2027-01-01)
+
+`columns.rs` asks for the directions in which the borders leave a point, and probes the sectors between them. A circle is ONE piece, and it
+starts and ends at its seam. The search for the nearest parameter gave one of the two ends, so the seam had one direction and one sector, and
+the probe was on the tangent, outside. For a cut along Z each candidate is a seam, so the whole slab was lost, and `bounds` called a shape
+with a true inside empty. Random solids on PARALLEL axes did not find it, because their circles cross and a crossing is no seam. Solids on
+ONE axis do. When a test draws random places, give it the special places too.
+
+### The farthest point of an arc: each turn between its two angles counts (2027-01-01)
+
+`piece_stationary` looked for the farthest points of an arc in the five turns around the angle 0. The angles of an author have no limit:
+`sector(1, 20, 24)` has all its points in the turns after those. The function found none, so `bounds`, a `loft` and a chart took the two
+ends for the extent, with no error. It now takes the turns from the angles of the piece.
+
 ### The SCREW on-axis merge: a meridian edge on the axis has NO face
 
 The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
@@ -6133,7 +6154,7 @@ met three traps. Each one was a kernel divergence or a lost diagnostic.
   the exact centroid of `about: center`. `Env._geo_centroid` also feeds
   `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
   made the Python chart exact and the kernels diverged. The exact bounds are a
-  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  SEPARATE function (`_geo_aabb_x`, `_centre`; `geom::geo_aabb_x`),
   called only from the consumers of the first scope.
 - **A post-walk check in `sem.rs` must point at its statement.** The Rust
   `check_where_rest` called `self.err`, which takes the current span. That

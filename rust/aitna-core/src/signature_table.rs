@@ -232,6 +232,7 @@ pub(crate) static SLOT_SORTS: &[(&str, &str, char)] = &[
     ("bevel", "fillet", 'n'),
     ("bevel", "segments", 'n'),
     ("bevel", "cuts", 'n'),
+    ("bounds", "0", 's'),
     ("cap", "normal", 'v'),
     ("cap", "axis", 'v'),
     ("cap", "direction", 'v'),

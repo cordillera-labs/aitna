@@ -534,7 +534,7 @@ fn corners(pieces: &[Piece], r: f64, whole: bool) -> Result<Vec<Piece>, &'static
 /// The exact outline of one `loft` section under any transforms, or a sentence that
 /// says why it has none.
 pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
-    use crate::chart::{as_mat4, path_pts_to_v3, prim_rim_pieces};
+    use crate::geom::{as_mat4, path_pts_to_v3, prim_rim_pieces};
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
     loop {
@@ -766,7 +766,7 @@ pub(crate) fn rounded(geo: &Geo, whole: bool) -> Option<Section> {
     let mut mat = Mat4::IDENT;
     let mut base = geo;
     while let Geo::Xf { mat: m, child: Some(c), .. } = base {
-        mat = mat.matmul(&crate::chart::as_mat4(m));
+        mat = mat.matmul(&crate::geom::as_mat4(m));
         base = c;
     }
     let Geo::Bevel { width, child: Some(c), .. } = base else { return None };

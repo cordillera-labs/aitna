@@ -43,6 +43,7 @@ from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
 from . import bent as _bent
+from . import extent as _extent
 from . import arrange as _arrange
 from . import outline2 as _outline2
 from .. import exactnum as XN
@@ -1036,7 +1037,7 @@ class Env:
 
     def _ev_At(self, n: A.At):
         # derived anchors: `solid @ center`/`@ axis` measure the geometry → a Frame
-        # (pivot/axis that TRACKS build params — see _geo_centroid/_geo_axis).
+        # (pivot/axis that TRACKS build params — see _centre/_geo_axis).
         if isinstance(n.coord, A.Name) and n.coord.id in (
                 "center", "centre", "centroid", "axis"):
             base = self.eval(n.base)
@@ -1068,7 +1069,7 @@ class Env:
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
             z, one = self._sx(0), self._sx(1)
-            return self._make_frame(self._geo_centroid_x(base), (z, z, one))
+            return self._make_frame(self._centre(base), (z, z, one))
         base = self.eval(n.base)
         # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9); OR
         # `<mark> @ (linear/grid/ring/radial …)` — DISTRIBUTE it across the chart.
@@ -2545,26 +2546,23 @@ class Env:
             far = self._reach(geo.profile, (d[0], d[1], 0.0))
             return None if far is None else far + max(d[2] * geo.height, 0.0)
         if isinstance(geo, G.Revolve) and geo.axis == "z":
-            bb = self._geo_aabb(geo.profile, True)
+            bb = self._geo_aabb(geo.profile)
             # a meridian in the plane y = 0, on one side of the axis or on both
             if bb is not None and max(abs(bb[0][1]), abs(bb[1][1])) <= 1e-12:
                 return max(self._reach(geo.profile, (flat, 0.0, d[2])),
                            self._reach(geo.profile, (-flat, 0.0, d[2])))
-        return box(self._geo_aabb(geo, True))
+        return box(self._geo_aabb(geo))
 
-    def _geo_aabb(self, geo, close=False):
-        """With `close`, the bounds that `planar(normal: N) on <solid>` reads its face from: a
-        turned part gives its own extent and not the extent of its turned box, which is larger
-        (AF-463, `geom::face_aabb`). Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
-        union = both, diff = the minuend, INTERSECT = the interval intersection
-        (the result lies within BOTH operands — the old union over-approx put
-        `planar` faces on the larger operand's extent: a `sphere ∩ halfspace`
-        dome's base face landed on the cut-away pole, floating anything mated
-        to it off the surface), smin = both (the blend can bulge)."""
+    def _geo_aabb(self, geo):
+        """Bounds of a shape that can be too wide, or None for a shape with no measure. Each place
+        that reads a box calls `_place_box`. A turned part gives its own extent and not the extent
+        of its turned box (AF-463). An intersection has the bounds that both operands share: a
+        `sphere ∩ halfspace` dome has its base face at the cut. The Rust twin is
+        `geom::geo_aabb`."""
         if isinstance(geo, G.Prim):
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
-            if close and _turned(geo.mat.m):
+            if _turned(geo.mat.m):
                 m, lo, hi = geo.mat.m, [], []
                 for k in range(3):
                     row = m[4 * k:4 * k + 3]
@@ -2575,34 +2573,34 @@ class Env:
                     lo.append(m[4 * k + 3] - a)
                     hi.append(m[4 * k + 3] + b)
                 return (tuple(lo), tuple(hi))
-            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child, close))
+            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
         if _loft.is_rounded(geo):
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb(geo.child, close)
+            return self._geo_aabb(geo.child)
         if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
-            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it, close))
+            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
         if isinstance(geo, G.Op):
             if geo.op == "diff":
-                return self._geo_aabb(geo.a, close)
+                return self._geo_aabb(geo.a)
             if geo.op == "intersect":
-                return self._aabb_intersect(self._geo_aabb(geo.a, close),
-                                            self._geo_aabb(geo.b, close))
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+                return self._aabb_intersect(self._geo_aabb(geo.a),
+                                            self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Smin):
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.Loft):
             # a loft is skinned BETWEEN its two profiles → bounded by their union.
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
-            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
         if isinstance(geo, G.LoftN):
             # NOT the union of the sections: a smooth surface can bulge past them
             return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
-            pb = self._geo_aabb(geo.profile, close)
+            pb = self._geo_aabb(geo.profile)
             if pb is None: return None
             (x0, y0, _), (x1, y1, _) = pb
             h = geo.height
@@ -2610,7 +2608,7 @@ class Env:
         if isinstance(geo, G.Revolve):
             # solid of revolution about Z (the SCREW axis): radial extent = the
             # profile's max distance from Z, Z range = the profile's Z range.
-            pb = self._geo_aabb(geo.profile, close)
+            pb = self._geo_aabb(geo.profile)
             if pb is None: return None
             (x0, y0, z0), (x1, y1, z1) = pb
             r = max(abs(x0), abs(x1), abs(y0), abs(y1))
@@ -2627,12 +2625,12 @@ class Env:
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.Fill):
-            return self._geo_aabb(geo.child, close)
+            return self._geo_aabb(geo.child)
         if isinstance(geo, G.FrameSet):
             return self._pts_aabb([f.pos for f in geo.frames]) if geo.frames else None
         if isinstance(geo, list):
             bb = None
-            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it, close))
+            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it))
             return bb
         return None
 
@@ -2735,22 +2733,34 @@ class Env:
             return ((x0, y0, min(XN.ZERO, h)), (x1, y1, max(XN.ZERO, h)))
         return None
 
-    def _geo_centroid_x(self, geo):
-        """The EXACT centroid of exact bounds (ruling Q15) for the consumers of
-        the first scope (`about: center`, `solid @ center`), else the f64
-        `_geo_centroid`. Every other reader takes `_geo_centroid`."""
-        bb = self._geo_aabb_x(geo)
-        if bb is not None:
-            (x0, y0, z0), (x1, y1, z1) = bb
-            return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
-        return self._geo_centroid(geo)
+    def _place_box(self, geo):
+        """The box that a PLACE on a shape reads: `@ center`, `about: center`, a face, a layout on
+        a face and the next copy of a `chain`. It is the proven box. A shape with no proof has
+        limits that can be too wide (`_geo_aabb`), because a place has always an answer and
+        `bounds(s)` has not. The Rust twin is `extent::place_box`."""
+        try:
+            box = _extent.bounds(geo)
+        except _extent.No:
+            box = None
+        return box or self._geo_aabb(geo)
+
+    def _centre(self, geo):
+        """The middle of `_place_box`, as exact numbers where the box has them, and the origin for
+        a shape that has no measure."""
+        box = self._place_box(geo)
+        if box is None:
+            return (0.0, 0.0, 0.0)
+        size = max([0.0] + [b - a for a, b in zip(*box)])
+        x = self._geo_aabb_x(geo)
+        if x is not None and all(abs(float(e) - v) <= 1e-12 * size
+                                 for ex, vs in zip(x, box) for e, v in zip(ex, vs)):
+            box = x
+        return tuple((a + b) / 2 for a, b in zip(*box))
 
     def _geo_centroid(self, geo):
-        bb = self._geo_aabb(geo)
-        if bb is None:
-            return (0.0, 0.0, 0.0)
-        (x0, y0, z0), (x1, y1, z1) = bb
-        return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        """`_centre` as floats: a chart samples in floats."""
+        box = self._place_box(geo)
+        return (0.0, 0.0, 0.0) if box is None else tuple((a + b) / 2 for a, b in zip(*box))
 
     def _path_at(self, geo, pts, t):
         """(point, unit tangent) at arc-length fraction `t` along a path-like
@@ -3431,7 +3441,7 @@ class Env:
     def _face_rect(self, subj, normal):
         """(axis, sign, plane-coord, (u,v) in-plane axes, lo, hi) of subj's bounding
         face pointing along a cardinal `normal`, from the analytic AABB."""
-        bb = self._geo_aabb(subj)
+        bb = self._place_box(subj)
         if bb is None:
             return None
         lo, hi = list(bb[0]), list(bb[1])
@@ -3629,7 +3639,7 @@ class Env:
         """The pivot point p a rotation's `about:` names, or None (no `about:`).
         `origin` → (0,0,0); `center`/`centre` → the subject's OWN centroid at
         application time (the SAME AABB-centre `subj @ center` measures,
-        `_geo_centroid`); anything else evaluates as a point expression (`_v3`,
+        `_centre`); anything else evaluates as a point expression (`_v3`,
         so a Frame yields its origin). Ratified DECISIONS.md 2026-08-15."""
         ab = call.named.get("about")
         if ab is None:
@@ -3637,13 +3647,13 @@ class Env:
         if isinstance(ab, A.Name) and ab.id == "origin":
             return (0.0, 0.0, 0.0)
         if isinstance(ab, A.Name) and ab.id in ("center", "centre"):
-            # the SAME measurement `subj @ center` makes (`_geo_centroid`, the
+            # the SAME measurement `subj @ center` makes (`_centre`, the
             # AABB centre) — only a geometry value has one to measure.
             if isinstance(subj, (G.FrameSet, G.Frame, tuple, list)):
                 raise EvalError("`about: center` measures the piped subject's own "
                                 "centroid — this subject carries no geometry to "
                                 "measure; give an explicit point instead")
-            return self._geo_centroid_x(subj)
+            return self._centre(subj)
         return self._v3x(self.eval(ab))
 
     def _rot_about(self, subj, call, rmat, pivot=None):
@@ -3944,10 +3954,19 @@ class Env:
         for msg in _vocab.loft_arg_errors(npos, nlist, n.named):
             raise EvalError(f"E-ARG: {msg}")
 
+    def _refuse_flat_loft(self, secs: list):
+        """A loft of filled sections is a solid, so they must not all lie in one plane. A section
+        whose points only the mesh knows is not read."""
+        if _loft.capped(secs) and not any(_loft.is_empty(s) for s in secs):
+            got = [_hull.flat_points(s) for s in secs]
+            if None not in got and _hull.span([p for pts in got for p in pts])[0] < 3:
+                raise EvalError(f"E-ARG: {_vocab.FLAT_LOFT}")
+
     def _loft_through(self, n: A.Call, secs: list):
         """`loft([a, b, c, …])`. A list of two IS `loft(a, b)`."""
         self._check_loft_args(n, 1, len(secs))
         secs = [_seg_path(s) for s in secs]
+        self._refuse_flat_loft(secs)
         if len(secs) == 2:
             return G.Loft(secs[0], secs[1])
         try:
@@ -3963,7 +3982,9 @@ class Env:
         if len(n.pos) == 1 and isinstance(getattr(n.pos[0], "value", None), list):
             return self._loft_through(n, n.pos[0].value)      # `[a, b, c] |> loft()`
         self._check_loft_args(n, len(n.pos))
-        return G.Loft(_seg_path(self.eval(n.pos[0])), _seg_path(self.eval(n.pos[1])))
+        secs = [_seg_path(self.eval(p)) for p in n.pos]
+        self._refuse_flat_loft(secs)
+        return G.Loft(*secs)
 
     def _call_bridge(self, n: A.Call):
         return G.Bridge(self.eval(n.pos[0]), self.eval(n.pos[1]))
@@ -4045,7 +4066,7 @@ class Env:
             return (f"`faces from {frm.id}` found no `solid ∩ {frm.id}` / `solid ∖ "
                     f"{frm.id}` cut to mount on — the selector reads the cut face of the "
                     f"boolean this halfspace feeds")
-        aabb = self._geo_aabb(self.eval(host))
+        aabb = self._place_box(self.eval(host))
         if aabb is None:
             return None
         # ∩ keeps the +N side of the host → cut face outward = −N; `host ∖ cutter`
@@ -4112,6 +4133,42 @@ class Env:
             "Aitna has no subscripting — select by MEANING (`(∂ top) ∩ (∂ front)`, "
             "`faces(s, normal:…)`, `edges(s, direction:…)`) or vary an array copy "
             "by position with `of [a, b, …]`")
+
+    def _call_bounds(self, n: A.Call):
+        """`bounds(s)`: the exact box of a shape, or an error (`extent.py`)."""
+        g = self.eval(n.pos[0])
+        if isinstance(g, tuple) and g and g[0] == "segment":
+            g = G.Path([g[1], g[2]])
+        if not isinstance(g, G.GEO_TYPES):
+            raise EvalError("`bounds(s)` takes a shape")
+        what = _picks.text_of(n.pos[0]) or "…"
+        try:
+            box = _extent.bounds(g)
+        except _extent.No as no:
+            raise EvalError(_extent.refusal(what, no, self._before(n.pos[0], no.why)))
+        if box is None:
+            return g                    # the box of nothing is nothing
+        size = max([0.0] + [b - a for a, b in zip(*box)])
+        for k in range(3):
+            if box[1][k] - box[0][k] <= 1e-9 * size:
+                raise EvalError(_extent.flat(what, k))
+        # an exact value of the same place, where there is one
+        x = self._geo_aabb_x(g) or box
+        side = [tuple(e if abs(float(e) - v) <= 1e-12 * size else v for e, v in zip(ex, vs))
+                for ex, vs in zip(x, box)]
+        return self._prim("box", {"min": side[0], "max": side[1]})
+
+    def _before(self, e, why):
+        """The text of the shape that a cut or a bevel starts from, in the words of the author."""
+        node, _ = self.follow(e)
+        if why == "cut" and isinstance(node, A.Bin) and node.op in ("∖", "difference"):
+            return _picks.text_of(node.left)
+        if why == "bevel" and isinstance(node, A.Pipe):
+            return _picks.text_of(node.left)
+        if isinstance(node, A.Call) and node.pos and node.head in (
+                ("difference",) if why == "cut" else ("bevel", "round") if why == "bevel" else ()):
+            return _picks.text_of(node.pos[0])
+        return None
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])
@@ -5496,7 +5553,7 @@ class Env:
             recs.append(rec)
             total += self._copies(val)
             self._check_nested_copies("chain", total)
-            bb = self._geo_aabb(val)
+            bb = self._place_box(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
             stamp_mats.append(mat)

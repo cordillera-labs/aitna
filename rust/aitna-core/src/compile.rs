@@ -11035,7 +11035,7 @@ fn parts_aabb(parts: &[PartNode], mats: &[Mat4]) -> Result<Option<Aabb>, String>
     for p in parts {
         let geo: Geo =
             crate::geo::decode(&pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
-        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
+        bb = crate::geom::aabb_union(bb, crate::extent::place_box(&geo));
     }
     Ok(bb)
 }

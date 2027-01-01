@@ -51,7 +51,7 @@ fn about_point_equals_the_manual_pre_centering_idiom() {
 #[test]
 fn about_center_measures_the_subjects_own_centroid() {
     // cube(0.2) |> move((0.4,0,0)) centres at (0.4, 0, 0) — the same AABB
-    // centre `subj @ center` measures (`geom::geo_centroid`).
+    // centre `subj @ center` measures (`extent::centre`).
     let a = part(
         "t = shape { part p = cube(0.2) |> move((0.4, 0, 0)) \
          |> rotz(0.3, about: center) }",

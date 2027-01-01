@@ -140,7 +140,7 @@ mod seek;
 use self::seek::{Seeker, Space};
 use super::coverage::{Motion, NotRun, Reason};
 use super::{
-    aabb, cross, dist, dot, inside, obj_name, overlap_depth, point_tri_closest, seg_crosses_tri, solid_of, sub,
+    aabb, cross, dist, dot, inside, nearest_on_triangle, obj_name, overlap_depth, seg_crosses_tri, solid_of, sub,
     tri_of, Advisory, Bvh, BvhNode, Island, Tier,
 };
 
@@ -1023,6 +1023,16 @@ fn true_depth_over(a: &Island, b: &Island, floor: f64, slack: f64) -> f64 {
         }
         best = next;
     }
+}
+
+/// The depth of the deepest point that two solids share, as `W-CLASH` has it: the greater of its distances
+/// to the two surfaces. The search stops within a thousandth of the smaller solid, because two flat
+/// faces have one depth over a whole area, and its exact value takes minutes.
+pub(super) fn depth_shared(a: &Island, b: &Island) -> Option<f64> {
+    let tiny = 1e-3 * dist(a.lo, a.hi).min(dist(b.lo, b.hi));
+    let d = depth(a, b, &Mat4::IDENT, 0.0, true, &mut 0);
+    let d = true_depth_over(a, b, d, tiny);
+    (d > 0.0).then_some(d)
 }
 
 /// The models of the plan, their meshes, and the parts that do not build. A mesh is

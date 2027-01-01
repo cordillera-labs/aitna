@@ -415,6 +415,18 @@ def substances(r):
 
 
 @form
+def fitted(r):
+    """The box of a shape, as geometry, as a host, and with one of its edges. The shapes have an exact box."""
+    whole = turn(r, [S.prim(r), f"({S.edged(r)} ∪ {S.prim(r)})", f"group([{S.prim(r)}, {S.edged(r)}])",
+                     f"linear({r.randint(2, 4)}, (0.6, 0, 0)) of {{ {S.prim(r)} }}", "(cube(1) ∖ cyl(0.2, 2))"])
+    return [], [f"let fit_a = {whole} |> {_far(r)}", "let fit_box: Solid = bounds(fit_a)",
+                "let fit_top: Surface = planar(normal: (0, 0, 1)) on fit_box",
+                "let fit_side: Surface = planar(normal: (1, 0, 0)) on fit_box",
+                "part fit_b = fit_box", "part fit_c = cyl(0.05, 0.2)", "attach fit_c to:(fit_top @ center)",
+                "part fit_d = sweep(disc(0.01)) along ((∂ fit_top) ∩ (∂ fit_side))"]
+
+
+@form
 def running_light(r):
     """A band of light that goes along a wire, with a colour that a param drives."""
     return [], ["param lgt_t: ratio in 0..1 = 0", f"part lgt_a = sweep(disc(0.02)) along {S.path(r)} |> {_far(r)}",

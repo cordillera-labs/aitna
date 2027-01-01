@@ -11340,9 +11340,9 @@ m.span,
                     [Expr { kind: ExprKind::List(items), .. }] => Some(items.as_slice()),
                     _ => None,
                 };
-                for msg in loft_arg_errors(pos.len(), list.map(<[Expr]>::len), named) {
-                    self.err("E-ARG", msg);
-                }
+                let wrong = loft_arg_errors(pos.len(), list.map(<[Expr]>::len), named);
+                let legal = wrong.is_empty();
+                wrong.into_iter().for_each(|msg| self.err("E-ARG", msg));
                 let secs = list.unwrap_or(pos);
                 let ts: Vec<Type> = secs.iter().map(|p| self.infer(p)).collect();
                 self.infer_named_and_clauses(named, clauses, &[]);
@@ -11379,6 +11379,10 @@ m.span,
                     );
                     t(SURFACE, &[ONESIDED, EDGES])
                 } else if ts.len() >= 2 && ts.iter().all(|x| x.sort == SURFACE) {
+                    let at: Option<Vec<f64>> = secs.iter().map(section_height).collect();
+                    if legal && at.is_some_and(|at| at.iter().all(|z| *z == at[0])) {
+                        self.err("E-ARG", crate::signatures::FLAT_LOFT.into());
+                    }
                     t(SOLID, &[EDGES])
                 } else if ts.iter().any(|x| x.sort == ANY || x.sort == crate::types::EMPTY)
                     && !ts.iter().any(|x| x.sort == PATH)
@@ -11658,6 +11662,9 @@ m.span,
             }
             "bounds" => {
                 self.parg(pos, 0);
+                if pos.first().is_some_and(|e| self.has_no_inside(e)) {
+                    self.err("E-SORT", "`bounds` takes a solid: a flat shape or a path has no inside. Give it a thickness first: `bounds(s |> extrude(0.01))`, or `sweep(disc(0.001)) along p` for a path".into());
+                }
                 t(SOLID, &[FACES, EDGES])
             }
             "smoothmin" => {
@@ -12252,6 +12259,34 @@ node.span,
                 !matches!(sort.as_str(), "Group" | "Empty" | "Any")
             }
         }
+    }
+
+    /// Is `e` a flat shape, a path, or a group of these alone (`_has_no_inside`)? The type of a group in
+    /// the text has the sort of its first item only, so this reads the items.
+    fn has_no_inside(&mut self, e: &Expr) -> bool {
+        let mut n = self.written(e, false);
+        while let ExprKind::Pipe(left, _) = &n.kind {
+            let t = self.infer_quiet(&n);
+            if t.sort != GROUP || t.has(UNIFORM) {
+                break;
+            }
+            n = self.written(left, false);
+        }
+        if let ExprKind::Call { head, pos, .. } = &n.kind {
+            if matches!(&head.kind, ExprKind::Name(h) if h == "group") {
+                let items = match pos.as_slice() {
+                    [Expr { kind: ExprKind::List(items), .. }] => items,
+                    items => items,
+                };
+                return !items.is_empty() && items.iter().all(|x| self.has_no_inside(x));
+            }
+        }
+        let t = self.infer_quiet(&n);
+        let t = match &t.elem {
+            Some(elem) if t.sort == GROUP && t.has(UNIFORM) => (**elem).clone(),
+            _ => t,
+        };
+        t.sort == SURFACE || t.sort == PATH
     }
 
     fn weld_operand_types(&mut self, pos: &[Expr]) -> Vec<Type> {
@@ -16089,6 +16124,32 @@ pub(crate) fn pyg(x: f64) -> String {
     }
 }
 
+/// The z of a flat shape that lies parallel to the XY plane, when the source shows it as a
+/// constant (`checker.py::_section_height`). `None` for each other expression: the build decides.
+fn section_height(e: &Expr) -> Option<f64> {
+    fn word(head: &Expr) -> &str {
+        if let ExprKind::Name(w) = &head.kind { w } else { "" }
+    }
+    match &e.kind {
+        ExprKind::Call { head, .. } => {
+            let flat = ["polygon", "disc", "quad", "square", "ngon", "annulus", "sector"];
+            flat.contains(&word(head)).then_some(0.0)
+        }
+        ExprKind::Pipe(left, right) => {
+            let z = section_height(left)?;
+            let ExprKind::Call { head, pos, named } = &right.kind else { return None };
+            let [arg] = &pos[..] else { return None };
+            match (word(head), &arg.kind) {
+                _ if !named.is_empty() => None,
+                ("move", ExprKind::Vec(v)) if v.len() == 3 => Some(z + const_expr(&v[2])?),
+                ("rotz" | "round", _) => Some(z),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// In the text of [`Sem::bare_fn`].
 const BARE_FN: &str = "so its name alone is no value";
 
@@ -17805,9 +17866,9 @@ mod tests {
             assert_eq!(codes(src), vec!["E-ARG"], "{src}");
         }
         for src in [
-            "d = disc(1) |> loft(disc(2))",
-            "d = loft(disc(1), disc(2), ruled: true)",
-            "d = loft([disc(1), disc(2)])",
+            "d = disc(1) |> loft(disc(2) |> move((0, 0, 1)))",
+            "d = loft(disc(1), disc(2) |> move((0, 0, 1)), ruled: true)",
+            "d = loft([disc(1), disc(2) |> move((0, 0, 1))])",
             "d = loft([disc(1), circle(2), disc(3)], ruled: false)",
         ] {
             assert_eq!(codes(src), Vec::<&str>::new(), "{src}");
