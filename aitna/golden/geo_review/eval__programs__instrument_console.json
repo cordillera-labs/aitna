@@ -11,7 +11,7 @@
     "key_grid_top_right",
     "panel_body"
   ],
-  "pieces": 3,
+  "pieces": 2,
   "rel": "aitna/eval/programs/instrument_console.aitna",
   "shape": "instrument_console",
   "tier": "standard"
