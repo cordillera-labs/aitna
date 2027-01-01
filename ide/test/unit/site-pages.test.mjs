@@ -18,8 +18,8 @@ test("a gallery that stands alone links to its index and to the repository", () 
 
 test("a gallery in a larger site has the way home, to the index and to the editor", () => {
   const part = { ...site, home: "/", editor: "https://editor.example/" };
-  assert.deepEqual(links(indexPage(part)), ["/", "https://code.example/r", "https://editor.example/"]);
-  assert.deepEqual(links(modelPage(part, model)), ["/", "../", "https://code.example/r", "https://editor.example/"]);
+  assert.deepEqual(links(indexPage(part)), ["/", "https://editor.example/", "https://code.example/r"]);
+  assert.deepEqual(links(modelPage(part, model)), ["/", "../", "https://editor.example/", "https://code.example/r"]);
   assert.deepEqual(links(notFoundPage(part))[1], "/aitna/");
 });
 
