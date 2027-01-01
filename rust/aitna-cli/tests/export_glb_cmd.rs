@@ -1563,6 +1563,75 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// `--texture-memory` is for all pictures of the file. A pattern that repeats along a surface keeps its
+/// size, and the solid patterns share the rest.
+#[test]
+fn the_texture_memory_counts_each_picture_of_the_file() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-memory", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("three.aitna");
+    std::fs::write(
+        &source,
+        "let fine: Material = material(base_colour: texture(pattern: checker, pitch: 0.011, colours: [(0, 0, 0), (1, 1, 1)]))
+         let mild: Material = material(roughness: 0.3 + 0.4 * pattern(noise, pitch: 0.05))
+         let cloth: Material = material(base_colour: 0.5 * pattern(noise, scale: 30))
+         three = shape {
+           part a = cube((1, 1, 0.02))
+           part b = cube((1, 1, 0.02)) |> move((0, 0, 0.2))
+           part c = cyl(0.3, 0.8) |> move((1, 0, 0))
+           finish a with: fine
+           finish b with: mild
+           finish (cylindrical on c) with: cloth uv: chart
+         }",
+    )
+    .unwrap();
+    let glb = dir.join("three.glb");
+    let export = |memory: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_aitna"));
+        let out = command
+            .args(["export", "glb"])
+            .arg(&source)
+            .arg("-o")
+            .arg(&glb)
+            .args(["--texture-memory", memory])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let buf = std::fs::read(&glb).unwrap();
+        let (doc, bin) = glb_json(&buf);
+        let side = |at: usize| u64::from(u32::from_be_bytes(buf[at..at + 4].try_into().unwrap()));
+        let bytes = |image: &serde_json::Value| {
+            let view = &doc["bufferViews"][image["bufferView"].as_u64().unwrap() as usize];
+            let at = bin + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+            side(at + 16) * side(at + 20) * 16 / 3
+        };
+        let images = doc["images"].as_array().unwrap();
+        (
+            images.iter().map(bytes).sum::<u64>(),
+            String::from_utf8(out.stdout).unwrap(),
+        )
+    };
+    for mb in [32, 16, 8] {
+        let (all, said) = export(&format!("{mb}MB"));
+        assert!(all <= mb << 20, "{mb} MB: {all} bytes\n{said}");
+        assert!(said.contains("are images and repeating patterns"), "{said}");
+    }
+    // the cloth alone needs more than this
+    let (all, said) = export("1MB");
+    assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
+    // also with no solid pattern in the model
+    let text = std::fs::read_to_string(&source).unwrap();
+    std::fs::write(
+        &source,
+        text.replace("finish a with: fine", "")
+            .replace("finish b with: mild", ""),
+    )
+    .unwrap();
+    let (all, said) = export("1MB");
+    assert!(all > 1 << 20 && said.contains("alone need more"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// `--texture-size` is exact, for all materials or for one, and the choices that fight it are errors.
 #[test]
 fn a_stated_texture_size_is_the_size_of_the_picture() {
@@ -1660,6 +1729,16 @@ fn a_stated_texture_size_is_the_size_of_the_picture() {
         assert_eq!(made[1].1, 512, "{rest:?}");
         assert_ne!(made[0].1, 512, "{rest:?}");
     }
+    // a budget for all: the fine noise is worth more, so the coarse one goes down first
+    let memory = |mb: &str| widths(&["--texture-memory", mb, "--merge", "none"]);
+    assert_eq!(memory("128MB"), widths(&["--merge", "none"]));
+    let small = memory("2MB");
+    assert!(
+        small[0].1 >= small[1].1 && small[1].1 < memory("128MB")[1].1,
+        "{small:?}"
+    );
+    let (ok, _) = export(&["--texture-memory", "1MB", "--texture-size", "fine=1024"]);
+    assert!(ok, "an exact size counts, and stays");
     for (args, says) in [
         (
             &["--texture-size", "corse=512"][..],
@@ -1679,6 +1758,11 @@ fn a_stated_texture_size_is_the_size_of_the_picture() {
         (
             &["--texture-size", "fine=2048", "--max-texture-size", "1024"],
             "above --max-texture-size 1024",
+        ),
+        (&["--texture-memory", "64"], "a number with its unit"),
+        (
+            &["--texture-memory", "64MB", "--texture-size", "512"],
+            "nothing to choose",
         ),
         (
             &["--texel-size", "1mm", "--max-texture-size", "1024"],
