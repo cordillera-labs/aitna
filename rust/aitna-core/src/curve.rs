@@ -583,6 +583,16 @@ pub fn pullback(mat: &Mat4, n: Vec3) -> (Vec3, f64) {
 pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
     let f = |t: f64| dot(n, piece_point(pc, t)) + offset;
     let mut cands = vec![0.0_f64, 1.0_f64];
+    cands.extend(piece_stationary(pc, n));
+    let vals: Vec<f64> = cands.into_iter().map(f).collect();
+    let lo = vals.iter().cloned().fold(f64::INFINITY, f64::min);
+    let hi = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    (lo, hi)
+}
+
+/// The `t` inside `(0, 1)` where `n·p(t)` is stationary.
+pub fn piece_stationary(pc: &Piece, n: Vec3) -> Vec<f64> {
+    let mut cands = Vec::new();
     match pc {
         Piece::Arc { radius, a0, a1, u, v, .. } => {
             // f(θ) = n·c + radius·((n·u)·cos θ + (n·v)·sin θ) = C + R·cos(θ − φ)
@@ -592,7 +602,11 @@ pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
                 let phi = libm::atan2(cv, cu);
                 let span = a1 - a0;
                 if span != 0.0 {
-                    for kk in -2..=2 {
+                    // each turn that the piece has. More than eight turns only repeat the points
+                    let turn = 2.0 * std::f64::consts::PI;
+                    let first = ((a0.min(*a1) - phi) / turn).floor() as i64 - 1;
+                    let last = (((a0.max(*a1) - phi) / turn).ceil() as i64).min(first + 9);
+                    for kk in first..=last {
                         for base in [phi, phi + std::f64::consts::PI] {
                             let th = base + (kk as f64) * 2.0 * std::f64::consts::PI;
                             let tt = (th - a0) / span;
@@ -631,10 +645,7 @@ pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
         }
         Piece::Line { .. } => {}
     }
-    let vals: Vec<f64> = cands.into_iter().map(f).collect();
-    let lo = vals.iter().cloned().fold(f64::INFINITY, f64::min);
-    let hi = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    (lo, hi)
+    cands
 }
 
 /// Roots of `a·t² + b·t + c` that lie strictly inside `(0, 1)`, in a fixed

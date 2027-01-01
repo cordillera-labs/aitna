@@ -11658,6 +11658,9 @@ m.span,
             }
             "bounds" => {
                 self.parg(pos, 0);
+                if pos.first().is_some_and(|e| self.has_no_inside(e)) {
+                    self.err("E-SORT", "`bounds` takes a solid: a flat shape or a path has no inside. Give it a thickness first: `bounds(s |> extrude(0.01))`, or `sweep(disc(0.001)) along p` for a path".into());
+                }
                 t(SOLID, &[FACES, EDGES])
             }
             "smoothmin" => {
@@ -12252,6 +12255,34 @@ node.span,
                 !matches!(sort.as_str(), "Group" | "Empty" | "Any")
             }
         }
+    }
+
+    /// Is `e` a flat shape, a path, or a group of these alone (`_has_no_inside`)? The type of a group in
+    /// the text has the sort of its first item only, so this reads the items.
+    fn has_no_inside(&mut self, e: &Expr) -> bool {
+        let mut n = self.written(e, false);
+        while let ExprKind::Pipe(left, _) = &n.kind {
+            let t = self.infer_quiet(&n);
+            if t.sort != GROUP || t.has(UNIFORM) {
+                break;
+            }
+            n = self.written(left, false);
+        }
+        if let ExprKind::Call { head, pos, .. } = &n.kind {
+            if matches!(&head.kind, ExprKind::Name(h) if h == "group") {
+                let items = match pos.as_slice() {
+                    [Expr { kind: ExprKind::List(items), .. }] => items,
+                    items => items,
+                };
+                return !items.is_empty() && items.iter().all(|x| self.has_no_inside(x));
+            }
+        }
+        let t = self.infer_quiet(&n);
+        let t = match &t.elem {
+            Some(elem) if t.sort == GROUP && t.has(UNIFORM) => (**elem).clone(),
+            _ => t,
+        };
+        t.sort == SURFACE || t.sort == PATH
     }
 
     fn weld_operand_types(&mut self, pos: &[Expr]) -> Vec<Type> {

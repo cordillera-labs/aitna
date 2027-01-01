@@ -5836,10 +5836,10 @@ order were `E-CAP`. `smoothmin(sphere(1), quad(1, 1), k: 0.2)` passed too, and a
 
 **Kind:** accepted and not built, loud · found with the laws of the field algebra (2026-12-29)
 
-**STATUS — `mesh` and `field` FIXED (2026-12-29), `bounds` OPEN.** `mesh(s)` is `E-UNBUILT`, as
+**STATUS — FIXED: `mesh` and `field` (2026-12-29), `bounds` (2026-12-31).** `mesh(s)` is `E-UNBUILT`, as
 `superfrustum` is, and a `let mesh = …` stays legal. `field(s)` is retired (`E-NAME`): it added a tag, and
-each solid has what the tag said. `bounds(g)` has the same defect: the checkers accept it, and no kernel builds it. The
-cheatsheet recommends it as an anchor.
+each solid has what the tag said. `bounds(g)` had the same defect, and
+both kernels build it now (DECISIONS, \"`bounds(s)` is exact or an error\").
 
 ---
 
@@ -9404,6 +9404,15 @@ mount on it is not.
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
 
+## AF-506 — a boolean with an empty boolean gave the other shape
+
+**Kind:** silent wrong model, Rust kernel · found by a random law for `bounds` · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).** `(cube(1) ∩ far) ∩ cube(0.5)`, where `far` does not touch the cube, gave `cube(0.5)`. So did
+`(cube(1) ∩ far) ∖ cube(0.5)`. Blender gives nothing for both, as the laws `∅ ∩ x = ∅` and `∅ ∖ x = ∅` say. AF-224 fixed the laws for an
+`∅` that the evaluator can see. An `∅` that a boolean leaves exists only in the mesh, and `realize` returned the operand that had one.
+`empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.
+
 ## AF-496 — two animated params of one joint: only one of them moves it
 
 **Kind:** a wrong motion with no message · both kernels, the export · 2026-12-31
@@ -9645,6 +9654,7 @@ over itself". The circle of 0.13 touches each side of the triangle, so the regio
 corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
@@ -9691,3 +9701,10 @@ and "a `sweep` denotes the region that its profile covers" asks for one.
 
 **Proposed fix.** Stretch the section at a corner by `1 / cos(θ/2)` in the direction of the turn. The factor is 1 on a straight rail, and on a
 sampled curve it differs from 1 by less than the error of the sampling. It changes the look of each sweep along a `polyline` with a sharp corner.
+
+## AF-508 — the checker took `fuse` of two solids for a flat shape
+
+**Kind:** false refusal, both checkers · found by the law BOX of `generative_mesh_laws` · 2027-01-01
+
+**STATUS — FIXED (2027-01-01).** `fuse([sphere(0.5), cube(1)]) ∪ cube(1)` was E-SORT, "mixes a Surface and a Solid". Both kernels build `fuse` as
+`weld`, so the two words have one rule in the checkers now.

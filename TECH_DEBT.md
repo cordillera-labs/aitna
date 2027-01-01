@@ -7,6 +7,19 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `bounds(s)` refuses shapes that have an exact box
+
+On the 3,502 parts of the corpus, `bounds` proves 3,126 boxes and refuses 376. The refusals:
+
+- **93 bevels** that take the outermost edge: a bevelled hexagonal prism, or a bevelled box that is turned.
+- **131 cuts and intersections**, nearly all with a smooth `loft` or a sphere in them. Solids that stand on one axis have an exact
+  answer (`columns.rs`), and so has each boolean that leaves one of the farthest points.
+- **54 smooth lofts, 28 `thicken` of a curved sheet, 38 sweeps** (a profile that is not round along a curve, or `edges(…)` as the rail),
+  and 32 others: `fracture`, a flat `offset`, `smoothmin` inside its `k`, `shell` of more than one primitive, `bridge`.
+
+**Exit**, by gain: the chamfer of a straight edge between two planes, whose new corners are known; then a smooth `loft`, whose patches are
+polynomials, so its extremes are roots.
+
 ## `aitna measure` lists the seats of the outer shape only
 
 An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The

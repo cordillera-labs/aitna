@@ -9450,7 +9450,9 @@ class Checker:
         if h == "bounds":
             # axis-aligned bounding box of a Group/shape → a box Solid (a fit/extent
             # handle; select faces/`@ center` off it for animation anchors). (§3.5)
-            t = parg(0)
+            parg(0)
+            if e.pos and self._has_no_inside(e.pos[0]):
+                self.err("E-SORT", "`bounds` takes a solid: a flat shape or a path has no inside. Give it a thickness first: `bounds(s |> extrude(0.01))`, or `sweep(disc(0.001)) along p` for a path", e)
             return T(SOLID, FACES, EDGES)
 
         # boolean keyword forms
@@ -9776,6 +9778,23 @@ class Checker:
         # the second operand of `bevel` and `round` is a size or an edge selector
         if second is not None and second.sort in NUMERIC and {"radius", "fillet"} & set(e.named):
             self.err("E-ARG", vocab.two_sizes(e.head), e)
+
+    def _has_no_inside(self, n) -> bool:
+        """Is `n` a flat shape, a path, or a group of these alone? The type of a group in the text has the
+        sort of its first item only, so this reads the items."""
+        n = self._written(n)
+        while isinstance(n, A.Pipe):
+            t = self._infer_quiet(n)
+            if t.sort != GROUP or t.has(UNIFORM):
+                break
+            n = self._written(n.left)
+        if isinstance(n, A.Call) and n.head == "group":
+            items = n.pos[0].items if len(n.pos) == 1 and isinstance(n.pos[0], A.ListLit) else n.pos
+            return bool(items) and all(self._has_no_inside(x) for x in items)
+        t = self._infer_quiet(n)
+        if t.sort == GROUP and t.has(UNIFORM) and t.elem is not None:
+            t = t.elem
+        return t.sort in (SURFACE, PATH)
 
     def _weld_operands(self, e: A.Call):
         """Element Types a `weld` folds: from a list literal (`weld [a,b]`, items

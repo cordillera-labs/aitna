@@ -507,7 +507,7 @@ SLOT_SORTS = {
     "move": "0:m 1:v", "scale": "0:m 1:w", "align": "0:m", "rotate": "0:m 1:n 2:v about:v",
     **{h: "0:m 1:n about:v" for h in ("rotx", "roty", "rotz")},
     "weld": "fillet:n", "fuse": "fillet:n", "smoothmin": "0:s 1:s k:n", "group": "0:g",
-    "sweep": "along:r", "fill": "0:r", "polygon": "0:l", "section": "0:s 1:f", "offset": "0:s 1:n distance:n",
+    "sweep": "along:r", "fill": "0:r", "polygon": "0:l", "section": "0:s 1:f", "bounds": "0:s", "offset": "0:s 1:n distance:n",
     "round": "0:s radius:n fillet:n", "bevel": "0:s radius:n fillet:n segments:n cuts:n",
     "point": "0:v", "segment": "0:v 1:v", "arc": "0:v center:v",
     "elbow": "from:v via:v to:v fillet:n", "frame": "0:v origin:v normal:v up:v",

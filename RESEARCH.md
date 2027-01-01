@@ -948,6 +948,19 @@ always gives the full-turn box about Z. Port the arm as written; a partial
 revolve gets the full-turn box in both implementations. When you add a Geo
 variant, add its `_geo_aabb` arm in the same change.
 
+### A `round` and a `bevel` add material, and a proof that they only remove is wrong (2027-01-01)
+
+`side(g, p)` of `extent.rs` took a point outside the sharp body as outside the rounded one. That is true at an outside edge. At an inside
+edge the operation makes a fill, so a small solid near the corner was inside the fill, and `bounds` kept its uncut box with no error. The
+fill is inside the hull of the body, and no point of it is farther from the walls than the width. `side` now takes the width off, except
+where `no_fill` shows that one convex solid alone is near. The extent of the rounded body itself was correct, because of the hull.
+
+### The farthest point of an arc: each turn between its two angles counts (2027-01-01)
+
+`piece_stationary` looked for the farthest points of an arc in the five turns around the angle 0. The angles of an author have no limit:
+`sector(1, 20, 24)` has all its points in the turns after those. The function found none, so `bounds`, a `loft` and a chart took the two
+ends for the extent, with no error. It now takes the turns from the angles of the piece.
+
 ### The SCREW on-axis merge: a meridian edge on the axis has NO face
 
 The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
