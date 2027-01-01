@@ -411,6 +411,13 @@ key: it loads the list of models of the provider. The model at the top of the ch
 models of all connections, and one click changes the model, or the connection and the model. Each list stays in
 memory. No request for a list goes out before somebody opens the wizard or that button.
 
+**What a model takes.** Each row of a list says `images`, `text only` or `images: not stated`, and the other inputs (audio,
+video, files). The button **sees images** keeps the models that take images, because the agent looks at pictures of its
+work. Anthropic, OpenRouter, Mistral, DeepSeek and Hugging Face say it in their lists. The editor asks Ollama, LM Studio
+and xAI at a second address. The other providers say nothing, so `src/agent/sight.js` holds a short table from their
+documentation. The word of a provider wins over the table. A model in use that takes no images has the mark `text only`
+at the top of the chat.
+
 | provider | where the requests go |
 |---|---|
 | Anthropic | `api.anthropic.com` |

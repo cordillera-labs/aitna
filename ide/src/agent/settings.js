@@ -9,6 +9,7 @@
  *
  * The functions take the storage object, so the unit test drives them without a browser.
  */
+import { knownSight } from "./sight.js";
 import { cleanAddress, rowAt, rowOf } from "./catalog.js";
 import { currentAnthropicModel, ANTHROPIC_MODELS } from "./prices.js";
 
@@ -35,12 +36,15 @@ export function isPriced(connection) {
 /** What a person can see of a key: its last four characters. */
 export const maskKey = (key) => (key ? `•••• ${key.length > 8 ? key.slice(-4) : ""}`.trim() : "");
 
+/** Does a model take images: what its list said, or what the editor knows, or null. */
+export const sight = (said, id) => (typeof said === "boolean" ? said : knownSight(id));
+
 function readConnection(saved) {
   if (!saved || typeof saved !== "object" || !saved.id) return null;
   const remember = saved.remember === true;
   return { id: String(saved.id), provider: text(saved.provider) || "custom", name: text(saved.name) || rowOf(saved.provider).name,
     baseUrl: cleanAddress(saved.baseUrl), model: text(saved.model), modelName: text(saved.modelName),
-    sees: saved.sees === false ? false : null, remember, apiKey: remember ? text(saved.apiKey) : "" };
+    sees: sight(saved.sees, text(saved.model)), remember, apiKey: remember ? text(saved.apiKey) : "" };
 }
 
 /** The record of an editor from before the list of connections becomes one connection. */
@@ -135,7 +139,7 @@ export function createConnections({ storage, changed = () => {} }) {
     /** Use a connection, with another of its models when `model` is there. */
     use(id, model) {
       change(({ connections }) => ({ current: id, connections: model
-        ? mapOne(connections, id, (c) => ({ ...c, model: model.id, modelName: model.name || "", sees: model.sees === false ? false : null })) : connections }));
+        ? mapOne(connections, id, (c) => ({ ...c, model: model.id, modelName: model.name || "", sees: sight(model.sees, model.id) })) : connections }));
     },
     setLimits({ maxToolCalls, hardStopUsd }) {
       change(() => ({ maxToolCalls: Math.round(limit(maxToolCalls, 1, LIMITS.maxToolCalls)), hardStopUsd: limit(hardStopUsd, 0, LIMITS.hardStopUsd) }));

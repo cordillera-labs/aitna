@@ -211,6 +211,41 @@ test("the picker changes the model and the connection with one pick, and loads t
   assert.equal((await stored(page)).includes("test-key-claude-8888"), false);
 });
 
+test("each model shows if it takes images, a filter keeps those that do, and the chat names one that does not", TIMEOUT, async (t) => {
+  const tools = { supported_parameters: ["tools"] };
+  const page = await open(t, { lists: { "openrouter.ai": [
+    { id: "a/all", name: "All", ...tools, architecture: { input_modalities: ["text", "image", "file", "audio"] } },
+    { id: "b/words", name: "Words", ...tools, architecture: { input_modalities: ["text"] } },
+    { id: "c/silent", name: "Silent", ...tools }] } });
+  await openWizard(page, "openrouter");
+  await page.fill("#connect-key", KEY);
+  await nextStep(page);
+  await atStep(page, "Model");
+  const facts = (place) => page.$$eval(`${place} .models-row`, (all) => all.map((n) => [n.querySelector("b").textContent, n.querySelector(".models-facts")?.innerText.replace(/\s+/g, " ")]));
+  assert.deepEqual(await facts(".connect-body"), [["All", "images audio · files"], ["Words", "text only"], ["Silent", "images: not stated"]]);
+  await page.click('.connect-body .models-row:has(b:text-is("Silent"))');
+  await page.locator(".connect-note", { hasText: "does not say if this model takes images" }).waitFor();
+  await page.click('.connect-body .models-row:has(b:text-is("Words"))');
+  await page.locator(".connect-note", { hasText: "This model takes no images" }).waitFor();
+  await shot(page, "desktop-images-wizard");
+  await nextStep(page);
+  await atStep(page, "Name");
+  await nextStep(page);
+  await wizardClosed(page);
+  await page.click(".conn-done");
+  assert.match(await page.innerText("#chat-conn"), /Words\s*OpenRouter\s*text only/);
+  await page.click("#chat-conn");
+  await page.waitForFunction(() => document.querySelectorAll("#chat-picker .models-row").length === 3);
+  await shot(page, "desktop-images-picker");
+  await page.click("#chat-picker .models-only");
+  assert.equal(await page.evaluate(() => document.activeElement.classList.contains("models-search")), true);
+  assert.deepEqual(await facts("#chat-picker"), [["All", "images audio · files"]]);
+  await shot(page, "desktop-images-filter");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#chat-picker", { state: "hidden" });
+  assert.doesNotMatch(await page.innerText("#chat-conn"), /text only/);
+});
+
 test("the record of an older editor is one connection, and its key works", TIMEOUT, async (t) => {
   const page = await open(t, { record: { connector: "openrouter", model: "anthropic/claude-sonnet-5.6", baseUrl: "", apiKey: KEY, remember: true, maxToolCalls: 7, hardStopUsd: 2 } });
   assert.match(await page.innerText("#chat-conn"), /anthropic\/claude-sonnet-5\.6\s*OpenRouter/);

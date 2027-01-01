@@ -310,9 +310,9 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   function syncConnection() {
     settings = links.settings();
     connLabel.replaceChildren();
-    if (settings.ready) connLabel.append(el("b", null, modelName()), el("span", null, settings.name));
+    if (settings.ready) connLabel.append(el("b", null, modelName()), el("span", null, settings.name), ...(settings.sees === false ? [el("em", null, "text only")] : []));
     else connLabel.append(el("b", null, "— agent not connected —"));
-    connLabel.title = settings.ready ? `${settings.model} · ${settings.name}. Choose another model` : "connect a model";
+    connLabel.title = settings.ready ? `${settings.model} · ${settings.name}. ${settings.sees === false ? "It takes no images, so the agent cannot look at the design. " : ""}Choose another model` : "connect a model";
     connLabel.classList.toggle("dim", !settings.ready);
     settingsBtn.textContent = settings.ready ? "settings" : "connect";
     const usd = budget.usd + ideasSpent();

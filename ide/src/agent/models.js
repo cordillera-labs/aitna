@@ -6,8 +6,9 @@
 import { anthropicHeaders, withoutKey } from "./providers.js";
 import { ANTHROPIC_MODELS } from "./prices.js";
 import { aboutKey, innerMessage } from "./trouble.js";
+import { knownSight } from "./sight.js";
 
-const WAIT_MS = 20_000, MOST_PAGES = 10;
+const WAIT_MS = 20_000, MOST_PAGES = 10, MOST_SHOWN = 60;
 
 /**
  * Names of models that do not chat, for a list that states nothing about its models: embeddings, speech, pictures,
@@ -27,7 +28,13 @@ const some = (list, word) => (Array.isArray(list) ? list.includes(word) : null);
 /** The first of `values` that is stated. */
 const stated = (...values) => values.find((v) => v === true || v === false) ?? null;
 
-/** One model of a list as `{ id, name, chat, tools, sees }`. `null` is "the list does not say". */
+/** What a model takes besides text and pictures, in the words of the list. */
+const OTHER_INPUTS = ["audio", "video", "file"];
+
+/**
+ * One model of a list as `{ id, name, chat, tools, sees, takes }`. `null` is "nobody says". `sees`: does it take pictures?
+ * The word of the provider wins, and `sight.js` knows some models whose provider says nothing. `takes`: the other inputs.
+ */
 export function readModel(raw, row) {
   const id = String(raw.id ?? raw.name ?? "").replace(row.id === "gemini" ? /^models\// : /^$/, "");
   const can = raw.capabilities && !Array.isArray(raw.capabilities) ? raw.capabilities : {};
@@ -35,13 +42,15 @@ export function readModel(raw, row) {
   const hostTools = hosts.map((h) => h.supports_tools);
   const outputs = raw.architecture?.output_modalities ?? raw.output_modalities;
   const inputs = raw.architecture?.input_modalities ?? raw.input_modalities;
-  const tools = stated(some(raw.supported_parameters, "tools"), can.function_calling,
+  const words = Array.isArray(raw.capabilities) ? raw.capabilities : null;      // Ollama: ["completion", "tools", "vision"]
+  const tools = stated(some(raw.supported_parameters, "tools"), can.function_calling, some(words, "tools"), can.trained_for_tool_use === true ? true : null,
     hostTools.includes(true) ? true : hosts.length && hostTools.every((t) => t === false) ? false : null);
   const says = stated(raw.active === false ? false : null, can.completion_chat, some(outputs, "text") === false ? false : null,
     typeof raw.type === "string" && raw.type !== "model" ? raw.type === "chat" : null);
   const name = raw.display_name || (raw.name !== raw.id && raw.name) || "";
   return { id, name: String(name), chat: says ?? (row.id === "anthropic" || !NO_CHAT.test(id)), tools,
-    sees: stated(can.image_input?.supported, can.vision, some(inputs, "image")) };
+    sees: stated(can.image_input?.supported, can.vision, some(inputs, "image"), some(words, "vision"), knownSight(id)),
+    takes: OTHER_INPUTS.filter((kind) => some(inputs, kind) || (kind === "file" && can.pdf_input?.supported === true)) };
 }
 
 /** Is `model` one that the editor can work with? */
@@ -65,6 +74,26 @@ export function readList(json, row) {
 }
 
 /**
+ * What the provider says about its models at another address. It is extra: with no answer the list stays as it is.
+ * `ask(url, body)` gives the JSON of an answer, or null.
+ */
+async function askMore(row, baseUrl, list, ask) {
+  const root = baseUrl.replace(/\/v1$/, ""), rows = Array.isArray(list) ? list : list?.data ?? list?.models;
+  const facts = new Map();
+  if (row.more === "language-models") {
+    for (const m of (await ask(`${baseUrl}/language-models`))?.models ?? []) facts.set(m?.id, { input_modalities: m?.input_modalities });
+  } else if (row.more === "lmstudio") {
+    for (const m of (await ask(`${root}/api/v1/models`))?.models ?? []) facts.set(m?.key, { capabilities: m?.capabilities });
+  } else if (row.more === "ollama") {
+    await Promise.all(rows.slice(0, MOST_SHOWN).map(async ({ id }) => {
+      const words = (await ask(`${root}/api/show`, { model: id }))?.capabilities;
+      if (Array.isArray(words)) facts.set(id, { capabilities: words });
+    }));
+  }
+  return rows.map((raw) => ({ ...raw, ...facts.get(raw?.id) }));
+}
+
+/**
  * Load the list. The answer is `{ state, models, status, said }`:
  *   "accepted"     the list is here, and it proves the key
  *   "listed"       the list is here, and it says nothing about the key
@@ -84,6 +113,13 @@ export async function loadModels({ row, baseUrl, apiKey = "", fetchImpl, signal,
     try { json = JSON.parse(text); } catch { /* no JSON is no list */ }
     return { ok: response.ok, status: response.status, json, said: withoutKey(innerMessage(text), apiKey).replace(/\s+/g, " ").trim().slice(0, 200) };
   };
+  const ask = async (url, body) => {
+    try {
+      const response = await fetchImpl(url, { headers: body ? { ...headers, "content-type": "application/json" } : headers, signal: late.signal,
+        ...(body && { method: "POST", body: JSON.stringify(body) }) });
+      return response.ok ? JSON.parse(await response.text()) : null;
+    } catch { return null; }
+  };
   // The text of an answer about the key goes no further.
   const failed = ({ status, said }) => (aboutKey(status, said) ? { models: [], status, said: "", state: "refused" } : { models: [], status, said, state: "trouble" });
   try {
@@ -95,8 +131,9 @@ export async function loadModels({ row, baseUrl, apiKey = "", fetchImpl, signal,
     for (let page = 0; page < MOST_PAGES; page++) {
       const answer = await get(path, !row.keyTest);
       if (!answer.ok) return failed(answer);
-      const some = readList(answer.json, row);
+      let some = readList(answer.json, row);
       if (!some) return { state: "trouble", models: [], status: answer.status, said: "" };
+      if (row.more && some.length) some = readList(await askMore(row, baseUrl, answer.json, ask), row);
       models = models.concat(some);
       if (row.wire !== "anthropic" || !answer.json.has_more || !answer.json.last_id) break;
       path = `/v1/models?limit=1000&after_id=${encodeURIComponent(answer.json.last_id)}`;

@@ -13,6 +13,7 @@
  *   openList         true: the list does not prove the key, and no other check is known
  *   lengthField      the name of the output limit in a request; the default is `max_tokens`
  *   streamOptions    false: the provider does not document `stream_options`, so the request has none
+ *   more             the provider says what its models take at another address (`askMore` in `models.js`)
  *   blocked, via     see NVIDIA below. `terms` is the address of terms that the person must know
  *   recommended      model ids to show first, best first. One that the live list does not have does not show
  *
@@ -67,10 +68,11 @@ export const PROVIDERS = [
   // Docs: docs.x.ai/docs/api-reference (address, bearer token, /v1/models), /developers/models, and the quickstart
   // (keys at console.x.ai). Two hosts are in the docs: the API reference and the quickstart of docs.grok.com show
   // api.grok.com, and llms.txt and the Files API show api.x.ai, as do the newest SDKs (xai-sdk 1.21.0 and @ai-sdk/xai
-  // 5.0.70). No page says that one replaces the other. NOT VERIFIED: `stream_options`.
+  // 5.0.70). No page says that one replaces the other. NOT VERIFIED: `stream_options`, and /v1/language-models
+  // with `input_modalities` (`more`).
   { id: "xai", name: "xAI", note: "The Grok models.", group: "cloud",
     baseUrl: "https://api.x.ai/v1", wire: "openai", needsKey: true,
-    keyPage: "https://console.x.ai", keyStarts: "xai-", recommended: ["grok-4.7"] },
+    keyPage: "https://console.x.ai", keyStarts: "xai-", more: "language-models", recommended: ["grok-4.7"] },
   // Docs: docs.together.ai/docs/openai-api-compatibility gives api.together.ai; api.together.xyz is in old posts only.
   // /docs/administration/api-keys (key page); openapi.yaml: the list is a bare array with a `type`.
   { id: "together", name: "Together AI", note: "Many open models.", group: "cloud",
@@ -99,13 +101,14 @@ export const PROVIDERS = [
     terms: "https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf",
     recommended: ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nemotron-3-super-120b-a12b"] },
 
-  // Docs: docs.ollama.com/faq (`OLLAMA_ORIGINS`) and /api/openai-chat-completions.
+  // Docs: docs.ollama.com/faq (`OLLAMA_ORIGINS`), /api/openai-chat-completions, and /api-reference/show-model-details (`capabilities`).
   { id: "ollama", name: "Ollama", note: "Models on this computer. No key, and no cost.", group: "local",
-    baseUrl: "http://localhost:11434/v1", ownAddress: true, wire: "openai", history: "openai", free: true, recommended: [],
+    baseUrl: "http://localhost:11434/v1", ownAddress: true, wire: "openai", history: "openai", free: true, more: "ollama", recommended: [],
     help: (origin) => `Start Ollama with OLLAMA_ORIGINS=${origin}, so that it accepts this page.` },
-  // Docs: lmstudio.ai/docs/developer/core/server/settings ("Enable CORS" is off by default) and /developer/openai-compat.
+  // Docs: lmstudio.ai/docs/developer/core/server/settings ("Enable CORS" is off by default), /developer/openai-compat,
+  // and /developer/rest/list (`capabilities.vision`).
   { id: "lmstudio", name: "LM Studio", note: "Models on this computer. No key, and no cost.", group: "local",
-    baseUrl: "http://localhost:1234/v1", ownAddress: true, wire: "openai", history: "openai", free: true, recommended: [],
+    baseUrl: "http://localhost:1234/v1", ownAddress: true, wire: "openai", history: "openai", free: true, more: "lmstudio", recommended: [],
     help: () => "Start the server of LM Studio, and turn on “Enable CORS” in its settings." },
 
   { id: "custom", name: "Another server", note: "An OpenAI-compatible server on this computer.", group: "other",

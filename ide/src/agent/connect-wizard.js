@@ -9,7 +9,7 @@ import { GROUPS, PROVIDERS, cleanAddress, isBlocked, keyOfAnother, rowOf } from 
 import { button, el } from "./dom.js";
 import { fits } from "./models.js";
 import { createModelList } from "./model-list.js";
-import { maskKey } from "./settings.js";
+import { maskKey, sight } from "./settings.js";
 
 const STEPS = ["Provider", "Key", "Model", "Name"];
 const NIM = "http://localhost:8000/v1";          // the port of a NIM container in NVIDIA's own examples
@@ -248,12 +248,14 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     const about = el("p", "connect-note");
     about.setAttribute("role", "status");
     const take = (model) => {
+      const sees = sight(model?.sees, model?.id);
       draft.model = model;
       next.disabled = !model?.id;
       about.textContent = !model?.id ? "" : !model.chat && model.chat !== undefined ? "This model is not made for a chat. The agent cannot work with it."
         : model.tools === false ? "This model takes no tools, and the agent changes a design only through tools. Choose another one."
           : loaded && model.tools == null && !one.recommended.includes(model.id) && one.group !== "local" ? `The list of ${one.name} does not say which models take tools. The agent needs one that does.`
-            : model.sees === false ? "This model sees no pictures. The agent then works without screenshots." : "";
+            : sees === false ? "This model takes no images. The agent then works without looking at the design."
+              : sees === null ? `${one.group === "other" ? "The server" : one.name} does not say if this model takes images. Without them the agent cannot look at the design.` : "";
       about.classList.toggle("strong", model?.chat === false || model?.tools === false);
     };
     forward = () => { if (draft.model?.id) go(3); };
@@ -274,7 +276,7 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     const other = button("connect-skip", "", () => { take({ id: list.field.value.trim() }); paint(true); });
     const paint = (keep) => {
       const typed = list.field.value.trim(), known = result.models.some((m) => m.id === typed);
-      const extra = draft.model && !result.models.some((m) => m.id === draft.model.id) ? [{ chat: true, tools: null, name: "", recommended: false, ...draft.model }] : [];
+      const extra = draft.model && !result.models.some((m) => m.id === draft.model.id) ? [{ chat: true, tools: null, name: "", recommended: false, ...draft.model, sees: sight(draft.model.sees, draft.model.id) }] : [];
       list.set([{ id: one.id, models: [...extra, ...result.models], picked: draft.model?.id }], { keep });
       other.hidden = !typed || known || typed === draft.model?.id;
       other.textContent = `use the name “${typed}”`;
@@ -309,7 +311,7 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     forward = () => {
       const { model } = draft;
       const fields = { provider: one.id, name: name.value.trim() || one.name, baseUrl: draft.baseUrl, ...(draft.apiKey || !draft.kept ? { apiKey: draft.apiKey } : {}), remember: draft.remember,
-        model: model.id, modelName: model.name || "", sees: model.sees === false ? false : null };
+        model: model.id, modelName: model.name || "", sees: sight(model.sees, model.id) };
       let { id } = draft;
       if (id) { store.update(id, fields, draft.result); if (draft.use) store.use(id); } else id = store.add(fields, draft.result);
       shut();

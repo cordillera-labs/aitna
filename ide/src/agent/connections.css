@@ -12,6 +12,7 @@
 }
 #chat-conn b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 #chat-conn span { flex: 0 2 auto; min-width: min(5.5em, 35%); overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+#chat-conn em { flex: none; color: var(--warn); font-style: normal; }
 #chat-conn::after { content: "▾"; flex: none; margin-left: auto; color: var(--dim); }
 #chat-conn.dim, #chat-conn.dim b { color: var(--dim); font-weight: 400; }
 #chat-conn.dim::after { display: none; }
@@ -37,10 +38,21 @@
 .models-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 10px; border-left: 2px solid transparent; cursor: pointer; font-size: 12.5px; }
 .models-row.at { background: var(--raise); }
 .models-row[aria-selected="true"] { border-left-color: var(--accent); }
-.models-row[aria-selected="true"]::after { content: "✓"; margin-left: auto; color: var(--accent); font-weight: 700; }
+.models-row[aria-selected="true"]::after { content: "✓"; margin-left: 0; color: var(--accent); font-weight: 700; }
 .models-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .models-name b { font-weight: 500; }
 .models-name small { display: block; color: var(--dim); font-size: 11px; }
+.models-top { display: flex; gap: 6px; }
+.models-top .models-search { flex: 1; }
+.models-only { flex: none; padding: 0 10px; font-size: 12px; background: none; color: var(--dim); border: 1px solid var(--edge); }
+.models-only:hover { color: var(--text); }
+.models-only[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.models-facts { flex: none; max-width: 45%; margin-left: auto; text-align: right; line-height: 1.3; font-size: 11px; color: var(--dim); }
+.models-facts small { display: block; font-size: 10.5px; }
+.models-facts .sees { color: var(--ok); }
+.models-facts .blind { color: var(--warn); }
+.models-facts + .models-hint, .models-row[aria-selected="true"] .models-facts { margin-right: 0; }
+.models-facts + .models-hint { margin-left: 8px; }
 .models-hint { flex: none; margin-left: auto; color: var(--warn); font-size: 11px; font-weight: 400; }
 .models-head .models-hint { color: var(--dim); }
 .models-more { color: var(--dim); }
@@ -168,4 +180,6 @@
   .models-row { min-height: 44px; font-size: 15px; }
   .models-head, .models-hint, .models-say, .models-name small { font-size: 13px; }
   .models-all { min-height: 40px; font-size: 14px; }
+  .models-only { font-size: 14px; }
+  .models-facts, .models-facts small { font-size: 12.5px; }
 }

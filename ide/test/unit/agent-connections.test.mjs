@@ -194,6 +194,33 @@ test("OpenRouter: its key endpoint tests the key, and the list is open to all", 
   assert.deepEqual(right.asked[1].headers, {});
 });
 
+test("what a model takes: the word of the provider first, then what the editor knows, else not stated", async () => {
+  const sees = async (id, answers, more) => Object.fromEntries((await load(id, serve(answers), more)).models.map((m) => [m.id, m.sees]));
+  assert.deepEqual(await sees("anthropic", [[200, { data: [{ id: "claude-a", capabilities: { image_input: { supported: true } } }, { id: "claude-b", capabilities: { image_input: { supported: false } } }] }]]), { "claude-a": true, "claude-b": false });
+  assert.deepEqual(await sees("deepseek", [[200, { data: [{ id: "deepseek-flash", input_modalities: ["text", "image"] }, { id: "deepseek-v4-pro", input_modalities: ["text"] }] }]]), { "deepseek-v4-pro": false, "deepseek-flash": true });
+  assert.deepEqual(await sees("mistral", [[200, { data: [{ id: "one", capabilities: { completion_chat: true, vision: true } }, { id: "two", capabilities: { completion_chat: true, vision: false } }] }]]), { one: true, two: false });
+  assert.deepEqual(await sees("openai", [[200, { data: [{ id: "gpt-6.2-sol" }, { id: "gpt-4-old" }] }]]), { "gpt-6.2-sol": true, "gpt-4-old": null }, "the list of OpenAI says nothing");
+  assert.deepEqual(await sees("together", [[200, [{ id: "openai/gpt-oss-120b", type: "chat", input_modalities: ["text", "image"] }]]]), { "openai/gpt-oss-120b": true }, "the provider wins over the table");
+  const [model] = (await load("openrouter", serve([[200, {}], [200, { data: [{ id: "a/b", architecture: { input_modalities: ["text", "image", "file", "audio"] } }] }]]))).models;
+  assert.deepEqual([model.sees, model.takes], [true, ["audio", "file"]]);
+});
+
+test("Ollama, LM Studio and xAI say what a model takes at another address, and the list stays without it", async () => {
+  const ollama = serve([[200, { data: [{ id: "eyes" }, { id: "words" }] }], [200, { capabilities: ["completion", "tools", "vision"] }], [200, { capabilities: ["completion"] }]]);
+  const local = await load("ollama", ollama, { apiKey: "" });
+  assert.deepEqual(local.models.map((m) => [m.id, m.sees, m.tools]), [["eyes", true, true], ["words", false, false]]);
+  assert.deepEqual(ollama.asked.map((a) => a.url), ["http://localhost:11434/v1/models", "http://localhost:11434/api/show", "http://localhost:11434/api/show"]);
+  const studio = serve([[200, { data: [{ id: "q" }, { id: "r" }] }], [200, { models: [{ key: "q", capabilities: { vision: true, trained_for_tool_use: false } }] }]]);
+  assert.deepEqual((await load("lmstudio", studio, { apiKey: "" })).models.map((m) => [m.id, m.sees, m.tools]), [["q", true, null], ["r", null, null]]);
+  assert.equal(studio.asked[1].url, "http://localhost:1234/api/v1/models");
+  const xai = serve([[200, { data: [{ id: "grok-x" }] }], [200, { models: [{ id: "grok-x", input_modalities: ["text", "image"] }] }]]);
+  assert.deepEqual((await load("xai", xai)).models.map((m) => [m.id, m.sees]), [["grok-x", true]]);
+  for (const answer of [[404, "no"], [200, "<html>"], new TypeError("down")]) {
+    const result = await load("xai", serve([[200, { data: [{ id: "grok-x" }] }], answer]));
+    assert.deepEqual([result.state, result.models.map((m) => [m.id, m.sees])], ["accepted", [["grok-x", null]]]);
+  }
+});
+
 test("each way that a provider says no has its own words, and none holds the key", async () => {
   const words = async (id, answer, more) => { const r = await load(id, serve([answer]), more); return [r.state, resultText(r, rowOf(id), { origin: "https://e.example", apiKey: more?.apiKey ?? KEY })]; };
   const all = [

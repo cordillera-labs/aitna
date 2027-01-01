@@ -31,7 +31,7 @@ export function createModelPicker({ opener, place, store, wizard, manage }) {
     const all = [...store.list()].sort((a, b) => (b.id === now?.id) - (a.id === now?.id));
     list.set(all.map((connection) => {
       const { id, name, model, modelName } = connection, picked = id === now?.id ? model : null;
-      const own = model ? [{ id: model, name: modelName, chat: true, tools: null }] : [];
+      const own = model ? [{ id: model, name: modelName, chat: true, tools: null, sees: connection.sees }] : [];
       if (!isConfigured(connection)) {
         return { id, name, models: [], picked, say: "This browser has no key for it.", action: { label: "enter the key", run: () => { close(); wizard.open({ id, use: true }); } } };
       }
