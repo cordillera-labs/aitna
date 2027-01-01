@@ -59,3 +59,18 @@ the same bytes for the corpus. One step is one pull request.
 - A pull request moves only what one edge or one extraction needs. It renames nothing and formats no other line.
 - Before an extraction, look at which open branches touch those lines. The parts that no branch touches go first.
 - The test of step 1 is a ratchet: the largest cycle can get smaller and not larger.
+
+## The circle of the compile and the evaluator (measured 2027-01-01, at `refactor/core-layers-6`)
+
+The list `tools/lints/core_layers.txt` has 16 exceptions there. Five of them are this circle. The numbers come from the closure of each item over the items of its file, and the result from a simulation of the module edges after the moves: no circle is left outside the other listed exceptions.
+
+| step | what moves | lines | exceptions that go |
+|---|---|---|---|
+| 1 | from `compile.rs` to `eval/stamps.rs`: the stamps of each combinator, the readers of call arguments, `AnchorGeom`, `PortRec`, `record_provider`, `eval_material_geo` (53 items). To `eval`: `domain_range`, `domain_range_expr`, `val_num`, `ease_label`, `shape_params` (about 130 lines). `byte_to_linecol` and `neumaier_sum` go below both | about 1,300 | `compile -> eval`, `compile -> param_domain`, `compile -> dof_range` |
+| 2 | from `anim.rs` to a module of its own: `check_clip_paths`, `animated_joint`, `shape_animations`, `own_clocks`, `clocks_of` and what they need (14 items) | about 410 | `compile -> anim` |
+| 3 | from `param_domain.rs` to `param_fault.rs`: what is wrong with one value, and the text of it. `where_reads` goes to `sem` | about 90 | `sem -> param_domain` |
+
+- **The stamps and the evaluator are a true recursion:** a stamp evaluates its arguments, and the evaluator places the copies of a value with the stamps. So they are one unit, and the stamps are a part of `eval` and not a module below it.
+- **Step 2 comes after step 1.** The clips evaluate expressions, so before step 1 the new module only takes the place of `anim` in the circle.
+- **Steps 1 and 2 wait** for the open work on stamps, rails, marks and clips. Step 3 does not.
+- Eleven exceptions are left after them. Of these, `fn_memo -> eval` and `picks -> eval` need `Val` and `FnDecl` in a module of their own; that is not measured yet.
