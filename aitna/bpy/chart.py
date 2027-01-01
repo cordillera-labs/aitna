@@ -111,8 +111,10 @@ class Chart:
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
                  domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED,
-                 flat=False, seat=None, seat_reason=""):
+                 flat=False, seat=None, seat_reason="", rail=None):
         self._sample = sample
+        # `rail` — of a ribbon: (the u of each rail point, exact length / walked length)
+        self.rail = rail
         self.E_u = E_u
         self.E_v = E_v
         # `flat` — the chart's image is a plane. A seating face must be flat for
@@ -162,6 +164,20 @@ class Chart:
             v = v - math.floor(v)
         return self._sample(u, v)
 
+    def line_at(self, v):
+        """The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `E_u`:
+        a ribbon that bends in its own plane is longer on the outside of the bend. Else None."""
+        if self.rail is None:
+            return None
+        knots, exact = self.rail
+        pts = [self._sample(u, v)[0] for u in knots]
+        acc = [0.0]
+        for a, b in zip(pts, pts[1:]):
+            acc.append(acc[-1] + math.dist(a, b) * exact)
+        if all(abs(s - u * self.E_u) <= 1e-9 * self.E_u for u, s in zip(knots, acc)):
+            return None
+        return Line(knots, acc)
+
     def contains(self, u, v):
         if self._contains is not None:
             return self._contains(u, v)
@@ -190,7 +206,7 @@ class Chart:
                      contains=self._contains,
                      domain_u=self.domain_u, domain_v=self.domain_v,
                      flat=self.flat, seat=seat_scaled(self.seat, s),
-                     seat_reason=self.seat_reason)
+                     seat_reason=self.seat_reason, rail=self.rail)
         out.bends = self.bends and self.bends.scaled(s)
         return out
 
@@ -845,6 +861,34 @@ def _roots(pc, a, b, x, PX, PZ, dX, dZ):
         return _residual(pc, t, x, PX, PZ, dX, dZ)
 
     return _poly_roots(_residual_poly(pr, pz, x, PX, PZ, dX, dZ), a, b, _raw)
+
+
+class Line:
+    """A line of a ribbon: the length from `u = 0` to each knot."""
+    def __init__(self, knots, acc):
+        self.knots, self.acc, self.length = knots, acc, acc[-1]
+
+    @staticmethod
+    def _read(xs, ys, x):
+        """The value at `x` of the chain `xs -> ys`. Past an end it goes on by whole spans."""
+        turns = math.floor(x / xs[-1])
+        if x == xs[-1]:
+            turns = 0
+        x -= turns * xs[-1]
+        for i in range(1, len(xs)):
+            if x <= xs[i] or i == len(xs) - 1:
+                d = xs[i] - xs[i - 1]
+                f = (x - xs[i - 1]) / d if d > 1e-12 else 0.0
+                return turns * ys[-1] + ys[i - 1] + (ys[i] - ys[i - 1]) * f
+
+    def length_at(self, u):
+        return self._read(self.knots, self.acc, u)
+
+    def u_at(self, length):
+        return self._read(self.acc, self.knots, length)
+
+    def same(self, other):
+        return all(abs(a - b) <= 1e-9 * self.length for a, b in zip(self.acc, other.acc))
 
 
 def _uncharted(reason):
@@ -1696,7 +1740,11 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     # re-enters. (v stays bounded: charting a closed *section* as a tube v-loop
     # is structural composition, a separate tier — see the charting ADR.)
     du = DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED
-    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du)
+    knots = [0.0]
+    for d in seglen:
+        knots.append(knots[-1] + d / total)
+    knots[-1] = 1.0
+    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du, rail=(knots, E_u / total))
 
 
 def _lerp_dir(a, b, f):
@@ -2263,7 +2311,16 @@ def _subrange(parent, sub):
                  simply=True,
                  domain_u=_restrict(parent.domain_u, u0, u1),
                  domain_v=_restrict(parent.domain_v, v0, v1),
-                 flat=parent.flat, seat=seat, seat_reason=parent.seat_reason)
+                 flat=parent.flat, seat=seat, seat_reason=parent.seat_reason,
+                 rail=_map_rail(parent.rail, u0, u1))
+
+
+def _map_rail(rail, u0, u1):
+    """`Chart.rail` on the window `u0..u1` of the rail."""
+    if rail is None or u0 == u1:
+        return None
+    inside = sorted((k - u0) / (u1 - u0) for k in rail[0])
+    return [0.0, *(k for k in inside if 1e-12 < k < 1.0 - 1e-12), 1.0], rail[1]
 
 
 def _side(parent, side):
@@ -2286,7 +2343,8 @@ def _side(parent, side):
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
                  metric_reason=parent.metric_reason, simply=parent.simply,
                  domain_u=parent.domain_u, domain_v=parent.domain_v,
-                 flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason)
+                 flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason,
+                 rail=_map_rail(parent.rail, 1.0, 0.0))
 
 
 # --- stickers: a mark on a face with no flat development (op-sem §3.9) ----------------
