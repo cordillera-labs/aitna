@@ -209,6 +209,30 @@ impl Chart {
         (self.sample_fn)(u, v)
     }
 
+    /// `(su, sv, even)`: how much `mat`, which is no similarity, lengthens the steps along u and
+    /// along v (`Chart._stretch`, AF-503). Not `even`: the factor is not the same all over the
+    /// surface, so a length has no one step there. A ribbon measures its own lines, so its u is
+    /// exempt.
+    fn stretch(&self, mat: &Mat4, s: f64) -> (f64, f64, bool) {
+        if !self.metric {
+            return (s, s, true);
+        }
+        let (mut us, mut vs) = (Vec::new(), Vec::new());
+        for i in 0..13 {
+            for j in 0..5 {
+                let f = (self.sample_fn)((i as f64 + 0.5) / 13.0, (j as f64 + 0.5) / 5.0);
+                us.push(length(xform_dir_delta(mat, f.2)));
+                vs.push(length(xform_dir_delta(mat, f.3)));
+            }
+        }
+        let even = |fs: &[f64]| {
+            let hi = fs.iter().copied().fold(f64::MIN, f64::max);
+            hi - fs.iter().copied().fold(f64::MAX, f64::min) <= 1e-9 * hi
+        };
+        let one = |f: f64| if f == 0.0 { 1.0 } else { f };
+        (one(us[0]), one(vs[0]), even(&vs) && (self.rail.is_some() || even(&us)))
+    }
+
     /// The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `e_u`
     /// (`Chart.line_at`): a ribbon that bends in its own plane is longer on the outside of the
     /// bend. Else `None`.
@@ -258,6 +282,7 @@ impl Chart {
                 l
             }
         };
+        let (su, sv, even) = if is_similarity(&mat) { (s, s, true) } else { self.stretch(&mat, s) };
         let inner = self.sample_fn;
         let sample_fn: SampleFn = Box::new(move |u, v| {
             let (o, n, tu, _tv) = inner(u, v);
@@ -267,23 +292,34 @@ impl Chart {
         });
         Chart {
             sample_fn,
-            e_u: self.e_u * s,
-            e_v: self.e_v * s,
+            e_u: self.e_u * su,
+            e_v: self.e_v * sv,
             charted: self.charted,
             reason: self.reason,
-            metric: self.metric,
-            metric_reason: self.metric_reason,
+            metric: self.metric && even,
+            metric_reason: if even { self.metric_reason } else { STRETCHED.into() },
             simply: self.simply,
             contains_fn: self.contains_fn,
             domain_u: self.domain_u,
             domain_v: self.domain_v,
             flat: self.flat,
             // `g` is homogeneous of degree 1 in the host lengths and the face
-            // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
-            seat: self.seat.map(|h| h.scaled(s)),
+            // offsets, so the descriptor scales by the SAME `su` as `e_u`.
+            seat: self.seat.map(|h| h.scaled(su)),
             rail: self.rail,
         }
     }
+}
+
+/// `chart.STRETCHED`.
+const STRETCHED: &str = "this surface is scaled by a different factor on each axis, and its lengths \
+    are uneven — give the shape its real sizes, or use `spread`";
+
+/// Does `mat` scale each direction by one factor (`_is_similarity`)?
+fn is_similarity(mat: &Mat4) -> bool {
+    let [a, b, c] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| xform_dir_delta(mat, e));
+    let aa = dot(a, a);
+    [dot(b, b) - aa, dot(c, c) - aa, dot(a, b), dot(b, c), dot(a, c)].iter().all(|x| x.abs() <= 1e-9 * aa)
 }
 
 /// An un-chartable surface (`_uncharted`): a degenerate identity chart carrying the

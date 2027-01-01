@@ -9173,6 +9173,15 @@ The chart now reads the profile in the frame of the section, as the sweep and th
 **Programs that move:** `sweep_ribbon_probe` alone, whose profile is upright. The IR of the other 411 programs is the same, and so is the GLB, byte for
 byte, of each other program with a `sweep`. The new probe is `ribbon_profile_probe`.
 
+## AF-503 — a length on a surface that is stretched unevenly is another length
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2027-01-01).** `grid(rows: 3, cols: 1, gap: 1)` on `quad(4, 4) |> scale((1, 2, 1))` put its copies 2 apart. The chart scaled both of its
+extents by the factor of the X axis (`Chart.transformed`). Each extent has the stretch of its own direction now, for a flat face, the
+face of a stretched solid, a ribbon, and a cylinder that is stretched along its axis. A cylinder that became an ellipse has no one stretch along `u`, so a
+metric spacing is `E-CAP` there, with the repair. An even scale and a mirror give the same numbers as before, bit for bit. No program of the corpus changes.
+
 ## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)

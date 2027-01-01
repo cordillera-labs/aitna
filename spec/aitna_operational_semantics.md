@@ -1184,6 +1184,9 @@ surface's own construction, so two backends agree. There are **two chart sources
   non-coplanar CSG (§3.3): the realizer measures the developed extent and raises `E-CAP`
   on `gap:` when it is non-constant. So metric-`gap` is verified — statically for the cone,
   at realize for the rest — never silently mis-spaced.
+  The extents are those of the finished surface: a `scale` with a different factor on each axis multiplies `E_u` and `E_v` each by the
+  stretch of its own direction. Where that stretch is not the same all over the surface (a cylinder that became an ellipse), the surface is
+  `spread`-only and a metric spacing is `E-CAP` at realize.
   On a ribbon a length along `u` is the arc length of the line `u ↦ χ(u, v)` at the `v` of the copies, and not of the rail.
   So a row has its written step on each line of a ribbon that bends in its own plane. The rows of a `grid` share their `u`,
   so with more than one row and more than one column the lines of the rows must have the same lengths, or the
