@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # One job builds the editor, and the others test it side by side. The browser tests measure
-# time, so on one machine they run one after the other; seven machines share them.
+# time, so on one machine they run one after the other; five machines share them.
 jobs:
   build:
     name: Build WASM and the static IDE
@@ -100,7 +100,7 @@ jobs:
     strategy:
       fail-fast: false        # each machine says its own result
       matrix:
-        shard: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7]
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     env:
       CHROMIUM_PATH: /usr/bin/chromium
     steps:
