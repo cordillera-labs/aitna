@@ -34,7 +34,6 @@ export const OPENROUTER_MODELS = [
   "anthropic/claude-opus-5.6",
   "anthropic/claude-haiku-5.5",
   "openai/gpt-6.2-sol",
-  "google/gemini-4-argon",
 ];
 
 export function base64Url(bytes) {
