@@ -4033,7 +4033,7 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
-        if crate::anim::is_member(st_name) {
+        if crate::vocab::is_member(st_name) {
             if let Some(why) = self.member_fault(body, st_name) {
                 self.err("E-NAME", why);
                 return;
@@ -4057,7 +4057,7 @@ at,
             return;
         }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
-        if joint_chan.contains(st_name) || crate::anim::is_member(st_name) {
+        if joint_chan.contains(st_name) || crate::vocab::is_member(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
             return;
         }
@@ -4470,7 +4470,7 @@ dom.span,
         name: &str,
         body: &[Stmt],
     ) -> Option<(Option<f64>, Option<f64>)> {
-        if crate::anim::is_member(name) {
+        if crate::vocab::is_member(name) {
             let (inner, joint) = self.member_shape(body, name).ok()??;
             let range = inner.iter().find_map(|s| match &s.kind {
                 StmtKind::Joint { name, dof: Some(Dof::Param { domain: Some(Domain::Range(e)), .. }), .. }
@@ -4510,7 +4510,7 @@ dom.span,
     /// channel `name`: a param's `kind`, or a SURVIVING joint's `dof` kind, by
     /// joint name or DOF name. `None` if `name` names neither.
     fn channel_kind(&self, name: &str, body: &[Stmt]) -> Option<String> {
-        if crate::anim::is_member(name) {
+        if crate::vocab::is_member(name) {
             let (inner, joint) = self.member_shape(body, name).ok()??;
             return inner.iter().find_map(|s| match &s.kind {
                 StmtKind::Joint { name, dof: Some(Dof::Param { kind, .. }), .. } if name == joint => kind.clone(),
@@ -4611,7 +4611,7 @@ dom.span,
             })
             .collect();
         let row = |j: &str| (j.to_string(), format!("the joint `{j}`"));
-        if crate::anim::is_member(name) {
+        if crate::vocab::is_member(name) {
             return vec![row(name)];
         }
         if joints.iter().any(|(j, _)| *j == name) {
@@ -4685,7 +4685,7 @@ dom.span,
                     self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, &sort));
                 }
             }
-            let member = crate::anim::is_member(&a.name);
+            let member = crate::vocab::is_member(&a.name);
             let named = match member {
                 true => self.member_fault(&body, &a.name).map_or(Ok(a.name.clone()), Err),
                 false => Self::rangeset_axis(&body, &a.name),

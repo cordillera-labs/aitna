@@ -5052,7 +5052,7 @@ fn shape_channels(
     let lines = crate::anim::shape_animations(body, &mut env, joints);
     let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
     for a in lines {
-        if crate::anim::is_member(&a.name) {
+        if crate::vocab::is_member(&a.name) {
             let ids: Vec<String> = free_members(joints, &a.name)?.map(|j| j.id.clone()).collect();
             let line = crate::ir::Stamp(std::rc::Rc::new(a));
             for j in joints.iter_mut().filter(|j| ids.contains(&j.id)) {
@@ -5118,7 +5118,7 @@ fn shape_channels(
             clip: clip.as_ref().map(|c| c.name.clone()),
             steps: Vec::new(),
         };
-        if crate::anim::is_member(name) {
+        if crate::vocab::is_member(name) {
             out.extend(crate::anim::member_joints(joints, name).map(|j| row(&j.id, j.sweep(dom))));
         } else {
             out.push(row(name, dom));
@@ -5134,7 +5134,7 @@ fn shape_channels(
             clip: a.clip.as_ref().map(|c| c[0].clone()),
             steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
         };
-        if crate::anim::is_member(&a.name) {
+        if crate::vocab::is_member(&a.name) {
             let of = |j: &JointNode| row(&j.id, &|d| j.sweep(Some(d)).unwrap_or(d));
             out.extend(crate::anim::member_joints(joints, &a.name).map(of));
         } else {
@@ -5171,7 +5171,7 @@ fn shape_rangesets(
         let mut found = Vec::new();
         for a in axes {
             // a joint of an instance is one axis for each copy
-            let targets: Vec<Option<&JointNode>> = if crate::anim::is_member(&a.name) {
+            let targets: Vec<Option<&JointNode>> = if crate::vocab::is_member(&a.name) {
                 free_members(joints, &a.name)?.map(Some).collect()
             } else {
                 let id = crate::anim::animated_joint(body, &a.name);

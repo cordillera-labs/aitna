@@ -180,6 +180,11 @@ pub(crate) fn clip_words(clip: &str) -> String {
 pub(crate) const RANGESET_WORDS: [&str; 4] = ["poses", "motion", "mode", "moveset"];
 pub(crate) const RANGESET_SYNTAX: &str = "`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is \
      `lift`, `lift over 0..1` or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`";
+/// Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
+/// `left.shoulder` does?
+pub(crate) fn is_member(name: &str) -> bool {
+    name.contains('.')
+}
 /// `path` is `left.shoulder`: the part `left`, and a name inside its shape.
 fn in_part(path: &str) -> (&str, &str) {
     path.rsplit_once('.').unwrap_or(("", path))
