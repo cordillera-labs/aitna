@@ -410,6 +410,13 @@ The key is in memory only. The browser stores it only when the visitor selects
 "remember this key". A key goes only to the provider that it came with. No share
 link and no export holds it.
 
+**The line over the text box says what the agent does now**, with the time of the request and the stop button: it
+waits for the model, it thinks, it writes, or a tool works (`src/agent/status.js`). The answer comes as a stream
+(`src/agent/stream.js`), and that is how the page knows the difference. The button of the chat shows the same state
+when the chat is closed, and it counts the answers that nobody read. A message that comes while one reads further
+up does not move the chat. When a provider is busy, the page tries again two times. Then it says what happened in
+plain words, with a button for a new try (`src/agent/trouble.js`).
+
 **A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
 each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
 change starts from. When the text changed since then, the editor writes nothing. The answer holds the

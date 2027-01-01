@@ -83,16 +83,18 @@
   #mode-source { display: none; }
   #mode-agent { order: 1; } #mode-tree { order: 2; } #mode-variants { order: 3; } #mode-motion { order: 4; } #mode-history { order: 5; }
   #mode-agent, #mode-motion { display: flex; }
-  /* a dot while the agent works */
-  #layout:has(#chat-stop-btn:not([hidden])) #mode-agent svg { overflow: visible; }
-  #layout:has(#chat-stop-btn:not([hidden])) #mode-agent::after {
-    display: block !important; content: ""; position: absolute; inset: 8px auto auto calc(50% + 10px); width: 9px; height: 9px;
-    padding: 0; border: 0; border-radius: 50%; background: var(--accent); opacity: 1; transform: none;
+  /* The word of the tab says what the agent does. The count is what one did not read. */
+  #mode-agent { position: relative; }
+  #mode-agent[data-work]::before { color: var(--accent); }
+  #mode-agent[data-unread]::after, #mode-agent[data-unread][data-tip]:hover::after {
+    display: block; content: attr(data-unread); position: absolute; inset: 2px auto auto calc(50% + 6px); min-width: 20px; height: 20px;
+    padding: 0; border: 0; border-radius: 10px; background: var(--accent); color: var(--bg); font: 700 13px/20px var(--ui);
+    text-align: center; opacity: 1; transform: none;
   }
   .editor-rail-ico { flex: 1 1 0; flex-direction: column; gap: 2px; width: auto; height: 52px; border: 0; border-radius: 0; }
   .editor-rail-ico svg { width: 20px; height: 20px; }
   .editor-rail-ico::before { order: 2; content: attr(data-word); font-size: 13px; line-height: 1.2; }
-  .editor-rail-ico[data-tip]:hover::after { display: none; }
+  .editor-rail-ico[data-tip]:not([data-unread]):hover::after { display: none; }
   .editor-rail-ico:hover { color: var(--dim); }
   .editor-rail-ico.on { color: var(--accent); }
   /* The tab says what it is. Only the code, which has no tab, has a title and a way back. */
@@ -148,9 +150,14 @@
     content: "Say what to build or what to change. Choose 2, 3 or 4 to get that many ideas side by side."; color: var(--dim); font-size: 15px;
   }
   #chat-setup { max-height: none; flex: 1 1 auto; padding: 12px 16px; border: 0; }
-  #side-chat:has(> #chat-setup:not([hidden])) > :is(#chat-log, #chat-input-row) { display: none; }   /* one thing at a time */
+  #side-chat:has(> #chat-setup:not([hidden])) > :is(#chat-log, #chat-foot, #chat-input-row) { display: none; }   /* one thing at a time */
   .chat-setup-row, .chat-setup-openrouter, .chat-setup-check, .chat-setup-state { font-size: 14px; }
   .chat-setup-row :is(input, select), .chat-setup-connect, .chat-setup-actions button { min-height: 42px; font-size: 16px; }
+  #chat-status { min-height: 48px; gap: 12px; padding: 4px 8px 4px 16px; font-size: 15px; }
+  #chat-stop-btn, .chat-again { min-height: 40px; padding: 0 16px; font-size: 14px; }
+  #chat-jump { min-height: 40px; border-radius: 20px; font-size: 14px; }
+  .chat-raw summary { min-height: 40px; align-content: center; }
+  .chat-raw pre { font-size: 12px; }
   #chat-input-row { padding: 8px 12px; gap: 8px; }
   #chat-input { min-height: 72px; padding: 8px 10px; }
   #chat-go { width: 128px; }

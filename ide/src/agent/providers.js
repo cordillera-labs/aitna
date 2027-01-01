@@ -14,9 +14,10 @@
  * response; `loop.js` owns the `fetch` and the `AbortController`. That split is
  * what lets `agent-loop.test.mjs` drive both wire shapes against a fake fetch.
  *
- * Each adapter exposes the same six members:
+ * Each adapter exposes the same seven members:
  *   id, label, models          — identity for the settings UI
  *   buildRequest(state)        -> { url, headers, body }
+ *   readStream(body, onPhase)  -> the JSON of the call, put together from its stream
  *   parseResponse(json)        -> { text, toolCalls, stopReason, usage, raw }
  *   pushUser(messages, text)   — append the visitor's turn
  *   pushAssistant(messages, r) — append the model's turn VERBATIM
@@ -27,6 +28,7 @@
  */
 
 import { OPENROUTER_BASE_URL, OPENROUTER_MODELS } from "./openrouter.js";
+import { readAnthropicStream, readOpenaiStream } from "./stream.js";
 
 const ANTHROPIC_VERSION = "2023-06-01";
 
@@ -90,9 +92,11 @@ export function anthropicProvider(config = {}) {
           // Part C names it as the price of a self-serve, server-free connection.
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        body: { model, max_tokens: maxTokens, system, messages, tools },
+        body: { model, max_tokens: maxTokens, system, messages, tools, stream: true },
       };
     },
+
+    readStream: readAnthropicStream,
 
     parseResponse(json) {
       const blocks = Array.isArray(json?.content) ? json.content : [];
@@ -173,9 +177,13 @@ export function openaiProvider(config = {}) {
             },
           })),
           tool_choice: "auto",
+          stream: true,
+          stream_options: { include_usage: true },
         },
       };
     },
+
+    readStream: readOpenaiStream,
 
     parseResponse(json) {
       const message = json?.choices?.[0]?.message || {};
@@ -191,8 +199,6 @@ export function openaiProvider(config = {}) {
           return { id: call.id, name: call.function?.name, input };
         }),
         stopReason: message.refusal ? "refusal" : json?.choices?.[0]?.finish_reason || null,
-        // OpenRouter can answer 200 with an error in place of the choices.
-        error: json?.error?.message || null,
         usage: {
           input: json?.usage?.prompt_tokens || 0,
           output: json?.usage?.completion_tokens || 0,
