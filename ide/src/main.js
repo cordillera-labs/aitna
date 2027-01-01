@@ -4355,8 +4355,9 @@ function applyReview(src) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
       const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
-      const rest = otherAdvs.length - drops - floats;
+      const floating = otherAdvs.filter((a) => a.code === "W-FLOAT");
+      const floats = floating.reduce((n, a) => n + (a.parts?.length || 1), 0);  // one row can name many copies
+      const rest = otherAdvs.length - drops - floating.length;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
       if (floats) bits.push(`${floats} floating`);
