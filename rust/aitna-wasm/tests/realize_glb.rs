@@ -945,12 +945,16 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// Re-pinned an eleventh time, deliberately, for the frame law (DECISIONS, "The first direction of a
 /// swept profile"): each tube of `hologram_conduit_cube` starts its ring of points at another
 /// corner of the same circle. The surface, its area and the byte length are unchanged.
+///
+/// Re-pinned a twelfth time, deliberately, for the miter (DECISIONS, "A sharp corner of a `sweep` is
+/// a miter"): the tubes of `hologram_conduit_cube` have their full width at each corner. The other
+/// two assets do not move.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_714_624, 0xffd9_5b5a_1a1d_472e),
-        ("eval__programs__hologram_conduit_cube.aitna", 65_736, 0xd0bf_1570_4ec6_2d15),
+        ("eval__programs__hologram_conduit_cube.aitna", 64_584, 0x41c6_b991_e183_bbc1),
         ("eval__programs__tex_flow_probe.aitna", 5_344, 0x98ae_11a1_1b50_05d0),
     ];
     for (asset, len, hash) in want {

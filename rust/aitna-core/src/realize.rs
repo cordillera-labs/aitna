@@ -4132,15 +4132,14 @@ mod tests {
         bm_sweep(prof, rail, &sides, (None, [None; 2], &frame_law::corners(rail, &sides)), check)
     }
 
-    /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in
-    /// the XY plane — the tightest thing a sweep can follow.
-    fn arc_rail(rho: f64, n: usize) -> Vec<Vec3> {
-        (0..=n)
-            .map(|i| {
-                let a = core::f64::consts::FRAC_PI_2 * (i as f64) / (n as f64);
-                [rho * libm::cos(a), rho * libm::sin(a), 0.0]
-            })
-            .collect()
+    /// `bm_sweep` along a quarter of a circle of radius `rho` in the XY
+    /// plane, in 16 steps. The rail has the directions of the circle, so it has no corner.
+    fn swept_bend(prof: &Geo, rho: f64, check: bool) -> Result<Mesh, String> {
+        let at = |i: usize| core::f64::consts::FRAC_PI_2 * (i as f64) / 16.0;
+        let way = |i: usize| [-libm::sin(at(i)), libm::cos(at(i)), 0.0];
+        let rail: Vec<Vec3> = (0..=16).map(|i| [rho * libm::cos(at(i)), rho * libm::sin(at(i)), 0.0]).collect();
+        let sides: Vec<(Vec3, Vec3)> = (0..16).map(|i| (way(i), way(i + 1))).collect();
+        bm_sweep(Some(prof), &rail, &sides, (None, [None; 2], &[]), check)
     }
 
     #[test]
@@ -4149,16 +4148,16 @@ mod tests {
         // centreline, the lofted skin crosses itself, and the result is not a
         // Solid. The realizer refuses it AT THE SWEEP.
         let prof = disc_at(0.007, 0.0);
-        let err = swept(Some(&prof), &arc_rail(0.002, 16), true).unwrap_err();
+        let err = swept_bend(&prof, 0.002, true).unwrap_err();
         assert!(err.contains("folds through itself"), "{err}");
         assert!(err.contains("turn radius"), "{err}");
 
         // The SAME profile on a bend it fits inside is untouched — the refusal
         // is a predicate on the wall, not a blanket ban on curved sweeps.
-        assert!(swept(Some(&prof), &arc_rail(0.05, 16), true).is_ok());
+        assert!(swept_bend(&prof, 0.05, true).is_ok());
 
         // An `Edges` rail takes the same tight bend and is EXEMPT by construction.
-        assert!(swept(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
+        assert!(swept_bend(&prof, 0.002, false).is_ok());
     }
 
     /// The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-513). The
@@ -4166,12 +4165,14 @@ mod tests {
     /// rounded to f32, each edge has its opposite.
     #[test]
     fn a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight() {
-        let rails: [&[[f64; 2]]; 5] = [
+        let rails: [&[[f64; 2]]; 6] = [
             &[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
             &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.5]],
             &[[0.0, 0.0], [0.71, 0.0], [0.33, 0.47]],
             &[[0.0, 0.0], [0.9, 0.0], [0.9, 0.4], [0.0, 0.4]],
             &[[0.0, 0.0], [0.37, 0.0], [0.0, 0.94]],
+            // an inward corner: a section that kept its size there crossed the wall
+            &[[0.0, 0.0], [0.83, 0.0], [0.83, 0.56], [0.4, 0.3]],
         ];
         for rail in rails {
             each_closed_rail(rail, |pts| {
@@ -4183,16 +4184,14 @@ mod tests {
         }
     }
 
-    /// The tolerance does not let a real fold through. At the inward corner of this rail the walls
-    /// cross to 3 % of the radius, at each radius, and the sweep refuses them.
+    /// The tolerance does not let a real fold through. In this bend the walls cross to 3 % of the
+    /// radius, at each radius, and the sweep refuses them.
     #[test]
-    fn a_thin_tube_that_crosses_itself_at_an_inward_corner_is_refused() {
-        each_closed_rail(&[[0.0, 0.0], [0.83, 0.0], [0.83, 0.56], [0.4, 0.3]], |pts| {
-            for r in [0.0001, 0.002, 0.01] {
-                let err = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_err();
-                assert!(err.contains("folds through itself"), "{pts:?}, {r}: {err}");
-            }
-        });
+    fn a_thin_tube_that_crosses_itself_in_a_bend_is_refused() {
+        for r in [0.0001, 0.002, 0.01] {
+            let err = swept_bend(&disc_at(1.03 * r, 0.0), r, true).unwrap_err();
+            assert!(err.contains("folds through itself"), "{r}: {err}");
+        }
     }
 
     /// Call `f` with the closed rail through `corners`, in four planes and from each start corner.
@@ -4265,8 +4264,7 @@ mod tests {
             pieces: Vec::new(),
             seg: None,
         };
-        let rail = arc_rail(0.002, 16);
-        let m = swept(Some(&prof), &rail, true).unwrap();
+        let m = swept_bend(&prof, 0.002, true).unwrap();
         assert!(!boundary_loops(&m).is_empty(), "the ribbon must be open");
     }
 

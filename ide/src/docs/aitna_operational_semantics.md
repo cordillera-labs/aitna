@@ -461,7 +461,7 @@ of the path state the directions (§3.7.1), so a step of a sampled curve is no c
 The IR carries the result and not the word. `Sweep.corners = [[i, t₀, t₁], …]` gives each corner by the
 number of its point in the rail, `Sweep.pivot` is true for `pivot`, and a fillet is in the rail. Implementations:
 `frame_law.py::corners` and `miter`, `pivot_law.py`, `bpy/rounded.py`, and `frame_law.rs`,
-`pivot_law.rs`, `curve.rs::rounded`.
+`pivot_law.rs`, `rounded.rs`.
 
 **The bend.** `bend(S, along: r)` takes a straight solid along a path. Let `L` be the arc length
 of `r` (§3.7.1), `C(s)` its point at the length `s`, and `[X(s) Y(s)]` the axes that a `sweep`

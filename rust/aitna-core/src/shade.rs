@@ -43,26 +43,17 @@ use crate::mat4::{Mat4, Vec3};
 use crate::mesh::Mesh;
 pub use crate::normal_field::{face_normal, NormalField, Patch, Piece, Rim};
 pub(crate) use crate::normal_field::{add, cross, dot, len, muls, on_side, sub, unit};
+pub use crate::normal_field::{smooth_join, SMOOTH_SIN};
 use std::collections::HashMap;
 
 /// The fallback cutoff of [`crease`], in degrees. A regular 12-gon turns 30° at
 /// each corner, so it and every coarser polygon stay sharp.
 pub const CREASE_DEG: f64 = 28.0;
 
-/// Two unit tangents closer than this (sine of the angle, about 0.06°) are one
-/// tangent: the outline is smooth at the point they share.
-pub const SMOOTH_SIN: f64 = 1.0e-3;
-
 /// The containment tolerance, relative to the largest coordinate of the mesh.
 /// The boolean kernel and Blender store float32 (6e-8 relative); a cut vertex
 /// adds a few roundings.
 const MATCH_REL: f64 = 4.0e-6;
-
-/// Is the outline smooth where a side that ends with tangent `t0` meets a side
-/// that starts with tangent `t1`?
-pub fn smooth_join(t0: Vec3, t1: Vec3) -> bool {
-    dot(t0, t1) > 0.0 && len(cross(t0, t1)) < SMOOTH_SIN
-}
 
 /// The tangents at the two ends of each step of the polyline `pts` that
 /// samples `pieces`. With no pieces, or with pieces that do not sample to

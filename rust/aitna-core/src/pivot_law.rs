@@ -237,10 +237,10 @@ pub struct Pieces {
 pub fn pieces(rows: &Rows, rail: &Rail, mut outline: Outline, mut tris: Vec<Tri>) -> Result<Pieces, String> {
     let (n, points) = (rows.len() - 1, rail.frames.len() - 1);
     let mut found: std::collections::BTreeMap<usize, Turn> = Default::default();
-    for r in 1..=n {
-        let Some(j) = rows[r].1 else { continue };
+    for (r, row) in rows.iter().enumerate().skip(1) {
+        let Some(j) = row.1 else { continue };
         if let Some(c) = rail.turns.iter().find(|c| c.0 == j % points) {
-            found.insert(r, Turn::new(&rows[r], rail.frames[j], *c)?);
+            found.insert(r, Turn::new(row, rail.frames[j], *c)?);
         }
     }
     for c in found.values() {

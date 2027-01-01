@@ -3,6 +3,16 @@
 
 use crate::mat4::{Mat4, Vec3};
 
+/// Two unit tangents closer than this (sine of the angle, about 0.06°) are one
+/// tangent: the outline is smooth at the point they share.
+pub const SMOOTH_SIN: f64 = 1.0e-3;
+
+/// Is the outline smooth where a side that ends with tangent `t0` meets a side
+/// that starts with tangent `t1`?
+pub fn smooth_join(t0: Vec3, t1: Vec3) -> bool {
+    dot(t0, t1) > 0.0 && len(cross(t0, t1)) < SMOOTH_SIN
+}
+
 /// A stored normal must agree with the geometric normal of the face that reads
 /// it by at least this cosine; otherwise the face reads its geometric normal.
 const FACE_AGREE: f64 = 0.05;

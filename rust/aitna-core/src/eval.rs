@@ -3187,7 +3187,7 @@ impl<'a> Env<'a> {
         match crate::signatures::corner_form(v).ok_or_else(wrong)? {
             CornerForm::Miter => Ok((rail, false)),
             CornerForm::Pivot => match profile {
-                Val::Geo(g) if !matches!(crate::realize::unwrap_xf(g).0, Some(Geo::Path { .. })) => Ok((rail, true)),
+                Val::Geo(g) if !matches!(chart::peel_xf(g).0, Geo::Path { .. }) => Ok((rail, true)),
                 _ => Err(format!("E-ARG: {}", crate::vocab::PIVOT_FILLED)),
             },
             CornerForm::Fillet(r) => {
@@ -3196,7 +3196,7 @@ impl<'a> Env<'a> {
                     Some((p, m)) => curve::transform_pieces(&p, &m),
                     None => line_pieces(&chart::geo_path_pts(&rail).unwrap_or_default()),
                 };
-                let pieces = curve::rounded(&pieces, r.f()).map_err(|why| format!("E-ARG: {why}"))?;
+                let pieces = crate::rounded::rounded(&pieces, r.f()).map_err(|why| format!("E-ARG: {why}"))?;
                 Ok((Geo::Path { pts: json!(curve::sample_pieces(&pieces)), pieces, seg: None }, false))
             }
         }

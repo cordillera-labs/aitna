@@ -145,7 +145,7 @@ pub fn corners(pts: &[V3], sides: Sides) -> Vec<Corner> {
     let n = sides.len();
     (usize::from(!is_loop(pts))..n)
         .map(|i| (i, sides[(i + n - 1) % n].1, sides[i].0))
-        .filter(|c| !crate::shade::smooth_join(c.1, c.2))
+        .filter(|c| !crate::normal_field::smooth_join(c.1, c.2))
         .collect()
 }
 
@@ -313,9 +313,9 @@ pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>, turns: &[Corner]) -> 
     };
     let mut f = axes(tg[0]);
     let mut out = vec![(pts[0], f.0, f.1)];
-    for i in 1..pts.len() {
+    for (i, &p) in pts.iter().enumerate().skip(1) {
         f = carry(f, i - 1, i);
-        out.push((pts[i], f.0, f.1));
+        out.push((p, f.0, f.1));
     }
     if !closed {
         return mitered(out);

@@ -1,5 +1,5 @@
 """A rail with an arc at each corner: `sweep(…, corner: fillet(r))` (op-sem §3.6).
-`rust/aitna-core/src/curve.rs::rounded` is the twin."""
+`rust/aitna-core/src/rounded.rs` is the twin."""
 from __future__ import annotations
 
 import math
