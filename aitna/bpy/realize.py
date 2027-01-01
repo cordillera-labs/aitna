@@ -1873,6 +1873,7 @@ _NARROW = []         # `(width, width that is built, a facet of a curve is the l
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
 NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
+UNBUILT = []         # `[name, why]` of each part that the last `realize_parts` did not build
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
 
@@ -5698,6 +5699,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     WIDE_CUTS.clear()
     NARROW_CUTS.clear()
     MISSED_CUTS.clear()
+    UNBUILT.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
@@ -5714,6 +5716,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
                 o = realize(g, G.Mat4())
         except Exception as exc:
             print(f"  ! part '{name}' realize failed: {exc}")
+            UNBUILT.append([name, f"{type(exc).__name__}: {exc}"[:200]])
             continue
         if _WIDE:
             WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))
