@@ -201,18 +201,18 @@ def check_pieces(name, src, expected):
         PASS.append(name)
 
 
-def check_finish_rows(name, src, want):
-    """The parts of each W-FINISH-EMPTY row of the LAST shape of `src`."""
+def check_finish_rows(name, src, want, code="W-FINISH-EMPTY", tier="standard"):
+    """The parts of each row of `code` of the LAST shape of `src`."""
     keep, Rnd.MAIN_SHAPE = Rnd.MAIN_SHAPE, "t"
     try:
         Rnd.clear_scene()
         nodes = parse(src)
         Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
         objs, _ = Rnd.build(nodes, {})
-        advs = Rnd.geo_review(nodes[-1], src, objs, "standard")
+        advs = Rnd.geo_review(nodes[-1], src, objs, tier)
     finally:
         Rnd.MAIN_SHAPE = keep
-    got = [a["parts"] for a in advs if a["code"] == "W-FINISH-EMPTY"]
+    got = [a["parts"] for a in advs if a["code"] == code]
     (PASS if got == want else FAIL).append(name if got == want else f"{name}: {got}")
 
 
@@ -479,6 +479,13 @@ t = shape {
   part block = cube(0.3) |> move((0, 0, 0.2))
 }
 """                                          # block rests on the plate → 1 piece
+LOOSE_COPIES = """
+cell = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube(0.3) |> move((0, 0, 0.2))
+}
+t = shape { part row = map(count: 3) of { i: index -> cell() |> move((i * 3, 0, 0)) } }
+"""
 PIECE_SEATED = """
 t = shape {
   part plate = cube((1, 1, 0.1))
@@ -8143,6 +8150,9 @@ def main():
     check("float silent on an attached part", PIECE_SEATED, "standard", absent=["W-FLOAT"])
     check("loose fires on a touching-but-unattached pair (intensive)", PIECE_TOUCH,
           "intensive", present=["I-LOOSE"])
+    check_finish_rows("loose speaks once for the copies of one pair", LOOSE_COPIES,
+                      [["row__0__block", "row__0__plate"] + [f"row__{i}__{p}" for i in (1, 2) for p in ("block", "plate")]],
+                      "I-LOOSE", "intensive")
     check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["I-LOOSE"])
     check("loose silent on an attached pair (intensive)", PIECE_SEATED,
           "intensive", absent=["I-LOOSE"])

@@ -20,13 +20,7 @@
       "code": "I-LOOSE",
       "parts": [
         "side__arms__0__panel",
-        "side__arms__0__tip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "side__arms__0__tip",
         "side__arms__1__panel",
         "side__arms__1__tip"
       ],
@@ -36,13 +30,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wings__0__panel",
-        "wings__0__tip"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "wings__0__tip",
         "wings__1__panel",
         "wings__1__tip"
       ],

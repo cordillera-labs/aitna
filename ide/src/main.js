@@ -8354,8 +8354,14 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
-  // The rebuild that a playing geometry channel starts.
-  rebuildChannelTest: () => recompile({ background: true }),
+  // The rebuild that a playing geometry channel starts. The build of an edit that waits starts
+  // after it, also on a slow machine, where the wait of 400 ms ends during the rebuild.
+  async rebuildChannelTest() {
+    const waits = compileTimer != null;
+    clearTimeout(compileTimer);
+    await recompile({ background: true });
+    if (waits) scheduleCompile();
+  },
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {

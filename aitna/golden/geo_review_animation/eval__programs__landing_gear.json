@@ -4,13 +4,6 @@
       "code": "I-LOOSE",
       "parts": [
         "gears__0__bay",
-        "wing"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "gears__1__bay",
         "wing"
       ],

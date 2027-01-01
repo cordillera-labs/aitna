@@ -3151,6 +3151,11 @@ def _loose_by_host(rows):
     return out
 
 
+def _family_of(part):
+    """The name of a part without the numbers of its copies (`review.rs::family_of`)."""
+    return "__".join(s for s in part.split("__") if not (s.isascii() and s.isdigit()))
+
+
 def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
@@ -3201,20 +3206,28 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
             out.append({"code": "W-FLOAT", "parts": names,
                         "msg": what + (_SHEET_HINT if _is_sheet(by[first]) else "")})
     if intensive:
-        seen, loose = set(), []
+        groups = {}                     # the pairs of two families of copies
         for p, others in part_touch.items():
             for q in others:
-                key = frozenset((p, q))
-                if key in seen or p in artic or q in artic:
+                if p in artic or q in artic:
                     continue
-                seen.add(key)
                 if comp.get(p) is not None and comp.get(p) == comp.get(q):
                     continue                         # same attach-component → related
-                loose.append({"code": "I-LOOSE", "parts": [p, q], "msg":
-                            f"'{p}' and '{q}' touch but share no attach/joint — they "
-                            f"read as one piece yet aren't bound; `attach` one to the "
-                            f"other if it should ride it"})
-        out += _loose_by_host(loose)
+                family = tuple(sorted((_family_of(p), _family_of(q))))
+                groups.setdefault(family, set()).add(tuple(sorted((p, q))))
+        loose = []
+        for (f, g), pairs in sorted(groups.items()):
+            p, q = min(pairs)
+            more = (f" ({len(pairs)} pairs of the copies of '{f}' and '{g}', and this is the first)"
+                    if len(pairs) > 1 else "")
+            rest = sorted({n for pair in pairs for n in pair} - {p, q})
+            loose.append({"code": "I-LOOSE", "parts": [p, q, *rest], "msg":
+                        f"'{p}' and '{q}' touch but share no attach/joint{more} — they "
+                        f"read as one piece yet aren't bound; `attach` one to the "
+                        f"other if it should ride it"})
+        if len(loose) > _LOOSE_ROWS:
+            loose = _loose_by_host([{"parts": [*pair]} for pairs in groups.values() for pair in pairs])
+        out += loose
     return out
 
 
