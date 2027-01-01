@@ -632,12 +632,6 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
     }
 }
 
-/// Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
-/// `left.shoulder` does?
-pub(crate) fn is_member(name: &str) -> bool {
-    name.contains('.')
-}
-
 /// The joints that the path `left.shoulder` names: the joint `shoulder` of the shape in the part
 /// `left`. Where `left` is an array, it is that joint of each copy, as in `finish left.arm`.
 pub(crate) fn member_joints<'j>(joints: &'j [JointNode], path: &'j str) -> impl Iterator<Item = &'j JointNode> {
@@ -722,7 +716,7 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env, joints: &[JointNode
 /// ([`resolve_channels`], [`plays_once`]). The range of a joint is that of its DOF, in its own unit.
 fn stated(mut line: RawAnim, body: &[Stmt], env: &mut Env, joints: &[JointNode]) -> RawAnim {
     let (kind, own) = match animated_joint(body, &line.name) {
-        None if is_member(&line.name) => {
+        None if crate::vocab::is_member(&line.name) => {
             let own = member_joints(joints, &line.name).next().and_then(|j| Some((j.sweep(None)?, j.dof_scale)));
             (None, own.map(|((lo, hi), k)| (lo / k, hi / k)))
         }
@@ -1062,7 +1056,7 @@ fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> 
     let mats = material_drivers(body);
     let mut anims = shape_animations(body, env, joints);
     // the compile put a line for a joint of an instance on that joint, so it is in `stamps`
-    anims.retain(|a| !is_member(&a.name));
+    anims.retain(|a| !crate::vocab::is_member(&a.name));
     for a in &mut anims {
         a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
     }
