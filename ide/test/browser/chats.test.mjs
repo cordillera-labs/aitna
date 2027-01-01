@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { openModel, startBrowserHarness } from "./harness.mjs";
+import { addCloud, addServer, pickModel } from "./connect.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -16,6 +17,7 @@ const fakeModel = () => {
   window.__asked = [];
   window.fetch = async (url, init) => {
     const claude = String(url).includes("api.anthropic.com");
+    if (String(url).includes("/models")) return Response.json({ data: ["first-model", "second-model", "slow-model", "claude-sonnet-5-6"].map((id) => ({ id })) });
     if (!claude && !String(url).endsWith("/chat/completions")) return real(url, init);
     window.__asked.push(JSON.parse(init.body));
     const text = (window.__answers || []).shift() ?? "ready";
@@ -24,11 +26,8 @@ const fakeModel = () => {
   };
 };
 const connect = async (page, model) => {
-  await page.click("#chat-settings-btn");
-  await page.selectOption("#chat-setup select >> nth=0", "openai");
-  await page.fill('#chat-setup input[placeholder^="llama"]', model);
-  await page.fill('#chat-setup input[placeholder^="http"]', "http://localhost:1/v1");
-  await page.locator("#chat-setup button", { hasText: "save" }).click();
+  await addServer(page, { address: "http://localhost:1/v1", model });
+  await page.click("#chat-setup .conn-done");
 };
 const say = async (page, text, answers) => {
   await page.evaluate((a) => { window.__answers = a; }, answers);
@@ -101,7 +100,7 @@ test("the agent stops when another design opens, and its words stay with its own
   await openModel(page, "cup", CUP(0.2));
   await page.evaluate(() => {
     const real = window.fetch;
-    window.fetch = (url, init) => (String(url).endsWith("/chat/completions")
+    window.fetch = (url, init) => (String(url).endsWith("/models") ? Promise.resolve(Response.json({ data: [{ id: "slow-model" }] })) : String(url).endsWith("/chat/completions")
       ? new Promise((_, no) => { window.__waits = true; init.signal.addEventListener("abort", () => no(new DOMException("stop", "AbortError"))); }) : real(url, init));
   });
   await page.click('#side-rail [data-tab="chat"]');
@@ -123,15 +122,12 @@ test("the chat goes on with another model and with another provider, and goes ou
   await page.click('#side-rail [data-tab="chat"]');
   await connect(page, "first-model");
   await say(page, "Make the cup taller", ["The cup is taller."]);
-  await connect(page, "second-model");
+  await pickModel(page, "second-model");
   await say(page, "And wider", ["It is wider."]);
   const second = await page.evaluate(() => window.__asked.at(-1));
   assert.deepEqual([second.model, second.messages.length], ["second-model", 4], "another model of the server has the history");
 
-  await page.click("#chat-settings-btn");
-  await page.selectOption("#chat-setup select >> nth=0", "anthropic");
-  await page.fill('#chat-setup input[type="password"]', "k");
-  await page.locator("#chat-setup button", { hasText: "save" }).click();
+  await addCloud(page, { provider: "anthropic", key: "test-key-chat-file", model: "claude-sonnet-5-6" });
   await say(page, "Now blue", ["It is blue."]);
   const { messages } = await page.evaluate(() => window.__asked.at(-1));
   assert.equal(messages.length, 1);
@@ -149,5 +145,5 @@ test("the chat goes on with another model and with another provider, and goes ou
   const [all] = await Promise.all([page.waitForEvent("download"), page.evaluate(() => document.querySelector('#settings-menu [data-chats="all"]').click())]);
   const both = await readFile(await all.path(), "utf8");
   assert.match(both, /^# Another\n[^]*\n---\n\n# Make the cup taller\n/);
-  assert.ok(!both.includes("password"));
+  assert.ok(!both.includes("password") && !both.includes("test-key-chat-file"));
 });

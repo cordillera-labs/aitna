@@ -609,9 +609,11 @@ call.
 | `openrouter.js` | the OpenRouter sign-in: PKCE, the addresses, the key exchange (Part C) |
 | `loop.js` | the agentic loop, the guardrails, the spend estimate |
 | `prompt.js` | the system prompt, in readable prose (Part D) |
-| `settings.js` | the credential record, and the opt-in that gates writing a key |
+| `settings.js` | the store of the connections, and the opt-in that gates writing a key |
+| `broker.js` | the one module that holds the keys and sends a request with one (Part C, item 2c) |
+| `connections.js` | the list, the wizard and the model picker put together (Part C, item 2c) |
 | `webmcp.js` | the dormant second registration (Part C item 4) |
-| `panel.js` | the chat tab: transcript, tool rows, settings form, interrupt |
+| `panel.js` | the chat tab: transcript, tool rows, interrupt |
 
 `main.js` contributes ONE thing: `agentHost`, the object that routes each
 tool onto the wasm worker call the IDE's own UI already makes. The agent
@@ -642,7 +644,7 @@ conversation the next turn resumes from.
 
 **Credentials (Part C, Part D).** One `localStorage` key,
 `aitna-ide-agent`. The API key is written only when the visitor ticks
-"stored in this browser only, sent only to the provider"; unticking it
+"Remember the key in this browser" for that connection; unticking it
 rewrites the record WITHOUT the key rather than merely hiding it. No key
 touches a share link or an export — the share payload is built from the
 design alone. With no credential the panel says how to connect and the
@@ -733,6 +735,29 @@ anywhere except the provider:
    pastes a key. The OpenRouter documentation advises against a key in
    browser storage. The opt-in of Part D is off by default.
 
+   **The button is gone since 2027-01-01** (item 2c). The code, its
+   tests and the keys that came from it stay.
+
+2c. **AI connections — BUILT 2027-01-01.** API keys only. The form of one
+   credential became a list of connections, a wizard of four steps
+   (provider, key, model, name), and a model picker at the top of the
+   chat. Fourteen providers stand in one table (`catalog.js`) with the
+   source of each fact, and "another server" covers the rest on
+   localhost. `models.js` tests a key with the live list of models and
+   hides what cannot chat or takes no tools, from stated data or from a
+   small name filter. `broker.js` holds the keys behind a small
+   interface (list, models, send, cancel), so that they can move to a
+   page on an origin of its own later. The old record becomes one connection. The opt-in
+   to store a key is for each connection. NVIDIA refuses web pages. A
+   host can offer a pass-through on its own origin (`via.js`; the README
+   of the editor has the contract). With none, the wizard shows two
+   other ways.
+
+   Not tested against a real provider, and no test calls one. The build
+   machine could not reach most provider sites, so the table marks what
+   has no official source. That each cloud provider accepts a browser
+   origin needs one check with a real key for each row.
+
 3. **ChatGPT subscription (Codex OAuth) — VIABLE, spike required.**
    OpenAI's position since 2026-04 is explicit: "We want people to be
    able to use Codex, and their ChatGPT subscription, wherever they
@@ -794,15 +819,15 @@ subscription has no sanctioned path — Anthropic access is API key only
 `vite preview` reads it, and a browser test runs the editor under it.
 `script-src` is `'self' 'wasm-unsafe-eval'`. `style-src` also has
 `'unsafe-inline'`, because CodeMirror adds a `<style>` element and a
-static host cannot give it a nonce. `connect-src` names the three
-providers and `localhost` and `127.0.0.1` on any port. The chat panel
+static host cannot give it a nonce. `connect-src` names the
+providers of `catalog.js` and `localhost` and `127.0.0.1` on any port. The chat panel
 reads the policy of its own page, and names a base URL that the policy
 refuses. The policy limits where a script can send a key. It does not
 close every path: an allowed provider accepts a request from any
 account. The protection against that is `script-src`.
 
-- A key stays with the provider that it came with. A change of the
-  provider or of the base URL in the form empties the key field.
+- A key stays with the provider and the address that it came with. A
+  change of either one clears the key.
 - Keys live in browser storage behind an explicit opt-in; the page
   works fully without one (the IDE stays useful credential-free).
 - The agent loop's system prompt and tool schema are part of the open

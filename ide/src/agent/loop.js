@@ -12,7 +12,7 @@
  */
 
 import { TOOL_SPECS, dispatchTool } from "./tools.js";
-import { innerMessage, PASSES } from "./trouble.js";
+import { PASSES, aboutKey, innerMessage } from "./trouble.js";
 
 /**
  * The guardrail defaults, all overridable per session from the panel.
@@ -118,6 +118,8 @@ export async function runAgentTurn({
   };
   const phase = (name, more) => emit(events, "phase", { phase: name, ...more });
 
+  /** No key in an error text: it goes into the chat. */
+  const hide = (text) => provider.hide?.(text) ?? text;
   /** One model call: `{ json }`, or `{ trouble: { status, body, message, after } }`. */
   async function call(request) {
     let shown = "";
@@ -129,16 +131,17 @@ export async function runAgentTurn({
       });
       if (!response.ok) {
         const after = Number(response.headers?.get("retry-after")) * 1000 || 0;
-        return { trouble: { status: response.status, body: await response.text().catch(() => ""), message: response.statusText, after } };
+        const body = await response.text().catch(() => "");
+        return { trouble: { status: response.status, body: aboutKey(response.status, body) ? "" : hide(body), message: response.statusText, after } };
       }
       const streamed = response.headers?.get("content-type")?.includes("text/event-stream");
       const json = await (streamed ? provider.readStream(response.body, say) : response.json());
       // A provider can answer 200 with an error in place of the answer.
       if (json?.error) return { trouble: { status: Number(json.error.code) || (json.error.type === "overloaded_error" ? 529 : 0),
-        body: JSON.stringify({ error: json.error }), message: innerMessage(json) } };
+        body: hide(JSON.stringify({ error: json.error })), message: hide(innerMessage(json)) } };
       return { json };
     } catch (error) {
-      return { trouble: { status: 0, body: "", message: String(error?.message || error) } };
+      return { trouble: { status: 0, body: "", message: hide(String(error?.message || error)) } };
     }
   }
 

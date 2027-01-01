@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openExample, openModel, siteModel, startBrowserHarness } from "./harness.mjs";
+import { addServer } from "./connect.mjs";
 
 let harness;
 
@@ -131,6 +132,7 @@ test("the chat says what the agent does, and the tab counts what is not read", {
   await page.evaluate(() => {
     const real = window.fetch;
     window.fetch = async (url, init) => {
+      if (String(url) === "http://localhost:1/v1/models") return Response.json({ data: [{ id: "test" }] });
       if (!String(url).endsWith("/chat/completions")) return real(url, init);
       await new Promise((go) => { window.__answer = go; });
       if (window.__fails) return new Response(window.__fails, { status: 400 });
@@ -148,11 +150,8 @@ test("the chat says what the agent does, and the tab counts what is not read", {
   const tab = () => page.evaluate(() => { const { word, work, unread } = document.querySelector("#mode-agent").dataset; return [word, work, unread].map((v) => v ?? ""); });
 
   await page.tap("#mode-agent");
-  await page.click("#chat-settings-btn");
-  await page.selectOption("#chat-setup select >> nth=0", "openai");
-  await page.fill('#chat-setup input[placeholder^="llama"]', "test");
-  await page.fill('#chat-setup input[placeholder^="http"]', "http://localhost:1/v1");
-  await page.locator("#chat-setup button", { hasText: "save" }).click();
+  await addServer(page, { address: "http://localhost:1/v1", model: "test" });
+  await page.tap("#chat-setup .conn-done");
   await page.fill("#chat-input", "a taller cabinet");
   await page.tap("#chat-send");
   await status("Waiting for the model");
@@ -267,7 +266,7 @@ test("the agent has a tab of the drawer, and a wide window takes the chat back",
   assert.equal(await drawer(page), "half");
   assert.equal(await page.isVisible("#agent-view #chat-input"), true);
   await page.click("#chat-settings-btn");
-  assert.equal(await page.isVisible("#chat-setup select"), true);
+  assert.equal(await page.isVisible("#chat-setup .conn-add"), true);
   await page.click("#chat-settings-btn");
   // The drawer has the whole height while a person writes, and the button stays under the finger.
   const low = () => page.evaluate(() => Math.round(innerHeight - document.querySelector("#chat-send").getBoundingClientRect().bottom));

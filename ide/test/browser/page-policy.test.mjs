@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { openExample, startBrowserHarness } from "./harness.mjs";
+import { addCloud, addServer, openList, openWizard } from "./connect.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness({ preview: true }); });
@@ -155,15 +156,11 @@ async function stubOpenRouter(context, { deny = false } = {}) {
   return seen;
 }
 
-const openSettings = async (page, provider) => {
-  await page.evaluate(() => { window.__ideTest.setRightPanel(true); window.__ideTest.setRightTab("chat"); });
-  if (await page.locator("#chat-setup").isHidden()) await page.click("#chat-settings-btn");
-  await page.selectOption("#chat-setup select >> nth=0", provider);
-};
-const connect = async (page) => {
+const showChat = (page) => page.evaluate(() => { window.__ideTest.setRightPanel(true); window.__ideTest.setRightTab("chat"); });
+// No button starts the sign-in now, but a page that comes back from it must still finish it (`agent/sign-in.js`).
+const connect = async (page, choices) => {
   // The page leaves and comes back: wait for the second load of the editor.
-  await page.evaluate(() => { window.__left = true; });
-  await page.click(".chat-setup-connect");
+  await page.evaluate((c) => { window.__left = true; window.__ideTest.openRouterSignIn(c); }, choices);
   await page.waitForFunction(() => !window.__left && !!window.__ideTest?.agentPanelState(),
     null, { timeout: 60_000 });
 };
@@ -190,7 +187,7 @@ test("OpenRouter: the sign-in keeps an edited shared design, and the key stays i
     await page.waitForFunction(() => window.__ideTest?.getMeshParts().length > 0, null, { timeout: 180_000 });
     await page.evaluate(() => window.__ideTest.setSource(`${window.__ideTest.getState().source}\n// my edit\n`));
 
-    await openSettings(page, "openrouter");
+    await showChat(page);
     await connect(page);
     await page.locator("#chat-log", { hasText: "OpenRouter is connected" }).waitFor();
 
@@ -206,7 +203,7 @@ test("OpenRouter: the sign-in keeps an edited shared design, and the key stays i
     const after = await stored(page);
     assert.equal(after.pending, null);
     assert.equal(after.settings.includes(KEY), false, "no opt-in, no stored key");
-    assert.match(after.settings, /"connector":"openrouter"/);
+    assert.match(after.settings, /"provider":"openrouter"/);
 
     await say(page, "hello", "Hello from the stub.");
     assert.equal(seen.chat[0].headers.authorization, `Bearer ${KEY}`);
@@ -214,23 +211,19 @@ test("OpenRouter: the sign-in keeps an edited shared design, and the key stays i
     assert.deepEqual(violations, []);
   });
 
-test("OpenRouter: with the opt-in the key is stored, and disconnect erases it", TIMEOUT, async (t) => {
+test("OpenRouter: with the opt-in the key is stored, and a removal erases it", TIMEOUT, async (t) => {
   const page = await harness.newPage(t);
   const violations = await watch(page.context());
   await stubOpenRouter(page.context());
   await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
-  await openSettings(page, "openrouter");
-  await page.check(".chat-setup-check input");
-  await connect(page);
+  await connect(page, { remember: true });
   await page.locator("#chat-log", { hasText: "This browser stores the key" }).waitFor();
   await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "gyro_gimbal");
   assert.ok((await stored(page)).settings.includes(KEY));
-  await openSettings(page, "openrouter");
-  // The key of one provider does not show for another.
-  await page.selectOption("#chat-setup select >> nth=0", "openai");
-  assert.equal(await page.inputValue("#chat-setup input[type=password]"), "");
-  await page.selectOption("#chat-setup select >> nth=0", "openrouter");
-  await page.click("#chat-setup button:has-text('disconnect')");
+  await showChat(page);
+  await openList(page);
+  await page.click("#chat-setup .conn-drop");
+  await page.click("#chat-setup .conn-drop");
   assert.equal((await stored(page)).settings.includes(KEY), false);
   assert.match(await page.locator("#chat-conn").innerText(), /not connected/);
   assert.deepEqual(violations, []);
@@ -241,7 +234,6 @@ test("OpenRouter: a refusal of the sign-in keeps the design and says so", TIMEOU
   const violations = await watch(page.context());
   const seen = await stubOpenRouter(page.context(), { deny: true });
   await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
-  await openSettings(page, "openrouter");
   await connect(page);
   await page.locator("#chat-log", { hasText: "OpenRouter was not connected" }).waitFor();
   await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "gyro_gimbal",
@@ -257,25 +249,29 @@ test("Anthropic and a local server are reachable; another host gets a clear mess
     const violations = await watch(page.context());
     await page.context().route("https://api.anthropic.com/**", (route) => route.fulfill({
       headers: cors,
-      json: { content: [{ type: "text", text: "Claude stub." }], stop_reason: "end_turn", usage: {} },
+      json: route.request().url().includes("/models") ? { data: [{ id: "claude-sonnet-5-6" }], has_more: false }
+        : { content: [{ type: "text", text: "Claude stub." }], stop_reason: "end_turn", usage: {} },
     }));
     await page.context().route("http://localhost:9/**",
-      (route) => route.fulfill({ headers: cors, json: completion("Local stub.") }));
+      (route) => route.fulfill({ headers: cors, json: route.request().url().endsWith("/models") ? { data: [{ id: "local" }] } : completion("Local stub.") }));
 
-    await openSettings(page, "anthropic");
-    await page.fill("#chat-setup input[type=password]", "sk-ant-test");
-    await page.click("#chat-setup button:has-text('save')");
+    await showChat(page);
+    await addCloud(page, { provider: "anthropic", key: "sk-ant-test" });
     await say(page, "hello", "Claude stub.");
 
-    await openSettings(page, "openai");
-    await page.fill("#chat-setup input[placeholder^='http']", "http://localhost:9/v1");
-    await page.fill("#chat-setup input[placeholder^='llama']", "local");
-    await page.click("#chat-setup button:has-text('save')");
+    await addServer(page, { address: "http://localhost:9/v1", model: "local" });
     await say(page, "hello", "Local stub.");
 
-    await openSettings(page, "openai");
-    await page.fill("#chat-setup input[placeholder^='http']", "https://llm.example/v1");
-    await page.click("#chat-setup button:has-text('save')");
+    await openWizard(page, "custom");
+    await page.fill("#connect-address", "https://llm.example/v1");
+    await page.click(".connect-next");
+    await page.locator(".connect-result", { hasText: "cannot reach" }).waitFor();
+    await page.keyboard.press("Escape");
+    // A record from a copy of the editor that could reach the host.
+    await page.evaluate(() => localStorage.setItem("aitna-ide-agent", JSON.stringify({ connector: "openai", baseUrl: "https://llm.example/v1", model: "m" })));
+    await page.reload();
+    await page.waitForFunction(() => !!window.__ideTest?.agentPanelState());
+    await showChat(page);
     await say(page, "hello", "cannot reach");
     assert.deepEqual(violations, []);
   });

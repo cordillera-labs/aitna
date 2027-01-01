@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#14181b" />
   <link rel="stylesheet" href="/src/style.css" />
   <link rel="stylesheet" href="/src/picks/picks.css" />
+  <link rel="stylesheet" href="/src/agent/connections.css" />
   <link rel="stylesheet" href="/src/phone/phone.css" />
 </head>
 <body>
@@ -347,12 +348,13 @@
           </div>
           <!-- The in-page agent loop (agent-plans/2026-08-14-agent-connected-ide.md,
                Part B). The visitor brings their own credential; it lives in this
-               browser only and is sent only to the provider they name. With no
+               browser only and is sent only to the provider they name (for NVIDIA,
+               through the pass-through of the host, and the wizard says so). With no
                credential the panel explains how to connect and the rest of the
                IDE is unaffected. -->
           <div id="side-chat" data-panel="chat" hidden>
             <div id="chat-head">
-              <span id="chat-conn" class="dim">— agent not connected —</span>
+              <button id="chat-conn" class="dim" type="button">— agent not connected —</button>
               <span id="chat-spend" class="pill" hidden>—</span>
               <button id="chat-list-btn" type="button" title="the chats of this browser: open one again, or delete it">chats</button>
               <button id="chat-settings-btn" type="button" title="connect a model">connect</button>

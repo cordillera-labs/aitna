@@ -7793,6 +7793,7 @@ const agentPanel = installAgentPanel({
   ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0, working: () => ideas.working(),
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
+  modal: { install: installModalBehavior, show: showModal, hide: hideModal },
   reveal: showChat,
   chats: createChats(browserStore(CHAT_STORE)),
   // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
@@ -8855,6 +8856,7 @@ window.__ideTest = {
   history: { look: lookAt, back: backToWork, continueFrom, bringBack, settle: settleWork,
     compare: compareVersions, compareStats: () => compareView?.stats(), recorder, api: () => history, handle: () => versionsOf,
     file: () => history.write(versionsOf, corePath(versionsOf.path)), openFile: openHistoryFile },
+  openRouterSignIn: (choices) => agentPanel.signIn(choices),        // no button starts it (`agent/sign-in.js`)
   agentPanelState: () => (agentPanel ? {
     settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
     webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,

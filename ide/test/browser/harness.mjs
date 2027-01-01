@@ -68,6 +68,7 @@ export async function startBrowserHarness({ preview = false } = {}) {
       const context = await browser.newContext({
         viewport: options.viewport || { width: 1280, height: 800 },
         hasTouch: !!options.hasTouch,
+        deviceScaleFactor: options.scale || 1, colorScheme: options.colorScheme,
       });
       // `renderer: "glb"` selects the viewport that shows the exported file; the direct
       // viewport is the default of the IDE.
@@ -81,8 +82,8 @@ export async function startBrowserHarness({ preview = false } = {}) {
       page.on("console", (message) => {
         if (message.type() !== "error") return;
         const url = message.location?.()?.url || "";
-        // The service probe is expected to 404 on this fixture.
-        if (!url.includes("/api/")) errors.push(`${message.text()} ${url}`.trim());
+        // The service probe is expected to 404 on this fixture, and so is the question for a pass-through.
+        if (!url.includes("/api/") && !url.endsWith("/via")) errors.push(`${message.text()} ${url}`.trim());
       });
       page.on("pageerror", (error) => errors.push(String(error)));
       t.after(async () => {

@@ -1,10 +1,9 @@
 /**
  * The agent side panel — the chat tab's DOM, wired to the in-page loop.
  *
- * This is the ONLY module under `src/agent/` that touches the page. Everything
- * it drives (schema, dispatch, wire shapes, guardrails, credential storage) is
- * pure and unit-tested; this file is the seam where those meet the panel that
- * used to answer "— agent not connected —".
+ * Everything that it drives (schema, dispatch, wire shapes, guardrails, credential
+ * storage) is pure and unit-tested; this file is the seam where those meet the page.
+ * `connections.js` owns the other part of the page: the keys and the models.
  *
  * Rendering note: assistant text is rendered by a small markdown-lite writer
  * that builds NODES and sets `textContent`. It never assembles HTML from model
@@ -14,13 +13,11 @@
 
 import { docText } from "../docs/index.js";
 import { makeConversationPrompt } from "./prompt.js";
-import { makeProvider, ANTHROPIC_MODELS } from "./providers.js";
-import {
-  OPENROUTER_MODELS, DEFAULT_KEY_LIMIT_USD, canUseOAuth, exchangeCode, startAuthorization,
-} from "./openrouter.js";
-import { DEFAULT_LIMITS, STOP_REASONS, runAgentTurn } from "./loop.js";
-import { loadSettings, saveSettings, isConfigured, keyFor } from "./settings.js";
-import { connectSources, canReach, unreachableMessage } from "./reach.js";
+import { makeProvider } from "./providers.js";
+import { installConnections } from "./connections.js";
+import { createSignIn } from "./sign-in.js";
+import { el } from "./dom.js";
+import { STOP_REASONS, runAgentTurn } from "./loop.js";
 import { createStatus } from "./status.js";
 import { troubleText } from "./trouble.js";
 import { registerWebMcp } from "./webmcp.js";
@@ -34,12 +31,6 @@ const KEEP_MS = 600;
 const $ = (id) => document.getElementById(id);
 /** The answer of a tool as text, with no picture in it. */
 const resultText = (result) => JSON.stringify(result?.image ? { ...result, image: `<${result.image.mediaType}>` } : result, null, 2).slice(0, 4000);
-const el = (tag, className, text) => {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
-};
 
 // ------------------------------------------------------------ markdown-lite --
 // Fenced code, inline code, bold, bullets, paragraphs. Anything else stays the
@@ -105,6 +96,7 @@ export function renderMarkdownLite(text) {
  * @param {function} o.prepareRedirect  saves the designs before the page leaves; answers
  *   the record that opens the same design again, or throws with a text for the visitor
  * @param {function} o.reveal  shows the chat tab
+ * @param {object} o.modal  the modal helpers of the page: `{ install, show, hide }`
  * @param {function} o.tabs  () -> the buttons that open the chat
  * @param {object} o.chats  where the chats stay (`createChats`)
  * @param {function} o.openDesign  (path) -> opens the design of a chat, when it is still here. Each design that opens
@@ -113,7 +105,7 @@ export function renderMarkdownLite(text) {
  * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared(), working() }`: several ideas for one request
  *   (`ideas.js`), and the money of their agents
  */
-export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal, tabs = () => [],
+export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, modal, reveal, tabs = () => [],
   chats = createChats(memoryStore(CHAT_STORE)), openDesign = async () => {}, onChats = () => {} }) {
   const log = $("chat-log");
   const input = $("chat-input");
@@ -129,8 +121,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   const counts = $("chat-counts");
   if (!log || !input || !sendBtn) return null;
 
-  let settings = loadSettings();
-  let provider = makeProvider(settings);
+  const links = installConnections({ box: setup, opener: connLabel, place: $("chat-head"), modal, opened: () => { listBox.hidden = true; }, changed: () => syncConnection() });
+  let settings = links.settings();
   let chat = newChat();      // the chat on screen (`chats.js`). `messages`, `budget` and `prompt` are its state now
   let messages = [];
   let budget = { usd: 0, input: 0, output: 0 };
@@ -162,7 +154,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
 
   // ---- the chats that stay ------------------------------------------------
   const asked = () => chat.rows.some((row) => row.who === "user");
-  const modelName = () => (settings.connector === "anthropic" ? ANTHROPIC_MODELS.find((m) => m.id === settings.model)?.label : null) ?? settings.model;
+  const modelName = () => settings.modelName || settings.model;
   /** One more row of the chat on screen. */
   function record(row) { row.at = Date.now(); chat.rows.push(row); keepSoon(); return row; }
 
@@ -183,7 +175,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   /** Put `next` on screen. The cards of the ideas stay in the log: each one shows with its design. */
   function show(next) {
     chat = next;
-    messages = mend(makeProvider({ ...settings, connector: next.wire || settings.connector }), next.messages);
+    messages = mend(makeProvider({ connector: (next.wire || settings.history) === "anthropic" ? "anthropic" : "openai" }), next.messages);
     budget = { usd: 0, input: 0, output: 0, ...next.budget };
     spentBefore = ideas.spent();
     prompt = next.prompt ? makeConversationPrompt("", next.prompt) : null;
@@ -196,7 +188,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     log.append(...cards);
     status.cleared();
     status.toEnd();
-    setup.hidden = listBox.hidden = true;
+    links.show(false);
+    listBox.hidden = true;
     syncConnection();
   }
 
@@ -248,10 +241,10 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
 
   /** The model of the settings answers now. Another provider cannot read the history, so it hears the chat as text. */
   function nowWith() {
-    const other = !!chat.wire && chat.wire !== settings.connector;
+    const other = !!chat.wire && chat.wire !== settings.history;
     if (other) { messages = []; prompt = null; }
     if (chat.model && chat.model !== modelName()) addText("system", `Now with **${modelName()}**.${other && hasPast(chat.rows) ? " It gets this chat as text." : ""}`, false);
-    Object.assign(chat, { wire: settings.connector, model: modelName() });
+    Object.assign(chat, { wire: settings.history, model: modelName() });
   }
 
   async function drawList() {
@@ -274,15 +267,15 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   }
 
   /** A failed model call: what happened, a way on, and the text of the provider behind one tap. */
-  function addTrouble(trouble, more = "") {
-    const node = renderMarkdownLite(troubleText(trouble, settings.model) + more);
+  function addTrouble(trouble, model, more = "") {
+    const node = renderMarkdownLite(troubleText(trouble, model) + more);
     const again = el("button", "chat-again", "try again");
     again.onclick = () => { nowWith(); work(lastRequest); };
     const raw = [trouble.status || "", trouble.message, trouble.body].filter(Boolean).join("\n").slice(0, 4000);
     const details = el("details", "chat-raw");
     details.append(el("summary", null, "details"), el("pre", null, raw));
     node.append(again, details);
-    record({ who: "system", text: troubleText(trouble, settings.model) + more });
+    record({ who: "system", text: troubleText(trouble, model) + more });
     addRow("system", node, true);
   }
 
@@ -313,31 +306,15 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     };
   }
 
-  // The policy of this page, from the header of its own address (`reach.js`).
-  const sources = fetch(location.pathname, { method: "HEAD" })
-    .then((r) => connectSources(r.headers.get("content-security-policy")))
-    .catch(() => null);
-
-  /** A text for the visitor when the page cannot call the chosen server, else "". */
-  async function refusedHost() {
-    if (settings.connector !== "openai" || !settings.baseUrl) return "";
-    return canReach(await sources, settings.baseUrl, location.origin)
-      ? "" : unreachableMessage(settings.baseUrl);
-  }
-
   // ---- connection state ---------------------------------------------------
   function syncConnection() {
-    const ready = isConfigured(settings);
-    if (ready) {
-      connLabel.textContent = settings.connector !== "openai"
-        ? `${provider.label} · ${settings.model}`
-        : `${settings.model} · ${settings.baseUrl}`;
-      connLabel.classList.remove("dim");
-    } else {
-      connLabel.textContent = "— agent not connected —";
-      connLabel.classList.add("dim");
-    }
-    settingsBtn.textContent = ready ? "settings" : "connect";
+    settings = links.settings();
+    connLabel.replaceChildren();
+    if (settings.ready) connLabel.append(el("b", null, modelName()), el("span", null, settings.name));
+    else connLabel.append(el("b", null, "— agent not connected —"));
+    connLabel.title = settings.ready ? `${settings.model} · ${settings.name}. Choose another model` : "connect a model";
+    connLabel.classList.toggle("dim", !settings.ready);
+    settingsBtn.textContent = settings.ready ? "settings" : "connect";
     const usd = budget.usd + ideasSpent();
     spendPill.hidden = usd <= 0;
     spendPill.textContent = `~$${usd.toFixed(usd < 0.01 ? 4 : 2)} · ${budget.input + budget.output} tok`;
@@ -350,220 +327,12 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     }
   }
 
-  // ---- the settings form --------------------------------------------------
-  function buildSetup() {
-    setup.innerHTML = "";
-    const form = el("div", "chat-setup-form");
-
-    const connector = el("select");
-    for (const [value, label] of [["anthropic", "Anthropic (API key)"],
-      ["openrouter", "OpenRouter"],
-      ["openai", "OpenAI-compatible (incl. local)"]]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      connector.appendChild(option);
-    }
-    connector.value = settings.connector;
-    form.append(labelled("provider", connector));
-
-    const model = el("select");
-    const modelText = el("input");
-    modelText.type = "text";
-    modelText.placeholder = "llama3.1  ·  gpt-4o-mini  ·  qwen2.5-coder";
-    for (const row of ANTHROPIC_MODELS) {
-      const option = document.createElement("option");
-      option.value = row.id;
-      option.textContent = row.label;
-      model.appendChild(option);
-    }
-    const routerModel = el("input");
-    routerModel.type = "text";
-    routerModel.setAttribute("list", "chat-openrouter-models");
-    routerModel.placeholder = OPENROUTER_MODELS[0];
-    const suggestions = el("datalist");
-    suggestions.id = "chat-openrouter-models";
-    for (const id of OPENROUTER_MODELS) {
-      const option = document.createElement("option");
-      option.value = id;
-      suggestions.appendChild(option);
-    }
-    const modelRow = labelled("model", model);
-    const modelTextRow = labelled("model", modelText);
-    const routerRow = labelled("model", routerModel);
-    routerRow.appendChild(suggestions);
-    form.append(modelRow, modelTextRow, routerRow);
-
-    // OpenRouter: the sign-in button, or the statement that a key is here.
-    const keyLimitInput = el("input");
-    keyLimitInput.type = "number";
-    keyLimitInput.min = "0";
-    keyLimitInput.step = "1";
-    keyLimitInput.value = String(DEFAULT_KEY_LIMIT_USD);
-    const connected = settings.connector === "openrouter" && !!settings.apiKey;
-    const connect = el("button", "chat-setup-connect", "Connect OpenRouter");
-    connect.type = "button";
-    const routerState = el("div", "chat-setup-state", connected
-      ? "Connected to OpenRouter. Disconnect erases the key from this browser."
-      : "You sign in at openrouter.ai, and it makes a key for this editor. The page leaves "
-        + "and comes back. Your design and this chat stay.");
-    const limitRow = labelled("key limit (USD)", keyLimitInput);
-    const routerBox = el("div", "chat-setup-openrouter");
-    routerBox.append(routerState);
-    if (!connected) routerBox.append(limitRow, connect);
-    form.append(routerBox);
-
-    const baseUrl = el("input");
-    baseUrl.type = "text";
-    baseUrl.placeholder = "http://localhost:11434/v1";
-    baseUrl.value = settings.baseUrl || "";
-    baseUrl.oninput = () => { key.value = keyFor(settings, connector.value, baseUrl.value); };
-    const baseRow = labelled("base URL", baseUrl);
-    form.append(baseRow);
-
-    const key = el("input");
-    key.type = "password";
-    key.placeholder = "sk-…";
-    key.autocomplete = "off";
-    const keyRow = labelled("API key", key);
-    form.append(keyRow);
-
-    const remember = el("input");
-    remember.type = "checkbox";
-    remember.checked = !!settings.remember;
-    const rememberLabel = el("label", "chat-setup-check");
-    rememberLabel.append(remember,
-      el("span", null, "remember this key — stored in this browser only, sent only to the provider"));
-    form.append(rememberLabel);
-
-    const ceiling = el("input");
-    ceiling.type = "number";
-    ceiling.min = "1";
-    ceiling.value = String(settings.maxToolCalls ?? DEFAULT_LIMITS.maxToolCalls);
-    const stop = el("input");
-    stop.type = "number";
-    stop.min = "0";
-    stop.step = "0.25";
-    stop.value = String(settings.hardStopUsd ?? DEFAULT_LIMITS.hardStopUsd);
-    form.append(labelled("tool calls per turn", ceiling), labelled("hard stop (USD)", stop));
-
-    const save = el("button", null, "save");
-    const forget = el("button", null, "forget key");
-    save.type = forget.type = "button";
-    const actions = el("div", "chat-setup-actions");
-    actions.append(save, forget);
-    form.append(actions);
-
-    function syncForm() {
-      const kind = connector.value;
-      modelRow.hidden = kind !== "anthropic";
-      modelTextRow.hidden = kind !== "openai";
-      routerRow.hidden = routerBox.hidden = kind !== "openrouter";
-      baseRow.hidden = kind !== "openai";
-      keyRow.hidden = false;
-      keyRow.querySelector("span").textContent = kind === "anthropic" ? "API key"
-        : kind === "openrouter" ? "or paste a key" : "API key (optional)";
-      key.value = keyFor(settings, kind, baseUrl.value);
-      forget.textContent = kind === "openrouter" ? "disconnect" : "forget key";
-      const own = settings.connector === kind ? settings.model || "" : "";
-      if (kind === "anthropic") model.value = ANTHROPIC_MODELS.some((m) => m.id === own)
-        ? own : ANTHROPIC_MODELS[0].id;
-      else if (kind === "openai") modelText.value = own;
-      else {
-        routerModel.value = own || OPENROUTER_MODELS[0];
-        keyRow.hidden = kind === settings.connector && !!settings.apiKey;
-      }
-    }
-    connector.onchange = syncForm;
-    syncForm();
-
-    // The form values that are not the key.
-    const choices = () => ({
-      connector: connector.value,
-      model: connector.value === "anthropic" ? model.value
-        : connector.value === "openrouter" ? routerModel.value.trim() || OPENROUTER_MODELS[0]
-          : modelText.value.trim(),
-      baseUrl: connector.value === "openai" ? baseUrl.value.trim() : "",
-      remember: remember.checked,
-      maxToolCalls: Math.max(1, Number(ceiling.value) || DEFAULT_LIMITS.maxToolCalls),
-      hardStopUsd: Math.max(0, Number(stop.value)),
-    });
-
-    save.onclick = () => {
-      use({ ...settings, ...choices(), apiKey: key.value.trim() });
-      setup.hidden = true;
-      refusedHost().then((refused) => { if (refused) addText("system", refused); });
-    };
-    forget.onclick = () => {
-      use({ ...settings, apiKey: "", remember: false });
-      key.value = "";
-      remember.checked = false;
-      if (connected) buildSetup();
-    };
-    connect.onclick = async () => {
-      if (!canUseOAuth(location)) {
-        addText("system", "OpenRouter sends a visitor back only to an `https` page or to `localhost`. "
-          + "Paste an OpenRouter key instead.");
-        return;
-      }
-      connect.disabled = true;
-      try {
-        const url = await startAuthorization({
-          location,
-          storage: sessionStorage,
-          crypto,
-          limit: keyLimitInput.value,
-          choices: choices(),
-          resume: (await keep(), await prepareRedirect()),
-        });
-        location.assign(url);
-      } catch (error) {
-        connect.disabled = false;
-        addText("system", `The page did not leave: ${error.message}`);
-      }
-    };
-
-    setup.appendChild(form);
-  }
-
-  /** Take new settings: store them (the key only with the opt-in) and rebuild the provider. */
-  function take(next) {
-    settings = next;
-    saveSettings(settings);
-    provider = makeProvider(settings);
-  }
-  /** The person chose new settings. The chat goes on with them. */
-  function use(next) {
-    take(next);
-    syncConnection();
-  }
-
-  /** Finish what `takeOAuthReturn` found at boot. */
+  // The sign-in at OpenRouter. The editor does not offer it now (`sign-in.js`).
+  const signIn = createSignIn({ store: links.store, say: (text) => addText("system", text), resume: async () => { await keep(); return prepareRedirect(); } });
   async function completeOAuth(found) {
     reveal?.();
     await opens;
-    if (found.problem) {
-      addText("system", found.problem);
-      return;
-    }
-    try {
-      const apiKey = await exchangeCode({
-        fetchImpl: (url, init) => fetch(url, init), code: found.code, verifier: found.verifier,
-      });
-      use({ ...settings, ...found.choices, connector: "openrouter", apiKey });
-      addText("system", "OpenRouter is connected. "
-        + (settings.remember ? "This browser stores the key."
-          : "The key is in memory only: connect again after a reload."));
-    } catch (error) {
-      addText("system", `OpenRouter was not connected: ${error.message}. `
-        + "Try again, or make a key at openrouter.ai and paste it in **settings**.");
-    }
-  }
-
-  function labelled(text, control) {
-    const row = el("label", "chat-setup-row");
-    row.append(el("span", null, text), control);
-    return row;
+    await signIn.finish(found);
   }
 
   // ---- how many ideas -----------------------------------------------------
@@ -585,19 +354,18 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     await opens;
     const trimmed = String(text || "").trim();
     if (!trimmed || running) return;
-    setup.hidden = listBox.hidden = true;
+    links.show(false);
+    listBox.hidden = true;
     chat.title ||= titleOf(trimmed);
     const { place, path } = getContext();
     Object.assign(chat, { path: place ?? chat.path, design: path ?? chat.design });
-    if (!isConfigured(settings)) {
+    if (!settings.ready) {
       addText("user", trimmed);
-      addText("system",
-        "No model is connected. Click **connect**, then sign in with OpenRouter, "
-        + "paste an Anthropic API key, or point the OpenAI-compatible connector at a local server such as "
-        + "`http://localhost:11434/v1`. The key stays in this browser and is sent only to "
-        + "that provider. Everything else in the IDE works without one.");
-      setup.hidden = false;
-      buildSetup();
+      addText("system", settings.name
+        ? `The connection “${settings.name}” has no key in this browser. Enter the key again, or use another connection.`
+        : "No model is connected. Press **Add connection** and choose a provider. You need an API key, or a model that runs on "
+          + "this computer. Everything else in the editor works without one.");
+      links.show(true);
       return;
     }
 
@@ -606,7 +374,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
 
     nowWith();
     addText("user", trimmed);
-    const refused = await refusedHost();
+    const { refused } = await links.live();
     if (refused) {
       addText("system", refused);
       return;
@@ -633,6 +401,15 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     status.set({ phase: "start" });
     syncConnection();
 
+    const { provider, send: fetchImpl, refused, settings: asked } = await links.live();     // the person can choose another model while this one works
+    if (refused) {
+      running = false;
+      over();
+      addText("system", refused);
+      syncConnection();
+      return;
+    }
+
     // This request is one checkpoint of the history.
     await turnHooks.begin?.(request);
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
@@ -646,14 +423,14 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const pending = new Map();
     const result = await runAgentTurn({
       provider,
-      fetchImpl: (url, init) => fetch(url, init),
+      fetchImpl,
       system,
       messages,
       host,
       budget,
       spent: ideasSpent,
       tools: [...TOOL_SPECS, START_IDEAS],
-      limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd },
+      limits: { maxToolCalls: asked.maxToolCalls, hardStopUsd: asked.hardStopUsd },
       signal: controller.signal,
       events: {
         assistant: ({ text: answer }) => { if (answer.trim()) addText("agent", answer); },
@@ -681,10 +458,10 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
 
     const note = {
       [STOP_REASONS.TOOL_CEILING]:
-        `Stopped at the ${settings.maxToolCalls}-tool-call ceiling for this turn. Say "continue" to go on.`,
+        `Stopped at the ${asked.maxToolCalls}-tool-call ceiling for this turn. Say "continue" to go on.`,
       [STOP_REASONS.STEP_CEILING]: "Stopped at the model round-trip ceiling for this turn.",
       [STOP_REASONS.HARD_STOP]:
-        `Stopped at the hard spend stop of $${settings.hardStopUsd}. Raise it in settings to continue.`,
+        `Stopped at the hard spend stop of $${asked.hardStopUsd}. Raise it in settings to continue.`,
       [STOP_REASONS.INTERRUPTED]: left ? "Stopped, because another design opened." : "Stopped.",
       [STOP_REASONS.REFUSAL]:
         `The model declined this request (stop reason: refusal${result.detail ? `, ${result.detail}` : ""}). `
@@ -697,8 +474,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     }[result.stop];
     if (note) addText("system", note, result.stop !== STOP_REASONS.INTERRUPTED);
     if (result.stop === STOP_REASONS.ERROR) {
-      addTrouble(result.trouble,
-        (!result.trouble.status && /^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(settings.baseUrl || "") && settings.connector === "openai"
+      addTrouble(result.trouble, asked.model,
+        (!result.trouble.status && /^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(asked.baseUrl)
           ? ` Check that the server runs, and that it accepts requests from \`${location.origin}\` `
             + "(for Ollama, set `OLLAMA_ORIGINS`)."
           : ""));
@@ -726,11 +503,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     }
   });
   stopBtn.onclick = () => { controller?.abort(); status.stopping(); };
-  settingsBtn.onclick = () => {
-    listBox.hidden = true;
-    if (setup.hidden) buildSetup();
-    setup.hidden = !setup.hidden;
-  };
+  settingsBtn.onclick = () => links.show(setup.hidden);
   function startNew() {
     log.innerHTML = "";
     ideas.cleared();
@@ -739,7 +512,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   clearBtn.onclick = () => { if (running) return; keep(); startNew(); };
   listBtn.onclick = async () => {
     if (!listBox.hidden) { listBox.hidden = true; return; }
-    setup.hidden = true;
+    links.show(false);
     await keep();
     await drawList();
     listBox.hidden = false;
@@ -755,17 +528,18 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   syncConnection();
   /** What an agent on a branch needs to call the model: the settings of the chat, and no message of it. */
   async function connection(request, context) {
-    if (!isConfigured(settings)) throw new Error("no model is connected. Connect one in the chat.");
-    const refused = await refusedHost();
+    if (!settings.ready) throw new Error("no model is connected. Connect one in the chat.");
+    const { provider, send: fetchImpl, refused } = await links.live();
     if (refused) throw new Error(refused);
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     const { system, text } = makeConversationPrompt(cheatsheet)(request, context);
-    return { provider: makeProvider(settings), fetchImpl: (url, init) => fetch(url, init), system, text,
+    return { provider, fetchImpl, system, text,
       // The chat and all the agents on branches have one spend limit.
       spent: (agent) => budget.usd + ideasSpent() - agent.cost.usd,
       limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
   }
 
   return { send, transcript, opened, leave, moved, gone, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
-    getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
+    signIn: signIn.start,
+    getSettings: () => settings };
 }

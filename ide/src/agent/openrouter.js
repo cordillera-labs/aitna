@@ -10,6 +10,9 @@
  * The redirect replaces the page. Thus the pending record also holds the data that
  * opens the same design again (`resume`, which `main.js` makes).
  *
+ * THE SIGN-IN IS NOT OFFERED NOW. The editor takes a pasted key (`connect-wizard.js`), also for OpenRouter, and
+ * no button starts this flow. The code and its tests stay, and `sign-in.js` still finishes a return at boot.
+ *
  * Nothing here reads a global. The caller passes `location`, `history`, the
  * storage, `crypto` and `fetch`, so the unit test drives the whole flow.
  * No function logs the code, the verifier or the key.

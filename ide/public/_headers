@@ -12,7 +12,12 @@
 #            blob:         the textures inside an exported GLB, which three.js reads.
 #   connect-src 'self'     the wasm file, `version.json` and the optional local service.
 #            blob:         three.js fetches the textures of a GLB from blob: addresses.
-#            https hosts   the providers of the chat agent (and the OpenRouter sign-in).
+#            https hosts   the providers of the chat agent: the page sends the visitor's
+#                          own API key from the browser straight to the one it is for. One
+#                          origin for each row of `src/agent/catalog.js`, and a unit test
+#                          compares the two. NVIDIA is not here: its server refuses web
+#                          pages. A host can offer a pass-through on its own origin for it
+#                          (README, "A pass-through"), and 'self' covers that.
 #            localhost     a model server on the visitor's computer, on any port.
 #   font-src 'self'        the fonts of the page (`site/brand`).
 #   worker-src             the compile, build and picture workers.
@@ -23,7 +28,7 @@
 # and build again. The chat panel reads the policy and names a host that it refuses.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai https://generativelanguage.googleapis.com https://api.groq.com https://api.mistral.ai https://api.deepseek.com https://api.x.ai https://api.together.ai https://router.huggingface.co https://api.cerebras.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
 
