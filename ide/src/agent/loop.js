@@ -12,6 +12,7 @@
  */
 
 import { TOOL_SPECS, dispatchTool } from "./tools.js";
+import { innerMessage, PASSES } from "./trouble.js";
 
 /**
  * The guardrail defaults, all overridable per session from the panel.
@@ -25,6 +26,7 @@ export const DEFAULT_LIMITS = {
   maxSteps: 30,            // model round trips in one visitor turn
   maxTokens: 8192,         // per model response, unless the provider states its own
   hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
+  retries: 2,              // new tries of one call when the provider is busy
 };
 
 export const STOP_REASONS = {
@@ -48,11 +50,18 @@ export function estimateCost(usage, price) {
     + (usage.output || 0) * (row.output || 0)) / 1e6;
 }
 
+/** The pause before a new try, in ms. The wait that the provider asks for wins, up to its limit. */
+const PAUSES = [2000, 6000], LONGEST_PAUSE = 30_000;
+const sleep = (ms, signal) => new Promise((go) => {
+  const timer = setTimeout(go, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(timer); go(); }, { once: true });
+});
+
 /** The stop reasons of the two wire shapes that end a turn without an answer. */
 const REFUSED = ["refusal", "content_filter"];
 const CUT_OFF = ["max_tokens", "length"];
 
-const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch { /* a UI sink must never break the loop */ } };
+const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch (error) { console.error(error); /* a UI sink must never break the loop */ } };
 
 /**
  * Run ONE visitor turn to completion.
@@ -67,15 +76,17 @@ const emit = (events, type, payload) => { try { events?.[type]?.(payload); } cat
  * @param {Array} [o.tools]  the tools that the model sees
  * @param {object} [o.limits]
  * @param {AbortSignal} [o.signal]  aborts the fetch AND the next tool boundary
- * @param {object} [o.events]  { assistant, tool, usage, error }
+ * @param {object} [o.events]  { assistant, tool, usage, error, phase }. `phase` says what goes on now:
+ *   { phase: "wait" | "think" | "write" | "call" | "retry", name, until }
+ * @param {function} [o.pause]  (ms, signal) -> Promise: the wait before a new try
  * @param {object} [o.budget]  { usd, input, output } carried across turns
  * @param {function} [o.spent]  money that others spent under the same hard stop, in USD
- * @returns {Promise<{stop, budget, steps, toolCalls}>}
+ * @returns {Promise<{stop, detail, trouble, budget, steps, toolCalls}>}
  */
 export async function runAgentTurn({
   provider, fetchImpl, system, messages, host,
   limits = {}, signal, events = {}, budget = { usd: 0, input: 0, output: 0 }, spent = () => 0,
-  tools = TOOL_SPECS,
+  tools = TOOL_SPECS, pause = sleep,
 }) {
   const cfg = {
     ...DEFAULT_LIMITS,
@@ -85,10 +96,35 @@ export async function runAgentTurn({
   let steps = 0;
   let toolCalls = 0;
 
-  const finish = (stop, detail) => {
+  const finish = (stop, detail, trouble = null) => {
     emit(events, "stop", { stop, detail });
-    return { stop, detail: detail || null, budget, steps, toolCalls };
+    return { stop, detail: detail || null, trouble, budget, steps, toolCalls };
   };
+  const phase = (name, more) => emit(events, "phase", { phase: name, ...more });
+
+  /** One model call: `{ json }`, or `{ trouble: { status, body, message, after } }`. */
+  async function call(request) {
+    let shown = "";
+    const say = (name, tool) => { const key = `${name} ${tool || ""}`; if (key !== shown) { shown = key; phase(name, { name: tool }); } };
+    say("wait");
+    try {
+      const response = await fetchImpl(request.url, {
+        method: "POST", headers: request.headers, body: JSON.stringify(request.body), signal,
+      });
+      if (!response.ok) {
+        const after = Number(response.headers?.get("retry-after")) * 1000 || 0;
+        return { trouble: { status: response.status, body: await response.text().catch(() => ""), message: response.statusText, after } };
+      }
+      const streamed = response.headers?.get("content-type")?.includes("text/event-stream");
+      const json = await (streamed ? provider.readStream(response.body, say) : response.json());
+      // A provider can answer 200 with an error in place of the answer.
+      if (json?.error) return { trouble: { status: Number(json.error.code) || (json.error.type === "overloaded_error" ? 529 : 0),
+        body: JSON.stringify({ error: json.error }), message: innerMessage(json) } };
+      return { json };
+    } catch (error) {
+      return { trouble: { status: 0, body: "", message: String(error?.message || error) } };
+    }
+  }
 
   for (;;) {
     if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
@@ -96,42 +132,37 @@ export async function runAgentTurn({
     if (budget.usd + spent() >= cfg.hardStopUsd) return finish(STOP_REASONS.HARD_STOP);
     steps += 1;
 
-    const { url, headers, body } = provider.buildRequest({
+    const request = provider.buildRequest({
       system, messages, tools, maxTokens: cfg.maxTokens,
     });
-
-    let response;
-    try {
-      response = await fetchImpl(url, {
-        method: "POST", headers, body: JSON.stringify(body), signal,
-      });
-    } catch (error) {
+    let answer;
+    for (let tries = 0; ; tries++) {
+      answer = await call(request);
       if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
-      emit(events, "error", { message: String(error?.message || error) });
-      return finish(STOP_REASONS.ERROR, String(error?.message || error));
+      const { trouble } = answer;
+      if (!trouble || tries >= cfg.retries || !PASSES.has(trouble.status) || trouble.after > LONGEST_PAUSE) break;
+      const wait = trouble.after || PAUSES[Math.min(tries, PAUSES.length - 1)];
+      phase("retry", { until: Date.now() + wait });
+      await pause(wait, signal);
+      if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
     }
-
-    if (!response.ok) {
-      // The provider's own error text is the only useful diagnosis a visitor
-      // has here — a bad key, a rate limit, a CORS refusal all land in it.
-      const text = await response.text().catch(() => "");
-      const detail = `${response.status} ${response.statusText}: ${text.slice(0, 400)}`;
+    if (answer.trouble) {
+      const { status, body, message } = answer.trouble;
+      const detail = [status || "", message, body].filter(Boolean).join(" · ").slice(0, 2000);
       emit(events, "error", { message: detail });
-      return finish(STOP_REASONS.ERROR, detail);
+      return finish(STOP_REASONS.ERROR, detail, answer.trouble);
     }
-
-    const json = await response.json();
-    const parsed = provider.parseResponse(json);
+    const parsed = provider.parseResponse(answer.json);
 
     budget.input += parsed.usage.input;
     budget.output += parsed.usage.output;
     budget.usd += estimateCost(parsed.usage, provider.price);
     emit(events, "usage", { ...budget });
 
-    if (parsed.error || parsed.stopReason === "error") {
-      const detail = String(parsed.error || "the provider stopped with an error").slice(0, 400);
-      emit(events, "error", { message: detail });
-      return finish(STOP_REASONS.ERROR, detail);
+    if (parsed.stopReason === "error") {
+      const message = "the provider stopped with an error";
+      emit(events, "error", { message });
+      return finish(STOP_REASONS.ERROR, message, { message });
     }
 
     // A safety decline is a normal HTTP 200 with an empty or partial answer. The

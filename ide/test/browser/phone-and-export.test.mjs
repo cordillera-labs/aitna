@@ -74,6 +74,116 @@ test("the drawer of a phone follows the finger, and a tap of its tab closes it",
   await page.tap("#mode-variants"); await is("closed");
 });
 
+test("the model stays in sight at each step of a drag of the drawer", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "cabinet", siteModel("cabinet"));
+  // This observer runs after the one of the editor and before the browser paints, so it reads what one sees.
+  await page.evaluate(() => {
+    const canvas = document.querySelector("#view-pane canvas"), gl = canvas.getContext("webgl2");
+    window.__steps = [];
+    new ResizeObserver(() => {
+      const pixel = new Uint8Array(4);
+      gl.readPixels(canvas.width >> 1, canvas.height - 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      window.__steps.push(pixel[0] + pixel[1] + pixel[2]);
+    }).observe(document.querySelector("#view-pane"));
+  });
+  const box = await page.locator("#drawer-grip").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 8);
+  await page.mouse.down();
+  for (let k = 1; k <= 12; k++) { await page.mouse.move(box.x + box.width / 2, box.y + 8 - k * 25); await page.waitForTimeout(40); }
+  await page.mouse.up();
+  const steps = await page.evaluate(() => window.__steps);
+  assert.ok(steps.length > 8, `${steps.length} sizes`);
+  assert.deepEqual(steps.filter((sum) => sum === 0), [], "a step shows an empty canvas");
+});
+
+test("the chat says what the agent does, and the tab counts what is not read", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "cabinet", siteModel("cabinet"));
+  // A model whose stream this test feeds, piece by piece.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith("/chat/completions")) return real(url, init);
+      await new Promise((go) => { window.__answer = go; });
+      if (window.__fails) return new Response(window.__fails, { status: 400 });
+      return new Response(new ReadableStream({ start(out) {
+        window.__say = (delta, finish = null) => out.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`));
+        window.__close = () => out.close();
+      } }), { headers: { "content-type": "text/event-stream" } });
+    };
+  });
+  const answer = () => page.waitForFunction(() => window.__answer).then(() => page.evaluate(() => { window.__answer(); window.__answer = null; }));
+  const say = (delta, finish) => page.waitForFunction(() => window.__say).then(() => page.evaluate(([d, f]) => window.__say(d, f), [delta, finish]));
+  const close = () => page.evaluate(() => { window.__close(); window.__say = null; });
+  const status = (text) => page.waitForFunction((words) => document.querySelector("#chat-status").checkVisibility()
+    && document.querySelector(".chat-status-words").innerText.includes(words), text, { timeout: 20_000 });
+  const tab = () => page.evaluate(() => { const { word, work, unread } = document.querySelector("#mode-agent").dataset; return [word, work, unread].map((v) => v ?? ""); });
+
+  await page.tap("#mode-agent");
+  await page.click("#chat-settings-btn");
+  await page.selectOption("#chat-setup select >> nth=0", "openai");
+  await page.fill('#chat-setup input[placeholder^="llama"]', "test");
+  await page.fill('#chat-setup input[placeholder^="http"]', "http://localhost:1/v1");
+  await page.locator("#chat-setup button", { hasText: "save" }).click();
+  await page.fill("#chat-input", "a taller cabinet");
+  await page.tap("#chat-send");
+  await status("Waiting for the model");
+  assert.deepEqual(await tab(), ["Waiting", "wait", ""]);
+  await answer();
+  await say({ reasoning: "hm" });
+  await status("Thinking");
+  const moves = await page.evaluate(() => getComputedStyle(document.querySelector(".work-mark i")).animationName);
+  assert.equal(moves, "work-breathe");
+  assert.deepEqual(await badTargets(page, "#chat-stop-btn"), []);
+
+  // a tool call is a row of the chat
+  await say({ tool_calls: [{ index: 0, id: "c", type: "function", function: { name: "get_source", arguments: "{}" } }] });
+  await say({}, "tool_calls"); await close();
+  await page.waitForSelector("#chat-log .chat-tool.ok");
+  await answer();
+
+  // the answer comes while the chat is closed
+  await page.tap("#mode-agent");
+  await say({ content: "First.\n\n" + "A long line of the answer.\n\n".repeat(40) });
+  await page.waitForFunction(() => document.querySelector("#mode-agent").dataset.word === "Writing");
+  await say({}, "stop"); await close();
+  await page.waitForFunction(() => document.querySelector("#mode-agent").dataset.unread === "1");
+  assert.deepEqual(await tab(), ["Agent", "", "1"]);
+  await page.tap("#mode-agent");
+  await page.waitForFunction(() => !document.querySelector("#mode-agent").dataset.unread);
+  const top = await page.evaluate(() => document.querySelector(".chat-msg.agent").getBoundingClientRect().top - document.querySelector("#chat-log").getBoundingClientRect().top);
+  assert.ok(Math.abs(top) < 30, `the chat opens at the start of the answer, and not ${Math.round(top)} px from it`);
+
+  // the next one comes while an older message is in sight
+  await page.fill("#chat-input", "more");
+  await page.tap("#chat-send");
+  await answer();
+  await page.evaluate(() => { document.querySelector("#chat-log").scrollTop = 0; });
+  await status("Waiting for the model");
+  await say({ content: "Second." }); await say({}, "stop"); await close();
+  await page.waitForFunction(() => document.querySelector("#chat-jump").checkVisibility());
+  assert.equal(await page.evaluate(() => document.querySelector("#chat-log").scrollTop), 0, "the chat moved under the reader");
+  await page.tap("#chat-jump");
+  await page.waitForFunction(() => { const log = document.querySelector("#chat-log"); return log.scrollHeight - log.scrollTop - log.clientHeight < 2; });
+  assert.equal(await page.isVisible("#chat-jump"), false);
+
+  // a failure: plain words, no text past the edge, and a new try
+  await page.evaluate(() => { window.__fails = JSON.stringify({ error: { message: "Provider returned error", metadata: { raw: "x".repeat(400) } } }); });
+  await page.fill("#chat-input", "again");
+  await page.tap("#chat-send");
+  await answer();
+  await page.waitForSelector(".chat-again");
+  assert.match(await page.locator(".chat-msg.system").last().innerText(), /The call to the model failed/);
+  assert.equal(await page.evaluate(() => { const log = document.querySelector("#chat-log"); return log.scrollWidth - log.clientWidth; }), 0);
+  await page.evaluate(() => { window.__fails = null; });
+  await page.tap(".chat-again");
+  await answer();
+  await say({ content: "Third." }); await say({}, "stop"); await close();
+  await page.waitForFunction(() => document.querySelector("#chat-log").innerText.includes("Third."));
+  assert.equal(await page.locator(".chat-msg.user", { hasText: "again" }).count(), 1);
+});
+
 test("a tap on a part of the list marks it in the model and shows its properties, and not the code", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
   await openModel(page, "stand", `stand = shape {

@@ -21,6 +21,8 @@ import {
 import { DEFAULT_LIMITS, STOP_REASONS, runAgentTurn } from "./loop.js";
 import { loadSettings, saveSettings, isConfigured, keyFor } from "./settings.js";
 import { connectSources, canReach, unreachableMessage } from "./reach.js";
+import { createStatus } from "./status.js";
+import { troubleText } from "./trouble.js";
 import { registerWebMcp } from "./webmcp.js";
 import { directions, MOST_IDEAS } from "./ideas.js";
 import { START_IDEAS, summarizeArgs, TOOL_SPECS } from "./tools.js";
@@ -97,10 +99,11 @@ export function renderMarkdownLite(text) {
  * @param {function} o.prepareRedirect  saves the designs before the page leaves; answers
  *   the record that opens the same design again, or throws with a text for the visitor
  * @param {function} o.reveal  shows the chat tab
- * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared() }`: several ideas for one request
+ * @param {function} o.tabs  () -> the buttons that open the chat
+ * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared(), working() }`: several ideas for one request
  *   (`ideas.js`), and the money of their agents
  */
-export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal }) {
+export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, reveal, tabs = () => [] }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -125,20 +128,35 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   let prompt = null;   // the pinned system prompt of this conversation
 
   // ---- transcript ---------------------------------------------------------
-  const scroll = () => { log.scrollTop = log.scrollHeight; };
+  const status = createStatus({ row: $("chat-status"), log, jump: $("chat-jump"), tabs });
 
-  function addRow(who, node) {
+  /** `reply`: an answer, or the end of the work. It counts as not read until one sees it. */
+  function addRow(who, node, reply = who === "agent") {
     const row = el("div", `chat-msg ${who}`);
     row.appendChild(el("span", "who", who === "user" ? "you" : who === "agent" ? "agent" : "system"));
     const body = el("div", "body");
     body.appendChild(node);
     row.appendChild(body);
+    const added = status.adding();
     log.appendChild(row);
-    scroll();
+    if (who === "user") status.toEnd();
+    added(row, { reply });
     return body;
   }
 
-  const addText = (who, text) => addRow(who, renderMarkdownLite(text));
+  const addText = (who, text, reply) => addRow(who, renderMarkdownLite(text), reply);
+
+  /** A failed model call: what happened, a way on, and the text of the provider behind one tap. */
+  function addTrouble(trouble, more = "") {
+    const node = renderMarkdownLite(troubleText(trouble, settings.model) + more);
+    const again = el("button", "chat-again", "try again");
+    again.onclick = () => work(lastRequest);
+    const raw = [trouble.status || "", trouble.message, trouble.body].filter(Boolean).join("\n").slice(0, 4000);
+    const details = el("details", "chat-raw");
+    details.append(el("summary", null, "details"), el("pre", null, raw));
+    node.append(again, details);
+    addRow("system", node, true);
+  }
 
   /** A tool call is ONE collapsed line: name, a brief argument summary, ok/error. */
   function addToolRow(name, args) {
@@ -147,20 +165,21 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const brief = summarizeArgs(name, args);
     head.appendChild(el("span", "chat-tool-name", name));
     if (brief) head.appendChild(el("span", "chat-tool-args", brief));
-    const status = el("span", "chat-tool-status", "…");
-    head.appendChild(status);
+    const end = el("span", "chat-tool-status", "…");
+    head.appendChild(end);
     const detail = el("pre", "chat-tool-detail");
     detail.hidden = true;
-    head.onclick = () => { detail.hidden = !detail.hidden; scroll(); };
+    head.onclick = () => { detail.hidden = !detail.hidden; if (!detail.hidden) row.scrollIntoView({ block: "nearest" }); };
     row.append(head, detail);
+    const added = status.adding();
     log.appendChild(row);
-    scroll();
+    added(row);
     return {
       finish(result) {
         const ok = result?.ok !== false;
         row.classList.remove("pending");
         row.classList.add(ok ? "ok" : "err");
-        status.textContent = ok ? "ok" : "error";
+        end.textContent = ok ? "ok" : "error";
         detail.textContent = JSON.stringify(
           result?.image ? { ...result, image: `<${result.image.mediaType}>` } : result, null, 2,
         ).slice(0, 4000);
@@ -199,6 +218,10 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     sendBtn.disabled = running;
     sendBtn.textContent = wanted() > 1 ? `start ${wanted()} ideas` : "send";
     stopBtn.hidden = !running;
+    if (!running) {
+      const n = ideas.working();
+      status.set(n ? { phase: "ideas", name: `${n} ${n === 1 ? "agent" : "agents"} on your ideas` } : null);
+    }
   }
 
   // ---- the settings form --------------------------------------------------
@@ -462,18 +485,27 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       try { await ideas.start(trimmed, directions(count)); } catch (error) { addText("system", `The ideas did not start: ${error.message}`); }
       return;
     }
+    await work(trimmed, true);
+  }
+
+  /** Run the loop for a request. `fresh` is false for a new try: the request is in the history then. */
+  let lastRequest = "";
+  async function work(request, fresh = false) {
     // A second Enter can arrive while the policy loads.
     if (running) return;
     running = true;
+    lastRequest = request;
+    for (const button of log.querySelectorAll(".chat-again")) button.remove();
     controller = new AbortController();
+    status.set({ phase: "start" });
     syncConnection();
 
     // This request is one checkpoint of the history.
-    await turnHooks.begin?.(trimmed);
+    await turnHooks.begin?.(request);
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     prompt ??= makeConversationPrompt(cheatsheet);
-    const { system, text: stated } = prompt(trimmed, getContext());
-    provider.pushUser(messages, stated);
+    const { system, text: stated } = prompt(request, getContext());
+    if (fresh || !messages.length) provider.pushUser(messages, stated);
 
     const pending = new Map();
     const result = await runAgentTurn({
@@ -490,9 +522,13 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       events: {
         assistant: ({ text: answer }) => { if (answer.trim()) addText("agent", answer); },
         tool: (event) => {
-          if (event.phase === "start") pending.set(event.id, addToolRow(event.name, event.input));
+          if (event.phase === "start") {
+            status.set({ phase: "tool", name: event.name, stops: controller.signal.aborted });
+            pending.set(event.id, addToolRow(event.name, event.input));
+          }
           else { pending.get(event.id)?.finish(event.result); pending.delete(event.id); }
         },
+        phase: (event) => status.set(event),
         usage: (next) => { budget = next; syncConnection(); },
         error: () => { /* reported by the stop reason below */ },
       },
@@ -508,7 +544,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       [STOP_REASONS.STEP_CEILING]: "Stopped at the model round-trip ceiling for this turn.",
       [STOP_REASONS.HARD_STOP]:
         `Stopped at the hard spend stop of $${settings.hardStopUsd}. Raise it in settings to continue.`,
-      [STOP_REASONS.INTERRUPTED]: "Interrupted at a tool boundary.",
+      [STOP_REASONS.INTERRUPTED]: "Stopped.",
       [STOP_REASONS.REFUSAL]:
         `The model declined this request (stop reason: refusal${result.detail ? `, ${result.detail}` : ""}). `
         + "The refused answer is not part of the conversation. Press **clear** before you ask "
@@ -518,13 +554,15 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
         + "No unfinished tool call ran. Say \"continue\" to go on, or ask for a smaller step.",
       [STOP_REASONS.CONTEXT_FULL]:
         "The conversation is too long for the model. Press **clear** to start a new one.",
-      [STOP_REASONS.ERROR]: `The provider call failed: ${result.detail || "unknown error"}`
-        + (/^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(settings.baseUrl || "") && settings.connector === "openai"
-          ? `. Check that the server runs, and that it accepts requests from \`${location.origin}\` `
-            + "(for Ollama, set `OLLAMA_ORIGINS`)."
-          : ""),
     }[result.stop];
-    if (note) addText("system", note);
+    if (note) addText("system", note, result.stop !== STOP_REASONS.INTERRUPTED);
+    if (result.stop === STOP_REASONS.ERROR) {
+      addTrouble(result.trouble,
+        (!result.trouble.status && /^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(settings.baseUrl || "") && settings.connector === "openai"
+          ? ` Check that the server runs, and that it accepts requests from \`${location.origin}\` `
+            + "(for Ollama, set `OLLAMA_ORIGINS`)."
+          : ""));
+    }
   }
 
   // ---- wiring -------------------------------------------------------------
@@ -543,7 +581,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       sendBtn.click();
     }
   });
-  stopBtn.onclick = () => { controller?.abort(); };
+  stopBtn.onclick = () => { controller?.abort(); status.stopping(); };
   settingsBtn.onclick = () => {
     if (setup.hidden) buildSetup();
     setup.hidden = !setup.hidden;
@@ -555,6 +593,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     spentBefore = ideas.spent();
     log.innerHTML = "";
     ideas.cleared();
+    status.cleared();
     syncConnection();
   };
 
@@ -578,6 +617,6 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
   }
 
-  return { send, connection, sync: syncConnection, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
+  return { send, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
 }
