@@ -2539,7 +2539,36 @@ entry whose point still matches the frozen bits fails as stale. Neither
 file regenerates. Sabotage-verified: a 1-ULP corruption of one delta exits
 non-zero at the named point.
 
+## A `sweep` denotes the region that its profile covers (RATIFIED 2027-01-01)
+
+A tube that runs into itself is one solid: the union of its parts. Before, the realizer refused each
+tube whose wall crossed itself, and a coil with a small pitch was as wrong to it as a pipe with a fold.
+The direction is `agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10. Built is its first
+row, the overlap of parts that are not neighbours on the rail.
+
+- **One test decides, and a sweep with no overlap keeps its mesh.** Each triangle of the wall belongs to
+  a step of the rail. No crossing: the plain skin, bit for bit. A crossing of two neighbour steps: the
+  refusal of the entry below. Each other crossing: the realizer cuts the rail into the longest runs with
+  no crossing inside (`sweep_law.py::runs`, `sweep_law.rs`), closes each run with two caps, and unites them.
+  A cap can cross the walls of its own run at a sharp corner. Then the realizer halves the run, and where one
+  step is left that crosses itself, it refuses the sweep.
+- **The condition is a watertight mesh.** After the rounding to f32, each edge has its opposite. Measured
+  on 240 coils, knots and flat loops, with five profiles and with `scale:` and `twist:`, alone and after a
+  `∪`, `∖` and `∩` with a cube: each result is watertight, and both kernels give one volume.
+- **The union is one step in the kernel** (`csg.rs::union_in_kernel`, `realize.py::_union_closed`). A
+  boolean for each run rounds to f32 between two runs, and this tears the mesh (RESEARCH, "The turns of a
+  coil have coplanar sections").
+- **Not built:** a round tube that is wider than its bend, a choice for a sharp corner, and a planar rail
+  that folds. Not ratified: an advisory for the overlap, and how an author says that it is intended.
+
+**A hollow pipe around a closed rail keeps its hole.** Such a pipe has no cap, so the wall of the hole is a
+surface of its own. Both kernels turned that wall out, and the pipe was full. `sweep_law.py::holes` names
+the loops that are holes, and the two realizers turn their walls in.
+
 ## A `sweep` that folds through itself is REFUSED, not healed (2026-08-06)
+
+**Amended 2027-01-01** by the entry above: the refusal now holds only where NEIGHBOUR steps of the rail
+cross, or where a section goes back along the rail.
 
 A swept tube whose profile is wider than the rail's turn radius folds
 through itself: the inner wall sweeps past the centreline, and the single
@@ -2607,8 +2636,8 @@ and never the denoted shape.
   with the tolerance, and each of them is watertight, alone and after a union or a cut with a cube.
   `a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight` holds it.
 - **A real fold is still refused.** The direction for it is the covered region, where the overlap
-  of the pieces is merged (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10).
-  No kernel builds that yet.
+  of the pieces is merged. Built for parts that are not neighbours on the rail ("A `sweep` denotes
+  the region that its profile covers").
 
 ## Animation export: N keys always, one stated periodless duration, raw joint names (RATIFIED 2026-08-06)
 
@@ -7248,6 +7277,16 @@ model is a rich source of edge cases that nobody expects. When the daily run fin
 program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
 not add the model.
 
+**The reference does not review the motion of six large models (2027-01-01).** They are `strike_craft`, `inlaid_table`,
+`portal_harbor_crane`, `hexapod`, `octopod_strider` and `solar_concentrator` (`corpus.NO_MOTION_REVIEW`).
+The tiers `animation` and `mechanism` build the parts again at each pose and each size. For one model that took the
+reference 40 min to 2 h, and the run was as long as the slowest model, so more machines did not help. A release waits for that
+run. Everything else of these models stays in the run: shape, material, texture, clips, wire, and the review at rest. The past
+differences that only a large model showed were all in the shape. Our own kernel still reviews the motion, in
+`rust/aitna-cli/tests/models`. What we pay: a difference of the two kernels in the motion review of such a model is not seen,
+unless a smaller program shows it too. The report names the six models each day. A model goes
+on the list only when it has such a test, so `stewart_platform` (25 min) stays in the run.
+
 A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
 of each known one. A new one makes the run red.
 
@@ -7534,6 +7573,17 @@ pose. A joint that follows a param refuses a value of its own. A name or a value
 for the defaults (AF-258).
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A length on a ribbon is measured where the copies stand (2026-12-31, NOT RULED)
+
+The user has not ruled this. It is derived from "a written distance is built, or it is refused" (AF-499).
+
+- **The step of a row is the arc length of `u ↦ χ(u, v)` at the `v` of the row.** On a ribbon that bends in its own plane, the rail is one line of
+  many, and a row on the outside of the bend had a step up to 20 % too long in a ribbon 4 m wide on a radius of 10 m.
+- **A `grid` with more rows on such a ribbon is `E-CAP`.** Its rows share their `u`, so its columns lie on the rulings of the sweep, and the rows
+  cannot all have one step. *Rejected:* to give each row its own `u`, because the columns are then crooked and the word `grid` is wrong.
+- **The test is the lengths of the lines that the rows use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
+  of the rail decides.
 
 ## A regular polygon stands on a flat edge (RULED 2026-12-31)
 

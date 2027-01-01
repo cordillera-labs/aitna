@@ -7027,7 +7027,7 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(&Num, &Num) -> Num) -> Result<Va
 
 /// A NaN/±inf chart coordinate never errors by accident of clamp spelling
 /// (TODO.md "non-finite chart coordinates are silently clamped"). `u.min(1.0).
-/// max(0.0)` (chart.rs's arc-length sites: `at_u_ribbon`/`rail_at_tube`/`sec_at`/
+/// max(0.0)` (chart.rs's arc-length sites: `rail_at`/`open_section_at`/`sec_at`/
 /// `mer_at`) used to map NaN to 1.0 (the rail end); `clamp01` (below) propagates
 /// NaN. Both are silent garbage-out. The house stance (the mirror `normal:`
 /// zero-vector guard, the non-coplanar boolean error) is to refuse loudly instead

@@ -40,6 +40,13 @@ PROGRAMS = "aitna/eval/programs/"
 FIXTURES = ("decal_placard", "faceted_gem", "gyro_gimbal", "hazard_bollard", "spectrum_ring", "tread_plate")
 TREES = ("mesh_equiv", "material_equiv", "anim_equiv", "geo_review", "geo_review_animation", "geo_review_mechanism")
 LIBRARIES = ("aitna/assets/lib", "aitna/eval/programs/lib")
+# The models whose review of a MOTION the daily run does not compare. The reference builds the parts again at each pose
+# and each size, which took 40 min to 2 h for one model, and the daily run was as long as the slowest. Their shape,
+# material, texture, clips, wire and the review at rest stay in the daily run. Our own kernel reviews their motion in
+# `rust/aitna-cli/tests/models`.
+MOTION_TREES = ("geo_review_animation", "geo_review_mechanism")
+NO_MOTION_REVIEW = tuple(PROGRAMS + f"{n}.aitna" for n in ("hexapod", "octopod_strider", "solar_concentrator")) + tuple(
+    GALLERY + f"{n}.aitna" for n in ("inlaid_table", "portal_harbor_crane", "strike_craft"))
 # The limit of a program in the fixed set, in seconds of one core for all gates together. `--check` warns above it.
 FIXED_SECONDS = 8.0
 
@@ -105,9 +112,9 @@ def select(rels: list[str], tree: str | None = None) -> list[str]:
     if not daily():
         return [r for r in rels if is_fixed(r, tree)]
     shard = os.environ.get("AITNA_SHARD")
-    if not shard:
-        return list(rels)
-    return shard_of(rels, shard)
+    # the part first, and then the models that leave: so each gate has the same programs in one part
+    part = shard_of(rels, shard) if shard else list(rels)
+    return [r for r in part if not (tree in MOTION_TREES and r in NO_MOTION_REVIEW)]
 
 
 def shard_of(rels: list[str], shard: str) -> list[str]:
@@ -207,7 +214,8 @@ def read_index(index_path: str) -> dict:
         if not daily():
             raise
         doc = {"lists": [], "maps": list(_MAPS)}
-    mine = set(select(every_program())) if daily() else None        # the store holds the rows of the other parts too
+    tree = os.path.basename(os.path.dirname(index_path))
+    mine = set(select(every_program(), tree)) if daily() else None        # the store holds the rows of the other parts too
     lists, maps = doc.pop("lists", list(_LISTS)), doc.pop("maps", list(_MAPS))
     doc.update({k: [] for k in lists}, **{k: {} for k in maps})
     for path in sorted(glob.glob(os.path.join(os.path.dirname(index_path), "rows", "*.json"))):
@@ -370,6 +378,9 @@ def check() -> list[str]:
         bad.append(f"daily_only.txt names `{os.path.basename(rel)[:-6]}` two times")
     bad += [f"FIXTURES names `{n}`, and it is not in {GALLERY}" for n in FIXTURES
             if not os.path.exists(os.path.join(REPO, GALLERY, n + ".aitna"))]
+    bad += [f"NO_MOTION_REVIEW names {r}, and there is no such program" for r in NO_MOTION_REVIEW
+            if not os.path.exists(os.path.join(REPO, r))]
+    bad += [f"NO_MOTION_REVIEW names {r}, and it is in the fixed set" for r in NO_MOTION_REVIEW if is_fixed(r)]
     with open(KNOWN_GAPS) as fh:
         for gate, rows in json.load(fh)["gaps"].items():
             bad += [f"daily_known_gaps.json, {gate}: there is no {r}" for r in rows if not os.path.exists(os.path.join(REPO, r))]

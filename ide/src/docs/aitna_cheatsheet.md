@@ -309,6 +309,7 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
+            A TUBE MAY RUN INTO ITSELF: turns of a coil that overlap, or a knot, give ONE solid. You write no `∪` for it.
             A SECTION THAT CHANGES along the rail: `scale:` and `twist:` take a function of the position `s`, written as a closure.
               sweep(disc(0.05), scale: { s -> 1 - 0.7 * s }) along rail              one factor: it gets thinner
               sweep(quad(0.1, 0.02), scale: { s -> (1 - 0.5 * s, 1) }) along rail    a pair: X and Y each have a factor
@@ -898,7 +899,11 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal ∦ n̂, v = n̂×u (top: u,v=+X,+Y; a side face's v runs down/up by normal — see "Chart (u,v) directions")
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
-sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
+sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = along the profile (its arc-len)
+    · `gap:` of a row is measured on the line where the row stands. A `grid` of more rows on a ribbon that bends in its
+      own plane is E-CAP: its lines have different lengths. Write a `linear` for each line, or `spread:`
+    · the front is rail × profile: a horizontal rail and a profile along +X face up; draw it backwards and it faces down
+    · draw the profile in x and y: the sweep drops its z, and a profile along z alone has no width and no seat (E-CAP)
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
     · a hollow pipe (`sweep(annulus(…)) along rail`) mounts on its OUTER wall (real material,
       = the annulus outer radius swept — the swept sibling of `annulus(…) |> extrude(…)`)
