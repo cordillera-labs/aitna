@@ -585,7 +585,7 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
             items.iter().any(is_region) && items.iter().all(|g| is_region(g) || is_empty(g))
         }
         Geo::Hull { .. } => {
-            crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
+            crate::hull_points::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
         }
         _ => false,
     }
