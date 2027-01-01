@@ -995,32 +995,24 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
     }
 }
 
-/// The number of the option `e` of a param of a shape, as a value of `--params`.
-pub(crate) fn option_value(
-    e: &Expr,
-    program: &[Stmt],
-    body: &[Stmt],
-    base_dir: Option<&std::path::Path>,
-    resolver: &crate::modules::Resolver,
-) -> Result<Value, String> {
-    let imports = Imports::load(program, base_dir, resolver);
-    let mut env = imports.env(body, HashMap::new(), program);
-    match env.eval(e)? {
-        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
-        _ => Err("it is no number".into()),
-    }
-}
-
-/// The `loadout` of a shape body, without a compile ([`shape_loadouts`]).
-pub(crate) fn loadouts_of(
-    body: &[Stmt],
-    program: &[Stmt],
+/// The `loadout` of the entry shape of a source, in its order and without a compile. The values of one are values for
+/// [`crate::picks::open`].
+pub fn loadouts(
+    src: &str,
+    path: &str,
+    want: Option<&str>,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<Vec<crate::ir::LoadoutRec>, String> {
-    let imports = Imports::load(program, base_dir, resolver);
-    let params = shape_params(body, program, &imports)?;
-    shape_loadouts(body, &mut imports.env(body, HashMap::new(), program), &params)
+    let has = |s: &Stmt| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| matches!(s.kind, StmtKind::Loadout { .. })));
+    if !crate::parser::parse(src).map_err(|e| e.message())?.iter().any(has) {
+        return Ok(Vec::new());
+    }
+    let b = crate::picks::open(src, path, want, "", base_dir, resolver).map_err(|e| e.to_string())?;
+    let (_, body) = crate::ast::pick_shape(&b.program, path, want)?;
+    let imports = Imports::load(&b.program, base_dir, &b.resolver);
+    let params = shape_params(body, &b.program, &imports)?;
+    shape_loadouts(body, &mut imports.env(body, HashMap::new(), &b.program), &params)
 }
 
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
