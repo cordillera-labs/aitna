@@ -470,21 +470,9 @@ for _m in ("closed", "euler"):
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
 
-# --------------------------------------------------------------------------
-# The marks on curved faces (2026-12-30).
-_STICKER_W1 = ("golden wrong by construction: Blender's EXACT union of the letter "
-               "on the bent tube leaves two edges at its foot that four faces use, "
-               "so its mesh is not closed and its euler is wrong. The port's mesh is "
-               "closed, with euler 2 at each weld from 0 to 1e-4 m; volume, aabb "
-               "and probe_dist agree")
-for _m in ("closed", "euler"):
-    KNOWN_DIVERGENCES[
-        ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
-    ] = _STICKER_W1
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
 _SLIVER = {
-    'coat': "Blender leaves an edge of 3 mm near (-0.34, 8.63, -0.77) that four triangles share",
     'wings__0__tie': "Blender leaves two vertices 1.3 micrometres apart at (3.14188, ., 1.48305). The "
                      "weld of the recipe joins them, and four triangles then share an edge. "
                      "The other wing, which is the mirror, has no such pair and passes",
@@ -516,12 +504,7 @@ TOPOLOGY = ("components", "closed", "euler", "genus")
 # Volume, AABB and the probe distances stay gated on such a part. It held the two
 # tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
 # which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
-REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {
-    ("aitna/eval/programs/sticker_marks.aitna", "globe"): (
-        "Blender's cut of the small triangle on the ball, beside a raised plate, leaves a sliver open in some runs and in "
-        "others not: of 11 bakes of one source (2027-01-01), 5 were open, with euler 3, 4 or 6, and 6 were closed. The cause is "
-        "not found. The port's mesh is closed"),
-}
+REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}
 
 
 def excused(rel: str, part: str, metric: str) -> str | None:
@@ -772,13 +755,52 @@ def _weld(verts, diag: float) -> list[int]:
     return rep
 
 
-def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
+def _topology(faces, rep: list[int]) -> dict:
+    """The integer metrics of the polygons `faces`, with vertex `i` read as `rep[i]`."""
+    parent = {}
+
+    def find(a: int) -> int:
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    edges: dict[tuple, int] = {}
+    count = 0
+    for face in faces:
+        f = [rep[i] for i in face]
+        f = [v for k, v in enumerate(f) if v != f[k - 1]]
+        for v in f:
+            parent.setdefault(v, v)
+        if len(set(f)) < 3:
+            continue                     # a degenerate face carries no topology
+        count += 1
+        for u, v in zip(f, f[1:] + f[:1]):
+            parent[find(u)] = find(v)
+            key = (u, v) if u < v else (v, u)
+            edges[key] = edges.get(key, 0) + 1
+    comps = len({find(v) for v in parent})
+    closed = bool(edges) and all(n == 2 for n in edges.values())
+    euler = len(parent) - len(edges) + count
+    # genus of a closed orientable surface with `comps` components:
+    # chi = 2*comps - 2*g_total
+    whole = closed and (2 * comps - euler) % 2 == 0
+    return {"components": comps, "closed": closed, "euler": euler,
+            "genus": (2 * comps - euler) // 2 if whole else None}
+
+
+def mesh_metrics(verts, tris, probe_box: list[float] | None = None, polys=None) -> dict:
     """The metric vector for one part.
 
     `verts` is a list of (x,y,z) in WORLD space; `tris` a list of (i,j,k) index
     triples wound CCW seen from outside. `probe_box` is the GOLDEN's box when
     grading a candidate, and None when baking (the box is then derived from this
     mesh's own AABB and committed).
+
+    `polys` are the polygons that `tris` came from, when the mesh has them. The topology is read
+    from them: Blender triangulates each polygon alone, and where two polygons meet along a nearly
+    straight row of vertices it can give both the same chord. Four triangles then hold that chord, and
+    a closed mesh reads as open (RESEARCH, "Two polygons with one chord read as an open mesh").
 
     Returns the golden record. `ref_tris`/`ref_verts` are recorded, never gated."""
     if not verts or not tris:
@@ -806,41 +828,7 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
     vol /= 6.0
 
     # ---- topology on the WELDED mesh
-    rep = _weld(verts, diag)
-    used = sorted({rep[i] for tri in tris for i in tri})
-    remap = {r: n for n, r in enumerate(used)}
-    parent = list(range(len(used)))
-
-    def find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[ra] = rb
-
-    edges: dict[tuple, int] = {}
-    faces = 0
-    for i0, i1, i2 in tris:
-        t = (remap[rep[i0]], remap[rep[i1]], remap[rep[i2]])
-        if t[0] == t[1] or t[1] == t[2] or t[0] == t[2]:
-            continue                     # a degenerate face carries no topology
-        faces += 1
-        for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-            union(u, v)
-            key = (u, v) if u < v else (v, u)
-            edges[key] = edges.get(key, 0) + 1
-    comps = len({find(i) for i in range(len(used))}) if used else 0
-    closed = bool(edges) and all(n == 2 for n in edges.values())
-    euler = len(used) - len(edges) + faces
-    # genus of a closed orientable surface with `comps` components:
-    # chi = 2*comps - 2*g_total
-    genus = (2 * comps - euler) // 2 if closed and (2 * comps - euler) % 2 == 0 else None
-    if not closed:
-        genus = None
+    topology = _topology(polys or tris, _weld(verts, diag))
 
     # ---- sampled nearest-surface distances
     box = probe_box if probe_box is not None else probe_box_for(aabb)
@@ -849,10 +837,7 @@ def mesh_metrics(verts, tris, probe_box: list[float] | None = None) -> dict:
 
     return {"volume": _round_sig(vol),
             "aabb": [_round_sig(x) for x in aabb],
-            "components": comps,
-            "closed": closed,
-            "euler": euler,
-            "genus": genus,
+            **topology,
             "probe_box": [_round_sig(x) for x in box],
             "probe_dist": [_round_sig(d) for d in dists],
             "ref_tris": len(tris),
@@ -953,6 +938,14 @@ def selftest() -> list[str]:
     tiny = list(rv)
     tiny[7] = (1.0 + 1e-9, 1.0, 1.0)
     case("vertex moved 1e-9", tiny, rt, False)
+    # Two polygons that meet along `a m b`, each triangulated with the chord `a b`: four
+    # triangles hold the chord, and the polygons say that the mesh is closed.
+    wv = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.5, 0.0, 0.0), (0.5, 1.0, 0.0), (0.5, 0.0, 1.0)]
+    wp = [(0, 3, 1, 2), (0, 2, 1, 4), (0, 4, 3), (1, 3, 4)]
+    wt = [(0, 3, 1), (0, 1, 2), (0, 2, 1), (0, 1, 4), (0, 4, 3), (1, 3, 4)]
+    got = [(m["closed"], m["euler"]) for m in (mesh_metrics(wv, wt), mesh_metrics(wv, wt, polys=wp))]
+    if got[0][0] or got[1] != (True, 2):
+        bad.append(f"two polygons with one chord: {got}")
     # A flipped winding inverts the signed volume.
     flipped = [(a, c, b) for a, b, c in rt]
     case("winding flipped", rv, flipped, True, "volume")
@@ -1164,8 +1157,8 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             for ob in objs:
                 if getattr(ob, "type", None) != "MESH":
                     continue
-                verts, tris = _world_triangles(ob)
-                parts[ob.name] = mesh_metrics(verts, tris)
+                verts, tris, polys = _world_triangles(ob)
+                parts[ob.name] = mesh_metrics(verts, tris, polys=polys)
                 if dump is not None:
                     dump["parts"].append({
                         "name": ob.name,
@@ -1197,7 +1190,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
 
 
 def _world_triangles(ob):
-    """(verts, tris) for one bpy object, in WORLD space, wound outward.
+    """(verts, tris, polys) for one bpy object, in WORLD space, wound outward.
 
     A negative-determinant `matrix_world` (a mirror) reverses the winding, so the
     triangles are reversed to keep the divergence-theorem volume positive — the
@@ -1215,7 +1208,7 @@ def _world_triangles(ob):
         for lt in me.loop_triangles:
             a, b, c = lt.vertices
             tris.append((a, c, b) if flip else (a, b, c))
-        return verts, tris
+        return verts, tris, [tuple(p.vertices) for p in me.polygons]
     finally:
         oe.to_mesh_clear()
 
