@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::sem::{defmap, expr_children, follow, letmap, refd_names};
+use crate::tree::{defmap, expr_children, follow, letmap, refd_names};
 
 /// One relation (an `attach`, or a `by:`-mount `joint`) on a single part.
 #[derive(Clone, Debug)]
@@ -696,7 +696,7 @@ fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
 /// host edge an `attach` would, but only the EVALUATED target sort says whether it
 /// seats, so the edge is registered at seat time rather than here.
 pub fn seat_host_parts(body: &[Stmt], to: Option<&Expr>) -> HashSet<String> {
-    let dm = crate::sem::defmap(body);
+    let dm = crate::tree::defmap(body);
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
@@ -779,7 +779,7 @@ fn attach_host_ports(
 
 /// [`attach_host_ports`] over a whole shape body.
 pub(crate) fn host_ports(body: &[Stmt], to: Option<&Expr>) -> HashSet<HostPort> {
-    let dm = crate::sem::defmap(body);
+    let dm = crate::tree::defmap(body);
     attach_host_ports(&part_names(body), &dm, to, &mut HashSet::new())
 }
 

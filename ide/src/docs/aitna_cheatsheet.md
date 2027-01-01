@@ -235,6 +235,7 @@ local swing plane, rotated to its compass position.
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
+        the part of a path is a path: a rail, a profile, a `travel` track. For a part of a tube cut its rail: `sweep(p) along (rail @ 0.2..0.6)`
 ```
 
 A line that starts with `|>` continues the statement above it; a line that
@@ -1090,6 +1091,9 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
+  A decal also goes on a part of an instance or of each copy: `disc(0.1) on (planar(normal:(0,0,1)) on
+  wings.panel) @ (75%, 30%)` paints each wing at the same place of the wing, and a `mirror` mirrors it. Only
+  `finish` takes such a mark; for `emboss`, write the mark in the shape of the wing.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface

@@ -23,13 +23,17 @@ fn screw(r: Scalar, h: Scalar): Solid = blank(r, h) ∖ prism(6, r / 2, 1)
 
 planet = shape {
   param teeth: count = 21
+  param ring_teeth: count = 57
   param turn: angle = 0
   let race = teeth * m / 4                       # the circle on which the rollers run
+  # Rollers that do not slip run at 0.585 of the wheel. The nearest whole number of places closes the loop.
+  let passed = 17 * ring_teeth / teeth           # the places that the wheel passes in one loop
+  let pace = floor(0.585 * passed + 0.5) / passed
   part pin = screw(race * 0.83, 0.14)
   part rollers = radial(count: 17, radius: race, at: (0, 0, 0.066)) of { cyl(race / 6.2, 0.12) }
   part wheel = cog(teeth, race * 1.17, 0.12) |> move((0, 0, 0.004))
   joint mesh = spin wheel to:axis((0, 0, 1)) -> a = turn
-  joint cage = spin rollers on mesh to:axis((0, 0, 1)) -> b = -turn * 5 / 12
+  joint cage = spin rollers on mesh to:axis((0, 0, 1)) -> b = turn * (pace - 1)
 }
 
 planetary_gearbox = shape {
@@ -47,7 +51,7 @@ planetary_gearbox = shape {
   part carrier = blank(rim - 0.12, 0.03)
   part sun = cog(sun_teeth, sun_teeth * m / 4, 0.2) |> move((0, 0, 0.036))
   part train = radial(count: planets, radius: reach * m / 2) of { i: index ->
-    planet(teeth: teeth, turn: -(clock + i * tau / planets) * ring_teeth / teeth) }
+    planet(teeth: teeth, ring_teeth: ring_teeth, turn: -(clock + i * tau / planets) * ring_teeth / teeth) }
   attach screws to:((planar(normal: (0, 0, 1)) on housing) @ center)
   attach train to:((planar(normal: (0, 0, 1)) on carrier) @ center)
   joint orbit = spin carrier to:axis((0, 0, 1)) -> a = clock

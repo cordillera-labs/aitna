@@ -4,6 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "gears__0__bay",
+        "gears__1__bay",
         "wing"
       ],
       "suppressed": false
@@ -25,7 +26,7 @@
     "gears__1__wheel",
     "wing"
   ],
-  "pieces": 4,
+  "pieces": 8,
   "rel": "aitna/eval/programs/landing_gear.aitna",
   "shape": "landing_gear",
   "tier": "animation"

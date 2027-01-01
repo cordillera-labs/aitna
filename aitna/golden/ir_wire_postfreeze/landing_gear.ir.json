@@ -758,7 +758,7 @@
       "parent_part": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -988,14 +988,14 @@
       "part": "gears::0__door",
       "path_pieces": null,
       "pivot": [
-        -0.09,
+        -0.44,
         0.05,
         0.018
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1020,7 +1020,7 @@
         "pivot": [
           [
             "rat",
-            "-9/100"
+            "-11/25"
           ],
           [
             "rat",
@@ -1075,14 +1075,14 @@
       "part": "gears::0__leg",
       "path_pieces": null,
       "pivot": [
-        0.0,
+        -0.35,
         0.0,
         0.0
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1107,7 +1107,7 @@
         "pivot": [
           [
             "rat",
-            "0"
+            "-7/20"
           ],
           [
             "rat",
@@ -1162,14 +1162,14 @@
       "part": "gears::0__wheel",
       "path_pieces": null,
       "pivot": [
-        0.03,
+        -0.32,
         0.0,
         -0.18
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1194,7 +1194,7 @@
         "pivot": [
           [
             "rat",
-            "3/100"
+            "-8/25"
           ],
           [
             "rat",
@@ -1249,14 +1249,14 @@
       "part": "gears::1__door",
       "path_pieces": null,
       "pivot": [
-        0.61,
+        0.26,
         0.05,
         0.018
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1281,7 +1281,7 @@
         "pivot": [
           [
             "rat",
-            "61/100"
+            "13/50"
           ],
           [
             "rat",
@@ -1336,14 +1336,14 @@
       "part": "gears::1__leg",
       "path_pieces": null,
       "pivot": [
-        0.7,
+        0.35,
         0.0,
         0.0
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1368,7 +1368,7 @@
         "pivot": [
           [
             "rat",
-            "7/10"
+            "7/20"
           ],
           [
             "rat",
@@ -1423,14 +1423,14 @@
       "part": "gears::1__wheel",
       "path_pieces": null,
       "pivot": [
-        0.73,
+        0.38,
         0.0,
         -0.18
       ],
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1455,7 +1455,7 @@
         "pivot": [
           [
             "rat",
-            "73/100"
+            "19/50"
           ],
           [
             "rat",
@@ -1724,38 +1724,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "9/100"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "9/100"
+                ],
+                [
+                  "rat",
+                  "1/10"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
               ],
-              [
-                "rat",
-                "1/10"
-              ],
-              [
-                "rat",
-                "1/25"
+              "min": [
+                [
+                  "rat",
+                  "-9/100"
+                ],
+                [
+                  "rat",
+                  "-6/25"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-9/100"
-              ],
-              [
-                "rat",
-                "-6/25"
-              ],
-              [
-                "rat",
-                "1/50"
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1764,7 +1788,7 @@
               "translate",
               [
                 "rat",
-                "0"
+                "-7/20"
               ],
               [
                 "rat",
@@ -1811,7 +1835,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1824,38 +1848,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "-9/100"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "-9/100"
+                ],
+                [
+                  "rat",
+                  "1/10"
+                ],
+                [
+                  "rat",
+                  "9/500"
+                ]
               ],
-              [
-                "rat",
-                "1/10"
-              ],
-              [
-                "rat",
-                "9/500"
+              "min": [
+                [
+                  "rat",
+                  "-23/250"
+                ],
+                [
+                  "rat",
+                  "-6/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-23/250"
-              ],
-              [
-                "rat",
-                "-6/25"
-              ],
-              [
-                "rat",
-                "0"
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1864,7 +1912,7 @@
               "translate",
               [
                 "rat",
-                "0"
+                "-7/20"
               ],
               [
                 "rat",
@@ -1911,7 +1959,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -1924,38 +1972,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "3/250"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/250"
+                ],
+                [
+                  "rat",
+                  "3/250"
+                ],
+                [
+                  "rat",
+                  "7/500"
+                ]
               ],
-              [
-                "rat",
-                "3/250"
-              ],
-              [
-                "rat",
-                "7/500"
+              "min": [
+                [
+                  "rat",
+                  "-3/250"
+                ],
+                [
+                  "rat",
+                  "-3/250"
+                ],
+                [
+                  "rat",
+                  "-1/5"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-3/250"
-              ],
-              [
-                "rat",
-                "-3/250"
-              ],
-              [
-                "rat",
-                "-1/5"
+                "translate",
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1964,7 +2036,7 @@
               "translate",
               [
                 "rat",
-                "0"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2011,7 +2083,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -2028,16 +2100,35 @@
           "child": {
             "$": "Xf",
             "child": {
-              "$": "Prim",
-              "kind": "cyl",
-              "params": {
-                "h": [
-                  "rat",
-                  "3/100"
-                ],
-                "r": [
-                  "rat",
-                  "9/200"
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "9/200"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "rot",
+                    "y",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/4"
+                      ]
+                    ]
+                  ]
                 ]
               }
             },
@@ -2045,14 +2136,18 @@
               "$": "Mat4",
               "x": [
                 [
-                  "rot",
-                  "y",
+                  "translate",
                   [
-                    "turns",
-                    [
-                      "rat",
-                      "1/4"
-                    ]
+                    "rat",
+                    "3/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "-9/50"
                   ]
                 ]
               ]
@@ -2065,7 +2160,7 @@
                 "translate",
                 [
                   "rat",
-                  "3/100"
+                  "0"
                 ],
                 [
                   "rat",
@@ -2073,11 +2168,12 @@
                 ],
                 [
                   "rat",
-                  "-9/50"
+                  "0"
                 ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2086,7 +2182,7 @@
               "translate",
               [
                 "rat",
-                "0"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2133,7 +2229,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -2146,38 +2242,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "9/100"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "9/100"
+                ],
+                [
+                  "rat",
+                  "1/10"
+                ],
+                [
+                  "rat",
+                  "1/25"
+                ]
               ],
-              [
-                "rat",
-                "1/10"
-              ],
-              [
-                "rat",
-                "1/25"
+              "min": [
+                [
+                  "rat",
+                  "-9/100"
+                ],
+                [
+                  "rat",
+                  "-6/25"
+                ],
+                [
+                  "rat",
+                  "1/50"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-9/100"
-              ],
-              [
-                "rat",
-                "-6/25"
-              ],
-              [
-                "rat",
-                "1/50"
+                "translate",
+                [
+                  "rat",
+                  "7/10"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2186,7 +2306,7 @@
               "translate",
               [
                 "rat",
-                "7/10"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2233,7 +2353,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -2246,38 +2366,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "-9/100"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "-9/100"
+                ],
+                [
+                  "rat",
+                  "1/10"
+                ],
+                [
+                  "rat",
+                  "9/500"
+                ]
               ],
-              [
-                "rat",
-                "1/10"
-              ],
-              [
-                "rat",
-                "9/500"
+              "min": [
+                [
+                  "rat",
+                  "-23/250"
+                ],
+                [
+                  "rat",
+                  "-6/25"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-23/250"
-              ],
-              [
-                "rat",
-                "-6/25"
-              ],
-              [
-                "rat",
-                "0"
+                "translate",
+                [
+                  "rat",
+                  "7/10"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2286,7 +2430,7 @@
               "translate",
               [
                 "rat",
-                "7/10"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2333,7 +2477,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -2346,38 +2490,62 @@
       "geo": {
         "$": "Xf",
         "child": {
-          "$": "Prim",
-          "kind": "box",
-          "params": {
-            "max": [
-              [
-                "rat",
-                "3/250"
+          "$": "Xf",
+          "child": {
+            "$": "Prim",
+            "kind": "box",
+            "params": {
+              "max": [
+                [
+                  "rat",
+                  "3/250"
+                ],
+                [
+                  "rat",
+                  "3/250"
+                ],
+                [
+                  "rat",
+                  "7/500"
+                ]
               ],
-              [
-                "rat",
-                "3/250"
-              ],
-              [
-                "rat",
-                "7/500"
+              "min": [
+                [
+                  "rat",
+                  "-3/250"
+                ],
+                [
+                  "rat",
+                  "-3/250"
+                ],
+                [
+                  "rat",
+                  "-1/5"
+                ]
               ]
-            ],
-            "min": [
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
               [
-                "rat",
-                "-3/250"
-              ],
-              [
-                "rat",
-                "-3/250"
-              ],
-              [
-                "rat",
-                "-1/5"
+                "translate",
+                [
+                  "rat",
+                  "7/10"
+                ],
+                [
+                  "rat",
+                  "0"
+                ],
+                [
+                  "rat",
+                  "0"
+                ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2386,7 +2554,7 @@
               "translate",
               [
                 "rat",
-                "7/10"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2433,7 +2601,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,
@@ -2450,16 +2618,35 @@
           "child": {
             "$": "Xf",
             "child": {
-              "$": "Prim",
-              "kind": "cyl",
-              "params": {
-                "h": [
-                  "rat",
-                  "3/100"
-                ],
-                "r": [
-                  "rat",
-                  "9/200"
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "3/100"
+                  ],
+                  "r": [
+                    "rat",
+                    "9/200"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "rot",
+                    "y",
+                    [
+                      "turns",
+                      [
+                        "rat",
+                        "1/4"
+                      ]
+                    ]
+                  ]
                 ]
               }
             },
@@ -2467,14 +2654,18 @@
               "$": "Mat4",
               "x": [
                 [
-                  "rot",
-                  "y",
+                  "translate",
                   [
-                    "turns",
-                    [
-                      "rat",
-                      "1/4"
-                    ]
+                    "rat",
+                    "3/100"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "-9/50"
                   ]
                 ]
               ]
@@ -2487,7 +2678,7 @@
                 "translate",
                 [
                   "rat",
-                  "3/100"
+                  "7/10"
                 ],
                 [
                   "rat",
@@ -2495,11 +2686,12 @@
                 ],
                 [
                   "rat",
-                  "-9/50"
+                  "0"
                 ]
               ]
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2508,7 +2700,7 @@
               "translate",
               [
                 "rat",
-                "7/10"
+                "-7/20"
               ],
               [
                 "rat",
@@ -2555,7 +2747,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 67,
+        "end_col": 90,
         "end_line": 38,
         "kind": "part",
         "line": 38,

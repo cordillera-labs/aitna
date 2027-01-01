@@ -1,46 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-CLASH",
-      "depth": 0.00335629,
-      "parts": [
-        "deck",
-        "ram"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0128683,
-      "parts": [
-        "left__shin",
-        "left__thigh"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0299358,
-      "parts": [
-        "ram",
-        "vane"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0108789,
-      "parts": [
-        "right__shin",
-        "right__thigh"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 14,
   "ok": true,
@@ -60,7 +19,7 @@
     "right__thigh",
     "vane"
   ],
-  "pieces": 6,
+  "pieces": 8,
   "rel": "aitna/eval/programs/mechanism_probe.aitna",
   "shape": "mechanism_probe",
   "tier": "mechanism"
