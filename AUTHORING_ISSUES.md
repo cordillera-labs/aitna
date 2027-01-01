@@ -9240,7 +9240,7 @@ its compiles one by one, and the distance of a corner from the way of a part doe
 The files have the same bytes. A clip whose channels turn back more often than the 2,400 keys that a clip can have is refused before the search
 (`anim.rs::turns_over_limit`). That message and `W-ANIM-KEYS` name the periods, when they meet, and near ones that meet sooner.
 
-## AF-519 — a `loft` of sections that lie in one plane is a solid with no volume
+## AF-521 — a `loft` of sections that lie in one plane is a solid with no volume
 
 **Kind:** a silent error · both kernels · found in `instrument_console` (2027-01-01)
 

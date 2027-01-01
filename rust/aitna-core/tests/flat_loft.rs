@@ -1,4 +1,4 @@
-//! A `loft` of filled sections that all lie in one plane is a solid with no volume: E-ARG (AF-519).
+//! A `loft` of filled sections that all lie in one plane is a solid with no volume: E-ARG (AF-521).
 //! `test_eval.py::test_flat_loft` holds the same table.
 use std::collections::BTreeMap;
 
