@@ -2413,13 +2413,39 @@ fn cmd_export(args: &[String]) -> ExitCode {
             return refuse(format!("--texel-size needs a length with its unit, for example 0.2mm, not {value:?}"));
         }
     }
-    let texture_size = match args.value("--texture-size") {
-        None | Some("auto") => None,
-        Some(value) => match value.parse::<u32>() {
-            Ok(n @ (256 | 512 | 1024 | 2048 | 4096)) => Some(n),
-            _ => return refuse("--texture-size must be auto, 256, 512, 1024, 2048, or 4096".into()),
-        },
+    let mut sizes = aitna_core::texture_sizes::TextureSizes::default();
+    let side = |option: &str, text: &str| {
+        let known = |n: &u32| aitna_core::texture_sizes::SIDES.contains(n);
+        let of = |n: Option<u32>| n.ok_or_else(|| format!("{option} must be {}, not {text:?}", aitna_core::texture_sizes::listed()));
+        of(text.parse::<u32>().ok().filter(known))
     };
+    for value in args.all("--texture-size").flatten() {
+        let (name, text) = match value.split_once('=') {
+            Some((name, text)) => (Some(name), text),
+            None => (None, value),
+        };
+        // `auto` is the default, for a script that always gives the option
+        let n = match (name, text) {
+            (None, "auto") => None,
+            _ => match side("--texture-size", text) {
+                Ok(n) => Some(n),
+                Err(e) => return refuse(e),
+            },
+        };
+        match (name, n) {
+            (Some(""), _) => return refuse("--texture-size MATERIAL=SIZE needs the name of a material".into()),
+            (Some(name), Some(n)) => {
+                sizes.own.insert(name.to_string(), n);
+            }
+            (_, n) => sizes.all = n.map_or(Default::default(), aitna_core::texbake::TexRes::Exact),
+        }
+    }
+    if let Some(text) = args.value("--max-texture-size") {
+        match side("--max-texture-size", text) {
+            Ok(n) => sizes.max = Some(n),
+            Err(e) => return refuse(e),
+        }
+    }
     let mut clips = Vec::<serde_json::Value>::new();
     for value in args.all("--clip").flatten() {
         let Some((name, channels)) = value.split_once('=') else {
@@ -2433,14 +2459,15 @@ fn cmd_export(args: &[String]) -> ExitCode {
             "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
         }));
     }
-    if texel.is_some() && texture_size.is_some() {
-        eprintln!("aitna export glb: give one of --texture-size and --texel-size");
-        return ExitCode::from(2);
+    if let Some(d) = texel {
+        if sizes.all != Default::default() {
+            return refuse("--texture-size N and --texel-size both give the size of each picture. Give one of them, or --texture-size MATERIAL=N for one material".into());
+        }
+        sizes.all = aitna_core::texbake::TexRes::Texel(d);
     }
-    let texture_size = match texel {
-        Some(d) => aitna_core::texbake::TexRes::Texel(d),
-        None => texture_size.into(),
-    };
+    if let Some(e) = sizes.refused(args.has("--texture-detail")) {
+        return refuse(e);
+    }
     let Some(source) = source else {
         eprintln!("aitna export glb: name a file, for example `aitna export glb model.aitna`. See `aitna export glb --help`");
         return ExitCode::from(2);
@@ -2490,6 +2517,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    // measured on `bombe_chest`: one raster of 8192 x 8192 after the other
+    if let Some(n) = sizes.largest().filter(|n| *n > 4096) {
+        eprintln!(
+            "aitna export glb: a texture of {n} px needs about 4 GB of memory while the export runs, and \
+             about 340 MB of graphics memory for each picture. This can take some minutes"
+        );
+    }
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
     let keys_json = keys.map(|k| k.to_string());
     // With `--timings=PATH`, `PATH.reached` lists each stage when it first
@@ -2513,7 +2547,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         params,
                         clips_json,
                         target,
-                        texture_size,
+                        &sizes,
                         keys_json,
                         details,
                     )
@@ -2527,7 +2561,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             params,
             clips_json,
             target,
-            texture_size,
+            &sizes,
             keys_json,
             details,
         ),
@@ -2685,7 +2719,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
     let pieces = built
         .breaks()
-        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size));
+        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), &sizes));
     let pieces = match pieces.transpose() {
         Ok(p) => p.flatten(),
         Err(e) => {
@@ -2733,10 +2767,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
     }
     // The author asked for a texel length. Say so when the largest raster holds a longer one.
-    if let aitna_core::texbake::TexRes::Texel(asked) = texture_size {
+    if let aitna_core::texbake::TexRes::Texel(asked) = sizes.all {
         for row in report["texture_bake"]["atlases"].as_array().into_iter().flatten() {
             let held = row["density_held"].as_f64().unwrap_or(1.0);
-            if held < 0.99 {
+            // a material with a size of its own did not ask for the texel
+            let own = sizes.own.contains_key(aitna_core::texture_sizes::written_name(&text(row, "material")));
+            if held < 0.99 && !own {
                 eprintln!(
                     "aitna export glb: warning: material `{}` holds texels of {:.2} mm, not {:.2} mm: \
                      the raster is at its limit of {} px. Give the large part its own material, or \
@@ -2835,8 +2871,8 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
     let mut held = String::new();
     if !tall.is_empty() {
         let who = match b["requested"].as_u64() {
-            Some(n) => format!("--texture-size {n}"),
-            None => format!("the limit of this target, {side} px,"),
+            Some(n) if n <= side => format!("--max-texture-size {n}"),
+            _ => format!("the limit of this target, {side} px,"),
         };
         held += &format!("; {who} holds back {}", tall.join(", "));
     }
@@ -2844,7 +2880,10 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
         held += &format!("; the budget holds back {}", cut.join(", "));
     }
     if !held.is_empty() {
-        held += ". For more detail, use --texel-size, or a larger --texture-size";
+        held += ". For more detail, give the size of the material: --texture-size NAME=2048";
+    }
+    if b["memory"].as_u64() > b["memory_limit"].as_u64() {
+        held += "; that is over the budget, because the export keeps the sizes that you gave";
     }
     Some(format!(
         "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \

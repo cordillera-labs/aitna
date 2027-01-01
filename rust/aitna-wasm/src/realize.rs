@@ -47,6 +47,7 @@ use aitna_core::realize::{Mesh, Placed};
 use aitna_core::review::export::{with_cut, Cut, ExportDetail, Plain};
 use aitna_core::rigmath::{Joint, JointKind};
 use aitna_core::shape_motion::Morph;
+use aitna_core::texture_sizes::TextureSizes;
 use wasm_bindgen::prelude::*;
 
 mod draws;
@@ -209,7 +210,7 @@ pub fn realize_glb(
             None,
             &resolver,
             prof,
-            aitna_core::texbake::TexRes::Auto,
+            &TextureSizes::default(),
             keys,
             Details::default(),
             spare_core(),
@@ -235,16 +236,12 @@ pub fn realize_glb_with_overlays(
     clips_json: Option<String>,
     profile: Option<String>,
     keys_json: Option<String>,
-    texture_size: Option<u32>,
+    textures: Option<String>,
     geometry_detail: Option<String>,
     texture_detail: Option<String>,
     merge: Option<String>,
 ) -> RealizeOut {
     timed(|| {
-        let texture_size = texture_size.into();
-        if let Some(e) = bad_texture_size(texture_size) {
-            return e;
-        }
         let clips = match parse_clips(clips_json.as_deref()) {
             Ok(c) => c,
             Err(e) => return e,
@@ -287,6 +284,10 @@ pub fn realize_glb_with_overlays(
             Ok(w) => w,
             Err(e) => return fail(e),
         };
+        let sizes = match browser_sizes(textures.as_deref(), details.texture != Level::Standard) {
+            Ok(s) => s,
+            Err(e) => return fail(e),
+        };
         let mut out = realize_envelope(
             src,
             path,
@@ -295,7 +296,7 @@ pub fn realize_glb_with_overlays(
             Some(base_dir.as_path()),
             &resolver,
             prof,
-            texture_size,
+            &sizes,
             keys,
             details,
             spare_core(),
@@ -330,21 +331,40 @@ fn workspace(
     Ok((base, resolver))
 }
 
-/// The name of a material without the number that a file gives to the second one of that name:
-/// `walnut` for `walnut.012`.
-fn written_name(material: &str) -> &str {
-    match material.rsplit_once('.') {
-        Some((name, n)) if n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()) => name,
-        _ => material,
+/// The sizes in the `textures` argument of the browser, or the refusal of them.
+fn browser_sizes(textures: Option<&str>, detail: bool) -> Result<TextureSizes, String> {
+    let sizes = TextureSizes::from_json(textures)?;
+    let most = aitna_core::texture_sizes::BROWSER_SIDE;
+    if let Some(n) = sizes.largest().filter(|n| *n > most) {
+        return Err(format!(
+            "a texture of {n} px needs more memory than a browser can give. The largest size here is \
+             {most}. Use the command: aitna export glb FILE --texture-size {n}"
+        ));
     }
+    sizes.refused(detail).map_or(Ok(sizes), Err)
 }
 
-/// The refusal of a fixed raster side that no export takes.
-fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
-    let bad = size
-        .stated()
-        .is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048 | 4096));
-    bad.then(|| fail("texture-size: expected auto, 256, 512, 1024, 2048, or 4096".into()))
+/// Each material of the parts, and whether the export bakes a picture for it.
+fn materials_of(parts: &[PartOut]) -> Vec<(String, bool)> {
+    let slots = parts
+        .iter()
+        .filter_map(|p| p.mats.as_ref())
+        .flat_map(|m| &m.slots);
+    let baked = |v: &serde_json::Value| {
+        aitna_core::texbake::is_tree(v)
+            || v.is_object()
+                && v.get("image")
+                    .and_then(|i| i.as_str())
+                    .is_none_or(str::is_empty)
+    };
+    slots
+        .map(|s| {
+            (
+                s.name.clone(),
+                !s.decal.is_empty() || s.tex.iter().any(|(_, v)| baked(v)),
+            )
+        })
+        .collect()
 }
 
 /// Native CLI entry: same compiler/GLB writer as the browser, with the
@@ -358,14 +378,13 @@ pub fn realize_glb_native(
     params_json: &str,
     clips_json: Option<String>,
     profile: Option<String>,
-    texture_size: impl Into<aitna_core::texbake::TexRes>,
+    sizes: &TextureSizes,
     keys_json: Option<String>,
     details: Details,
 ) -> RealizeOut {
     timed(|| {
-        let texture_size = texture_size.into();
-        if let Some(e) = bad_texture_size(texture_size) {
-            return e;
+        if let Some(e) = sizes.refused(details.texture != Level::Standard) {
+            return fail(e);
         }
         let clips = match parse_clips(clips_json.as_deref()) {
             Ok(c) => c,
@@ -396,7 +415,7 @@ pub fn realize_glb_native(
             base,
             &resolver,
             prof,
-            texture_size,
+            sizes,
             keys,
             details,
             spare_core(),
@@ -529,7 +548,7 @@ fn realize_envelope(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
     keys: KeyRate,
     details: Details,
     spare_core: bool,
@@ -556,9 +575,9 @@ fn realize_envelope(
         ..*prof
     };
     let sized =
-        quality != Level::Standard && texture_size.chooses() && ir.finishes.iter().any(has_texture);
+        quality != Level::Standard && sizes.all.chooses() && ir.finishes.iter().any(has_texture);
     let columns =
-        |real: &Realized| solid_plan(&real.parts, base_dir, texture_size, prof.textures).columns();
+        |real: &Realized| solid_plan(&real.parts, base_dir, sizes, prof.textures).columns();
     // With one core, the parts at `standard` serve the sizes and the comparison. With more, the
     // comparison makes its own on all cores, and another core does the rest at the same time.
     let mut alone = None;
@@ -643,8 +662,11 @@ fn realize_envelope(
     let mat_clips = material_clips(
         prof, name, body, src, path, params, &prog, base_dir, resolver, &ir, keys,
     );
+    if let Some(e) = sizes.unknown(&materials_of(&real.parts)) {
+        return fail(e);
+    }
     let warm = kept.or(fixed.flatten()).map(|fixed| {
-        let plan = solid_plan(&real.parts, base_dir, texture_size, prof.textures);
+        let plan = solid_plan(&real.parts, base_dir, sizes, prof.textures);
         BakeWarm {
             plan: SolidPlan { fixed, ..plan },
             uv_unit: uv_units(&real.parts),
@@ -658,7 +680,7 @@ fn realize_envelope(
         &mat_clips,
         base_dir,
         prof,
-        texture_size,
+        sizes,
         !clip_specs.is_empty(),
         warm,
     );
@@ -1414,7 +1436,7 @@ fn assemble(
     mat_clips: &[MaterialClip],
     base_dir: Option<&Path>,
     prof: &Profile,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
     named_clips: bool,
     warm: Option<BakeWarm>,
 ) -> RealizeOut {
@@ -1433,16 +1455,7 @@ fn assemble(
         anim_error,
         file: _,
     } = anim;
-    let (glb, report) = build_glb(
-        parts,
-        joints,
-        clips,
-        base_dir,
-        prof,
-        mat_clips,
-        texture_size,
-        warm,
-    );
+    let (glb, report) = build_glb(parts, joints, clips, base_dir, prof, mat_clips, sizes, warm);
     if let Some(place) = &report.no_number {
         return fail(no_number_text(place));
     }
@@ -1468,15 +1481,22 @@ fn assemble(
     // they drive. A consumer that reads none of it still sees the baked
     // snapshot and the semantic record, which ALWAYS ship.
     review["texture_bake"] = serde_json::json!({
-        "mode": match texture_size {
+        "mode": match sizes.all {
             aitna_core::texbake::TexRes::Auto => "auto",
             aitna_core::texbake::TexRes::AtMost(_) => "at_most",
+            aitna_core::texbake::TexRes::Exact(_) => "exact",
             aitna_core::texbake::TexRes::Px(_) => "fixed",
             aitna_core::texbake::TexRes::Texel(_) => "texel",
         },
-        "requested_size": texture_size.stated(),
+        "requested_size": sizes.all.stated(),
         "auto_max": aitna_core::texbake::AUTO_MAX_PX,
     });
+    if !sizes.own.is_empty() {
+        review["texture_bake"]["requested_sizes"] = serde_json::json!(sizes.own);
+    }
+    if let Some(max) = sizes.max {
+        review["texture_bake"]["requested_max"] = max.into();
+    }
     if !report.atlases.is_empty() {
         review["texture_bake"]["atlases"] = serde_json::json!(report.atlases);
     }
@@ -1638,7 +1658,7 @@ fn assemble(
     }
     notes.extend(texture_notes(&report.sets, &report.triplanar_slots));
     // AF-294. By texel length, the caller has the length that the raster holds, and says it.
-    if !matches!(texture_size, aitna_core::texbake::TexRes::Texel(_)) {
+    if !matches!(sizes.all, aitna_core::texbake::TexRes::Texel(_)) {
         // An automatic size knows what a viewer loses: a pattern that nobody sees is
         // no fault.
         let limit = prof.textures.loss;
@@ -1652,7 +1672,7 @@ fn assemble(
         let mut materials: BTreeMap<&str, (&str, f64, usize)> = BTreeMap::new();
         for (material, held) in coarse {
             let row = materials
-                .entry(written_name(material))
+                .entry(aitna_core::texture_sizes::written_name(material))
                 .or_insert((material, held, 0));
             row.2 += 1;
             if held < row.1 {
@@ -2080,12 +2100,7 @@ impl BakeWarm {
     /// Plan the staged bake of `parts` at the automatic texture size.
     fn new(parts: &[PartOut], base_dir: Option<&Path>, prof: &Profile) -> BakeWarm {
         BakeWarm {
-            plan: solid_plan(
-                parts,
-                base_dir,
-                aitna_core::texbake::TexRes::Auto,
-                prof.textures,
-            ),
+            plan: solid_plan(parts, base_dir, &TextureSizes::default(), prof.textures),
             uv_unit: uv_units(parts),
             memo: HashMap::new(),
         }
@@ -2229,6 +2244,10 @@ fn bake_metallic_roughness(
     .max()
     .unwrap_or(1)
     .min(4096);
+    let (width, height) = match procedural_size {
+        texbake::TexRes::Exact(n) => (n, n),
+        _ => (width, height),
+    };
     let scaled = |img: image::RgbImage| -> image::RgbImage {
         if img.width() == width && img.height() == height {
             img
@@ -2398,6 +2417,9 @@ fn tree_px(
     texture_size: aitna_core::texbake::TexRes,
 ) -> Option<u32> {
     use aitna_core::texbake::{self, TexNode};
+    if let texbake::TexRes::Exact(px) = texture_size {
+        return n.constant().is_none().then_some(px);
+    }
     let px = match n {
         TexNode::Const(_) => None,
         TexNode::Leaf(s) => Some(texture_size.limit(texbake::auto_resolution(s))),
@@ -2860,7 +2882,11 @@ impl DecalPaints {
                     .max()
                     .unwrap_or(texbake::PX);
                 let (w, h) = stack.size(detail);
-                (texture_size.limit(w), texture_size.limit(h))
+                match texture_size {
+                    // the longer side is the size, and a decal keeps its shape
+                    texbake::TexRes::Exact(n) => (w * n / w.max(h), h * n / w.max(h)),
+                    _ => (texture_size.limit(w), texture_size.limit(h)),
+                }
             }
         };
         DecalPaints {
@@ -3156,6 +3182,7 @@ struct SolidAcc {
     sheet: Option<DecalSheets>,
     /// Does a leaf read the position? On a chart it reads the chart coordinate.
     space: bool,
+    size: aitna_core::texbake::TexRes,
 }
 
 impl SolidAcc {
@@ -3204,7 +3231,10 @@ struct SolidPlan {
     boxes: Vec<([f64; 3], [f64; 3])>,
     spans: Vec<[f64; 3]>,
     n_parts: usize,
-    texture_size: aitna_core::texbake::TexRes,
+    /// Does the budget know the sizes?
+    chooses: bool,
+    /// The largest side that the author allows for an automatic raster.
+    max: Option<u32>,
     /// The bake of each group.
     cache: HashMap<String, std::sync::Arc<SolidCore>>,
     /// The finished bakes, by slot name.
@@ -3256,7 +3286,7 @@ impl SolidAsk {
         let mut parts: Vec<usize> = acc.tris.iter().map(|t| t.part).collect();
         parts.sort_unstable();
         parts.dedup();
-        let cap = match plan.texture_size {
+        let cap = match acc.size {
             texbake::TexRes::Texel(_) => 0,
             size => size.limit(texbake::AUTO_MAX_PX),
         };
@@ -3306,7 +3336,7 @@ impl SolidAsk {
         f: impl Fn(&aitna_core::texbake::TexNode, [f64; 3]) -> [f64; 3],
     ) -> Vec<[f64; 3]> {
         let mut axes = vec![[0.0f64; 3]; plan.n_parts];
-        let mark = match plan.texture_size {
+        let mark = match acc.size {
             aitna_core::texbake::TexRes::Texel(d) if acc.sheet.is_some() => 1.0 / d,
             _ => acc.mark(),
         };
@@ -3359,10 +3389,10 @@ fn solid_at(
 fn solid_bakes(
     parts: &[PartOut],
     base_dir: Option<&Path>,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
     budget: aitna_core::raster_budget::Budget,
 ) -> SolidPlan {
-    let mut plan = solid_plan(parts, base_dir, texture_size, budget);
+    let mut plan = solid_plan(parts, base_dir, sizes, budget);
     plan.bake_all();
     plan
 }
@@ -3371,7 +3401,7 @@ fn solid_bakes(
 fn solid_plan(
     parts: &[PartOut],
     base_dir: Option<&Path>,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
     budget: aitna_core::raster_budget::Budget,
 ) -> SolidPlan {
     use aitna_core::{atlas, texbake};
@@ -3428,8 +3458,10 @@ fn solid_plan(
                         };
                         let gloss = [word("roughness", 0.5), word("metallic", 0.0)];
                         let mut key = format!(
-                            "{:?}|{}|{texture_size:?}|{gloss:?}|",
-                            slot.tex, slot.uv_mode
+                            "{:?}|{}|{:?}|{gloss:?}|",
+                            slot.tex,
+                            slot.uv_mode,
+                            sizes.of(&slot.name)
                         )
                         .into_bytes();
                         let sheet = (!slot.decal.is_empty()).then(|| {
@@ -3453,6 +3485,7 @@ fn solid_plan(
                                 gloss,
                                 sheet,
                                 space: slot.uv_mode != "chart" || slot.tex.iter().any(metric),
+                                size: sizes.of(&slot.name),
                                 last_part: usize::MAX,
                                 ord: 0,
                                 area: (0.0, 0.0),
@@ -3548,7 +3581,8 @@ fn solid_plan(
         boxes,
         spans,
         n_parts: parts.len(),
-        texture_size,
+        chooses: sizes.all.chooses(),
+        max: sizes.max,
         cache: HashMap::new(),
         out: HashMap::new(),
         diagonal: (0..3)
@@ -3568,16 +3602,12 @@ impl SolidPlan {
     /// choose the same sizes.
     fn choose(&mut self) {
         use aitna_core::{atlas, raster_budget as rb, texbake};
-        if self.chosen.is_some() || !self.texture_size.chooses() {
+        if self.chosen.is_some() || !self.chooses {
             return;
         }
-        // A size that the author gives takes the place of the limits of the target.
-        let budget = match self.texture_size {
-            texbake::TexRes::AtMost(side) => rb::Budget {
-                side,
-                ..rb::Budget::FULL
-            },
-            _ => self.budget,
+        let budget = rb::Budget {
+            side: self.budget.side.min(self.max.unwrap_or(u32::MAX)),
+            ..self.budget
         };
         self.budget = budget;
         let pixel = self.diagonal / rb::VIEW_PIXELS;
@@ -3672,23 +3702,25 @@ impl SolidPlan {
                 &charts,
                 &ask.density,
                 fixed.filter(|f| !f.1).map(|f| f.0),
-                self.texture_size.limit(texbake::AUTO_MAX_PX),
+                acc.size.limit(texbake::AUTO_MAX_PX),
             );
             lay.pattern_held = (lay.scale / need).min(1.0);
-            let grown = |px: u32| {
-                let mut lay = atlas::Atlas::grown(
-                    &charts,
-                    &axes,
-                    &ask.density,
-                    px,
-                    px.min(texbake::FINE_MAX_ROWS),
-                );
+            let grown = |px: u32, rows: u32| {
+                let mut lay = atlas::Atlas::grown(&charts, &axes, &ask.density, px, rows);
                 lay.pattern_held = (lay.scale / need).min(1.0);
                 lay
             };
-            if let Some((px, true, _)) = fixed {
-                lay = grown(px);
+            let exact = match acc.size {
+                texbake::TexRes::Exact(px) => Some(px),
+                _ => None,
+            };
+            if let Some(px) = exact {
+                lay = grown(px, px);
+            } else if let Some((px, true, _)) = fixed {
+                lay = grown(px, px.min(texbake::FINE_MAX_ROWS));
             }
+            // the size is settled: the author gave it, or the mesh of `standard` did
+            let settled = exact.is_some() || fixed.is_some();
             let mut px = 2 * lay.size;
             let mut row = Row {
                 name,
@@ -3696,26 +3728,29 @@ impl SolidPlan {
                 first: 0,
                 layouts: vec![lay],
             };
-            while budget.shrinks && fixed.is_none() {
-                let (now, size) = (&row.levels[0], row.layouts[0].size / 2);
-                if now.loss > budget.loss || size < atlas::MIN_PX {
-                    break;
+            if budget.shrinks && !settled {
+                loop {
+                    let (now, size) = (&row.levels[0], row.layouts[0].size / 2);
+                    if now.loss > budget.loss || size < atlas::MIN_PX {
+                        break;
+                    }
+                    let mut lay =
+                        atlas::Atlas::layout_sketch(&charts, &ask.density, Some(size), size);
+                    lay.pattern_held = (lay.scale / need).min(1.0);
+                    let smaller = level(&lay);
+                    if smaller.loss > budget.loss {
+                        break;
+                    }
+                    row.levels.insert(0, smaller);
+                    row.layouts.insert(0, lay);
+                    row.first += 1;
                 }
-                let mut lay = atlas::Atlas::layout_sketch(&charts, &ask.density, Some(size), size);
-                lay.pattern_held = (lay.scale / need).min(1.0);
-                let smaller = level(&lay);
-                if smaller.loss > budget.loss {
-                    break;
-                }
-                row.levels.insert(0, smaller);
-                row.layouts.insert(0, lay);
-                row.first += 1;
             }
-            while fixed.is_none()
+            while !settled
                 && row.levels.last().is_some_and(|l| l.loss > budget.loss)
                 && px <= texbake::FINE_MAX_PX
             {
-                let lay = grown(px);
+                let lay = grown(px, px.min(texbake::FINE_MAX_ROWS));
                 row.levels.push(level(&lay));
                 row.layouts.push(lay);
                 px *= 2;
@@ -3876,7 +3911,7 @@ impl SolidPlan {
         let (mut base, mut emission, mut mr, mut normal) = (None, None, None, None);
         if !ask.keys.is_empty() {
             let chosen = self.chosen.as_mut().and_then(|c| c.layouts.remove(&name));
-            let layout = match (chosen, self.texture_size) {
+            let layout = match (chosen, acc.size) {
                 (Some(lay), _) => lay.fill(),
                 (None, texbake::TexRes::Texel(d)) => atlas::Atlas::layout_texel(
                     &acc.tris,
@@ -3884,6 +3919,13 @@ impl SolidPlan {
                     texbake::TEXEL_MAX_PX,
                     texbake::TEXEL_MAX_PX,
                 ),
+                (None, texbake::TexRes::Exact(px)) => {
+                    let axes = ask.axes(self, &acc, atlas::density_axes);
+                    let charts = atlas::Unwrap::new(&acc.tris);
+                    let mut lay = atlas::Atlas::grown(&charts, &axes, &ask.density, px, px);
+                    lay.pattern_held = (lay.scale / ask.need(&axes)).min(1.0);
+                    lay.fill()
+                }
                 (None, size) => {
                     let mut lay = atlas::Atlas::layout(
                         &acc.tris,
@@ -3897,7 +3939,7 @@ impl SolidPlan {
                 }
             };
             // the texel that the raster holds: the cap can make it longer
-            let held = match self.texture_size {
+            let held = match acc.size {
                 texbake::TexRes::Texel(d) => Some(d / layout.scale.min(1.0)),
                 _ => None,
             };
@@ -5030,7 +5072,7 @@ fn build_glb(
     base_dir: Option<&Path>,
     prof: &Profile,
     mat_clips: &[MaterialClip],
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
     warm: Option<BakeWarm>,
 ) -> (Vec<u8>, ExportReport) {
     // The bakes inside this span count as `bake`, not as `glb_write`
@@ -5079,7 +5121,7 @@ fn build_glb(
             (w.plan, w.uv_unit)
         }
         None => (
-            solid_bakes(parts, base_dir, texture_size, prof.textures),
+            solid_bakes(parts, base_dir, sizes, prof.textures),
             uv_units(parts),
         ),
     };
@@ -5174,7 +5216,7 @@ fn build_glb(
                             &mut buffer_views,
                             base_dir,
                             prof,
-                            texture_size,
+                            sizes.of(&slot.name),
                             &mut metric_sets,
                             solid.get(&slot.name),
                             uv_unit.get(&slot.name).copied().unwrap_or(1.0),
@@ -5606,7 +5648,7 @@ fn build_glb(
             "file_estimate": c.file,
             "file_limit": limit.file,
             "side_limit": limit.side,
-            "requested": texture_size.stated(),
+            "requested": sizes.max,
             "refused": refused.collect::<Vec<_>>(),
         })
     });
@@ -6252,13 +6294,6 @@ fn declare_pointers(report: &mut ExportReport, uses_transform: bool) {
 mod texture_export_tests {
     use super::*;
 
-    #[test]
-    fn a_numbered_material_has_the_name_that_the_author_wrote() {
-        let names = ["walnut", "walnut.012", "walnut.12", "a.b.001", "walnut.01x"];
-        let written = ["walnut", "walnut", "walnut.12", "a.b", "walnut.01x"];
-        assert_eq!(names.map(super::written_name), written);
-    }
-
     fn test_image(rgb: [u8; 3]) -> Vec<u8> {
         aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16))
     }
@@ -6460,7 +6495,7 @@ mini = shape {{
         )
         .unwrap();
         let real = realize_parts(&ir, body, src, None, realize_shaded, &Fineness::default());
-        let mut plan = solid_plan(&real.parts, None, aitna_core::texbake::TexRes::Auto, budget);
+        let mut plan = solid_plan(&real.parts, None, &TextureSizes::default(), budget);
         plan.choose();
         let chosen = plan.chosen.take().unwrap();
         let rows = chosen.layouts.iter().map(|(name, lay)| {
@@ -6519,7 +6554,7 @@ mini = shape {{
                    finish post with: material(normal: 0.0005 * pattern(noise, pitch: 0.01))\n}\n";
         let resolver = aitna_core::modules::Resolver::default();
         let made = |geometry: Level, texture: Level, spare_core: bool| {
-            let (auto, keys) = (aitna_core::texbake::TexRes::Auto, KeyRate::default());
+            let (auto, keys) = (&TextureSizes::default(), KeyRate::default());
             let details = Details { geometry, texture };
             let prof = &profile::GENERIC;
             let out = realize_envelope(

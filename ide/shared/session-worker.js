@@ -265,7 +265,7 @@ const SESSION_OPS = new Set(["supersede", "session_open", "session_close", "sess
 /** The GLB of the pieces of each `break`: an empty buffer when nothing breaks. */
 function pieces(mod, msg) {
   const { buffer } = mod.pieces_glb_with_overlays(msg.source, msg.path, JSON.stringify(msg.params || {}),
-    JSON.stringify(msg.overlays || {}), msg.target || "generic", msg.size || undefined);
+    JSON.stringify(msg.overlays || {}), msg.target || "generic", msg.sizes && JSON.stringify(msg.sizes));
   return { ok: true, buf: buffer, transfer: [buffer] };
 }
 
