@@ -2117,7 +2117,7 @@ not map onto itself: the copies have no identical faces, but their caps share
 one exact plane and overlap. The cross-part half also misses a flush decal in
 the reference, because the reference applies each transform in float32
 arithmetic, which puts two denotations of one plane one ulp apart (RESEARCH,
-"`W-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
+"`W-ZFIGHT` reads a MESH…", item 5). The decal is repaired (#13), and `test_geo.py` lists the four radial seeds as known. The diagnosis and the design
 are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
 
 Until then, treat a `W-ZFIGHT` that appears or disappears under a realizer
