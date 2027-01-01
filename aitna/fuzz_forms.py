@@ -229,7 +229,8 @@ def walls(r):
         ("sweep(annulus(0.06, 0.1)) along circle(0.6)", "tubular"),
         ("cone(0.5, 0.8, 0.2) |> shell(0.05)", "conical"), ("sphere(0.5) |> shell(0.05)", "spherical")])
     # the mount of the bore of a cone or a sphere is a refusal, and a finish of it is legal
-    pole = r.choice(["", "axis: (0, 0, 1), "]) if wall != "tubular" else ""
+    # each wall comes with an axis in one lap of the five, and with none in the next
+    pole = "axis: (0, 0, 1), " if r.lap // 5 % 2 and wall != "tubular" else ""
     out = [f"part wll_h = ({host}) |> move((0, 0, 4))",
            f"finish ({wall}({pole}facing: {side}) on wll_h) with: {S.paint(r)}",
            f"part wll_v = {lay} on (revolve(polyline([(0.5, 0, 0), (0.7, 0, 0.4), (0.6, 0, 0.8)]), tau))"
