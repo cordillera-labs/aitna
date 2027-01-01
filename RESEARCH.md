@@ -51,6 +51,15 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
 - **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
   `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
 
+## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
+
+`inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in
+the shared part, and it can be odd beside it. `rest_depth` climbs from each such start, and the winding number refuses the end of the climb. So
+`best` never moves, and the next box climbs again: 128 s for the cradle of a cannon on its table in `strike_craft`, where the two parts only touch.
+
+- **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
+- **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
