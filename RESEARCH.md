@@ -4005,8 +4005,13 @@ now exist, and both are cheap:
 - `ide/src/main.js::loadCore` reads the same two values from the worker at
   start-up and writes `stale wasm bundle` into the build pill on a mismatch.
 
-**The build order is `build-wasm.sh` FIRST, then `npm run build`.** A CI job that
-runs only the second step builds against whatever stale artifact is cached.
+**`npm run build` in `ide/` now builds the core first** (2027-01-01). Before, it was
+`vite build` alone, and it put the old core in the page. The two guards did not help:
+they compare a version and one arity, and a core of an older commit can have both. On
+2027-01-01 that cost a run of the browser tests: 14 tests failed on a merged branch, because
+the core was from before the merge. Cargo decides if the core is fresh, so no list of source
+files can go stale. `vite build` alone, `test:unit` and `test:browser` still use the core
+that is there.
 
 ## The Rust compile has no `source_root`, so an IMPORTED node's `source_ref.path` is ABSOLUTE
 
@@ -7052,7 +7057,7 @@ The inner wall of a tight bend folds back. One wall quad then holds two triangle
 face nearly opposite sides. The GLB gives each triangle a normal on its own side. A
 Blender polygon has one normal per corner, so it takes the side of the polygon. The two
 realizers therefore differ in SIGN there, and only there. The surface has no correct
-side at such a point. `_check_walls` refuses the worse case, a wall that crosses itself.
+side at such a point. `_covered` refuses the worse case, a wall that crosses itself.
 
 ## Where an exact number costs time (2026-12-28)
 
@@ -8191,6 +8196,31 @@ and both gates were green. Only the review gate compares the SETS of the parts, 
 
 Now each part that Rust builds must be in the golden (`corpus.not_in_reference`), and a bake with a part that did not build ends with
 an error that names it. `grammar_freeze/reference_gaps.json` lists the known ones with their cause. It is empty.
+
+## The turns of a coil have coplanar sections, and a union of them makes fins (2027-01-01)
+
+A rail with the same samples in each turn puts the sections of two turns into one plane. Two effects tear a union of the turns:
+
+- **Fins.** The kernel returns two triangles at one place that face opposite ways. They bound nothing, but each of their edges then has four
+  faces. `csg.rs::without_fins` drops them.
+- **Edges that are shorter than an f32 step.** A fold of booleans that rounds to f32 after each step makes them flat, and the next step reads
+  a mesh with a tear. 22 of 60 coils failed. `csg.rs::union_in_kernel` keeps the sum in f64 and rounds one time.
+
+- **Scraps.** Two sections of different turns lie in one plane only up to rounding. The union leaves closed sheets there, inside the solid and
+  less than 1e-8 thick. `csg.rs::without_scraps` and `realize.py::_drop_scraps` remove each closed surface that is thinner than a touch.
+
+In Blender the EXACT solver leaves edges with one face in the same place, and it turned the hole of a knotted pipe inside out. The MANIFOLD
+solver takes a whole collection in one step (`operand_type = "COLLECTION"`) and has no such edge. It splits a bent quad on a diagonal of its
+own, so `realize.py::_covered` gives it triangles.
+
+**A scrap can also hide as an edge that occurs two times.** In 8 of 60 coils two corners seemed to touch along an edge. Each was a scrap that
+lay against the solid, and without the scraps no edge occurs two times.
+
+## A mesh of one wall for each loop has no outside (2027-01-01)
+
+`recalc_normals` turns each connected surface out. A hollow pipe around a closed rail is two surfaces, and nothing in the mesh says that one
+of them is a hole. The pipe was full, and closed, in both kernels, so no gate saw it. Only the volume shows it: `π(R² + r²)·L` and not
+`π(R² − r²)·L`.
 
 ## A boolean gives edges that are shorter than an f32 step (2026-12-30)
 

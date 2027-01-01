@@ -192,6 +192,35 @@ def folds(poses, rings, loops):
     return False
 
 
+def runs(crossed, steps):
+    """The steps of a rail in the longest runs in which no two steps cross, as `(start, end)`.
+    `crossed` holds the pairs `(i, j)` of steps that cross, with `i < j`."""
+    out, start = [], 0
+    for j in range(1, steps):
+        if any(b == j and a >= start for a, b in crossed):
+            out.append((start, j))
+            start = j
+    return out + [(start, steps)]
+
+
+def holes(verts, loops):
+    """For each loop of a section, is it the rim of a hole? A hole lies inside an odd number of the
+    other loops. The test takes the middle of the first edge, because two loops can share a point."""
+    def inside(x, y, loop):
+        odd = False
+        for p, q in zip(loop, loop[1:] + loop[:1]):
+            (ax, ay), (bx, by) = verts[p], verts[q]
+            odd ^= (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay)
+        return odd
+
+    out = []
+    for i, (loop, _) in enumerate(loops):
+        (ax, ay), (bx, by) = verts[loop[0]], verts[loop[1]]
+        mid = (ax + bx) / 2, (ay + by) / 2
+        out.append(sum(inside(*mid, o) for j, (o, _) in enumerate(loops) if j != i) % 2 == 1)
+    return out
+
+
 def slope(x0, x1, x2):
     """The derivative at `x0 = (s, point)` of the parabola through three points."""
     (a, p), (b, q), (c, r) = x0, x1, x2
