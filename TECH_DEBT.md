@@ -3199,7 +3199,8 @@ and the mesh gate runs there.
 
 `clash/seek.rs` moves the joints of a pair to where its two parts come nearer. `render.py` reads the samples only, and the review gates run the
 port with `--clash-samples=…,0`, so they compare the same poses. Each pose that the search finds takes the test that the gates compare
-(`clash.rs::measure`). A review in Blender can thus miss a clash that `aitna review` reports.
+(`clash.rs::measure`). `tests/clash_search.rs` holds two laws on random machines and on real programs: an independent boolean of the two parts
+has a volume at the pose of each new clash, and the search loses no pair. A review in Blender can still miss a clash that `aitna review` reports.
 
 **Exit:** the distance of two meshes in `render.py`, and the same order of the steps.
 
