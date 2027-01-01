@@ -30,7 +30,7 @@ import { memoryStore } from "../history/store.js";
 import { directions, MOST_IDEAS } from "./ideas.js";
 import { START_IDEAS, summarizeArgs, TOOL_SPECS } from "./tools.js";
 
-const CHAT_KEY = "aitna-ide-chat", KEEP_MS = 600;
+const KEEP_MS = 600;
 const $ = (id) => document.getElementById(id);
 /** The answer of a tool as text, with no picture in it. */
 const resultText = (result) => JSON.stringify(result?.image ? { ...result, image: `<${result.image.mediaType}>` } : result, null, 2).slice(0, 4000);
@@ -107,7 +107,8 @@ export function renderMarkdownLite(text) {
  * @param {function} o.reveal  shows the chat tab
  * @param {function} o.tabs  () -> the buttons that open the chat
  * @param {object} o.chats  where the chats stay (`createChats`)
- * @param {function} o.openDesign  (path) -> opens the design of a chat, when it is still here
+ * @param {function} o.openDesign  (path) -> opens the design of a chat, when it is still here. Each design that opens
+ *   comes back through `opened(path)`, after `leave()`
  * @param {function} o.onChats  (any) -> tells if a saved chat exists
  * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared(), working() }`: several ideas for one request
  *   (`ideas.js`), and the money of their agents
@@ -172,15 +173,14 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     clearTimeout(keeping);
     keeping = null;
     if (!asked()) return lastKeep;
-    const mine = Object.assign(chat, { messages, budget: { ...budget }, prompt: prompt?.saved() ?? null, wire: settings.connector });
-    lastKeep = lastKeep.then(() => chats.save(mine)).then(() => { if (mine === chat) { remember(mine.id); onChats(true); } })
+    const mine = Object.assign(chat, { messages, budget: { ...budget }, prompt: prompt?.saved() ?? null });
+    lastKeep = lastKeep.then(() => chats.save(mine)).then(() => onChats(true))
       .catch((error) => console.warn("the chat was not stored:", error));
     return lastKeep;
   }
-  const remember = (id) => { try { if (id) sessionStorage.setItem(CHAT_KEY, id); else sessionStorage.removeItem(CHAT_KEY); } catch { /* no storage: the list has it */ } };
   document.addEventListener("visibilitychange", () => { if (document.hidden && keeping) keep(); });
 
-  /** Put `next` on screen. The cards of the ideas stay: they belong to the design. */
+  /** Put `next` on screen. The cards of the ideas stay in the log: each one shows with its design. */
   function show(next) {
     chat = next;
     messages = mend(makeProvider({ ...settings, connector: next.wire || settings.connector }), next.messages);
@@ -200,33 +200,62 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     syncConnection();
   }
 
-  /** Open a saved chat. Its model comes back when the settings have a key for it. */
-  async function openChat(id) {
-    if (running) return false;
+  /**
+   * A chat belongs to one design, because the agent can read and change only the open one. So the last
+   * chat of a design opens with the design, or an empty one.
+   */
+  let opens = Promise.resolve();
+  function opened(path) {
+    opens = opens.then(async () => {
+      if (chat.path === path || running) return;
+      await keep();
+      const last = (await chats.list()).find((info) => info.path === path);
+      const next = (last && await chats.load(last.id)) || Object.assign(newChat(), { path });
+      if (getContext().place !== path) return;                          // another design opened in the meantime
+      const said = chat.path === null && !asked() ? chat.rows : [];     // the words of the editor from before the first design
+      show(next);
+      for (const row of said) addText(row.who, row.text, false);
+    }).catch((error) => console.warn("the chat of the design did not open:", error));
+    return opens;
+  }
+  /** Another design opens: the agent at work stops first, so that its last words and its checkpoint stay with its design. Answers null when it rests. */
+  function leave() {
+    if (!running) return null;
+    left = true;
+    controller.abort();
+    status.stopping();
+    return Promise.race([ended, new Promise((go) => setTimeout(go, 3000))]);
+  }
+  /** The first edit of an example makes a copy, and the chat goes with it. */
+  function moved(from, to) { if (chat.path === from) { chat.path = to; keepSoon(); } }
+  /** A design was deleted. Its chats stay in the list, and a new design with its name does not get them. */
+  async function gone(path) {
     await keep();
-    const next = await chats.load(id);
-    if (!next || running) return false;
-    show(next);
-    remember(id);
-    const own = next.server;
-    if (own && own.connector === settings.connector && own.baseUrl === settings.baseUrl) {
-      if (own.model !== settings.model) take({ ...settings, model: own.model });
-    } else if (own) moveTo();
-    syncConnection();
-    if (next.path) await openDesign(next.path);
-    return true;
+    if (chat.path === path) chat.path = null;
+    await chats.unbind(path);
   }
 
-  /** The chat goes on with the model of the settings. Another provider cannot read the history, so it hears the chat as text. */
-  function moveTo() {
-    const other = chat.wire && chat.wire !== settings.connector;
+  /** Open a saved chat, and its design when it is still here. */
+  async function openChat(id) {
+    if (running) return;
+    await keep();
+    const info = await chats.load(id);
+    if (info?.path && info.path !== getContext().place) { await openDesign(info.path); await opens; }
+    const next = chat.id === id ? null : await chats.load(id);
+    if (next && !running) show(next);
+    listBox.hidden = true;
+  }
+
+  /** The model of the settings answers now. Another provider cannot read the history, so it hears the chat as text. */
+  function nowWith() {
+    const other = !!chat.wire && chat.wire !== settings.connector;
     if (other) { messages = []; prompt = null; }
-    if (asked()) addText("system", `Now with **${modelName()}**.${other && hasPast(chat.rows) ? " It gets this chat as text." : ""}`, false);
-    chat.wire = settings.connector;
+    if (chat.model && chat.model !== modelName()) addText("system", `Now with **${modelName()}**.${other && hasPast(chat.rows) ? " It gets this chat as text." : ""}`, false);
+    Object.assign(chat, { wire: settings.connector, model: modelName() });
   }
 
   async function drawList() {
-    drawChats(listBox, await chats.list(), { now: chat.id, kept: await chats.kept(), open: openChat,
+    drawChats(listBox, await chats.list(), { now: chat.id, here: getContext().place, kept: await chats.kept(), open: openChat,
       remove: async (id) => {
         if (id === chat.id) { if (running) return; clearTimeout(keeping); keeping = null; await lastKeep; startNew(); }
         await chats.remove(id);
@@ -248,7 +277,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   function addTrouble(trouble, more = "") {
     const node = renderMarkdownLite(troubleText(trouble, settings.model) + more);
     const again = el("button", "chat-again", "try again");
-    again.onclick = () => work(lastRequest);
+    again.onclick = () => { nowWith(); work(lastRequest); };
     const raw = [trouble.status || "", trouble.message, trouble.body].filter(Boolean).join("\n").slice(0, 4000);
     const details = el("details", "chat-raw");
     details.append(el("summary", null, "details"), el("pre", null, raw));
@@ -505,16 +534,14 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   }
   /** The person chose new settings. The chat goes on with them. */
   function use(next) {
-    const moved = next.connector !== settings.connector || next.model !== settings.model;
     take(next);
-    if (moved && asked()) moveTo();
     syncConnection();
   }
 
   /** Finish what `takeOAuthReturn` found at boot. */
   async function completeOAuth(found) {
     reveal?.();
-    await restored;
+    await opens;
     if (found.problem) {
       addText("system", found.problem);
       return;
@@ -555,7 +582,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
 
   // ---- the turn -----------------------------------------------------------
   async function send(text, count = 1) {
-    await restored;
+    await opens;
     const trimmed = String(text || "").trim();
     if (!trimmed || running) return;
     setup.hidden = listBox.hidden = true;
@@ -577,6 +604,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const refusal = count > 1 ? "" : turnHooks.refuse?.();
     if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
 
+    nowWith();
     addText("user", trimmed);
     const refused = await refusedHost();
     if (refused) {
@@ -591,11 +619,14 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   }
 
   /** Run the loop for a request. `fresh` is false for a new try: the request is in the history then. */
-  let lastRequest = "";
+  let lastRequest = "", left = false, ended = Promise.resolve();
   async function work(request, fresh = false) {
     // A second Enter can arrive while the policy loads.
     if (running) return;
     running = true;
+    left = false;
+    let over;
+    ended = new Promise((done) => { over = done; });
     lastRequest = request;
     for (const button of log.querySelectorAll(".chat-again")) button.remove();
     controller = new AbortController();
@@ -607,8 +638,6 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     if (cheatsheet === null) cheatsheet = (await docText("cheatsheet").catch(() => "")) || "";
     prompt ??= makeConversationPrompt(cheatsheet);
     const context = getContext();
-    Object.assign(chat, { model: modelName(), wire: settings.connector,
-      server: { connector: settings.connector, baseUrl: settings.baseUrl, model: settings.model } });
     let { system, text: stated } = prompt(request, context);
     const before = chat.rows.slice(0, chat.rows.findLastIndex((row) => row.who === "user"));
     if (!messages.length && hasPast(before)) stated = `${retell(before)}\n\n${stated}`;
@@ -656,7 +685,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       [STOP_REASONS.STEP_CEILING]: "Stopped at the model round-trip ceiling for this turn.",
       [STOP_REASONS.HARD_STOP]:
         `Stopped at the hard spend stop of $${settings.hardStopUsd}. Raise it in settings to continue.`,
-      [STOP_REASONS.INTERRUPTED]: "Stopped.",
+      [STOP_REASONS.INTERRUPTED]: left ? "Stopped, because another design opened." : "Stopped.",
       [STOP_REASONS.REFUSAL]:
         `The model declined this request (stop reason: refusal${result.detail ? `, ${result.detail}` : ""}). `
         + "The refused answer is not part of the conversation. Press **new** before you ask "
@@ -675,6 +704,9 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
           : ""));
     }
     await keep();
+    over();
+    const { place } = getContext();
+    if (place && place !== chat.path) opened(place);         // the design changed, and this turn ended late
   }
 
   // ---- wiring -------------------------------------------------------------
@@ -700,10 +732,9 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     setup.hidden = !setup.hidden;
   };
   function startNew() {
-    remember(null);
     log.innerHTML = "";
     ideas.cleared();
-    show(newChat());
+    show(Object.assign(newChat(), { path: getContext().place }));
   }
   clearBtn.onclick = () => { if (running) return; keep(); startNew(); };
   listBtn.onclick = async () => {
@@ -713,18 +744,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     await drawList();
     listBox.hidden = false;
   };
-  /** A reload opens the chat that this tab had. */
-  const restored = (async () => {
-    const last = (() => { try { return sessionStorage.getItem(CHAT_KEY); } catch { return null; } })();
-    const old = last && await chats.load(last).catch(() => null);
-    if (old && !asked()) {
-      const said = chat.rows;
-      show(old);
-      for (const row of said) addText(row.who, row.text, false);
-      if (old.wire && old.wire !== settings.connector) moveTo();
-    }
-    onChats((await chats.list().catch(() => [])).length > 0);
-  })();
+  chats.list().then((all) => onChats(all.length > 0), () => {});
 
   // The dormant second registration of the same schema (Part C item 4).
   const webmcp = registerWebMcp(outsideHost);
@@ -746,6 +766,6 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       limits: { maxToolCalls: settings.maxToolCalls, hardStopUsd: settings.hardStopUsd } };
   }
 
-  return { send, transcript, restored, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
+  return { send, transcript, opened, leave, moved, gone, connection, sync: syncConnection, ready: status.ready, completeOAuth, getMessages: () => messages, getBudget: () => budget, webmcp,
     getSettings: () => ({ ...settings, apiKey: settings.apiKey ? "<set>" : "" }) };
 }
