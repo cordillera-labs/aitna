@@ -1477,6 +1477,7 @@ fn compile_shape<'a>(
     resolver: &'a crate::modules::Resolver,
     ask: Option<&LaneAsk<'_>>,
 ) -> Result<AssetIR, String> {
+    let _text = crate::source_text::hold(src);
     located(src, source, || {
         compile_body(shape, body, src, source, param_values, program, base_dir, resolver, ask)
     })
