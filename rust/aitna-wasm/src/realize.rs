@@ -328,6 +328,15 @@ fn workspace(
     Ok((base, resolver))
 }
 
+/// The name of a material without the number that a file gives to the second one of that name:
+/// `walnut` for `walnut.012`.
+fn written_name(material: &str) -> &str {
+    match material.rsplit_once('.') {
+        Some((name, n)) if n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => material,
+    }
+}
+
 /// The refusal of a fixed raster side that no export takes.
 fn bad_texture_size(size: aitna_core::texbake::TexRes) -> Option<RealizeOut> {
     let bad = size
@@ -1557,21 +1566,35 @@ fn assemble(
         // An automatic size knows what a viewer loses: a pattern that nobody sees is
         // no fault.
         let limit = prof.textures.loss;
-        let mut coarse: Vec<(&str, f64)> = report
+        let coarse = report
             .atlases
             .iter()
             .filter(|a| a["loss"].as_f64().is_none_or(|l| l > limit))
             .filter_map(|a| Some((a["material"].as_str()?, a["pattern_held"].as_f64()?)))
-            .filter(|(_, held)| *held < aitna_core::atlas::COARSE)
-            .collect();
-        coarse.sort_by(|a, b| a.0.cmp(b.0));
+            .filter(|(_, held)| *held < aitna_core::atlas::COARSE);
+        // one line for `walnut`, `walnut.001` and the rest: the worst raster, and how many
+        let mut materials: BTreeMap<&str, (&str, f64, usize)> = BTreeMap::new();
         for (material, held) in coarse {
+            let row = materials
+                .entry(written_name(material))
+                .or_insert((material, held, 0));
+            row.2 += 1;
+            if held < row.1 {
+                (row.0, row.1) = (material, held);
+            }
+        }
+        for (name, (worst, held, count)) in materials {
+            let of = if count > 1 {
+                format!("the worst of {count} rasters")
+            } else {
+                "the raster".to_string()
+            };
             notes.push(serde_json::json!({
                 // the name is provisional: the user has not chosen it
                 "code": "W-TEX-DENSITY",
-                "channel": material,
+                "channel": worst,
                 "message": format!(
-                    "the raster of material `{material}` holds {:.1} % of the texels that its \
+                    "{of} of material `{name}` holds {:.1} % of the texels that its \
                      finest pattern needs, so that pattern is lost or shows false stripes. For \
                      more detail, export with --texel-size, for example --texel-size 0.2mm",
                     held * 100.0
@@ -3128,7 +3151,7 @@ type Columns = (u32, bool, f64);
 struct Chosen {
     /// The layout of each slot that pays for a bake, by name.
     layouts: HashMap<String, aitna_core::atlas::Atlas>,
-    /// The loss of each slot at its size, by name.
+    /// The loss of each slot at its size, by name. A copy has the loss of the slot that pays.
     loss: BTreeMap<String, f64>,
     columns: HashMap<String, Columns>,
     /// The slots that the budget holds below the size they ask for, by name: the columns
@@ -3661,6 +3684,18 @@ impl SolidPlan {
                 .insert(r.name.clone(), (lay.size, at > r.first, r.levels[at].loss));
             out.layouts.insert(r.name.clone(), lay);
         }
+        // a copy shows the raster of the slot that pays, so it loses the same
+        let paid: HashMap<&String, f64> = out
+            .loss
+            .iter()
+            .filter_map(|(name, loss)| Some((self.group.get(name)?, *loss)))
+            .collect();
+        let copies = self.pending.keys().filter_map(|name| {
+            let loss = paid.get(self.group.get(name)?)?;
+            Some((name.clone(), *loss))
+        });
+        let copies: Vec<(String, f64)> = copies.collect();
+        out.loss.extend(copies);
         self.chosen = Some(out);
     }
 
@@ -6140,6 +6175,13 @@ fn declare_pointers(report: &mut ExportReport, uses_transform: bool) {
 #[cfg(test)]
 mod texture_export_tests {
     use super::*;
+
+    #[test]
+    fn a_numbered_material_has_the_name_that_the_author_wrote() {
+        let names = ["walnut", "walnut.012", "walnut.12", "a.b.001", "walnut.01x"];
+        let written = ["walnut", "walnut", "walnut.12", "a.b", "walnut.01x"];
+        assert_eq!(names.map(super::written_name), written);
+    }
 
     fn test_image(rgb: [u8; 3]) -> Vec<u8> {
         aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16))
