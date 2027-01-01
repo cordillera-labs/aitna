@@ -8948,9 +8948,9 @@ The needle triangles of a boolean go away first, because one of them breaks a se
 
 **Kind:** a visible seam in a pattern, and a kernel divergence · found on the worn hull of the strike craft (2026-12-31)
 
-**STATUS — OPEN. RULED 2026-12-31, and not built.** The wall of a cut shows the grain of the solid that is cut, also where the tool is a turned or a
-mirrored copy. Two mirrored halves keep the mirrored pattern, and Blender gets the repair. The coordinating session relayed the ruling of the user. A
-plain `|> move` or turn keeps the rule of today (RULED 2026-12-31).
+**STATUS — FIXED (RULED 2026-12-31), in both kernels.** See DECISIONS, "The wall of a cut shows the grain of the solid that is cut". Held by
+`grain_of_a_copy.rs` and `test_geo.py::test_grain_of_a_copy`. A
+plain `|> move` or turn keeps the rule of today (RULED 2026-12-31). The rest of this entry is the finding.
 
 ```aitna
 halves = shape {
@@ -8985,6 +8985,35 @@ one is this.
 `night_runner`, `planetary_gearbox`, `stewart_platform`). One pattern through two mirrored halves would change 8. A plain `|> move` or turn that carries its
 grain, against R13 and R18, would change 25. Without a change of the law, Blender still needs a repair: it holds one point of the texture space for each vertex, so a
 face between two spaces is stretched.
+
+## AF-491 — flush copies in one `weld` read the pattern of each other
+
+**Kind:** wrong output with no message · both kernels · found with AF-487 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** Held by the rows "three flush boards" and "four flush boards" of `grain_cases.json`.
+
+```aitna
+star = shape {
+  part a = weld(place(ring(count: 3, radius: 0)) of { box((-0.2, -0.03, 0), (0.2, 0.03, 0.03)) })
+  finish a with: material(base_colour: pattern(noise, pitch: 0.02), roughness: 0.6)
+}
+```
+
+The tops of the three boards lie in one plane. The second union got the first two as one flat face, and one triangle spoke for the whole face. So 15 of 94
+triangles read the wood of another board. Blender fused the faces of two boards in the same way.
+
+A flat face now stays in pieces where two texture spaces meet. In Rust this is so only in a part whose finish holds a pattern (`csg::patterned`), because an edge that
+stays costs triangles. A part with a plain colour keeps its triangles.
+
+## AF-492 — a board that `align` puts into a frame leaves its grain behind
+
+**Kind:** a gap in a rule · both kernels · found with AF-487 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** See DECISIONS, "`align` is a placement, so the grain goes along". Held by three rows of `grain_cases.json`.
+
+`place(ring(count: 3, radius: 0.5)) of { f: Frame -> plank() |> align(f) }` turned the board, and the pattern stood still in space. So the end of the board
+showed long grain. The same layout without `align` was right. Five programs of the corpus use `align`. The look changes in one, and there on one part: the
+concrete feet of the light masts of `speedway`.
 
 ## AF-463 — a mark vanishes from a turned part that a boolean trims, with no message
 

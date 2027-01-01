@@ -3159,6 +3159,7 @@ pub fn realize_part_in(
         };
         return Ok(mesh.map(|mut mesh| {
             mesh.detail = detail::current();
+            mesh.grain = crate::csg::grain();
             Placed { mesh, shape }
         }));
     };
@@ -3168,6 +3169,7 @@ pub fn realize_part_in(
     Ok(made?.map(|m| {
         let mut placed = put(m, own);
         placed.mesh.detail = detail::current();
+        placed.mesh.grain = crate::csg::grain();
         placed
     }))
 }
@@ -3259,6 +3261,9 @@ pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     detail::key().iter().for_each(|k| key.extend_from_slice(&k.to_le_bytes()));
     if !curves.is_empty() {
         key.extend_from_slice(format!("{curves:?}").as_bytes());
+    }
+    if crate::csg::grain() {
+        key.extend_from_slice(b"grain");
     }
     key
 }

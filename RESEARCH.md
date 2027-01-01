@@ -6307,6 +6307,15 @@ field with a wrong coordinate still looks like a random field.
 `worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
 long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
 
+**Since 2026-12-31 (AF-487)** the attribute is a CORNER attribute, and `_boolean` gives each face the number of its texture map before the
+modifier. The solver carries a FACE attribute right. It interpolates a CORNER attribute right too, to 5e-7, but not where two faces lie
+flush: there it copies the value of another corner. So the values are made again from the numbers. The text below is the repair of October.
+
+**A rule that goes from triangle to triangle reads the triangulation (2027-01-01).** The first build of AF-487 gave each triangle of a cut wall
+the map of its neighbour. In a block with turned pins the long triangles beside a pin then took the grain of the pin far into the block. All tests of
+the two kernels passed, because their solids hold one map at each wall. The pixel test of the x-ray found it. A wall now takes one map for
+each flat face (`csg.rs::wall_sources`, `realize.py::_wall_maps`).
+
 **The repair:** `_boolean` reads both operands before the modifier: one affine
 map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
 positions and values (`_tex_snapshot`). When the two maps agree, the result takes

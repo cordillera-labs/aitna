@@ -3160,16 +3160,10 @@ lists = shape {
         nodes = by["whole"].data.materials[0].node_tree.nodes
         tiled = [n for n in nodes if n.type == "TEX_IMAGE" and n.extension == "REPEAT"]
         me = by["twins"].data
-        co, tex = BK._positions(me)
-        near = {}
-        for e in me.edges:
-            a, b = e.vertices
-            near.setdefault(a, []).append(b)
-            near.setdefault(b, []).append(a)
-        part, inward = {"co": co, "tex": tex, "near": near, "framed": False}, 0
+        (co, tex), turned, inward = BK._positions(me), BK._turned(me), 0
         for p in me.polygons:
-            vs = list(p.vertices)
-            n = BK._face_normal(tex[vs[:3]], part, vs)
+            vs = list(p.loop_indices)
+            n = BK._face_normal(tex[vs[:3]], turned[p.index])
             # each copy is a cube, so the outward normal points away from its own centre
             own = [v for v in range(len(co)) if (co[v][0] > 0) == (co[vs[0]][0] > 0)]
             inward += float(n @ (tex[vs].mean(axis=0) - tex[own].mean(axis=0))) <= 0.0
@@ -6313,6 +6307,32 @@ def test_bridge():
         FAIL.append(f"bridge: raised {type(exc).__name__}: {exc}")
 
 
+def test_bridge_keeps_the_texture_space():
+    # AF-487: the texture position is on the CORNERS of the faces, and a bridge copies the faces.
+    # Both cylinders are leaves, the second with a placement, so each corner of the two reads a
+    # position inside the one cylinder, and the corners of the band read those of their vertices.
+    from aitna.parser_postfreeze import parse as _parse
+    import numpy as np
+    for name, turn in (("placed", "align(frame((1.6, 0, 0), normal: (0, 0, 1), up: (0, 1, 0)))"),
+                       ("moved", "move((1.6, 0, 0))")):
+        src = ("bt = shape {\n  let a: Solid = cyl(radius: 0.3, height: 0.5)\n"
+               f"  let b: Solid = cyl(radius: 0.3, height: 0.5) |> {turn}\n  part joined = bridge(a, b)\n}}")
+        Rnd.clear_scene()
+        Rnd.BASE_DIR, Rnd.MAIN_SHAPE = None, "bt"
+        objs, _ = Rnd.build(_parse(src), {})
+        me = next(o for o in objs if o.name == "joined").data
+        co = Rnd.R._corner_co(me)
+        want = co.copy()
+        if name == "placed":
+            want[co[:, 0] > 0.8, 0] -= 1.6
+        a = me.attributes.get("aitna_tex")
+        got = np.zeros(3 * len(me.loops))
+        if a is not None and a.domain == "CORNER":
+            a.data.foreach_get("vector", got)
+        off = float(np.abs(got.reshape(-1, 3) - want).max())
+        (PASS if off < 1e-5 else FAIL).append(f"bridge texture space, {name}: off by {off:.6f}")
+
+
 def test_fill_and_faces():
     # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
     # bounds); `faces(solid)` → its faces as Surfaces. Both were checker-accepted but
@@ -7557,8 +7577,8 @@ def test_boolean_texture_space():
         def tex_err(o, want):
             a = Rz._tex_attr(o)
             worst = 0.0
-            for v, d in zip(o.data.vertices, a.data):
-                w = want(v.co)
+            for l, d in zip(o.data.loops, a.data):
+                w = want(o.data.vertices[l.vertex_index].co)
                 worst = max(worst, max(abs(w[i] - d.vector[i]) for i in range(3)))
             return worst
 
@@ -7582,20 +7602,20 @@ def test_boolean_texture_space():
             o.name = name
             Rz._ensure_tex(o)
             a = Rz._tex_attr(o)
-            for v, d in zip(o.data.vertices, a.data):
-                d.vector = (v.co.x + shift, v.co.y, v.co.z)
+            for l, d in zip(o.data.loops, a.data):
+                x, y, z = o.data.vertices[l.vertex_index].co
+                d.vector = (x + shift, y, z)
             return o
         a = cube("ta", (0, 0, 0), 2.0, 0.0)
         b = cube("tb", (0.5, 0.5, 0.5), 1.0, 10.0)
         Rz._boolean(a, b, "union")
-        # a vertex of `a` keeps shift 0; a vertex of `b` keeps shift 10; a cut vertex takes a's map
-        bad = 0
-        for v, d in zip(a.data.vertices, Rz._tex_attr(a).data):
-            sh = d.vector[0] - v.co.x
-            if not (abs(sh) < 1e-4 or abs(sh - 10.0) < 1e-4):
-                bad += 1
+        # a face of `a` keeps shift 0 at each corner, and a face of `b` keeps shift 10
+        bad, tex = 0, Rz._tex_attr(a).data
+        for p in a.data.polygons:
+            sh = [tex[i].vector[0] - a.data.vertices[a.data.loops[i].vertex_index].co.x for i in p.loop_indices]
+            bad += not any(all(abs(s - want) < 1e-4 for s in sh) for want in (0.0, 10.0))
         if bad:
-            FAIL.append(f"boolean-tex: {bad} vertices of a cut of two DIFFERENT maps "
+            FAIL.append(f"boolean-tex: {bad} faces of a cut of two DIFFERENT maps "
                         "carry neither operand's map")
         else:
             PASS.append("boolean texture space: two different maps stay per operand through a cut")
@@ -7603,7 +7623,68 @@ def test_boolean_texture_space():
         FAIL.append(f"boolean-tex raised {type(exc).__name__}: {exc}")
 
 
+def test_grain_of_a_copy():
+    """A board that a combinator turns keeps its grain and its end grain. The twin and the table are in
+    `rust/aitna-core/tests/grain_of_a_copy.rs`, which says what the test asks of each triangle."""
+    import json as _json
+    lo, hi = (-0.2, -0.03, 0.0), (0.2, 0.03, 0.03)
+    table = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "rust", "aitna-core", "tests",
+                         "grain_cases.json")
+    for c in _json.load(open(table, encoding="utf-8")):
+        src = ("fn plank(): Solid = box((-0.2, -0.03, 0), (0.2, 0.03, 0.03))\nboard = shape {\n  part b = plank()\n}\n"
+               "t = shape {\n" + (f"  let {c['let']}\n" if "let" in c else "") + f"  part a = {c['solid']}\n}}\n")
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(src)
+            seen = wrong = ends = 0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                me.calc_loop_triangles()
+                for t in me.loop_triangles:
+                    p = [o.matrix_world @ me.vertices[v].co for v in t.vertices]
+                    q = [tex[i].vector.copy() for i in t.loops]
+                    rigid = all(abs((p[k] - p[k - 1]).length - (q[k] - q[k - 1]).length) < 1e-4 for k in range(3))
+                    inside = all(lo[k] - 1e-4 < v[k] < hi[k] + 1e-4 for v in q for k in range(3))
+                    face = next((k for k in range(3) for b in (lo, hi) if all(abs(v[k] - b[k]) < 1e-4 for v in q)), None)
+                    seen += 1
+                    wrong += not (rigid and inside and face is not None)
+                    ends += face == 0
+            ok = wrong > 0 if "open" in c else wrong == 0 and ends > 0
+            (PASS if ok else FAIL).append(f"grain: {c['name']}: {wrong} of {seen} triangles read another place, "
+                                          f"{ends} an end{', open: ' + c['open'] if 'open' in c else ''}")
+        except Exception as exc:
+            FAIL.append(f"grain: {c['name']} raised {type(exc).__name__}: {exc}")
+    # a cut through a block with turned pins, and one along two flush mirrored halves: the whole face
+    # of the cut has the grain of the block, and of the half that did not move
+    for name, solid, axis, at in _CUT_FACES:
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(f"t = shape {{\n  part a = {solid}\n}}\n")
+            seen = wrong = 0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                for p in me.polygons:
+                    co = [me.vertices[v].co for v in p.vertices]
+                    if all(abs(v[axis] - at) < 1e-5 for v in co):
+                        seen += 1
+                        wrong += any((tex[i].vector - v).length > 1e-4 for i, v in zip(p.loop_indices, co))
+            (PASS if seen and not wrong else FAIL).append(f"grain: {name}: {wrong} of {seen} faces have the grain of another piece")
+        except Exception as exc:
+            FAIL.append(f"grain: {name} raised {type(exc).__name__}: {exc}")
+
+
+_PINS = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })"
+# (name, solid, axis of the normal of the cut face, its place)
+_CUT_FACES = [
+    ("a plane through a block with pins", f"({_PINS}) ∩ box((-2, 0.03, -2), (2, 2, 2))", 1, 0.03),
+    ("a corner out of a block with pins", f"({_PINS}) ∖ box((0, -2, 0.25), (2, 0.03, 2))", 2, 0.25),
+    ("a groove along two flush halves",
+     "weld(mirror(axis: x) of { box((0, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-2, 0.1, 0.2), (2, 0.3, 2))", 2, 0.2),
+]
+
+
 def main():
+    test_grain_of_a_copy()
     test_boolean_texture_space()
     test_scale_lengths()
     test_made_selector()
@@ -7660,6 +7741,7 @@ def main():
     test_selective_bevel()
     test_edge_wireframe_anim()
     test_bridge()
+    test_bridge_keeps_the_texture_space()
     test_surface_offset()
     test_uv_chart()
     test_finish_lists_and_whole_charts()

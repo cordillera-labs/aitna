@@ -229,7 +229,7 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
 # --------------------------------------------------------------------------- #
 #  the texture-space position (R13, R18)                                      #
 # --------------------------------------------------------------------------- #
-# Every vertex carries `aitna_tex`, its TEXTURE-SPACE position `p_tex`: the
+# Every corner of a face carries `aitna_tex`, its TEXTURE-SPACE position `p_tex`: the
 # position with each PLACEMENT `Xf` (`G.Xf.place`) left out. Every texture
 # mapping in render.py reads it in place of the Object / Generated coordinate,
 # so a placement carries the grain with the geometry and a modelling transform
@@ -237,9 +237,12 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
 # realized at: a leaf sets it to its baked position, and the `Xf` arm of
 # `_realize_dispatch` removes a placement when it returns (`_place_tex`). This
 # is the same walk as the Rust realizer's per-triangle map (`realize.rs`,
-# `place_correction`), stored per vertex because Blender interpolates a POINT
-# attribute through the EXACT boolean, the bevel and the solidify modifiers.
+# `place_correction`), stored per corner because two faces that meet at a vertex can come
+# from two copies with two texture spaces. The EXACT boolean gives each piece of a face the
+# number of that face, and `_tex_by_face` makes the values again. A POINT attribute mixed the two copies.
 TEX_ATTR = "aitna_tex"
+# True on a face whose texture space is a mirror image of its place: a mirrored copy.
+TURNED_ATTR = "aitna_tex_turned"
 
 
 def _tex_attr(obj):
@@ -247,24 +250,30 @@ def _tex_attr(obj):
     another domain or type belongs to someone else and reads as None."""
     me = getattr(obj, "data", None)
     a = me.attributes.get(TEX_ATTR) if me is not None else None
-    if a is None or a.domain != "POINT" or a.data_type != "FLOAT_VECTOR":
+    if a is None or a.domain != "CORNER" or a.data_type != "FLOAT_VECTOR":
         return None
     return a
 
 
+def _corner_co(me):
+    """The position of each corner of a face, as an n x 3 array."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    co, at = np.zeros(3 * len(me.vertices)), np.zeros(len(me.loops), dtype=np.int64)
+    me.vertices.foreach_get("co", co)
+    me.loops.foreach_get("vertex_index", at)
+    return co.reshape(-1, 3)[at]
+
+
 def _ensure_tex(obj):
-    """Give `obj` the `aitna_tex` attribute when it has none, set to each vertex
-    position: the identity at the level the mesh is realized at. A leaf takes
+    """Give `obj` the `aitna_tex` attribute when it has none, set to the position of
+    each corner: the identity at the level the mesh is realized at. A leaf takes
     this path, and so does an op that rebuilds its mesh and cannot know the
     texture-space position of a new vertex (a remesh, a hull, the 2-D route of
     a planar boolean)."""
     me = getattr(obj, "data", None)
     if me is None or not hasattr(me, "vertices") or me.attributes.get(TEX_ATTR) is not None:
         return
-    a = me.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "POINT")
-    co = [0.0] * (3 * len(me.vertices))
-    me.vertices.foreach_get("co", co)
-    a.data.foreach_set("vector", co)
+    me.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", _corner_co(me).ravel())
 
 
 def _xform_tex(obj, mat: G.Mat4):
@@ -295,8 +304,17 @@ def _place_tex(obj, mat: G.Mat4, p: G.Mat4):
     placement `p`; the vertex positions keep it."""
     c = _place_correction(mat, p)
     if obj is not None and c is not None:
-        _ensure_tex(obj)
-        _xform_tex(obj, c)
+        _correct_tex(obj, c)
+
+
+def _correct_tex(obj, c: G.Mat4):
+    """Move the texture-space positions of `obj` by `c`, and no vertex. A mirror turns each face."""
+    _ensure_tex(obj)
+    _xform_tex(obj, c)
+    if c.linear_det() < 0.0:
+        at = obj.data.attributes
+        for d in (at.get(TURNED_ATTR) or at.new(TURNED_ATTR, "BOOLEAN", "FACE")).data:
+            d.value = not d.value
 
 
 def _xf_chain_tex(g):
@@ -1363,6 +1381,30 @@ _COARSE_WELD = 5e-5      # the repair-pass distance; only ever applied where
                           # way an unconditional global tolerance would be.
 
 
+def _dissolve_flat(bm):
+    """Fuse the faces that lie in one plane, unless they have two texture spaces (two copies that lie
+    flush). The values on the edge between them do not tell it: at the plane of a mirror both have one."""
+    tex, delimit = bm.loops.layers.float_vector.get(TEX_ATTR), set()
+    if tex is not None and any((lp[tex] - lp.vert.co).length > _TEX_TOL for f in bm.faces for lp in f.loops):
+        import numpy as np                 # Blender's numpy: this module runs only in Blender
+        turned, maps, delimit = bm.faces.layers.bool.get(TURNED_ATTR), {}, {"SEAM"}
+
+        def corners(f):
+            if f not in maps:
+                co, tx = (np.array([tuple(v) for v in vs]) for vs in
+                          ([lp.vert.co for lp in f.loops], [lp[tex] for lp in f.loops]))
+                f.normal_update()
+                maps[f] = co, tx, _face_map(co, tx, np.array(f.normal), turned is not None and f[turned])
+            return maps[f]
+        for e in bm.edges:
+            e.seam = False
+            if len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < 2 * _DISSOLVE_ANGLE:
+                (co, tx, _), (_, _, m) = map(corners, e.link_faces)
+                e.seam = m is not None and bool(np.abs(co @ m[:3] + m[3] - tx).max() > 10 * _TEX_TOL)
+    bmesh.ops.dissolve_limit(bm, angle_limit=_DISSOLVE_ANGLE, verts=bm.verts[:], edges=bm.edges[:],
+                             delimit=delimit)
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -1399,16 +1441,14 @@ def _clean_coincident(o):
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
-    bmesh.ops.dissolve_limit(bm, angle_limit=_DISSOLVE_ANGLE, verts=bm.verts[:],
-                             edges=bm.edges[:])
+    _dissolve_flat(bm)
     _recalc_preserve_cavities(bm)
 
     before = _valence_anomalies(bm, _COARSE_WELD)
     if before > 0:
         trial = bm.copy()
         bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
-        bmesh.ops.dissolve_limit(trial, angle_limit=_DISSOLVE_ANGLE, verts=trial.verts[:],
-                                 edges=trial.edges[:])
+        _dissolve_flat(trial)
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)
         if after < before:
@@ -1473,12 +1513,11 @@ def _boolean(a, b, op):
     # attribute on both sides and interpolates it onto the cut faces
     _ensure_tex(a)
     _ensure_tex(b)
-    # The EXACT solver does not carry a POINT attribute of the operand `b` onto
-    # the result: it writes another vertex's value or zero (RESEARCH, "The
-    # EXACT boolean scrambles the texture-space attribute"). The repair reads
-    # the two operands BEFORE the cut and rewrites `aitna_tex` after it.
     fa, fb = _tex_affine(a), _tex_affine(b)
-    snap = (_tex_snapshot(a), _tex_snapshot(b))
+    one = fa is not None and fb is not None and _affine_close(fa, fb)
+    maps = [] if one else _number_maps(a, fa, 0)
+    of_a = len(maps)
+    maps += [] if one else _number_maps(b, fb, of_a)
     _split_twisted(a, b)
     _split_twisted(b, a)
     mod = a.modifiers.new("bool", "BOOLEAN")
@@ -1492,12 +1531,141 @@ def _boolean(a, b, op):
     bpy.data.objects.remove(b, do_unlink=True)
     if _SELF_OVERLAP in a:
         del a[_SELF_OVERLAP]         # the result is a union, not a concatenation
+    if not one:
+        _tex_by_face(a, maps, of_a if op != "union" else len(maps))
     _clean_coincident(a)
-    if fa is not None and fb is not None and _affine_close(fa, fb):
+    if one:
         _set_tex_affine(a, fa)
-    else:
-        _restore_tex(a, snap, fa, fb)
     return a
+
+
+_MAP_ATTR = "aitna_tex_map"             # the number of the texture map of a face, during one cut
+
+
+def _number_maps(obj, one, first):
+    """Number the texture maps of the faces of `obj` from `first`, and return them. `one` is its only
+    map, or None. The EXACT solver carries a number of a face. It does not carry the value of a corner
+    where two faces lie flush: it gives the value of another corner (measured, Blender 5.2)."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    me = obj.data
+    if one is not None:
+        maps, at = [np.array(one).T], [first] * len(me.polygons)
+    else:
+        co, tex, turned = _corner_co(me), _tex_values(obj), me.attributes.get(TURNED_ATTR)
+        maps, at = [], range(first, first + len(me.polygons))
+        for p in me.polygons:
+            s, e = p.loop_start, p.loop_start + p.loop_total
+            maps.append(_face_map(co[s:e], tex[s:e], np.array(p.normal),
+                                  turned is not None and turned.data[p.index].value))
+    me.attributes.new(_MAP_ATTR, "INT", "FACE").data.foreach_set("value", list(at))
+    return maps
+
+
+def _tex_by_face(obj, maps, of_tool):
+    """Write the texture space of a cut from the numbers of `_number_maps`. The faces with a number
+    from `of_tool` on are walls of the cut, and `_wall_maps` gives each one its map."""
+    me = obj.data
+    at = [d.value for d in me.attributes[_MAP_ATTR].data]
+    me.attributes.remove(me.attributes[_MAP_ATTR])
+    turned = me.attributes.get(TURNED_ATTR)
+    for i, source in _wall_maps(me, at, maps, of_tool).items():
+        if turned is not None:
+            turned.data[i].value = turned.data[source].value
+        at[i] = at[source]
+    co, tex = _corner_co(me), _tex_values(obj)
+    for p, k in zip(me.polygons, at):
+        if maps[k] is not None:
+            s, e = p.loop_start, p.loop_start + p.loop_total
+            tex[s:e] = co[s:e] @ maps[k][:3] + maps[k][3]
+    _tex_attr(obj).data.foreach_set("vector", tex.ravel())
+
+
+# Two texture maps with each entry this close are one map.
+_ONE_MAP = 1e-4
+
+
+def _wall_maps(me, at, maps, of_tool):
+    """For each wall of a cut, a face of the solid that is CUT whose map the wall takes (AF-487). That
+    solid can hold several maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the
+    greatest length of its rim. A face with no face of the solid beside it takes its map from the walls
+    beside it, in the same way. The twin is `csg.rs::wall_sources`."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    wall = [i for i, k in enumerate(at) if k >= of_tool]
+    if not wall or len(wall) == len(at):
+        return {}
+    edges, beside = [p.edge_keys for p in me.polygons], {}
+    for i, keys in enumerate(edges):
+        for k in keys:
+            beside.setdefault(k, []).append(i)
+    long = {k: (me.vertices[k[0]].co - me.vertices[k[1]].co).length for i in wall for k in edges[i]}
+    normal = {i: me.polygons[i].normal for i in wall}
+    face = {}                          # wall -> the flat face that it is a part of
+    for i in wall:
+        if i in face:
+            continue
+        face[i], todo = i, [i]
+        for w in todo:
+            for o in (o for k in edges[w] for o in beside[k]):
+                if o in normal and o not in face and normal[w].dot(normal[o]) > 1.0 - 1e-6:
+                    face[o] = i
+                    todo.append(o)
+    kinds, of_number = [], {}          # the maps, each one time, with a face that has it
+
+    def kind(i):
+        k = at[i]
+        if k not in of_number:
+            m = maps[k]
+            of_number[k] = None if m is None else next(
+                (n for n, (e, _) in enumerate(kinds) if np.abs(e - m).max() < _ONE_MAP), len(kinds))
+            if of_number[k] == len(kinds):
+                kinds.append((m, i))
+        return of_number[k]
+
+    def longest(rim):
+        # between equal rims: the map nearest to the identity, then the lesser one, entry by entry
+        most = max(rim.values())
+        def key(n):
+            m = kinds[n][0]
+            far = np.abs(m - np.vstack([np.eye(3), np.zeros(3)])).sum()
+            return [round(1e3 * float(x)) for x in (far, *m.ravel())]
+        return min((n for n, d in rim.items() if d >= most * (1.0 - 1e-4)), key=key)
+
+    known = {}                         # flat face -> its map
+    while True:
+        rims = {}
+        for i in wall:
+            if face[i] in known:
+                continue
+            for k in edges[i]:
+                for o in beside[k]:
+                    n = known.get(face[o]) if o in face else kind(o)
+                    if n is not None:
+                        rim = rims.setdefault(face[i], {})
+                        rim[n] = rim.get(n, 0.0) + long[k]
+        if not rims:
+            return {i: kinds[known[face[i]]][1] for i in wall if face[i] in known}
+        known.update({f: longest(rim) for f, rim in rims.items()})
+
+
+def _face_map(co, tex, normal, turned):
+    """The affine map from position to texture space of one flat face, as a 4 x 3 array, or None for a face
+    with no area. The face does not fix the map along its normal. A placement is a rotation
+    with a scale and perhaps a mirror, so the images of two directions give it."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
+    u = max(x, key=lambda v: v @ v)
+    v = np.cross(normal, u)
+    if u @ u <= 0.0:
+        return None
+    im, *_ = np.linalg.lstsq(np.stack([x @ u / (u @ u), x @ v / (v @ v)], axis=1), y, rcond=None)
+    size = math.sqrt(np.linalg.norm(im[0]) / np.linalg.norm(u) * np.linalg.norm(im[1]) / np.linalg.norm(v))
+    if size <= 1e-9:
+        return None
+    w = np.cross(im[0], im[1])
+    w *= (-1.0 if turned else 1.0) * size / np.linalg.norm(w)
+    frame = np.stack([u / (u @ u), v / (v @ v), normal])
+    m = frame.T @ np.stack([im[0], im[1], w])
+    return np.vstack([m, tex.mean(axis=0) - co.mean(axis=0) @ m])
 
 
 # A position and a texture-space value are float32 in Blender, so two fits of
@@ -1506,81 +1674,26 @@ def _boolean(a, b, op):
 _TEX_TOL = 1e-5
 
 
-def _tex_snapshot(obj):
-    """`(co, tex)` of `obj` as two n x 3 arrays, or None without `aitna_tex`."""
+def _tex_values(obj):
+    """The `aitna_tex` value of each corner of `obj` as an n x 3 array, or None without one."""
     a = _tex_attr(obj)
-    n = len(obj.data.vertices)
-    if a is None or n == 0:
+    if a is None or not len(a.data):
         return None
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    co = np.zeros(3 * n)
-    tx = np.zeros(3 * n)
-    obj.data.vertices.foreach_get("co", co)
+    tx = np.zeros(3 * len(a.data))
     a.data.foreach_get("vector", tx)
-    return co.reshape(n, 3), tx.reshape(n, 3)
-
-
-def _restore_tex(obj, snap, fa, fb):
-    """Rewrite `aitna_tex` of the cut result `obj`, vertex by vertex, when the
-    two operands carry different maps. A result vertex at the position of an
-    operand vertex takes that vertex's value (operand `a` first). A vertex made
-    by the cut lies on a face of both operands and takes the map of `a`, else of
-    `b`. No map and no match: the vertex position, the identity."""
-    a = _tex_attr(obj)
-    n = len(obj.data.vertices)
-    if a is None or n == 0:
-        return
-    import numpy as np
-    co = np.zeros(3 * n)
-    obj.data.vertices.foreach_get("co", co)
-    co = co.reshape(n, 3)
-    trees = []
-    for sn in snap:
-        if sn is None:
-            trees.append(None)
-            continue
-        kd = mathutils.kdtree.KDTree(len(sn[0]))
-        for i, p in enumerate(sn[0]):
-            kd.insert(Vector(p), i)
-        kd.balance()
-        trees.append(kd)
-    out = co.copy()
-    for v in range(n):
-        p = Vector(co[v])
-        done = False
-        for kd, sn in zip(trees, snap):
-            if kd is None:
-                continue
-            _, i, d = kd.find(p)
-            if d <= _TEX_TOL:
-                out[v] = sn[1][i]
-                done = True
-                break
-        if done:
-            continue
-        for f in (fa, fb):
-            if f is not None:
-                out[v] = [f[r][0] * co[v][0] + f[r][1] * co[v][1] + f[r][2] * co[v][2] + f[r][3]
-                          for r in range(3)]
-                break
-    a.data.foreach_set("vector", out.reshape(-1))
+    return tx.reshape(-1, 3)
 
 
 def _tex_affine(obj):
     """The affine map `T` (a 3 × 4 nested list) with `aitna_tex = T·(co, 1)` at
-    every vertex of `obj`, or None when no one map fits to `_TEX_TOL`."""
-    a = _tex_attr(obj)
-    me = obj.data
-    n = len(me.vertices)
-    if a is None or n == 0:
+    every corner of `obj`, or None when no one map fits to `_TEX_TOL`."""
+    Y = _tex_values(obj)
+    if Y is None:
         return None
-    co = [0.0] * (3 * n)
-    tx = [0.0] * (3 * n)
-    me.vertices.foreach_get("co", co)
-    a.data.foreach_get("vector", tx)
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    X = np.hstack([np.array(co).reshape(n, 3), np.ones((n, 1))])
-    Y = np.array(tx).reshape(n, 3)
+    X = _corner_co(obj.data)
+    X = np.hstack([X, np.ones((len(X), 1))])
     T, *_ = np.linalg.lstsq(X, Y, rcond=None)
     if np.abs(X @ T - Y).max() > _TEX_TOL:
         return None
@@ -1593,18 +1706,11 @@ def _affine_close(f, g, tol=_TEX_TOL):
 
 def _set_tex_affine(obj, t):
     a = _tex_attr(obj)
-    me = obj.data
     if a is None:
         return
-    n = len(me.vertices)
-    co = [0.0] * (3 * n)
-    me.vertices.foreach_get("co", co)
-    out = []
-    for i in range(n):
-        p = co[3 * i:3 * i + 3]
-        out.extend(t[r][0] * p[0] + t[r][1] * p[1] + t[r][2] * p[2] + t[r][3]
-                   for r in range(3))
-    a.data.foreach_set("vector", out)
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    t = np.array(t)
+    a.data.foreach_set("vector", (_corner_co(obj.data) @ t[:, :3].T + t[:, 3]).ravel())
 
 
 def _bevel_selective(obj, width, sel, mat, segments=1):
@@ -1760,7 +1866,7 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
     if (old := _tex_attr(obj)) is not None:
         old = [tuple(d.vector) for d in old.data]
         obj.data = new
-        _tex_attr(obj) or new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "POINT")
+        _tex_attr(obj) or new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER")
         if tex is not None:
             _set_tex_affine(obj, tex)
         else:
@@ -1782,25 +1888,29 @@ def _all_closed(me):
 
 
 def _sheet_tex(obj, me, old, cut):
-    """The texture place of each point of `cut`, from the map of the source face that holds it.
-    A point of a strip or a corner takes the map of the nearest point that has one."""
+    """The texture place of each corner of `cut`, from the map of the source face that holds it.
+    A strip or a corner takes the map of the nearest point that has one."""
     import numpy as np
-    out = {}
+    at, own = {}, []
     for loop, (kind, x) in zip(cut.idx, cut.made):
+        own.append(None)
         if kind != "face":
             continue
-        vs = list(me.polygons[x].vertices)
-        a = np.hstack([np.array([tuple(me.vertices[v].co) for v in vs]), np.ones((len(vs), 1))])
-        m = np.linalg.lstsq(a, np.array([old[v] for v in vs]), rcond=None)[0]
+        p = me.polygons[x]
+        a = np.hstack([np.array([tuple(me.vertices[v].co) for v in p.vertices]), np.ones((p.loop_total, 1))])
+        own[-1] = np.linalg.lstsq(a, np.array(old[p.loop_start:p.loop_start + p.loop_total]), rcond=None)[0]
         for v in loop:
-            out.setdefault(v, m)
-    kd = mathutils.kdtree.KDTree(len(out))
-    for v in out:
+            at.setdefault(v, own[-1])
+    kd = mathutils.kdtree.KDTree(len(at))
+    for v in at:
         kd.insert(cut.co[v], v)
     kd.balance()
-    maps = [out[v] if v in out else out[kd.find(p)[1]] for v, p in enumerate(cut.co)]
-    _tex_attr(obj).data.foreach_set("vector", [float(x) for p, m in zip(cut.co, maps)
-                                               for x in np.array((*p, 1.0)) @ m])
+    out = []
+    for loop, m in zip(cut.idx, own):
+        for v in loop:
+            n = m if m is not None else at[v] if v in at else at[kd.find(cut.co[v])[1]]
+            out.extend(float(x) for x in np.array((*cut.co[v], 1.0)) @ n)
+    _tex_attr(obj).data.foreach_set("vector", out)
 
 
 def _pass_facets(bm, chosen, width):
@@ -2205,7 +2315,11 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
     k = len(co)
     lo, hi = ([f(v[d] for v in co) for d in range(3)] for f in (min, max)) if k else ((), ())
     centre = [(a + b) * 0.5 for a, b in zip(lo, hi)]
-    snap = _tex_snapshot(obj)
+    snap, corners = _tex_values(obj), [tuple(p.vertices) for p in obj.data.polygons]
+    if snap is not None:
+        # one value for each vertex: a sheet has one texture space
+        at = {v: k for k, v in enumerate(v for p in corners for v in p)}
+        snap = [tuple(snap[at[v]]) if v in at else tuple(co[v]) for v in range(k)]
     near = [tuple(v[d] - centre[d] for d in range(3)) for v in co]
     verts = obj.data.vertices
     verts.foreach_set("co", [x for v in near for x in v])
@@ -2235,21 +2349,21 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
         skin = [tuple(p[d] + (s[d] - q[d]) for d in range(3)) for p, s, q in zip(co, skin, near)]
     halves = (skin, co) if first else (co, skin)
     verts.foreach_set("co", [x for half in halves for v in half for x in v])
-    _skin_tex(obj, snap, skin, first)
+    _skin_tex(obj, co, snap, skin, first)
     obj.data.update()
     return obj
 
 
-def _skin_tex(obj, snap, skin, first):
+def _skin_tex(obj, co, tex, skin, first):
     """Give the new skin of a SOLIDIFY its own texture-space position. The modifier copies
     the value of the original vertex, so the rim between the two had one value across the
-    thickness and showed streaks. `snap` is `_tex_snapshot` from before the modifier. With
+    thickness and showed streaks. `co` and `tex` hold each vertex from before the modifier. With
     no ONE affine map from position to texture space the copied values stay."""
     a = _tex_attr(obj)
-    if a is None or snap is None or len(a.data) != 2 * len(snap[0]):
+    if a is None or tex is None or len(obj.data.vertices) != 2 * len(co):
         return
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    co, tex = snap
+    co, tex = np.array(co, dtype=float), np.array(tex)
     x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
     _, sing, e = np.linalg.svd(x, full_matrices=False)
     rank = int((sing > max(sing[0], 1e-12) * 1e-5).sum())
@@ -2267,7 +2381,9 @@ def _skin_tex(obj, snap, skin, first):
     if np.abs(x @ e.T @ im - y).max() > _TEX_TOL:
         return
     moved = tex + (np.asarray(skin, dtype=float) - co) @ e.T @ im
-    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved)).ravel())
+    at = np.zeros(len(obj.data.loops), dtype=np.int64)
+    obj.data.loops.foreach_get("vertex_index", at)
+    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved))[at].ravel())
 
 
 def _solidify(obj, t, mat=None):
@@ -2601,19 +2717,21 @@ def _append_bm(dst, src_obj):
     src = bmesh.new()
     src.from_mesh(src_obj.data)
     vmap = {v: dst.verts.new(v.co) for v in src.verts}
-    # the texture-space position rides along when both sides carry the layer
-    dl = dst.verts.layers.float_vector.get(TEX_ATTR)
-    sl = src.verts.layers.float_vector.get(TEX_ATTR)
-    if dl is not None and sl is not None:
-        for v, nv in vmap.items():
-            nv[dl] = v[sl]
+    # the texture space rides along: the position of each corner, and the mark of a mirror image
+    dl, sl = (b.loops.layers.float_vector.get(TEX_ATTR) for b in (dst, src))
+    dt, st = (b.faces.layers.bool.get(TURNED_ATTR) for b in (dst, src))
     dst.verts.index_update()
     added = []
     for f in src.faces:
         try:
-            added.append(dst.faces.new([vmap[v] for v in f.verts]))
+            nf = dst.faces.new([vmap[v] for v in f.verts])
         except ValueError:
-            pass          # duplicate face (shared geometry) — skip
+            continue      # duplicate face (shared geometry) — skip
+        added.append(nf)
+        for lp, nlp in zip(f.loops, nf.loops):
+            nlp[dl] = lp.vert.co if sl is None else lp[sl]
+        if st is not None:
+            nf[dt] = f[st]
     src.free()
     return added
 
@@ -2638,7 +2756,10 @@ def _bridge(obj_a, obj_b):
     if obj_a is None or obj_b is None:
         return obj_a or obj_b
     bm = bmesh.new()
-    bm.verts.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    tex = bm.loops.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    turned = None
+    if any(TURNED_ATTR in o.data.attributes for o in (obj_a, obj_b)):
+        turned = bm.faces.layers.bool.new(TURNED_ATTR)
     fa = _usable_in(_append_bm(bm, obj_a))
     fb = _usable_in(_append_bm(bm, obj_b))
     bpy.data.objects.remove(obj_a, do_unlink=True)
@@ -2660,6 +2781,14 @@ def _bridge(obj_a, obj_b):
     bmesh.ops.delete(bm, geom=[pa, pb], context="FACES_ONLY")
     edges = [e for e in bm.edges if e.is_boundary]
     band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
+    made = set(band)
+    for f in band:                             # the band goes on from the faces beside it
+        for lp in f.loops:
+            near = next((o for o in lp.vert.link_loops if o.face not in made), None)
+            if near is not None:
+                lp[tex] = near[tex]
+                if turned is not None:
+                    f[turned] = near.face[turned]
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     # the band joins two loops of mesh vertices, and their curves are not known
@@ -5402,7 +5531,7 @@ def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
         if oi is None:
             continue
         if tex_c is not None:
-            _xform_tex(oi, tex_c)     # the peeled chain's placements (R18)
+            _correct_tex(oi, tex_c)   # the peeled chain's placements (R18)
         me = oi.data                  # an item can be an array too: the outer index wins
         a = me.attributes.get(COPY_ATTR) or me.attributes.new(COPY_ATTR, "INT", "FACE")
         for d in a.data:

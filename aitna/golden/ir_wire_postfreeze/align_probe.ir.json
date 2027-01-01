@@ -462,7 +462,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "stud_side",
       "instance": null,
@@ -542,7 +543,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "stud_flat",
       "instance": null,
@@ -622,7 +624,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "stud_neg",
       "instance": null,
@@ -704,7 +707,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -805,7 +809,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "stud_sampled",
       "instance": null,
@@ -885,7 +890,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "stud_centred",
       "instance": null,
