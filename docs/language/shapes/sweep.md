@@ -61,6 +61,8 @@ A closed route gives a closed ring, so the second part is a torus.
 - **`scale:` takes one factor or a pair.** `{ s -> 1 - 0.85 * s }` makes the section smaller. `{ s -> (1 - 0.5 * s, 1) }` changes
   only its X. A scale of 0 at an end makes a point.
 - **`twist:` is the angle at `s`**, in radians, and not the angle for each metre. `{ s -> pi * s }` is half a turn in all.
+- **No decal and no part on the sides of a sweep with `scale:` or `twist:` yet.** The build stops and says so. A `finish` of all
+  the sides works.
 - **A disc does not show a twist.** For a spring, sweep a `point` first, and then a `disc` along that path.
 - **On a steep rail the profile stands as you drew it**: its X is X. On a flatter rail its Y points up. The limit is 25.8° from
   the vertical.

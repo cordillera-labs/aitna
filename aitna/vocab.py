@@ -215,7 +215,8 @@ SIGNATURES = {
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
-    "tubular": _sig("", "facing", "on", form="`tubular on s`"),
+    "tubular": _sig("", "facing direction", "on",
+                    form="`tubular on s` or `tubular(direction: (0, 1, 0)) on s`"),
     "cap": _sig("_?", "at", "on", form="`cap(at: end) on s`"),
     "caps": _sig("_?", "", "on", form="`caps on s`"),
     "faces": _sig("_", "normal axis made", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
@@ -776,13 +777,13 @@ def spacing_error(head, on, given):
 
 # E-CAP: the metric spacing of a layout on a ribbon that bends in its own plane.
 BENT_GRID = ("E-CAP: this ribbon bends in its own plane, so its lines have different lengths, and "
-             "the rows of a `grid` cannot all have the step of one `gap:`. Write a row for each "
-             "line, `linear(count: 5, gap: 0.2, at: (0.5, 0.25)) on …`, or write fractions, "
+             "the columns of a `grid` cannot all have the step of one `gap:`. Write a grid for each "
+             "line, `grid(rows: 5, cols: 1, gap: (0, 0.2), at: (0.25, 0.5)) on …`, or write fractions, "
              "`spread: (0.1..0.9, 0.2..0.8)` (§3.8)")
 BENT_RING = ("E-CAP: this ribbon bends in its own plane, so its lines have different lengths, and "
              "a circle of one `radius:` is no circle on it. Write the copies in free space, "
              "`radial(count: 6, radius: 0.2) of { … }`, and move them, or put a row on the ribbon, "
-             "`linear(count: 6, gap: 0.2) on …` (§3.8)")
+             "`grid(rows: 6, cols: 1, gap: (0, 0.2)) on …` (§3.8)")
 NO_LINE = ("E-CAP: the row lies at the centre of the bend of its ribbon, where the line has no "
            "length, so it has no step. Move it with `at: (u, v)` (§3.8)")
 
@@ -1722,7 +1723,7 @@ RETIRED = {
 # render._select_polys). Single source of the NAME set + per-selector shape so the two
 # consumers can't drift — the exact gap that let `tubular` mount but silently fall back
 # to a whole-part finish. Fields:
-#   param   — the named arg it reads (`normal:` flat, `axis:` curved, None = tubular)
+#   param   — the named arg it reads (`normal:` flat, `axis:` curved, `direction:` tubular)
 #   region  — the material face-selection descriptor kind (render._select_polys)
 #   metric  — is a metric `gap` legal? (False ⇒ spread-only, `gap` → E-CAP)
 #   planar  — a flat face (PLANAR facet + needs Faces) vs a curved skin
@@ -1731,7 +1732,7 @@ SURFACE_SELECTORS = {
     "cylindrical": {"param": "axis",   "region": "lateral", "metric": True,  "planar": False},
     "conical":     {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
     "spherical":   {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
-    "tubular":     {"param": None,     "region": "tubular", "metric": False, "planar": False},
+    "tubular":     {"param": "direction", "region": "tubular", "metric": False, "planar": False},
 }
 
 

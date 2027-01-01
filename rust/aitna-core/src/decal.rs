@@ -135,6 +135,8 @@ struct Cells {
     reach: [f64; 4],
     /// The place and the turn of the footprint in the plane of the sticker.
     place: [f64; 3],
+    /// How flat facets divide each cell ([`crate::net::Wall`]). 0 where a cell is smooth.
+    diagonal: i64,
 }
 
 impl Cells {
@@ -152,6 +154,7 @@ impl Cells {
             turn: (*turn.first()?, *turn.get(1)?),
             reach: nums("box")?.try_into().ok()?,
             place: nums("place")?.try_into().ok()?,
+            diagonal: v.get("diagonal").and_then(Value::as_i64).unwrap_or(0),
         };
         let n = c.s.len() * c.w.len();
         (c.s.len() > 1 && c.w.len() > 1 && c.at.len() == n && c.xy.len() == n).then_some(c)
@@ -181,7 +184,7 @@ impl Cells {
             for j in 0..nw - 1 {
                 let k = [i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1];
                 let q = [(self.s[i], self.w[j]), (self.s[i + 1], self.w[j]), (self.s[i + 1], self.w[j + 1]), (self.s[i], self.w[j + 1])];
-                for t in [[0, 1, 2], [0, 2, 3]] {
+                for t in if self.diagonal == -1 { [[0, 1, 3], [1, 2, 3]] } else { [[0, 1, 2], [0, 2, 3]] } {
                     let [a, b, c] = t.map(|n| self.at[k[n]]);
                     let (ab, ac, ap) = (sub(b, a), sub(c, a), sub(p, a));
                     let (d00, d01, d11) = (dot(ab, ab), dot(ab, ac), dot(ac, ac));
@@ -232,6 +235,14 @@ impl Cells {
     fn local(&self, s: f64, w: f64) -> P2 {
         let Some((k, (a, b))) = self.cell(s, w) else { return (1e9, 1e9) };
         let mix = |f: fn(P2) -> f64| {
+            let [p00, p01, p10, p11] = k.map(|k| f(self.xy[k]));
+            match self.diagonal {
+                1 if a >= b => return p00 + (p10 - p00) * a + (p11 - p10) * b,
+                1 => return p00 + (p01 - p00) * b + (p11 - p01) * a,
+                -1 if a + b <= 1.0 => return p00 + (p10 - p00) * a + (p01 - p00) * b,
+                -1 => return p11 + (p01 - p11) * (1.0 - a) + (p10 - p11) * (1.0 - b),
+                _ => {}
+            }
             let lo = f(self.xy[k[0]]) * (1.0 - b) + f(self.xy[k[1]]) * b;
             let hi = f(self.xy[k[2]]) * (1.0 - b) + f(self.xy[k[3]]) * b;
             lo * (1.0 - a) + hi * a

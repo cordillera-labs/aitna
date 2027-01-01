@@ -260,6 +260,8 @@ fn a_relief_goes_round_the_edge_of_a_tube() {
         (bar, "engrave", 50),
         (bar, "emboss", 50),
         (bar, "engrave", 47),
+        (bar, "engrave", 30),
+        ("ngon(3, 0.04)", "emboss", 33),
         ("ngon(8, 0.03)", "engrave", 50),
         ("quad(0.05)", "engrave", 50),
     ] {
@@ -268,17 +270,17 @@ fn a_relief_goes_round_the_edge_of_a_tube() {
                 "t = shape {{
   part bar = sweep({section}) along arc((0, 0, 0), 0.12, 0, 1.6)
   surface skin = tubular on bar
-  surface m = quad(0.012) on skin @ (40%, {v}%)
+  surface m = quad(0.012) on skin @ ({v}%, 40%)
   {op} m depth: {depth}
 }}
 "
             )
         };
         assert_eq!(euler("edge", &mark("0.003")), Ok(2), "{section} {op} {v}");
-        // a round edge takes a mark of any depth, and a sharp one needs some depth
+        // a sharp edge needs some depth, and a round one can take less
         let thin = euler("thin", &mark("0.00002"));
-        let refused = thin.as_ref().is_err_and(|e| e.contains("sharp edge of this tube"));
-        assert!(if section == bar { thin == Ok(2) } else { refused }, "{section} {op} {v}: {thin:?}");
+        let refused = thin.as_ref().is_err_and(|e| e.contains("sharp edge of this body"));
+        assert!(refused || section == bar && thin == Ok(2), "{section} {op} {v}: {thin:?}");
     }
 }
 

@@ -6196,6 +6196,8 @@ refuses the same export, shows the same rows, and has one button for the partial
   hold it.
 - **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
   part is in the file, at the place where it was built.
+  **One case is an error** (RULED 2027-01-01): a seat on the side of a sweep with `scale:` or `twist:`, which is not
+  implemented yet. The author gets a clear refusal there and no file.
 
 WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
 Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
@@ -6309,7 +6311,8 @@ op-sem has the law ("A row on a path").
 - **Only `linear`.** `map` binds a value, and `grid` and `ring` need two dimensions. Each of them
   refuses `along` and shows the `linear` form.
 - **One law with `sweep`.** The turn of a copy is that of the ribbon that `sweep` makes, so a row on the
-  path and a row on the ribbon agree. The direction is the exact tangent, as in `path @ t`.
+  path and a row on the ribbon have the same places and the same `Z`. The direction is the exact tangent, as in `path @ t`.
+  Since 2027-01-01 a copy on the ribbon has the path along its Y ("`tubular` names the sides …"), and a copy on the path along its X.
 - **`offset:` is the distance along the path.** Nothing snaps: a row that is longer than its path is an
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
@@ -6701,8 +6704,7 @@ its own later; that is not ruled.
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
 
 **BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
-and in a layout. The wall of a solid loft has no name in the language, so no mark
-can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+and in a layout. **BUILT 2027-01-01 for the sides of a loft, an `extrude` and a `prism`**, which `tubular on` names now. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
 ruled (DEFERRED).
 
 ## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
@@ -7633,11 +7635,12 @@ for the defaults (AF-258).
 
 The user has not ruled this. It is derived from "a written distance is built, or it is refused" (AF-499).
 
-- **The step of a row is the arc length of `u ↦ χ(u, v)` at the `v` of the row.** On a ribbon that bends in its own plane, the rail is one line of
+- **The step of a row along a ribbon is the arc length of `v ↦ χ(u, v)` at the `u` of the row.** (`v` runs along the rail, see "One order
+  for each body with a profile and a length".) On a ribbon that bends in its own plane, the rail is one line of
   many, and a row on the outside of the bend had a step up to 20 % too long in a ribbon 4 m wide on a radius of 10 m.
-- **A `grid` with more rows on such a ribbon is `E-CAP`.** Its rows share their `u`, so its columns lie on the rulings of the sweep, and the rows
-  cannot all have one step. *Rejected:* to give each row its own `u`, because the columns are then crooked and the word `grid` is wrong.
-- **The test is the lengths of the lines that the rows use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
+- **A `grid` with more columns on such a ribbon is `E-CAP`.** Its columns share their `v`, so its rows lie on the rulings of the sweep, and the
+  columns cannot all have one step. *Rejected:* to give each column its own `v`, because the rows are then crooked and the word `grid` is wrong.
+- **The test is the lengths of the lines that the columns use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
   of the rail decides.
 
 ## A regular polygon stands on a flat edge (RULED 2026-12-31)
@@ -7700,6 +7703,37 @@ numbers of the copies are one row. It names the first pair, the number of pairs 
 - `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
 - **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
 - `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.
+
+## `tubular` names the sides of every body that an outline makes, and a direction picks one side (RULED 2027-01-01)
+
+`tubular on s` is the surface between the two ends of a `sweep`, a `loft`, an `extrude`, a `cyl`, a `cone` or a `prism`. The outline can be
+round or have corners. Square tubing is a stock of the metal industry, so the word is not for round pipes alone. Before, `tubular` took a
+sweep only, and the sides of a loft and of an extrude had no name.
+
+- **One word and not two.** The alternative was a second word, `wall`, for the bodies with corners. The checker knows the outline, so the author
+  does not have to. `wall` is a free name: a `part`, a `let`, a `surface` and a `fn` can have it.
+- **`u` goes round the profile and `v` goes along the length, on each body.** A cylinder, a cone, a `revolve` and a loft had this order already, and it is
+  the usual one for a texture on a cylinder. A swept tube and a ribbon had the other one, so the same call gave another place when an author changed
+  a `cyl` into a `sweep`. They change. **A program that has `@ (u, v)`, `linear`, `grid` or `at:` on a swept tube or a ribbon changes.** To keep the
+  look, exchange the two numbers. A `linear` along the rail becomes a `grid` with one column. Each copy also turns by a quarter, because its Y is
+  along the body now: add `|> rotz(90°)` to the part. On a ribbon this gives the old look. On a swept tube the old axes were left-handed, so each
+  placed part was mirrored. The new axes are right-handed.
+- **The cost: an older program gets no message.** Both orders are legal numbers, so no check can find the old one. The release notes and the page
+  "Put a part on a face" give the repair.
+- **The front of a ribbon does not change.** So the X of a copy on a ribbon points against the X of the profile. The alternative was to turn
+  the front over, which changes what an author sees of each one-sided ribbon.
+- **`@` on all the sides goes by arc length.** The first number is the fraction of the length of the first outline, from
+  its start. A longer side takes a larger part of it, as on each path. The alternative was an equal part for each side. It keeps the middle of a
+  side at one number, but then the percentage has a second meaning.
+- **A direction picks a side.** `tubular(direction: d) on s` is the side that the ray from the middle of the first outline along `d` meets. The sides
+  of a polygon have no names. `d` is in the frame of the body, as `normal:` of `planar` is, so a body that turns takes its sides with it.
+- **A side is a surface of its own.** Its `(u, v)` runs from corner to corner, so `@ center` is its middle at each size of the body. The way to a fixed
+  place is: first the side, then a place on it.
+- **Where one side ends.** At a corner, and where a straight part of the outline goes into a curve. So a rounded rectangle has four flat sides and four
+  round ones. An outline with no corner has one side, and a direction there is an error.
+- **A mark over a corner folds round it.** It is a sticker there as on a ball: each length on the surface is exact. A relief has a mitre at the corner.
+
+The laws are in op-sem §3.8 ("The sides of a body") and §3.9.
 
 ## A `loadout` is a named set of values for the params (RULED by the user, 2026-12-31)
 

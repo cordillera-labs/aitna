@@ -9402,13 +9402,13 @@ class Checker:
         if h in vocab.SURFACE_SELECTORS and not vocab.SURFACE_SELECTORS[h]["planar"]:
             # CURVED-face selector (§10/§3.8) — the curved analog of `planar on …`:
             # `cylindrical`/`conical`/`spherical` select a native curved face of a Solid
-            # by shape + axis; `tubular` selects the WALL of a swept tube (a torus if the
-            # rail closes). All non-Planar; registry-driven so mount + material stay in
+            # by shape + axis; `tubular` selects the SIDES of a body that an outline makes along a
+            # way (a sweep, a loft, an extrude, a cylinder), or one of them. All non-Planar; registry-driven so mount + material stay in
             # sync (vocab.SURFACE_SELECTORS).
             host = e.clause_expr.get("on")
             self._infer_named_policy(e)   # axis: / center: (+ `facing:inward|outward` enum)
             for p in e.pos: self.infer(p)
-            what = "the wall of a swept tube" if h == "tubular" else "a curved face of a Solid"
+            what = "the sides of a Solid" if h == "tubular" else "a curved face of a Solid"
             if host is not None:
                 ht = self.infer(host)
                 if ht.sort not in (SOLID, "Any", EMPTY):
