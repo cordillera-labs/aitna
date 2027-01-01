@@ -581,7 +581,11 @@ impl<'a> Planner<'a> {
             for a in &set.axes {
                 let rest = match ir.joints.iter().find(|j| j.id == a.name) {
                     Some(j) => j.rest,
-                    None => ir.param_values.get(&a.name).map_or(0.0, |v| v.f()),
+                    // `param_values` has the bound values alone
+                    None => match ir.param_values.get(&a.name) {
+                        Some(v) => v.f(),
+                        None => ir.params[&a.name]["default"].as_f64().unwrap_or(0.0),
+                    },
                 };
                 let driver = ir.joints.iter().all(|j| j.id != a.name);
                 let whole = driver && whole_param(&ir.params[&a.name]);
@@ -1779,6 +1783,23 @@ mod tests {
             // the `animation` tier plays the clips, and there is none
             assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
         }
+    }
+
+    /// While one axis of a set goes to its ends, a param stays at its default and not at 0: the two cubes
+    /// meet only there.
+    #[test]
+    fn a_param_of_a_rangeset_rests_at_its_default() {
+        let src = "t = shape {
+  param p: ratio in 0..1 = 0.534
+  part shuttle = box((0, 0, 0), (0.01, 0.01, 0.01))
+  part lift = box((0.537, 0, -0.6), (0.547, 0.01, -0.59))
+  joint x = slide shuttle to: (segment((0, 0, 0), (1, 0, 0))) -> a = p
+  joint z = slide lift to: (segment((0, 0, 0), (0, 0, 1))) -> b: ratio in 0..1 rest: 0
+  rangeset both = [p, z over 0..0.597]
+}";
+        let clash_samples = ClashSamples { domain: 0, ..Default::default() };
+        let r = run_with(src, Tier::Mechanism, true, Options { clash_samples, ..Default::default() });
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
     }
 
     /// Two arms with a tip each are ONE entry of the list, and its pose names no joint that does

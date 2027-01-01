@@ -51,6 +51,11 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
 - **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
   `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
 
+## `AssetIR::param_values` has the BOUND values, and no default (2027-01-01)
+
+A `param` that no caller sets is not in `param_values`. The `rangeset` poses read 0 for it, so an axis went to its ends with the others
+at 0 and not at their defaults. No golden had a param in a set with a default other than 0. **Read `param_values`, and then `params[name]["default"]`.**
+
 ## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
 
 `inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in
