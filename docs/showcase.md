@@ -81,7 +81,8 @@ marble. The dovetails follow the curve, and two parameters set their number and 
 Each wing hangs on a true linkage: a truss, two crossed tie rods, a ram and a lock bolt. One clock moves the
 wings, the intakes, the nozzles and the radiators. The gun looks to each side, and the dish antenna turns. The
 antenna, the gun and the fold of the wing tips are named choices, one slider goes from calm to sharp, and
-another sets the length of the neck. The stripes and the panel lines are geometry, so a new ship has no image file.
+another sets the length of the neck. The stripes and the panel lines are geometry. The hull number and the badges of
+five squadrons are decals, drawn as shapes in the source, so no image file is needed.
 [Try it live](https://cordillera-labs.github.io/aitna/strike_craft/).
 
 ## Inlaid table
