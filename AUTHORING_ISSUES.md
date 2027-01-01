@@ -8195,6 +8195,9 @@ s = shape {
 }
 ```
 
+**REPLACED for flat faces (2027-01-01).** A `round` fills the inside edges first now, so this corner is a part of a torus in both kernels
+(DECISIONS, "`round(r)` fills the inside edges first"). `Patch` stays for the corners that the decision lists.
+
 **What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
 triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 
@@ -9045,7 +9048,7 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
 
-**OPEN 1: the corner rule. FIXED for `round` on upright posts with flat tops (2026-12-31), OPEN for the rest.** The outline of a wall can go
+**OPEN 1: the corner rule. FIXED on upright posts with flat tops, for `round` (2026-12-31) and for `bevel` (2027-01-01), OPEN for the rest.** The outline of a wall can go
 all the way round the end of another face, with an angle near 360°. Two round posts of different heights that touch have such a point where
 the lower top meets the higher wall. The new corner of a side and the next one is then far away, or nowhere.
 
@@ -9069,13 +9072,12 @@ before.
 
 **What keeps the old rule and its message:**
 
-- a `bevel`. Its form at this corner waits for the user;
 - a cut with a selector;
 - a top that is not flat, or that leans, and a wall that is not at a right angle to it;
 - a crease that is not parallel to the normal of that top;
 - a corner with more than three edges.
 
-`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
+`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` was built 0.18 mm wide. It has its 12 mm now.
 
 **FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
 flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:
@@ -9085,6 +9087,11 @@ flat face with a tip of a few degrees. The new outline had a spike there, 50 wid
 ```
 
 Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
+
+**FIXED: the place of the solid changed the radius that is built** (2027-01-01). Two posts of radius 0.5 with their axes 0.135 apart had
+their whole `round(0.0335)` after a `move`, and 0.016 before it. The last ball touches a line between two facets there, and the new outline
+goes down on that line and back. Its two edges crossed or not by a rounding. Now such a spike is a triangle of its own in both kernels. The
+new case "posts of two heights" of `generative_mesh_laws.py` found it.
 
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 

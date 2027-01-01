@@ -293,6 +293,7 @@ eval__programs__mining_crawler.aitna ACCEPT
 eval__programs__mirror_geo_probe.aitna ACCEPT
 eval__programs__mirror_probe.aitna ACCEPT
 eval__programs__mirror_scan_rig.aitna ACCEPT
+eval__programs__mixed_corners_probe.aitna ACCEPT
 eval__programs__mount_on_elbow_probe.aitna ACCEPT
 eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
