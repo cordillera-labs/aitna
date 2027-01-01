@@ -48,8 +48,26 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
   needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
 - **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
   each two joints would be 3120. The other joints are at an end too, and not at rest.
-- **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
-  `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
+- **A review with no `W-CLASH` says that no pose that it READ has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`.
+
+## A search down the distance of two parts finds what 4096 samples miss (2027-01-01)
+
+`clash/seek.rs` starts at the 16 sampled poses where a pair is nearest, and moves one joint at a time to a smaller distance. On the 300 random
+machines of the entry above, the union of all runs has 1589 pairs that can meet.
+
+| poses | pairs found | time of one review |
+|---|---|---|
+| 64 samples and the end rows | 66 % | 13 ms |
+| 4096 samples | 94 % | 0.6 to 2.3 s on two of them |
+| 64 samples and the search | 99 % | 24 ms |
+
+- **The distance tells where to go, and a sample does not.** Two cubes that meet in 4 poses of 10000 have no row at 64 samples, and the search finds them.
+- **The distance of the BOXES comes first.** It costs nothing beside a mesh, and most pairs of a large model never leave it. A pair whose
+  nearest boxes stay farther than half of what the samples changed is not searched. That took `octopod_strider` from 188 s to 4 s.
+- **A pair that always touches gives no direction:** its distance is 0 at each pose. So each pair has a limit of work, and not of steps.
+- **The rest of a param is its default.** `AssetIR::param_values` holds the BOUND values only. The first version read 0 for the rest of a param, and
+  found three clashes in `octopod_strider` at a stature that the model does not have. The `rangeset` poses had the same mistake.
 
 ## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
 

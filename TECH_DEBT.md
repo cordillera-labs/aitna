@@ -3194,3 +3194,16 @@ pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDe
 and the mesh gate runs there.
 
 **Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each detail.
+
+## The Python reference does not search for a clash (2027-01-01)
+
+`clash/seek.rs` moves the joints of a pair to where its two parts come nearer. `render.py` reads the samples only, and the review gates run the
+port with `--clash-samples=…,0`, so they compare the same poses. Each pose that the search finds takes the test that the gates compare
+(`clash.rs::measure`). A review in Blender can thus miss a clash that `aitna review` reports.
+
+**Exit:** the distance of two meshes in `render.py`, and the same order of the steps.
+
+## The search for a clash holds a param that builds the parts again
+
+`seek` keeps such a param at rest, because each value is a new mesh. The 64 samples move it, over 16 values. A program with more drivers than
+`tape::MAX_PARAMS`, or with a DOF that the tape cannot follow, has no search. **Exit:** a search at each of the 16 models.

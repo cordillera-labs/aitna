@@ -3667,6 +3667,7 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
 - **`I-COUPLE` is silent** for a joint that a set names: the author said with which joints it moves.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
   the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
+  The Rust review also searches each pair of parts for a contact in the same box (`clash/seek.rs`). It adds poses, and the test of a pose is the same.
 
 ### 9.4 Presets are modules, not a feature
 

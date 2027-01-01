@@ -92,6 +92,9 @@
 //!    [`rigmath::spread`] fill the box. An axis of a `count` or an `index` takes the
 //!    nearest whole number.
 //!
+//! 3. `mechanism` only, for each pair with no clash in the poses of 1 and 2: the search of
+//!    [`seek`] in the same box. The Python reference does not have it.
+//!
 //! THE COUNTS ARE PARAMETERS OF THE CONTRACT. Both kernels must give the same
 //! verdict at ANY count, so a new default is a tuning choice.
 //!
@@ -132,10 +135,13 @@ use crate::realize::Mesh;
 use crate::rigmath;
 use crate::tape;
 
+mod seek;
+
+use self::seek::{Seeker, Space};
 use super::coverage::{Motion, NotRun, Reason};
 use super::{
-    aabb, cross, dist, dot, inside, obj_name, overlap_depth, solid_of, sub, tri_of, Advisory, Bvh,
-    BvhNode, Island, Tier,
+    aabb, cross, dist, dot, inside, obj_name, overlap_depth, point_tri_closest, seg_crosses_tri, solid_of, sub,
+    tri_of, Advisory, Bvh, BvhNode, Island, Tier,
 };
 
 /// How many poses the sweep reads. See the module note: the counts are
@@ -148,11 +154,14 @@ pub struct ClashSamples {
     /// Samples inside the box of the DOF domains (`mechanism` only). A clash that fills the
     /// share `s` of the box needs about `1 / s` of them.
     pub domain: usize,
+    /// The most work for the search of one pair ([`seek`]), in contact triangles. 0 is no search:
+    /// the reference has none, so a comparison of the two kernels asks for 0.
+    pub search: u64,
 }
 
 impl Default for ClashSamples {
     fn default() -> Self {
-        ClashSamples { path: 12, domain: 64 }
+        ClashSamples { path: 12, domain: 64, search: 10_000 }
     }
 }
 
@@ -191,6 +200,9 @@ struct Pose {
     rest: Vec<HashMap<String, f64>>,
     /// The rest pose itself, against the parts as drawn ([`drawn`]).
     still: bool,
+    /// The number of the space that the pose lies in: an index of [`Plan::spaces`], and 0 in
+    /// [`Plan::reach`].
+    space: Option<usize>,
 }
 
 /// The DOF of each joint with the parts AS DRAWN: 0, and for a `travel` joint its rest,
@@ -204,7 +216,18 @@ fn drawn(ir: &AssetIR) -> HashMap<String, f64> {
 /// costs far more than a pose.
 const MODELS: usize = 16;
 
+/// What gives the DOFs of a pose with no compile.
+#[derive(Default)]
+struct Drive {
+    /// The DOFs as a function of the drivers. A plan with drivers and no function has no spaces.
+    dofs: Option<Dofs>,
+    /// The value of each driver at rest, and the DOF of each joint.
+    drivers: BTreeMap<String, f64>,
+    rest: HashMap<String, f64>,
+}
+
 /// The poses, and the models that a param of the sweep builds in another shape.
+#[derive(Default)]
 pub(super) struct Plan {
     poses: Vec<Pose>,
     /// The poses of the box of ALL axes, for a shape with `rangeset`. Nobody promised them
@@ -215,6 +238,12 @@ pub(super) struct Plan {
     sized: BTreeSet<String>,
     /// The poses that move two or more axes of the box together.
     pub(super) mixed: usize,
+    /// What [`seek`] searches for `W-CLASH`, and for `I-REACH`.
+    spaces: Vec<Space>,
+    reach_space: Vec<Space>,
+    drive: Drive,
+    /// [`ClashSamples::search`].
+    search: u64,
 }
 
 impl Plan {
@@ -287,6 +316,17 @@ fn rests(ir: &AssetIR) -> HashMap<String, f64> {
     ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect()
 }
 
+/// The value at rest of an axis: a joint, or a param at its bound value or its default.
+fn rest_of(ir: &AssetIR, name: &str) -> f64 {
+    match ir.joints.iter().find(|j| j.id == name) {
+        Some(j) => j.rest,
+        None => match ir.param_values.get(name) {
+            Some(v) => v.f(),
+            None => ir.params[name]["default"].as_f64().unwrap_or(0.0),
+        },
+    }
+}
+
 /// Do the two compiles of one program differ in the DOF values alone? A `travel`
 /// joint keeps the point of its DOF in `pivot`, and its rail is `path_pieces`.
 fn same_model(a: &AssetIR, b: &AssetIR) -> bool {
@@ -321,6 +361,8 @@ struct Planner<'a> {
     /// The answers of [`Planner::model`], by the bits of the values: a wave has each value
     /// two times in a loop.
     known: HashMap<Vec<(String, u64)>, Modelled>,
+    /// The space of the next pose ([`Pose::space`]).
+    space: Option<usize>,
 }
 
 /// The DOF of every joint as a function of the driver params, from ONE compile
@@ -420,7 +462,7 @@ impl Planner<'_> {
         }
         rest.push(rests(self.ir));
         let values = drivers.iter().chain(joints).map(|(n, v)| (n.to_string(), *v)).collect();
-        self.plan.poses.push(Pose { dofs, label, values, size, rest, still: false });
+        self.plan.poses.push(Pose { dofs, label, values, size, rest, still: false, space: self.space });
         Ok(())
     }
 }
@@ -434,8 +476,8 @@ pub(super) fn plan(
     samples: ClashSamples,
     tier: Tier,
 ) -> Result<Plan, String> {
-    let plan = Plan { poses: Vec::new(), reach: Vec::new(), sizes: Vec::new(), sized: BTreeSet::new(), mixed: 0 };
-    let mut out = Planner { ir, motion, plan, known: HashMap::new() };
+    let plan = Plan { drive: Drive { rest: rests(ir), ..Drive::default() }, search: samples.search, ..Plan::default() };
+    let mut out = Planner { ir, motion, plan, known: HashMap::new(), space: None };
 
     let (now, was) = (rests(ir), drawn(ir));
     if now != was {
@@ -446,6 +488,7 @@ pub(super) fn plan(
             size: 0,
             rest: vec![was],
             still: true,
+            space: None,
         });
     }
 
@@ -481,6 +524,7 @@ pub(super) fn plan(
     let axes = domain_box(ir);
     let promised = std::mem::take(&mut out.plan.poses);
     let mut sizes: HashSet<&str> = HashSet::new();
+    out.space = Some(0);
     for (name, a) in &axes {
         for v in [a.lo, a.hi] {
             let at = [(name.as_str(), v)];
@@ -527,12 +571,31 @@ pub(super) fn plan(
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
         size_of.push(out.plan.poses.last().map_or(0, |p| p.size));
     }
+    let drivers = || axes.iter().filter(|(_, a)| a.driver);
+    out.plan.drive.drivers = drivers().map(|(n, _)| (n.clone(), rest_of(ir, n))).collect();
+    if quick.is_none() && samples.search > 0 {
+        let start: Vec<(&str, f64)> = drivers().map(|(n, a)| (n.as_str(), a.at(INSIDE))).collect();
+        quick = Dofs::trace(motion, &start).filter(|q| q.holds(&out.known));
+    }
+    let known = samples.search > 0 && (quick.is_some() || out.plan.drive.drivers.is_empty());
+    out.plan.drive.dofs = quick;
+    let space = known.then(|| {
+        // a size stays at rest, so that the parts are the parts of the review
+        let axis = |(n, a): (&String, &Axis)| {
+            let rest = rest_of(ir, n);
+            let ends = if sizes.contains(n.as_str()) { [rest; 2] } else { [a.lo, a.hi] };
+            (n.clone(), Axis { lo: ends[0], hi: ends[1], ..*a }, rest)
+        };
+        Space { axes: axes.iter().map(axis).collect(), within: String::new() }
+    });
     let all = std::mem::replace(&mut out.plan.poses, promised);
     if ir.rangesets.is_empty() {
         out.plan.poses.extend(all);
+        out.plan.spaces.extend(space);
     } else {
         out.plan.reach = all;
-        out.promised(&axes, samples, &mut sizes)?;
+        out.plan.reach_space.extend(space);
+        out.promised(&axes, samples, &mut sizes, known)?;
     }
     out.plan.sized = sizes.iter().map(|s| s.to_string()).collect();
     Ok(out.plan)
@@ -563,10 +626,12 @@ impl<'a> Planner<'a> {
         axes: &'a BTreeMap<String, Axis>,
         samples: ClashSamples,
         sizes: &mut HashSet<&'a str>,
+        known: bool,
     ) -> Result<(), String> {
         const INSIDE: f64 = 0.6180339887498949;
         let ir = self.ir;
         let named: HashSet<&str> = ir.rangesets.iter().flat_map(|s| &s.axes).map(|a| a.name.as_str()).collect();
+        self.space = None;
         for (name, a) in axes.iter().filter(|(n, _)| !named.contains(n.as_str())) {
             for i in 0..=samples.path {
                 let v = a.at(i as f64 / samples.path as f64);
@@ -579,10 +644,7 @@ impl<'a> Planner<'a> {
             // (name, the axis, its value while the others move)
             let mut own: Vec<(&str, Axis, f64)> = Vec::new();
             for a in &set.axes {
-                let rest = match ir.joints.iter().find(|j| j.id == a.name) {
-                    Some(j) => j.rest,
-                    None => ir.param_values.get(&a.name).map_or(0.0, |v| v.f()),
-                };
+                let rest = rest_of(ir, &a.name);
                 let driver = ir.joints.iter().all(|j| j.id != a.name);
                 let whole = driver && whole_param(&ir.params[&a.name]);
                 let [lo, hi] = a.range.unwrap_or([a.at.unwrap_or(rest); 2]);
@@ -598,6 +660,8 @@ impl<'a> Planner<'a> {
                 }
                 own.push((&a.name, axis, hold));
             }
+            self.space = Some(self.plan.spaces.len());
+            let within = format!(" in `rangeset {}`", set.name);
             let moving: Vec<usize> = (0..own.len()).filter(|&k| own[k].1.lo != own[k].1.hi).collect();
             let hold: Vec<f64> = own.iter().map(|o| o.2).collect();
             let mut at = vec![];
@@ -626,8 +690,13 @@ impl<'a> Planner<'a> {
                     if axis.driver { &mut drivers } else { &mut joints }.push((*name, v));
                     label.push(format!("{name}≈{v:.2}"));
                 }
-                self.pose(&drivers, &joints, format!("{} in `rangeset {}`", label.join(", "), set.name), sizes)?;
+                self.pose(&drivers, &joints, label.join(", ") + &within, sizes)?;
             }
+            let space = own.into_iter().map(|(n, a, hold)| match sizes.contains(n) {
+                true => (n.to_string(), Axis { lo: hold, hi: hold, ..a }, hold),
+                false => (n.to_string(), a, hold),
+            });
+            self.plan.spaces.extend(known.then(|| Space { axes: space.collect(), within }));
         }
         Ok(())
     }
@@ -1079,7 +1148,7 @@ pub(super) fn sweep(
     ceiling: u64,
     shapes: &super::Shapes,
 ) -> Swept {
-    sweep_of(ir, locals, plan, &plan.poses, &|_, _| true, tier, ceiling, shapes)
+    sweep_of(ir, locals, plan, (&plan.poses, &plan.spaces), &|_, _| true, tier, ceiling, shapes)
 }
 
 /// The pairs that meet only in a pose that no `rangeset` states. `told` are the pairs that `W-CLASH`
@@ -1094,7 +1163,7 @@ pub(super) fn reach(
     shapes: &super::Shapes,
 ) -> Option<Swept> {
     let new = |a: &str, b: &str| !told.contains(&[a.to_string(), b.to_string()]);
-    (!plan.reach.is_empty()).then(|| sweep_of(ir, locals, plan, &plan.reach, &new, tier, ceiling, shapes))
+    (!plan.reach.is_empty()).then(|| sweep_of(ir, locals, plan, (&plan.reach, &plan.reach_space), &new, tier, ceiling, shapes))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1102,7 +1171,7 @@ fn sweep_of(
     ir: &AssetIR,
     locals: &[(usize, Mesh)],
     plan: &Plan,
-    poses: &[Pose],
+    (poses, spaces): (&[Pose], &[Space]),
     asked: &dyn Fn(&str, &str) -> bool,
     tier: Tier,
     ceiling: u64,
@@ -1156,6 +1225,24 @@ fn sweep_of(
             }
         }
     }
+    // A pair with no clash in the samples is searched in each space.
+    let done: HashSet<[String; 2]> = hits.iter().map(|c| c.parts.clone()).chain(refused.iter().cloned()).collect();
+    for (number, space) in spaces.iter().enumerate() {
+        let mut open: Vec<[String; 2]> = Vec::new();
+        for (i, a) in names.iter().enumerate() {
+            for b in names[i + 1..].iter().filter(|b| asked(a, b)) {
+                let joint = |n: &String| models[0].slots.get(n).map(|s| s.joint);
+                let pair = [a.to_string(), b.to_string()];
+                if joint(a) != joint(b) && !done.contains(&pair) && hits.iter().all(|c| c.parts != pair) {
+                    open.push(pair);
+                }
+            }
+        }
+        let seeker = Seeker { drive: &plan.drive, space, number, poses, at: &at, bodies: &bodies, tier };
+        let limit = plan.search;
+        hits.extend(super::shapes::map_on_all_cores(&open, |p| seeker.seek(p, limit)).into_iter().flatten());
+    }
+    excused.retain(|p| hits.iter().all(|c| c.parts != *p));
     excused.sort();
     hits.sort_by(|a, b| a.parts.cmp(&b.parts));
     refused.sort();
@@ -1733,6 +1820,69 @@ mod tests {
         assert_eq!(pairs(&run(src, Tier::Mechanism, true)), [("left", "right")]);
     }
 
+    /// Two cubes of 0.01 that each slide over 1 m, on lines that cross. They meet in 4 poses of 10000.
+    fn crossing(lines: &str) -> String {
+        format!(
+            "t = shape {{
+  part shuttle = box((0, 0, 0), (0.01, 0.01, 0.01))
+  part lift = box((0.537, 0, -0.6), (0.547, 0.01, -0.59))
+  joint x = slide shuttle to: (segment((0, 0, 0), (1, 0, 0))) -> a: ratio in 0..1 rest: 0
+  joint z = slide lift to: (segment((0, 0, 0), (0, 0, 1))) -> b: ratio in 0..1 rest: 0
+  {lines}
+}}"
+        )
+    }
+
+    #[test]
+    fn the_search_finds_what_the_samples_miss() {
+        let with = |lines: &str, search: u64| {
+            let opts = Options { clash_samples: ClashSamples { search, ..Default::default() }, ..Default::default() };
+            run_with(&crossing(lines), Tier::Mechanism, true, opts)
+        };
+        let codes = |r: &Review| -> Vec<String> {
+            r.advisories.iter().map(|a| a.code.clone()).filter(|c| c == "W-CLASH" || c == "I-REACH").collect()
+        };
+        assert!(codes(&with("", 0)).is_empty());
+        let r = with("", 10_000);
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
+        let at: HashMap<&str, f64> = r.clashes[0].values.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        assert!((at["x"] - 0.537).abs() < 0.01 && (at["z"] - 0.6).abs() < 0.01, "{at:?}");
+        // a set is a space of its own, and the rest of the box is `I-REACH`
+        for (lines, code) in [
+            ("rangeset both = [x, z]", "W-CLASH"),
+            ("rangeset both = [x, z = 0.6]", "W-CLASH"),
+            ("rangeset low = [x, z over 0..0.3]", "I-REACH"),
+        ] {
+            let r = with(lines, 10_000);
+            assert_eq!(codes(&r), [code], "{lines}");
+            let msg = &r.advisories.iter().find(|a| a.code == code).unwrap().msg;
+            assert_eq!(msg.contains("in `rangeset both`"), code == "W-CLASH", "{msg}");
+        }
+    }
+
+    /// While one axis of a set goes to its ends, a param stays at its default and not at 0.
+    #[test]
+    fn a_param_of_a_rangeset_rests_at_its_default() {
+        let src = crossing("rangeset both = [p, z over 0..0.597]")
+            .replace("  part shuttle", "  param p: ratio in 0..1 = 0.534\n  part shuttle")
+            .replace("-> a: ratio in 0..1 rest: 0", "-> a = p");
+        let clash_samples = ClashSamples { domain: 0, search: 0, ..Default::default() };
+        let r = run_with(&src, Tier::Mechanism, true, Options { clash_samples, ..Default::default() });
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
+    }
+
+    /// A param that moves a joint through a formula is an axis of the search, and a param that
+    /// builds the parts again stays at rest.
+    #[test]
+    fn the_search_moves_a_param() {
+        let src = crossing("").replace("  part shuttle", "  param p: ratio in 0..2 = 0\n  part shuttle");
+        let src = src.replace("-> a: ratio in 0..1 rest: 0", "-> a = p * p / 4");
+        let r = run(&src, Tier::Mechanism, true);
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
+        let p = r.clashes[0].values.iter().find(|v| v.0 == "p").unwrap().1;
+        assert!((p * p / 4.0 - 0.537).abs() < 0.01, "{p}");
+    }
+
     /// A player runs one clip at a time, with the `loop` lines outside the clips under it.
     #[test]
     fn two_clips_never_play_together() {
@@ -2133,7 +2283,7 @@ mod tests {
         let wide = |hi: &str| swing(hi).replace("cube((0.1, 0.1, 0.6))", "cube((0.4, 0.1, 0.6))");
         for path in [5, 7, 12, 13, 31, 64] {
             let opts = Options {
-                clash_samples: ClashSamples { path, domain: 16 },
+                clash_samples: ClashSamples { path, domain: 16, search: 0 },
                 ..Default::default()
             };
             let r = run_with(&wide("pi"), Tier::Animation, true, opts);
@@ -2251,7 +2401,7 @@ t = shape {
 
     // ---- the parts of the measure ------------------------------------------
 
-    fn boxed(lo: Vec3, hi: Vec3) -> Island {
+    pub(super) fn boxed(lo: Vec3, hi: Vec3) -> Island {
         let at = |i: usize| -> Vec3 {
             std::array::from_fn(|d| if i >> d & 1 == 0 { lo[d] } else { hi[d] })
         };
