@@ -1508,6 +1508,7 @@ fn compile_body<'a>(
     let mut blocks: Vec<InstanceBlock> = Vec::new();
     let mut h_finishes: Vec<Value> = Vec::new();
     let mut breaks: Vec<BreakRec> = Vec::new();
+    let mut h_frames = CopyFrames::new();
     let mut instances: Vec<InstanceNode> = Vec::new();
     let mut skips: Vec<String> = Vec::new();
     // Every harvested instance's port record — the value-level `rig.anchors` a
@@ -1616,6 +1617,7 @@ fn compile_body<'a>(
                     blocks.push(h.block);
                     h_finishes.extend(h.finishes);
         breaks.extend(h.breaks);
+                    h_frames.extend(h.frames);
                     skips.extend(h.skips);
                     instances.push(h.instance);
                     if let Some(pr) = h.ports {
@@ -1855,6 +1857,7 @@ fn compile_body<'a>(
         // different thing and does survive — `by:foot` reads it.
         h_finishes.extend(h.finishes);
         breaks.extend(h.breaks);
+        h_frames.extend(h.frames);
         skips.extend(h.skips);
         instances.push(h.instance);
         blocks.push(h.block);
@@ -1879,6 +1882,7 @@ fn compile_body<'a>(
     let mut seats = Vec::new();
     let seat_mats = attach_seat_pass(
         shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut h_finishes,
+        &mut h_frames,
         &mut skips, &mut inst_ports, &dists, &mut seats,
     )?;
 
@@ -1898,10 +1902,12 @@ fn compile_body<'a>(
             frames.pose_joints(h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())), mat);
             let prefix = format!("{}::", block.st_name);
             let owners = part_owners(&parts);
-            pose_finishes(&mut h_finishes, |part| {
+            let seat = |part: &str| {
                 (part == block.st_name || part.starts_with(&prefix))
                     .then(|| frames.carried(region_owner(&owners, part), mat))?
-            });
+            };
+            pose_finishes(&mut h_finishes, seat);
+            pose_frames(&mut h_frames, seat);
         }
     }
 
@@ -2048,7 +2054,7 @@ fn compile_body<'a>(
         HashMap::new()
     };
     let part_ids: Vec<String> = parts.iter().map(|p| p.id.clone()).collect();
-    for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, src)? {
+    for f in shape_finishes(body, &mut env, &finish_seats, &part_ids, &h_frames, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
     crate::ir::finishes_on_part_ids(&mut finishes, part_ids.iter().map(String::as_str));
@@ -2111,6 +2117,7 @@ fn compile_body<'a>(
         // must not carry it: its copies' records already live in the enclosing
         // build's collector, under the enclosing copy's path.
         instance_records: Vec::new(),
+        copy_frames: crate::ir::Unwired(h_frames),
         clocks: std::mem::take(&mut env.clocks),
     })
 }
@@ -2845,6 +2852,7 @@ fn attach_seat_pass(
     h_joints: &mut [JointNode],
     // The finishes of the harvested instances, whose regions ride the same seats.
     h_finishes: &mut [Value],
+    h_frames: &mut CopyFrames,
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
     dists: &HashMap<String, StampDist>,
@@ -3016,10 +3024,12 @@ fn attach_seat_pass(
                         frames[copy].pose_joints(std::iter::once(j), ti);
                     }
                     let owners = part_owners(parts);
-                    pose_finishes(h_finishes, |part| {
+                    let seat = |part: &str| {
                         let copy = part.starts_with(&prefix).then(|| stamp_copy_index(part))?;
                         frames.get(copy)?.carried(region_owner(&owners, part), &tis[copy])
-                    });
+                    };
+                    pose_finishes(h_finishes, seat);
+                    pose_frames(h_frames, seat);
                     // D11.5: the per-copy seats above are baked in the HOST's local
                     // frame — register an IDENTITY local seat so the stamped part
                     // still rides its host's final world seat through the same
@@ -3314,7 +3324,12 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
             sel["rail"].as_array_mut().into_iter().flatten().for_each(point);
         }
         // a family, or a narrowed provenance
-        _ if sel.get("normal").is_some() => dir(&mut sel["normal"], DirLaw::Covector),
+        _ if sel.get("normal").is_some() => {
+            dir(&mut sel["normal"], DirLaw::Covector);
+            if let Some(copies) = sel.get_mut("copies").and_then(Value::as_array_mut) {
+                copies.iter_mut().for_each(|n| dir(n, DirLaw::Covector));
+            }
+        }
         _ => {}
     }
     if let Some(decal) = sel.get_mut("decal").filter(|d| d.is_object()) {
@@ -3359,6 +3374,19 @@ fn pose_finishes<'m>(finishes: &mut [Value], owns: impl Fn(&str) -> Option<&'m M
     for f in finishes {
         let Some(mat) = f["target"].get(1).and_then(Value::as_str).and_then(&owns) else { continue };
         pose_finish_region(&mut f["target"], mat);
+    }
+}
+
+/// The pose of the copy or the instance at each of its parts, by the id of the part
+/// (`Rig.frames`, AF-235). A part on the carriage of a rail does not take the whole pose.
+type CopyFrames = Vec<(String, Mat4)>;
+
+/// [`pose_finishes`] for the frames of the copies.
+fn pose_frames<'m>(frames: &mut CopyFrames, owns: impl Fn(&str) -> Option<&'m Mat4>) {
+    for (part, frame) in frames {
+        if let Some(mat) = owns(part) {
+            *frame = mat.matmul(frame);
+        }
     }
 }
 
@@ -6251,6 +6279,121 @@ impl<'a> FinishNames<'a> {
         part_ids.iter().filter_map(of).collect()
     }
 
+    /// `_aimed_at`: the direction of a face selector, whether it names a family of faces
+    /// (`faces`) or one face (`planar`), and the value that it reads the faces of.
+    fn aimed<'e>(&self, mut node: &'e Expr) -> Option<(&'e Expr, bool, &'e Expr)>
+    where
+        'a: 'e,
+    {
+        for _ in 0..16 {
+            let (call, host) = match &node.kind {
+                ExprKind::Name(n) => {
+                    node = self.bindings.get(n.as_str())?;
+                    continue;
+                }
+                ExprKind::Clause { word, head, arg } if word == "on" => (&**head, &**arg),
+                ExprKind::Pipe(l, r) => (&**r, &**l),
+                ExprKind::Call { pos, .. } => (node, pos.first()?),
+                _ => return None,
+            };
+            let ExprKind::Call { named, .. } = &call.kind else { return None };
+            let get = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+            return match call_head_name(call)? {
+                "planar" => Some((get("normal")?, false, host)),
+                "faces" if get("made").is_none() => {
+                    Some((get("normal").or_else(|| get("axis"))?, true, host))
+                }
+                _ => None,
+            };
+        }
+        None
+    }
+
+    /// `_each_copy`: a face selector on an array or an instance, `… on bank` or `… on
+    /// bank.body`. Its direction is that of each copy before the array places the copy, and
+    /// `planar` names the outermost face of EACH part of each copy (AF-235). `None` for a
+    /// selector that reads another value: the target of [`finish_target`] holds.
+    fn each_copy(
+        &self,
+        subject: &Expr,
+        target: &Value,
+        part_ids: &[String],
+        frames: &CopyFrames,
+        body: &[Stmt],
+        env: &mut Env,
+    ) -> Option<EachCopy> {
+        let (Some("region"), Some(array)) = (target[0].as_str(), target[1].as_str()) else {
+            return None;
+        };
+        let kind = target[2]["kind"].as_str()?;
+        if !matches!(kind, "planarplane" | "normal") || !target[2]["decal"].is_null() {
+            return None;
+        }
+        let (way, family, mut host) = self.aimed(subject)?;
+        for _ in 0..16 {
+            match &host.kind {
+                ExprKind::Name(n) if self.bindings.contains_key(n.as_str()) => {
+                    host = self.bindings[n.as_str()];
+                }
+                _ => break,
+            }
+        }
+        let sub = match &host.kind {
+            ExprKind::Name(n) if n == array => None,
+            ExprKind::Field(..) => Some(self.subpart(host)?),
+            _ => return None,
+        };
+        let n = sel_vec(way, env);
+        if n == [0.0; 3] {
+            return None; // no direction, so no face
+        }
+        let of = sub.map_or_else(|| array.to_string(), |s| format!("{array}__{s}"));
+        let sel = |dirs: Vec<[f64; 3]>| {
+            json!({ "kind": "normal", "normal": dirs[0], "family": family, "copies": dirs, "of": of })
+        };
+        let turned = |d: &[f64; 3]| {
+            let (a, b) = (norm(d), norm(&n));
+            (0..3).any(|k| (d[k] / a - n[k] / b).abs() > 1e-12)
+        };
+        let head = format!("{array}::");
+        let frames: HashMap<&str, &Mat4> = (frames.iter())
+            .filter(|(part, _)| part.starts_with(&head))
+            .map(|(part, m)| (part.as_str(), m))
+            .collect();
+        if !frames.is_empty() {
+            let mut own = Vec::new();
+            for id in part_ids {
+                let Some(rest) = id.strip_prefix(&head) else { continue };
+                if sub.is_some_and(|s| rest != s && !rest.ends_with(&format!("__{s}"))) {
+                    continue;
+                }
+                let frame = frames.get(id.as_str())?;
+                let copy = rest.split("__").next()?.parse().unwrap_or(0);
+                own.push((id.clone(), copy, frame.xform_dir(n, DirLaw::Covector)));
+            }
+            // a family in copies that no turn moves is the family of the array
+            if own.is_empty() || family && !own.iter().any(|(_, _, d)| turned(d)) {
+                return None;
+            }
+            return Some(EachCopy::Parts(
+                own.into_iter().map(|(id, copy, d)| (id, copy, sel(vec![d]))).collect(),
+            ));
+        }
+        if sub.is_some() || is_assembled(body, array) {
+            return None;
+        }
+        let geo = env.eval(host).ok()?.geo().ok()?;
+        let (Geo::Group { items, .. }, base) = peel(&geo) else { return None };
+        let dirs: Vec<[f64; 3]> = items
+            .iter()
+            .map(|it| base.matmul(&peel(it).1).xform_dir(n, DirLaw::Covector))
+            .collect();
+        if dirs.is_empty() || family && !dirs.iter().any(turned) {
+            return None;
+        }
+        Some(EachCopy::Items(sel(dirs)))
+    }
+
     /// `_finish_host`: the `on` of the selector, also through the name of a `surface` and
     /// through a mark.
     fn host<'e>(&self, mut node: &'e Expr) -> &'e Expr
@@ -6270,6 +6413,52 @@ impl<'a> FinishNames<'a> {
         }
         node
     }
+}
+
+/// The answer of [`FinishNames::each_copy`].
+enum EachCopy {
+    /// Each part of the copies is a part of the assembly: its id, its copy and its selector.
+    Parts(Vec<(String, usize, Value)>),
+    /// The copies are the items of one part: one selector with a direction for each item.
+    Items(Value),
+}
+
+/// `_peel`: a value without the transforms on its outside, and the product of them.
+fn peel(mut g: &Geo) -> (&Geo, Mat4) {
+    let mut mat = Mat4::IDENT;
+    while let Geo::Xf { mat: m, child: Some(child), .. } = g {
+        mat = mat.matmul(&crate::geom::as_mat4(m));
+        g = child;
+    }
+    (g, mat)
+}
+
+/// `_is_assembled`: does the part `name` hold `group([…])`, or a solid with a `panel` on it?
+/// The members are the pieces of one part, and no copies.
+fn is_assembled(body: &[Stmt], name: &str) -> bool {
+    let value = |name: &str| {
+        body.iter().find_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+            _ => None,
+        })
+    };
+    fn pieces(mut e: &Expr) -> bool {
+        while let ExprKind::Clause { head, .. } = &e.kind {
+            e = head;
+        }
+        matches!(call_head_name(e), Some("group" | "panel"))
+    }
+    let lets = sem::letmap(body);
+    let mut node = value(name);
+    for _ in 0..16 {
+        node = match node.map(|e| &e.kind) {
+            Some(ExprKind::Pipe(_, r)) if pieces(r) => return true,
+            Some(ExprKind::Pipe(l, _)) => Some(l),
+            Some(ExprKind::Name(n)) => lets.get(n.as_str()).copied().or_else(|| value(n)),
+            _ => break,
+        };
+    }
+    node.is_some_and(pieces)
 }
 
 /// The region kind a surface-selector head maps to (`vocab.SURFACE_SELECTORS`,
@@ -7078,6 +7267,7 @@ fn shape_finishes(
     seat_mats: &HashMap<String, Mat4>,
     // The parts of the assembly, for a region on `bank.body`.
     part_ids: &[String],
+    frames: &CopyFrames,
     src: &str,
 ) -> Result<Vec<Geo>, String> {
     let names = FinishNames::of(body);
@@ -7136,6 +7326,12 @@ fn shape_finishes(
             let (mut target, specificity) = crate::instance_records::suspended(|| {
                 finish_target(subject, &names, env, &reliefs, src)
             })?;
+            let each = crate::instance_records::suspended(|| {
+                names.each_copy(subject, &target, part_ids, frames, body, env)
+            });
+            if let Some(EachCopy::Items(sel)) = &each {
+                target[2] = sel.clone();
+            }
             // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
             // attach seat into a charted plane. Gated on the shape carrying an
             // `attach` at all — `seat_mats` is empty otherwise, exactly like the
@@ -7160,7 +7356,12 @@ fn shape_finishes(
                     covers: false,
                 });
             }
-            let owners = names.copies_of(subject, &target, part_ids);
+            let owners = match each {
+                Some(EachCopy::Parts(own)) => own,
+                _ => (names.copies_of(subject, &target, part_ids).into_iter())
+                    .map(|(own, copy)| (own, copy, target[2].clone()))
+                    .collect(),
+            };
             let finish = |target: Value, mat: &Geo, cycle: Vec<Value>| Geo::Finish {
                 target,
                 material: Some(Box::new(mat.clone())),
@@ -7169,8 +7370,8 @@ fn shape_finishes(
                 cycle,
                 covers: !body.is_empty(),
             };
-            for (own, copy) in &owners {
-                out.push(finish(json!(["region", own, target[2]]), &look[copy % look.len()], Vec::new()));
+            for (own, copy, sel) in &owners {
+                out.push(finish(json!(["region", own, sel]), &look[copy % look.len()], Vec::new()));
             }
             if owners.is_empty() {
                 let cycle = if !many && listed(mat_expr) { cycle_of(&look)? } else { Vec::new() };
@@ -7256,11 +7457,13 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         "part" => json!(["part", nsv(&arr[1])]),
         "side" => json!(["side", nsv(&arr[1]), arr[2]]),
         "subpart" => json!(["subpart", nsv(&arr[1]), arr[2]]),
-        "region" => json!([
-            "region",
-            if arr[1].is_null() { Value::Null } else { nsv(&arr[1]) },
-            arr[2]
-        ]),
+        "region" => {
+            let mut sel = arr[2].clone();
+            if let Some(of) = sel.get("of").and_then(Value::as_str).map(ns) {
+                sel["of"] = json!(of);
+            }
+            json!(["region", if arr[1].is_null() { Value::Null } else { nsv(&arr[1]) }, sel])
+        }
         _ => target.clone(),
     };
     Geo::Finish {
@@ -7775,6 +7978,8 @@ struct Harvest {
     instance: InstanceNode,
     finishes: Vec<Value>,
     breaks: Vec<BreakRec>,
+    /// The frames of all copies ([`HarvestCopy::frames`]).
+    frames: CopyFrames,
     /// W-LAYOUT (and future) diagnostics from a charted on-mount layout; empty
     /// for chart-free instances/combinators.
     skips: Vec<String>,
@@ -7815,6 +8020,8 @@ struct HarvestCopy {
     /// it as the BOUNDARY's record: a stamping combinator namespaces one record
     /// per copy (`0__hip`), and those feed [`StampDist`] instead.
     ports: PortRec,
+    /// The pose of this copy at each of its parts: `Rig.frames` (AF-235).
+    frames: CopyFrames,
     /// THIS copy's own stamp map `Mi` (the level's layout frame, without the
     /// enclosing levels) — `_distribute_attach` conjugates the base seat through
     /// it. `None` for a direct, un-stamped instance.
@@ -8410,7 +8617,8 @@ fn harvest_copy(
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
     let sub_ids: Vec<String> = sub.parts.iter().map(|p| p.id.clone()).collect();
-    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub_ids, src)?;
+    let sub_fin = 
+        shape_finishes(sub_body, &mut sub_env, &HashMap::new(), &sub_ids, &sub.copy_frames.0, src)?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))
@@ -8465,6 +8673,15 @@ fn harvest_copy(
         }
     }
 
+    // the pose of the copy at each part, by the frames that move its finish regions
+    let copy_frames = (sub.parts.iter())
+        .map(|p| {
+            let moves = (steps.iter().zip(&mats))
+                .filter_map(|(frames, m)| frames.carried(p.owner.as_deref(), m));
+            (ns(&p.id), moves.fold(Mat4::IDENT, |acc, m| m.matmul(&acc)))
+        })
+        .collect();
+
     // `local_owner` (`evaluator.py:4426`): the sub-rig's `part_owner` dict, re-keyed
     // through `ns`. Its ORDER is the rig dict's, not the part declaration order, and
     // its keys include the sub's own nested-instance BOUNDARY nodes — neither of
@@ -8508,6 +8725,7 @@ fn harvest_copy(
             .cloned()
             .collect(),
         ports,
+        frames: copy_frames,
         // filled in by the combinator level that laid this copy's stamp.
         stamp: None,
     })
@@ -8776,6 +8994,7 @@ fn harvest_instance(
         block,
         finishes: c.finishes,
         breaks: c.breaks,
+        frames: c.frames,
         instance: instance_node(st_name, cls),
         skips: c.skips,
         ports: Some(c.ports),
@@ -10398,6 +10617,7 @@ fn harvest_combinator(
     )?;
     let mut parts = Vec::new();
     let mut joints = Vec::new();
+    let mut frames = CopyFrames::new();
     let mut finishes = Vec::new();
     let mut breaks = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
@@ -10412,6 +10632,7 @@ fn harvest_combinator(
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         breaks.extend(c.breaks);
+        frames.extend(c.frames);
         owners.extend(c.owners);
         seats.extend(c.seats);
         skips.extend(c.skips);
@@ -10442,6 +10663,7 @@ fn harvest_combinator(
         block,
         finishes,
         breaks,
+        frames,
         instance: instance_node(st_name, cls),
         skips,
         // a stamping combinator's rig namespaces one port record per copy
