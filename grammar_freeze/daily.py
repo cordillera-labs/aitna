@@ -70,7 +70,7 @@ def run(opts) -> int:
     started = time.monotonic()
     with open(os.path.join(store, "part.json"), "w") as fh:
         json.dump({"shard": whole}, fh)
-    # The slowest tier first: one model takes 1 h 51 min there, and the rest runs beside it.
+    # The slowest tier first, and the rest runs beside it.
     jobs = [(g, s) for g in reversed(BAKED) for s in small]
 
     def bake(job):
@@ -134,6 +134,8 @@ def report(opts) -> int:
             text = (tail[at:at + 6000] + "\n…\n" if at >= 0 else "") + tail[-2000:]
             details.append(f"<details><summary>{gate}</summary>\n\n```\n{text}\n```\n</details>")
     out = ["| gate | result | differences | stale pins | not compared |", "|---|---|---|---|---|", *rows, ""]
+    out += ["The reference does not review the motion of these models, because that takes too long (`corpus.NO_MOTION_REVIEW`): "
+            + ", ".join(f"`{corpus.slug(r).split('__')[-1]}`" for r in corpus.NO_MOTION_REVIEW) + ".", ""]
     if missing:
         out += ["NOT COMPARED in full. These programs are not green, whatever the table says:", ""]
         out += [f"- `{rel}`: {'; '.join(sorted(set(why)))[:600]}" for rel, why in sorted(missing.items())] + [""]

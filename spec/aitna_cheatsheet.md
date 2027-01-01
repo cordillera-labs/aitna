@@ -277,6 +277,7 @@ revolve   prof |> revolve(tau)                 lathes the profile about world +Z
 loft      loft(profA, profB)                   two profiles, joined by a STRAIGHT wall. BOTH filled
             Surfaces → capped Solid; two closed loops with at least one Path outline → uncapped tube; two OPEN Paths → an open SHEET
             (`thicken` for a panel). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
+            Filled sections in ONE plane have no volume (E-ARG): `quad(w, h)` lies flat, so `|> rotx(90°)` makes it a wall.
             `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band;
             `loft(railA, railB) |> thicken(0.02)` = a panel between two curves.
           loft([a, b, c, …])                   ONE SMOOTH surface THROUGH all sections, in list order (a `catmull` across them):
@@ -974,7 +975,11 @@ smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two solids — the join bul
                          Calls can have different `k`, and the form changes smoothly with each `k`.
                          For a merge of separate masses. A handle, a grip or a limb is ONE form along a
                          path: use `loft([a, b, c, …])` through its sections, or it gets lumps.
-bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
+bounds(s)                the exact box of a shape or a group, as a box Solid. Take its faces and edges:
+                         `let top = planar(normal: (0, 0, 1)) on bounds(rod)`. Use it to FIT another part. It is
+                         the shape as made, before an `attach` or a joint moves it. Where it has no exact answer (a cut, `∩` or `bevel` at the outermost place,
+                         a smooth `loft`, a `sweep` with `scale:` or `twist:`, a `bend` of more than a board or a
+                         rod along a path in one plane), it is an error that names the repair. To look at a size: `aitna measure`.
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
 
@@ -1273,7 +1278,8 @@ to land it on another part's face.
 
 **Where did it land? Ask, do not calculate.** `aitna measure FILE` prints the box of each part in the
 world (min, max, size, in metres), the joint that moves it, the part that it sits on, and the point and
-the normal of each seat. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
+the normal of each seat. `--from flag --to arm.tip` adds the distance between two parts and their nearest points, or how deep
+they are in each other. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
 `--json` is for a program. A param and the free value of a joint (`t`, or `arm.t` in an instance) both
 work in `--params`. The boxes come from the mesh.
 

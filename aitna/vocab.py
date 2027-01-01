@@ -507,7 +507,7 @@ SLOT_SORTS = {
     "move": "0:m 1:v", "scale": "0:m 1:w", "align": "0:m", "rotate": "0:m 1:n 2:v about:v",
     **{h: "0:m 1:n about:v" for h in ("rotx", "roty", "rotz")},
     "weld": "fillet:n", "fuse": "fillet:n", "smoothmin": "0:s 1:s k:n", "group": "0:g",
-    "sweep": "along:r", "fill": "0:r", "polygon": "0:l", "section": "0:s 1:f", "offset": "0:s 1:n distance:n",
+    "sweep": "along:r", "fill": "0:r", "polygon": "0:l", "section": "0:s 1:f", "bounds": "0:s", "offset": "0:s 1:n distance:n",
     "round": "0:s radius:n fillet:n", "bevel": "0:s radius:n fillet:n segments:n cuts:n",
     "point": "0:v", "segment": "0:v 1:v", "arc": "0:v center:v",
     "elbow": "from:v via:v to:v fillet:n", "frame": "0:v origin:v normal:v up:v",
@@ -1593,6 +1593,8 @@ INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which ha
                     "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
 RING_RADII = ("the inner radius of an `annulus` must be smaller than the outer one: write "
               "`annulus(inner, outer)`")
+FLAT_LOFT = ("every section of this `loft` lies in one plane, so the solid has no volume. Move or turn a "
+             "section out of that plane: `loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))`")
 ALPHA_OF_A_MARK = ("a Texture for `alpha:` wears a MARK away, and this target is not a flat mark. Here `alpha:` takes "
                    "a number")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "

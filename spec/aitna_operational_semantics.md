@@ -202,8 +202,8 @@ eval.rs), so the two spellings produce identical geometry trees, exactly. The
 words `origin` and `center` are pivot keywords in the `about:` slot, not
 bindings: `origin` = (0,0,0) (the explicit default; it silences `I-PIVOT`);
 `center` = the subject's own centroid AT APPLICATION TIME — the same
-AABB-centre measurement `subj @ center` makes (`_geo_centroid`, evaluator.py;
-`geom::geo_centroid`, geom.rs). Any other expression evaluates as a point
+AABB-centre measurement `subj @ center` makes (`_centre`, evaluator.py;
+`extent::centre`, extent.rs). Any other expression evaluates as a point
 (`_v3`: a Frame yields its origin).
 
 `rotate(θ, F)` with a Frame `F` rotates about the AXIS LINE `(F.origin,
@@ -377,6 +377,8 @@ loft a b : dimension by SORT: both Surface regions → Solid (capped); both Path
            a list that is not written out in the call (a name for one, `map(…)`),
            another named argument → E-ARG; a profile that is no Path
            and no Surface → E-SORT
+           Surface regions that all lie in one plane → E-ARG, because the solid has no volume: the
+           checker says so where the text shows the plane, and the build in each other case
            which point of `b` goes with which point of `a`: the section rule below
 loft [a, b] = loft a b
 loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → Solid{Edges};
@@ -535,7 +537,8 @@ surf.{seam_start,seam_end,rim_0,rim_1}          (revolve):   "      "
 
 — derived anchor (parameter-robust point/frame from a solid):
 s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguating point)
-  Realized at eval by MEASURING the Geo IR: `@ center` = bbox centroid, `@ axis` =
+  Realized at eval by MEASURING the Geo IR: `@ center` = the middle of the box that `bounds(s)` gives
+  (for a shape that `bounds` refuses, of limits that can be wider than the shape), `@ axis` =
   the generating axis (local +Z of a cyl/cone/prism/disc) pushed through the
   transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
   `rotor @ axis` keeps hinging through the rotor after a build param resizes/moves it,
@@ -962,9 +965,17 @@ weld g            : Group(Solid)          → Solid          (∪-fold; exact un
 weld g fillet:r   : Group(Solid)   → Solid    (fillet:r rounds seams via a
                     rolling-ball morphological closing — a true radius; each solid has a distance, so none is refused.
                     `k:` is E-ARG here. It is the smoothness of `smoothmin`, which is not a radius.)
-bounds g          : Group | shape         → Solid{Faces,Edges}   (AABB box; fit/extent handle)
+bounds g          : Group | shape         → Solid{Faces,Edges}   (the exact axis-aligned box, below)
 g @ center        : Group → Frame         (centroid pose — an animation pivot / anchor; also Solid @ center/axis)
 ```
+
+**`bounds s`** denotes the least box `[lo, hi]` with sides along the axes of the expression that holds `⟦s⟧`. With the
+support function `h(s, d) = sup { d·x : x ∈ ⟦s⟧ }`, `hi_i = h(s, e_i)` and `lo_i = −h(s, −e_i)`. The value is the node `box` with these
+corners, so its faces, edges and places are those of each other box. A kernel proves each of the six numbers from the exact
+curves, and never reads a mesh. Where it has no proof, `bounds` is an error that names the side. It never gives an
+estimate. Both kernels refuse the same shapes (`extent.rs`, `extent.py`). `bounds ∅ = ∅`. A shape with no thickness along
+an axis is an error, because a box is a Solid. The shape is the value of the expression, as for `@ center`: an
+instance is as its shape builds it, before a joint moves it, and an `attach` that comes later does not move the box.
 
 ### 3.7 Evaluation `@`
 

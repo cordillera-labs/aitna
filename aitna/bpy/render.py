@@ -3672,9 +3672,13 @@ def grain_advisories(objs, graph, src):
         me.calc_loop_triangles()
         tris = [tuple(t.vertices) for t in me.loop_triangles]
         pos = [tuple(v.co) for v in me.vertices]
-        a = me.attributes.get(R.TEX_ATTR)
-        at = [tuple(d.vector) for d in a.data] if a is not None else pos
-        found.append((o.name, GR.measure(pos, tris, [tuple(at[i] for i in t) for t in tris], wood[o.name][1])))
+        a = R._tex_attr(o)
+        if a is None:
+            tex = [tuple(pos[i] for i in t) for t in tris]
+        else:                                           # one value for each CORNER of a face, and not for each vertex
+            at = [tuple(d.vector) for d in a.data]
+            tex = [tuple(at[i] for i in t.loops) for t in me.loop_triangles]
+        found.append((o.name, GR.measure(pos, tris, tex, wood[o.name][1])))
     return GR.advisories(found, wood, src)
 
 

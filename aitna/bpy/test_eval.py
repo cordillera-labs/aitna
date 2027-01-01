@@ -5837,7 +5837,7 @@ def test_loft_through():
              "loft([annulus(1, 2), annulus(1, 2) |> move((0, 0, 1)), disc(1)])",
              "the first `loft` profile is a region with a hole"),
             ("a boolean of regions",
-             "loft([disc(1), quad(1) ∪ disc(0.6), disc(1)])",
+             "loft([disc(1), quad(1) ∪ disc(0.6), disc(1) |> move((0, 0, 1))])",
              "the second `loft` profile has no exact outline"),
             ("a radius that is too large",
              "loft([disc(1), quad(1, 0.3) |> round(0.2), disc(1)])", "does not fit"),
@@ -5915,8 +5915,8 @@ def test_loft_sections():
     ok("loft sections: `round(0)` keeps the corners",
        all(C.piece_length(p) == 0 for p in sec("quad(1) |> round(0)")[0][::2]))
     ok("loft sections: a disc has no corner to round",
-       IR.geo_to_json(_loft_value("loft([disc(1) |> round(0.1), disc(1), disc(1)])"))["curves"]
-       == IR.geo_to_json(_loft_value("loft([disc(1), disc(1), disc(1)])"))["curves"])
+       IR.geo_to_json(_loft_value("loft([disc(1) |> round(0.1), disc(1) |> move((0, 0, 1)), disc(1)])"))["curves"]
+       == IR.geo_to_json(_loft_value("loft([disc(1), disc(1) |> move((0, 0, 1)), disc(1)])"))["curves"])
 
     # a square, a circle, a square: the circle starts at 225 degrees, by the closed form,
     # and that is the duct with the circle turned by hand
@@ -7011,9 +7011,9 @@ def test_fuzz_audits():
         _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
     ok("fuzz: a new option and a new statement word are faults until a program has them",
        {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
-    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    _, faults = _fc.audit(["a = shape {\n  part p = skin(cube(1))\n}"])
     ok("fuzz: an exclusion of a word that a program uses is a fault",
-       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
+       "`EXCLUDED` has `skin`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")
@@ -8588,7 +8588,22 @@ def test_annulus_inside_out():
         ok(f"annulus(0.2, {w})", any("E-ARG" in s for s in got) == bad, str(got))
 
 
+def test_flat_loft():
+    """A loft of filled sections in one plane is E-ARG in the build, where the text does not show the
+    plane (AF-521). `rust/aitna-core/tests/flat_loft.rs` holds the same table."""
+    for e, bad in (("loft(quad(1, 1), quad(1, 1) |> move((0, 1, w)))", True),
+                   ("loft(quad(1, 1) |> rotx(1), quad(2, 1) |> rotx(1))", True),
+                   ("loft([disc(1) ∖ disc(0.5), disc(0.5), quad(0.1, 0.1)] )", True),
+                   ("loft(quad(1, 1), quad(1, 1) |> rotx(0.5))", False),
+                   ("loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))", False),
+                   ("loft(circle(1), circle(0.5))", False)):
+        nodes = parse(f"a = shape {{ param w: distance in 0..1 = 0\n part r = {e} }}")
+        got = IR.compile_ir(nodes[-1], {}, program=nodes).skips
+        ok(f"flat loft: {e}", any("lies in one plane" in s for s in got) == bad, str(got))
+
+
 CASES = (
+    test_flat_loft,
     test_annulus_inside_out,
     test_mark_of_an_empty_shape,
     test_bounds_of_a_turned_part,

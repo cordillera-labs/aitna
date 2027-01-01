@@ -1056,7 +1056,7 @@ def _profile_extent(ev, prof):
     pch = surface_chart(ev, prof)
     if pch.charted and (pch.E_u or pch.E_v):
         return pch.E_u, pch.E_v
-    bb = ev._geo_aabb(prof)
+    bb = ev._place_box(prof)
     if bb is None:
         return None
     (x0, y0, z0), (x1, y1, z1) = bb
@@ -1272,7 +1272,7 @@ def _planar_on_solid(ev, host, N):
     # `cap on X at:start|end` front door (a chart from the profile — see `_cap_on_solid`).
     # Here `planar` uses the bbox face — fine for an axis-aligned host; for a rail-posed /
     # tapered / rotated end where the bbox mis-centres it, use `cap`.
-    bb = ev._geo_aabb(base, True)
+    bb = ev._place_box(base)
     if bb is None:
         return _uncharted("planar host has no measurable extent")
     (x0, y0, z0), (x1, y1, z1) = bb
@@ -2093,7 +2093,7 @@ def _meridian_box(ev, prof):
     """Two opposite corners (r, z) of the bounds of a revolve profile that has not one
     outline, such as a region with a hole. The profile lies in a half-plane of the Z axis,
     so the least and the largest |x| and |y| belong to the least and the largest radius."""
-    bb = ev._geo_aabb(prof)
+    bb = ev._place_box(prof)
     if not bb:
         return []
     (x0, y0, z0), (x1, y1, z1) = bb
@@ -2107,7 +2107,7 @@ def _meridian_pts(ev, prof):
     pts = _meridian_outline(ev, prof)
     if pts:
         return pts
-    bb = ev._geo_aabb(prof)
+    bb = ev._place_box(prof)
     if bb:
         (x0, _, z0), (x1, _, z1) = bb
         return [(max(abs(x0), abs(x1)), z0), (max(abs(x0), abs(x1)), z1)]

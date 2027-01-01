@@ -733,7 +733,13 @@ def piece_linear_range(pc, n, offset=0.0):
     def f(t):
         return _dot(n, piece_point(pc, t)) + offset
 
-    cands = [0.0, 1.0]
+    vals = [f(t) for t in [0.0, 1.0] + piece_stationary(pc, n)]
+    return (min(vals), max(vals))
+
+
+def piece_stationary(pc, n):
+    """The `t` inside `(0, 1)` where `n·p(t)` is stationary."""
+    cands = []
     if isinstance(pc, G.Arc):
         # f(θ) = n·c + radius·((n·u)·cos θ + (n·v)·sin θ) = C + R·cos(θ − φ)
         cu = pc.radius * _dot(n, pc.u)
@@ -742,7 +748,11 @@ def piece_linear_range(pc, n, offset=0.0):
             phi = fmath.atan2(cv, cu)
             span = pc.a1 - pc.a0
             if span != 0.0:
-                for kk in range(-2, 3):
+                # each turn that the piece has. More than eight turns only repeat the points
+                turn = 2.0 * math.pi
+                first = math.floor((min(pc.a0, pc.a1) - phi) / turn) - 1
+                last = min(math.ceil((max(pc.a0, pc.a1) - phi) / turn), first + 9)
+                for kk in range(first, last + 1):
                     for base in (phi, phi + math.pi):
                         th = base + kk * 2.0 * math.pi
                         tt = (th - pc.a0) / span
@@ -762,8 +772,7 @@ def piece_linear_range(pc, n, offset=0.0):
         c2 = 2.0 * _dot(n, pc.c2)
         c3 = 3.0 * _dot(n, pc.c3)
         cands.extend(_quadratic_roots_in_unit(c3, c2, c1))
-    vals = [f(t) for t in cands]
-    return (min(vals), max(vals))
+    return cands
 
 
 def _quadratic_roots_in_unit(a, b, c):

@@ -32,6 +32,8 @@ shelf = shape {
 - **For a program that reads the answer, add `--json`.** `aitna check --json` gives one line for each file, and it always ends with 0: read the `diags`.
 - The review always writes JSON. The list `advisories` has a `code`, the `parts` and a message with the repair. An empty list is a clean model.
 - **`aitna measure` answers in metres, in the frame of the world.** `--part planks` prints one part only, and `--part arm.tip` a part of an instance.
+- `aitna measure --from flag --to arm` prints how far two parts are from each other and the two nearest points, or how deep they are in
+  each other.
 - `aitna measure --params '{"lift": 0.2}'` measures at a pose. It also takes the value of a joint: `"t"`, or `"arm.t"` in an instance.
 - The boxes of `measure` come from the mesh, so a round part is a little smaller there than its exact shape. The place of a seat is exact.
 - `--params '{"boards": 5}'` gives other values to the knobs, in the review, in `measure` and in the export.

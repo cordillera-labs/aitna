@@ -36,7 +36,8 @@ class Mat4:
     order); a product with an inexact matrix is inexact (`x` and `ops` are
     None) and computes in f64."""
 
-    __slots__ = ("m", "x", "ops")
+    # `undo` is a cache of `extent._undo`: the inverse, which costs 16 exact divisions.
+    __slots__ = ("m", "x", "ops", "undo")
 
     def __init__(self, m=None, x=None, ops=None):
         if m is None:
@@ -60,6 +61,7 @@ class Mat4:
         self.m = m
         self.x = x
         self.ops = ops
+        self.undo = None
 
     @staticmethod
     def _exact(x, ops) -> "Mat4":

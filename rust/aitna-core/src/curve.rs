@@ -23,6 +23,7 @@
 //! every kind is closed under an affine map.
 
 use crate::geo::{Curve, Geo, Piece};
+use aitna_measure::bounds;
 use aitna_measure::curve as measure;
 pub(crate) use aitna_measure::curve::gl5;
 use crate::mat4::{DirLaw, Mat4, Vec3};
@@ -570,100 +571,16 @@ pub fn pullback(mat: &Mat4, n: Vec3) -> (Vec3, f64) {
     (n_local, offset)
 }
 
-/// `(min, max)` of the linear functional `f(p) = n·p + offset` over ONE
-/// piece, with `n` already in the piece's OWN frame (see [`pullback`]) —
-/// exactly.
-///
-/// Every extent this phase reads is of this form: a revolve meridian's
-/// radius is `n = the profile half-plane's radial direction`, its height is
-/// `n = ẑ`. The functional composed with the piece is a trigonometric
-/// polynomial (`Arc`) or an ordinary polynomial of degree ≤ 3 (the rest), so
-/// its stationary points are the roots of a closed form — no sampling, no
-/// scan.
+/// The least and the greatest `n·p + offset` on one piece, with `n` in the frame of the piece
+/// ([`pullback`]): [`bounds::piece_range`].
 pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
-    let f = |t: f64| dot(n, piece_point(pc, t)) + offset;
-    let mut cands = vec![0.0_f64, 1.0_f64];
-    match pc {
-        Piece::Arc { radius, a0, a1, u, v, .. } => {
-            // f(θ) = n·c + radius·((n·u)·cos θ + (n·v)·sin θ) = C + R·cos(θ − φ)
-            let cu = radius * dot(n, *u);
-            let cv = radius * dot(n, *v);
-            if !(cu == 0.0 && cv == 0.0) {
-                let phi = libm::atan2(cv, cu);
-                let span = a1 - a0;
-                if span != 0.0 {
-                    for kk in -2..=2 {
-                        for base in [phi, phi + std::f64::consts::PI] {
-                            let th = base + (kk as f64) * 2.0 * std::f64::consts::PI;
-                            let tt = (th - a0) / span;
-                            if 0.0 < tt && tt < 1.0 {
-                                cands.push(tt);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            // f(t) is quadratic: f′(t) = 2·(A·n + (B·n)·t)
-            let a = dot(n, sub(*p1, *p0));
-            let b = dot(
-                n,
-                [
-                    p2[0] - 2.0 * p1[0] + p0[0],
-                    p2[1] - 2.0 * p1[1] + p0[1],
-                    p2[2] - 2.0 * p1[2] + p0[2],
-                ],
-            );
-            if b != 0.0 {
-                let tt = -a / b;
-                if 0.0 < tt && tt < 1.0 {
-                    cands.push(tt);
-                }
-            }
-        }
-        Piece::Cubic { c1, c2, c3, .. } => {
-            // f′(t) = (n·c1) + 2·(n·c2)·t + 3·(n·c3)·t²
-            let cc1 = dot(n, *c1);
-            let cc2 = 2.0 * dot(n, *c2);
-            let cc3 = 3.0 * dot(n, *c3);
-            cands.extend(quadratic_roots_in_unit(cc3, cc2, cc1));
-        }
-        Piece::Line { .. } => {}
-    }
-    let vals: Vec<f64> = cands.into_iter().map(f).collect();
-    let lo = vals.iter().cloned().fold(f64::INFINITY, f64::min);
-    let hi = vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    (lo, hi)
+    let (lo, hi) = bounds::piece_range(&pc.into(), n);
+    (lo + offset, hi + offset)
 }
 
-/// Roots of `a·t² + b·t + c` that lie strictly inside `(0, 1)`, in a fixed
-/// order. A zero leading coefficient degrades to the linear case exactly.
-fn quadratic_roots_in_unit(a: f64, b: f64, c: f64) -> Vec<f64> {
-    let mut out = Vec::new();
-    if a == 0.0 {
-        if b != 0.0 {
-            out.push(-c / b);
-        }
-    } else {
-        let disc = b * b - 4.0 * a * c;
-        if disc >= 0.0 {
-            let sq = disc.sqrt();
-            // the numerically stable pair (avoids cancellation on one root)
-            let q = if b != 0.0 {
-                -0.5 * (b + sq.copysign(b))
-            } else {
-                -0.5 * sq
-            };
-            if q != 0.0 {
-                out.push(q / a);
-                out.push(c / q);
-            } else {
-                out.push(0.0);
-            }
-        }
-    }
-    out.into_iter().filter(|&t| 0.0 < t && t < 1.0).collect()
+/// [`bounds::stationary`].
+pub fn piece_stationary(pc: &Piece, n: Vec3) -> Vec<f64> {
+    bounds::stationary(&pc.into(), n)
 }
 
 /// `(min, max)` of `n·p` over a whole piece list under its carried transform,

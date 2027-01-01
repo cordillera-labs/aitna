@@ -8021,9 +8021,32 @@ sc = shape {
         FAIL.append(f"tex-space raised {type(exc).__name__}: {exc}")
 
 
+def test_empty_cut():
+    """A boolean between two texture spaces that leaves no face gives an empty mesh and no error, in each operation
+    (`eval/programs/empty_boolean_probe`, AF-506)."""
+    import bpy as _bpy
+    from mathutils import Matrix
+
+    def cube(x=0.0, turn=0.0):
+        _bpy.ops.mesh.primitive_cube_add(size=1)
+        o = _bpy.context.active_object
+        Rz._ensure_tex(o)                # the texture space of the cube before its move
+        o.data.transform(Matrix.Translation((x, 0, 0)) @ Matrix.Rotation(turn, 4, "Z"))
+        return o
+    empty = lambda: Rz._boolean(cube(), cube(5), "intersect")
+    for name, make in (("apart", empty), ("empty cut by x", lambda: Rz._boolean(empty(), cube(0, 0.3), "diff")),
+                       ("empty in x", lambda: Rz._boolean(empty(), cube(0, 0.3), "intersect"))):
+        try:
+            me = make().data
+            good = not len(me.polygons) and Rz._MAP_ATTR not in me.attributes
+            (PASS if good else FAIL).append(f"empty boolean, {name}: {len(me.polygons)} faces")
+        except Exception as exc:
+            FAIL.append(f"empty boolean, {name}: {type(exc).__name__}: {exc}")
+
+
 def test_grain_across():
     """W-GRAIN-ACROSS on built parts: a copy and an instance carry their grain, a plain turn does not,
-    and the pieces of a `fracture` are one block. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
+    the pieces of a `fracture` are one block, and each foot of a part has its own grain. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
     from aitna.bpy import evaluator as E
     src = """
 import std "materials" as mat
@@ -8040,7 +8063,10 @@ t = shape {
   part star = radial(count: 5, radius: 0.4, at: (2, 0, 0)) of { bar }
   part stood = plank() |> roty(90°) |> move((0, 0, 1))
   part shards = weld((cube((0.5, 0.4, 0.03)) |> fracture(dist: grid, nx: 8, ny: 1, nz: 1, gap: 0.002))) |> move((0, -1, 0))
+  let post: Solid = cyl(0.03, 0.1)
+  part feet = weld(post |> move((-1, 2, 0)), post |> move((1, 2, 0)), post |> move((-1, 3, 0)), post |> move((1, 3, 0))) ∖ box((-2, 1, 0.03), (2, 4, 0.2))
   finish [along, turned, star, shards] with: mat.oak
+  finish feet with: mat.oak(mat.along_z)
 }
 """
     try:
@@ -8202,6 +8228,7 @@ def main():
     test_grain_of_a_copy()
     test_grain_of_a_bend()
     test_boolean_texture_space()
+    test_empty_cut()
     test_grain_across()
     test_scale_lengths()
     test_made_selector()

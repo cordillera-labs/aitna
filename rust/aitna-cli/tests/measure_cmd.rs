@@ -139,8 +139,49 @@ fn a_part_with_no_mesh_has_a_row_that_says_so() {
 fn the_help_is_its_own_and_names_each_option() {
     let (code, out, err) = run(MODEL, &["--help"]);
     assert_eq!((code, err.as_str()), (0, ""));
-    for word in ["--part", "--params", "--json", "examples:", "metres"] {
+    for word in ["--part", "--from", "--params", "--json", "examples:", "metres"] {
         assert!(out.contains(word), "{word}: {out}");
     }
     assert!(!out.contains("aitna review"), "{out}");
+}
+
+/// Each distance follows from the boxes of the model and from Pythagoras.
+#[test]
+fn two_parts_have_a_distance_a_touch_or_a_depth() {
+    const TWO: &str = "two = shape {
+  param x: distance in 0..9 = 4
+  part host = box((0, 0, 0), (1, 1, 1))
+  part peg = box((x, 4, 0.2), (x + 1, 5, 0.4))
+  part lid = box((0, 0, 1), (1, 1, 1.5))
+  part core = box((0.3, 0.3, 0.3), (0.5, 0.5, 0.5))
+  part pin = box((0.4, 0.4, 0.97), (0.6, 0.6, 3))
+  part ball = sphere(1) |> move((0, 0, -3))
+  part line = segment((0, 0, 0), (0, 0, 1))
+}
+";
+    let ask = |from: &str, to: &str| run(TWO, &["--from", from, "--to", to]);
+    let last = |from: &str, to: &str| ask(from, to).1.lines().last().unwrap().to_string();
+    assert!(last("host", "peg").starts_with("`host` and `peg` are 4.2426 apart, from 1.0000 1.0000 "), "{}", last("host", "peg"));
+    assert!(last("host", "lid").starts_with("`host` and `lid` touch at "), "{}", last("host", "lid"));
+    // the whole of `core` is inside: its deepest point is its corner, 0.3 from three walls, and then its wall at 0.5
+    assert!(last("core", "host").starts_with("`core` and `host` pass through each other, 0.50"), "{}", last("core", "host"));
+    assert_eq!(last("pin", "host"), "`pin` and `host` pass through each other, 0.0300 deep");
+    let (_, out, _) = run(TWO, &["--json", "--from", "host", "--to", "peg", "--params", r#"{"x": 1}"#]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!((v["between"]["gap"].as_f64().unwrap() - 3.0).abs() < 1e-12 && v["between"]["depth"].is_null(), "{out}");
+    assert_eq!(v["parts"].as_array().unwrap().len(), 2, "{out}");
+    let (_, out, _) = run(TWO, &["--json", "--from", "ball", "--to", "host"]);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert!((v["between"]["gap"].as_f64().unwrap() - 2.0).abs() < 1e-9, "{out}");
+
+    for (from, to, why) in [
+        ("hst", "peg", "no part has the name `hst`; did you mean `host`?"),
+        ("host", "host", "both name the part `host`"),
+        ("host", "line", "`line` has no mesh, so it has no distance to a part"),
+    ] {
+        let (code, out, err) = ask(from, to);
+        assert!(code == 1 && out.is_empty() && err.contains(why), "{from} {to}: {err}{out}");
+    }
+    let (code, _, err) = run(TWO, &["--from", "host"]);
+    assert!(code == 2 && err.contains("--from needs --to"), "{err}");
 }

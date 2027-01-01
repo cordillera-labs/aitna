@@ -2,7 +2,7 @@
 # shorter: write the page, then run `python3 tools/docs/check.py --update`.
 
 # heads
-bounds
+
 
 # codes
 

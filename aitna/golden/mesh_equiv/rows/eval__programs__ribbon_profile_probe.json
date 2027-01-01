@@ -1,8 +1,8 @@
 {
-  "baked": "c7061816f3d9cc05:7e0f27229c669ee61af981b88cae85390cb187d2bea89399b728b44accc11597",
+  "baked": "59da61ef1ac2e671:7e0f27229c669ee61af981b88cae85390cb187d2bea89399b728b44accc11597",
   "in": [
     "assets"
   ],
-  "input_hash": "c7061816f3d9cc05:7e0f27229c669ee61af981b88cae85390cb187d2bea89399b728b44accc11597",
+  "input_hash": "7e0f27229c669ee61af981b88cae85390cb187d2bea89399b728b44accc11597",
   "rel": "aitna/eval/programs/ribbon_profile_probe.aitna"
 }

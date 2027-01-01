@@ -487,6 +487,12 @@ export const LANGUAGE_PAGES = [
   "also": "bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend"
  },
  {
+  "name": "shapes/box-of-a-shape",
+  "title": "The box of a shape",
+  "summary": "`bounds(s)` is the smallest box round a shape: use its faces, its edges and its places to fit another part.",
+  "also": "bounds, bounding box, size of a part, extent, dimensions, width, height, how big, fit around, crate, tray, case, packaging, AABB, envelope, measure a shape"
+ },
+ {
   "name": "shapes/cut-with-a-plane",
   "title": "Cut with a plane",
   "summary": "Slice a solid with a half space, or take its flat cross section.",

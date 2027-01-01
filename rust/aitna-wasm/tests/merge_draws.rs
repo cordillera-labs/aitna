@@ -518,7 +518,7 @@ fn a_machine_of_copies_moves_the_same_way() {
 #[test]
 #[ignore = "two large models: the daily run takes them"]
 fn large_programs_move_the_same_way() {
-    for (file, draws) in [("hexapod", [[154, 149], [154, 128]]), ("iris_hatch", [[76, 76], [76, 62]])] {
+    for (file, draws) in [("hexapod", [[160, 155], [160, 128]]), ("iris_hatch", [[76, 76], [76, 62]])] {
         let path = format!("{}/../../aitna/eval/programs/{file}.aitna", env!("CARGO_MANIFEST_DIR"));
         let (_, [parts, all]) = laws(&std::fs::read_to_string(&path).unwrap(), &path, None);
         assert_eq!([parts.draws, all.draws], draws, "{file}");
