@@ -1,0 +1,13 @@
+# Links of a chain that a clock carries round a loop: `mod` brings each link back to the start, and turns each second one.
+link = shape {
+  param phase: ratio in 0..1 = 0
+  param weave: angle in 0..2 = 0
+  let loop_path: Path = circle(0.3)
+  part body = cube((0.03, 0.02, 0.08)) |> rotz(weave)
+  joint ride = travel body to: loop_path -> t = phase
+}
+chain_on_clock_probe = shape {
+  param drive: ratio in 0..1 = 0.05
+  part links = map(count: 6) of { i: index -> link(phase: mod(drive + i / 6, 1), weave: mod(i, 2) * (pi / 2)) }
+  animate drive loop period: 4
+}

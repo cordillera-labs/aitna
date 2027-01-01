@@ -65,3 +65,28 @@ fn a_layout_of_no_copies_makes_no_part() {
     let made = parts("no_copies_on_face_probe");
     assert_eq!(made.keys().collect::<Vec<_>>(), ["p"], "AF-459");
 }
+
+/// The least and the greatest corner of the box round a part.
+fn bounds(m: &Mesh) -> [[f64; 3]; 2] {
+    [f64::min as fn(f64, f64) -> f64, f64::max].map(|pick| [0, 1, 2].map(|k| m.pos.iter().map(|p| p[k]).reduce(pick).unwrap()))
+}
+
+#[test]
+fn a_mounted_part_is_where_geometry_puts_it() {
+    // each kind stands with its own foot on the drum, whose top is at 0.1
+    let made = parts("two_kinds_on_a_ring_probe");
+    let pads: Vec<_> = made.iter().filter(|(name, _)| name.starts_with("pads")).collect();
+    assert_eq!(pads.len(), 4, "{:?}", made.keys());
+    for (name, pad) in pads {
+        assert!((bounds(pad)[0][2] - 0.1).abs() < 1e-6, "{name}: {:?}", bounds(pad));
+    }
+    // a turn about its own middle leaves the middle of a box in its place
+    let still = bounds(&parts("turn_about_own_middle_probe")["still"]);
+    for (k, want) in [0.1, 0.05, 0.05].into_iter().enumerate() {
+        let got = (still[0][k] + still[1][k]) / 2.0;
+        assert!((got - want).abs() < 1e-6, "axis {k}: the middle is at {got}, want {want}");
+    }
+    // the pipe has a mirror plane at x = 0, and its middle and the housing are in that plane
+    let housing = bounds(&parts("mount_on_elbow_probe")["housing"]);
+    assert!((housing[0][0] + housing[1][0]).abs() < 1e-6, "{housing:?}");
+}

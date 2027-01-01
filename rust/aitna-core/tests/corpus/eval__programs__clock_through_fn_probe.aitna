@@ -1,0 +1,22 @@
+# Copies that each aim by ONE clock and by their own place. Two joints and a colour read the same long `fn`, so equal calls keep
+# one result, and it must be the one of this copy and of the clock of now.
+dish = shape {
+  param sun: angle in -1..1 = 0
+  param place_in_row: index in 0..8 = 0
+  let far: Scalar = 1 + place_in_row / 4
+  fn aim(a: angle): Vec = (cos(a) * cos(0.6) - far / sqrt(1 + far * far), sin(a) + 0.1 * place_in_row, sin(0.6) * cos(a) + 1 / sqrt(1 + far * far))
+  fn bearing(a: angle): angle = atan2(aim(a).y, 1 + aim(a).x * aim(a).x + 0.25 * aim(a).z * aim(a).z)
+  part post = cube((0.04, 0.04, 0.2)) |> move((0, 0, 0.1))
+  part yoke = cube((0.06, 0.1, 0.03)) |> move((0, 0, 0.22))
+  part mirror_plate = cube((0.01, 0.16, 0.12)) |> move((0, 0, 0.3))
+  joint turn = hinge yoke to: (axis((0, 0, 1))) -> yaw = bearing(sun)
+  joint nod = hinge mirror_plate on turn to: (axis(segment((0, -0.1, 0.24), (0, 0.1, 0.24)))) -> pitch = bearing(sun) / 2
+  finish post with: material(base_colour: (0.2 + 0.1 * place_in_row, 0.4, 0.5), roughness: 0.5)
+  finish mirror_plate with: material(base_colour: (0.5, 0.5 + 0.2 * bearing(sun), 0.5), roughness: 0.2)
+}
+clock_through_fn_probe = shape {
+  param drive: angle in -1..1 = 0.3
+  part field = map(count: 3) of { i: index -> dish(sun: drive, place_in_row: i) |> move((0.4 * i, 0, 0)) }
+  finish (planar(normal: (0, 0, 1)) on field.yoke) with: material(base_colour: (0.8, 0.3, 0.1))
+  animate drive pingpong period: 3
+}

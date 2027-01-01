@@ -1,8 +1,0 @@
-{
-  "baked": "1953c5f3b9737ec9:0450d10833759f13b78aa9965516adc3d92df535c4d922e8fdd2e54bdb80d1ae",
-  "in": [
-    "assets"
-  ],
-  "input_hash": "0450d10833759f13b78aa9965516adc3d92df535c4d922e8fdd2e54bdb80d1ae",
-  "rel": "aitna/eval/programs/gondola_line.aitna"
-}

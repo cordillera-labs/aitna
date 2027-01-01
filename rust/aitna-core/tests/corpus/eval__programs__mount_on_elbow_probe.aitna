@@ -1,0 +1,7 @@
+# A housing sits at the middle of an `elbow` path, square to the pipe.
+mount_on_elbow_probe = shape {
+  let spine: Path = elbow(from: (-0.3, 0, 0.4), via: (0, 0, 0), to: (0.3, 0, 0.4))
+  part pipe = sweep(disc(0.02)) along spine
+  part housing = cube((0.08, 0.08, 0.1))
+  attach housing to: (spine @ 0.5)
+}

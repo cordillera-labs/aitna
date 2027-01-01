@@ -1,0 +1,12 @@
+# A cap sits on the port of a part that moves INSIDE an imported instance, so it rides the piston and not the sleeve.
+import "../../assets/lib/piston_ram" as pr
+port_on_moving_part_probe = shape {
+  param drive: ratio in 0..1 = 0.25
+  part floor_plate = box((-0.3, -0.2, -0.02), (0.6, 0.2, 0))
+  part ram = pr.strut(reach: drive)
+  part more_rams = map(count: 2) of { k: index -> pr.strut(reach: drive) |> move((0.2 * (k + 1), 0, 0)) }
+  part cap = cyl(0.05, 0.01)
+  attach ram to: ((planar(normal: (0, 0, 1)) on floor_plate) @ (25%, 50%)) by: ram.foot
+  attach cap to: ram.pad
+  animate drive pingpong period: 3
+}
