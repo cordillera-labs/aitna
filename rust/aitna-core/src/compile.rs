@@ -6806,7 +6806,7 @@ const NO_DECAL_FACE: &str = "E-CAP: a decal needs a flat face or the round wall 
 /// `_unposed`: the geometry of a part in the frame of its copy, before `frame` places it.
 fn unposed(part: &PartNode, frame: &Mat4) -> Option<Geo> {
     let mut geo = crate::geo::decode(&part.geo).ok()?;
-    crate::realize::attach_curves(&mut geo, &part.curves);
+    crate::geo::attach_curves(&mut geo, &part.curves);
     let (mut g, mut mat) = (&geo, Mat4::IDENT);
     loop {
         if mat.m.iter().zip(&frame.m).all(|(a, b)| (a - b).abs() <= 1e-12) {
