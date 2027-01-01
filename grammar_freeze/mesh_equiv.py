@@ -489,6 +489,10 @@ for _m in ("closed", "euler"):
     KNOWN_DIVERGENCES[
         ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
     ] = _STICKER_W1
+    KNOWN_DIVERGENCES[('aitna/eval/programs/sticker_marks.aitna', 'globe', _m)] = (
+        "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
+        "open at this angle, and euler 3. With the triangle turned by 7° its mesh is closed. The "
+        "port's mesh is closed, and volume, aabb and probe_dist agree")
 # desk_fan (2027-01-01): see TECH_DEBT, "Blender leaves the blades of `desk_fan` open".
 for _m in ("closed", "volume"):
     KNOWN_DIVERGENCES[('aitna/eval/programs/desk_fan.aitna', 'head__blades', _m)] = (
