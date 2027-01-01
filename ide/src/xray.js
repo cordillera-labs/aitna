@@ -176,10 +176,10 @@ function affine(rows) {
  * The map from the position to the texture space of a CUT FACE: a pattern is a function of
  * the texture space, so this map puts it on a face inside the part.
  *
- * The kernel gives a face that a boolean makes the coordinates of the part itself, also when
- * the bodies of the part have maps of their own (a row of turned teeth). The x-ray does the
- * same, so it shows the face that the boolean makes. A mesh that several copies share stands
- * in a frame of its own; then all its corners agree on one map, and that is the map.
+ * A boolean gives each flat face of a cut the map that lies beside the greatest length of its
+ * rim. When all corners agree on one map, that is the map. When the bodies of the part have maps
+ * of their own (a block with turned pins), the x-ray takes the coordinates of the part itself: it
+ * has no rim to measure. The two agree where the body that no combinator moved has the longest rim.
  */
 export function textureMap(geometry) {
   const matrix = new THREE.Matrix4();
