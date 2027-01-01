@@ -1,0 +1,7 @@
+# `clamp` of an ease holds its value and `remap` stretches it: the arm swings, and rests for a while at both ends.
+held_ease_probe = shape {
+  part base = cube((0.2, 0.2, 0.04))
+  part arm = box((0, -0.02, 0.03), (0.3, 0.02, 0.05))
+  joint swing = hinge arm to: (axis((0, 0, 1))) -> q: angle in 0..1 rest: 0
+  animate swing pingpong period: 4 ease: clamp(remap(sine.inOut, -0.1, 1.1), 0, 1)
+}

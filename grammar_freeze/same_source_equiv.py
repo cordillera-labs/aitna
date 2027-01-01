@@ -274,6 +274,10 @@ def enc_ast(n):
         return ('animate', n.name, enc_ast(getattr(n, 'domain', None)), (n.mode or ''),
                 enc_ast(getattr(n, 'period', None)), enc_ast(getattr(n, 'rate', None)),
                 _ease(getattr(n, 'ease', None)), n.clip)
+    if T == 'SequenceStmt':
+        return ('sequence', n.name, tuple(n.steps))
+    if T == 'RangesetStmt':
+        return ('rangeset', n.name, tuple((a.name, enc_ast(a.over), enc_ast(a.value)) for a in n.axes))
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
     if T == 'BreakStmt':
@@ -358,6 +362,10 @@ def enc_peg(t):
     if tag == 'animate':
         return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]),
                 t[7] if len(t) > 7 else '')
+    if tag == 'sequence':
+        return t
+    if tag == 'rangeset':
+        return ('rangeset', t[1], tuple((n, enc_peg(o), enc_peg(v)) for n, o, v in t[2]))
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'break':
@@ -506,6 +514,10 @@ def enc_rust(j):
         return ('animate', v['name'], enc_rust(v.get('domain')), (v.get('mode') or ''),
                 enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')),
                 (v.get('clip') or {}).get('name', ''))
+    if tag == 'Sequence':
+        return ('sequence', v['name'], tuple(s['name'] for s in v['steps']))
+    if tag == 'Rangeset':
+        return ('rangeset', v['name'], tuple((a['name'], enc_rust(a['over']), enc_rust(a['value'])) for a in v['axes']))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
     if tag == 'Break':

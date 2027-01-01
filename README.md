@@ -201,7 +201,7 @@ The fix is the longer rod. With `0.18`, the same command prints nothing.
 
 * `standard`, the default, checks a still model: coincident faces that would flicker, and parts that touch nothing.
 * `animation` adds overlaps between parts at rest, and the declared motion: no part moves through another along its path.
-* `mechanism` adds the reachable configuration space: it samples the joints over their full domains,
+* `mechanism` adds the reachable configuration space: it samples the joints over their full domains (or over the sets that the program states with `rangeset`),
   together and at their ends, also where no animation goes.
 
 Contact is legal at every tier. Only a part inside another part is unphysical. The motion tiers sample poses, and
@@ -267,6 +267,9 @@ aitna check aitna/assets/lib/ball_socket.aitna
 # Find parts that pass through each other along the animation (JSON)
 aitna review --tier=animation aitna/assets/lib/ball_socket.aitna
 
+# Print where each part is, what moves it, and where each `attach` put it
+aitna measure aitna/assets/lib/ball_socket.aitna
+
 # Export a specific variant via parameter overrides
 aitna export glb aitna/eval/programs/control_console.aitna --params '{"desk_width":1.3}' -o console.glb
 
@@ -291,7 +294,7 @@ aitna export glb aitna/eval/programs/tower_crane.aitna --keys 48 -o tower_crane.
 
 ## What's Here
 
-* `rust/` — Pure-Rust workspace (`aitna-core`, `aitna-cli`, `aitna-wasm`) with native GLB exporter and procedural texture baker
+* `rust/` — Pure-Rust workspace (`aitna-core`, `aitna-measure`, `aitna-cli`, `aitna-wasm`) with native GLB exporter and procedural texture baker
 * `ide/` — Static browser studio (`aitna-wasm`) with live `Variants` + `LOCK IN` workflow
 * `docs/language/` — The language, one small page for each subject, with a picture and a program to copy. Start at its [index](docs/language/index.md)
 * `spec/` — Normative language specification, operational semantics, IR contract, and agent-facing [`aitna_cheatsheet.md`](spec/aitna_cheatsheet.md)

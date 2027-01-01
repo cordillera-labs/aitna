@@ -249,10 +249,11 @@ fn lower_stmt(s: &mut Stmt, bad: &mut Vec<Refusal>) {
                 None => {}
             }
         }
+        StmtKind::Rangeset { axes, .. } => axes.iter_mut().flat_map(crate::ast::RangesetAxis::exprs_mut).for_each(each),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             domain.iter_mut().chain(period).chain(rate).chain(ease).for_each(each);
         }
-        StmtKind::Import { .. } => {}
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } => {}
         StmtKind::Shape { body, .. } => body.iter_mut().for_each(|s| lower_stmt(s, bad)),
     }
 }

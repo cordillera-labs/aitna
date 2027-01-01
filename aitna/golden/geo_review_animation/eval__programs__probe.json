@@ -75,24 +75,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "cone_vents",
-        "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "dish",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dish",
-        "sensor_studs"
       ],
       "suppressed": false
     },
@@ -109,14 +93,6 @@
       "parts": [
         "nose_cone",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "nose_cone",
-        "sensor_studs"
       ],
       "suppressed": false
     },

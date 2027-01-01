@@ -37,10 +37,10 @@ if __name__ == "__main__":
     Path(out).mkdir(parents=True, exist_ok=True)
     files = [export(cli, size, out) for size in ("auto", "512")]
     subprocess.run([sys.executable, "packaging/validate-glb.py", *files], check=True)
-    auto, limited = map(widths, files)
-    assert auto and limited, (auto, limited)
+    auto, exact = map(widths, files)
+    assert auto and exact, (auto, exact)
     # a solid atlas per material: between `atlas::MIN_PX` and `texbake::FINE_MAX_PX`
     assert all(256 <= px <= 4096 for px in auto), auto
-    # `--texture-size` is the largest size
-    assert max(limited) == 512 and max(auto) > 512, (auto, limited)
-    print("auto:", auto, "at most 512:", limited)
+    # `--texture-size` is the size of each picture that the export bakes
+    assert set(exact) == {512} and max(auto) > 512, (auto, exact)
+    print("auto:", auto, "512:", exact)

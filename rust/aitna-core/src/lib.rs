@@ -43,6 +43,7 @@ pub mod curve;
 /// The exact range of a joint DOF that a formula gives.
 mod dof_range;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
+mod depth;
 pub mod detail;
 pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
@@ -71,6 +72,7 @@ pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
 pub mod fn_defaults;
 pub mod fn_memo;
+mod fold;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
@@ -96,6 +98,8 @@ pub mod mass;
 pub mod mesh;
 pub mod pieces;
 pub mod mat4;
+/// Where the parts of a model are: `aitna measure`.
+pub mod measure;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
@@ -156,15 +160,18 @@ pub mod synthesize;
 /// can carry.
 pub mod suppress;
 pub mod texbake;
+pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
+pub mod texture_sizes;
 /// Stage timings of the build pipeline: the one definition of each stage that
 /// the CLI `--timings` record and the wasm `timings` envelope field read.
 pub mod timings;
 pub mod token;
+mod tree;
 pub mod types;
 pub mod units;
-pub mod vecnorm;
+pub use aitna_measure::norm as vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};

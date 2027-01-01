@@ -1,8 +1,8 @@
 {
-  "baked": "cadecca39341b445:961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
+  "baked": "2a90eaa2a95b4f41:961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
   "in": [
     "assets"
   ],
-  "input_hash": "961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
+  "input_hash": "2a90eaa2a95b4f41:961be21b67c7150739f275d4f9f526ab0c401fcb8d28b6317f974b0d38e3f289",
   "rel": "aitna/eval/programs/fuel_depot.aitna"
 }

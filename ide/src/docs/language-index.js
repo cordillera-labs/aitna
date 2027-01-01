@@ -175,6 +175,12 @@ export const LANGUAGE_PAGES = [
   "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
  },
  {
+  "name": "export/sequences",
+  "title": "One motion after the other",
+  "summary": "`sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.",
+  "also": "timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage"
+ },
+ {
   "name": "export/textures",
   "title": "Textures in the file",
   "summary": "How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.",
@@ -361,6 +367,12 @@ export const LANGUAGE_PAGES = [
   "also": "driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints"
  },
  {
+  "name": "motion/rangeset",
+  "title": "Joints that never move together",
+  "summary": "`rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.",
+  "also": "configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review"
+ },
+ {
   "name": "motion/slide",
   "title": "A drawer or a piston",
   "summary": "A part moves along a straight line, between two ends.",
@@ -383,6 +395,12 @@ export const LANGUAGE_PAGES = [
   "title": "Along a curve",
   "summary": "A part follows a path and turns with it: a train, a chain, a belt.",
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
+ },
+ {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
  },
  {
   "name": "place/connect",
@@ -469,6 +487,12 @@ export const LANGUAGE_PAGES = [
   "also": "hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge"
  },
  {
+  "name": "shapes/length-of-a-path",
+  "title": "The length of a path",
+  "summary": "Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.",
+  "also": "length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll"
+ },
+ {
   "name": "shapes/loft",
   "title": "Loft",
   "summary": "A smooth or straight body through two or more sections.",
@@ -507,8 +531,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "start/commands",
   "title": "The commands",
-  "summary": "Check a program, review the built form, and export it.",
-  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code"
+  "summary": "Check a program, review the built form, measure it, and export it.",
+  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code, measure, size, dimensions, bounding box, position, coordinates, distance, clearance, where is it"
  },
  {
   "name": "start/first-shape",

@@ -1,8 +1,8 @@
 {
-  "baked": "1953c5f3b9737ec9:507cd024fcbf543ee0dd8797707051b03a7a2387dc9d6b705d3264ba1b76d797",
+  "baked": "a4f2abfd3581cc2e:cdbf9732d7a238ca39fca916226f191922bfc9f0142f2b453ae4bdd91d4364b8",
   "in": [
     "assets"
   ],
-  "input_hash": "507cd024fcbf543ee0dd8797707051b03a7a2387dc9d6b705d3264ba1b76d797",
+  "input_hash": "a4f2abfd3581cc2e:cdbf9732d7a238ca39fca916226f191922bfc9f0142f2b453ae4bdd91d4364b8",
   "rel": "aitna/eval/programs/valve_stand.aitna"
 }

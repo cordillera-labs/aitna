@@ -378,6 +378,13 @@ class Parser:
                 raise ParseError("unterminated shape body", t.line, t.col)
             if self._at_clip():
                 body += self.parse_clip()
+            elif self.at_word("sequence") and self.peek(1).kind == "IDENT":
+                body += self.parse_sequence()
+            elif self.at_word("rangeset") and self.peek(1).kind == "IDENT":
+                body.append(self.parse_rangeset())
+            elif self.at_word(*vocab.RANGESET_WORDS) and self.peek(1).kind == "IDENT" \
+                    and [self.peek(k).val for k in (2, 3)] == ["=", "["]:
+                raise ParseError(vocab.RANGESET_SYNTAX, self.peek().line, self.peek().col)
             else:
                 body.append(self.parse_shape_stmt())
             self._end_stmt()
@@ -461,10 +468,45 @@ class Parser:
         if self.peek().kind != "IDENT":
             raise bad
         name = self.next().val
-        for sym in "={":
+        if not self.at_sym("="):
+            raise bad
+        self.next()
+        return self._clip_lines(name, t, bad)
+
+    def parse_sequence(self) -> List[A.Node]:
+        """`sequence NAME = [clip, { animate … }]`: the lines of the steps with no name, and the statement."""
+        t = self.next()  # sequence
+        bad = ParseError(vocab.SEQUENCE_SYNTAX, t.line, t.col)
+        out, st = [], A.SequenceStmt(t.line, t.col, name=self.next().val)
+        for sym in "=[":
             if not self.at_sym(sym):
                 raise bad
             self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if self.at_sym("{"):
+                name = vocab.step_name(len(st.steps) + 1, st.name)
+                out += self._clip_lines(name, at, bad)
+            elif at.kind == "IDENT":
+                name = self.next().val
+            else:
+                raise bad
+            st.steps.append(name)
+            st.steps_at.append((at.line, at.col))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not st.steps:
+            raise bad
+        return [*out, self._finish(st)]
+
+    def _clip_lines(self, name, t, bad) -> List[A.Node]:
+        """`{ animate … }`: the lines of the clip `name`, which starts at the token `t`."""
+        if not self.at_sym("{"):
+            raise bad
+        self.next()
         out = []
         self._skip_newlines()
         while not self.at_sym("}"):
@@ -478,6 +520,42 @@ class Parser:
         if not out:
             raise bad
         return out
+
+    def _no_member(self, name, t):
+        """`left.shoulder` names no axis of this shape."""
+        if self.at_sym(".") and self.peek(1).kind == "IDENT":
+            raise ParseError(vocab.axis_of_instance(name, self.peek(1).val), t.line, t.col)
+
+    def parse_rangeset(self) -> A.Node:
+        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`."""
+        t = self.next()  # rangeset
+        bad = ParseError(vocab.RANGESET_SYNTAX, t.line, t.col)
+        st = A.RangesetStmt(t.line, t.col, name=self.next().val)
+        for sym in "=[":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if at.kind != "IDENT":
+                raise bad
+            axis = A.RangesetAxis(at.line, at.col, name=self.next().val)
+            self._no_member(axis.name, at)
+            if self.at_word("over"):
+                self.next()
+                axis.over = self.parse_range()
+            elif self.at_sym("="):
+                self.next()
+                axis.value = self.parse_expr()
+            st.axes.append(self._finish(axis))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not st.axes:
+            raise bad
+        return self._finish(st)
 
     def kind_name(self) -> str:
         kt = self.peek()
@@ -512,7 +590,9 @@ class Parser:
     def parse_animate(self) -> A.Node:
         # animate <name> [over] [<range>] [loop|pingpong|once]
         t = self.next()  # animate
-        nm = self.expect_kind("IDENT").val
+        at = self.expect_kind("IDENT")
+        nm = at.val
+        self._no_member(nm, at)
         saw_over = self.at_word("over")
         if saw_over:
             self.next()

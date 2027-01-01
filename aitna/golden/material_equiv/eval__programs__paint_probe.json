@@ -1,0 +1,214 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/paint_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "cap": {
+      "slots": [
+        {
+          "area": 0.023385709,
+          "area_fraction": 1.0,
+          "name": "cap_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.55,
+                    0.55,
+                    0.55
+                  ],
+                  [
+                    0.3,
+                    0.3,
+                    0.3
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 50.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.949999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.023385709
+    },
+    "foot": {
+      "slots": [
+        {
+          "area": 0.0170810445,
+          "area_fraction": 1.0,
+          "name": "cap_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.55,
+                    0.55,
+                    0.55
+                  ],
+                  [
+                    0.3,
+                    0.3,
+                    0.3
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 50.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.949999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0170810445
+    },
+    "plate": {
+      "slots": [
+        {
+          "area": 0.015200001,
+          "area_fraction": 1.0,
+          "name": "plate_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.699999988,
+              0.720000029,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": {
+              "texture": {
+                "colors": [
+                  [
+                    0.2,
+                    0.2,
+                    0.2
+                  ],
+                  [
+                    0.5,
+                    0.5,
+                    0.5
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 3.81971863
+              }
+            },
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.015200001
+    },
+    "tank": {
+      "slots": [
+        {
+          "area": 0.0156631433,
+          "area_fraction": 0.332857194,
+          "name": "tank_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.610000014,
+              0.629999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0313935032,
+          "area_fraction": 0.667142806,
+          "name": "tank_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.42,
+                    0.42,
+                    0.42
+                  ],
+                  [
+                    0.78,
+                    0.78,
+                    0.78
+                  ]
+                ],
+                "image": null,
+                "kind": "wave",
+                "range": null,
+                "scale": 1.90985932
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0470566464
+    },
+    "tile": {
+      "slots": [
+        {
+          "area": 0.00960000043,
+          "area_fraction": 1.0,
+          "name": "tile_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.699999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00960000043
+    }
+  },
+  "shape": "paint_probe"
+}

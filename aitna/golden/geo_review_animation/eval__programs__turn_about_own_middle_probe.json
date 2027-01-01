@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "knob"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "still"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "bar",
+    "knob",
+    "still"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/turn_about_own_middle_probe.aitna",
+  "shape": "turn_about_own_middle_probe",
+  "tier": "animation"
+}

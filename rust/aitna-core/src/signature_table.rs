@@ -52,13 +52,14 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("hash", Signature { operands: &["", "?"], options: &[], clauses: &[], blocks: &[], form: "an index and a stream: `hash(i, k)`", either: &[], distances: &[] }),
     ("hull", Signature { operands: &["", "*"], options: &["flat"], clauses: &[], blocks: &[], form: "shapes, paths or points: `hull(a, b)` or `hull([a, b])`", either: &[], distances: &[] }),
     ("inset", Signature { operands: &[""], options: &["size", "border", "depth"], clauses: &["on"], blocks: &[], form: "`s |> inset(size: (1, 1)) on f`", either: &[], distances: &["size", "border", "depth"] }),
+    ("length", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE path: `length(p)`", either: &[], distances: &[] }),
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[], distances: &["1", "offset", "gap", "at"] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[], distances: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[], distances: &[] }),
     ("material", Signature { operands: &[], options: &["name", "base_colour", "metallic", "roughness", "emission", "emission_strength", "transmission", "ior", "alpha", "normal", "flow", "flow_width", "density", "inside"], clauses: &[], blocks: &[], form: "`material(base_colour: (1, 0, 0))`", either: &[], distances: &[] }),
     ("max", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `max(a, b)`", either: &[], distances: &[] }),
     ("min", Signature { operands: &["", "", "*"], options: &[], clauses: &[], blocks: &[], form: "two or more numbers: `min(a, b)`", either: &[], distances: &[] }),
-    ("mirror", Signature { operands: &["axis?"], options: &["normal", "at", "by"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]], distances: &["at"] }),
+    ("mirror", Signature { operands: &["axis?"], options: &["normal", "at"], clauses: &["of"], blocks: &["of"], form: "`mirror(axis: x) of { … }`", either: &[&["axis", "normal"]], distances: &["at"] }),
     ("mix", Signature { operands: &["", ""], options: &["mask"], clauses: &[], blocks: &[], form: "`mix(a, b, mask: m)`", either: &[], distances: &[] }),
     ("mod", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two numbers: `mod(x, n)`", either: &[], distances: &[] }),
     ("move", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "ONE vector: `s |> move((1, 0, 0))`", either: &[], distances: &["1"] }),
@@ -69,7 +70,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("pattern", Signature { operands: &[""], options: &["scale", "pitch", "frame", "stretch", "phase"], clauses: &[], blocks: &[], form: "`pattern(noise, scale: 4)`", either: &[&["scale", "pitch"]], distances: &["pitch"] }),
     ("pivot", Signature { operands: &["origin?"], options: &["about", "normal"], clauses: &[], blocks: &[], form: "`pivot(p, about: v)`", either: &[&["about", "normal"]], distances: &["0", "origin"] }),
     ("place", Signature { operands: &[""], options: &["by"], clauses: &["on", "of"], blocks: &["of"], form: "`place(frames) of { … }`", either: &[], distances: &[] }),
-    ("planar", Signature { operands: &[], options: &["normal", "facing"], clauses: &["on"], blocks: &[], form: "`planar(normal: (0, 0, 1)) on s`", either: &[], distances: &[] }),
+    ("planar", Signature { operands: &[], options: &["normal"], clauses: &["on"], blocks: &[], form: "`planar(normal: (0, 0, 1)) on s`", either: &[], distances: &[] }),
     ("plane", Signature { operands: &["size?"], options: &["normal", "at"], clauses: &[], blocks: &[], form: "`plane(1)` or `plane(normal: (0, 0, 1))`", either: &[], distances: &["0", "size", "at"] }),
     ("point", Signature { operands: &["", "?", "?"], options: &[], clauses: &[], blocks: &[], form: "three numbers or ONE vector: `point(0, 0, 0)`", either: &[], distances: &["0", "1", "2"] }),
     ("polygon", Signature { operands: &[""], options: &[], clauses: &["on"], blocks: &[], form: "ONE list of points: `polygon([(0, 0), (1, 0), (0, 1)])`", either: &[], distances: &["0"] }),
@@ -145,6 +146,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("map", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("material", "breakable", "a part breaks, and not its material: write `break a with: fracture(count: 8)`"),
     ("mirror", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("mirror", "by", "it copies its part one time: write `mirror(axis: x) of { … }`"),
     ("mirror", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("move", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
     ("offset", "on", "for a mark, put the whole shape in parentheses: `(quad(0.2) |> rotz(45°)) on f`"),
@@ -153,6 +155,7 @@ pub(crate) static ARG_HINTS: &[(&str, &str, &str)] = &[
     ("pattern", "filter", "it applies to an image: `texture(image: …)`"),
     ("pattern", "range", "for colours or a range write `texture(pattern: …, colours: …)`"),
     ("place", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
+    ("planar", "facing", "`normal:` says which face: write `planar(normal: (0, 0, 1)) on s`"),
     ("prism", "on", "a solid does not embed on a face; to seat it write `attach(p, to: face @ (u, v))`"),
     ("radial", "along", "the copies would ignore the path. A row follows a path: `linear(count: 9) along path of { … }`"),
     ("radial", "gap", "it spaces the copies by `radius:` and `count:`"),
@@ -455,6 +458,8 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("add", "`union(a, b)` or `a ∪ b`"),
+    ("arc_length", "`length`"),
+    ("arclength", "`length`"),
     ("breakable", "`break a with: fracture(count: 8)`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
@@ -462,6 +467,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("cylinder", "`cyl`"),
     ("fillet", "`round`"),
     ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("len", "`length`"),
     ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
@@ -507,7 +513,7 @@ pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
 
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
-pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "length", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
 /// `vocab.RESIZES`, sorted.
 #[rustfmt::skip]
@@ -591,6 +597,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("I-PIVOT", &["check"]),
     ("I-PLANAR-CSG", &["check"]),
     ("I-RATIO", &["check"]),
+    ("I-REACH", &["animation"]),
     ("I-REVOLVE-BAND", &["check"]),
     ("I-RIG", &["check"]),
     ("I-SEAM", &["animation"]),
@@ -616,6 +623,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("W-ANIM-CLIP", &["build"]),
     ("W-ANIM-DEAD", &["check", "build"]),
     ("W-ANIM-GEOM", &["build"]),
+    ("W-ANIM-JUMP", &["check"]),
     ("W-ANIM-KEYS", &["build"]),
     ("W-ANIM-MATERIAL", &["check", "build"]),
     ("W-ANIM-MULTI", &["check"]),

@@ -390,13 +390,17 @@ def bake_asset(rel: str, sd: A.ShapeDef, nodes: list, base_dir: str) -> dict:
         channel_cyc[name] = cyc
         curve = _channel_curve(meta, cyc)
         channel_curve[name] = curve
-        tracks = {jn: [] for jn in targets}
-        for s in curve:
-            dv = E.dof_values(sd, {name: s}, program=nodes, base_dir=base_dir)
-            for jn in targets:
-                tracks[jn].append(dv.get(jn, rest_map.get(jn, 0.0)))
-        for jn in targets:
-            dof_overrides[jn] = tracks[jn]
+    # A joint can read two drivers, so each phase has ALL of them at their values (AF-496). A
+    # line on the joint itself replaces the value that a param gives it.
+    own = {meta.get("joint", name) for name, meta in joint_keyed}
+    driven = {jn for *_, targets in coupled for jn in targets} - own
+    for jn in driven:
+        dof_overrides[jn] = []
+    for i in range(N_PHASES if driven else 0):
+        dv = E.dof_values(sd, {name: channel_curve[name][i] for name, *_ in coupled},
+                          program=nodes, base_dir=base_dir)
+        for jn in driven:
+            dof_overrides[jn].append(dv.get(jn, rest_map.get(jn, 0.0)))
     for name, meta in material:
         cyc = _channel_cyc(meta, T)
         channel_cyc[name] = cyc

@@ -53,7 +53,7 @@ import { missedPill } from "./review-pill.js";
 import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -92,6 +92,7 @@ import { installAgentPanel } from "./agent/panel.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
+import { coreOptions, readOptions, textureControls } from "./texture-options.js";
 import { DirectScene } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
@@ -1774,7 +1775,7 @@ async function downloadGlb(r, broken = null) {
   if (broken) {
     pill("pill-build", `exported ${stem}.glb · writing its pieces…`, "busy");
     exporting = true;
-    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSize)
+    const p = await corePieces(broken.source, broken.path, broken.overlays, exportTextureSizes())
       .finally(() => { exporting = false; });
     if (!p.ok) {
       pill("pill-build", `exported ${stem}.glb, but not its pieces: ${p.error}`.slice(0, 160), "err");
@@ -2754,8 +2755,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const beside = session ? null : loadMotion();
     // Rebuild when the hash moved, and also when the viewport does not show
     // the full-quality mesh of this hash: a cancelled build can leave an
-    // older mesh, or a preview of this one, on screen.
-    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
+    // older mesh, or a preview of this one, on screen. And rebuild when the
+    // realizer's review is gone: this build replaced the one that `setLintTier`
+    // started to bring a new one.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal
+      || (!background && !buildReview)) {
       geoHash = ir.geo_hash;
       await rebuildMeshes(sceneSource, overlays, rootPath,
         { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
@@ -2827,7 +2831,7 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps])]);
 // The picture of a live build takes the clocks as params, so the rests of its joints differ.
 const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
   x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
@@ -3182,7 +3186,7 @@ const explosion = new Explosion({
   bar: $("explosion-bar"),
   request: async () => {
     const path = scenePath || curPath;
-    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), PIECES_VIEW_PX,
+    const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
       { client: piecesClient });
     return r.ok ? r.buf : { error: r.error };
   },
@@ -4164,7 +4168,7 @@ let buildReview = null;              // the realizer's own envelope, kept to mer
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
 let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
-let unreviewed = false;    // a channel that plays showed a new source before its edit did, and no review read it
+let unreviewed = false;    // no review read the model on screen: a channel showed a new source before its edit did, or the level changed
 
 function showReview() {
   const core = coreReviewState?.advisories ? coreReviewState : null;
@@ -4351,8 +4355,9 @@ function applyReview(src) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
       const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
-      const rest = otherAdvs.length - drops - floats;
+      const floating = otherAdvs.filter((a) => a.code === "W-FLOAT");
+      const floats = floating.reduce((n, a) => n + (a.parts?.length || 1), 0);  // one row can name many copies
+      const rest = otherAdvs.length - drops - floating.length;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
       if (floats) bits.push(`${floats} floating`);
@@ -4713,20 +4718,13 @@ const KEYS_KEY = "aitna-ide-export-keys";
 const PREVIEW_KEYS = { preview: true };
 const KEY_MODES = ["per_second", "count"];
 let exportKeys = { per_second: 24 };
-// The TEXTURE SIZE option of an export (the CLI's `--texture-size`), or 0 for the automatic size
-// with the limit of the target. The live view keeps its own size.
-const TEXTURE_SIZE_KEY = "aitna-ide-export-texture-size";
-const TEXTURE_SIZES = [256, 512, 1024, 2048, 4096];
-let exportTextureSize = Number(localStorage.getItem(TEXTURE_SIZE_KEY));
-if (!TEXTURE_SIZES.includes(exportTextureSize)) exportTextureSize = 0;
-function setExportTextureSize(size) {
-  exportTextureSize = TEXTURE_SIZES.includes(size) ? size : 0;
-  localStorage.setItem(TEXTURE_SIZE_KEY, String(exportTextureSize));
-  for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-    const select = $(id);
-    if (select) select.value = exportTextureSize ? String(exportTextureSize) : "";
-  }
-}
+// The rare options for the textures of an export (`texture-options.js`). A name of a material belongs to
+// one design, so that text is kept for each open design, and not for the next visit.
+const TEXTURE_KEY = "aitna-ide-export-texture-options";
+const textureState = readOptions(localStorage.getItem(TEXTURE_KEY), localStorage.getItem("aitna-ide-export-texture-size"));
+const ownSizes = new Map();
+const ownSizesHere = () => ownSizes.get(scenePath || curPath) || "";
+const exportTextureSizes = () => coreOptions(textureState, ownSizesHere());
 // The options of an export that take one word of the CLI, each with its default first:
 // - `--geometry-detail`: how near the mesh is to the exact curves;
 // - `--texture-detail`: how much of a pattern the textures may lose;
@@ -4848,6 +4846,7 @@ async function setLintTier(tier) {
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
   takeBuildReview(null);
+  unreviewed = true;
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -4923,11 +4922,11 @@ async function loadCore() {
 // visitor's export selection; the staged preview passes `three` explicitly,
 // because that is the profile the browser can honestly replay (STAGED_PROFILE).
 async function wasmRealize(source, path, overlays, target = exportTarget,
-                           { keys = PREVIEW_KEYS, client = buildClient, size, geometry, textures, merge } = {}) {
+                           { keys = PREVIEW_KEYS, client = buildClient, sizes, geometry, textures, merge } = {}) {
   if (wasmDisabled) return null;
   if (!client.worker) spawnClient(client);
   const r = await callWorker(client, {
-    op: "realize", source, path, params: paramVals, overlays, target, keys, size, geometry, textures, merge,
+    op: "realize", source, path, params: paramVals, overlays, target, keys, sizes, geometry, textures, merge,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review, timings: r.timings || null };
@@ -4937,15 +4936,16 @@ async function wasmRealize(source, path, overlays, target = exportTarget,
 // of its own. The staged preview shows this file too.
 const exportRealize = (source, path, overlays, target = exportTarget, keys = exportKeys) =>
   wasmRealize(source, path, overlays, target,
-    { keys, client: exportClient, size: exportTextureSize, ...exportWords });
+    { keys, client: exportClient, sizes: exportTextureSizes(), ...exportWords,
+      ...(textureState.size && { textures: "standard" }) });
 
 // The file of the pieces of each `break`. `buf` is empty when nothing breaks. The viewport has a
 // worker of its own, because an edit stops the work that nobody asked for yet.
 const PIECES_VIEW_PX = 1024;
 const piecesClient = makeWorkerClient("pieces", EXPORT_TIMEOUT_MS);
-function corePieces(source, path, overlays, size, { target = exportTarget, client = exportClient } = {}) {
+function corePieces(source, path, overlays, sizes, { target = exportTarget, client = exportClient } = {}) {
   if (!client.worker) spawnClient(client);
-  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, size });
+  return callWorker(client, { op: "pieces", source, path, params: paramVals, overlays, target, sizes });
 }
 
 // One realize stage of the build session of generation `gen`: "mesh" (the
@@ -6515,6 +6515,7 @@ function showControls(some) {
   $("controls").hidden = !some;
   if (controlsBtn) controlsBtn.disabled = !some;
 }
+let channelHelpOpen = false;    // each build draws the card again, and a channel that plays builds all the time
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
@@ -6553,24 +6554,23 @@ function buildControls({ rewind = false } = {}) {
     help.textContent = "?";
     help.title = "how the channels move the model";
     help.setAttribute("aria-label", help.title);
-    help.setAttribute("aria-expanded", "false");
     const note = document.createElement("div");
     note.className = "note";
-    note.hidden = true;
     note.textContent = "joint channels animate at display speed. Geometry channels "
       + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-    help.onclick = () => { note.hidden = !note.hidden; help.setAttribute("aria-expanded", String(!note.hidden)); };
+    const showHelp = () => {
+      note.hidden = !channelHelpOpen;
+      help.setAttribute("aria-expanded", String(channelHelpOpen));
+    };
+    help.onclick = () => { channelHelpOpen = !channelHelpOpen; showHelp(); };
+    showHelp();
     h.appendChild(help);
     box.append(h, note);
   }
   const prev = new Map(channels);
   channels.clear();
   for (const ch of asset.channels) {
-    const meta = {
-      kind: asset.params[ch.name]?.kind,
-      domain: ch.domain || asset.params[ch.name]?.domain || null,
-      mode: ch.mode || "",
-    };
+    const meta = channelMeta(asset, ch);
     const period = ch.period || 1.6;
     const old = prev.get(ch.name);
     const direct = directTargets.get(ch.name) || null;
@@ -8354,8 +8354,14 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
-  // The rebuild that a playing geometry channel starts.
-  rebuildChannelTest: () => recompile({ background: true }),
+  // The rebuild that a playing geometry channel starts. The build of an edit that waits starts
+  // after it, also on a slow machine, where the wait of 400 ms ends during the rebuild.
+  async rebuildChannelTest() {
+    const waits = compileTimer != null;
+    clearTimeout(compileTimer);
+    await recompile({ background: true });
+    if (waits) scheduleCompile();
+  },
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {
@@ -9226,11 +9232,23 @@ for (const option of Object.keys(EXPORT_WORDS)) {
     if (select) select.onchange = () => setExportWord(option, select.value);
   }
 }
-setExportTextureSize(exportTextureSize);
-for (const id of ["texture-size-select", "mobile-texture-size-select"]) {
-  const select = $(id);
-  if (select) select.onchange = () => setExportTextureSize(Number(select.value));
+const textureOptions = textureControls({
+  places: ["", "mobile-"].map((prefix) => ({ host: $(`${prefix}texture-options`), prefix })),
+  state: textureState,
+  text: ownSizesHere,
+  write: (text) => ownSizes.set(scenePath || curPath, text),
+  names: () => {
+    const source = (scenePath || curPath) ? getSourceForPath(scenePath || curPath) : "";
+    return materialNames(source).filter((n) => !new RegExp(`\\blet\\s+${n}\\s*:\\s*Texture\\b`).test(source));
+  },
+  changed: () => { localStorage.setItem(TEXTURE_KEY, JSON.stringify(textureState)); syncTextureDetail(); },
+});
+// One size for each picture leaves nothing for the detail to choose.
+function syncTextureDetail() {
+  for (const id of ["textures-select", "mobile-textures-select"]) $(id).disabled = Boolean(textureState.size);
 }
+syncTextureDetail();
+$("export-menu").addEventListener("toggle", () => textureOptions.show());
 
 syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {

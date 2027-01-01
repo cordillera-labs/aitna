@@ -503,13 +503,88 @@ pub fn track(part: &str, frame: Trs, maps: &[Mat4]) -> Result<PartTrack, &'stati
     Ok(PartTrack { part: part.to_string(), frame, poses })
 }
 
+/// The track of a part through the keys of a clip, for the question how far one more pose is
+/// from it ([`Way::with`]). The answer costs the same for a clip of any length.
+pub struct Way {
+    frame: Trs,
+    /// The axes at the last key, and its rotation.
+    near: M3,
+    last: Quat,
+    first: Option<Trs>,
+    /// Does each of `t`, `q` and `s` keep its first value ([`settle`])?
+    still: [bool; 3],
+    far: Extent,
+}
+
+impl Way {
+    /// `Err` where [`track`] has no answer.
+    pub fn of(frame: Trs, maps: &[Mat4]) -> Result<Way, &'static str> {
+        let near = linear(&quat_to_mat4(frame.q));
+        let far = Extent { t: 0.0, s: 0.0 };
+        let mut way = Way { frame, near, last: frame.q, first: None, still: [true; 3], far };
+        for m in maps {
+            way.push(m)?;
+        }
+        Ok(way)
+    }
+
+    fn push(&mut self, m: &Mat4) -> Result<Trs, &'static str> {
+        let (a, q) = (linear(m), linear(&quat_to_mat4(self.frame.q)));
+        if skew(&a, &q) > 1e-9 {
+            return Err(SHEAR);
+        }
+        let (r, s) = split(&a, &q, &self.near);
+        let mut quat = quat_of(&r);
+        if (0..4).map(|i| self.last[i] * quat[i]).sum::<f64>() < 0.0 {
+            quat = quat.map(|x| -x);
+        }
+        (self.near, self.last) = (r, quat);
+        let pose = Trs { t: m.xform_point(self.frame.t), q: quat, s };
+        let first = *self.first.get_or_insert(pose);
+        self.still[0] &= within(&first.t, &pose.t);
+        self.still[1] &= within(&first.q, &pose.q);
+        self.still[2] &= within(&first.s, &pose.s);
+        self.far.t = self.far.t.max(apart(&pose.t, &first.t));
+        self.far.s = self.far.s.max(apart(&pose.s, &first.s));
+        Ok(pose)
+    }
+
+    /// The last `N` poses and the extent of [`track`] at the keys and then at `more`.
+    pub fn with<const N: usize>(&self, more: [&Mat4; N]) -> Result<([Trs; N], Extent), &'static str> {
+        let mut way = Way { frame: self.frame, near: self.near, far: Extent { ..self.far }, ..*self };
+        let mut poses = [self.frame; N];
+        for (p, m) in poses.iter_mut().zip(more) {
+            *p = way.push(m)?;
+        }
+        if let Some(first) = way.first {
+            if way.still[0] {
+                way.far.t = 0.0;
+                poses.iter_mut().for_each(|p| p.t = first.t);
+            }
+            if way.still[1] {
+                poses.iter_mut().for_each(|p| p.q = first.q);
+            }
+            if way.still[2] {
+                way.far.s = 0.0;
+                poses.iter_mut().for_each(|p| p.s = first.s);
+            }
+        }
+        Ok((poses, way.far))
+    }
+}
+
+/// Is `b` the value `a`, but for rounding? The bound is that of [`settle`].
+fn within<const N: usize>(a: &[f64; N], b: &[f64; N]) -> bool {
+    let bound = 1e-12 * a.iter().fold(1.0f64, |m, x| m.max(x.abs()));
+    (0..N).all(|i| (b[i] - a[i]).abs() <= bound)
+}
+
 /// Give a value that changes by rounding alone one value, so no key track is written
 /// for it. The bound is 1e-12 of the size of the value, or of one metre or one unit.
 fn settle(poses: &mut [Trs]) {
     fn still<const N: usize>(p: &mut [Trs], get: impl Fn(&mut Trs) -> &mut [f64; N]) {
         let first = *get(&mut p[0]);
-        let bound = 1e-12 * first.iter().fold(1.0f64, |m, x| m.max(x.abs()));
-        let same = (0..p.len()).all(|k| (0..N).all(|i| (get(&mut p[k])[i] - first[i]).abs() <= bound));
+        let same = (0..p.len()).all(|k| within(&first, get(&mut p[k])));
         if same {
             (0..p.len()).for_each(|k| *get(&mut p[k]) = first);
         }
@@ -537,6 +612,7 @@ pub fn mix(a: &Trs, b: &Trs, f: f64) -> Trs {
 }
 
 /// How far a motion goes: the measure for a fault between two keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Extent {
     t: f64,
     s: f64,
@@ -606,6 +682,42 @@ pub fn turn(a: &Trs, b: &Trs) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`Way::with`] gives the bits of [`track`] over the keys and the poses after them.
+    #[test]
+    fn a_way_gives_what_the_whole_track_gives() {
+        let turn = |a: f64, s: f64, x: f64| {
+            let (c, k) = (a.cos(), a.sin());
+            Mat4::of([
+                c * s, -k, 0.0, x, k * s, c, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ])
+        };
+        let ways: [&dyn Fn(f64) -> Mat4; 5] = [
+            &|u| turn(9.0 * u, 1.0, u),
+            &|u| turn(0.0, 1.0 + u, 0.25),
+            &|_| turn(0.3, 1.0, 0.25),
+            // still through the keys, and it moves after them
+            &|u| turn(0.3, 1.0, if u > 0.9 { u } else { 0.25 }),
+            // a turn with a scale along an axis that turns
+            &|u| turn(u, 1.0 + u, u * u),
+        ];
+        for (k, at) in ways.iter().enumerate() {
+            let keys: Vec<Mat4> = (0..40).map(|i| at(i as f64 * 0.02)).collect();
+            let more = [0.91, 0.95, 1.0].map(at);
+            let Ok(frame) = frame(&keys, [0.1, 0.2, 0.3]) else { continue };
+            let all: Vec<Mat4> = keys.iter().chain(&more).cloned().collect();
+            let whole = track("p", frame, &all);
+            let way = Way::of(frame, &keys).and_then(|w| w.with(more.each_ref()));
+            match (whole, way) {
+                (Ok(t), Ok((poses, far))) => {
+                    assert_eq!(t.poses[40..], poses, "{k}");
+                    assert_eq!(Extent::of(&t.poses), far, "{k}");
+                }
+                (Err(a), Err(b)) => assert_eq!(a, b, "{k}"),
+                _ => panic!("{k}: one of the two has an answer"),
+            }
+        }
+    }
 
     fn near(a: &Mat4, b: &Mat4, by: f64) {
         for (x, y) in a.m.iter().zip(&b.m) {
