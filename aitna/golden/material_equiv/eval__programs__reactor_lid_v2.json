@@ -96,7 +96,7 @@
     "wheel": {
       "slots": [
         {
-          "area": 0.264632835,
+          "area": 0.264632834,
           "area_fraction": 1.0,
           "name": "wheel_finish",
           "pbr": {
@@ -116,7 +116,7 @@
           }
         }
       ],
-      "total_area": 0.264632835
+      "total_area": 0.264632834
     }
   },
   "shape": "reactor_lid_v2"

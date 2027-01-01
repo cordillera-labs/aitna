@@ -309,6 +309,22 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
+            A SECTION THAT CHANGES along the rail: `scale:` and `twist:` take a function of the position `s`, written as a closure.
+              sweep(disc(0.05), scale: { s -> 1 - 0.7 * s }) along rail              one factor: it gets thinner
+              sweep(quad(0.1, 0.02), scale: { s -> (1 - 0.5 * s, 1) }) along rail    a pair: X and Y each have a factor
+              sweep(quad(0.1, 0.1), twist: { s -> pi * s }) along rail               the angle, in radians: half a turn in all
+            `s` is the position on the rail, 0 at its start and 1 at its end, a fraction of the length (as in `rail @ s`). The scale acts first, in
+            the plane where you draw the profile (X and Y, the rail goes through its origin), and the twist then turns the result about
+            the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
+            WHERE THE PROFILE STANDS: a rail that starts within 25.8° of vertical keeps the profile as you drew it from above and tilts it
+            with the rail, and a flatter rail has the Y of the profile up. So a sweep straight up is `extrude`. After the start the section
+            turns only as the rail bends. `rail @ s` and `frame(normal: n)` follow the same rule.
+            SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` keeps the Y of the profile toward that direction along the WHOLE rail. Write it when one
+            line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). A rail
+            that runs along `up:` somewhere (a loop, a climb to vertical) is an error; a `frame` takes `up:` too.
+            `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
+            THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
+            `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
               let outline: Path = catmull([a, b, c, d, a])
@@ -561,7 +577,7 @@ linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (in free spa
             for `on <face>`. Bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
           linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
-            +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
+            +Y to the left, +Z up (on a path within 25.8° of vertical, +Y stays near world +X). The copies fill the path, both ends included; a closed path has no double copy.
             `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
             copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
             Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
@@ -1603,9 +1619,8 @@ a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` mo
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
-          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With no `up:`
-          and the normal +Z, `up` is +X, so the part turns by -90° (W-SEAT-TURN). To spin a part
-          where you built it: `to:(axis((0,0,1)))`, or `frame(…, up:(0,1,0))`.
+          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With the
+          normal +Z and no `up:` the part keeps the axes that you built it with.
         joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
@@ -2487,7 +2502,9 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`.
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil clamp remap smoothstep`.
+`clamp(x, lo, hi)`, `remap(x, lo, hi)` = lo + (hi − lo)·x and `smoothstep(x, lo, hi)` take the value FIRST; a
+shader puts the edges first, and `smoothstep(0, 0.1, x)` is `E-ARG`. They also take a texture or an Ease.
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no

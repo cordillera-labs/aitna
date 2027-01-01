@@ -30,6 +30,8 @@ from .. import relation_resolution
 from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
+from .. import sweep_law as _law
+from .. import frame_law as _frame_law
 from .. import rigmath as _rigmath
 from .. import clips as _clips
 from . import geo as G
@@ -1091,7 +1093,7 @@ class Env:
                 if isinstance(tv, XN.NUM_TYPES):
                     s = self._path_at(base, pts, float(tv))
                     if s:
-                        return self._make_frame(s[0], s[1])
+                        return self._rail_frame(base, pts, float(tv), *s)
             return base
         lo, hi = map(float, self.eval(n.coord) if part is None else part)
         if not 0.0 <= lo < hi <= 1.0:
@@ -1223,7 +1225,8 @@ class Env:
         raise EvalError("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`")
 
     def _ev_Closure(self, n: A.Closure):
-        return n  # closures are evaluated where they are consumed (of/with)
+        # a closure is evaluated where it is consumed (of/with); a block with no binder is a value
+        return n if n.params else self.eval(n.body)
 
     def _ev_Call(self, n: A.Call):
         return self.call(n)
@@ -1696,10 +1699,15 @@ class Env:
     def _tex_fn(self, name, field, n: A.Call):
         """`smoothstep | clamp | remap (t, lo, hi)` → `TexOp(name, [t, lo, hi])`
         (plan step 2). `field` is the evaluated `t`; `lo` and `hi` are floats.
-        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. A
-        number or a tuple is one value, not a field, so it is refused (FIELD
+        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. The
+        map of a number is a number. A tuple is one value, not a field (FIELD
         FIRST, DECISIONS 2026-10-21) — the checker's E-SORT, at evaluation."""
-        if isinstance(field, (*XN.NUM_TYPES, tuple, list)):
+        if isinstance(field, XN.NUM_TYPES):
+            lo, hi = self.eval(n.pos[1]), self.eval(n.pos[2])
+            if name == "smoothstep" and lo == hi:
+                raise EvalError("smoothstep needs lo ≠ hi — an edge of zero width has no ramp")
+            return XN.number_map(name, field, lo, hi)
+        if isinstance(field, (tuple, list)):
             raise EvalError(f"E-SORT: the field of {name} must be a texture")
         lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
         if name == "smoothstep" and lo == hi:
@@ -2018,10 +2026,11 @@ class Env:
         origin, normal = XN.lower(origin), XN.lower(normal)
         up = XN.lower(up) if up is not None else None
         n = self._norm3(normal)
-        ref = up if up is not None else (
-            (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
-        c = self._cross3(ref, n)
-        if up is not None and abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
+        if up is None:
+            right, u = _frame_law.axes(n)
+            return ("frame", origin, n, u, right)
+        c = self._cross3(up, n)
+        if abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
             # up ∥ normal would silently yield a ZERO in-plane basis — and
             # up/right ARE the port's rest-roll authoring under the mate law.
             raise EvalError(
@@ -2031,6 +2040,23 @@ class Env:
         right = self._norm3(c)
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
+
+    def _rail_frame(self, base, pts, s, point, tangent):
+        """`rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent
+        as its Z. A swept solid that was posed carries the frame of its own rail with it."""
+        body, mat = _chart._peel_xf(base)
+        if not isinstance(body, G.Sweep):
+            body, mat = base, G.Mat4()
+        own = self._geo_path_pts(body)
+        up, t = getattr(body, "up", None), self._path_at(body, own, s)[1]
+        if len(own) < 3 or up is not None:
+            x, y = up and _frame_law.axes_up(t, up) or _frame_law.axes(t)
+        else:
+            x, y = _frame_law.frame_at(own, _chart._rail_frames(self, body, own), s, t)
+        if body is base:
+            return ("frame", point, tangent, y, x)
+        x = _frame_law.posed(mat.xform_dir(x), tangent)
+        return ("frame", point, tangent, self._cross3(tangent, x), x)
 
     def _frame_mat(self, frame):
         _, origin, normal, up, right = frame
@@ -2963,7 +2989,74 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        return G.Sweep(_seg_path(self._parg(n, 0, "profile")), self._rail(n))
+        prof, rail = _seg_path(self._parg(n, 0, "profile")), self._rail(n)
+        if isinstance(rail, G.Edges):
+            if n.named.keys() & {"scale", "twist", "up"}:
+                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` and no "
+                                "`up:`; sweep along one path")
+            return G.Sweep(prof, rail)
+        up = self._sweep_up(n, rail)
+        if isinstance(prof, tuple) and prof and prof[0] != "segment":
+            return self._sweep_point(n, self._v3(prof), rail, up)
+        law = self._sweep_law(n, rail.pts, _law.TURN)
+        start = None if up else _frame_law.curve_start(rail.pts, self._path_at(rail, rail.pts, 0.0)[1])
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up, start)
+
+    def _sweep_up(self, n, rail):
+        """The `up:` of a sweep, or None. One along the rail at some point has no answer there."""
+        if "up" not in n.named:
+            return None
+        up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
+        why = _frame_law.parallel_up(rail.pts, up)
+        if why:
+            raise EvalError(why)
+        return up
+
+    def _sweep_point(self, n, p, rail, up):
+        """The sweep of a point is a path: the smooth curve through its places on the rail."""
+        pts = rail.pts
+        fr = _law.fractions(pts)
+        rows = _law.merge(self._sweep_law(n, pts, 4 * _law.TURN, True) or
+                          [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
+        frames = _chart._rail_frames(self, rail, pts, up)
+        ctrl = [_law.ring(r, f, [p[:2]])[0] for r, f in zip(rows, _law.poses(rows, fr, frames))]
+        return G.Path(self._catmull_rom(ctrl),
+                      pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])
+
+    def _sweep_law(self, n, pts, turn, point=False):
+        """The table of `scale:` and `twist:` (`sweep_law.table`), or None with neither."""
+        if not n.named.keys() & {"scale", "twist"}:
+            return None
+        k, phi = self._rail_fn(n, "scale", (1.0, 1.0)), self._rail_fn(n, "twist", 0.0)
+
+        def f(s):
+            a, b = k(s), phi(s)
+            a = a if isinstance(a, tuple) else (a, a)
+            if len(a) != 2 or not all(isinstance(c, XN.NUM_TYPES) for c in (*a, b)):
+                raise EvalError("E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, "
+                                "and `twist:` gives one angle")
+            return float(a[0]), float(a[1]), float(b)
+        try:
+            return _law.table(f, _law.fractions(pts), turn, point)
+        except ValueError as exc:
+            raise EvalError(f"E-ARG: {exc}")
+
+    def _rail_fn(self, n, name, default):
+        """The function of the position on the rail that the argument `name` denotes: a closure, an
+        `Ease`, or a constant."""
+        node = n.named.get(name)
+        if isinstance(node, A.Closure):
+            binder = node.params[0][0]
+
+            def f(s):
+                self.push({binder: s})
+                try:
+                    return self.eval(node.body)
+                finally:
+                    self.pop()
+            return f
+        v = default if node is None else self.eval_ease(node)
+        return v if callable(v) else lambda s: v
 
     def _rail(self, n: A.Call):
         """The path of an `along` clause: a `Path`, or `Edges`."""

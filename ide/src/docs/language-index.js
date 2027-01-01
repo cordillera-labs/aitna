@@ -519,8 +519,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "shapes/sweep",
   "title": "Sweep",
-  "summary": "Pull a profile along a path: pipes, cables, handles, frames, rails.",
-  "also": "sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut"
+  "summary": "Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.",
+  "also": "sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut"
  },
  {
   "name": "shapes/thickness",

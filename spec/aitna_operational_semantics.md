@@ -387,6 +387,8 @@ loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → 
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
+                  p Point | Vec            → Path{Framed}  (a curve beside the rail)
+                  `scale:` and `twist:` change the section along the rail (below)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
 fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
@@ -398,6 +400,31 @@ faces  : Solid{Faces}        → Group(Surface{OneSided,Edges})   (+Planar per f
 edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
 ```
+
+**The section of a `sweep` along its rail.** `scale:` is a function
+`k = (k₁, k₂)` and `twist:` a function `φ` of `s`, the fraction of the length of the rail. A
+closure `{ s -> … }`, an `Ease` and a constant each denote such a function; one number means
+`k₁ = k₂`. With the rail `r(s)` and its transported frame `F(s) = [u(s) v(s)]` (§3.7.1, "The frames
+along a rail"), a point `p` of the profile goes to
+
+    X(s, p) = r(s) + F(s) · R(φ(s)) · diag(k₁(s), k₂(s)) · p
+
+- `diag(k₁, k₂)` acts in the plane where the author draws the profile, so it acts before `R(φ)`.
+- `k ≥ 0`, and `k = 0` only at an end of the rail, for both components. That end is a point with
+  no cap. Another value is `E-ARG`, and the message gives `s`. For a point `p` each `k` is legal.
+- On a closed rail the last section must be the first one, up to a symmetry of the profile. An
+  open profile has no such symmetry, so a Möbius band is refused.
+- The solid folds where `k·ρ·κ ≥ 1`, with `ρ` the reach of the profile to the inner side and `κ` the
+  curvature of the rail. The realizer refuses it.
+- `k = 1` and `φ = 0` for all `s` give the sweep with no law, bit for bit.
+- The wall has no chart yet: `tubular on` it is `E-CAP`. The end caps have one.
+
+The IR holds the law as the table `Sweep.law = [[s, k₁, k₂, φ], …]`, sampled in one place
+(`aitna/sweep_law.py::table`, `sweep_law.rs`). It has a row at each sample point of the rail. Between
+two of them it halves a step until `φ` changes by at most `tau/64` and the chord of `k` errs by at
+most 1/512 of the largest `k`, but not below a step of 1/4096. Where `φ` changes, the realizer also
+splits each edge of the profile that is longer than 1/8 of its reach, because a wall strip between
+two turned edges is a saddle.
 
 **`sweep` self-crossing is a build-time side-condition.** A swept tube whose
 profile is wider than the rail's turn radius folds through itself: the inner wall
@@ -794,9 +821,8 @@ meeting the axis, or `loft` profiles collapsing to a point) where `∂p₁ × �
 exactly as at a `cone` apex or `sphere` pole — the front *side* stays globally
 determined and those measure-zero singularities don't break the facet. The one
 construction that would be genuinely **non-orientable** is a `sweep` along a
-*closed* rail whose frame twists by an odd multiple of π (a Möbius band); Aitna's
-`sweep` exposes no twist/framing control, so it cannot be built today (see the guard
-comment at the sweep typing rule in the checker).
+*closed* rail whose frame twists by an odd multiple of π (a Möbius band). `twist:` can
+write one, and the realizer refuses it (§3.3, the section of a `sweep`).
 
 ### 3.5 Combinators (capability-polymorphic)
 
@@ -1160,14 +1186,43 @@ who wants a corner writes a `polyline`. A `[a, b, a]` list has two different poi
 is not a loop. The sections of a `loft([…])` stay an open list, because that body has two
 end caps (§3.4). Implementations: `pathmath._catmull_net`, `pathmath::catmull_ends`.
 
-**The frames of a sweep.** A `sweep` carries its section along the rail in one list of
-frames: the first frame has its X on `ẑ × t` (`x̂ × t` on a steep rail), and each next frame
-is the last one after the smallest turn that brings its tangent to the next tangent. On a
+**The frame of a direction.** One function gives the X and the Y of a frame whose Z is the unit direction `t = (a, b, c)`:
+
+| `t` | X | Y |
+|---|---|---|
+| steep and up, `c ≥ 0.9` | `(1 − a²/(1+c), −ab/(1+c), −a)` | `(−ab/(1+c), 1 − b²/(1+c), −b)` |
+| steep and down, `c ≤ −0.9` | `(1 − a²/(1−c), −ab/(1−c), a)` | `(ab/(1−c), −(1 − b²/(1−c)), −b)` |
+| flatter | `ẑ × t / |ẑ × t|`, which is level | `t × X`, which points up |
+
+The steep form is the shortest rotation that takes the vertical to `t`. So on a steep rail a section
+stands as the author drew it from above, and it tilts with the rail. On a flatter rail its Y points
+up. At `t = +ẑ` the frame is the identity, so `sweep(p) along` a straight rail from the origin
+straight up is `extrude(p, h)`. The limit 0.9 is 25.8° from the vertical. No frame that depends on
+`t` alone is continuous on the whole sphere, so a limit must exist somewhere.
+
+**With `up: u` the function is not read.** Then at EACH point of the rail, with its tangent `t`, `X = u × t / |u × t|` and
+`Y = t × X`. So Y is the part of `u` across the rail, and nothing is carried along. This is the frame of
+`frame(normal: t, up: u)`. A rail that has the direction `±u` at a point, or passes through it between two
+points, has no answer there: `E-ARG`, with the place as a share of the length and a direction that
+works. A sweep along an edge set takes no `up:`.
+
+A place of the source with no `up:` that reads both parts of the table makes frames that jump. The review reports it
+as `W-FRAME-JUMP` (`review/jump.rs`). It also reports a rail that comes so close to its `up:` that the section turns by
+30° or more in one step.
+
+Four consumers read this function: the first section of a `sweep`, the first frame of a path for
+`path @ s`, a row `linear(…) along path` (by its ribbon, §3.8), and a `frame(normal: n)` with no `up:`. Implementations: `aitna/frame_law.py::axes`,
+`frame_law.rs::axes`.
+
+**The frames along a rail.** A rail reads the function ONE time, at its exact start direction. The points of a curved rail
+do not hold that direction, so a `Sweep` on the wire carries it as `start`. Each next frame
+is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
+crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
 one round is spread along the rail by arc length. So the last frame is the first one.
-**A mount on the wall reads the same frames as the wall**: its point and its normal are on
-the surface that the sweep makes, at the seam too. Implementations: `_section_frames` in
-`realize.py` and `chart.py`, `section_frames` in `realize.rs` and `chart.rs`.
+**`path @ s`, a row of copies along the path, and a mount on the wall read the same frames as the wall**:
+a copy at `rail @ s` stands as the section of a `sweep` along the rail stands there. Implementations:
+`rail_frames` and `frame_at` of the same two modules.
 
 **Baking a transform into the pieces.** A curve reaches the WIRE in world space
 (`JointNode.path_pieces`), so the carried transform is applied to the pieces at
@@ -1460,15 +1515,15 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 still resolves the sum either way. The `mix` ends follow the `+` row. `-t` is `t * -1`, and
 `t / k` is `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
-other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
-number or a Vec3 in first position is one value, so the map of it is a constant, and the
-checker refuses it with `E-SORT` (the evaluator raises the same refusal). A number that
-varies has its own construct: a `param` declares its domain, and an animated value takes an
-Ease. With a Texture in a bound, only the bound error fires, so the GLSL order earns one
+other than three positionals, or any named argument, is `E-ARG`. A Vec3 in first
+position is one value, so the map of it is a constant, and the checker refuses it with
+`E-SORT` (the evaluator raises the same refusal). With a Texture in a bound, only the bound error fires, so the GLSL order earns one
 message. `smoothstep` with two
-literal bounds that are equal is `E-ARG`. A pipe inserts the field: `t |> smoothstep(lo,
-hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on two sorts: the
-sort of the first argument selects the lift. With an Ease first, the map lifts over time
+literal bounds that are equal is `E-ARG`, and so is a literal value with a bound that is no
+literal: with three numbers no sort shows the order of a shader, `smoothstep(0, 0.1, x)`. A pipe inserts the field: `t |> smoothstep(lo,
+hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on three sorts: the
+sort of the first argument selects the lift. With a number first, the result is a number,
+exact for exact arguments. With an Ease first, the map lifts over time
 and the result is an Ease (§9.2); with a Texture first, it lifts over the surface and the
 result is a Texture; an `Any` first argument types as `Any`. A Texture result carries
 `TexTree`, so `E-TEX-CHANNEL` applies at `emission:`.
@@ -3190,9 +3245,9 @@ exactly:
 - the `Frame` binder of a layout copy (`ring(…) of { f: Frame -> … }`) whose
   matrix is exact;
 - `frame(origin:, normal:, up:)` and `pivot(p, about:)` of exact inputs. The
-  frame is `n = normal / |normal|`; the reference is `up`, else `+Z` when
-  `|n_z| < 0.9` (decided on the lowering), else `+X`;
-  `right = (ref × n) / |ref × n|` and `up = n × right`. A norm that is not
+  frame is `n = normal / |normal|`. With `up`, `right = (up × n) / |up × n|` and
+  `up = n × right`. With no `up` they are the X and the Y of "The frame of a direction"
+  (§3.7.1), and the test of the limit reads the lowering. A norm that is not
   exact makes the frame INEXACT;
 - `solid @ center` and `about: center`, from the exact bounds of a box, a
   quad, a cylinder, a prism, a cone, a sphere, a disc, an n-gon, an annulus, a
@@ -3388,8 +3443,8 @@ W-RANGE      param value legal but outside its kind's natural band
              `let`. A value with `°`, `◌`, `pi` or `tau` in it is not plain, so `2 * tau` is
              silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
-W-SEAT-TURN  a joint to a `pivot`/`frame` with the normal +Z and no `up:` — the default `up`
-             is +X, so the seat turns the part by -90° about +Z
+W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
+             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

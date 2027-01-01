@@ -49,7 +49,8 @@ framed_parts = shape {
 
 ## Rules
 
-- `frame(origin: …, normal: …)` makes a frame from numbers. `up:` sets the turn about the normal.
+- `frame(origin: …, normal: …)` makes a frame from numbers. `up:` sets the turn about the normal. With no `up:`, a steep normal
+  keeps X as X, and on a flatter one the Y of the frame points up. The limit is 25.8° from the vertical.
 - **Take a frame from the model when you can.** `route @ 50%` is the middle of a path, `face @ center` the middle of a face, and
   `part @ axis` the axis of a round part. They follow a change of size.
 - `align` only puts the part there. `attach` also makes it follow the other part in a motion.

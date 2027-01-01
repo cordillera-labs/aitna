@@ -2,12 +2,12 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0277333,
+      "depth": 0.027001,
       "parts": [
         "dish",
         "head"
       ],
-      "rest": 0.0242011,
+      "rest": 0.0248923,
       "suppressed": false
     },
     {
