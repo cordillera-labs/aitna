@@ -17,6 +17,7 @@ caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
 """
 import math
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
@@ -1156,6 +1157,29 @@ def _extrude_end_cap(ev, ext, which):
                            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
+def _polygon_side(base, N):
+    """The flat side of a `prism` or an extruded `ngon` that faces along the cardinal `N`:
+    `(distance from the axis, width)`. The bounds of a polygon hold its circle, and a side is
+    inside that. None when a corner points along `N`."""
+    if isinstance(base, G.Extrude) and isinstance(base.profile, G.Prim) \
+            and base.profile.kind == "ngon":
+        q = base.profile.params
+    elif isinstance(base, G.Prim) and base.kind == "prism":
+        q = base.params
+    else:
+        return None
+    if abs(N[2]) > 0.5:
+        return None
+    r = q["r"]
+    c = _pathmath.polygon_corners(max(3, int(q["sides"])), r)
+    for i, a in enumerate(c):
+        b = c[(i + 1) % len(c)]
+        far = [p[0] * N[0] + p[1] * N[1] for p in (a, b)]
+        if abs(far[0] - far[1]) <= 1e-9 * r and far[0] > 0:
+            return far[0], math.hypot(a[0] - b[0], a[1] - b[1])
+    return None
+
+
 def _planar_on_solid(ev, host, N):
     # Chart the face in the host's OWN (local) frame, then push the whole chart through the
     # host's transform — so `normal:` names a LOCAL face (`(0,0,1)` = the solid's top) and a
@@ -1186,6 +1210,10 @@ def _planar_on_solid(ev, host, N):
             "lofted/tapered end) has no bounding-box face to chart, so the mount would "
             "float; model the slanted surface as its own flat prim and mount on that, or "
             "select an end cap with `cap on <profile-solid> at:start|end`")
+    side = _polygon_side(base, N)
+    if side is not None:
+        far, wide = side
+        half = (far, wide / 2, half[2]) if abs(N[0]) >= 0.5 else (wide / 2, far, half[2])
     # slide the centre to the face along N, set extents to the two in-plane spans
     face_c = tuple(c[i] + N[i] * half[i] for i in range(3))
     t_u, t_v = _axis_basis(N)

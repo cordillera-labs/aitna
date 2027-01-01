@@ -44,6 +44,12 @@ _neg_36.aitna REJECT
 _neg_37.aitna REJECT
 _neg_38.aitna REJECT
 _neg_39.aitna REJECT
+_neg_40.aitna REJECT
+_neg_41.aitna REJECT
+_neg_42.aitna REJECT
+_neg_43.aitna REJECT
+_neg_44.aitna REJECT
+_neg_45.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -136,6 +142,7 @@ eval__programs__conveyor_tee.aitna ACCEPT
 eval__programs__coolant_cluster.aitna ACCEPT
 eval__programs__coolant_loop.aitna ACCEPT
 eval__programs__cooling_towers.aitna ACCEPT
+eval__programs__copy_faces_probe.aitna ACCEPT
 eval__programs__coral_arms_probe.aitna ACCEPT
 eval__programs__coral_heatsink.aitna ACCEPT
 eval__programs__cracked_concrete_slab.aitna ACCEPT
@@ -313,6 +320,7 @@ eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raked_trail_sign.aitna ACCEPT
+eval__programs__rangeset_probe.aitna ACCEPT
 eval__programs__rare_forms_probe.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
 eval__programs__reactor_core.aitna ACCEPT
@@ -339,6 +347,7 @@ eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__rocker_link.aitna ACCEPT
 eval__programs__rod_between_arms_probe.aitna ACCEPT
 eval__programs__row_on_ribbon_probe.aitna ACCEPT
+eval__programs__row_step_probe.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__rusty_water_tank.aitna ACCEPT
 eval__programs__rusty_water_tank_v2.aitna ACCEPT

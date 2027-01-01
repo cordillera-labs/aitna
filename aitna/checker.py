@@ -688,7 +688,8 @@ class Checker:
         # trips at build (chart.py E-CAPs `conical/spherical/tubular`).
         cd = self._mount_curved_head(host)
         _sel = vocab.surface_selector(cd)
-        metric_kw = "gap" if "gap" in e.named else ("offset" if "offset" in e.named else None)
+        metric_kw = next((k for k, _ in vocab.spacing_args(e.head, e.pos, e.named)
+                          if k != "spread"), None)
         if _sel is not None and not _sel["metric"] and metric_kw is not None:
             self.err("E-CAP", f"metric `{metric_kw}` needs a metric-rectangular surface — a "
                      f"{cd} face is normalized-only (circumference/curvature varies); use "
@@ -2686,7 +2687,7 @@ class Checker:
         def walk(n):
             if isinstance(n, A.Name):
                 referenced.add(n.id)
-            if isinstance(n, A.AnimateStmt) and n.name:
+            if isinstance(n, (A.AnimateStmt, A.RangesetAxis)) and n.name:
                 referenced.add(n.name)          # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
@@ -2724,12 +2725,15 @@ class Checker:
         rel = relation_resolution.analyze_shape_relations(sd)
         part_sig = {st.name: self._shape_sig(st.expr)
                     for st in sd.body if isinstance(st, A.PartStmt)}
+        stated = {a.name for st in sd.body if isinstance(st, A.RangesetStmt) for a in st.axes}
         groups: Dict[tuple, list] = {}
         for st in sd.body:
             if not isinstance(st, A.JointStmt) or st.name not in rel.surviving_joint_names:
                 continue
             if st.dof_expr is not None or st.dof_domain is None:
                 continue   # already coupled, or no independent param to couple
+            if stated & {st.name, st.dof_name}:
+                continue   # a `rangeset` says with which joints it moves
             of_name = st.of.id if isinstance(st.of, A.Name) else None
             psig = part_sig.get(of_name)
             if psig is None:
@@ -3264,6 +3268,8 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.RangesetStmt):
+            self.check_rangeset(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3456,7 +3462,7 @@ class Checker:
         for s in sd.body:
             if s is st:
                 break
-            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+            if isinstance(s, A.AnimateStmt) and (s.clip, s.clip_at) == (st.clip, st.clip_at) \
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
@@ -3660,9 +3666,68 @@ class Checker:
             return out
         return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
 
+    def _rangeset_axis(self, sd: A.ShapeDef, name: str):
+        """`(the joint or the param that an entry of a `rangeset` names, None)`, or `(None, the text of the
+        error)`. The joint comes first, then the param, then the DOF of one joint, as in `animate`."""
+        ok = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in ok]
+        params = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
+        at = [j for j in joints if j.name == name]
+        if not at and name in params:
+            return name, None
+        at = at or [j for j in joints if j.dof_name == name]
+        if len(at) != 1:
+            return None, vocab.rangeset_many(name, [j.name for j in at]) if at else vocab.rangeset_unknown(name)
+        if at[0].dof_expr is None:
+            return at[0].name, None
+        used = refgraph.ref_closure(sd, at[0].dof_expr, None, refgraph.fnmap(sd))
+        return None, vocab.rangeset_follows(name, at[0].name, [p for p in params if p in used])
+
+    def check_rangeset(self, st: A.RangesetStmt):
+        """The entries of a `rangeset`: each names one free axis one time, with a range inside its own."""
+        sd, seen = self._sd, set()
+        for a in st.axes:
+            for node, ok, what in ((a.over, (RANGE,), vocab.RANGESET_OVER), (a.value, NUMERIC, vocab.RANGESET_VALUE)):
+                if node is None:
+                    continue
+                sort = self.infer(node).sort
+                if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
+                    self.err("E-SORT", vocab.rangeset_sort(a.name, what, sort), node)
+            axis, why = self._rangeset_axis(sd, a.name)
+            if axis is None:
+                self.err("E-NAME", why, a)
+                continue
+            if axis in seen:
+                self.err("E-ARG", vocab.rangeset_twice(axis, a.name), a)
+                continue
+            seen.add(axis)
+            if self._channel_kind(sd, axis) == "angle":
+                for n in (a.over.lo, a.over.hi) if isinstance(a.over, A.Range) else (a.value,) if a.value else ():
+                    self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
+            own = self._channel_domain(axis)
+            if own is None:
+                if a.over is None and a.value is None:
+                    self.err("E-ARG", vocab.rangeset_no_range(a.name), a)
+                continue
+            asked = self._range_bounds(a.over) if a.over is not None else (
+                (self._const(a.value),) if a.value is not None else ())
+            if None in own:
+                continue
+            lo, hi = sorted(own)
+            for v in asked or ():
+                if v is not None and not lo - 1e-9 <= v <= hi + 1e-9:
+                    self.err("E-ARG", vocab.rangeset_outside(a.name, v, lo, hi), a)
+                    break
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
+        sets = set()
+        for s in sd.body:
+            if isinstance(s, A.RangesetStmt):
+                if s.name in sets:
+                    self.err("E-NAME", vocab.rangeset_again(s.name), s)
+                sets.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
@@ -4944,6 +5009,20 @@ class Checker:
         elif rt.sort not in (PATH, "Any"):
             self.err("E-SORT", f"`linear … along` takes a Path, not a {rt.sort}"
                      f"{self._sibling_hint(rail, 'Path')}.", e)
+
+    def _spacing_form(self, node):
+        """The form of a spacing argument, for `vocab.spacing_error`."""
+        def band(x):
+            return isinstance(x, A.Range) or self._infer_quiet(x).sort == RANGE
+        if isinstance(node, A.VecLit):
+            if any(band(x) for x in node.items):
+                return "ranges"
+            nested = any(isinstance(x, A.VecLit) or self._infer_quiet(x).sort == VEC
+                         for x in node.items)
+            return "nested" if nested else "vector" if len(node.items) == 2 else None
+        if band(node):
+            return "range"
+        return "vector" if self._infer_quiet(node).sort == VEC else None
 
     def _range_component(self, it) -> bool:
         """Is a surface/path coord component a RANGE band — a literal `a..b` or a
@@ -8228,6 +8307,14 @@ class Checker:
             _over = vocab.copies_over(h, _counts)
             if _over:
                 self.err("E-ARG", _over, e)
+        # `(a, b)` is two steps and `a..b` is a band. A build cannot tell one from the other,
+        # because both are a pair of numbers there, so the sort decides here (AF-499).
+        _spacing = vocab.spacing_args(h, e.pos, e.named) \
+            if e.clause_expr.get("along") is None else []
+        _msg = vocab.spacing_error(h, e.clause_expr.get("on") is not None,
+                                   [(k, self._spacing_form(x)) for k, x in _spacing])
+        if _msg:
+            self.err("E-ARG", _msg, _spacing[0][1])
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`
@@ -8326,7 +8413,7 @@ class Checker:
         # slice — RESEARCH.md). `gap:` wins over `spread:` when both are given
         # (matches `_chart_layout`'s own precedence).
         if _charted and h == "grid":
-            _gnode2 = e.named.get("gap", e.named.get("spread"))
+            _gnode2 = _spacing[0][1] if _spacing else None
             if isinstance(_gnode2, A.VecLit) and len(_gnode2.items) >= 3:
                 self.err("E-ARG", "a charted `grid`'s `gap:`/`spread:` prices "
                          "the chart's two axes (u,v) only — a chart is a 2-D "
@@ -8337,17 +8424,10 @@ class Checker:
         # and a 2-tuple whose element(s) are THEMSELVES tuples/ranges — grid's
         # dual-axis `(u_spec, v_spec)` spelling, which has no meaning for
         # `linear` (it has no second axis; `at:(u, v)` is the documented way
-        # to anchor the row off-centre on v). A literal 2-tuple of plain
-        # scalars is NOT flagged: `(lo, hi)` IS the range spelling, and the
-        # evaluator now honours it as an absolute fill — previously
-        # `_split2(o)[0]` silently kept only `lo` (dropping `hi`, or silently
-        # discarding a mistaken `v_spec` instead of erroring); same TODO
-        # decision 2 family.
+        # to anchor the row off-centre on v). `vocab.spacing_error` refuses a
+        # flat vector.
         if _charted and h == "linear":
-            for _key in ("offset", "gap", "spread"):
-                _onode = e.named.get(_key)
-                if _onode is None:
-                    continue
+            for _key, _onode in _spacing:
                 if isinstance(_onode, A.VecLit) and (
                         len(_onode.items) >= 3
                         or any(isinstance(_it, (A.VecLit, A.Range))
@@ -8388,15 +8468,14 @@ class Checker:
         # a metric length. E-SORT, both bare AND charted grid (bare grid's
         # `gap:` is just as metric as the charted form's). Ranged forms
         # (`gap:(a..b, …)`) are walked endpoint-wise by `_numeric_leaf_types`,
-        # same as the DISTANCE gate above. `linear`'s own metric pitch keyword
-        # is `offset:` (not `gap:`) — out of this gate's scope, see
-        # agent-plans/2026-07-29-numeric-sorts.md's residual open questions.
-        if h == "grid" and "gap" in e.named:
-            _bad_gap = any(_lt.sort == RATIO
-                           for _lt in self._numeric_leaf_types(e.named["gap"]))
-            if _bad_gap:
-                self.err("E-SORT", "`gap:` is a metric pitch (length) — a "
-                         "normalized fraction belongs in `spread:`", e.named["gap"])
+        # same as the DISTANCE gate above. The step of a `linear` on a face has
+        # the same rule under both of its names.
+        for _key, _gnode in _spacing[:1]:
+            if _key == "spread" or not (_charted or h == "grid"):
+                continue
+            if any(_lt.sort == RATIO for _lt in self._numeric_leaf_types(_gnode)):
+                self.err("E-SORT", f"`{_key}:` is a metric pitch (length) — a "
+                         "normalized fraction belongs in `spread:`", _gnode)
         # I-RATIO: charted `at:`/`spread:` coords read clearer as ratio
         # literals — the plain-scalar and `%` spellings are numerically
         # identical (`0.5` vs `50%`) but only the ratio spelling documents

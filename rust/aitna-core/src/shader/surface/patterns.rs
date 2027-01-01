@@ -5,7 +5,7 @@
 //! has one, so it evaluates the same tree for each pixel and bakes nothing.
 //!
 //! The DEFINITION is [`crate::texbake`]: this module writes the tree, and
-//! `pattern.glsl` holds each kernel in the same arithmetic. Two gates hold them
+//! `patterns.glsl` holds each kernel in the same arithmetic. Two gates hold them
 //! equal: the fixture test at the end of this file writes the values of
 //! `texbake`, and `ide/test/browser/shader-kernels.test.mjs` compares the shader
 //! with them.
@@ -25,7 +25,7 @@ use crate::texbake::{
 };
 
 /// The kernels in GLSL. One copy goes before the text of each [`Lowered`].
-pub const KERNELS: &str = include_str!("pattern.glsl");
+pub const KERNELS: &str = concat!(include_str!("../math/noise.glsl"), include_str!("patterns.glsl"));
 
 /// The most work of one material, in quarters of a leaf ([`work`]). A larger material is
 /// slower to draw than to bake, so it takes the bake.
@@ -114,7 +114,7 @@ fn bends(n: &TexNode) -> bool {
     matches!(n, TexNode::Smoothstep(..) | TexNode::Clamp(..)) || n.children().into_iter().any(bends)
 }
 
-/// The mean of the field of the two cell kernels: `(tile, solid)`, as `pattern.glsl`
+/// The mean of the field of the two cell kernels: `(tile, solid)`, as `patterns.glsl`
 /// has them.
 const VORONOI_MEAN: (&str, &str) = ("0.4294", "0.5209");
 const DOTS_MEAN: (&str, &str) = ("0.2853", "0.1118");
@@ -811,7 +811,7 @@ mod tests {
         );
     }
 
-    /// The constants of `pattern.glsl` that a cell kernel fades to.
+    /// The constants of `patterns.glsl` that a cell kernel fades to.
     #[test]
     fn the_glsl_means_are_the_means_of_the_kernels() {
         for (pattern, means) in [("voronoi", VORONOI_MEAN), ("dots", DOTS_MEAN)] {

@@ -936,6 +936,11 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
         "clip_probe",
     ),
+    (
+        "aitna/eval/programs/rangeset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
+        "rangeset_probe",
+    ),
 ]
 
 
@@ -1181,11 +1186,11 @@ def check_version_gate() -> int:
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
     and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
-    parts on its carriage, which an 8.0 reader rolls wrong. The major gate turns each into a
-    refusal."""
+    parts on its carriage, which an 8.0 reader rolls wrong, and gave a finish region the direction
+    of each copy, which an 8.0 reader ignores. The major gate turns each into a refusal."""
     fails = 0
     if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 9.0 (the travel rail of a copy), "
+        print(f"  FAIL  version: the shipped wire is 9.0 (the rail and the faces of a copy), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

@@ -13,11 +13,11 @@
  * takes them again by key, so an edit of one part uploads one part.
  */
 import * as THREE from "three";
+import { MARKS } from "./shaders/surface/marks.js";
+import { reliefNormal } from "./shaders/surface/relief.js";
 
 const VERSION = 4;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
-// The distance from the centre of a pixel to each height sample, in pixels: its edge.
-const STEP = "0.5";
 const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
 function fail(why) {
@@ -77,31 +77,7 @@ diffuseColor.rgb = aitnaBase;`);
     if (has.has("roughness")) after("roughnessmap_fragment", "roughnessFactor = aitnaRough;");
     if (has.has("metallic")) after("metalnessmap_fragment", "metalnessFactor = aitnaMetal;");
     if (has.has("emission")) after("emissivemap_fragment", "totalEmissiveRadiance = aitnaGlow;");
-    // The normal of the height field, from the change of the height across the pixel
-    // (Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"). The height is in
-    // metres, as the scene is. The mean of the normals of the four quarters of the
-    // pixel stands for the pixel, as a mipmap of a baked normal map does; with one
-    // normal a fine relief sparkles from far. A step below 10 µm reads the noise of a
-    // float32, so `reach` keeps the step at that length when the camera is near.
-    if (has.has("normal")) {
-      after("normal_fragment_maps", `{
-  // vViewPosition points to the camera, so the surface position is its negative
-  vec3 sx = -dFdx(vViewPosition), sy = -dFdy(vViewPosition);
-  float reach = max(${STEP}, 1e-5 / max(max(length(sx), length(sy)), 1e-9));
-  float h = aitnaHeight(${args("")});
-  vec4 dh = vec4(aitnaHeight(${args("dFdx", "+")}) - h, h - aitnaHeight(${args("dFdx", "-")}),
-                 aitnaHeight(${args("dFdy", "+")}) - h, h - aitnaHeight(${args("dFdy", "-")}));
-  dh *= AITNA_RELIEF / reach;
-  vec3 rx = cross(sy, normal), ry = cross(normal, sx);
-  float det = dot(sx, rx);
-  vec3 flat_ = abs(det) * normal, sum = vec3(0.0);
-  rx *= sign(det); ry *= sign(det);
-  for (int i = 0; i < 4; i++) {
-    sum += normalize(flat_ - dh[i & 1] * rx - dh[2 + (i >> 1)] * ry);
-  }
-  normal = normalize(sum);
-}`);
-    }
+    if (has.has("normal")) after("normal_fragment_maps", reliefNormal(args));
   };
   // Two materials of one tree shape share one program.
   const text = `${inputs}|${channels}|${glsl}`;
@@ -115,8 +91,7 @@ diffuseColor.rgb = aitnaBase;`);
 function showMarks(shader) {
   const at = "#include <map_fragment>";
   if (!shader.fragmentShader.includes(at)) fail("no shader chunk map_fragment");
-  shader.fragmentShader = shader.fragmentShader.replace(at, `vec4 aitnaMarks = texture2D(map, vMapUv);
-diffuseColor.rgb = aitnaMarks.rgb + (1.0 - aitnaMarks.a) * diffuseColor.rgb;`);
+  shader.fragmentShader = shader.fragmentShader.replace(at, MARKS);
 }
 
 // ---- a glTF material record, by the rules of `GLTFLoader` ----------------------

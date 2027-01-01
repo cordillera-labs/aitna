@@ -12,7 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235). An
+incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -105,7 +106,11 @@ of an option names no line.
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
 BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
-clips that play one after the other, then `poses`, the poses that the review tests.
+clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
+
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
+(`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
@@ -2200,7 +2205,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).

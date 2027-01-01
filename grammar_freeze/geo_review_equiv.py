@@ -171,7 +171,7 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 #
 # `mechanism` asks `W-CLASH` a third question: the poses of the whole DOF domain
 # box, at surface tolerance. Every other code answers there as it does at
-# `animation`, so this tree grades and holds `W-CLASH` alone.
+# `animation`, so this tree grades and holds `W-CLASH` and its twin for a pose that nobody promised, `I-REACH`.
 TIERS = ("standard", "animation", "mechanism")
 # The samples of the DOF box in BOTH kernels here. The counts are parameters of the contract, so
 # the agreement at 16 is the agreement at the default of 64, and Blender reads each pose slowly.
@@ -232,7 +232,7 @@ def configure_tier(tier: str) -> None:
                                  f"geo_review_baseline{suffix}.json")
     PORTED_CODES = {"standard": STANDARD_CODES,
                     "animation": STANDARD_CODES + ANIMATION_CODES,
-                    "mechanism": ("W-CLASH",)}[tier]
+                    "mechanism": ("W-CLASH", "I-REACH")}[tier]
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
     KNOWN_DIVERGENCES = {**_KNOWN_AT.get(tier, {}), **clash_pins(tier)}
 
@@ -485,6 +485,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
+    # Blender's bevel leaves this hull open, and the reference then says that the cut is too wide
+    # (RESEARCH, "Blender opens the hull of `spaceship_patrol`"). The port has a closed solid.
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'W-CUT-WIDE', ('hull_body',)):
+        'reference-artifact',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds

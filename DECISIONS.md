@@ -4507,6 +4507,26 @@ appearance would then depend on where it sits, and an animated joint would make
 its part's texture move across the surface, which would also force a bake per
 pose against E-ANIM.
 
+## The wall of a cut shows the grain of the solid that is cut (RULED 2026-12-31)
+
+The user saw three pictures for each question and said "Grain improvements look good". The coordinating session relayed it.
+
+- **A cut.** `∖` and `∩` make new surface inside the solid on their left. That surface shows the grain of this solid, also where the tool is a
+  copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
+  Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
+- **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. A triangle of the wall takes the space of the
+  face of the solid beside it, and passes it on to the next one.
+- A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
+
+### `align` is a placement, so the grain goes along (2026-12-31)
+
+The user said: "something that feels like it should work is combinators turning planks with end grain staying with the plank". Each
+combinator did so already, but `place(fs) of { f: Frame -> plank |> align(f) }` did not: R18 names the pose of an instance, the seat of an
+`attach` and the copy of a stamper, and not `align`. `align(frame)` puts a finished solid into a frame, as those three do, so its `Xf` has
+the mark `place` too (AF-492). The words of the user are about combinators, and the reading
+for `align` was ours. The user then saw the pictures and approved it (relayed by the coordinating session, 2026-12-31).
+
 ## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
 
 Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
@@ -6499,10 +6519,25 @@ The question was: switch to the "really touching" rule and fix the two models it
 Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
 the checker accepts the word and the build refuses it, so no working program loses anything.
 
-## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+## `--texture-size N` is exact, for all materials or for one (RULED 2026-12-31)
 
-The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
-texture that size, also a plain one.
+The user: "We might eventually also add a specific texture resolution size. So if somebody wanted 8K for some reason, they could ask for it",
+and then: "Sure, we can have all these export options." This replaces the ruling of 2026-12-29, where `N` was the largest size. WHY: the
+rule for the detail stops the growth and not `N`. On `bombe_chest`, "at most 4096" gave the same 12 sizes as no option, so a person
+who asked for more got nothing.
+
+- **`--texture-size N`** is the width of each picture that the export bakes, up to 8192. A solid material can have half as many rows, when they hold
+  its charts. A plain colour has no picture, a picture with `image:` keeps its size, and a pattern in a 1-D strip keeps the strip.
+- **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
+  material with a pattern has is an error that lists the names.
+- **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **`--texture-memory 64MB`** is the graphics memory of ALL pictures of the model, in place of 128 MB, or of 64 MB for an engine. The unit is needed. An
+  `image:` and a pattern that repeats along a surface keep their size and count first, and the solid patterns share the rest. Below
+  the usual sizes, the step that costs the least visible detail for its memory goes first, down to 256 pixels. Without the option no size
+  goes below the usual one. More memory lets the file grow too, one byte for eight.
+- **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
+- **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
+- **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
 
 ### The IDE keeps every version of a design, and one action is one version (2026-12-29)
 
@@ -6861,6 +6896,26 @@ one of the standard library. It now has the name of the `let` or the `fn` that m
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
 
+## The direction of a face selector on copies is that of each copy (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should a face direction on repeated parts mean each copy's own
+direction? I recommend yes", and relayed the answer: yes.
+
+- **The rule.** `finish (planar(normal: n) on bank)` reads `n` in the frame of each copy, before the array
+  places it, and paints the outermost face of each part of each copy. The operational semantics,
+  § appearance, has the text.
+- **Before.** The cheatsheet said this, and neither kernel did it. Both read the direction in the world: in
+  a ring of 8, four copies had paint, each on another side. A stair had paint on its highest step only. On an
+  array of assemblies Blender painted the highest part, and the Rust kernel painted each part (AF-235).
+- **Why.** Equal parts in a ring look equal, and a finish inside the shape of the copy already gave this
+  picture.
+- **`planar` is one face, also on `bank.cap`.** Before, `planar` on a member of an array painted every face
+  within 33° of the direction. `solar_concentrator` used that for a mirror of several facets. It now says
+  `faces(…)`, and its export has the same bytes.
+- **The wire is IR 9.0.** The backend needs one direction for each copy, and an older reader would paint a
+  turned copy wrong with no message.
+- **Not in this decision.** The `axis:` of a wall selector on copies stays in the world (AF-425).
+
 ## A `part` is geometry (RULED 2026-12-31)
 
 `part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
@@ -6898,6 +6953,29 @@ accepted them, and only the export stopped.
 - **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
+
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+
+- **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
+  wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
+- **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
+  with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
+- **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
+- **The names are those of `animate`:** a joint, a param or a DOF. A joint that follows a formula is an error with the param to write. To take
+  it in silence would test one joint and leave its param at rest.
+- **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
+
+**What it costs.** A host cannot name an axis of an instance yet, so two instances of an `arm` cannot be in two sets. `TODO.md` has it.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
@@ -7144,8 +7222,8 @@ no release, so there is no alias. The design and the measurements are in
 - **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
   `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
-- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
-  the two together are an error.
+- **A size that the author gives goes first.** The detail chooses up to `--max-texture-size N`. With `--texel-size`, or `--texture-size N` for all, there
+  is nothing to choose, so the two together are an error.
 - **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
 - **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
@@ -7196,7 +7274,9 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
-  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+  This holds for each cut, with a selector and without one, also beside a hole or at the edge of a flat face, where the message was
+  `W-CUT-WIDE`.
+- **A cut that ends at an edge that stays sharp stops with a flat face.** The line of that edge goes on, and the cut ends on it.
 - **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
   First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
   full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
@@ -7211,6 +7291,18 @@ The user: "Edges should only return real edges." (AF-490).
 - **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+
+The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+
+- **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
+  distance without a message.
+- **`(a, b)` is a vector and `a..b` is a range, and the checker decides by the sort.** A build has one pair of numbers for both. Before, a row read
+  `gap: (1, 0)` as the band from 1 to 0. Each of the seven rows in the repo with a pair meant a step. *Rejected:* to read `(d, 0)` as the
+  step `d`. A row has one axis, so the second number has no meaning, and `gap: (0.1, 0.9)` would stay a guess.
+- **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
+- **A step by position is the step by name**, as in free space.
 
 ## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
 
@@ -7260,3 +7352,23 @@ pose. A joint that follows a param refuses a value of its own. A name or a value
 for the defaults (AF-258).
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+This closes AF-442: one rule for a polygon, wherever it stands.
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. An author thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. They were looked at before and after.

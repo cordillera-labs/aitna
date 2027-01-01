@@ -644,6 +644,36 @@ BOUNDARY = [
      "  clip out = { animate swing once period: 2 }\n"
      "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
+    ("rangeset_of_a_coupled_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [push]\n}\n",
+     "E-NAME"),
+    ("rangeset_of_no_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [nothing]\n}\n",
+     "E-NAME"),
+    ("rangeset_axis_twice",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [swing, a]\n}\n",
+     "E-ARG"),
+    ("rangeset_outside_the_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q over 0..2]\n}\n",
+     "E-ARG"),
+    ("rangeset_of_a_vector",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q = (0, 1)]\n}\n",
+     "E-SORT"),
+    ("rangeset_with_one_name",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q]\n  rangeset p = [a]\n}\n",
+     "E-NAME"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)
@@ -758,6 +788,25 @@ BOUNDARY = [
      "s = shape {\n  part b = cube((1, 1, 1))\n"
      "  surface top = planar(normal: (0, 0, 1)) on b\n"
      "  part g = linear(count:3, offset:(0.3, 0.9, 0.9)) on top of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    # AF-499: a vector is no range, and a call has one spacing.
+    ("charted_linear_vector_step",
+     "s = shape {\n  let g = (1, 0)\n  part a = linear(count: 3, gap: g) on (quad(4, 1)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    ("charted_two_spacings",
+     "s = shape {\n  part a = linear(3, 1, spread: 0.2) on (quad(4, 1)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    ("charted_linear_ratio_step",
+     "s = shape {\n  part a = linear(count: 3, gap: 10%) on (quad(4, 1)) of { cube(0.05) }\n}\n",
+     "E-SORT"),
+    ("charted_grid_one_band",
+     "s = shape {\n  part a = grid(rows: 2, cols: 3, spread: 0.1..0.9) on (quad(4, 1)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    ("charted_grid_vector_band",
+     "s = shape {\n  part a = grid(rows: 2, cols: 3, spread: ((0.1, 0.9), 0.2)) on (quad(4, 1)) of { cube(0.05) }\n}\n",
+     "E-ARG"),
+    ("bare_grid_band",
+     "s = shape {\n  part a = grid(rows: 2, cols: 3, gap: 1..5) of { cube(0.05) }\n}\n",
      "E-ARG"),
     # `inset` frames a 2-D rect (w, h) on the mounted face — same family,
     # `size:` has no third axis either.

@@ -42,7 +42,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0251003,
+      "depth": 0.0274038,
       "parts": [
         "manipulator_arm__fore",
         "manipulator_arm__upper"

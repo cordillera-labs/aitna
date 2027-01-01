@@ -2335,7 +2335,7 @@ class Env:
                     f"on every variant (a frame MATES, an axis/point only "
                     f"aligns) — {per}")
 
-        parts, joints, owner, ap, anc = [], [], {}, {}, {}
+        parts, joints, owner, ap, anc, frames = [], [], {}, {}, {}, {}
         fins = list(group.rig.finishes)       # posed per copy, in their own order
         for i in range(n):
             # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
@@ -2351,7 +2351,8 @@ class Env:
                 S_i = S
             Ti = stamps[i] @ S_i @ Minv
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
-                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
+                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"],
+                        frames={k: v for k, v in group.rig.frames.items() if cidx(k) == i})
             posed = self._pose_rig(sub, Ti)
             frame = _rig_frames(sub.joints, Ti)
             fins = [_pose_finish_region(f, frame(_region_owner(f, sub.part_owner)))
@@ -2362,10 +2363,11 @@ class Env:
             owner.update(posed.part_owner)
             ap.update(posed.attach_parent)
             anc.update(posed.anchors)
+            frames.update(posed.frames)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
                                  finishes=fins, attach_parent=ap,
-                                 anchors=anc, clip_clocks=group.rig.clip_clocks),
+                                 anchors=anc, frames=frames, clip_clocks=group.rig.clip_clocks),
                        stamps=stamps)
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
@@ -2755,9 +2757,9 @@ class Env:
             w, h = q["w"] / 2.0, q["h"] / 2.0
             return [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         if k == "ngon":
-            r, seg = q["r"], max(3, int(q["sides"]))
-            return [(r * fmath.cos(2 * math.pi * i / seg),
-                     r * fmath.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+            ring = [(x, y, 0.0)
+                    for x, y in _pathmath.polygon_corners(max(3, int(q["sides"])), q["r"])]
+            return ring + ring[:1]
         if k == "sector":
             # the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to a1,
             # then the two radial edges closing through the centre (a filled pie
@@ -3050,7 +3052,7 @@ class Env:
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
-        PLACEMENT (R18): a stamper copy, an `attach` seat or an instance pose.
+        PLACEMENT (R18): a stamper copy, an `attach` seat, an `align` or an instance pose.
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
@@ -3231,7 +3233,8 @@ class Env:
                      finishes=[_pose_finish_region(f, frame(_region_owner(f, rig.part_owner)))
                                for f in rig.finishes],
                      attach_parent=dict(rig.attach_parent),
-                     anchors=anchors, mounts=mounts, clip_clocks=rig.clip_clocks)
+                     anchors=anchors, mounts=mounts, clip_clocks=rig.clip_clocks,
+                     frames={k: frame(rig.part_owner.get(k)) @ m for k, m in rig.frames.items()})
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
@@ -3554,7 +3557,8 @@ class Env:
                             "`part @ center`); for a plain translate use `move`")
         src = self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         mat = self._frame_mat(tgt) @ self._frame_inv(src)
-        return self._apply_mat(subj, mat)
+        # it puts a finished solid into a frame, so the grain goes along (AF-492)
+        return self._apply_mat(subj, mat, place=True)
 
     def _xf_scale(self, subj, call):
         v = self.eval(call.pos[0])
@@ -4189,6 +4193,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         rig_clocks: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
@@ -4226,6 +4231,7 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, m, True))
@@ -4233,7 +4239,7 @@ class Env:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors,
-                                     clip_clocks=tuple(rig_clocks)),
+                                     frames=rig_frames, clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -4425,6 +4431,7 @@ class Env:
                                  attach_parent=ap, anchors=anchors,
                                  mounts=_carriage_mounts(sub, prog, bdir, joints, owner,
                                                          anchors),
+                                 frames={n: G.Mat4() for n, _ in parts},
                                  clip_clocks=(*_clip_clocks(sub, clock_of), *subg.clip_clocks)))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
@@ -4451,6 +4458,7 @@ class Env:
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner, finishes=fins,
                                  attach_parent=aparent, anchors=anchors,
+                                 frames={pfx + k: m for k, m in grp.rig.frames.items()},
                                  clip_clocks=grp.rig.clip_clocks))
 
     def _closure_arg(self, n: A.Call):
@@ -4886,7 +4894,7 @@ class Env:
         if spec is None:                         # bare ⇒ spread 0..1 fill
             return fill(0.0, 1.0)
         if isinstance(spec, tuple):              # range (lo..hi) ⇒ absolute fill
-            return fill(spec[0], spec[1])
+            return fill(spec[0] / E, spec[1] / E) if metric else fill(spec[0], spec[1])
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
@@ -4944,7 +4952,9 @@ class Env:
                 out.append((u, v, phi if h == "ring" else 0.0))
             return out
         # Cartesian: grid / linear
-        metric = "gap" in n.named or (h == "linear" and "offset" in n.named)
+        key, node = next(iter(_vocab.spacing_args(h, n.pos, n.named)), ("spread", None))
+        metric = key != "spread"
+        spec = None if node is None else self.eval(node)
         if metric and not ch.metric:
             raise EvalError("E-CAP: metric `gap` needs a metric-rectangular surface "
                             f"— {ch.metric_reason or 'use `spread`'}")
@@ -4953,54 +4963,25 @@ class Env:
             # spacing arg, in precedence: offset|gap (metric, arc-length) then spread
             # (normalized pitch — the §3.8 "works on ANY charted surface" arg). Mirrors
             # grid so a linear row wraps a tube/torus by normalized pitch (`spread`).
-            ospec, u_metric = None, metric
-            for key in ("offset", "gap", "spread"):
-                if key in n.named:
-                    o = self.eval(n.named[key])
-                    # charted `linear` walks ONE axis (u): `offset:`/`gap:`/
-                    # `spread:` is a scalar pitch, OR a range `lo..hi` — which
-                    # evaluates to the SAME plain 2-tuple as a literal
-                    # `(lo, hi)` (the two spellings are indistinguishable once
-                    # evaluated, and both mean "fill u from lo to hi", exactly
-                    # what `_axis_positions`'s range branch already does).
-                    # Two invalid shapes are refused rather than silently
-                    # mishandled: a 3+-tuple has no axis for the extra
-                    # component(s); a 2-tuple whose element(s) are THEMSELVES
-                    # tuples (`(u_spec, v_spec)`, grid's dual-axis spelling)
-                    # has no meaning either — `linear` has no second axis to
-                    # give `v_spec` to (`at:(u, v)` is the documented way to
-                    # anchor `linear`'s row off-centre on `v`, spec
-                    # aitna_operational_semantics.md "Anchor"). Checker
-                    # refuses the literal; this is the runtime backstop.
-                    # Previously `_split2(o)[0]` kept ONLY the first component
-                    # for ANY tuple shape — a legitimate 2-tuple range
-                    # silently lost its upper bound, AND a mistaken
-                    # `(u_spec, v_spec)` silently discarded `v_spec` instead
-                    # of erroring (TODO decision 2, RESEARCH.md "an arg-arity
-                    # silent-truncation bug hides in TWO places, not one").
-                    if isinstance(o, tuple) and (
-                            len(o) >= 3
-                            or any(isinstance(c, tuple) for c in o)):
-                        raise EvalError(
-                            f"charted `linear` walks one axis (u) — `{key}:` "
-                            f"takes a scalar pitch or a range `lo..hi`, not "
-                            f"`{o}` — to anchor the row off-centre on v use "
-                            f"`at:(u, v)`")
-                    ospec = o
-                    u_metric = key != "spread"
-                    break
-            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au,
+            #
+            # A row walks ONE axis (u): a scalar pitch, or a range `lo..hi`, whose value is a
+            # pair of numbers. The checker refuses a vector, which has the same value, and
+            # reads its sort (`vocab.spacing_error`). A vector of 3 or more, or a nested one,
+            # has no axis for the rest, and this is the backstop for a computed value.
+            if isinstance(spec, tuple) and (
+                    len(spec) >= 3 or any(isinstance(c, tuple) for c in spec)):
+                raise EvalError(
+                    f"charted `linear` walks one axis (u) — `{key}:` "
+                    f"takes a scalar pitch or a range `lo..hi`, not "
+                    f"`{spec}` — to anchor the row off-centre on v use "
+                    f"`at:(u, v)`")
+            us = self._axis_positions(spec, count, ch.E_u, metric, au,
                                       periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
         cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
         self._check_copies(h, rows, cols)
-        spec = None
-        if "gap" in n.named:
-            spec = self.eval(n.named["gap"])
-        elif "spread" in n.named:
-            spec = self.eval(n.named["spread"])
         # a charted `grid` prices the chart's two axes (u,v) only — same
         # UNCONDITIONAL 2-D-domain reasoning as `at:` above (this is the
         # CHARTED sibling of the bare-grid gap arity fix, deliberately left
@@ -5309,6 +5290,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         rig_clocks: dict = {}
         stamp_mats: list = []
         rigged = False
@@ -5360,6 +5342,7 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, mat, True))
@@ -5368,7 +5351,7 @@ class Env:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors,
-                                     clip_clocks=tuple(rig_clocks)),
+                                     frames=rig_frames, clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -5432,6 +5415,7 @@ class Env:
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
             rig_anchors: dict = {}
+            rig_frames: dict = {}
             rig_clocks: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
             for idx, mat in enumerate(stamp_mats):
@@ -5445,11 +5429,13 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
                                      finishes=rig_fins, attach_parent=rig_attach,
-                                     anchors=rig_anchors, clip_clocks=tuple(rig_clocks)),
+                                     anchors=rig_anchors, frames=rig_frames,
+                                     clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
@@ -5849,6 +5835,8 @@ class _AssemblyGraph:
     seat_declines: List[dict] = field(default_factory=list)
     # member -> the joint inside an instance that carries its mount (`_port_carriers`)
     port_carriers: Dict[str, str] = field(default_factory=dict)
+    # the part of an instance or a copy -> the pose of the copy at that part (`Rig.frames`)
+    copy_frames: Dict[str, G.Mat4] = field(default_factory=dict)
     # `Rig.clip_clocks` of the instances, with the name of the instance in each path
     clip_clocks: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
 
@@ -7515,6 +7503,7 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
+            graph.copy_frames.update((ns(k), m) for k, m in val.rig.frames.items())
             # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
                 finishes.append(_ns_finish(f, ns, st_name))
@@ -8251,6 +8240,8 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
             sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
     elif sel.get("normal") is not None:           # a family, or a narrowed provenance
         sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
+        if sel.get("copies"):
+            sel["copies"] = [mat.xform_dir(n, law="covector") for n in sel["copies"]]
     if sel.get("decal"):
         axis = sel["decal"].get("axis")
         sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
@@ -8382,6 +8373,126 @@ def _finish_host(node, bindings):
         else:
             break
     return node
+
+
+def _aimed_at(node, bindings):
+    """`(direction, family, host)` of a face selector: its `normal:`, whether it names a family
+    of faces (`faces`) or one face (`planar`), and the value that it reads the faces of. None
+    for another selector. Rust twin: `compile.rs::aimed`."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+            continue
+        host = None
+        if isinstance(node, A.Pipe):
+            host, node = node.left, node.right
+        if not isinstance(node, A.Call):
+            return None
+        if host is None:
+            host = node.clause_expr.get("on") or (node.pos[0] if node.pos else None)
+        way = node.named.get("normal")
+        if node.head == "faces" and "made" not in node.named and "from" not in node.clause_expr:
+            way, family = way if way is not None else node.named.get("axis"), True
+        elif node.head == "planar":
+            family = False
+        else:
+            return None
+        return (way, family, host) if way is not None and host is not None else None
+    return None
+
+
+def _peel(g):
+    """A value without the transforms on its outside, and the product of them."""
+    mat = G.Mat4()
+    while isinstance(g, G.Xf):
+        mat, g = mat @ g.mat, g.child
+    return g, mat
+
+
+def _is_assembled(sd, name) -> bool:
+    """Does the part `name` hold `group([…])`, or a solid with a `panel` on it? The members are
+    the pieces of one part, and no copies."""
+    exprs = {s.name: s.expr for s in sd.body if isinstance(s, (A.PartStmt, A.LetStmt))}
+    pieces = lambda e: isinstance(e, A.Call) and e.head in ("group", "panel")   # noqa: E731
+    node = exprs.get(name)
+    for _ in range(16):
+        if isinstance(node, A.Pipe):
+            if pieces(node.right):
+                return True
+            node = node.left
+        elif isinstance(node, A.Name):
+            node = exprs.get(node.id)
+        else:
+            break
+    return pieces(node)
+
+
+def _each_copy(node, tgt, parts, bindings, env, sd, graph):
+    """A face selector on an array or an instance, `… on bank` or `… on bank.body`. Its
+    direction is that of each copy before the array places the copy, and `planar` names the
+    outermost face of EACH part of each copy (AF-235). The answer is a list of `(owner, copy,
+    selector)` when each part of a copy is a part of the assembly, one selector when the copies
+    are the items of one part, and None for a selector that reads another value: the target of
+    `_finish_target` holds. `graph` gives the assembly. Rust twin: `compile.rs::each_copy`."""
+    if tgt[0] != "region" or not tgt[1] or not isinstance(tgt[2], dict) or tgt[2].get("decal") \
+            or tgt[2].get("kind") not in ("planarplane", "normal"):
+        return None
+    aimed = _aimed_at(node, bindings)
+    if aimed is None:
+        return None
+    way, family, host = aimed
+    for _ in range(16):
+        if not (isinstance(host, A.Name) and host.id in bindings):
+            break
+        host = bindings[host.id]
+    array, sub = tgt[1], None
+    if isinstance(host, A.FieldAcc):
+        sub = _finish_subpart(host, parts, bindings)
+        if sub is None:
+            return None
+    elif not (isinstance(host, A.Name) and host.id == array):
+        return None
+    n = _sel_vec(env, way)
+    if not any(n):                                # no direction, so no face
+        return None
+    of = f"{array}__{sub}" if sub else array
+
+    def sel(dirs):
+        return {"kind": "normal", "normal": dirs[0], "family": family, "copies": dirs, "of": of}
+
+    def turned(d):
+        a, b = math.hypot(*d), math.hypot(*n)
+        return any(abs(x / a - y / b) > 1e-12 for x, y in zip(d, n))
+    try:
+        value = env.eval(host if sub is None else A.Name(host.line, host.col, id=array))
+    except EvalError:
+        return None
+    if isinstance(value, G.Group) and value.rig is not None:
+        g = graph()
+        if g is None:
+            return None
+        head, own = array + "::", []
+        frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+        for name, _geo in g.assembly_parts:           # the export names, `bank__0__body`
+            rest = name[len(head):] if name.startswith(array + "__") else ""
+            if not rest or sub is not None and rest != sub and not rest.endswith("__" + sub):
+                continue
+            if name not in frames:
+                return None
+            first = rest.split("__", 1)[0]
+            own.append((head + rest, int(first) if first.isdigit() else 0,
+                        frames[name].xform_dir(n, law="covector")))
+        # a family in copies that no turn moves is the family of the array
+        if not own or family and not any(turned(d) for _, _, d in own):
+            return None
+        return [(name, k, sel([d])) for name, k, d in own]
+    if sub is not None or _is_assembled(sd, array):
+        return None
+    group, base = _peel(value)
+    if not isinstance(group, G.Group) or not group.items:
+        return None
+    dirs = [(base @ _peel(it)[1]).xform_dir(n, law="covector") for it in group.items]
+    return None if family and not any(turned(d) for d in dirs) else sel(dirs)
 
 
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
@@ -8609,7 +8720,8 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
         # the normal of a narrowed `faces from X` is that of ONE copy or instance (`copy`),
         # so the search for the faces stays in it
         narrowed = isinstance(t[2], dict) and t[2].get("normal") is not None
-        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
+        sel = {**t[2], "of": ns(t[2]["of"])} if isinstance(t[2], dict) and "of" in t[2] else t[2]
+        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), sel)
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
@@ -8672,6 +8784,19 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # RE-APPEND their skip rows to the global `EVAL_SKIPS` sink (it is an internal
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
+    assembly: List[Optional[_AssemblyGraph]] = []
+
+    def graph():
+        """The assembly of the shape, built one time and only for a finish that reads it."""
+        if not assembly:
+            _skip_mark = len(EVAL_SKIPS)
+            try:
+                assembly.append(_full_assembly_graph(sd, params, program, base_dir,
+                                                     seed_own_finishes=False))
+            except EvalError:
+                assembly.append(None)
+            del EVAL_SKIPS[_skip_mark:]
+        return assembly[0]
     seat_mats: Dict[str, G.Mat4] = {}
     names: List[str] = []
     # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
@@ -8679,19 +8804,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     subs = {id(t): _finish_subpart(_finish_host(t, bindings), parts, bindings)
             for s in sd.body if isinstance(s, A.FinishStmt)
             for t, _m in refgraph.finish_entries(s.target, s.material, lets)}
-    if any(subs.values()) or any(
+    if (any(subs.values()) or any(
             isinstance(s, A.AttachStmt)
             or (isinstance(s, A.JointStmt) and s.by is not None)
-            for s in sd.body):
-        _skip_mark = len(EVAL_SKIPS)
-        try:
-            graph = _full_assembly_graph(sd, params, program, base_dir,
-                                         seed_own_finishes=False)
-            seat_mats = graph.world_attach_mats
-            names = [n for n, _ in graph.assembly_parts]
-        except EvalError:
-            seat_mats = {}
-        del EVAL_SKIPS[_skip_mark:]
+            for s in sd.body)) and graph() is not None:
+        seat_mats = graph().world_attach_mats
+        names = [n for n, _ in graph().assembly_parts]
+
     def _entries(node):
         """The materials of a `with:` or `inside:`: one, or one for each copy of an array."""
         got = [env.eval_material(it)
@@ -8731,6 +8850,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+                each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
             _check_mark_alpha(look, tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
@@ -8738,6 +8858,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                 many = body if cycles or one and isinstance(st.inside, A.ListLit) else []
                 out.append(G.Finish(target=tgt, material=body[0 if one else i % len(body)], uv="",
                                     specificity=SPEC.get(tgt[0], 0), cycle=many))
+            if isinstance(each, list):          # the assembly has the seat in it already
+                out += [G.Finish(target=("region", own, sel),
+                                 material=look[k % len(look)], uv=st.uv,
+                                 specificity=SPEC["region"], cycle=[]) for own, k, sel in each]
+                continue
+            if each is not None:
+                tgt = (tgt[0], tgt[1], each)
             # The region is in the part's OWN frame; an attached part moved onto its host.
             f = _pose_finish_region(
                 G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
@@ -9094,6 +9221,44 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
             out.append(entry)
+    return out
+
+
+def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
+    """The `rangeset` of a shape: `[{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]`. An
+    axis is the joint or the param that an `animate` of the same name drives, and a joint has its range
+    in the unit of its row (`shape_animations`). `joints` are the rows of the build. Rust twin:
+    `compile.rs::shape_rangesets`."""
+    sets = [st for st in sd.body if isinstance(st, A.RangesetStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params = shape_params(sd, program, base_dir)
+    free = {j["name"]: j for j in joints if not j.get("drivers")}
+    out = []
+    for st in sets:
+        axes = []
+        for a in st.axes:
+            row = free.get(animated_joint(sd, a.name))
+            k = row["dof_scale"] if row else 1.0
+            name = row["name"] if row else a.name
+            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+            if a.value is not None:
+                got = [float(env.eval(a.value)) * k]
+            else:
+                dom = _domain_range(env, a.over)
+                dom = _scaled(dom, k) if dom is not None else own
+                if not isinstance(dom, tuple):
+                    raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
+                got = [float(dom[0]), float(dom[1])]
+            if isinstance(own, tuple):
+                lo, hi = sorted(map(float, own))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                for v in got:
+                    if not lo - slack <= v <= hi + slack:
+                        raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
+            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+        out.append({"name": st.name, "axes": axes})
     return out
 
 
