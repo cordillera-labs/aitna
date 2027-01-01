@@ -400,6 +400,37 @@ impl Decal {
         })
     }
 
+    /// Is this decal one mark that paints the same points as the flat mesh `m`, which has the
+    /// area `area` on one side? The mesh lies in the mark and the two areas are equal. The
+    /// tolerance lets a round edge have other facets.
+    pub fn covers(&self, m: &Mesh, area: f64) -> bool {
+        let [k] = &self.marks[..] else { return false };
+        let slack = 5e-3 * k.hw.max(k.hh);
+        let own = match &k.loops {
+            _ if k.disc => PI * k.hw * k.hw,
+            Some(loops) => {
+                // a hole turns against its outline
+                let twice = |c: &Vec<P2>| -> f64 {
+                    c.iter().zip(c.iter().cycle().skip(1)).map(|(a, b)| a.0 * b.1 - b.0 * a.1).sum()
+                };
+                (loops.iter().map(twice).sum::<f64>() / 2.0).abs()
+            }
+            None => 4.0 * k.hw * k.hh,
+        };
+        let holds = |p: Vec3| {
+            let d = sub(p, k.o);
+            let (x, y) = (dot(d, k.tu), dot(d, k.tv));
+            let depth = match &k.loops {
+                _ if k.disc => k.hw - x.hypot(y),
+                Some(loops) => distance(loops, x, y),
+                None => (k.hw - x.abs()).min(k.hh - y.abs()),
+            };
+            depth > -slack && dot(d, k.n).abs() < slack
+        };
+        let centre = |t: &[u32; 3]| [0, 1, 2].map(|i| t.iter().map(|&v| m.pos[v as usize][i]).sum::<f64>() / 3.0);
+        (own - area).abs() < 0.01 * area && m.pos.iter().all(|&p| holds(p)) && m.tris.iter().all(|t| holds(centre(t)))
+    }
+
     /// Does a pattern of the material state a `frame:`?
     pub fn is_framed(&self) -> bool {
         let of = |k: &str| self.mat.get(k).is_some_and(crate::texbake::is_framed);

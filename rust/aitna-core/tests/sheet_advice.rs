@@ -63,6 +63,46 @@ fn a_sheet_on_a_face_becomes_a_decal() {
     }
 }
 
+/// Each flat shape gets the same treatment, and not only a circle.
+#[test]
+fn each_flat_shape_becomes_a_decal() {
+    let seat = format!("attach b to:{FACE} at:(0.5, 0.5)");
+    for (shape, mark) in [
+        ("ngon(6, 0.3)", "ngon(6, 0.3)"),
+        ("annulus(0.1, 0.2)", "annulus(0.1, 0.2)"),
+        ("polygon([(0, 0), (0.3, 0), (0, 0.2)])", "polygon([(0, 0), (0.3, 0), (0, 0.2)])"),
+        ("fill(rect(0.3, 0.2))", "fill(rect(0.3, 0.2))"),
+        ("quad(0.2) ∪ disc(0.15)", "(quad(0.2) ∪ disc(0.15))"),
+        ("quad(0.4) ∖ disc(0.1)", "(quad(0.4) ∖ disc(0.1))"),
+        ("quad(0.1, 0.3) |> rotz(30°)", "(quad(0.1, 0.3) |> rotz(30°))"),
+        ("disc(0.1) |> move((0.2, 0.1, 0))", "(disc(0.1) |> move((0.2, 0.1, 0)))"),
+    ] {
+        let msg = &rows(&program(&format!("part b = {shape}"), &seat, ""))[0];
+        let line = quoted(msg, 1);
+        assert!(line.starts_with(&format!("surface b = {mark} on")), "{msg}");
+        let after = program(line, "", quoted(msg, 3));
+        assert_eq!(rows(&after), Vec::<String>::new(), "{after}");
+    }
+}
+
+/// An `attach` lays a part along the axes of the face, and a mark stands upright. On two walls of
+/// a box these differ by half a turn, and the line says so.
+#[test]
+fn a_decal_lies_where_the_sheet_was() {
+    for (n, turn) in [("(1, 0, 0)", ""), ("(-1, 0, 0)", "180°"), ("(0, 1, 0)", "180°"), ("(0, -1, 0)", "")] {
+        let wall = format!("(planar(normal: {n}) on base)");
+        let seat = format!("attach b to:{wall} at:(0.5, 0.5)");
+        let tell = |shape: &str| rows(&program(&format!("part b = {shape}"), &seat, "")).remove(0);
+        let msg = tell("polygon([(0, 0), (0.1, 0), (0, 0.05)])");
+        let line = quoted(&msg, 1);
+        assert_eq!(line.contains("rotz"), !turn.is_empty(), "{n}: {msg}");
+        assert!(line.contains(turn), "{n}: {msg}");
+        assert_eq!(rows(&program(line, "", quoted(&msg, 3))), Vec::<String>::new(), "{line}");
+        // the half turn of a rectangle is the same rectangle
+        assert!(!tell("quad(0.1, 0.05)").contains("rotz"), "{n}");
+    }
+}
+
 #[test]
 fn a_sheet_that_a_decal_cannot_replace_gets_a_thickness() {
     let on = |at: &str| format!("attach b to:{FACE} at:{at}");
@@ -72,7 +112,8 @@ fn a_sheet_that_a_decal_cannot_replace_gets_a_thickness() {
         ("part b = disc(0.3)", on("(0.95, 0.5)"), ""),   // past the edge
         ("part b = disc(0.3)", on("(0.5, 0.5)"), glass), // see-through
         ("part b = disc(0.3)", on("(0.5, 0.5)"), rider), // another part stands on it
-        ("part b = ngon(6, 0.3)", on("(0.5, 0.5)"), ""), // no mark has this shape
+        // no mark has this shape, because it has no exact outline
+        ("part b = disc(0.1) |> offset(0.05)", on("(0.5, 0.5)"), ""),
         ("part b = quad(0.3, 0.1)", format!("{} roll:0.5", on("(0.5, 0.5)")), ""),
     ] {
         let msgs = rows(&program(part, &seat, rest));
