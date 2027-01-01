@@ -353,11 +353,12 @@ def pictures(r):
 @form
 def leaves(r):
     """Each pattern, with a unit, a frame, a stretch, a phase, colours and a range."""
-    kind = turn(r, ["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"])
+    kind, head = turn(r, [(k, h) for h in ("pattern(", "texture(pattern: ")
+                          for k in ("checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings")])
     size = r.choice([f"scale: {r.randint(2, 9)}", f"pitch: {S.lit(r, 0.05, 0.3)}"])
     grain = r.choice(["", ", frame: lvs_f", f", frame: lvs_f, stretch: {r.randint(2, 20)}"])
     phase = r.choice(["", f", phase: {S.lit(r, 0, 1)}", ", phase: 0.4 * pattern(noise, pitch: 0.2)"]) if kind in ("wave", "rings") else ""
-    if r.random() < 0.5:
+    if head == "pattern(":
         leaf = f"pattern({kind}, {size}{grain}{phase})"
     else:
         ends = r.choice(["", ", range: (0.2, 0.7)", ", colours: [(0.8, 0.2, 0.1), (0.1, 0.1, 0.2)]"])
