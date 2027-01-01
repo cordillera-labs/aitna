@@ -1415,6 +1415,31 @@ def _dissolve_flat(bm):
                              delimit=delimit)
 
 
+def _open_edges(bm):
+    return sum(len(e.link_faces) != 2 for e in bm.edges)
+
+
+def _weld_near(bm, dist):
+    """`bm` with its vertices nearer than `dist` made one. A sliver between two flush faces can have two
+    corners that near: the weld drops its face, and the faces beside it do not meet. The three blades of
+    `desk_fan` got a hole. When the weld opens the surface, the short edges collapse, one by one, and when
+    that opens it too, `bm` stays as it is."""
+    def weld(m):
+        bmesh.ops.remove_doubles(m, verts=m.verts[:], dist=dist)
+
+    def collapse(m):
+        bmesh.ops.dissolve_degenerate(m, dist=dist, edges=m.edges[:])
+
+    for step in (weld, collapse):
+        trial = bm.copy()
+        step(trial)
+        if _open_edges(trial) <= _open_edges(bm):
+            bm.free()
+            return trial
+        trial.free()
+    return bm
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -1450,14 +1475,13 @@ def _clean_coincident(o):
     (183 passed, the same 2 pre-existing unrelated failures) before vs after."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
+    bm = _weld_near(bm, 1e-6)
     _dissolve_flat(bm)
     _recalc_preserve_cavities(bm)
 
     before = _valence_anomalies(bm, _COARSE_WELD)
     if before > 0:
-        trial = bm.copy()
-        bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
+        trial = _weld_near(bm.copy(), _COARSE_WELD)
         _dissolve_flat(trial)
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)

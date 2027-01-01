@@ -33,13 +33,6 @@
       "suppressed": false
     },
     {
-      "code": "W-CUT-WIDE",
-      "parts": [
-        "hull_body"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
@@ -75,7 +68,7 @@
         [
           "hull_body",
           "pods",
-          0.0347331
+          0.0193514
         ]
       ],
       "parts": [
