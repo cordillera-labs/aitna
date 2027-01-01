@@ -37,6 +37,8 @@ aitna export glb table.aitna -o long-walnut.glb --params '{"long": 2.2, "timber"
 - A `param` that you leave out keeps its value.
 - **A value outside its range stops the export**, and so does a set that breaks a `where`. The message names the `param`. So a script cannot build a bad table.
 - `aitna review --params '…'` tests a variant. Test the smallest one and the largest one: faults hide at the ends.
+- **Give a good set a name in the program**, with a [`loadout`](../controls/loadouts.md). Then `--loadout small` takes its values, and `--loadout all` writes
+  one file for each: `table.default.glb`, `table.small.glb`. Values of `--params` go on top.
 - For many files, write the sets in a list, and call the command for each one:
 
 ```sh

@@ -1571,6 +1571,7 @@ preset  loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]   # a
         A `loadout` in the body of a shape gives its params values that look good together. A param that it does not name takes its
         DEFAULT. A value is a constant inside the domain, or the name of an option; it reads no param. Only params of this shape, no
         joint (a `rangeset` has those), and no param of an instance. Write two or three for a model with many knobs.
+        `--loadout scout` builds, measures or reviews one, and `aitna review` looks at each of them (`options` in its answer).
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
