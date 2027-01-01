@@ -571,16 +571,34 @@ pub(super) fn plan(
         out.pose(&drivers, &joints, label.join(", "), &sizes)?;
         size_of.push(out.plan.poses.last().map_or(0, |p| p.size));
     }
-    let drivers = || axes.iter().filter(|(_, a)| a.driver);
-    out.plan.drive.drivers = drivers().map(|(n, _)| (n.clone(), rest_of(ir, n))).collect();
-    if quick.is_none() && samples.search > 0 {
-        let start: Vec<(&str, f64)> = drivers().map(|(n, a)| (n.as_str(), a.at(INSIDE))).collect();
-        quick = Dofs::trace(motion, &start).filter(|q| q.holds(&out.known));
+    // The search holds the sizes at rest, so it has a trace of its own: one that starts at other sizes
+    // can lose how a joint follows them.
+    let drivers: Vec<(&str, &Axis)> = axes
+        .iter()
+        .filter(|(n, a)| a.driver && !sizes.contains(n.as_str()))
+        .map(|(n, a)| (n.as_str(), a))
+        .collect();
+    let mut known = samples.search > 0;
+    if known && !drivers.is_empty() {
+        let rest: Vec<(&str, f64)> = drivers.iter().map(|(n, _)| (*n, rest_of(ir, n))).collect();
+        let start: Vec<(&str, f64)> = drivers.iter().map(|(n, a)| (*n, a.at(INSIDE))).collect();
+        let traced = Dofs::trace(motion, &start).filter(|f| {
+            let same = |at: &[(&str, f64)], dofs: &HashMap<String, f64>| {
+                f.at(at).is_none_or(|got| dofs.iter().all(|(j, v)| got.get(j).is_some_and(|g| tape::near(*g, *v))))
+            };
+            // the compiles with one driver at an end are there already
+            let end = |k: usize, v: f64| {
+                let mut at = rest.clone();
+                at[k].1 = v;
+                out.known.get(&key_of(&at[k..=k])).is_none_or(|(dofs, _)| same(&at, dofs))
+            };
+            same(&rest, &rests(ir)) && drivers.iter().enumerate().all(|(k, (_, a))| end(k, a.lo) && end(k, a.hi))
+        });
+        known = traced.is_some();
+        out.plan.drive.drivers = rest.iter().map(|(n, v)| (n.to_string(), *v)).collect();
+        out.plan.drive.dofs = traced;
     }
-    let known = samples.search > 0 && (quick.is_some() || out.plan.drive.drivers.is_empty());
-    out.plan.drive.dofs = quick;
     let space = known.then(|| {
-        // a size stays at rest, so that the parts are the parts of the review
         let axis = |(n, a): (&String, &Axis)| {
             let rest = rest_of(ir, n);
             let ends = if sizes.contains(n.as_str()) { [rest; 2] } else { [a.lo, a.hi] };
@@ -692,11 +710,13 @@ impl<'a> Planner<'a> {
                 }
                 self.pose(&drivers, &joints, label.join(", ") + &within, sizes)?;
             }
-            let space = own.into_iter().map(|(n, a, hold)| match sizes.contains(n) {
+            // a set that holds a size at another value has other parts, and no search
+            let searched = known && own.iter().all(|(n, _, hold)| !sizes.contains(n) || *hold == rest_of(ir, n));
+            let space = own.into_iter().filter(|_| searched).map(|(n, a, hold)| match sizes.contains(n) {
                 true => (n.to_string(), Axis { lo: hold, hi: hold, ..a }, hold),
                 false => (n.to_string(), a, hold),
             });
-            self.plan.spaces.extend(known.then(|| Space { axes: space.collect(), within }));
+            self.plan.spaces.push(Space { axes: space.collect(), within });
         }
         Ok(())
     }
@@ -1238,7 +1258,7 @@ fn sweep_of(
                 }
             }
         }
-        let seeker = Seeker { drive: &plan.drive, space, number, poses, at: &at, bodies: &bodies, tier };
+        let seeker = Seeker { drive: &plan.drive, space, number, poses, at: &at, model: &models[0], bodies: &bodies, tier };
         let limit = plan.search;
         hits.extend(super::shapes::map_on_all_cores(&open, |p| seeker.seek(p, limit)).into_iter().flatten());
     }

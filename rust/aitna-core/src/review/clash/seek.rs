@@ -151,6 +151,8 @@ pub(super) struct Seeker<'a> {
     pub number: usize,
     pub poses: &'a [Pose],
     pub at: &'a [Placed<'a>],
+    /// The model of the review. A pose of `at` can have another one, with other parts.
+    pub model: &'a Model<'a>,
     pub bodies: &'a [Body],
     pub tier: Tier,
 }
@@ -188,7 +190,7 @@ impl Seeker<'_> {
 
     /// A clash of the parts `pair` at a pose that the plan does not have.
     pub fn seek(&self, pair: &[String; 2], limit: u64) -> Option<Clash> {
-        let model = self.at.first()?.model;
+        let model = self.model;
         let (sa, sb) = (model.slots.get(&pair[0])?, model.slots.get(&pair[1])?);
         let (a, b) = (&self.bodies[sa.body], &self.bodies[sb.body]);
         let eps = tolerance(a, b, self.tier);
