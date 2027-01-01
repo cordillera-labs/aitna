@@ -9,6 +9,8 @@
 //!
 //! A place is a `sweep`, a `frame` or `pivot`, or an `@` on a path, with no `up:`. A sweep of a
 //! disc or a ring about its rail is no subject, because a turn of it is the same form.
+//! A place in a library module is no subject: its frames hold the patterns of a material, where a turn
+//! only takes other flecks, and the author cannot write the `up:` there.
 //!
 //! ```text
 //! side(t)      =  steep when |t.z| ≥ 0.9, else flat
@@ -35,10 +37,12 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::frame_law::STEEP;
 use crate::frame_reads::{Kind, Read};
 use crate::ir::AssetIR;
+use crate::modules::STD_ROOT;
 
 use super::coverage::{geometry_channels, Motion, NotRun, Reason};
 use super::{obj_name, Advisory};
@@ -65,6 +69,9 @@ fn sites(reads: Vec<Read>) -> Sites {
     let mut out = Sites::new();
     for r in reads {
         let path = r.file.as_ref().and_then(|f| f.path.as_deref()).unwrap_or("").to_string();
+        if Path::new(&path).starts_with(STD_ROOT) {
+            continue;
+        }
         out.entry((path, r.span.start, r.span.end)).or_default().push(r);
     }
     out
@@ -433,18 +440,22 @@ mod tests {
     }
 
     fn review_at(body: &str, ceiling: usize) -> (Vec<String>, Vec<&'static str>) {
-        let src = format!("t = shape {{\n{body}\n}}\n");
-        let program = crate::parse(&src).unwrap();
-        let StmtKind::Shape { name, body } = &program[0].kind else { unreachable!() };
+        review_source(&format!("t = shape {{\n{body}\n}}\n"), ceiling)
+    }
+
+    fn review_source(src: &str, ceiling: usize) -> (Vec<String>, Vec<&'static str>) {
+        let program = crate::parse(src).unwrap();
+        let shape = program.iter().find(|s| matches!(s.kind, StmtKind::Shape { .. })).unwrap();
+        let StmtKind::Shape { name, body } = &shape.kind else { unreachable!() };
         let (params, resolver) = Default::default();
         let m = Motion {
             shape: name,
             body,
-            src: &src,
+            src,
             source: None,
             params: &params,
             program: &program,
-            base_dir: None,
+            base_dir: Some(Path::new("/")),
             resolver: &resolver,
         };
         let (rows, not_run) = jump(&m.compile(&[]).unwrap(), Some(&m), ceiling);
@@ -510,6 +521,21 @@ mod tests {
              along segment((0, 0, 0), (sin(a + b), 0, cos(a + b)))",
         );
         assert!(rows.len() == 1 && rows[0].contains("past the limit at `a` = "), "{rows:?}");
+    }
+
+    #[test]
+    fn a_wood_of_the_library_with_two_trunks_has_no_row_and_the_line_of_an_author_has_one() {
+        let posts = |wood: &str| {
+            format!(
+                "t = shape {{\npart a = cube(1)\npart b = cube(1) |> move((2, 0, 0))\n\
+                 finish a with: {wood}(mat.along_x)\nfinish b with: {wood}(mat.along_z)\n}}\n"
+            )
+        };
+        let import = "import std \"materials\" as mat\n";
+        assert!(review_source(&format!("{import}{}", posts("mat.walnut")), CEILING).0.is_empty());
+        let own = "fn own(trunk: Frame): Material = {\n  let across: Frame = frame(origin: (0, 0, 0), normal: (0, 0, 0.0001) - \
+                   trunk.origin)\n  result material(base_colour: mix((0, 0, 0), (1, 1, 1), mask: pattern(noise, pitch: 0.1, frame: across)))\n}\n";
+        assert_eq!(review_source(&format!("{import}{own}{}", posts("own")), CEILING).0.len(), 1);
     }
 
     #[test]
