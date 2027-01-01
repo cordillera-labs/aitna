@@ -8263,6 +8263,27 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_gearbox_loop_closes():
+    """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
+    rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gallery", "planetary_gearbox.aitna")
+    with open(path, encoding="utf-8") as f:
+        program = parse(f.read())
+    sd = next(s for s in program if getattr(s, "name", "") == "planetary_gearbox")
+    place = math.tau / 17
+    for planets in (3, 4, 5, 6, 7):
+        for teeth in (13, 17, 21, 25, 29):
+            first, last = (E.dof_values(sd, {"planets": planets, "teeth": teeth, "clock": c}, program=program)
+                           for c in (0.0, math.tau))
+            gap = slip = 0.0
+            for i in range(planets):
+                wheel, cage = (last[n] - first[n] for n in (f"train::{i}__mesh", f"train::{i}__cage"))
+                turn = (wheel + cage) / place
+                gap = max(gap, abs(turn - round(turn)))
+                slip = max(slip, abs((wheel + cage) / wheel / 0.585 - 1))
+            ok(f"gearbox {planets} x {teeth}: the rollers close the loop", gap < 1e-9 and slip < 0.02, f"{gap} {slip}")
+
+
 def test_mark_of_an_empty_shape():
     """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
     head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
@@ -8456,6 +8477,7 @@ CASES = (
     test_subshape_value_forms,
     test_inside_of_a_finish_list,
     test_the_label_of_a_material,
+    test_gearbox_loop_closes,
 )
 
 
