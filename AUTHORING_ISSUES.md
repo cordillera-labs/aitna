@@ -9209,3 +9209,33 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-507 — an export with two clocks that meet late does not end
+
+**Kind:** an export that hangs · Rust exporter · found by the random programs (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** It came with the corner keys of AF-471.
+
+```aitna
+a = shape {
+  part arm = cube(0.5)
+  joint j = slide arm to: (segment((0, 0, 0), (1, 0, 0))) -> slip: ratio in 0..1 rest: 0
+  animate slip pingpong period: 2.38
+  param t: ratio in 0..1 = 0
+  part b = cube(0.5) |> scale((1, 1, 1 + t)) |> move((3, 0, 0))
+  animate t pingpong period: 1.51
+}
+```
+
+The periods meet again only after 359.38 s, and `t` turns back 475 times in this clip. Each turn is a corner. The search for one corner takes about 30 compiles,
+and after EACH of them the look at the clip began again at its first key. So the time was the corners times the keys. Now the search asks for
+its compiles one by one, and the distance of a corner from the way of a part does not read the other keys again (`part_motion::Way`).
+
+| Periods | Keys | Before | Now |
+|---|---|---|---|
+| 2.3 and 1.1 s | 640 | 1.0 s | 0.08 s |
+| 2.38 and 1.5 s | 2,584 | 44 s | 0.4 s |
+| 2.38 and 1.51 s | 2,824 | more than 200 s | 0.5 s |
+
+The files have the same bytes. A clip whose channels turn back more often than the 2,400 keys that a clip can have is refused before the search
+(`anim.rs::turns_over_limit`). That message and `W-ANIM-KEYS` name the periods, when they meet, and near ones that meet sooner.
