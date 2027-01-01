@@ -1,0 +1,39 @@
+# Stainless steel grab rail: one bent tube between two round wall plates.
+# The wall is the plane y = 0, and the rail stands out toward +Y. Units are metres.
+
+import std "materials" as mat
+
+tube_grab_rail = shape {
+  let tube_outer_radius: distance = 0.016      # 32 mm diameter
+  let tube_wall: distance = 0.0015
+  let bend_radius: distance = 0.06             # on the centre line
+  let level_run: distance = 0.5
+  let rise: distance = 0.6
+  let standoff: distance = 0.085               # wall to tube centre line
+  let plate_radius: distance = 0.04
+  let plate_thickness: distance = 0.008
+
+  # Each end of the centre line stops inside its wall plate, so the plate closes it.
+  let end_depth: distance = plate_thickness / 2
+
+  let centre_line: Path = polyline([
+    (0, end_depth, 0),
+    (0, standoff, 0),
+    (level_run, standoff, 0),
+    (level_run, standoff, rise),
+    (level_run, end_depth, rise),
+  ])
+
+  part tube = sweep(annulus(tube_outer_radius - tube_wall, tube_outer_radius),
+                    corner: fillet(bend_radius)) along centre_line
+
+  let wall_plate: Solid = cyl(plate_radius, plate_thickness)
+    |> bevel(0.002)
+    |> rotx(0.25◌)
+    |> move((0, plate_thickness / 2, 0))
+
+  # Copy 0 closes the lower end, copy 1 closes the upper end.
+  part plates = linear(count: 2, offset: (level_run, 0, rise)) of { wall_plate }
+
+  finish all with: mat.stainless_steel
+}

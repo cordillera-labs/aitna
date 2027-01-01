@@ -579,6 +579,12 @@ class Sweep:
     # points of the rail do not hold them, and the two end sections are normal to them
     start: "Vec" = field(default=None, metadata={"wire": "nondefault"})
     end: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    # `[(i, t0, t1)]`, the corners of the rail (`frame_law.corners`): the points of the rail do not
+    # say which of them sample a curve
+    corners: list = field(default=None, metadata={"wire": "nondefault"})
+    # does the profile turn at a corner (`corner: pivot`, `aitna/pivot_law.py`)? Without it the
+    # section at a corner is a miter
+    pivot: bool = field(default=False, metadata={"wire": "nondefault"})
 
 
 @dataclass

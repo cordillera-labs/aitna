@@ -21,6 +21,7 @@
 //! | `W-CUT-WIDE` | all | `realize.py::cut_wide_advisories` |
 //! | `W-CUT-NARROW` | all | `realize.py::cut_narrow_advisories` |
 //! | `W-CUT-MISS` | all | `realize.py::cut_miss_advisories` |
+//! | `I-SWEEP-MERGE` | all | `realize.py::sweep_merge_advisories` |
 //! | `W-GRAIN-ACROSS` | all | `render.py::grain_advisories` (`review/grain.rs`) |
 //! | `E-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `W-SEAT` | standard | `realize.py::seat_advisories` |
@@ -419,6 +420,7 @@ fn realize_parts(
             wide.extend(made.wide_cut.map(|c| cut_wide_advisory(&name, c)));
             wide.extend(made.narrow_cut.map(|c| cut_narrow_advisory(&name, c)));
             wide.extend(made.missed.map(|c| cut_miss_advisory(&name, c)));
+            wide.extend(made.merged_sweep.then(|| sweep_merge_advisory(&name)));
             if let Some(w) = woods.get(&name) {
                 let own = || m.tris.iter().map(|t| t.map(|v| m.pos[v as usize])).collect();
                 let tex = m.texture_space().map_or_else(own, |(p, _)| p.as_chunks().0.to_vec());
@@ -1412,6 +1414,22 @@ fn cut_narrow_advisory(part: &str, cut: crate::bevel::NarrowCut) -> Advisory {
         msg: format!(
             "part '{part}' has a `bevel` or a `round` of width {asked:.da$}, and it is built \
              {built:.db$} wide: {limit}. All edges of one cut share the smallest width. {why}"
+        ),
+    }
+}
+
+// ---------------------------------------------------------- I-SWEEP-MERGE --
+
+/// `I-SWEEP-MERGE` — the tube of a `sweep` passes through itself, and the kernel united it
+/// (`realize.py::sweep_merge_advisories`). That is the meaning of such a sweep, so it is no defect.
+fn sweep_merge_advisory(part: &str) -> Advisory {
+    Advisory {
+        code: "I-SWEEP-MERGE".into(),
+        parts: vec![part.to_string()],
+        msg: format!(
+            "part '{part}' has a `sweep` that passes through itself. The places that overlap are one \
+             solid, with no wall inside it. This is information: you have nothing to change. For \
+             separate turns, move them apart or make the profile smaller."
         ),
     }
 }

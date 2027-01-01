@@ -173,6 +173,7 @@ pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod sweep_law;
 pub mod frame_law;
+pub mod pivot_law;
 pub mod frame_reads;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB

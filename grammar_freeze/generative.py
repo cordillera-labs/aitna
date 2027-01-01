@@ -66,6 +66,8 @@ CHUNK = 20
 REFUSALS: tuple[tuple[str, str], ...] = (
     (r"a `sweep` whose profile is wider than the rail's turn radius folds through itself",
      "the tube folds through itself in the bend"),
+    (r"the `sweep` has no room for the miter at the corner",
+     "a leg of the rail is too short for its miter"),
     (r"E-ARG: this `bend` folds the solid at",
      "the path turns tighter than the solid is thick"),
     (r"E-ARG: the path of this `bend` has a corner at",

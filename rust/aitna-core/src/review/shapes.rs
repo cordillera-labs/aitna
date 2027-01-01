@@ -41,6 +41,7 @@ pub(super) struct Made {
     pub wide_cut: Option<crate::bevel::WideCut>,
     pub narrow_cut: Option<crate::bevel::NarrowCut>,
     pub missed: Option<(usize, usize)>,
+    pub merged_sweep: bool,
 }
 
 impl Made {
@@ -140,6 +141,7 @@ fn realize(geo: &Value, curves: &[Curve], measure: bool) -> Made {
     crate::bevel::take_wide_cut();
     crate::bevel::take_narrow_cut();
     crate::bevel::take_missed();
+    crate::realize::take_sweep_merge();
     let run = || crate::realize::realize_part(geo, curves);
     let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if measure { crate::csg::measuring(run) } else { run() }
@@ -150,6 +152,7 @@ fn realize(geo: &Value, curves: &[Curve], measure: bool) -> Made {
         out.wide_cut = crate::bevel::take_wide_cut();
         out.narrow_cut = crate::bevel::take_narrow_cut();
         out.missed = crate::bevel::take_missed();
+        out.merged_sweep = crate::realize::take_sweep_merge();
         if measure {
             let left = m.is_kernel_output().then(|| crate::csg::crossing(m)).flatten();
             let admitted = crate::csg::take_admitted_crossing();

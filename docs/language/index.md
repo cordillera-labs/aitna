@@ -66,7 +66,7 @@ is normative.
 - [Solids](shapes/solids.md): The seven basic solids, their sizes, and where each one has its origin.
   *Also: cube, box, cyl, cone, prism, sphere, torus, ring, donut, cuboid, block, cylinder, frustum, tapered, hexagon, ball, primitive, centered, center=true.*
 - [Sweep](shapes/sweep.md): Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.
-  *Also: sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut.*
+  *Also: sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut, mitre, miter joint, picture frame, sharp corner, round join.*
 - [Walls and thickness](shapes/thickness.md): Hollow a solid, thicken a sheet, or make a shape larger or smaller.
   *Also: shell, thicken, offset, hollow, solidify, wall thickness, inset, outset, grow, shrink, minkowski, box with lid, enclosure.*
 

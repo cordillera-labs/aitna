@@ -31,7 +31,7 @@
     "glow_rim": {
       "slots": [
         {
-          "area": 0.952333939,
+          "area": 1.10756284,
           "area_fraction": 1.0,
           "name": "rim_mat",
           "pbr": {
@@ -55,7 +55,7 @@
           }
         }
       ],
-      "total_area": 0.952333939
+      "total_area": 1.10756284
     },
     "hatch": {
       "slots": [

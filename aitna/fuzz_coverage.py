@@ -44,7 +44,7 @@ _WORDS = {
     ("texture", "pattern"): TEXTURE_PATTERNS, ("texture", "decode"): TEXTURE_DECODES,
     ("texture", "filter"): TEXTURE_FILTERS, ("pattern", ""): TEXTURE_PATTERNS,
     ("cap", "at"): ("start", "end"), ("mirror", "axis"): ("x", "y", "z"),
-    ("strut", ""): ("box", "cyl"),
+    ("strut", ""): ("box", "cyl"), ("sweep", "corner"): ("miter", "pivot"),
 }
 
 
@@ -54,7 +54,7 @@ SYNTAX = {
     "S @ (u, v)": r"@ \([\d.]+, [\d.]+\)", "S @ (a..b, c..d)": r"@ \([\d.]+\.\.[\d.]+, ",
     "path @ t": r"\) @ [\d.]+\)", "path @ a..b": r"\) @ [\d.]+\.\.[\d.]+\)",
     "edge @ a..b": r"(∂|edges).*\) @ [\d.]+\.\.[\d.]+", "@ center": "@ center", "@ axis": "@ axis",
-    ".front": r"\.front\b", ".back": r"\.back\b", "loft([…])": r"loft\(\[", "hull([…])": r"hull\(\[",
+    ".front": r"\.front\b", ".back": r"\.back\b", "corner: fillet(r)": r"corner: fillet\(", "loft([…])": r"loft\(\[", "hull([…])": r"hull\(\[",
     "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
     "of [cycle]": r"of \[", "binder: index": "index ->", "binder: Frame": "Frame ->",
     "binder with no sort": r"\{ \w+ ->", "binder: Surface": "Surface ->", "count in <…>": "count in <",

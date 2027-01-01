@@ -3198,3 +3198,25 @@ has the pictures. The note is not built, so nobody counted its false alarms.
 **What followed.** The user kept the rule and took a message: `W-GRAIN-ACROSS` (DECISIONS). Four cold authors (three Haiku, one Sonnet) then got a wrong program and
 the text of the message: two tables of round r59, one of them shorter, and the bench. All four repaired it at the first try, and the row is gone. The
 three with a wood of their own had to guess that the function needs the trunk as a param. The message says it now.
+
+## Round r64 — what a bar does at a sharp corner (2027-01-01)
+
+Question: does an author who reads only the cheatsheet find the form of the corner that the brief describes? Three briefs, one Sonnet author for
+each, one shot, no checker. No brief names a word of the language. The programs are in `eval-rounds/r64/`.
+
+| brief | written | checker | picture |
+|---|---|---|---|
+| `door_casing`: crisp corners, one width | no `corner:`, which is the miter | OK | right |
+| `bumper_guard`: sharp inside, round outside | `corner: pivot` | OK | right |
+| `tube_grab_rail`: bends of 60 mm in space | `corner: fillet(…)` with an `annulus` | OK | right |
+
+**Headline.** Three of three wrote the right form at the first try, and each picture matches its brief.
+
+**What it found.** All three programs are right, but each author had to guess at a place where the cheatsheet said nothing. It says it now:
+
+- Two authors did not know on which side the X of the profile lies. On a flat rail, and with `up:`, it points to the left of the travel.
+- One author did not know that a pivot turns about the rail, and not about the middle of the profile.
+- One author did not know how long a leg must be for a fillet: `radius * tan(turn / 2)` for each corner.
+
+**Limits.** One author for each brief. The brief of the guard describes the round outside in detail. The `CLAUDE.md` of this repo was in the
+context of each author.

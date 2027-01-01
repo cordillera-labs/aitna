@@ -2,7 +2,7 @@
 title: Sweep
 summary: Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.
 heads: sweep
-also: follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut
+also: follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut, mitre, miter joint, picture frame, sharp corner, round join
 ---
 # Sweep
 
@@ -32,7 +32,7 @@ three_sweeps = shape {
 ![A horn that curls over and gets thin, a square bar with half a turn, and a spring, on a dark base](../images/shapes-sweep.webp)
 
 <!-- signature sweep -->
-`sweep(p) along r`. Names: `profile:` `scale:` `twist:` `up:`.
+`sweep(p) along r`. Names: `profile:` `scale:` `twist:` `up:` `corner:`.
 <!-- end -->
 
 ## A pipe with a bend, and a ring
@@ -56,18 +56,41 @@ A closed route gives a closed ring, so the second part is a torus.
 | an open line: `segment`, `polyline` | a ribbon with no thickness; `\|> thicken(0.004)` gives it a body |
 | `point(0.05, 0, 0)` with `twist:` | a path: the helix, for a spring |
 
+## A sharp corner
+
+A `polyline` has sharp corners. `corner:` says what the bar does there:
+
+```aitna
+three_corners = shape {
+  let knee: Path = polyline([(0, 0, 0), (0.2, 0, 0), (0.2, 0.2, 0)])
+  let section: Surface = quad(0.05, 0.05)
+  part frame = sweep(section) along knee
+  part strap = sweep(section, corner: pivot) along knee |> move((0.35, 0, 0))
+  part pipe = sweep(section, corner: fillet(0.08)) along knee |> move((0.7, 0, 0))
+}
+```
+
+| `corner:` | what you get |
+|---|---|
+| `miter`, if you write nothing | the two legs meet in one slanted plane, as in a picture frame, and the bar keeps its width |
+| `pivot` | the profile stops at the corner and turns about the route, so the outside is round; it needs a filled profile, such as `disc` |
+| `fillet(0.08)` | the route gets an arc of that radius at each corner, as a bent pipe has; it uses `0.08 * tan(turn / 2)` of each leg |
+
+If a leg is too short for its miter, the build stops and names the corner. Write `corner: pivot` or a small `fillet`.
+
 ## Rules
 
 - **`scale:` takes one factor or a pair.** `{ s -> 1 - 0.85 * s }` makes the section smaller. `{ s -> (1 - 0.5 * s, 1) }` changes
   only its X. A scale of 0 at an end makes a point.
 - **`twist:` is the angle at `s`**, in radians, and not the angle for each metre. `{ s -> pi * s }` is half a turn in all.
 - **A disc does not show a twist.** For a spring, sweep a `point` first, and then a `disc` along that path.
-- **On a steep rail the profile stands as you drew it**: its X is X. On a flatter rail its Y points up. The limit is 25.8° from
-  the vertical.
+- **On a steep rail the profile stands as you drew it**: its X is X. On a flatter rail its Y points up and its X points to the left
+  of the travel. The limit is 25.8° from the vertical.
 - **`up:` states the direction**: `sweep(quad(0.06, 0.02), up: (0, 1, 0)) along rail` keeps the Y of the profile toward +Y on the
   whole rail. Use it when one line makes bars in many directions, or when a `param` tilts the rail.
 - **The section must fit the bend.** If it is wider than the tightest turn of the route, the build stops and prints that radius. Make
   the bend wider or the section smaller. A `catmull` with points close together turns much harder than it looks.
+- **A route may cross itself.** A coil with turns that touch, or a knot, becomes one solid. The review says so with `I-SWEEP-MERGE`.
 
 ## A bar that a param tilts
 
@@ -81,14 +104,7 @@ lever = shape {
 }
 ```
 
-With `up: (1, 0, 0)` it is quiet, and the bar keeps its side at each value:
-
-```aitna
-lever = shape {
-  param lean: angle in 0..60° = 10°
-  part bar = sweep(quad(0.06, 0.02), up: (1, 0, 0)) along segment((0, 0, 0), (0, 0.4 * sin(lean), 0.4 * cos(lean)))
-}
-```
+With `sweep(quad(0.06, 0.02), up: (1, 0, 0))` it is quiet, and the bar keeps its side at each value.
 
 See also: [Paths](paths.md), and [Loft](loft.md) for a section that changes its shape.
 
@@ -99,5 +115,6 @@ part rod = sweep(quad(0.05, 0.05), up: (0, 0, 1)) along mast        # E-ARG: `up
 part bar = sweep(quad(0.05, 0.05), taper: 0.5) along mast           # E-ARG: the word is `scale:`
 part bar = sweep(quad(0.05, 0.05), scale: (0.5, 0.5, 0.5)) along mast   # E-SORT: a section is flat, so a pair at most
 part bar = sweep(quad(0.05, 0.05), mast)                                # E-ARG: write `sweep(quad(0.05, 0.05)) along mast`
+part bar = sweep(quad(0.05, 0.05), corner: round) along mast            # E-ARG: the words are `miter`, `pivot` and `fillet(r)`
 part bar = sweep(disc(0.01)) along (disc(0.05))                         # N-RAIL-SURFACE: the rail is a line: `circle(0.05)`
 ```

@@ -309,7 +309,13 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
-            A TUBE MAY RUN INTO ITSELF: turns of a coil that overlap, or a knot, give ONE solid. You write no `∪` for it.
+            A TUBE MAY RUN INTO ITSELF: turns of a coil that overlap, or a knot, give ONE solid. You write no `∪` for it, and
+            `I-SWEEP-MERGE` tells you that it happened. That is information: leave it if you want the overlap.
+            A SHARP CORNER of a `polyline` rail is a miter, as in a picture frame: the bar keeps its full width. Two other forms:
+              sweep(quad(0.1, 0.02), corner: pivot) along rail        the profile stops and turns about the rail: a round outside. Needs a filled profile
+              sweep(quad(0.1, 0.02), corner: fillet(0.2)) along rail  the rail gets an arc of radius 0.2 at each corner, as a bent pipe has
+            A leg that is too short for its miter is an error, and `corner: pivot` or a `fillet` is the repair. A curved rail has no corner.
+            An arc uses `radius * tan(turn / 2)` of each leg (`radius` itself at 90°); a leg with less than that is an error too.
             A SECTION THAT CHANGES along the rail: `scale:` and `twist:` take a function of the position `s`, written as a closure.
               sweep(disc(0.05), scale: { s -> 1 - 0.7 * s }) along rail              one factor: it gets thinner
               sweep(quad(0.1, 0.02), scale: { s -> (1 - 0.5 * s, 1) }) along rail    a pair: X and Y each have a factor
@@ -319,7 +325,8 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
             WHERE THE PROFILE STANDS: a rail that starts within 25.8° of vertical keeps the profile as you drew it from above and tilts it
             with the rail, and a flatter rail has the Y of the profile up. So a sweep straight up is `extrude`. After the start the section
-            turns only as the rail bends. `rail @ s` and `frame(normal: n)` follow the same rule.
+            turns only as the rail bends. On a flat rail, and with `up:`, the X of the profile points to the LEFT of the travel (X = Y × travel):
+            `quad(w, h) |> move((w / 2, 0, 0))` puts the whole bar on the left of the rail. `rail @ s` and `frame(normal: n)` follow the same rule.
             SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` keeps the Y of the profile toward that direction along the WHOLE rail. Write it when one
             line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). A rail
             that runs along `up:` somewhere (a loop, a climb to vertical) is an error; a `frame` takes `up:` too.
@@ -557,7 +564,7 @@ assembled loop — the coordinate a travelling emissive trace scrolls along (§ 
 `∂` of a **curved** face is the rim of the whole face: `∂ faces(cyl(0.1, 0.2), normal:(1,0,0))` is the
 two rims of the cylinder. Do not write `∂ (planar(normal:(1,0,0)) on cyl)`: `planar` names a flat face,
 and a round wall has none.
-On a **closed rail** (a rim loop, `circle`, `rect`) the sweep mitres the seam corner like
+On a **closed rail** (a rim loop, `circle`, `rect`) the sweep makes a miter at the seam corner like
 every other corner and emits an endless tube (no end caps) — a clean 2-manifold torus.
 
 ### Combinators

@@ -2292,6 +2292,23 @@ thing = shape {{
   part a = sweep(disc(0.2), {_law}) along segment((0, 0, 0), (0, 0, 1))
 }}
 """)
+for _why, _bar in [("another word", "quad(0.1, 0.1), corner: round"), ("a fillet with no radius", "quad(0.1, 0.1), corner: fillet()"),
+                   ("a fillet of a solid", "quad(0.1, 0.1), corner: fillet(cube(1))"),
+                   ("a number", "quad(0.1, 0.1), corner: 0.2"), ("a pivot of a line", "circle(0.1), corner: pivot")]:
+    NEG[f"E-ARG a `corner:` of a sweep: {_why}"] = ("E-ARG", f"""
+thing = shape {{
+  part a = sweep({_bar}) along (polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]))
+}}
+""")
+POS["each `corner:` of a sweep, and a name for the radius of a fillet"] = """
+thing = shape {
+  param bend: distance in 0.1..0.4 = 0.2
+  let rail: Path = polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)])
+  part a = sweep(quad(0.1, 0.1), corner: miter) along rail
+  part b = sweep(quad(0.1, 0.1), corner: pivot) along rail |> move((0, 0, 0.5))
+  part c = sweep(circle(0.1), corner: fillet(bend)) along rail |> move((0, 0, 1))
+}
+"""
 POS["a sweep law as a closure, a pair, an Ease and a constant, and the sweep of a point"] = """
 thing = shape {
   let mast: Path = segment((0, 0, 0), (0, 0, 1))

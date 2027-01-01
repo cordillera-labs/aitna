@@ -31,7 +31,7 @@
     "pipe": {
       "slots": [
         {
-          "area": 0.116317443,
+          "area": 0.12808011,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.116317443
+      "total_area": 0.12808011
     }
   },
   "shape": "mount_on_elbow_probe"

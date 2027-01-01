@@ -341,14 +341,7 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/chalice.aitna', 'foot', 'volume'): _BEV_R1,
     ('aitna/eval/programs/dish_sensor_bowl.aitna', 'bowl', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'components'): _BEV_R3,
-    ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'genus'): _BEV_R3,
-    ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'probe_dist'): _BEV_R3,
-    ('aitna/eval/programs/edges_probe.aitna', 'conduit', 'volume'): _BEV_R3,
-    ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'components'): _BEV_R3,
-    ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
-    ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,
-    ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'probe_dist'): _BEV_R3,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_0', 'probe_dist'): _BEV_R1,
@@ -501,7 +494,7 @@ for _p, _r in _SLIVER.items():
 _FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush with the plate, and says nothing (RESEARCH, "
               "\"Blender's exact solver drops faces on some placements\"). The volume of the port is that of the plate less the "
               "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
-for _m in ("volume", "components", "closed", "euler"):
+for _m in ("components", "closed", "euler"):
     KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
 
 # The end face of the pipe is square to the helix (AF-307), so one corner of its rim is a point of the bore of the flange.
@@ -511,6 +504,11 @@ _RIM_ON_BORE = (
     "meshes are closed, and the volume, the box and the probes agree")
 for _m in ("euler", "genus"):
     KNOWN_DIVERGENCES[('aitna/eval/programs/spiral_conduit.aitna', 'body', _m)] = _RIM_ON_BORE
+
+# Six struts meet at the poles, and the exact end faces of two opposite ones lie on each other (2027-01-01).
+KNOWN_DIVERGENCES[('aitna/eval/programs/reactor_core.aitna', 'cage_struts', 'euler')] = (
+    "the recipe welds the end faces of opposite struts, which lie exactly on each other, and then counts edges that four "
+    "triangles share. Without the weld each strut is a closed mesh in both kernels. Volume, AABB and probes agree")
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

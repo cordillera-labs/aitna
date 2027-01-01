@@ -9,23 +9,15 @@
       "suppressed": false
     },
     {
-      "code": "W-OVERLAP",
-      "pairs": [
-        [
-          "top",
-          "inlay",
-          0.00380008
-        ]
-      ],
+      "code": "W-GRAIN-ACROSS",
       "parts": [
-        "inlay",
         "top"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 127,
+  "islands": 138,
   "ok": true,
   "parts": [
     "inlay",

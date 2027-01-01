@@ -1,0 +1,25 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "bent_ring",
+    "crossed",
+    "knob_a",
+    "knob_b",
+    "mitered",
+    "moulding",
+    "pipe",
+    "ribbon",
+    "rounded",
+    "thinner",
+    "tube_a",
+    "tube_b",
+    "turned"
+  ],
+  "pieces": 11,
+  "rel": "aitna/eval/programs/sweep_corner_probe.aitna",
+  "shape": "sweep_corner_probe",
+  "tier": "mechanism"
+}

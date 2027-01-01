@@ -87,6 +87,14 @@ pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
 /// Without a limit a `fn` that calls itself ended the process with a stack overflow.
 pub const MAX_NESTED: usize = 256;
 
+/// A wrong `corner:` of a `sweep` (`vocab.SWEEP_CORNER`).
+pub const SWEEP_CORNER: &str =
+    "`corner:` of a `sweep` takes `miter`, `pivot` or `fillet(r)`, where `r` is a length";
+
+/// `corner: pivot` with a profile that makes no solid (`vocab.PIVOT_FILLED`).
+pub const PIVOT_FILLED: &str = "`corner: pivot` turns a filled profile, which makes a solid: write `disc(r)` \
+     or `quad(w, d)`. A path or a point as the profile takes `miter` or `fillet(r)`";
+
 /// `bend` with no path, or with a value that is not one (`vocab.BEND_NEEDS_PATH`).
 pub const BEND_NEEDS_PATH: &str = "E-SORT: `bend` needs ONE path in `along:`, for example \
                                    `s |> bend(along: arc((0, 0, 0), 1, 0, pi / 2))`";

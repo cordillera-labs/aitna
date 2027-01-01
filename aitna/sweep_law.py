@@ -184,12 +184,31 @@ def folds(poses, rings, loops):
     """Does a point of the outline go back along the rail between two sections? There the scaled
     profile is wider than the bend (`k·ρ·κ ≥ 1`) and the solid is inside out. Its wall need not
     cross itself, because the sections have different sizes."""
-    for (P, *_), (Q, *_), a, b in zip(poses, poses[1:], rings, rings[1:]):
-        t = [q - p for p, q in zip(P, Q)]
-        for loop, _ in loops:
-            if any(sum((b[p][i] - a[p][i]) * t[i] for i in range(3)) <= 0 for p in loop):
-                return True
-    return False
+    return any(_goes_back(*step, loops) for step in _steps(poses, rings))
+
+
+def _steps(poses, rings):
+    return zip(poses, poses[1:], rings, rings[1:])
+
+
+def _goes_back(f, g, a, b, loops):
+    t = [q - p for p, q in zip(f[0], g[0])]
+    return any(sum((b[p][i] - a[p][i]) * t[i] for i in range(3)) <= 0 for loop, _ in loops for p in loop)
+
+
+def short_leg(poses, rings, loops, turns):
+    """The message for a miter that does not fit: a step beside a corner of the rail is shorter than
+    the miter reaches along it, so a point of the outline goes back there. None where each one fits.
+    `turns` are the numbers of the sections at a corner."""
+    for i, (f, g, a, b) in enumerate(_steps(poses, rings)):
+        at = f if i in turns else g if i + 1 in turns else None
+        if at and _goes_back(f, g, a, b, loops):
+            where = ", ".join(f"{0.0 + round(c, 4):g}" for c in at[0])
+            long = 0.0 + round(math.dist(f[0], g[0]), 4)
+            return (f"the `sweep` has no room for the miter at the corner ({where}) of its rail: the leg beside "
+                    f"it is {long:g} long, and the profile needs more. Make the leg longer, or round "
+                    f"the corner with `corner: fillet(r)`, or turn the profile there with `corner: pivot`")
+    return None
 
 
 def runs(crossed, steps):

@@ -21,6 +21,7 @@ from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
+from . import shade as _shade
 from .. import vocab
 from .. import frame_law as _frame_law
 
@@ -1625,15 +1626,15 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
             if acc + d >= target or i == len(seglen) - 1:
                 f = (target - acc) / d if d > 1e-12 else 0.0
                 P = tuple(pts[i][k] + (pts[i + 1][k] - pts[i][k]) * f for k in range(3))
-                chord = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
                 t = _norm(_sub(pts[i + 1], pts[i]))
-                return P, chord, t
+                place, _, chord, _ = _frame_law.between(frames[i], frames[i + 1], f, t)
+                return P, place, chord, t
             acc += d
-        return pts[-1], frames[-1][1], _norm(_sub(pts[-1], pts[-2]))
+        return pts[-1], frames[-1][1], frames[-1][1], _norm(_sub(pts[-1], pts[-2]))
 
     def smp(u, v):
-        P, chord, t = at_u(u)
-        o = _add(P, _mul(chord, (v - 0.5) * W))
+        P, place, chord, t = at_u(u)
+        o = _add(P, _mul(place, (v - 0.5) * W))
         n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
         return (o, n, t, chord)
     # a closed rail (first≈last) makes u periodic — a row wrapping the seam
@@ -1716,12 +1717,10 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
             if acc + d >= target or i == len(seglen) - 1:
                 f = (target - acc) / d if d > 1e-12 else 0.0
                 P = _lerp_dir(rail[i], rail[i + 1], f)
-                eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
-                ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
                 t = _norm(_sub(rail[i + 1], rail[i]))
-                return P, eu, ev_, t
+                return P, _frame_law.between(frames[i], frames[i + 1], f, t, sweep.pivot), t
             acc += d
-        return rail[-1], frames[-1][1], frames[-1][2], _norm(_sub(rail[-1], rail[-2]))
+        return rail[-1], frames[-1][1:] * 2, _norm(_sub(rail[-1], rail[-2]))
 
     def sec_at(v):
         """(x, y) around the section loop + the loop tangent (dx, dy) at param v."""
@@ -1741,9 +1740,9 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
         return sec2d[0], (1.0, 0.0, 0.0)
 
     def smp(u, v):
-        P, eu, ev_, t = rail_at(u)
+        P, (pu, pv, eu, ev_), t = rail_at(u)
         (x, y), (dx, dy, _) = sec_at(v)
-        o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+        o = _add(P, _add(_mul(pu, x), _mul(pv, y)))
         rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
         nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
         around = _add(_mul(eu, dx), _mul(ev_, dy))      # around the tube
@@ -1873,7 +1872,13 @@ def rail_ends(ev, rail, pts):
 
 def _rail_frames(ev, rail, pts, up=None):
     """The frames of a sweep along `rail`, at each point of `pts`: those of the realizer."""
-    return _frame_law.rail_frames(pts, rail_ends(ev, rail, pts), up)
+    return _frame_law.rail_frames(pts, rail_ends(ev, rail, pts), up, rail_corners(ev, rail, pts))
+
+
+def rail_corners(ev, rail, pts):
+    """The corners of `rail` (`frame_law.corners`), which has the points `pts`."""
+    got = ev._geo_path_pieces(rail)
+    return _frame_law.corners(pts, _shade.path_sides(_curve.transform_pieces(*got) if got else [], pts))
 
 
 def _revolve_shell(ev, rev, facing="outward"):

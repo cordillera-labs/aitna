@@ -38,6 +38,7 @@ from .. import rigmath as _rigmath
 from .. import clips as _clips
 from . import geo as G
 from . import curve as _curve
+from . import rounded as _rounded
 from .. import units as _units
 from . import chart as _chart
 from . import hull as _hull
@@ -144,6 +145,13 @@ class XTup(tuple):
         out = XTup(t)
         out.x = x
         return out
+
+
+def _bare(v):
+    """A geo value without its transforms."""
+    while isinstance(v, G.Xf):
+        v = v.child
+    return v
 
 
 def _seg_path(v):
@@ -2999,16 +3007,37 @@ class Env:
     def _call_sweep(self, n: A.Call):
         prof, rail = _seg_path(self._parg(n, 0, "profile")), self._rail(n)
         if isinstance(rail, G.Edges):
-            if n.named.keys() & {"scale", "twist", "up"}:
-                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` and no "
-                                "`up:`; sweep along one path")
+            if n.named.keys() & {"scale", "twist", "up", "corner"}:
+                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:`, no `up:` and "
+                                "no `corner:`; sweep along one path")
             return G.Sweep(prof, rail)
+        corner, r = self._sweep_corner(n, prof)
+        if corner == "fillet":
+            pieces = _curve.transform_pieces(*(self._geo_path_pieces(rail) or (_line_pieces(rail.pts), G.Mat4())))
+            try:
+                pieces = _rounded.rounded(pieces, r)
+            except ValueError as exc:
+                raise EvalError(f"E-ARG: {exc}")
+            rail = G.Path(_curve.sample_pieces(pieces), pieces=pieces)
         up = self._sweep_up(n, rail)
         if isinstance(prof, tuple) and prof and prof[0] != "segment":
             return self._sweep_point(n, self._v3(prof), rail, up)
         law = self._sweep_law(n, rail.pts, _law.TURN)
         return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up,
-                       *_chart.rail_ends(self, rail, rail.pts))
+                       *_chart.rail_ends(self, rail, rail.pts), _chart.rail_corners(self, rail, rail.pts) or None,
+                       corner == "pivot")
+
+    def _sweep_corner(self, n, prof):
+        """The `corner:` of a sweep as `(word, the radius of a fillet)`."""
+        if "corner" not in n.named:
+            return "miter", None
+        form = _vocab.corner_form(n.named["corner"])
+        r = self.eval(form[1]) if form and form[1] is not None else 0.0
+        if form is None or not isinstance(r, XN.NUM_TYPES):
+            raise EvalError(f"E-ARG: {_vocab.SWEEP_CORNER}")
+        if form[0] == "pivot" and (isinstance(prof, tuple) or isinstance(_bare(prof), G.Path)):
+            raise EvalError(f"E-ARG: {_vocab.PIVOT_FILLED}")
+        return form[0], float(r)
 
     def _call_bend(self, n: A.Call):
         child = self.eval(n.pos[0])
@@ -3031,7 +3060,8 @@ class Env:
         if "up" not in n.named:
             return None
         up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
-        why = _frame_law.parallel_up(rail.pts, up, "sweep", _chart.rail_ends(self, rail, rail.pts))
+        why = _frame_law.parallel_up(rail.pts, up, "sweep", _chart.rail_ends(self, rail, rail.pts),
+                                     _chart.rail_corners(self, rail, rail.pts))
         if why:
             raise EvalError(why)
         return up
@@ -3095,7 +3125,7 @@ class Env:
             pts = self._geo_path_pts(rail)
             if pts is None:
                 raise EvalError(f"{n.head} needs a Path rail (`along <path>`)")
-            rail = G.Path(pts)
+            rail = G.Path(pts, pieces=_curve.baked_pieces(self._geo_path_pieces(rail), pts) or [])
         return rail
 
     # =================== connect (truss) ===================

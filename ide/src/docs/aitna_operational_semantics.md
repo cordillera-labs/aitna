@@ -389,6 +389,7 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   p Point | Vec            → Path{Framed}  (a curve beside the rail)
                   `scale:` and `twist:` change the section along the rail (below)
+                  `corner:` says what a sharp corner of the rail gives ("A corner of the rail" below)
                   a TUBE that runs into itself is ONE solid, and a tube that is wider
                   than its bend is REFUSED at realize ("A tube that passes through itself" below)
 bend s along: r : s Solid, r Path{Framed} → Solid     (a map of space, "The bend" below)
@@ -429,6 +430,39 @@ most 1/512 of the largest `k`, but not below a step of 1/4096. Where `φ` change
 splits each edge of the profile that is longer than 1/8 of its reach, because a wall strip between
 two turned edges is a saddle.
 
+**A corner of the rail.** A rail has a corner at a point where its exact directions `t₀` before the
+point and `t₁` after it differ, `|t₀ × t₁| ≥ 10⁻³` or `t₀ · t₁ < 0`. The pieces
+of the path state the directions (§3.7.1), so a step of a sampled curve is no corner. A closed rail can have a corner at its seam. Let `θ` be the angle from `t₀` to
+`t₁`, and `P` the corner. `corner:` takes three forms:
+
+| form | the solid at the corner |
+|---|---|
+| `miter`, the default | The two legs go on to the plane through `P` normal to `t₀ + t₁`, and they meet there. |
+| `pivot` | Each leg ends square at `P`. The profile turns by `θ` about the axis through `P` along `t₀ × t₁`, and covers a region. |
+| `fillet(r)` | The rail gets an arc of the radius `r` at the corner, and the sweep follows it. |
+
+- **The miter keeps the width of the bar.** The section at the corner is that of the leg, stretched by
+  `1 / cos(θ/2)` along the unit vector of `t₁ − t₀`. So a bar of 0.16 that turns by 90° is 0.16 wide up to
+  the corner. Each leg must be at least as long as the miter goes back along it. The
+  realizer REFUSES a shorter one, and the message names the corner and the two other forms.
+- **The pivot covers a region**, as each sweep does ("A tube that passes through itself" below). The
+  part of the profile outside the axis makes a wedge of a solid of revolution. The part
+  inside the axis turns into the legs. It gets a wedge too, where the legs do not hold it. The result is
+  ONE solid. The profile must be a region, so a `Path`, a point or a frame as the profile is
+  `E-ARG`. A rail that turns back on itself, `t₁ = −t₀`, has no axis, and the realizer refuses it. On a closed
+  rail the turn of the last section to the first one must be a whole turn.
+- **The fillet changes the rail before the sweep reads it.** The arc touches the legs at
+  `r · tan(θ/2)` from the corner. So `s` of `scale:` and `twist:` is a fraction of the NEW rail.
+  `E-ARG` when `r ≤ 0`, when the arcs of a leg need more than its length, and when a curve is beside the
+  corner. A closed rail with a corner at its seam starts at the end of the arc there.
+- A rail with no corner gives the same solid for each form. A sweep along an edge set takes no `corner:`. Each
+  trace there has the miter, with no test of the length of a leg.
+
+The IR carries the result and not the word. `Sweep.corners = [[i, t₀, t₁], …]` gives each corner by the
+number of its point in the rail, `Sweep.pivot` is true for `pivot`, and a fillet is in the rail. Implementations:
+`frame_law.py::corners` and `miter`, `pivot_law.py`, `bpy/rounded.py`, and `frame_law.rs`,
+`pivot_law.rs`, `curve.rs::rounded`.
+
 **The bend.** `bend(S, along: r)` takes a straight solid along a path. Let `L` be the arc length
 of `r` (§3.7.1), `C(s)` its point at the length `s`, and `[X(s) Y(s)]` the axes that a `sweep`
 along `r` has there. Then
@@ -464,7 +498,8 @@ that cross:
 
 - **No triangles cross.** The skin with its caps is the solid.
 - **Two parts of the tube that are not neighbours on the rail cross:** a coil with a small pitch,
-  or a knot. The result is the union of the parts. It is ONE solid, and its mesh is watertight.
+  or a knot. The result is the union of the parts. It is ONE solid, and its mesh is watertight. The
+  review says so with `I-SWEEP-MERGE`, which is information: the author has nothing to silence.
 - **Two neighbour steps cross:** the profile is wider than the turn radius of the rail. The inner
   wall goes past the centre of the turn, the skin is inside out there, and no boolean can read it.
   The realizer REFUSES the sweep, and names the profile and the tightest turn radius.
@@ -1269,7 +1304,8 @@ Four consumers read this function: the first section of a `sweep`, the first fra
 do not hold that direction, so a `Sweep` on the wire carries it as `start`, and the direction at the other
 end as `end`. The first and the last section are normal to these exact directions, so an end face is square to the
 curve, and a guest on the `cap` lies flat on it. Each next frame
-is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
+is the last one after the smallest turn that brings its tangent to the next tangent. At a corner (§3.6,
+"A corner of the rail") the frame turns from the direction before it to the direction after it. So a rail that
 crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
 one round is spread along the rail by arc length. So the last frame is the first one.

@@ -1,0 +1,89 @@
+{
+  "advisories": [
+    {
+      "code": "I-SWEEP-MERGE",
+      "parts": [
+        "crossed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "bent_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "crossed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "mitered"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "moulding"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "pipe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "ribbon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "rounded"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "turned"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "bent_ring",
+    "crossed",
+    "knob_a",
+    "knob_b",
+    "mitered",
+    "moulding",
+    "pipe",
+    "ribbon",
+    "rounded",
+    "thinner",
+    "tube_a",
+    "tube_b",
+    "turned"
+  ],
+  "pieces": 11,
+  "rel": "aitna/eval/programs/sweep_corner_probe.aitna",
+  "shape": "sweep_corner_probe",
+  "tier": "standard"
+}

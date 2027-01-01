@@ -12,6 +12,7 @@ import math
 from . import fmath
 
 PARALLEL = 1e-6  # the sine of the smallest angle between `up:` and the rail
+SMOOTH_SIN = 1e-3   # `shade.SMOOTH_SIN`: a rail that turns by more at one point has a corner there
 STEEP = 0.9     # from this |t.z| on, a direction is steep: 25.8° from vertical, between 22.5° and 30°
 
 
@@ -65,11 +66,11 @@ def across(ts):
     return next((c for c in PLAIN if margin[c] > 0.42), max(PLAIN, key=margin.get))
 
 
-def parallel_up(pts, up, head="sweep", ends=(None, None)):
+def parallel_up(pts, up, head="sweep", ends=(None, None), turns=()):
     """The message for an `up:` with no answer somewhere on the rail `pts`, or None. The rail has the
     direction of `up` at a point, or passes through it between two points."""
     closed = is_loop(pts)
-    tg = rail_tangents(pts, ends)
+    tg = rail_tangents(pts, ends, turns)
     u = _unit(up)
     seg = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total, walked, at = sum(seg) or 1.0, 0.0, None
@@ -139,36 +140,82 @@ def curve_ends(pts, start, end):
     return one(start, *pts[:2]), one(end, *pts[-2:])
 
 
-def rail_tangents(pts, ends=(None, None)):
+def corners(pts, sides):
+    """The corners of a rail, `[(i, t0, t1)]`: the number of the point, and the directions of the rail
+    before and after it. `sides` holds the exact directions of the rail at the start and the end of
+    each step (`shade.path_sides`). A closed rail has its seam at the point 0."""
+    n = len(sides)
+    at = [(i, sides[i - 1][1], sides[i][0]) for i in range(0 if is_loop(pts) else 1, n)]
+    return [(i, t0, t1) for i, t0, t1 in at if _dot(t0, t1) <= 0 or _len(_cross(t0, t1)) >= SMOOTH_SIN]
+
+
+def _between(t0, t1):
+    """The normal of the plane of a miter. Where the rail turns back on itself no such plane exists,
+    and the answer is a direction across the rail."""
+    s = tuple(p + q for p, q in zip(t0, t1))
+    return _unit(s) if _len(s) > MITER_COS else axes(t0)[0]
+
+
+MITER_COS = 1e-6   # the smallest `2·cos(θ/2)` of a miter: a rail that turns more turns back on itself
+
+
+def miter(vec, corner):
+    """`vec` of the section in the plane of the miter at `corner`: longer by `1 / cos(θ/2)` in the
+    direction of the turn, with `θ` the angle of the turn. Each leg then has the full profile."""
+    t0, t1 = corner
+    d = _unit(_sub(t1, t0))
+    k = 2.0 / max(_len(tuple(p + q for p, q in zip(t0, t1))), MITER_COS) - 1.0
+    k *= _dot(vec, d)
+    return tuple(p + k * q for p, q in zip(vec, d))
+
+
+def rail_tangents(pts, ends=(None, None), turns=()):
     """The direction at each point of a rail with the exact `ends` (`curve_ends`); a closed one is
-    without its repeated point."""
+    without its repeated point. At a corner of `turns` (`corners`) it is the normal of the miter."""
     if is_loop(pts):
-        return tangents(pts[:-1], True)
-    tg = tangents(pts, False)
-    tg[0], tg[-1] = ends[0] or tg[0], ends[1] or tg[-1]
+        tg = tangents(pts[:-1], True)
+    else:
+        tg = tangents(pts, False)
+        tg[0], tg[-1] = ends[0] or tg[0], ends[1] or tg[-1]
+    for i, *c in turns:
+        tg[i] = _between(*c)
     return tg
 
 
-def rail_frames(pts, ends=(None, None), up=None):
+def rail_frames(pts, ends=(None, None), up=None, turns=()):
     """The frame `(P, X, Y)` at each point of the polyline `pts`. `ends` are the exact directions of
     an OPEN rail at its two ends (`curve_ends`). On a CLOSED rail (the last point
     repeats the first) the turn that is left after one round is spread by arc length, and the last
-    frame is the first one. With `up` each frame is `axes_up` of its tangent, and nothing is carried."""
-    closed, tg = is_loop(pts), rail_tangents(pts, ends)
+    frame is the first one. With `up` each frame is `axes_up` of its tangent, and nothing is carried.
+    At a corner of `turns` (`corners`) X and Y are those of the `miter`: they are longer than 1
+    and lie in its plane."""
+    closed, tg = is_loop(pts), rail_tangents(pts, ends, turns)
+    turns = {i: c for i, *c in turns}
     if closed:
         pts = pts[:-1]
-    if up is not None:
-        out = [(p, *(axes_up(t, up) or axes(t))) for p, t in zip(pts, tg)]
+
+    def mitered(frames):
+        out = [(P, miter(x, turns[i]), miter(y, turns[i])) if i in turns else (P, x, y)
+               for i, (P, x, y) in enumerate(frames)]
         return out + out[:1] if closed else out
+    if up is not None:
+        return mitered([(p, *(axes_up(t, up) or axes(t))) for p, t in zip(pts, tg)])
+
+    def carry(f, i, j):
+        """`f` from the point `i` to the next point `j`. A leg at a corner keeps its own direction."""
+        way = [tg[i], *([turns[i][1]] if i in turns else ()), *([turns[j][0]] if j in turns else ()), tg[j]]
+        for a, b in zip(way, way[1:]):
+            f = turn(f, a, b)
+        return f
     u, v = axes(tg[0])
     out = [(pts[0], u, v)]
     for i in range(1, len(pts)):
-        u, v = turn((u, v), tg[i - 1], tg[i])
+        u, v = carry((u, v), i - 1, i)
         out.append((pts[i], u, v))
     if not closed:
-        return out
+        return mitered(out)
     n, u0 = len(pts), out[0][1]
-    (end,) = turn((u,), tg[-1], tg[0])
+    (end,) = carry((u,), n - 1, 0)
     drift = fmath.atan2(_dot(_cross(end, u0), tg[0]), _dot(end, u0))
     if abs(drift) >= 1e-9:
         seg = [math.dist(pts[(i + 1) % n], pts[i]) for i in range(n)]
@@ -177,7 +224,27 @@ def rail_frames(pts, ends=(None, None), up=None):
             roll = drift * (acc / total)
             out[i] = (P, rotate(ui, tg[i], roll), rotate(vi, tg[i], roll))
             acc += seg[i]
-    return out + [out[0]]
+    return mitered(out)
+
+
+def is_mitered(frame):
+    """Does `frame` of `rail_frames` lie in the plane of a miter?"""
+    _, x, y = frame
+    return _dot(x, x) + _dot(y, y) - 2.0 > 1e-9
+
+
+def between(a, b, f, t, square=False):
+    """`(X, Y, X₁, Y₁)` at the share `f` of the step from the frame `a` to the frame `b`, along the
+    direction `t`: the axes that place a point of the section, and the unit axes across the step.
+    With `square` the section is normal to the step at a corner too (`corner: pivot`)."""
+    def mix(k):
+        return tuple(p + (q - p) * f for p, q in zip(a[k], b[k]))
+    x, y = mix(1), mix(2)
+    if is_mitered(a) or is_mitered(b):
+        unit = posed(x, t), posed(y, t)
+        return unit * 2 if square else (x, y, *unit)
+    x, y = _unit(x), _unit(y)
+    return x, y, x, y
 
 
 def frame_at(pts, frames, s, t):

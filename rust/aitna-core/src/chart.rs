@@ -1487,7 +1487,13 @@ fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
 
 /// The frames of a sweep along `rail`, at each point of `pts`: those of the realizer.
 pub(crate) fn rail_frames(rail: Option<&Geo>, pts: &[V3], up: Option<V3>) -> Vec<(V3, V3, V3)> {
-    crate::frame_law::rail_frames(pts, rail_ends(rail, pts), up)
+    crate::frame_law::rail_frames(pts, rail_ends(rail, pts), up, &rail_corners(rail, pts))
+}
+
+/// The corners of `rail`, which has the points `pts`.
+pub(crate) fn rail_corners(rail: Option<&Geo>, pts: &[V3]) -> Vec<crate::frame_law::Corner> {
+    let pieces = rail.and_then(geo_path_pieces).map(|(p, m)| curve::transform_pieces(&p, &m));
+    crate::frame_law::corners(pts, &crate::shade::path_sides(&pieces.unwrap_or_default(), pts))
 }
 
 /// The exact directions of `rail` at its two ends, where its points `pts` do not hold them.
@@ -1499,8 +1505,9 @@ pub(crate) fn rail_ends(rail: Option<&Geo>, pts: &[V3]) -> crate::frame_law::End
     }
 }
 
-/// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
-fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3) {
+/// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, the vector
+/// that places a point of the chord, chord, tangent).
+fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
     // Bounds-clamp only: a non-finite u is refused upstream, at the evaluator's
     // chart-coordinate mint points (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_
     // NONFINITE`) — `Chart::sample` never dispatches to this closure with a NaN/
@@ -1516,21 +1523,21 @@ fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, 
                 pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
                 pts[i][2] + (pts[i + 1][2] - pts[i][2]) * f,
             ];
-            let chord = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
             let t = norm(sub(pts[i + 1], pts[i]));
-            return (p, chord, t);
+            let [place, _, chord, _] = crate::frame_law::between(&frames[i], &frames[i + 1], f, t, false);
+            return (p, place, chord, t);
         }
         acc += d;
     }
     let last = pts.len() - 1;
-    (pts[last], frames[last].1, norm(sub(pts[last], pts[last - 1])))
+    (pts[last], frames[last].1, frames[last].1, norm(sub(pts[last], pts[last - 1])))
 }
 
 /// `_sweep_ribbon` (`chart.py:643`): an OPEN-profile ruled ribbon. Tries the tube
 /// chart first (a CLOSED section sweeps to a tube); an open profile falls through
 /// to the flat ruled ribbon. `E_u = total` (arc-length), `E_v = W`, `metric=true`,
 /// periodic-u if the rail closes.
-fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facing: &str) -> Chart {
+fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, (up, pivot): (Option<V3>, bool), facing: &str) -> Chart {
     let pts: Vec<V3> = match rail {
         Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
         _ => Vec::new(),
@@ -1539,7 +1546,7 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facin
         return uncharted("sweep ribbon has a degenerate rail");
     }
     // A closed section (circle/rect) sweeps to a TUBE — chart that instead.
-    if let Some(tube) = sweep_tube_chart(profile, rail, up, facing) {
+    if let Some(tube) = sweep_tube_chart(profile, rail, (up, pivot), facing) {
         return tube;
     }
     let frames = rail_frames(rail, &pts, up);
@@ -1570,8 +1577,8 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facin
     };
     let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
-        let (p, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
-        let o = add(p, mul(chord, (v - 0.5) * w)); // ribbon normal = tangent × chord
+        let (p, place, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
+        let o = add(p, mul(place, (v - 0.5) * w)); // ribbon normal = tangent × chord
         let n = norm(cross(t, chord));
         (o, n, t, chord)
     });
@@ -1590,11 +1597,19 @@ pub(crate) fn path_point(path: &Geo, t: f64) -> Option<(V3, V3)> {
 /// The chart of a path as a ribbon (`chart.py::rail_chart`): `sample(u, 0.5)` is
 /// `(point, up, along, left)`.
 pub(crate) fn rail_chart(rail: &Geo) -> Chart {
-    sweep_ribbon(None, Some(rail), None, "outward")
+    sweep_ribbon(None, Some(rail), (None, false), "outward")
 }
 
-/// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
-fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
+/// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, the axes of
+/// [`crate::frame_law::between`], tangent).
+fn rail_at_tube(
+    rail: &[V3],
+    frames: &[(V3, V3, V3)],
+    pivot: bool,
+    seglen: &[f64],
+    total: f64,
+    u: f64,
+) -> (V3, [V3; 4], V3) {
     // Bounds-clamp only — non-finite u is refused upstream, see `at_u_ribbon`.
     let target = u.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
@@ -1603,20 +1618,14 @@ fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64
         if acc + d >= target || i == m - 1 {
             let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
             let p = lerp_dir(rail[i], rail[i + 1], f);
-            let eu = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
-            let evv = norm(lerp_dir(frames[i].2, frames[i + 1].2, f));
             let t = norm(sub(rail[i + 1], rail[i]));
-            return (p, eu, evv, t);
+            return (p, crate::frame_law::between(&frames[i], &frames[i + 1], f, t, pivot), t);
         }
         acc += d;
     }
     let last = rail.len() - 1;
-    (
-        rail[last],
-        frames[last].1,
-        frames[last].2,
-        norm(sub(rail[last], rail[last - 1])),
-    )
+    let (_, x, y) = frames[last];
+    (rail[last], [x, y, x, y], norm(sub(rail[last], rail[last - 1])))
 }
 
 /// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
@@ -1644,7 +1653,12 @@ fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f6
 /// NOT a closed loop (an open profile → the caller uses the ribbon chart) or when
 /// `facing:inward` is asked of a solid (disc) section. Every `sum()` is Neumaier;
 /// `seglen`/`per` are `math.dist` (`vector_norm`).
-fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facing: &str) -> Option<Chart> {
+fn sweep_tube_chart(
+    profile: Option<&Geo>,
+    rail: Option<&Geo>,
+    (up, pivot): (Option<V3>, bool),
+    facing: &str,
+) -> Option<Chart> {
     let rail_pts: Vec<V3> = match rail {
         Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
         _ => Vec::new(),
@@ -1757,11 +1771,11 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, f
     let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
     let (sec2d_c, per_c) = (sec2d, per);
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
-        let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
+        let (pp, [pu, pv, eu, evv], t) = rail_at_tube(&rail_c, &frames_c, pivot, &seglen_c, total, u);
         let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
         let (x, y) = (xy[0], xy[1]);
         let (dx, dy) = (tang[0], tang[1]);
-        let o = add(pp, add(mul(eu, x), mul(evv, y)));
+        let o = add(pp, add(mul(pu, x), mul(pv, y)));
         let rx = (x - cx) * facing_flip; // inner wall faces the hole
         let ry = (y - cy) * facing_flip;
         let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
@@ -1791,7 +1805,9 @@ fn tubular_on_sweep(host: &Geo, facing: &str) -> Chart {
     let (base, mat) = peel_xf(host);
     let (profile, rail, up) = match base {
         Geo::Sweep { law, .. } if !law.is_empty() => return uncharted(LAW_NO_CHART),
-        Geo::Sweep { profile, rail, up, .. } if rail.is_some() => (profile.as_deref(), rail.as_deref(), *up),
+        Geo::Sweep { profile, rail, up, pivot, .. } if rail.is_some() => {
+            (profile.as_deref(), rail.as_deref(), (*up, *pivot))
+        }
         _ => {
             return uncharted(
                 "`tubular` needs a swept tube (a closed section swept along a rail)",
@@ -2608,8 +2624,8 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
         // → tube). A DIRECT mount has no selector to carry `facing:`, so the word
         // comes straight from the combinator.
         Geo::Sweep { law, .. } if !law.is_empty() => uncharted(LAW_NO_CHART),
-        Geo::Sweep { profile, rail, up, .. } => {
-            sweep_ribbon(profile.as_deref(), rail.as_deref(), *up, facing)
+        Geo::Sweep { profile, rail, up, pivot, .. } => {
+            sweep_ribbon(profile.as_deref(), rail.as_deref(), (*up, *pivot), facing)
         }
         // A `Revolve` surface VALUE (an open meridian → a surface of revolution);
         // same direct-mount rule as `Sweep`. Loft charts a ruled band between two
@@ -2804,7 +2820,7 @@ mod piece_coherence {
     fn a_mount_on_a_closed_tube_is_on_the_exact_wall() {
         use super::{dot, mul, sub, sweep_tube_chart, Chart};
         let bar = path("quad(0.12, 0.12)");
-        let wall = |rail: &str| sweep_tube_chart(Some(&bar), Some(&path(rail)), None, "outward").unwrap();
+        let wall = |rail: &str| sweep_tube_chart(Some(&bar), Some(&path(rail)), (None, false), "outward").unwrap();
         let check = |ch: &Chart, u: f64, [p, x, y]: [V3; 3], deg: f64, mm: f64| {
             for (v, n) in [(0.125, mul(y, -1.0)), (0.375, x), (0.625, y), (0.875, mul(x, -1.0))] {
                 let f = ch.sample(u, v);

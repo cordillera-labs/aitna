@@ -68,7 +68,8 @@ use serde_json::Value;
 // - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 //   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
-// - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+// - `sweep(…, scale:, twist:, up:, corner:)`: a `Sweep` holds `law`, `up`, `start`, `end`,
+//   `corners` and `pivot`, and with no `up`
 //   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
 // - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one

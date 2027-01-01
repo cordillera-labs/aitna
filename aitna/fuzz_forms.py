@@ -325,6 +325,18 @@ def swept(r):
 
 
 @form
+def turned_corner(r):
+    """A bar around the sharp corners of a rail, open or closed, with each `corner:`."""
+    a, b = S.lit(r, 0.4, 0.8), S.lit(r, 0.3, 0.7)
+    points = [(0, 0, 0), (a, 0, 0), (a, b, 0), *r.choice([[(0, b, 0), (0, 0, 0)], [(a, b, 0.5)], [(0, b, 0.2)]])]
+    bar = r.choice(["quad(0.1, 0.06)", "disc(0.04)", "annulus(0.03, 0.05)", "(quad(0.05, 0.05) |> move((0.03, 0, 0)))"])
+    corner = r.choice(["miter", "pivot", f"fillet({S.lit(r, 0.08, 0.14)})"])
+    law = r.choice(["", ", scale: stops([1, 0.5, 1])"])
+    line = ", ".join(f"({x}, {y}, {z})" for x, y, z in points)
+    return [], [f"part crn_a = sweep({bar}, corner: {corner}{law}) along (polyline([{line}])) |> {_far(r)}"]
+
+
+@form
 def bent_wood(r):
     """A board that is worked straight and then bent: by itself, in two layers, in copies, and with a cut after it."""
     line = S.bend_path(r)

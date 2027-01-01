@@ -184,7 +184,7 @@ os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
-                  "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS", "W-GRAIN-ACROSS",
+                  "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS", "I-SWEEP-MERGE", "W-GRAIN-ACROSS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY", "W-IGNORE")
 
 # What the animation rung ADDS. The reference runs these six from `animation`
@@ -495,6 +495,9 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
+    # Blender leaves loose leaves of the cutter in the plate, and one of them is long with its grain across.
+    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-GRAIN-ACROSS', ('top',)):
+        'flush-cut',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
@@ -515,8 +518,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
-    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-OVERLAP', ('inlay', 'top')):
-        'flush-cut',
     # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
     # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
     # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld

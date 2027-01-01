@@ -1,0 +1,31 @@
+# Rubber bumper guard round three sides (left, front, right) of a 0.8 x 0.5 m
+# machine base, at floor level. The back (-Y) stays open.
+import std "materials" as mat
+
+let rubber: Material = material(base_colour: (0.018, 0.018, 0.02), roughness: 0.85, density: 1150)
+
+bumper_guard = shape {
+  param base_width: distance in 0.6..1.2 = 0.8
+  param base_depth: distance in 0.35..0.8 = 0.5
+  param base_height: distance in 0.15..0.6 = 0.3
+  param section: distance in 0.04..0.08 = 0.06
+
+  let half_w: distance = base_width / 2
+  let half_d: distance = base_depth / 2
+
+  part machine_base = box((-half_w, -half_d, 0), (half_w, half_d, base_height))
+
+  # The rail is the foot line of the three base faces. The direction (up the left
+  # side, across the front, down the right side) puts profile +X outward.
+  let base_line: Path = polyline([(-half_w, -half_d, 0), (-half_w, half_d, 0), (half_w, half_d, 0), (half_w, -half_d, 0)])
+
+  # Square section with its inner bottom corner on the rail: x outward, y up.
+  let profile: Surface = quad(section, section) |> move((section / 2, section / 2, 0))
+
+  # `corner: pivot` turns the section about the base corner: sharp inside,
+  # quarter-round outside of radius `section`.
+  part guard = sweep(profile, corner: pivot, up: (0, 0, 1)) along base_line
+
+  finish machine_base with: mat.steel
+  finish guard with: rubber
+}

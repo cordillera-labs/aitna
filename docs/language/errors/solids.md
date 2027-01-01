@@ -2,7 +2,7 @@
 title: Errors: solids and surfaces
 summary: Parts that go into each other, flicker, float, vanish or fold, and cuts that do not cut.
 heads:
-codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-LOFT-CROSS I-BEND-LONG
+codes: I-SEAM I-SELF-CROSS W-SELF-CROSS W-LOFT-CROSS I-BEND-LONG I-SWEEP-MERGE
 picture: none
 also: z-fighting, flicker, intersecting, overlap, non-manifold, self-intersection, empty mesh, invisible, back-face culling, hollow, coplanar faces
 ---
@@ -53,7 +53,10 @@ part sign = quad(0.2, 0.1) |> move((0, 0, 0.3))                      # I-DOUBLE-
 - **`I-SELF-CROSS`**: the same, but too small to see. You can leave it.
 - **`W-LOFT-CROSS`**: the sections of a `loft` are too near each other or turn too much. Put them at equal distances, or take one out.
 - **`I-BEND-LONG`**: a solid is longer than the path of its `bend`, so its ends go on straight. That is right for a bow with straight ends. For an end at the end of the path, make the solid `length(path)` long.
-- A `sweep` whose section is wider than the bend stops the build. Its message has the radius of the bend.
+- **`I-SWEEP-MERGE`**: the route of a `sweep` crosses itself, and the parts became one solid. Leave it if you want that. If not, move the
+  turns away from each other, or make the section smaller.
+- A `sweep` whose section is wider than the bend stops the build. Its message has the radius of the bend. A sharp corner with a leg that is too
+  short for its miter stops it too: write `corner: pivot` or `corner: fillet(r)`.
 
 ## A `bevel` or a `round` that does not do its work
 

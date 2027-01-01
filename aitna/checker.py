@@ -9261,6 +9261,13 @@ class Checker:
                 t = self.infer(e.named["up"])
                 if t.sort not in (VEC, POINT, "Any"):
                     self.err("E-SORT", f"{vocab.SWEEP_UP}; got {t.sort}", e.named["up"])
+            if "corner" in e.named:
+                form = vocab.corner_form(e.named["corner"])
+                t = self.infer(form[1]) if form and form[1] is not None else ANY
+                if form is None or t.sort not in NUMERIC and t.sort != "Any":
+                    self.err("E-ARG", vocab.SWEEP_CORNER, e.named["corner"])
+                elif form[0] == "pivot" and pt.sort in (PATH, POINT, VEC, FRAME):
+                    self.err("E-ARG", vocab.PIVOT_FILLED, e.named["corner"])
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)

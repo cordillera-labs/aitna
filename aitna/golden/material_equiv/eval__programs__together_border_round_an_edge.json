@@ -6,7 +6,7 @@
     "inlay": {
       "slots": [
         {
-          "area": 0.086824115,
+          "area": 0.0868241233,
           "area_fraction": 1.0,
           "name": "purpleheart",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.086824115
+      "total_area": 0.0868241233
     },
     "top": {
       "slots": [
         {
-          "area": 0.972836099,
+          "area": 0.978587425,
           "area_fraction": 1.0,
           "name": "walnut",
           "pbr": {
@@ -54,7 +54,7 @@
           }
         }
       ],
-      "total_area": 0.972836099
+      "total_area": 0.978587425
     }
   },
   "shape": "table_top"

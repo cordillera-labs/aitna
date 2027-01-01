@@ -719,6 +719,10 @@ SYNTAX = [
         lambda s: s.slot == "loft.ruled",
         *pair("", "true", "  part p = loft([disc(1), disc(2) |> move((0, 0, 1)), "
               "disc(1) |> move((0, 0, 2))], ruled: %s)"), "E-ARG"),
+    Row("sweep-corner", "`corner:` of a `sweep` is a word or the form `fillet(r)`", BOTH,
+        lambda s: s.slot == "sweep.corner",
+        *pair("", "fillet(0.1)", "  part p = sweep(disc(0.01), corner: %s) along "
+              "(polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]))"), "E-ARG"),
     Row("polygon-z", "the z of a `polygon` point is a literal 0", BOTH,
         lambda s: "polygon#0" in s.path and s.slot == "VecLit#2",
         *pair("", "0", "  part p = polygon([(0, 0, %s), (1, 0, 0), (0, 1, 0)]) |> extrude(1)"),

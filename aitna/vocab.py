@@ -231,7 +231,7 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
+    "sweep": _sig("profile", "scale twist up corner", "along", form="ONE profile: `sweep(p) along r`"),
     "bend": _sig("_", "along up", form="ONE solid and a path: `s |> bend(along: p)`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
@@ -863,9 +863,9 @@ CODES = {
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
-        E-DROP I-BEND-LONG I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
-        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-GRAIN-ACROSS W-LOFT-CROSS W-RAIL-SCALE W-SEAT
-        W-SELF-CROSS W-ZFIGHT""".split(),
+        E-DROP I-BEND-LONG I-CARRY I-SEAT-APPROX I-SELF-CROSS I-SWEEP-MERGE W-CUT-MISS W-CUT-NARROW W-CUT-WIDE
+        W-EMPTY W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-GRAIN-ACROSS W-LOFT-CROSS W-RAIL-SCALE
+        W-SEAT W-SELF-CROSS W-ZFIGHT""".split(),
     "animation": """
         I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
@@ -1022,6 +1022,22 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
 
 SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `smoothstep(x, lo, hi)`; here "
                     "the value is a literal and a bound is not (a shader puts the edges first)")
+
+
+SWEEP_CORNER = "`corner:` of a `sweep` takes `miter`, `pivot` or `fillet(r)`, where `r` is a length"
+PIVOT_FILLED = ("`corner: pivot` turns a filled profile, which makes a solid: write `disc(r)` or `quad(w, d)`. "
+                "A path or a point as the profile takes `miter` or `fillet(r)`")
+
+
+def corner_form(v):
+    """The `corner:` of a `sweep` as `(word, node of the radius or None)`, or None where the node `v`
+    has no such form (Rust twin: `signatures.rs::corner_form`)."""
+    kind = type(v).__name__
+    if kind == "Name" and v.id in ("miter", "pivot"):
+        return v.id, None
+    if kind == "Call" and v.head == "fillet" and len(v.pos) == 1 and not (v.named or v.clause_expr or v.blocks):
+        return "fillet", v.pos[0]
+    return None
 
 
 SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "

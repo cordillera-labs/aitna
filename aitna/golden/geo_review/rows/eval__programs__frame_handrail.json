@@ -1,8 +1,8 @@
 {
-  "baked": "21ee3c7e2c0193e8:b9c3c11520d5fe30319d93171f6f5a8c76b3e8a6df37f17cbb677c9c7069d3bc",
+  "baked": "f44bcc3890877b5e:b9c3c11520d5fe30319d93171f6f5a8c76b3e8a6df37f17cbb677c9c7069d3bc",
   "in": [
     "assets"
   ],
-  "input_hash": "b9c3c11520d5fe30319d93171f6f5a8c76b3e8a6df37f17cbb677c9c7069d3bc",
+  "input_hash": "f44bcc3890877b5e:b9c3c11520d5fe30319d93171f6f5a8c76b3e8a6df37f17cbb677c9c7069d3bc",
   "rel": "aitna/eval/programs/frame_handrail.aitna"
 }

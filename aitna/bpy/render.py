@@ -3745,6 +3745,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
     keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
+    keep(R.sweep_merge_advisories())                  # all tiers — I-SWEEP-MERGE
     keep(grain_advisories(objs, graph, src))  # all tiers — W-GRAIN-ACROSS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))

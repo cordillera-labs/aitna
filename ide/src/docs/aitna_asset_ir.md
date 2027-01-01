@@ -166,10 +166,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
-  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start`, `end`, `corners` and `pivot` (below), and a `Sweep` with no
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
-    stand 90° from the picture that an 8.x reader drew.
+    stand 90° from the picture that an 8.x reader drew. An old sweep has no `corners`. So it keeps its
+    narrow section at a sharp corner, as an 8.x reader drew it.
   - **The node `Bend`** (below). An 8.x reader cannot draw it.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
@@ -293,11 +294,15 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has four optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has six optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
   each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
   directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
-  has the same direction. The two end sections are normal to them. A node without them holds a constant
+  has the same direction. The two end sections are normal to them. `corners` is the list `[[i, t₀, t₁], …]` of
+  the sharp corners of the rail: `i` is the number of the point, and `t₀` and `t₁` are the exact unit directions
+  before it and after it. For a closed rail `i = 0` is the seam. `pivot` is true where the profile turns in its
+  place at each corner. Without it a corner has a miter (op-sem §3.6, "A corner of the rail"). The rail of a `Sweep`
+  has no pieces on the wire, so a reader cannot tell a corner from a step of a curve without this list. A node without these fields holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
 - **`Bend`** (wire 9.0) is a solid that goes along a path: `child`, the straight solid; `path`, the exact curve as a
   list of pieces, as in the `curves` of a `LoftN`; `at`, the length on the path at which `x = 0` of the child lies; and

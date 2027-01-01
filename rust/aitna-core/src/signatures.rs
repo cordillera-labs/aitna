@@ -127,6 +127,26 @@ pub(crate) fn word_error(head: &str, named: &[(String, Expr)]) -> Option<String>
     .or_else(|| unread_cells(head, named))
 }
 
+/// The `corner:` of a `sweep`.
+pub(crate) enum CornerForm<'a> {
+    Miter,
+    Pivot,
+    /// `fillet(r)`, with the node of `r`.
+    Fillet(&'a Expr),
+}
+
+/// The form of the value of `corner:`, or `None` where it has none (`vocab.corner_form`).
+pub(crate) fn corner_form(v: &Expr) -> Option<CornerForm<'_>> {
+    match &v.kind {
+        ExprKind::Name(w) if w == "miter" => Some(CornerForm::Miter),
+        ExprKind::Name(w) if w == "pivot" => Some(CornerForm::Pivot),
+        ExprKind::Call { head, pos, named } if named.is_empty() && pos.len() == 1 => {
+            matches!(&head.kind, ExprKind::Name(h) if h == "fillet").then(|| CornerForm::Fillet(&pos[0]))
+        }
+        _ => None,
+    }
+}
+
 /// The E-ARG text for a setting that the cells of `dist:` do not read, or `None`
 /// (`vocab._unread_cells`).
 fn unread_cells(head: &str, named: &[(String, Expr)]) -> Option<String> {

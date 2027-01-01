@@ -1,0 +1,2311 @@
+{
+  "aitna_ir": 9,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [],
+  "instances": [],
+  "joints": [],
+  "param_values": {},
+  "params": {},
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Sweep",
+        "corners": [
+          [
+            1,
+            [
+              1.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              1.0,
+              0.0
+            ]
+          ]
+        ],
+        "profile": {
+          "$": "Prim",
+          "kind": "quad",
+          "params": {
+            "h": [
+              "rat",
+              "4/25"
+            ],
+            "w": [
+              "rat",
+              "4/25"
+            ]
+          }
+        },
+        "rail": {
+          "$": "Path",
+          "pts": [
+            [
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              0.6,
+              0.0,
+              0.0
+            ],
+            [
+              0.6,
+              0.6,
+              0.0
+            ]
+          ]
+        }
+      },
+      "id": "mitered",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 39,
+        "end_line": 8,
+        "kind": "part",
+        "line": 8,
+        "name": "mitered",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "4/25"
+              ],
+              "w": [
+                "rat",
+                "4/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.6,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "turned",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 9,
+        "kind": "part",
+        "line": 9,
+        "name": "turned",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 72,
+        "end_line": 9,
+        "kind": "part",
+        "line": 9,
+        "name": "turned",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "profile": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "4/25"
+              ],
+              "w": [
+                "rat",
+                "4/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.4,
+                0.0,
+                0.0
+              ],
+              [
+                0.4130806258460286,
+                0.00042821535227929863,
+                0.0
+              ],
+              [
+                0.4261052384440103,
+                0.0017110277252379291,
+                0.0
+              ],
+              [
+                0.43901806440322566,
+                0.003842943919353914,
+                0.0
+              ],
+              [
+                0.45176380902050417,
+                0.006814834742186332,
+                0.0
+              ],
+              [
+                0.46428789306063234,
+                0.010613974100978862,
+                0.0
+              ],
+              [
+                0.476536686473018,
+                0.015224093497742647,
+                0.0
+              ],
+              [
+                0.48845773804380027,
+                0.020625451693462332,
+                0.0
+              ],
+              [
+                0.5,
+                0.026794919243112253,
+                0.0
+              ],
+              [
+                0.5111140466039205,
+                0.03370607753949095,
+                0.0
+              ],
+              [
+                0.5217522858017442,
+                0.04132933194175298,
+                0.0
+              ],
+              [
+                0.5318691630200139,
+                0.04963203850420453,
+                0.0
+              ],
+              [
+                0.5414213562373096,
+                0.05857864376269048,
+                0.0
+              ],
+              [
+                0.5503679614957955,
+                0.06813083697998623,
+                0.0
+              ],
+              [
+                0.558670668058247,
+                0.07824771419825588,
+                0.0
+              ],
+              [
+                0.566293922460509,
+                0.08888595339607952,
+                0.0
+              ],
+              [
+                0.5732050807568878,
+                0.09999999999999998,
+                0.0
+              ],
+              [
+                0.5793745483065377,
+                0.11154226195619976,
+                0.0
+              ],
+              [
+                0.5847759065022574,
+                0.12346331352698203,
+                0.0
+              ],
+              [
+                0.5893860258990211,
+                0.13571210693936767,
+                0.0
+              ],
+              [
+                0.5931851652578137,
+                0.14823619097949586,
+                0.0
+              ],
+              [
+                0.5961570560806462,
+                0.16098193559677434,
+                0.0
+              ],
+              [
+                0.5982889722747621,
+                0.17389476155598965,
+                0.0
+              ],
+              [
+                0.5995717846477208,
+                0.18691937415397136,
+                0.0
+              ],
+              [
+                0.6000000000000001,
+                0.2,
+                0.0
+              ],
+              [
+                0.6,
+                0.6,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "rounded",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 79,
+        "end_line": 10,
+        "kind": "part",
+        "line": 10,
+        "name": "rounded",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        2.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 79,
+        "end_line": 10,
+        "kind": "part",
+        "line": 10,
+        "name": "rounded",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Extrude",
+          "height": [
+            "rat",
+            "1/100"
+          ],
+          "profile": {
+            "$": "Sweep",
+            "corners": [
+              [
+                1,
+                [
+                  1.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.0,
+                  1.0,
+                  0.0
+                ]
+              ]
+            ],
+            "profile": {
+              "$": "Path",
+              "pts": [
+                [
+                  -0.05,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.05,
+                  0.0,
+                  0.0
+                ]
+              ]
+            },
+            "rail": {
+              "$": "Path",
+              "pts": [
+                [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.6,
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.6,
+                  0.6,
+                  0.0
+                ]
+              ]
+            }
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "ribbon",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 122,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "ribbon",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        3.0,
+        0.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 122,
+        "end_line": 11,
+        "kind": "part",
+        "line": 11,
+        "name": "ribbon",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ],
+            [
+              2,
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "annulus",
+            "params": {
+              "inner": [
+                "rat",
+                "1/20"
+              ],
+              "outer": [
+                "rat",
+                "2/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.5,
+                0.0,
+                0.0
+              ],
+              [
+                0.5,
+                0.4,
+                0.0
+              ],
+              [
+                0.5,
+                0.4,
+                0.5
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "pipe",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 87,
+        "end_line": 14,
+        "kind": "part",
+        "line": 14,
+        "name": "pipe",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 87,
+        "end_line": 14,
+        "kind": "part",
+        "line": 14,
+        "name": "pipe",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ],
+            [
+              2,
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                1.0
+              ]
+            ]
+          ],
+          "law": [
+            [
+              0.0,
+              1.0,
+              1.0,
+              0.0
+            ],
+            [
+              0.35714285714285715,
+              0.8214285714285714,
+              0.8214285714285714,
+              0.0
+            ],
+            [
+              0.6428571428571429,
+              0.6785714285714286,
+              0.6785714285714286,
+              0.0
+            ],
+            [
+              1.0,
+              0.5,
+              0.5,
+              0.0
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "1/5"
+              ],
+              "w": [
+                "rat",
+                "1/10"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.5,
+                0.0,
+                0.0
+              ],
+              [
+                0.5,
+                0.4,
+                0.0
+              ],
+              [
+                0.5,
+                0.4,
+                0.5
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "thinner",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 114,
+        "end_line": 15,
+        "kind": "part",
+        "line": 15,
+        "name": "thinner",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 114,
+        "end_line": 15,
+        "kind": "part",
+        "line": 15,
+        "name": "thinner",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              0,
+              [
+                0.0,
+                -1.0,
+                0.0
+              ],
+              [
+                1.0,
+                0.0,
+                0.0
+              ]
+            ],
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ],
+            [
+              2,
+              [
+                0.0,
+                1.0,
+                0.0
+              ],
+              [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            ],
+            [
+              3,
+              [
+                -1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "quad",
+            "params": {
+              "h": [
+                "rat",
+                "3/50"
+              ],
+              "w": [
+                "rat",
+                "1/10"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.4,
+                0.0
+              ],
+              [
+                0.0,
+                0.4,
+                0.0
+              ],
+              [
+                0.0,
+                0.0,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "moulding",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "moulding",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        2.0,
+        1.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 92,
+        "end_line": 16,
+        "kind": "part",
+        "line": 16,
+        "name": "moulding",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "profile": {
+            "$": "Prim",
+            "kind": "disc",
+            "params": {
+              "r": [
+                "rat",
+                "1/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.11999999999999998,
+                0.0,
+                0.0
+              ],
+              [
+                0.48,
+                0.0,
+                0.0
+              ],
+              [
+                0.48784837550761717,
+                0.0002569292113675792,
+                0.0
+              ],
+              [
+                0.4956631430664062,
+                0.001026616635142752,
+                0.0
+              ],
+              [
+                0.5034108386419354,
+                0.002305766351612351,
+                0.0
+              ],
+              [
+                0.5110582854123025,
+                0.004088900845311799,
+                0.0
+              ],
+              [
+                0.5185727358363794,
+                0.006368384460587323,
+                0.0
+              ],
+              [
+                0.5259220118838107,
+                0.00913445609864559,
+                0.0
+              ],
+              [
+                0.5330746428262801,
+                0.012375271016077397,
+                0.0
+              ],
+              [
+                0.5399999999999999,
+                0.016076951545867357,
+                0.0
+              ],
+              [
+                0.5466684279623523,
+                0.02022364652369457,
+                0.0
+              ],
+              [
+                0.5530513714810464,
+                0.02479759916505178,
+                0.0
+              ],
+              [
+                0.5591214978120083,
+                0.029779223102522706,
+                0.0
+              ],
+              [
+                0.5648528137423857,
+                0.03514718625761429,
+                0.0
+              ],
+              [
+                0.5702207768974773,
+                0.04087850218799173,
+                0.0
+              ],
+              [
+                0.5752024008349482,
+                0.046948628518953525,
+                0.0
+              ],
+              [
+                0.5797763534763054,
+                0.05333157203764771,
+                0.0
+              ],
+              [
+                0.5839230484541326,
+                0.059999999999999984,
+                0.0
+              ],
+              [
+                0.5876247289839226,
+                0.06692535717371985,
+                0.0
+              ],
+              [
+                0.5908655439013544,
+                0.07407798811618921,
+                0.0
+              ],
+              [
+                0.5936316155394127,
+                0.08142726416362059,
+                0.0
+              ],
+              [
+                0.5959110991546882,
+                0.0889417145876975,
+                0.0
+              ],
+              [
+                0.5976942336483876,
+                0.0965891613580646,
+                0.0
+              ],
+              [
+                0.5989733833648572,
+                0.10433685693359379,
+                0.0
+              ],
+              [
+                0.5997430707886324,
+                0.1121516244923828,
+                0.0
+              ],
+              [
+                0.6,
+                0.11999999999999998,
+                0.0
+              ],
+              [
+                0.6,
+                0.28,
+                0.0
+              ],
+              [
+                0.5997430707886324,
+                0.2878483755076172,
+                0.0
+              ],
+              [
+                0.5989733833648572,
+                0.29566314306640623,
+                0.0
+              ],
+              [
+                0.5976942336483876,
+                0.3034108386419354,
+                0.0
+              ],
+              [
+                0.5959110991546882,
+                0.3110582854123025,
+                0.0
+              ],
+              [
+                0.5936316155394127,
+                0.3185727358363794,
+                0.0
+              ],
+              [
+                0.5908655439013544,
+                0.3259220118838108,
+                0.0
+              ],
+              [
+                0.5876247289839226,
+                0.3330746428262802,
+                0.0
+              ],
+              [
+                0.5839230484541327,
+                0.34,
+                0.0
+              ],
+              [
+                0.5797763534763054,
+                0.3466684279623523,
+                0.0
+              ],
+              [
+                0.5752024008349482,
+                0.3530513714810465,
+                0.0
+              ],
+              [
+                0.5702207768974773,
+                0.3591214978120083,
+                0.0
+              ],
+              [
+                0.5648528137423857,
+                0.3648528137423857,
+                0.0
+              ],
+              [
+                0.5591214978120083,
+                0.37022077689747734,
+                0.0
+              ],
+              [
+                0.5530513714810464,
+                0.37520240083494827,
+                0.0
+              ],
+              [
+                0.5466684279623523,
+                0.37977635347630545,
+                0.0
+              ],
+              [
+                0.54,
+                0.38392304845413266,
+                0.0
+              ],
+              [
+                0.5330746428262801,
+                0.38762472898392264,
+                0.0
+              ],
+              [
+                0.5259220118838107,
+                0.3908655439013544,
+                0.0
+              ],
+              [
+                0.5185727358363794,
+                0.39363161553941267,
+                0.0
+              ],
+              [
+                0.5110582854123025,
+                0.39591109915468825,
+                0.0
+              ],
+              [
+                0.5034108386419354,
+                0.3976942336483877,
+                0.0
+              ],
+              [
+                0.4956631430664062,
+                0.39897338336485727,
+                0.0
+              ],
+              [
+                0.48784837550761717,
+                0.39974307078863247,
+                0.0
+              ],
+              [
+                0.48,
+                0.4,
+                0.0
+              ],
+              [
+                0.11999999999999998,
+                0.4,
+                0.0
+              ],
+              [
+                0.11215162449238282,
+                0.39974307078863247,
+                0.0
+              ],
+              [
+                0.10433685693359379,
+                0.39897338336485727,
+                0.0
+              ],
+              [
+                0.09658916135806458,
+                0.3976942336483877,
+                0.0
+              ],
+              [
+                0.08894171458769749,
+                0.39591109915468825,
+                0.0
+              ],
+              [
+                0.08142726416362059,
+                0.3936316155394127,
+                0.0
+              ],
+              [
+                0.07407798811618921,
+                0.3908655439013544,
+                0.0
+              ],
+              [
+                0.06692535717371983,
+                0.38762472898392264,
+                0.0
+              ],
+              [
+                0.05999999999999999,
+                0.38392304845413266,
+                0.0
+              ],
+              [
+                0.053331572037647726,
+                0.37977635347630545,
+                0.0
+              ],
+              [
+                0.04694862851895351,
+                0.37520240083494827,
+                0.0
+              ],
+              [
+                0.04087850218799172,
+                0.37022077689747734,
+                0.0
+              ],
+              [
+                0.03514718625761429,
+                0.36485281374238576,
+                0.0
+              ],
+              [
+                0.029779223102522692,
+                0.3591214978120083,
+                0.0
+              ],
+              [
+                0.024797599165051767,
+                0.3530513714810465,
+                0.0
+              ],
+              [
+                0.02022364652369457,
+                0.3466684279623523,
+                0.0
+              ],
+              [
+                0.016076951545867357,
+                0.34,
+                0.0
+              ],
+              [
+                0.012375271016077383,
+                0.3330746428262802,
+                0.0
+              ],
+              [
+                0.009134456098645577,
+                0.3259220118838108,
+                0.0
+              ],
+              [
+                0.006368384460587323,
+                0.3185727358363794,
+                0.0
+              ],
+              [
+                0.004088900845311785,
+                0.3110582854123025,
+                0.0
+              ],
+              [
+                0.0023057663516123372,
+                0.3034108386419354,
+                0.0
+              ],
+              [
+                0.001026616635142738,
+                0.29566314306640623,
+                0.0
+              ],
+              [
+                0.0002569292113675653,
+                0.2878483755076172,
+                0.0
+              ],
+              [
+                -1.3877787807814457e-17,
+                0.28,
+                0.0
+              ],
+              [
+                0.0,
+                0.11999999999999998,
+                0.0
+              ],
+              [
+                0.0002569292113675792,
+                0.11215162449238282,
+                0.0
+              ],
+              [
+                0.001026616635142752,
+                0.10433685693359379,
+                0.0
+              ],
+              [
+                0.002305766351612351,
+                0.09658916135806458,
+                0.0
+              ],
+              [
+                0.004088900845311799,
+                0.08894171458769749,
+                0.0
+              ],
+              [
+                0.006368384460587323,
+                0.08142726416362059,
+                0.0
+              ],
+              [
+                0.00913445609864559,
+                0.07407798811618921,
+                0.0
+              ],
+              [
+                0.012375271016077397,
+                0.06692535717371983,
+                0.0
+              ],
+              [
+                0.016076951545867357,
+                0.05999999999999999,
+                0.0
+              ],
+              [
+                0.02022364652369457,
+                0.053331572037647726,
+                0.0
+              ],
+              [
+                0.02479759916505178,
+                0.04694862851895351,
+                0.0
+              ],
+              [
+                0.029779223102522706,
+                0.04087850218799172,
+                0.0
+              ],
+              [
+                0.03514718625761429,
+                0.03514718625761429,
+                0.0
+              ],
+              [
+                0.04087850218799173,
+                0.029779223102522692,
+                0.0
+              ],
+              [
+                0.046948628518953525,
+                0.024797599165051767,
+                0.0
+              ],
+              [
+                0.05333157203764771,
+                0.02022364652369457,
+                0.0
+              ],
+              [
+                0.059999999999999984,
+                0.016076951545867357,
+                0.0
+              ],
+              [
+                0.06692535717371985,
+                0.012375271016077383,
+                0.0
+              ],
+              [
+                0.07407798811618921,
+                0.009134456098645577,
+                0.0
+              ],
+              [
+                0.08142726416362059,
+                0.006368384460587323,
+                0.0
+              ],
+              [
+                0.0889417145876975,
+                0.004088900845311785,
+                0.0
+              ],
+              [
+                0.0965891613580646,
+                0.0023057663516123372,
+                0.0
+              ],
+              [
+                0.10433685693359379,
+                0.001026616635142738,
+                0.0
+              ],
+              [
+                0.1121516244923828,
+                0.0002569292113675653,
+                0.0
+              ],
+              [
+                0.11999999999999998,
+                -1.3877787807814457e-17,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "3"
+              ],
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "bent_ring",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 95,
+        "end_line": 17,
+        "kind": "part",
+        "line": 17,
+        "name": "bent_ring",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        3.0,
+        1.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 95,
+        "end_line": 17,
+        "kind": "part",
+        "line": 17,
+        "name": "bent_ring",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                -0.7071067811865476,
+                0.7071067811865476,
+                0.0
+              ]
+            ],
+            [
+              2,
+              [
+                -0.7071067811865476,
+                0.7071067811865476,
+                0.0
+              ],
+              [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "disc",
+            "params": {
+              "r": [
+                "rat",
+                "1/20"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.0,
+                0.0
+              ],
+              [
+                0.3,
+                0.3,
+                0.0
+              ],
+              [
+                0.3,
+                -0.3,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "11/5"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "crossed",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 143,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "crossed",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        0.0,
+        2.2,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 143,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "crossed",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          ],
+          "profile": {
+            "$": "Prim",
+            "kind": "disc",
+            "params": {
+              "r": [
+                "rat",
+                "2/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.6,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "1"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tube_a",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 68,
+        "end_line": 24,
+        "kind": "let",
+        "line": 24,
+        "name": "tube",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        1.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 21,
+        "end_line": 25,
+        "kind": "part",
+        "line": 25,
+        "name": "tube_a",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/200"
+              ],
+              [
+                "rat",
+                "3/200"
+              ],
+              [
+                "rat",
+                "3/200"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/200"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            1.3,
+            0.0,
+            1.0,
+            8.875860171055765e-18,
+            2.0,
+            0.0,
+            -8.875860171055765e-18,
+            1.0,
+            0.08,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "knob_a",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 21,
+        "end_line": 26,
+        "kind": "part",
+        "line": 26,
+        "name": "knob_a",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Sweep",
+          "corners": [
+            [
+              1,
+              [
+                1.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.0,
+                1.0,
+                0.0
+              ]
+            ]
+          ],
+          "pivot": true,
+          "profile": {
+            "$": "Prim",
+            "kind": "disc",
+            "params": {
+              "r": [
+                "rat",
+                "2/25"
+              ]
+            }
+          },
+          "rail": {
+            "$": "Path",
+            "pts": [
+              [
+                0.0,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.0,
+                0.0
+              ],
+              [
+                0.6,
+                0.6,
+                0.0
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "2"
+              ],
+              [
+                "rat",
+                "0"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "tube_b",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": "vec",
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": {
+        "col": 3,
+        "end_col": 89,
+        "end_line": 28,
+        "kind": "let",
+        "line": 28,
+        "name": "round_tube",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      },
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": [
+        2.0,
+        2.0,
+        0.0
+      ],
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 27,
+        "end_line": 29,
+        "kind": "part",
+        "line": 29,
+        "name": "tube_b",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "box",
+          "params": {
+            "max": [
+              [
+                "rat",
+                "3/200"
+              ],
+              [
+                "rat",
+                "3/200"
+              ],
+              [
+                "rat",
+                "3/200"
+              ]
+            ],
+            "min": [
+              [
+                "rat",
+                "-3/200"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ],
+              [
+                "rat",
+                "-3/200"
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "m": [
+            1.0,
+            0.0,
+            0.0,
+            2.54,
+            0.0,
+            1.0,
+            8.875860171055765e-18,
+            2.0,
+            0.0,
+            -8.875860171055765e-18,
+            1.0,
+            0.08,
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        },
+        "place": true
+      },
+      "id": "knob_b",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 21,
+        "end_line": 30,
+        "kind": "part",
+        "line": 30,
+        "name": "knob_b",
+        "path": "aitna/eval/programs/sweep_corner_probe.aitna"
+      }
+    }
+  ],
+  "shape": "sweep_corner_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/sweep_corner_probe.aitna"
+}

@@ -162,13 +162,13 @@ pub fn merge(law: &[Row], fr: &[f64]) -> Vec<(Row, Option<usize>)> {
     out
 }
 
-fn spin(phi: f64, x: f64, y: f64) -> [f64; 2] {
+pub(crate) fn spin(phi: f64, x: f64, y: f64) -> [f64; 2] {
     let (c, s) = (libm::cos(phi), libm::sin(phi));
     [c * x - s * y, s * x + c * y]
 }
 
 /// The outline tangents at the two ends of each step of a loop.
-type Sides = Vec<(Vec3, Vec3)>;
+pub type Sides = Vec<(Vec3, Vec3)>;
 
 /// The outline of a section: its points, its loops, and the tangents of each loop.
 pub type Outline = (Vec<[f64; 2]>, Vec<(Vec<usize>, bool)>, Vec<Sides>);
@@ -307,12 +307,40 @@ pub fn closing(
 /// profile is wider than the bend (`k·ρ·κ ≥ 1`) and the solid is inside out. Its wall need not
 /// cross itself, because the sections have different sizes.
 pub fn folds(poses: &[Pose], rings: &[Vec<Vec3>], loops: &[(Vec<usize>, bool)]) -> bool {
-    poses.windows(2).zip(rings.windows(2)).any(|(f, x)| {
-        let t = sub(f[1].0, f[0].0);
-        loops.iter().flat_map(|(l, _)| l).any(|&p| {
-            let d = sub(x[1][p], x[0][p]);
-            d[0] * t[0] + d[1] * t[1] + d[2] * t[2] <= 0.0
-        })
+    poses.windows(2).zip(rings.windows(2)).any(|(f, x)| goes_back(f, x, loops))
+}
+
+fn goes_back(f: &[Pose], x: &[Vec<Vec3>], loops: &[(Vec<usize>, bool)]) -> bool {
+    let t = sub(f[1].0, f[0].0);
+    loops.iter().flat_map(|(l, _)| l).any(|&p| {
+        let d = sub(x[1][p], x[0][p]);
+        d[0] * t[0] + d[1] * t[1] + d[2] * t[2] <= 0.0
+    })
+}
+
+/// The numbers of a message, to four places.
+pub(crate) fn place(p: &[f64]) -> String {
+    p.iter().map(|c| ((c * 1e4).round() / 1e4 + 0.0).to_string()).collect::<Vec<_>>().join(", ")
+}
+
+/// The message for a miter that does not fit: a step beside a corner of the rail is shorter than the
+/// miter reaches along it, so a point of the outline goes back there. `None` where each one fits.
+/// `turns` tells for each section whether it is at a corner.
+pub fn short_leg(
+    poses: &[Pose],
+    rings: &[Vec<Vec3>],
+    loops: &[(Vec<usize>, bool)],
+    turns: impl Fn(usize) -> bool,
+) -> Option<String> {
+    poses.windows(2).zip(rings.windows(2)).enumerate().find_map(|(i, (f, x))| {
+        let at = (0..2).find(|k| turns(i + k)).filter(|_| goes_back(f, x, loops))?;
+        Some(format!(
+            "the `sweep` has no room for the miter at the corner ({}) of its rail: the leg beside it is {} \
+             long, and the profile needs more. Make the leg longer, or round the corner with `corner: \
+             fillet(r)`, or turn the profile there with `corner: pivot`",
+            place(&f[at].0),
+            place(&[crate::vecnorm::dist3(f[0].0, f[1].0)])
+        ))
     })
 }
 

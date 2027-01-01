@@ -134,7 +134,7 @@ use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
 use crate::signature_table::{ANGLE_ARGS, PLACE_HEADS, RESHAPES_FLAT, RESIZES, RESIZES_FLAT};
-use crate::signatures::{domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, resizes_named, resizes_operand, rail_fn_error, signature_error, strut_error, two_sizes,
+use crate::signatures::{CornerForm, domain_error, result_sort_error, sort_name_error, angle_in_degrees, arg_sort_error, of_error, OF_HEADS, degrees_repair, needs_error, builds_mesh_named, builds_mesh_operand, fn_args_error, lone_list_error, operand_names, resizes_named, resizes_operand, rail_fn_error, signature_error, strut_error, two_sizes,
     count_slot_error, distance_slots, INSET_SIZE, NO_SIZE, UserCall, LONE_LIST, SMOOTHSTEP_ORDER, connect_error, minus_error, maybe_fraction, not_whole, number_for_vector, whole_args, whole_slot, Loose, two_sides_error, rotate_axis_error, vector_args, MIRROR_AXIS, word_error, WITH_STRUT,
 };
 use crate::vecnorm::hypot2;
@@ -11420,6 +11420,23 @@ m.span,
                             "`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y \
                              of the profile follows it; got {sort}"
                         ));
+                    }
+                }
+                if let Some((_, v)) = named.iter().find(|(k, _)| k == "corner") {
+                    let form = crate::signatures::corner_form(v);
+                    let length = match form {
+                        Some(CornerForm::Fillet(r)) => {
+                            let sort = self.infer(r).sort;
+                            sort == ANY || is_numeric(&sort)
+                        }
+                        _ => form.is_some(),
+                    };
+                    if !length {
+                        self.err_at(v.span, "E-ARG", crate::vocab::SWEEP_CORNER.into());
+                    } else if matches!(form, Some(CornerForm::Pivot))
+                        && [PATH, POINT, VEC, FRAME].contains(&pt.sort.as_str())
+                    {
+                        self.err_at(v.span, "E-ARG", crate::vocab::PIVOT_FILLED.into());
                     }
                 }
                 if let Some(rail) = Self::clause(clauses, "along") {

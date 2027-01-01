@@ -1,0 +1,41 @@
+# Door casing: one stepped moulding, up one side, across the head, down the other.
+# The wall face is the plane y = 0. The moulding stands out toward +Y.
+import std "materials" as mat
+
+door_casing = shape {
+  param opening_width: distance in 0.6..1.6 = 0.9
+  param opening_height: distance in 1.8..2.6 = 2.05
+
+  let moulding_width = 0.07
+  let moulding_depth = 0.02
+  let inner_depth = 0.01      # height of the thin step at the doorway edge
+  let middle_depth = 0.015    # height of the middle step
+  let inner_step = 0.018      # distance of the first riser from the doorway edge
+  let outer_step = 0.046      # distance of the second riser from the doorway edge
+
+  # Cross-section. x = 0 is the doorway edge, +x goes away from the doorway, +y goes out of the wall.
+  let section: Surface = polygon([
+    (0, 0),
+    (moulding_width, 0),
+    (moulding_width, moulding_depth),
+    (outer_step, moulding_depth),
+    (outer_step, middle_depth),
+    (inner_step, middle_depth),
+    (inner_step, inner_depth),
+    (0, inner_depth),
+  ])
+
+  # The rail is the edge of the doorway. It starts on the left side, as seen from the front (+X).
+  let half_width = opening_width / 2
+  let doorway_edge: Path = polyline([
+    (half_width, 0, 0),
+    (half_width, 0, opening_height),
+    (-half_width, 0, opening_height),
+    (-half_width, 0, 0),
+  ])
+
+  # The sweep mitres each sharp corner. `up:` holds the face of the section toward +Y on all three legs.
+  part casing = sweep(section, up: (0, 1, 0)) along doorway_edge
+
+  finish casing with: mat.oak(mat.along_z)
+}

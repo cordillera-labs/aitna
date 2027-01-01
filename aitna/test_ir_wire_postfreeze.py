@@ -967,6 +967,10 @@ ASSETS = [
     ),
     # `bend(along: path)`: the node `Bend`, with its pieces, and with `up:`.
     (
+        "aitna/eval/programs/sweep_corner_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sweep_corner_probe.aitna",
+    ),
+    (
         "aitna/eval/programs/bend_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__bend_probe.aitna",
         "bend_probe",

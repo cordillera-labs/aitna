@@ -12,6 +12,7 @@ from .. import frame_law as _frame_law
 from . import curve as _curve
 from . import geo as G
 from . import loft as _loft
+from . import shade as _shade
 from . import bent_extent as _bent_extent
 from . import columns as _columns
 from .outlines import (IDENT, TAU, _across, _add, _axis, _box, _cross, _dot, _len, _mul, _ngon, _sub, facing,
@@ -284,6 +285,8 @@ def _reach_of(g, d, want):
     if isinstance(g, G.Sweep):
         if g.law:
             raise No("sweep` with a `scale:` or a `twist:")
+        if g.pivot and g.corners:
+            raise No("sweep` with `corner: pivot")
         return _sweep(g, d)
     if isinstance(g, G.Bend):
         try:
@@ -484,7 +487,8 @@ def _sweep(g, d):
     if all(isinstance(pc, G.Line) for pc in pieces):
         # the rings of the mesh ARE the shape: it is straight between two of them
         pts = [m.xform_point(q) for q in _curve.sample_pieces(pieces)]
-        for o, u, v in _frame_law.rail_frames(pts, (g.start, g.end), g.up):
+        corners = _frame_law.corners(pts, _shade.path_sides([], pts))
+        for o, u, v in _frame_law.rail_frames(pts, (g.start, g.end), g.up, corners):
             try:
                 r = farthest(p, (_dot(u, d), _dot(v, d), 0.0))
             except No:

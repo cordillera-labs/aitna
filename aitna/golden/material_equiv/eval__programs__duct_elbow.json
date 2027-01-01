@@ -31,7 +31,7 @@
     "pipe_body": {
       "slots": [
         {
-          "area": 1.83436812,
+          "area": 1.963886,
           "area_fraction": 1.0,
           "name": "painted_steel",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.83436812
+      "total_area": 1.963886
     },
     "side_flange": {
       "slots": [

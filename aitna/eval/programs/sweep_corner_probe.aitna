@@ -1,0 +1,32 @@
+# Each form of a sharp corner in the rail of a sweep.
+sweep_corner_probe = shape {
+  let knee: Path = polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.6, 0)])
+  let climb: Path = polyline([(0, 0, 0), (0.5, 0, 0), (0.5, 0.4, 0), (0.5, 0.4, 0.5)])
+  let frame_line: Path = polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.4, 0), (0, 0.4, 0), (0, 0, 0)])
+  let bar: Surface = quad(0.16, 0.16)
+
+  part mitered = sweep(bar) along knee
+  part turned = sweep(bar, corner: pivot) along knee |> move((1, 0, 0))
+  part rounded = sweep(bar, corner: fillet(0.2)) along knee |> move((2, 0, 0))
+  part ribbon = sweep(segment((-0.05, 0, 0), (0.05, 0, 0)), corner: miter) along knee |> thicken(0.01) |> move((3, 0, 0))
+
+  # a hollow pipe in space, a section that changes, and a closed rail
+  part pipe = sweep(annulus(0.05, 0.08), corner: pivot) along climb |> move((0, 1, 0))
+  part thinner = sweep(quad(0.1, 0.2), corner: pivot, scale: { s -> 1 - 0.5 * s }) along climb |> move((1, 1, 0))
+  part moulding = sweep(quad(0.1, 0.06), corner: pivot) along frame_line |> move((2, 1, 0))
+  part bent_ring = sweep(disc(0.04), corner: fillet(0.12)) along frame_line |> move((3, 1, 0))
+
+  # the rail crosses itself: one solid, and I-SWEEP-MERGE
+  part crossed = sweep(disc(0.05), corner: pivot) along polyline([(0, 0, 0), (0.6, 0, 0), (0.3, 0.3, 0), (0.3, -0.3, 0)]) |> move((0, 2.2, 0))
+
+  # a guest on the wall of a mitered tube and of a turned one
+  let knob: Solid = cube((0.03, 0.03, 0.03))
+  let tube: Solid = sweep(disc(0.08)) along knee |> move((1, 2, 0))
+  part tube_a = tube
+  part knob_a = knob
+  attach knob_a to:(tubular on tube @ (0.25, 0.25))
+  let round_tube: Solid = sweep(disc(0.08), corner: pivot) along knee |> move((2, 2, 0))
+  part tube_b = round_tube
+  part knob_b = knob
+  attach knob_b to:(tubular on round_tube @ (0.45, 0.25))
+}

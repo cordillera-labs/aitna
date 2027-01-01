@@ -2558,12 +2558,32 @@ row, the overlap of parts that are not neighbours on the rail.
 - **The union is one step in the kernel** (`csg.rs::union_in_kernel`, `realize.py::_union_closed`). A
   boolean for each run rounds to f32 between two runs, and this tears the mesh (RESEARCH, "The turns of a
   coil have coplanar sections").
-- **Not built:** a round tube that is wider than its bend, a choice for a sharp corner, and a planar rail
-  that folds. Not ratified: an advisory for the overlap, and how an author says that it is intended.
+- **The review says so with `I-SWEEP-MERGE`** (RATIFIED 2027-01-01). It is information and no warning, because an overlap is
+  a legal form and the author has nothing to change. So no spelling for "this is intended" exists.
+- **Not built:** a round tube that is wider than its bend, and a planar rail that folds.
 
 **A hollow pipe around a closed rail keeps its hole.** Such a pipe has no cap, so the wall of the hole is a
 surface of its own. Both kernels turned that wall out, and the pipe was full. `sweep_law.py::holes` names
 the loops that are holes, and the two realizers turn their walls in.
+
+## A sharp corner of a `sweep` is a miter, and `corner:` names the two other forms (RATIFIED 2027-01-01)
+
+`corner: miter` is the default, and `corner: pivot` and `corner: fillet(r)` are the others (op-sem §3.6, "A corner of the rail").
+
+- **A miter keeps the width of the bar.** Before, the section at the corner had the size of the profile in the plane between the legs. So a
+  bar narrowed to 71 % of its width at 90° (AF-523). The stretch is `1 / cos(θ/2)` along the turn. This changes the look of each
+  program with a sharp corner. The wire can still hold the old form, as a `Sweep` with no `corners`.
+- **A miter that does not fit is REFUSED**, and the message names the corner and the two other forms. The kernel does not choose another form,
+  because then a small change of a leg would change the shape of the corner.
+- **`pivot` is the region that the turning profile covers.** It is a union of the legs and a wedge for each corner (`pivot_law.py`), and that
+  includes a profile that goes over the axis. So it takes a filled profile alone.
+- **`fillet(r)` is a change of the rail** and no third builder: the evaluator puts an exact arc at each corner (`rounded.py`), and the sweep
+  reads that rail. So each rule for a curved rail holds.
+- **The wire names the corners** (`Sweep.corners`, `Sweep.pivot`). A realizer that guesses a corner from the angle between two steps takes
+  a coarse curve for a row of corners (RESEARCH, "A rail on the wire does not say where its corners are").
+- **A path with a transform keeps its exact curve** when it is a rail. Before, `edge |> scale(…)` gave only its samples, and each sample
+  would be a corner now. So copies `along` such a path move to the exact curve too (`together_border_round_an_edge`, by about 1 mm on a length of 0.72 m).
+- **A trace along an edge set has the miter with no test.** It is decoration, and no edge of a solid becomes an error of its trace.
 
 ## A `sweep` that folds through itself is REFUSED, not healed (2026-08-06)
 

@@ -52,7 +52,7 @@
         [
           "cage_struts",
           "pole_bot",
-          0.029871
+          0.0298966
         ]
       ],
       "parts": [
@@ -67,7 +67,7 @@
         [
           "cage_struts",
           "pole_top",
-          0.029871
+          0.0298966
         ]
       ],
       "parts": [
@@ -78,7 +78,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 7,
+  "islands": 5,
   "ok": true,
   "parts": [
     "cage_band",

@@ -22,6 +22,7 @@ from . import curve as _curve
 from . import bent as _bend_rail
 from . import shade as _shade
 from . import sheet as _sheet
+from .. import pivot_law as _pivot
 from .. import sweep_law as _law
 from .. import bend as _bend
 from .. import frame_law as _frame_law
@@ -115,8 +116,8 @@ def _mesh_pts(path):
     (a straight edge gains no shape from extra colinear points). At the
     "standard" profile every scaled count equals the canonical one, so this
     returns the same bits `curve.sample_pieces(path.pieces)` would — measured
-    bit-equal to `path.pts` itself (plan D4). `path.pieces == []` (the
-    sweep-along-rim rail-bake hole, spec §3.7.1) falls back to `path.pts`
+    bit-equal to `path.pts` itself (plan D4). `path.pieces == []`
+    (a path that a test or an old wire gives as points) falls back to `path.pts`
     unscaled — there is no piece to rescale."""
     if not path.pieces:
         return path.pts
@@ -562,11 +563,11 @@ def _bm_sector(r, a0, a1, seg=None, _loc=None):
     return bm
 
 
-def _section_frames(pts, closed=False, ends=(None, None), up=None):
+def _section_frames(pts, closed=False, ends=(None, None), up=None, turns=()):
     """The frames of the section at each point of a rail (`frame_law.rail_frames`). `pts` holds a
     closed rail without its repeated point."""
     ring = [tuple(p) for p in pts]
-    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, ends, up)
+    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, ends, up, turns)
     return [(P, Vector(u), Vector(v)) for P, (_, u, v) in zip(pts, out)]
 
 
@@ -792,7 +793,8 @@ def _open_meridian(prof_geo):
     return pts[:-1] if closed else pts, sides, closed
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None, ends=(None, None)):
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None, ends=(None, None),
+              turns=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -821,7 +823,10 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
     verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
-    frames = _section_frames(pts, rail_closed, ends, up)
+    rail_sides = rail_sides or _shade.path_sides([], [tuple(p) for p in rail_pts])
+    if turns is None:
+        turns = _frame_law.corners([tuple(p) for p in rail_pts], rail_sides)
+    frames = _section_frames(pts, rail_closed, ends, up, turns)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
@@ -854,14 +859,13 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=N
         upto.append(len(of_loop))
     if field is not None:
         _sweep_field(field, rings, frames, loops, sides,
-                     rail_sides or _shade.path_sides([], [tuple(p) for p in rail_pts]),
-                     rail_closed)
+                     rail_sides, rail_closed)
     if check and faces:
-        at = [[tuple(v.co) for v in ring] for ring in rings]
-        wrap = [0] * rail_closed
+        order = [*range(n), *[0] * rail_closed]
+        at = [frames[i] for i in order], [[tuple(v.co) for v in rings[i]] for i in order], loops
+        _refuse(_law.short_leg(*at, {i or end for i, *_ in turns for end in (0, n)}))
         region = _covered(bm, upto, faces, lambda r: rings[r % n], rail_closed,
-                          lambda: _law.folds([frames[i] for i in [*range(n), *wrap]],
-                                             [at[i] for i in [*range(n), *wrap]], loops), pts)
+                          lambda: _law.folds(*at), pts)
         if region is not None:
             return region
     if not rail_closed:
@@ -894,7 +898,7 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
             out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
         return out
     faces = [with_cuts(f) for f in faces]
-    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, (g.start, g.end), g.up))
+    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, (g.start, g.end), g.up, g.corners or ()))
     rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
     to = _law.closing(rows, verts2d, loops) if closed else None
     wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)
@@ -940,6 +944,9 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
                     field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
         upto.append(len(of_loop))
     if faces:
+        sharp = {i for i, *_ in g.corners or ()}
+        at = {i for i, r in enumerate(rows) if r[4] is not None and r[4] % (len(rail_pts) - 1) in sharp}
+        _refuse(_law.short_leg(poses, rings, loops, at))
         if _law.folds(poses, rings, loops):
             _refuse_fold(rail_pts)
         region = _covered(bm, upto, faces, lambda r: bv[r] if rows[r][1] else None, closed,
@@ -958,6 +965,77 @@ def _bm_law_sweep(g, rail_pts, rail_sides, field):
             _turn_holes(bm, of_loop, _law.holes(verts2d, loops))
     bm.normal_update()
     return bm
+
+
+def _bm_pivot_sweep(g, rail_pts, rail_sides, field):
+    """A sweep with `corner: pivot` along a rail that has corners: the union of a tube for each leg
+    and a wedge for each corner (`pivot_law.py`)."""
+    closed = len(rail_pts) > 2 and math.dist(rail_pts[0], rail_pts[-1]) < 1e-6
+    fr = _law.fractions(rail_pts)
+    rows = _law.merge(g.law or [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
+    verts2d, loops, faces, sides = _profile_section(g.profile)
+    count = max(len(verts2d), 1)
+    v_of = {p: p / count for p in range(count)}
+    tris = _pivot.triangles(faces, verts2d)
+    verts2d, loops, sides, cuts = _law.refine(rows, verts2d, loops, sides)
+    if closed and _law.closing(rows, verts2d, loops) != list(range(len(verts2d))):
+        raise ValueError("on a closed rail with `corner: pivot` the `twist:` of a `sweep` must make whole turns")
+    frames = _frame_law.rail_frames(rail_pts, (g.start, g.end), g.up, g.corners)
+    legs, wedges, loops = _pivot.pieces(
+        rows, fr, frames, g.corners, rail_sides, (verts2d, loops, sides, _pivot.cut_triangles(tris, cuts)),
+        _shade.smooth_join, closed)
+    for loop, _ in loops:                # a point that cuts a step has the V of the point before it
+        for k, p in enumerate(loop):
+            v_of.setdefault(p, v_of.get(loop[k - 1], 0.0))
+
+    def tube(one):
+        bm = bmesh.new()
+        uv = bm.loops.layers.uv.new("UVMap")
+        bv = [bm.verts.new(p) for p in one.pts]
+        for ids, normals, where in one.walls:
+            for lp, (i, c) in zip(bm.faces.new([bv[i] for i in ids]).loops, where):
+                lp[uv].uv = (rows[i][0], v_of[c])
+            if normals:
+                field.push_poly([one.pts[i] for i in ids], normals)
+        return bm, lambda r: [[bv[i] for i in t] for t in one.caps[r] or ()]
+
+    def closed_tube(bm, cap, last):
+        out = _closed_tube(bm, bm.faces, cap(0), cap(last))
+        bm.free()
+        return _obj_from_bm(out, "sweep_leg")
+    objs, merged = [], _legs_cross(legs, closed)
+    for leg in legs:
+        def folds(at=leg.fold):
+            return _law.folds(*at, loops)
+        if g.law and folds():
+            _refuse_fold(rail_pts)
+        bm, cap = tube(leg)
+        runs = _runs(bm, leg.upto, cap, False, folds, rail_pts)
+        merged |= runs is not None
+        if runs is None:
+            objs.append(closed_tube(bm, cap, len(leg.upto)))
+        else:
+            bm.free()
+            objs += runs
+    objs += [closed_tube(*tube(w), len(w.upto)) for w in wedges]
+    if merged:
+        _MERGED.append(True)
+    return _united(objs)
+
+
+def _legs_cross(legs, closed):
+    """Do two legs that are not neighbours cross?"""
+    bm, of = bmesh.new(), []
+    for i, leg in enumerate(legs):
+        bv = [bm.verts.new(p) for p in leg.pts]
+        for ids, *_ in leg.walls:
+            bm.faces.new([bv[k] for k in ids])
+            of.append(i)
+    size = max(abs(x) for v in bm.verts for x in v.co)
+    far = any(1 < abs(of[a] - of[b]) < len(legs) - closed
+              for a, b in _crossing_faces(bm, touch=_TOUCH_REL * size))
+    bm.free()
+    return far
 
 
 def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
@@ -1111,10 +1189,56 @@ def _bent(obj, field, rail, at):
 
 
 def _covered(bm, upto, caps, ring, closed, folds, rail_pts):
+    """The region of a tube that passes through itself, as a new bmesh, or None where `_runs` is None.
+    `ring(r)` gives the vertices of the section `r`, or None where the section is one point, and
+    `caps` holds the faces of the section."""
+    def cap(r):
+        own = ring(r)
+        return [[own[i] for i in f] for f in caps] if own else []
+    runs = _runs(bm, upto, cap, closed, folds, rail_pts)
+    if runs is None:
+        return None
+    bm.free()
+    _MERGED.append(True)
+    return _united(runs)
+
+
+def _closed_tube(bm, walls, first, last):
+    """The closed solid of the faces `walls` of `bm` and the two caps `first` and `last`. The
+    triangles of a wall are those of `_face_triangles`, because a boolean cuts a quad its own way."""
+    out, own = bmesh.new(), {}
+    uv, uv_of = out.loops.layers.uv.new("UVMap"), bm.loops.layers.uv["UVMap"]
+
+    def face(verts):
+        return out.faces.new([own.get(v) or own.setdefault(v, out.verts.new(v.co)) for v in verts])
+    for f in walls:
+        for tri in _face_corners(f):
+            for a, b in zip(tri, face([f.loops[k].vert for k in tri]).loops):
+                b[uv].uv = f.loops[a][uv_of].uv
+    for f in first:
+        face(f[::-1])
+    for f in last:
+        face(f)
+    bmesh.ops.recalc_face_normals(out, faces=out.faces)
+    return out
+
+
+def _united(objs):
+    """The union of closed solids as a new bmesh, with no scraps (`_drop_scraps`)."""
+    size = max((abs(x) for o in objs for v in o.data.vertices for x in v.co), default=0.0)
+    whole = _union_closed(objs)
+    out = bmesh.new()
+    out.from_mesh(whole.data)
+    bpy.data.objects.remove(whole, do_unlink=True)
+    _drop_scraps(out, _TOUCH_REL * size)
+    return out
+
+
+def _runs(bm, upto, cap, closed, folds, rail_pts):
     """A tube whose WALL passes through itself denotes the region that the profile covers
     (`realize.rs::covered`, DECISIONS "A `sweep` denotes the region that its profile covers").
-    Return that region as a new bmesh, or None when no wall crosses: the one lofted skin is then
-    that region.
+    Return the closed solids whose union is that region, or None when no wall crosses: the one
+    lofted skin is then that region.
 
     - Steps that are not neighbours cross: a coil with a small pitch, or a knot. The rail is cut
       into runs in which nothing crosses, and the closed tubes of the runs are united.
@@ -1123,8 +1247,7 @@ def _covered(bm, upto, caps, ring, closed, folds, rail_pts):
       realizer REFUSES the sweep.
 
     `bm` carries the WALL faces ONLY, and `upto` the count of faces up to the end of each step.
-    `ring(r)` gives the vertices of the section `r`, or None where the section is one point. The
-    caller asks only for a section that HAS end caps, because an open ribbon bounds no volume. The
+    `cap(r)` gives the faces that close the tube at the section `r`. The caller asks only for a section that HAS end caps, because an open ribbon bounds no volume. The
     caps are not in the test: a cap lies in the plane of its own ring only up to rounding, and the
     exact predicate reads that rounding as a crossing (`guard_rail::beam`)."""
     size = max((abs(x) for v in bm.verts for x in v.co), default=0.0)
@@ -1139,21 +1262,7 @@ def _covered(bm, upto, caps, ring, closed, folds, rail_pts):
     pieces, left = [], _law.runs(crossed, n)[::-1]
     while left:
         start, end = left.pop()
-        piece, own = bmesh.new(), {}
-        uv, uv_of = piece.loops.layers.uv.new("UVMap"), bm.loops.layers.uv["UVMap"]
-
-        def face(verts):
-            return piece.faces.new([own.get(v) or own.setdefault(v, piece.verts.new(v.co)) for v in verts])
-        for f in bm.faces[upto[start - 1] if start else 0:upto[end - 1]]:
-            for tri in _face_corners(f):
-                for a, b in zip(tri, face([f.loops[k].vert for k in tri]).loops):
-                    b[uv].uv = f.loops[a][uv_of].uv
-        for cap in caps:
-            if (r := ring(start)) is not None:
-                face([r[i] for i in reversed(cap)])
-            if (r := ring(end)) is not None:
-                face([r[i] for i in cap])
-        bmesh.ops.recalc_face_normals(piece, faces=piece.faces)
+        piece = _closed_tube(bm, bm.faces[upto[start - 1] if start else 0:upto[end - 1]], cap(start), cap(end))
         if not any(True for _ in _crossing_faces(piece, touch=_TOUCH_REL * size)):
             pieces.append(_obj_from_bm(piece, "sweep_run"))
             continue
@@ -1163,13 +1272,7 @@ def _covered(bm, upto, caps, ring, closed, folds, rail_pts):
         # a cap can cross the walls of its own run at a sharp corner: halve such a run
         mid = start + (end - start) // 2
         left += [(mid, end), (start, mid)]
-    whole = _union_closed(pieces)
-    out = bmesh.new()
-    out.from_mesh(whole.data)
-    bpy.data.objects.remove(whole, do_unlink=True)
-    bm.free()
-    _drop_scraps(out, _TOUCH_REL * size)
-    return out
+    return pieces
 
 
 def _drop_scraps(bm, thin):
@@ -1210,6 +1313,11 @@ def _turn_holes(bm, of_loop, holes):
     has no cap, so each wall is a surface of its own, and `recalc_face_normals` turns each one out.
     `of_loop` holds the loop of each face."""
     bmesh.ops.reverse_faces(bm, faces=[f for f, li in zip(bm.faces, of_loop) if holes[li]])
+
+
+def _refuse(why):
+    if why:
+        raise ValueError(why)
 
 
 def _refuse_fold(rail_pts):
@@ -1984,6 +2092,8 @@ _WIDE = []           # `(width, largest width that fits, corner)` of the cuts th
 _NARROW = []         # `(width, width that is built, a facet of a curve is the limit, the middle of
                      # the edge that sets the limit, its length)`
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
+_MERGED = []         # one entry for each `sweep` that passes through itself (`_covered`)
+MERGED_SWEEPS = []   # the names of the parts of the last `realize_parts` that have such a sweep
 NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
 UNBUILT = []         # `[name, why]` of each part that the last `realize_parts` did not build
@@ -4051,8 +4161,8 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         if type(g.rail).__name__ == "Edges":
             # edges as a rail: sweep the profile along EACH assembled path (M2 group-map).
             # `_edges_paths` already bakes `mat` into world coords, so no second _bake.
-            # NO refusal (check=False): an edge trace is a THIN decorative tube; at a
-            # sharp corner (a closed rim's 90° turn) it overlaps by a hair. The overlap is
+            # NO refusal (check=False): an edge trace is a THIN decorative tube, and an edge
+            # that is shorter than the miter beside it gives a small overlap. That overlap is
             # invisible, the trace is decoration rather than an operand, and it carries
             # arc-length UVs a travelling trace rides. Keep the clean topology and UVs.
             objs = []
@@ -4065,10 +4175,13 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         rail_pts = _mesh_pts(g.rail) if g.rail else []
         field = _shade.NormalField()
         sides = _mesh_sides(g.rail, G.Mat4()) if g.rail else None
-        if g.law:
+        if g.pivot and g.corners:
+            bm = _bm_pivot_sweep(g, [tuple(p) for p in rail_pts], sides, field)
+        elif g.law:
             bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
         else:
-            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up, ends=(g.start, g.end))
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up,
+                           ends=(g.start, g.end), turns=g.corners or ())
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")
@@ -5608,6 +5721,16 @@ def cut_narrow_advisories():
             for name, width, built, facet, at, long in NARROW_CUTS]
 
 
+def sweep_merge_advisories():
+    """I-SWEEP-MERGE — the tube of a `sweep` passes through itself, and the kernel united it. That
+    is the meaning of such a sweep, so it is no defect. The last `realize_parts` found them (`_covered`)."""
+    return [{"code": "I-SWEEP-MERGE", "parts": [name],
+             "msg": (f"part '{name}' has a `sweep` that passes through itself. The places that overlap "
+                     f"are one solid, with no wall inside it. This is information: you have nothing to "
+                     f"change. For separate turns, move them apart or make the profile smaller.")}
+            for name in MERGED_SWEEPS]
+
+
 def cut_miss_advisories():
     """W-CUT-MISS — the selector of a `bevel` or a `round` names an edge that the solid does
     not have, so that edge gets no cut. An earlier cut that ends at the same corner makes
@@ -5859,12 +5982,14 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     WIDE_CUTS.clear()
     NARROW_CUTS.clear()
     MISSED_CUTS.clear()
+    MERGED_SWEEPS.clear()
     UNBUILT.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
         _NARROW.clear()
         _MISSED.clear()
+        _MERGED.clear()
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
             if grp is not None:
@@ -5884,6 +6009,8 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
             NARROW_CUTS.append((name, *min(_NARROW, key=lambda c: c[1] / c[0])))
         if _MISSED:
             MISSED_CUTS.append((name, *max(_MISSED)))
+        if _MERGED and o is not None:
+            MERGED_SWEEPS.append(name)
         if o is not None:
             o.name = name
             tex_frame(o)

@@ -579,6 +579,11 @@ Steps 0 through 3 are worth doing whatever happens to steps 4 through 7.
 
 ## 10. Revised architecture — the covered-region denotation (2026-08-06 evening)
 
+**Status 2027-01-01:** the global overlap (row 3 of §10.4), the corner modes (§10.2, §10.3) and the refusal of a miter that
+does not fit are RATIFIED and BUILT, with the spelling `corner: miter | pivot | fillet(r)` and the information line
+`I-SWEEP-MERGE` in place of `W-SWEEP-MERGE` (DECISIONS, "A `sweep` denotes the region that its profile covers" and "A sharp corner
+of a `sweep` is a miter"). The capsule row, the planar row and the other codes of §10.5 are not ratified.
+
 **Status of this section: direction shaped with Alex in conversation,
 2026-08-06 evening. It SUPERSEDES §7's flat options matrix. The spellings
 (`corner:`, the lint codes) are NOT ratified — cheatsheet work comes first.**

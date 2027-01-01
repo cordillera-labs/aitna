@@ -6,7 +6,7 @@
     "conduit": {
       "slots": [
         {
-          "area": 1.72329448,
+          "area": 1.89927271,
           "area_fraction": 1.0,
           "name": "neon_trace",
           "pbr": {
@@ -30,7 +30,7 @@
           }
         }
       ],
-      "total_area": 1.72329448
+      "total_area": 1.89927271
     }
   },
   "shape": "hologram_conduit_cube"

@@ -418,6 +418,7 @@ eval__programs__strider_body.aitna ACCEPT
 eval__programs__strider_mech.aitna ACCEPT
 eval__programs__strut_walker.aitna ACCEPT
 eval__programs__studded_plate.aitna ACCEPT
+eval__programs__sweep_corner_probe.aitna ACCEPT
 eval__programs__sweep_law_probe.aitna ACCEPT
 eval__programs__sweep_ribbon_probe.aitna ACCEPT
 eval__programs__sweep_scanner.aitna ACCEPT

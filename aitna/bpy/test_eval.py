@@ -2720,7 +2720,7 @@ def test_the_end_sections_are_square_to_the_curve():
     for extra in ("", ", up: (0, 0, 1)", ", twist: { s -> pi * s }"):
         g = dict(E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05)" + extra
                                      + ") along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True))["p"]
-        fr = frame_law.rail_frames(g.rail.pts, (g.start, g.end), g.up)
+        fr = frame_law.rail_frames(g.rail.pts, (g.start, g.end), g.up, g.corners or ())
         lean = [abs(sum(a * b for a, b in zip(axis, t)))
                 for (_, x, y), t in ((fr[0], (0, 1, 0)), (fr[-1], (-1, 0, 0))) for axis in (x, y)]
         ok(f"the end sections of a sweep along an arc are square to it{extra}", max(lean) < 1e-12, f"{lean}")
@@ -2730,6 +2730,32 @@ def test_the_end_sections_are_square_to_the_curve():
         ok("an `up:` along the exact end of a curved rail is an error", False)
     except E.EvalError as exc:
         ok("an `up:` along the exact end of a curved rail is an error", "at 100 % of its length" in str(exc), str(exc))
+
+
+def test_the_corners_of_a_sweep():
+    """`Sweep.corners` names the sharp corners of the rail and no step of a curve, `corner: pivot` is a
+    flag, and a fillet is in the rail."""
+    def sweep(bar, rail):
+        return dict(E.eval_shape(_shape(f"t = shape {{ part p = sweep({bar}) along ({rail}) }}"), {}, strict=True))["p"]
+    knee, ring = "polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)])", "polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 0, 0)])"
+    for name, rail, want in (("a knee", knee, [1]), ("a closed rail", ring, [0, 1, 2]), ("an arc", "arc((0, 0, 0), 1, 0, 2)", []),
+                             ("a catmull", "catmull([(0, 0, 0), (1, 0, 0), (1, 1, 0)])", []), ("a rect", "rect(1, 1)", [0, 1, 2, 3])):
+        got = sweep("disc(0.05)", rail)
+        ok(f"the corners of a sweep: {name}", [c[0] for c in got.corners or ()] == want and not got.pivot, f"{got.corners}")
+    got = sweep("disc(0.05), corner: pivot", knee)
+    ok("`corner: pivot` is a flag of the sweep", got.pivot and [tuple(c[1]) for c in got.corners] == [(1.0, 0.0, 0.0)], f"{got.corners}")
+    got = sweep("disc(0.05), corner: fillet(0.25)", knee)
+    far = max(math.dist(p, (0.75, 0.25, 0)) for p in got.rail.pts if p[0] > 0.75 and p[1] < 0.25)
+    ok("a fillet is an arc in the rail, and no corner is left", not got.corners and not got.pivot and abs(far - 0.25) < 1e-12, f"{far}")
+    for name, bar, rail, text in (("no radius", "disc(0.05), corner: fillet(0)", knee, "must be more than 0"),
+                                  ("no fit", "disc(0.05), corner: fillet(1.5)", knee, "does not fit at the corner (1, 0, 0)"),
+                                  ("two fillets on one leg", "disc(0.05), corner: fillet(0.45)", ring, "does not fit"),
+                                  ("an edge set", "disc(0.05), corner: pivot", "edges(cube(1))", "no `corner:`")):
+        try:
+            sweep(bar, rail)
+            ok(f"`corner:` is refused: {name}", False)
+        except E.EvalError as exc:
+            ok(f"`corner:` is refused: {name}", text in str(exc) and "E-ARG" in str(exc), str(exc))
 
 
 def test_attach_mate_pylon_chain():
@@ -8551,6 +8577,7 @@ CASES = (
     test_attach_nonframe_by_inert,
     test_rail_frames_follow_the_section,
     test_the_end_sections_are_square_to_the_curve,
+    test_the_corners_of_a_sweep,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,

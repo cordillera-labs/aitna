@@ -108,12 +108,12 @@
   "loft_sheet_down": {"volume": 0.4006667, "area": 1.268883},
   "loft_folded": {"volume": 0.02602668, "area": 1.004566},
   "loft_cut": {"volume": 0.5596078, "area": 4.094184},
-  "sweep_quad": {"volume": 0.06227704, "area": 1.96094},
-  "sweep_disc": {"volume": 0.2172745, "area": 3.14933},
-  "sweep_annulus": {"volume": 0.1557038, "area": 4.713647},
-  "sweep_l": {"volume": 0.09582596, "area": 2.685478},
-  "sweep_l_cw": {"volume": 0.09432061, "area": 2.685503},
-  "sweep_mirrored": {"volume": 0.0610927, "area": 1.960942},
-  "sweep_region": {"volume": 0.1444987, "area": 3.621903}
+  "sweep_quad": {"volume": 0.0660204, "area": 2.0206113},
+  "sweep_disc": {"volume": 0.2326695, "area": 3.2498848},
+  "sweep_annulus": {"volume": 0.1664878, "area": 4.8678759},
+  "sweep_l": {"volume": 0.1020179, "area": 2.7844583},
+  "sweep_l_cw": {"volume": 0.1020178, "area": 2.7844583},
+  "sweep_mirrored": {"volume": 0.0660204, "area": 2.0206113},
+  "sweep_region": {"volume": 0.1540776, "area": 3.7360231}
  }
 }

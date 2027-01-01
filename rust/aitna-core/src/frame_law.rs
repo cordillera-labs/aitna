@@ -57,7 +57,7 @@ pub fn axes(t: V3) -> (V3, V3) {
 }
 
 /// `vec` turned about the unit `axis` (Rodrigues).
-fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
+pub(crate) fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
     let (c, s) = (libm::cos(ang), libm::sin(ang));
     let (k, d) = (cross(axis, vec), dot(axis, vec) * (1.0 - c));
     std::array::from_fn(|i| vec[i] * c + k[i] * s + axis[i] * d)
@@ -133,18 +133,61 @@ pub fn curve_ends(pts: &[V3], start: V3, end: V3) -> Ends {
     [one(start, pts[0], pts[1]), one(end, pts[n - 2], pts[n - 1])]
 }
 
+/// The exact directions of a rail at the start and at the end of each step
+/// ([`crate::shade::path_sides`]). Empty where a caller does not know them.
+pub type Sides<'a> = &'a [(V3, V3)];
+
+/// A corner of a rail: the number of the point, and the directions of the rail before and after it.
+pub type Corner = (usize, V3, V3);
+
+/// The corners of a rail. A closed one has its seam at the point 0.
+pub fn corners(pts: &[V3], sides: Sides) -> Vec<Corner> {
+    let n = sides.len();
+    (usize::from(!is_loop(pts))..n)
+        .map(|i| (i, sides[(i + n - 1) % n].1, sides[i].0))
+        .filter(|c| !crate::shade::smooth_join(c.1, c.2))
+        .collect()
+}
+
+/// The smallest `2·cos(θ/2)` of a miter: a rail that turns more turns back on itself.
+const MITER_COS: f64 = 1e-6;
+
+fn sum(a: V3, b: V3) -> V3 {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+/// The normal of the plane of a miter. Where the rail turns back on itself no such plane exists, and
+/// the answer is a direction across the rail.
+fn normal_between((_, t0, t1): Corner) -> V3 {
+    let s = sum(t0, t1);
+    if len(s) > MITER_COS { unit(s) } else { axes(t0).0 }
+}
+
+/// `vec` of the section in the plane of the miter at a corner: longer by `1 / cos(θ/2)` in the
+/// direction of the turn, with `θ` the angle of the turn. Each leg then has the full profile.
+fn miter(vec: V3, (_, t0, t1): Corner) -> V3 {
+    let d = unit(sub(t1, t0));
+    let k = (2.0 / len(sum(t0, t1)).max(MITER_COS) - 1.0) * dot(vec, d);
+    std::array::from_fn(|i| vec[i] + k * d[i])
+}
+
 /// The direction at each point of a rail with the exact `ends`; a closed one is without its repeated
-/// point.
-pub fn rail_tangents(pts: &[V3], [start, end]: Ends) -> Vec<V3> {
-    if is_loop(pts) {
-        return tangents(&pts[..pts.len() - 1], true);
-    }
-    let mut tg = tangents(pts, false);
-    if let (Some(t), Some(first)) = (start, tg.first_mut()) {
-        *first = t;
-    }
-    if let (Some(t), Some(last)) = (end, tg.last_mut()) {
-        *last = t;
+/// point. At a corner of `turns` it is the normal of the miter.
+pub fn rail_tangents(pts: &[V3], [start, end]: Ends, turns: &[Corner]) -> Vec<V3> {
+    let mut tg = if is_loop(pts) {
+        tangents(&pts[..pts.len() - 1], true)
+    } else {
+        let mut tg = tangents(pts, false);
+        if let (Some(t), Some(first)) = (start, tg.first_mut()) {
+            *first = t;
+        }
+        if let (Some(t), Some(last)) = (end, tg.last_mut()) {
+            *last = t;
+        }
+        tg
+    };
+    for &c in turns {
+        tg[c.0] = normal_between(c);
     }
     tg
 }
@@ -168,9 +211,9 @@ pub fn across<'a>(ts: impl Iterator<Item = &'a V3> + Clone) -> (V3, f64) {
 /// The message for an `up:` with no answer somewhere on the rail `pts`. The rail has the direction
 /// of `up` at a point, or passes through it between two points.
 /// `head` is the word that takes the `up:`.
-pub fn parallel_up(pts: &[V3], up: V3, head: &str, ends: Ends) -> Option<String> {
+pub fn parallel_up(pts: &[V3], up: V3, head: &str, ends: Ends, turns: &[Corner]) -> Option<String> {
     let closed = is_loop(pts);
-    let tg = rail_tangents(pts, ends);
+    let tg = rail_tangents(pts, ends, turns);
     let u = unit(up);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
     let total = Some(neumaier_sum(seg.iter().copied())).filter(|s| *s != 0.0).unwrap_or(1.0);
@@ -208,7 +251,7 @@ pub fn parallel_up(pts: &[V3], up: V3, head: &str, ends: Ends) -> Option<String>
 /// share of the length, the turn in degrees, and the tangent there.
 pub fn fastest_turn(pts: &[V3], up: V3) -> Option<(f64, f64, V3)> {
     let closed = is_loop(pts);
-    let tg = rail_tangents(pts, [None; 2]);
+    let tg = rail_tangents(pts, [None; 2], &[]);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
     let total = neumaier_sum(seg.iter().copied());
     let (mut walked, mut best) = (0.0, None);
@@ -230,12 +273,23 @@ pub fn fastest_turn(pts: &[V3], up: V3) -> Option<(f64, f64, V3)> {
 /// an OPEN rail at its two ends ([`curve_ends`]). On a CLOSED rail (the last point
 /// repeats the first) the turn that is left after one round is spread by arc length, and the last
 /// frame is the first one. With `up` each frame is [`axes_up`] of its tangent, and nothing is carried.
-pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>) -> Vec<(V3, V3, V3)> {
+/// At a corner of `turns` X and Y are those of the [`miter`]: they are longer than 1 and lie in its plane.
+pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>, turns: &[Corner]) -> Vec<(V3, V3, V3)> {
     let closed = is_loop(pts);
-    let tg = rail_tangents(pts, ends);
+    let tg = rail_tangents(pts, ends, turns);
+    let mitered = |mut out: Vec<(V3, V3, V3)>| {
+        for &c in turns {
+            let f = &mut out[c.0];
+            *f = (f.0, miter(f.1, c), miter(f.2, c));
+        }
+        if closed {
+            out.push(out[0]);
+        }
+        out
+    };
     let pts = if closed { &pts[..pts.len() - 1] } else { pts };
     if let Some(up) = up {
-        let mut out: Vec<_> = pts
+        let out: Vec<_> = pts
             .iter()
             .zip(&tg)
             .map(|(&p, &t)| {
@@ -243,22 +297,31 @@ pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>) -> Vec<(V3, V3, V3)> 
                 (p, x, y)
             })
             .collect();
-        if closed {
-            out.push(out[0]);
-        }
-        return out;
+        return mitered(out);
     }
+    // `f` from the point `i` to the next point `j`. A leg at a corner keeps its own direction
+    let at = |i: usize| turns.iter().find(|c| c.0 == i);
+    let carry = |f: (V3, V3), i: usize, j: usize| {
+        let way = [
+            Some(tg[i]),
+            at(i).map(|c| c.2),
+            at(j).map(|c| c.1),
+            Some(tg[j]),
+        ];
+        let way: Vec<V3> = way.into_iter().flatten().collect();
+        way.windows(2).fold(f, |f, w| turn(f, w[0], w[1]))
+    };
     let mut f = axes(tg[0]);
     let mut out = vec![(pts[0], f.0, f.1)];
     for i in 1..pts.len() {
-        f = turn(f, tg[i - 1], tg[i]);
+        f = carry(f, i - 1, i);
         out.push((pts[i], f.0, f.1));
     }
     if !closed {
-        return out;
+        return mitered(out);
     }
     let (n, u0) = (pts.len(), out[0].1);
-    let end = turn(f, tg[n - 1], tg[0]).0;
+    let end = carry(f, n - 1, 0).0;
     let drift = libm::atan2(dot(cross(end, u0), tg[0]), dot(end, u0));
     if drift.abs() >= 1e-9 {
         let seg: Vec<f64> =
@@ -271,8 +334,26 @@ pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>) -> Vec<(V3, V3, V3)> 
             acc += seg[i];
         }
     }
-    out.push(out[0]);
-    out
+    mitered(out)
+}
+
+/// Does a frame of [`rail_frames`] lie in the plane of a miter?
+pub fn is_mitered(&(_, x, y): &(V3, V3, V3)) -> bool {
+    dot(x, x) + dot(y, y) - 2.0 > 1e-9
+}
+
+/// `(X, Y, X₁, Y₁)` at the share `f` of the step from the frame `a` to the frame `b`, along the
+/// direction `t`: the axes that place a point of the section, and the unit axes across the step.
+/// With `square` the section is normal to the step at a corner too (`corner: pivot`).
+pub fn between(a: &(V3, V3, V3), b: &(V3, V3, V3), f: f64, t: V3, square: bool) -> [V3; 4] {
+    let mix = |p: V3, q: V3| -> V3 { std::array::from_fn(|i| p[i] + (q[i] - p[i]) * f) };
+    let (x, y) = (mix(a.1, b.1), mix(a.2, b.2));
+    if is_mitered(a) || is_mitered(b) {
+        let (u, v) = (posed(x, t), posed(y, t));
+        return if square { [u, v, u, v] } else { [x, y, u, v] };
+    }
+    let (x, y) = (unit(x), unit(y));
+    [x, y, x, y]
 }
 
 /// The `(X, Y)` that `frames` carries to the fraction `s` of the length of `pts`, where the rail
@@ -329,7 +410,7 @@ mod tests {
     fn an_arch_carries_its_frame() {
         let on = |a: f64| [0.5 * a.cos(), 0.0, 0.5 * a.sin()];
         let pts: Vec<V3> = (0..=180).map(|i| on((i as f64).to_radians())).collect();
-        let frames = rail_frames(&pts, [Some([0.0, 0.0, 1.0]), None], None);
+        let frames = rail_frames(&pts, [Some([0.0, 0.0, 1.0]), None], None, &[]);
         let at = |k: usize| {
             let a = (15.0 * k as f64).to_radians();
             frame_at(&pts, &frames, k as f64 / 12.0, [-a.sin(), 0.0, a.cos()]).0
@@ -346,8 +427,8 @@ mod tests {
     fn a_stated_up_holds_at_each_point() {
         let hill: Vec<V3> = (0..=20).map(|i| i as f64 / 10.0).map(|x| [x, 0.2 * x, (2.0 * x).sin()]).collect();
         let up = [0.0, 0.0, 1.0];
-        assert!(parallel_up(&hill, up, "sweep", [None; 2]).is_none());
-        for ((_, x, y), t) in rail_frames(&hill, [None; 2], Some(up)).into_iter().zip(rail_tangents(&hill, [None; 2])) {
+        assert!(parallel_up(&hill, up, "sweep", [None; 2], &[]).is_none());
+        for ((_, x, y), t) in rail_frames(&hill, [None; 2], Some(up), &[]).into_iter().zip(rail_tangents(&hill, [None; 2], &[])) {
             assert!(x[2].abs() < 1e-12 && y[2] > 0.0 && dot(y, t).abs() < 1e-12);
         }
         let ring = |n: usize, off: f64| -> Vec<V3> {
@@ -355,10 +436,10 @@ mod tests {
             (0..=n).map(at).map(|a| [a.cos(), 0.0, a.sin()]).collect()
         };
         for off in [0.0, 0.01] {
-            let why = parallel_up(&ring(64, off), up, "sweep", [None; 2]).expect("a loop passes through the vertical");
+            let why = parallel_up(&ring(64, off), up, "sweep", [None; 2], &[]).expect("a loop passes through the vertical");
             assert!(why.contains("for example `up: (0, 1, 0)`"), "{why}");
-            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0], "sweep", [None; 2]).is_none());
+            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0], "sweep", [None; 2], &[]).is_none());
         }
-        assert!(parallel_up(&hill, [0.0; 3], "sweep", [None; 2]).is_some());
+        assert!(parallel_up(&hill, [0.0; 3], "sweep", [None; 2], &[]).is_some());
     }
 }

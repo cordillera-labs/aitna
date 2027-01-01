@@ -9686,7 +9686,7 @@ stays inside the corner.
 
 ## AF-523 — a sweep gets thinner at a sharp corner of its rail
 
-**STATUS — OPEN, it waits for a ruling.** A bar of 0.16 × 0.16 around a corner of 90°:
+**STATUS — FIXED (2027-01-01).** A bar of 0.16 × 0.16 around a corner of 90°:
 
 ```aitna
 t = shape {
@@ -9694,13 +9694,31 @@ t = shape {
 }
 ```
 
-The section at the corner lies in the plane between the two directions, but it keeps the size of the profile. In that plane a mitre is longer
-by `1 / cos(θ/2)`, with `θ` the angle of the turn. So at 90° the bar narrows to 71 % of its width, and its volume is 0.0262 and not 0.0307.
-Both kernels do this (`bm_sweep`, `law_sweep`, `_bm_sweep`, `_bm_law_sweep`). The plan of 2026-08-06 (§10.2) reads the behaviour as a mitre,
+The section at the corner lay in the plane between the two directions, but it kept the size of the profile. In that plane a miter is longer
+by `1 / cos(θ/2)`, with `θ` the angle of the turn. So at 90° the bar narrowed to 71 % of its width, and its volume was 0.0262 and not 0.0307.
+Both kernels did this (`bm_sweep`, `law_sweep`, `_bm_sweep`, `_bm_law_sweep`). The plan of 2026-08-06 (§10.2) reads the behaviour as a miter,
 and "a `sweep` denotes the region that its profile covers" asks for one.
 
-**Proposed fix.** Stretch the section at a corner by `1 / cos(θ/2)` in the direction of the turn. The factor is 1 on a straight rail, and on a
+**The fix.** Stretch the section at a corner by `1 / cos(θ/2)` in the direction of the turn. The factor is 1 on a straight rail, and on a
 sampled curve it differs from 1 by less than the error of the sampling. It changes the look of each sweep along a `polyline` with a sharp corner.
+Both kernels have it (`frame_law.py::miter`, `frame_law.rs::miter`), and `bounds(…)` of such a sweep is the box of the miter (`extent.py`,
+`extent.rs`): the far point of the corner was missing there. With `corner: pivot`, `bounds` has no exact box yet and says so. `corner: pivot`
+and `corner: fillet(r)` are the choices beside the miter (DECISIONS, "A sharp corner of a `sweep` is a miter").
+
+## AF-524 — a filled profile that turns through a part of a circle is not a closed solid
+
+**STATUS — OPEN (2027-01-01).** The random programs found it (seed 1369). The same program without the `break` exports, and the
+review then gives no mass and no message:
+
+```aitna
+t = shape {
+  part p = quad(0.22, 0.5) |> rotx(90°) |> move((0.5, 0, 0)) |> revolve(1.833)
+  break p with: fracture(count: 5)
+}
+```
+
+The Rust export stops with "part `p` does not break: boolean operand a is not a closed oriented surface (a directed edge is used twice)". The
+angle has no influence. The winding of a cap against the wall is the first place to look. Nobody ran the program in Blender.
 
 ## AF-508 — the checker took `fuse` of two solids for a flat shape
 

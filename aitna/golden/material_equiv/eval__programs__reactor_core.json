@@ -31,7 +31,7 @@
     "cage_struts": {
       "slots": [
         {
-          "area": 1.67752383,
+          "area": 1.67745,
           "area_fraction": 1.0,
           "name": "cage_metal",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.67752383
+      "total_area": 1.67745
     },
     "orb": {
       "slots": [

@@ -34,7 +34,7 @@ use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
 use crate::sweep_law;
-use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
+use crate::signatures::{CornerForm, built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
 use crate::vocab;
@@ -3109,12 +3109,12 @@ impl<'a> Env<'a> {
     fn sweep_up(
         &mut self,
         named: &[(String, Expr)],
-        (pts, ends): (&[[f64; 3]], crate::frame_law::Ends),
+        (pts, ends, turns): (&[[f64; 3]], crate::frame_law::Ends, &[crate::frame_law::Corner]),
         span: crate::token::Span,
     ) -> Result<Option<[f64; 3]>, String> {
         let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
         let up = self.eval(up)?.v3()?;
-        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep", ends) {
+        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep", ends, turns) {
             return Err(why);
         }
         crate::frame_reads::note_stated("sweep", span, pts, up);
@@ -3180,6 +3180,28 @@ impl<'a> Env<'a> {
         })
     }
 
+    /// The rail with the `corner:` of a sweep along it, and whether the profile turns at a corner.
+    fn sweep_corner(&mut self, named: &[(String, Expr)], profile: &Val, rail: Geo) -> Result<(Geo, bool), String> {
+        let Some((_, v)) = named.iter().find(|(k, _)| k == "corner") else { return Ok((rail, false)) };
+        let wrong = || format!("E-ARG: {}", crate::vocab::SWEEP_CORNER);
+        match crate::signatures::corner_form(v).ok_or_else(wrong)? {
+            CornerForm::Miter => Ok((rail, false)),
+            CornerForm::Pivot => match profile {
+                Val::Geo(g) if !matches!(crate::realize::unwrap_xf(g).0, Some(Geo::Path { .. })) => Ok((rail, true)),
+                _ => Err(format!("E-ARG: {}", crate::vocab::PIVOT_FILLED)),
+            },
+            CornerForm::Fillet(r) => {
+                let Val::Num(r) = self.eval(r)? else { return Err(wrong()) };
+                let pieces = match chart::geo_path_pieces(&rail) {
+                    Some((p, m)) => curve::transform_pieces(&p, &m),
+                    None => line_pieces(&chart::geo_path_pts(&rail).unwrap_or_default()),
+                };
+                let pieces = curve::rounded(&pieces, r.f()).map_err(|why| format!("E-ARG: {why}"))?;
+                Ok((Geo::Path { pts: json!(curve::sample_pieces(&pieces)), pieces, seg: None }, false))
+            }
+        }
+    }
+
     /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
     pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
         match self.eval(arg)?.geo()? {
@@ -3195,12 +3217,11 @@ impl<'a> Env<'a> {
                 })?;
                 let arr: Vec<Value> =
                     pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                // NB no pieces: this rail is a rim BAKED to world
-                // coords by `geo_path_pts`, and phase D2 does not
-                // bake a transform into a piece (see the plan's §E).
+                // the exact rim, in the frame of `pts`: its samples are no corners
+                let pieces = curve::baked_pieces(chart::geo_path_pieces(&other), &pts);
                 Ok(Geo::Path {
                     pts: json!(arr),
-                    pieces: Vec::new(),
+                    pieces: pieces.unwrap_or_default(),
                     seg: None,
                 })
             }
@@ -3240,13 +3261,15 @@ impl<'a> Env<'a> {
                     let profile = self.parg(pos, named, 0, "profile")?;
                     let rail = self.rail_value(arg, "sweep")?;
                     if matches!(rail, Geo::Edges { .. }) && named.iter().any(|(k, _)| k != "profile") {
-                        return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` \
-                                    and no `up:`; sweep along one path"
+                        return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:`, \
+                                    no `up:` and no `corner:`; sweep along one path"
                             .into());
                     }
+                    let (rail, pivot) = self.sweep_corner(named, &profile, rail)?;
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
                     let [start, end] = chart::rail_ends(Some(&rail), &on);
-                    let up = self.sweep_up(named, (&on, [start, end]), head.span)?;
+                    let corners = chart::rail_corners(Some(&rail), &on);
+                    let up = self.sweep_up(named, (&on, [start, end], &corners), head.span)?;
                     let round = matches!(&profile, Val::Geo(g) if is_round(g));
                     if up.is_none() && !round {
                         if let Some(t) = rail_direction(&rail, &on) {
@@ -3267,6 +3290,8 @@ impl<'a> Env<'a> {
                         up,
                         start,
                         end,
+                        corners,
+                        pivot,
                     })));
                 }
             }
@@ -5518,7 +5543,7 @@ impl<'a> Env<'a> {
                     Some((_, up)) => Some(self.eval(up)?.v3()?),
                     None => None,
                 };
-                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend", chart::rail_ends(Some(&rail), &on))) {
+                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend", chart::rail_ends(Some(&rail), &on), &[])) {
                     return Err(why);
                 }
                 match (up, rail_direction(&rail, &on)) {

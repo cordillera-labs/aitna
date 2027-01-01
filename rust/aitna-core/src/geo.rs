@@ -500,6 +500,14 @@ pub enum Geo {
         start: Option<[f64; 3]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         end: Option<[f64; 3]>,
+        /// The corners of the rail ([`crate::frame_law::corners`]): the points of the rail do not say
+        /// which of them sample a curve.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        corners: Vec<crate::frame_law::Corner>,
+        /// Does the profile turn at a corner (`corner: pivot`, [`crate::pivot_law`])? Without it the
+        /// section at a corner is a miter.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pivot: bool,
     },
 
     /// A solid that a path bends ([`crate::bend`], `geo.py::Bend`): its X goes along the path.

@@ -31,6 +31,13 @@ Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of 
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2027-01-01 — the corners of a sweep (branch `feat/sweep-corner`)
+
+BUILT: the true miter, `corner: pivot` and `corner: fillet(r)`, and `I-SWEEP-MERGE` (DECISIONS, "A sharp corner of a `sweep` is a miter").
+It stands on `feat/sweep-merge` and `feat/bounds-of-a-shape`. Open, and each one waits on a ruling: a round tube that is wider
+than its bend, and a planar rail that folds (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10.4).
+`bounds` of a sweep with `corner: pivot` has no exact box.
+
 ## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
 
 BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). The

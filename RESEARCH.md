@@ -8203,6 +8203,19 @@ own, so `realize.py::_covered` gives it triangles.
 **A scrap can also hide as an edge that occurs two times.** In 8 of 60 coils two corners seemed to touch along an edge. Each was a scrap that
 lay against the solid, and without the scraps no edge occurs two times.
 
+**Two pieces that share a plane need coordinates with no noise near 0** (`corner: pivot`). The leg and the wedge at a corner have the same points
+in the plane `y = 0`, and a rotation puts some of them at `y = 1e-17`. An f32 keeps that number, so the plane is not flat, and the union left
+sheets in it. A plane at `y = 0.2` has no such defect, because the f32 rounds the noise away. `pivot_law.py::pieces` writes 0 there.
+
+## A rail on the wire does not say where its corners are (2027-01-01)
+
+`Path.pieces` is not on the wire, so a reader has the points of the rail of a `Sweep` and no directions. Two places took each step of a sampled
+curve for a sharp corner: the pieces of a `break` (`pieces.rs`), and each reader of the JSON. With the miter, `breakable_crate` was then
+refused. The evaluator knows the pieces, so it writes `Sweep.corners`.
+
+Do not find a corner from a frame either. The stretch of a miter of 3° is 0.03 %, and after the rounding to f32 a plain frame can have that
+much. `short_leg` takes the numbers of the corners, and not the shape of their frames.
+
 ## A mesh of one wall for each loop has no outside (2027-01-01)
 
 `recalc_normals` turns each connected surface out. A hollow pipe around a closed rail is two surfaces, and nothing in the mesh says that one

@@ -56,7 +56,7 @@
     "duct": {
       "slots": [
         {
-          "area": 0.235378141,
+          "area": 0.252785075,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.235378141
+      "total_area": 0.252785075
     },
     "elbow_car": {
       "slots": [
@@ -156,7 +156,7 @@
     "rail_tube": {
       "slots": [
         {
-          "area": 0.388132782,
+          "area": 0.388125711,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.388132782
+      "total_area": 0.388125711
     },
     "rounded_duct": {
       "slots": [

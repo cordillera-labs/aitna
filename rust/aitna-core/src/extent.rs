@@ -365,6 +365,7 @@ fn reach_of(g: &Geo, d: Vec3, want: Want) -> Answer {
         Geo::Extrude { profile: Some(p), height, .. } => extrude(p, *height, d, want),
         Geo::Revolve { profile: Some(p), angle, .. } => revolve(p, *angle, d),
         Geo::Sweep { law, .. } if !law.is_empty() => Err(No::Form("sweep` with a `scale:` or a `twist:")),
+        Geo::Sweep { pivot: true, corners, .. } if !corners.is_empty() => Err(No::Form("sweep` with `corner: pivot")),
         Geo::Sweep { profile: Some(p), rail: Some(r), up, start, end, .. } => sweep(p, r, (*up, [*start, *end]), d),
         Geo::Bend { .. } => {
             let found = bent_extent::farthest(g, d, &|b, p| side(b, p).0, least_scale).map_err(|no| match no {
@@ -600,7 +601,8 @@ fn sweep(p: &Geo, rail: &Geo, (up, ends): (Option<Vec3>, frame_law::Ends), d: Ve
         // the rings of the mesh ARE the shape: it is straight between two of them
         let pts: Vec<Vec3> = curve::sample_pieces(&pieces).into_iter().map(|q| m.xform_point(q)).collect();
         let mut at = Vec::new();
-        for (o, u, v) in frame_law::rail_frames(&pts, ends, up) {
+        let corners = frame_law::corners(&pts, &crate::shade::path_sides(&[], &pts));
+        for (o, u, v) in frame_law::rail_frames(&pts, ends, up, &corners) {
             let Some(r) = farthest(p, [dot(u, d), dot(v, d), 0.0])
                 .or_else(|e| if zero(len(cross(cross(u, v), d)), d) { Ok(None) } else { Err(e) })?
             else {

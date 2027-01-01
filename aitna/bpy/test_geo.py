@@ -2718,6 +2718,37 @@ def test_sweep_covers_its_region():
     (PASS if runs == ([(0, 4), (4, 8), (8, 10)], [(0, 7), (7, 10)]) else FAIL).append(f"sweep: the runs of a rail ({runs})")
 
 
+def test_the_corners_of_a_sweep():
+    """A bar keeps its width around a sharp corner, and each `corner:` gives one watertight solid
+    (`frame_law.miter`, `pivot_law.py`, `rounded.py`)."""
+    import bmesh
+    knee = "(polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.6, 0)]))"
+    cross = "(polyline([(0, 0, 0), (0.6, 0, 0), (0.3, 0.3, 0), (0.3, -0.3, 0)]))"
+    bar, legs = "quad(0.16, 0.16)", 1.2 * 0.16 ** 2
+    quarter = 12 * 0.5 * 0.08 ** 2 * math.sin(math.tau / 48) * 0.16
+    for name, src, want, merged in (
+            ("miter", f"sweep({bar}) along {knee}", legs, False),
+            ("pivot", f"sweep({bar}, corner: pivot) along {knee}", legs - 0.16 * 0.08 ** 2 + quarter, False),
+            ("fillet", f"sweep({bar}, corner: fillet(0.2)) along {knee}", (0.8 + 0.2 * math.pi / 2) * 0.16 ** 2, False),
+            ("pivot across itself", f"sweep(disc(0.05), corner: pivot) along {cross}", 0.0116453, True)):
+        Rnd.clear_scene()
+        objs = Rnd.build(parse(f"t = shape {{ part h = {src} }}"), {})[0]
+        bm = bmesh.new()
+        if objs:
+            bm.from_mesh(objs[0].data)
+        ok = bool(bm.faces) and all(len(e.link_faces) == 2 and e.is_contiguous for e in bm.edges)
+        ok = ok and len(Rz._face_islands(bm)) == 1 and ([a["code"] for a in Rz.sweep_merge_advisories()] == ["I-SWEEP-MERGE"]) == merged
+        volume = sum(a.cross(b).dot(c) for f in bm.faces for a, b, c in Rz._face_triangles(f)) / 6
+        bm.free()
+        (PASS if ok and abs(volume - want) < 2e-3 * want else FAIL).append(
+            f"sweep: a sharp corner, {name} (closed {ok}, volume {volume:.6f}, not {want:.6f})")
+    Rnd.clear_scene()
+    short = "sweep(quad(0.3, 0.3)) along (polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.1, 0)]))"
+    built, text = Rnd.build(parse(f"t = shape {{ part h = {short} }}"), {})[0], str(Rz.UNBUILT)
+    (PASS if not built and "no room for the miter" in text else FAIL).append(
+        f"sweep: a leg that is too short for its miter is refused ({text})")
+
+
 def test_sweep_no_self_intersection():
     # A tube swept around a bend tighter than the profile radius must NOT fold
     # through itself: with naive straight section placement the inner wall crosses
@@ -8210,6 +8241,7 @@ def main():
     test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
     test_sweep_covers_its_region()
+    test_the_corners_of_a_sweep()
     test_sweep_no_self_intersection()
     test_sharp_closed_rail_is_no_fold()
     test_planar_csg_dispatch()

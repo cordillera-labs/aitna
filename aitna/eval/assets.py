@@ -1518,4 +1518,23 @@ ASSETS = [
     ("barge_hull", "static",
      "The empty hull of an old river barge, 6 m long, lying on the ground. Bow, middle and "
      "stern are welded into ONE steel hull. Patches of rust spread all over it."),
+
+    # ---- r64: what a bar does at a sharp corner of its path (constructs unnamed) ----
+    ("door_casing", "static",
+     "A wooden door casing: one moulding with a stepped profile, 70 mm wide and 20 mm "
+     "deep, runs up the left side of a doorway, across the top and down the right side, in "
+     "one continuous piece. The doorway is 0.9 m wide and 2.05 m tall. The corners are "
+     "crisp like those of a picture frame, and the moulding has the same width all the way "
+     "round."),
+    ("bumper_guard", "static",
+     "A rubber bumper guard that runs round three sides of a machine base, 0.8 m by 0.5 m, "
+     "at floor level. The guard has a square section of 60 mm. At each corner the INSIDE "
+     "edge is sharp, so that it fits tight against the corner of the base, and the OUTSIDE "
+     "is a round quarter turn about that same corner line of the guard, with no flat. The "
+     "machine base is a plain steel block."),
+    ("tube_grab_rail", "static",
+     "A stainless steel grab rail, one bent tube of 32 mm diameter: it leaves the wall, "
+     "runs 0.5 m level along it, goes 0.6 m straight up, and returns into the wall. Every "
+     "bend is a smooth bend with a radius of 60 mm on the centre line. A round wall plate "
+     "closes each of the two ends."),
 ]
