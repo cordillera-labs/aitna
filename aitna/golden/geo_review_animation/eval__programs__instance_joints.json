@@ -4,13 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "cranes__0__foot",
-        "cranes__0__unit__post"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "cranes__0__unit__post",
         "cranes__1__foot",
         "cranes__1__unit__post"
       ],
