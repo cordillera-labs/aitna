@@ -1,8 +1,8 @@
 {
-  "baked": "6ca527f7a7fd34fb:7eda4c155773e536b94e67794454335b0edef06cd60364cca0fc23a1a8d48395",
+  "baked": "4c13e6345a677d56:7eda4c155773e536b94e67794454335b0edef06cd60364cca0fc23a1a8d48395",
   "in": [
     "assets"
   ],
-  "input_hash": "6ca527f7a7fd34fb:7eda4c155773e536b94e67794454335b0edef06cd60364cca0fc23a1a8d48395",
+  "input_hash": "7eda4c155773e536b94e67794454335b0edef06cd60364cca0fc23a1a8d48395",
   "rel": "aitna/eval/programs/instance_joints.aitna"
 }
