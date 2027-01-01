@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::extent;
-use crate::geom::{self, as_mat4, path_pts_to_v3, prim_rim, prim_rim_pieces};
+use crate::geom::{self, as_mat4, geom_param, path_pts_to_v3, prim_rim, prim_rim_pieces};
 use crate::loft;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
@@ -939,10 +939,6 @@ fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
         }));
     }
     ch
-}
-
-pub(crate) fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
-    params.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
 /// The middle of the box of `geo` as floats: a chart samples in floats.

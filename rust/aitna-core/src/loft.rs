@@ -898,12 +898,12 @@ fn contours(geo: &Geo, wrap: &dyn Fn(Geo) -> Geo) -> Result<Outlines, &'static s
         Geo::Group { items, .. } => all(&items.iter().collect::<Vec<_>>()),
         Geo::Weld { items, fillet, .. } if *fillet == 0.0 => all(&items.iter().collect::<Vec<_>>()),
         Geo::Prim { kind, params, .. } if kind == "annulus" => {
-            let ro = crate::chart::geom_param(params, "outer", 0.5);
+            let ro = crate::geom::geom_param(params, "outer", 0.5);
             let disc = |r: f64| {
                 let params = serde_json::json!({ "r": r });
                 contours(&Geo::Prim { kind: "disc".into(), params, x: None }, wrap)
             };
-            Ok((disc(ro)?.0, disc(crate::chart::geom_param(params, "inner", ro * 0.5))?.0))
+            Ok((disc(ro)?.0, disc(crate::geom::geom_param(params, "inner", ro * 0.5))?.0))
         }
         _ => {
             let g = wrap(geo.clone());
