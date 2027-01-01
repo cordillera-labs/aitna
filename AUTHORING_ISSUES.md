@@ -9445,6 +9445,22 @@ metric spacing is `E-CAP` there, with the repair. An even scale and a mirror giv
 `E-CAP` there now, with the repair. A straight ribbon, an arch and an upright wall stay legal, and a wall beside its rail has its true radius
 now. No program of the corpus gets the error, and none changes.
 
+## AF-505 — a copy on a tube beside a corner of its rail stands off the tube
+
+**Kind:** wrong placement, silent · both kernels · found with AF-500 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2027-01-01).** At a corner of the rail, the sweep puts a ring on the mitre, and a straight run goes from there to the next ring by
+straight lines. The chart of the wall kept the full radius on that run. On a tube of radius 1 with a run of 8 before the corner, the seats were off the surface
+by 0.002 at a corner of 15°, 0.02 at 45°, 0.07 at 90° and 0.15 at 135°, and by 0.30 at 135° for a section that lies beside its rail. Now they are on it.
+
+On a smooth rail the rings are samples alone, and the seat stays on the exact tube, as before. The place of a seat does not depend on the
+detail of an export.
+
+A raised or cut mark beside such a corner is right now too, because it reads the same chart. On a tube of radius 0.1 with a corner of 90°, an `emboss` of
+4 mm stood up to 9.8 mm off the wall, and an `engrave` of 4 mm was as little as 0.5 mm deep. A `finish` was right before.
+
+**Programs that move:** none. `export_detail.rs` holds that a seat has one place at each detail.
+
 ## AF-496 — two animated params of one joint: only one of them moves it
 
 **Kind:** a wrong motion with no message · both kernels, the export · 2026-12-31

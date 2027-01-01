@@ -2539,14 +2539,19 @@ def test_a_ribbon_chart_is_on_the_ribbon():
                                 ("beside a corner", "segment((0.5, 0, 0), (1.5, 0, 0))", corner),
                                 ("upright", "segment((0, -0.3, 0), (0, 0.3, 0))", bend),
                                 ("curved", "catmull([(-1, 0, 0), (0, 0.6, 0), (1, 0, 0)])", bend),
-                                ("folded", "polyline([(1, 0, 0), (1, 0.5, 0), (-1, 0.5, 0)])", bend)]:
+                                ("folded", "polyline([(1, 0, 0), (1, 0.5, 0), (-1, 0.5, 0)])", bend),
+                                # the wall of a tube (AF-505)
+                                ("tube beside a corner", "disc(0.5)", corner),
+                                ("square tube beside a corner", "quad(1, 1)", corner),
+                                ("tube on a bend", "disc(0.5)", bend)]:
         prog = _parse(f"t = shape {{\n  part b = sweep({profile}) along {rail}\n}}")
         Rnd.clear_scene()
         ob = Rnd.build(prog, {})[0][0]
         me = ob.data
         tree = BVHTree.FromPolygons([ob.matrix_world @ v.co for v in me.vertices], [p.vertices for p in me.polygons])
         env = E.Env(prog[0], {})
-        ch = C.surface_chart(env, env.eval(prog[0].body[0].expr))
+        swept = env.eval(prog[0].body[0].expr)
+        ch = C._tubular_on_sweep(env, swept) if "tube" in name else C.surface_chart(env, swept)
         at = [ch.sample(u / 7, v / 9)[0] for u in range(8) for v in range(10)]
         worst[name] = max(tree.find_nearest(Vector(p))[3] for p in at)
     bad = {k: round(d, 5) for k, d in worst.items() if d > 2e-3}
