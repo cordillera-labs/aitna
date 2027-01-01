@@ -18,6 +18,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, textureCompress, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
+import { clipNames } from "../shared/clips.js";
 import { labelOptions } from "../shared/picks.js";
 import { inlineImports } from "../tools/inline-imports.mjs";
 
@@ -57,7 +58,7 @@ for (const [param, names] of Object.entries(JSON.parse(choices))) {
   }
 }
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
-scene.setExtras({ ...scene.getExtras(), aitna: { params, seeds: ir.seeds,
+scene.setExtras({ ...scene.getExtras(), aitna: { params, seeds: ir.seeds, clips: clipNames(channels), loadouts: ir.asset.loadouts,
   channels: channels.map(({ name, domain, mode, period }) => ({ name, domain, mode, period })),
   breaks: ir.asset.breaks?.map((b) => b.parts) } });
 const small = gzipSync(await io.writeBinary(doc), { level: 9 });

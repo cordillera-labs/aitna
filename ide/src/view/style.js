@@ -40,6 +40,7 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 .slide { touch-action: pan-y; }
 .slide input { display: block; }
 .clock .slide { flex: 1; max-width: 320px; }
+.clock select { background: light-dark(#fffc, #14161acc); padding-block: 4px; }
 @media (hover: hover) {
   .layout:not(.sliders) .clock { opacity: 0; transition: opacity .15s; }
   .layout:not(.sliders) .frame:hover .clock, .layout:not(.sliders) .clock:focus-within { opacity: 1; }

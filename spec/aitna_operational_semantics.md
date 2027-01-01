@@ -3754,7 +3754,8 @@ each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip a
   The copies of one layout are one instance here.
 - **A `spin` that a clip animates** gets no automatic loop.
 - **What reads them.** The export writes one animation for each clip. The review plays each clip with `loop` under it (`W-CLASH` names the clip).
-  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
+  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The reader can choose another clip in the
+  editor and in the viewer (`BuildSession::show_clip`). The twins are
   `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
 
 ### 9.3.2 `rangeset`: the joints that move together

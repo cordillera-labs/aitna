@@ -1348,6 +1348,7 @@ fn bake_animation(
         program: prog,
         base_dir,
         resolver,
+        view: None,
     };
     // With no `--clip` spec the writer bakes the ONE whole-asset loop, named
     // `loop`. With one or more, it bakes one named clip each — the NLA mode of

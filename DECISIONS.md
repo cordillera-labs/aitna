@@ -7517,3 +7517,14 @@ file author to give a bunch of like presets that you can flip between in the vie
 - **A value reads no param.** A value that reads one gives another model when that slider moves, and then the name says nothing.
 - **No loadout takes the values of another**, and an instance cannot ask for one yet (the plan, sections 2 and 4).
 - It moves no geometry, so no golden moved.
+
+## The reader chooses which clip a view plays (2027-01-01)
+
+A view plays ONE clip and the loops outside the clips, because a joint has one line in one clip. It was always the first clip, so an author saw the
+others only in the exported file.
+
+- **The name goes into the compile session,** and not into the page alone: the tables of the joints, the preview and the instant sliders are of one
+  clip (`anim.rs::in_view`). Another clip is a new session with the same values.
+- **A name that an edit took away gives the first clip,** with no message: the row of buttons shows which one plays.
+- **The choice is not in the program and not in a share link.** It is a place to look at, as the time of the clock is.
+- **The GLB of a page with sliders has the first clip alone.** The compiler makes the others when the reader asks.
