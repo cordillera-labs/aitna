@@ -3,7 +3,7 @@
  * motion take the longest. Each step is a full envelope: `not_run` names the checks that are left, with the reason
  * `unfinished`. So the last step is a true answer when no other one comes.
  */
-const MOTION = new Set(["W-CLASH", "W-LEAN", "W-DETACH"]);
+const MOTION = new Set(["W-CLASH", "W-LEAN", "W-DETACH", "W-FRAME-JUMP"]);
 /** How long an agent waits for a complete review when the first rows are there. */
 export const AGENT_WAIT_MS = 10_000;
 

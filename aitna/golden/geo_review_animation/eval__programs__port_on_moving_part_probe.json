@@ -4,14 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "floor_plate",
-        "more_rams__0__sleeve"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "floor_plate",
+        "more_rams__0__sleeve",
         "more_rams__1__sleeve"
       ],
       "suppressed": false
@@ -30,7 +23,7 @@
     "ram__piston",
     "ram__sleeve"
   ],
-  "pieces": 1,
+  "pieces": 4,
   "rel": "aitna/eval/programs/port_on_moving_part_probe.aitna",
   "shape": "port_on_moving_part_probe",
   "tier": "animation"

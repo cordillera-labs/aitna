@@ -2102,7 +2102,7 @@ circle's is 0.0714 % short of 2πr — `sin(π/48)/(π/48)`, measured 2026-08-02
 correcting the 0.14 % first written here). A wire-format change for travel paths and mount bases. And
 the §F.9 pattern for the two spots with no closed form (cubic arc length, the
 turn integral): fixed-NODE quadrature with normative constants — deterministic
-and source-pure.
+and source-pure. Since 2026-12-31 the arc length also splits a panel until its error is below a bound ("`length(path)`").
 
 **Survey, phases and open riders:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
@@ -2562,8 +2562,8 @@ The predicate is exact and shared. `csg.rs::self_crosses` (published from
 the kernel's own operand gate) and `realize.py::_tri_crosses` are the same
 proper-crossing test: a strict sign change of an edge's endpoints against
 the other triangle's plane, with a strictly interior hit. A tangent touch is
-not a crossing, so a tube that merely grazes itself still builds. There is
-no tolerance in the decision. The turn radius in the message is ADVISORY —
+not a crossing, so a tube that merely grazes itself still builds. (There was
+no tolerance in the decision until 2027-01-01; see the amendment below.) The turn radius in the message is ADVISORY —
 a discrete circumradius over the sampled rail, printed so the author can see
 the margin, never consulted by the refusal.
 
@@ -2592,6 +2592,23 @@ refused by the kernel as a boolean operand (the 6 `buoy_cleats` SKIPs). The
 swept VOLUME remains the defensible alternative denotation, and it stays
 open: it needs an exact union of the per-segment slabs, which needs a robust
 convex hull neither backend has today (DEFERRED).
+
+**Amendment (RATIFIED 2027-01-01): a crossing of the depth of the rounding is a touch, and the
+mesh stays watertight (AF-513).** At a sharp corner of a closed rail the walls of a tube touch. The
+predicate is exact, but the positions that it reads are rounded. Two walls of a tube of radius 1 cm
+then crossed by 3e-17 m, and the realizer refused a correct solid. A crossing now counts if it is
+deeper than 2⁻²² times the largest coordinate, which is two steps of an f32. The operand gate of the
+CSG kernel has the same limit, because the gate itself rounds each position to an f32
+(`csg.rs::TOUCH_REL`, `realize.py::_TOUCH_REL`). The tolerance decides only if the program builds,
+and never the denoted shape.
+
+- **The condition of the ruling** is a watertight mesh: after the rounding to f32, each edge belongs
+  to two faces, in opposite directions. Measured on 1,500 tubes around closed rails: 482 build only
+  with the tolerance, and each of them is watertight, alone and after a union or a cut with a cube.
+  `a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight` holds it.
+- **A real fold is still refused.** The direction for it is the covered region, where the overlap
+  of the pieces is merged (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10).
+  No kernel builds that yet.
 
 ## Animation export: N keys always, one stated periodless duration, raw joint names (RATIFIED 2026-08-06)
 
@@ -4507,6 +4524,31 @@ appearance would then depend on where it sits, and an animated joint would make
 its part's texture move across the surface, which would also force a bake per
 pose against E-ANIM.
 
+## The wall of a cut shows the grain of the solid that is cut (RULED 2026-12-31)
+
+The user saw three pictures for each question and said "Grain improvements look good". The coordinating session relayed it.
+
+- **A cut.** `∖` and `∩` make new surface inside the solid on their left. That surface shows the grain of this solid, also where the tool is a
+  copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
+  Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
+- **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. Each flat face of the wall takes ONE space:
+  the one that lies beside the greatest length of its rim. Between equal lengths it is the space of the piece that no combinator moved. A face of the
+  wall with no face of the solid beside it takes the space of the walls beside it, in the same way.
+- **Why one space for a flat face (2027-01-01).** The first build passed the space on from triangle to triangle. A cut through a block with turned
+  pins then showed wedges of the grain of a pin in the area of the block, and the wedges moved with the triangulation. The x-ray of the IDE did not
+  show them, and its pixel test found the difference. The pictures that the user saw hold no such case. The refinement is ours.
+  Its limit: a flat cut across two flush pieces with different spaces shows the grain of one of them.
+- A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
+
+### `align` is a placement, so the grain goes along (2026-12-31)
+
+The user said: "something that feels like it should work is combinators turning planks with end grain staying with the plank". Each
+combinator did so already, but `place(fs) of { f: Frame -> plank |> align(f) }` did not: R18 names the pose of an instance, the seat of an
+`attach` and the copy of a stamper, and not `align`. `align(frame)` puts a finished solid into a frame, as those three do, so its `Xf` has
+the mark `place` too (AF-492). The words of the user are about combinators, and the reading
+for `align` was ours. The user then saw the pictures and approved it (relayed by the coordinating session, 2026-12-31).
+
 ## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
 
 Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
@@ -4634,6 +4676,8 @@ residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
 could separate from real overlap, and it costs about 23 times more over the
 corpus. So the rule is BLOCKED until it is designed to meet the goal of a
 useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
+Since 2027-01-01 `test_geo.py` lists them as known (`KNOWN_DEGENERATE`): the suite runs each day, and it is red
+for a new case and for one of the four that is right again.
 
 ## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
 
@@ -4856,6 +4900,11 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   both kernels. An Ease crosses the wire as a label (`ChannelRec.ease`), and
   every consumer samples the curve before the wire, so the IR does not change.
   Opsem §9.2 holds the denotation.
+
+**Amended 2026-12-29 (ruled by Alex): the three maps take a number too.** A closure of a position binds
+a number, `scale: { s -> smoothstep(s, 0, 0.12) }`, and the call then does work. `clamp` keeps the
+sort of its value. The danger that this entry names is real, so `smoothstep(0, 0.12, s)` is `E-ARG`: a
+literal value with a bound that is no literal. A colour in first position stays `E-SORT`.
 
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 
@@ -5914,8 +5963,8 @@ build, each with its reason:
 - *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
   pattern in it turns with it.
 - *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
-  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
-  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+  relief. It was a row of the review, and the export painted nothing. `W-DECAL-DIST-CYL` retired with
+  this, because its case builds. On a cone and a sphere a mark is a sticker (below).
 - *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
   only the colour. A channel that is one value on both writes no texture, so the file grows only
   where the materials differ.
@@ -6236,7 +6285,7 @@ op-sem has the law ("A row on a path").
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
   the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
-  edge selection. `path @ a..b` as the path waits for AF-225.
+  edge selection. (`path @ a..b` as the path builds since 2026-12-31, AF-225.)
 
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
@@ -6330,6 +6379,21 @@ has a `not_run` row for it, with the reason `tier`. Without the row, a report wi
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
 
+## The section of a sweep is a function of the position on the rail (RATIFIED by Alex 2026-12-29)
+
+    sweep(p, scale: { s -> … }, twist: { s -> … }) along rail
+
+- **The spelling is a closure of `s`,** and an `Ease` or a constant is legal in the same place. The three
+  denote one function of `s`. The blind round r63 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
+  only one that says a pair of different laws, or a law with a maximum in the middle, directly.
+- **`s` runs from 0 to 1,** a fraction of the length, as in `rail @ s`. There is no second variable in metres.
+- **`clamp`, `remap` and `smoothstep` take plain numbers,** so a closure can use them. See the amendment of the
+  entry about the three maps.
+- **No `screw` operator.** A `twist:` on a straight rail is the screw.
+
+Op-sem §3.3 has the law, its limits, and the samples that the IR holds.
+
+
 ## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
 
 Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
@@ -6346,6 +6410,23 @@ does jump is given a warning that steers towards the up vector. To resolve it ex
 - **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
   makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
   fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+What the build adds to this record (2026-12-29):
+
+- **The wire.** `Sweep.law`, `Sweep.up`, `Sweep.start` and the frame law are part of IR 9.0. `start` is the exact start
+  direction of a curved rail: the first section reads it, and the points on the wire do not hold it. The migration does not turn a
+  profile.
+- **The formula and the plain sentence** are in op-sem §3.7.1, "The frame of a direction". A `frame(normal: n)` and a `path @ s`
+  with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`
+  holds the two laws that follow: a sweep straight up is an extrude, and a copy at `rail @ s` stands as the section stands there.
+- **The warning is `W-FRAME-JUMP`**, a rule of the review in the Rust kernel at each tier. The contract is the module note of
+  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times: 2 to 18 times for a model
+  with no crossing. `geo_review_equiv.py` lists the code as Rust-only, with that reason. The IDE runs the review in its own
+  worker, and no build waits for it.
+- **`up:` holds at each point of the rail**, and not only at its start, as in `linear(…) along path`. A rail that runs along
+  `up:` somewhere is an error with the place, and a rail that comes close to it gets the same warning.
+- **`W-SEAT-TURN` is gone.** It reported that a `pivot` with no `up:` turns the part by a quarter turn (AF-138). The
+  new frame of +Z is the identity, so the part does not turn.
 
 ## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
 
@@ -6424,10 +6505,12 @@ a face. A renderer reads float32, and so does the reference in Blender.
   paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
   replaces the `part` line, and the `finish` that stays or the one to add.
 - **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
-  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+  it, and compares the parts. The mark must also paint the points that the sheet covered
+  (`Decal::covers`). An `attach` uses the axes of the face and a mark stands upright, so on the walls `-X`
+  and `+Y` of a box the line has `|> rotz(180°)`.
 - **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
-  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
-  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes, such as an `offset`. The review
+  has no list of mark shapes: it tries the shape, and the checker answers.
 - **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
 - The Blender review gives the same pair with the common text. The differential grades the pair.
 
@@ -6493,16 +6576,34 @@ The question was: switch to the "really touching" rule and fix the two models it
 - Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
   0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
 - The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+- The copies of one part that one joint moves give one row of `W-FLOAT`, with their count, one example and
+  all their names (relayed by the coordinating session, 2027-01-01). WHY: `inlaid_table` with its inlay
+  raised has 166 parts in the air for one reason, and 166 rows hide each other warning.
 
 ## `field(s)` retires (RATIFIED by Alex 2026-12-29)
 
 Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
 the checker accepts the word and the build refuses it, so no working program loses anything.
 
-## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+## `--texture-size N` is exact, for all materials or for one (RULED 2026-12-31)
 
-The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
-texture that size, also a plain one.
+The user: "We might eventually also add a specific texture resolution size. So if somebody wanted 8K for some reason, they could ask for it",
+and then: "Sure, we can have all these export options." This replaces the ruling of 2026-12-29, where `N` was the largest size. WHY: the
+rule for the detail stops the growth and not `N`. On `bombe_chest`, "at most 4096" gave the same 12 sizes as no option, so a person
+who asked for more got nothing.
+
+- **`--texture-size N`** is the width of each picture that the export bakes, up to 8192. A solid material can have half as many rows, when they hold
+  its charts. A plain colour has no picture, a picture with `image:` keeps its size, and a pattern in a 1-D strip keeps the strip.
+- **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
+  material with a pattern has is an error that lists the names.
+- **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **`--texture-memory 64MB`** is the graphics memory of ALL pictures of the model, in place of 128 MB, or of 64 MB for an engine. The unit is needed. An
+  `image:` and a pattern that repeats along a surface keep their size and count first, and the solid patterns share the rest. Below
+  the usual sizes, the step that costs the least visible detail for its memory goes first, down to 256 pixels. Without the option no size
+  goes below the usual one. More memory lets the file grow too, one byte for eight.
+- **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
+- **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
+- **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
 
 ### The IDE keeps every version of a design, and one action is one version (2026-12-29)
 
@@ -6569,6 +6670,11 @@ what the language does now, so no model changes. No new syntax. A projection in 
 its own later; that is not ruled.
 
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+**BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
+and in a layout. The wall of a solid loft has no name in the language, so no mark
+can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+ruled (DEFERRED).
 
 ## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
 
@@ -6861,6 +6967,26 @@ one of the standard library. It now has the name of the `let` or the `fn` that m
   could have the two side by side, so no accepted program changes its meaning.
 - **What we write does not change.** A slider and an edit write the digits as before.
 
+## The direction of a face selector on copies is that of each copy (RATIFIED by the user, 2026-12-30)
+
+The coordinating session asked the user "Should a face direction on repeated parts mean each copy's own
+direction? I recommend yes", and relayed the answer: yes.
+
+- **The rule.** `finish (planar(normal: n) on bank)` reads `n` in the frame of each copy, before the array
+  places it, and paints the outermost face of each part of each copy. The operational semantics,
+  § appearance, has the text.
+- **Before.** The cheatsheet said this, and neither kernel did it. Both read the direction in the world: in
+  a ring of 8, four copies had paint, each on another side. A stair had paint on its highest step only. On an
+  array of assemblies Blender painted the highest part, and the Rust kernel painted each part (AF-235).
+- **Why.** Equal parts in a ring look equal, and a finish inside the shape of the copy already gave this
+  picture.
+- **`planar` is one face, also on `bank.cap`.** Before, `planar` on a member of an array painted every face
+  within 33° of the direction. `solar_concentrator` used that for a mirror of several facets. It now says
+  `faces(…)`, and its export has the same bytes.
+- **The wire is IR 9.0.** The backend needs one direction for each copy, and an older reader would paint a
+  turned copy wrong with no message.
+- **Not in this decision.** The `axis:` of a wall selector on copies stays in the world (AF-425).
+
 ## A `part` is geometry (RULED 2026-12-31)
 
 `part b = 2`, `part b = steel`, `part b = point((0, 0, 1))` and `part b = [cube(1), sphere(1)]` are `E-SORT`. Before, both checkers
@@ -6898,6 +7024,69 @@ accepted them, and only the export stopped.
 - **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
+## An error is for what must not render, and a tier says which poses are checked (RULED by the user, 2026-12-31)
+
+The user, on a jump between two steps of a `sequence`: "Definitely not an error because it's renderable, errors are things which we don't,
+can't, or shouldn't render because they are mathematically incoherent." And: "yes, keep the tiers and mark intended snaps per line with an ignore."
+
+- **An error** is for a program that the kernels do not, cannot or must not render, because it is mathematically incoherent. A program that
+  renders gets a warning at most. This is the rule for a new code. Nobody went through the old codes yet.
+- **A tier says WHICH poses the review checks**: the poses of the clips (`animation`), or the whole range of each joint (`mechanism`). It does
+  not say how strict the review is.
+- **`W-ANIM-JUMP` is one warning, and no tier changes it.** `check` gives it, and `check` has no tiers.
+- **A snap on purpose is marked on its own line**, with `# aitna-ignore: W-ANIM-JUMP` on the line of the step that jumps. A model can be exact
+  inside and snap in a game. The comment hides that one jump, and the text of the warning names it.
+
+## A `sequence` plays clips one after the other, and each joint starts at its first value (RULED by the user, 2026-12-31)
+
+`sequence extend = [{ animate door once period: 1 }, { animate leg over 90°..0 once period: 2 }]`. Operational semantics §9.3.3 has the rules.
+
+- **Why the word.** `clip grab = [close, lift]` was read as "at once" by one of two cold readers, and nobody read `sequence` so (round r62).
+- **The rule of the starting value.** A landing gear that extends has its leg folded while the door opens. With the rest value before the first
+  move, the leg stands out and then jumps in. Three of four authors with a list stopped at this question.
+- **A step with no name.** Two free authors wrote `then` between lines, and a block in the list is nearest to that. It makes no animation of its
+  own, so a file does not fill with halves of a motion. A NAMED clip is always one.
+- **The lowering makes one ordinary line for each joint.** Its `ease:` runs the steps. So no reader of the lines, about twelve in each kernel, has a
+  case for a sequence, and an instance, a clock and a part that moves worked with no change. The `domain` is the hull of the ranges, because the
+  tables of a view and the test for a dead line read it.
+- **A jump is a warning.** A cut can be wanted, and it renders: see the ruling on errors above.
+
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
+
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+
+- **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
+  wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
+- **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **The review searches each pair, and the samples are its starts** (2027-01-01). RESEARCH, "A search down the distance of two parts", has the
+  numbers. What it finds in a set is `W-CLASH`, and outside the sets `I-REACH`. It only ADDS poses, and each pose takes the same test as a sample.
+- **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
+  with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
+- **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
+- **The names are those of `animate`:** a joint, a param or a DOF. A joint that follows a formula is an error with the param to write. To take
+  it in silence would test one joint and leave its param at rest.
+- **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
+
+## `left.swing` names a joint of an instance (2026-12-31)
+
+Operational semantics §9.3.4 has the rules. The user wants clips, sequences and sets on a large machine, and such a machine is made of sub-shapes.
+
+- **Why the dot.** It is the spelling of a port, `gun.tip`, and of a target, `finish left.arm`. So no new syntax.
+- **Joints, and no params.** A param of an instance belongs to its call. A line from the outside would be a second value for it. All instances
+  that leave a param out share one clock too, so `animate left.flex` would move the right gun. A coupled joint is the same case, and the message
+  gives the repair.
+- **The name of the joint only.** `animate a` in the own shape takes a DOF name too, and that made `I-ANIM-NAME` necessary. The new place starts without it.
+- **An array is all of its copies**, as in `finish legs.shin`. One copy alone has no spelling: the number of a copy can move with an edit.
+- **The host has the last word** on a motion outside the clips. The clips of the instance stay, because one clip plays at a time.
+- **The wire does not change.** The rows have the id of the joint, as the rows of an own joint do.
 
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
@@ -7081,6 +7270,17 @@ compositions, and interactions". So a test has one of two places:
 
 What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
 
+### A pull request renders only the assets whose export changed (RULED 2027-01-01)
+
+The render parity compares a Blender render with a render of our GLB, on 25 assets. A pull request renders the assets whose
+GLB differs from the one of `main`, and none when no GLB differs. The daily run renders them all. A push to `main` exports the
+25 GLBs and keeps their hashes in the cache (`tools/ci/parity_exports.py`). With no hashes, each asset renders.
+
+WHY: the three jobs took 27 minutes of machine time for each push, and the GLBs were the same as before in 51 of 59 commits.
+
+What we pay: a change of the reference side alone (`aitna/bpy/`) renders nothing in its pull request, so a fault there appears
+in the daily run, up to one day later. A manual run of `blender.yml` on the branch renders each asset before that.
+
 ### A release needs a green daily run on its tree (RULED 2026-12-31)
 
 The user, 2026-12-31: "yes, block releases until the daily run passes". `release-cli-deb.yml` publishes only when a green
@@ -7129,8 +7329,20 @@ refers to" (AF-311).
   `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
   a rounded cube are one face, and paint on one edge paints all of them.
 - **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
-- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
-  wall there too.
+- **As geometry too:** the next entry.
+
+## Building on a curved wall takes the whole wall (RULED 2027-01-01)
+
+The user, about `faces(s, normal: n)` as geometry: "if you were attaching something, it would be attached to [...] multiple sections of the
+curve mesh, because the mesh is just an approximation. It is meant to be a single curve." (AF-311).
+
+- **A member of `faces(s)` is a face of the shape,** in a `map`, under `∂` and in a `finish`. `map(faces(cyl(0.1, 0.2)))` has three members. So
+  the count does not change with the detail of the mesh.
+- **`normal:` takes a curved face by the rule of paint.** It is taken whole when it looks along `n` somewhere that is not only a seam. On a
+  block with a bore, the side takes the wall of the bore too. `planar(normal: n) on s` names the one flat face.
+- **The angle stays 15° for geometry and 33° for paint.** The ruling is about what one face is. It does not change which flat faces a selector
+  takes.
+- **A slab on a face keeps the exact outline of the face.** The rim of a cap is a circle, so the side of `f |> thicken(t)` is smooth there.
 
 ## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
 
@@ -7144,8 +7356,8 @@ no release, so there is no alias. The design and the measurements are in
 - **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
   `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
-- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
-  the two together are an error.
+- **A size that the author gives goes first.** The detail chooses up to `--max-texture-size N`. With `--texel-size`, or `--texture-size N` for all, there
+  is nothing to choose, so the two together are an error.
 - **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
 - **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
@@ -7196,11 +7408,46 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
-  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+  This holds for each cut, with a selector and without one, also beside a hole or at the edge of a flat face, where the message was
+  `W-CUT-WIDE`.
+- **A cut that ends at an edge that stays sharp stops with a flat face.** The line of that edge goes on, and the cut ends on it.
 - **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
   First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
   full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
   narrow cut with its warning is better than a folded face (AF-482).
+
+## `bend(along: path)` bends a straight solid, and its material with it (RULED 2026-12-31)
+
+The user saw three ways to give wood a grain along a curve and chose this one: "go straight to bend". The study with its pictures is
+`agent-plans/2026-12-31-grain-that-follows-a-bend.md`. The meaning is op-sem §3.6, "The bend".
+
+- **It is an operation on a solid and no option of a material.** A wood that follows a rail without a bend would be a lie about how the
+  part is made. A `sweep` is a piece that is sawn from a plank, and its grain goes straight through. A `bend` is steam-bent or laminated.
+- **`x = 0` lies at the MIDDLE of the path,** because a `cube` is centred. A `move` along X before the bend slides the solid.
+- **A longer solid goes on straight** beyond each end, and `I-BEND-LONG` gives both lengths. A chair bow has straight ends.
+- **It does not stretch.** A size that fits is `length(path)`. A silent stretch would change a size that the author wrote.
+- **No `Faces` and no `Edges` on the result.** A selector by direction would name another set of faces for each path.
+- **The wire holds the exact pieces of the path.** The first build held its points, as a `Sweep` does. A reader with the points alone made
+  other steps than the export, and it refused a hoop whose ends meet.
+- **The fold test reads the exact curvature.** The first build read the steps of the mesh, so a cone was built at one detail and refused at
+  a finer one.
+- **A mesh takes more steps than a sweep where the path turns tightly.** A thin pipe hides a turn of 16° in one step, and a board does not.
+
+## `length(path)` is the arc length of ONE path (RULED 2026-12-31)
+
+The user: "use length(…) for curves", and "a wiggly catmull rom has a length that we want to be able to measure".
+
+- **The word is `length`.** `arc_length`, `arclength` and `len` give an error that names it.
+- **Each path has one,** and none is too complex. Where there is no closed form, the kernel integrates the exact curve until the error is
+  below 1e-12 of the length. The old rule had a fixed count of steps and no bound: a very sharp turn was wrong by 2e-6. `@ t` and the
+  charts use the same function, so a place on a path and its length agree. A value that was good before keeps its bits.
+- **No sum and no silent first one.** Several paths are an error, and so is a list: `length` does not count.
+- **An edge of a solid counts when its form is known without a mesh.** That is a box, and the rims of a `cyl` and a `cone`. A number from a
+  mesh would change with the realizer, and the two kernels would not agree. For another edge the author binds the path that makes it.
+- **The number is INEXACT** in the value layer. π and an integral are no numbers of the exact field, and one rule is simpler than a rule for
+  each kind of path.
+- **The arithmetic is in the crate `aitna-measure`** (the user: "the measurement functions feel like they deserve their own crate"). It takes
+  numbers and gives numbers. Its one dependency is `libm`, because the sine of an arc must have the same bits on each platform.
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
@@ -7212,9 +7459,11 @@ The user: "Edges should only return real edges." (AF-490).
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
 
-## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for posts and for flat faces)
 
-The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+## A written distance is built, or it is refused (RULED 2026-12-31)
+
+It follows from the rule that a program denotes what it says (AF-499).
 
 - **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
   distance without a message.
@@ -7224,7 +7473,7 @@ The user has not ruled this. It is derived from the rule that a program denotes 
 - **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
 - **A step by position is the step by name**, as in free space.
 
-## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for two posts)
 
 The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
 
@@ -7242,12 +7491,25 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
   Without it a small ledge stays at the end of the fill.
 - **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
-  measured on each wall, as before. Pictures go to the user before it lands.
+  measured on each wall, as before. So a bevel has the written width on each wall, and where the free top of a low post runs out, the two
+  bands run together into a point where the walls meet (RULED 2027-01-01 on pictures: "Right side bevel is good.", BUILT).
 - **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
   centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
   where a closed form exists.
-- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
-  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **The way there.** BUILT for `round` with no selector (2026-12-31), and for `bevel` (2027-01-01): the corners at which the present cut finds no new corner (AF-482,
+  OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
+  Also BUILT (2027-01-01): each corner of three flat faces with three cut edges, two of them inside or one, where one face stands at a
+  right angle to the edge between the two others. The question was asked with pictures, and the answer was "Yes, fill first, then Round."
+- **The front of a step** (one inside edge, two outside). The ball of the round goes round the axis of the fill, so the corner is a part of a
+  torus, and the sharp inner corner on the front becomes an arc.
+- **A tower on a plate** (two inside edges, one outside). The ball of the fill goes round the edge of the tower: a part of a torus with no hole.
+  The ball of the round comes down between the two fills until its centre is on that edge. There it touches the whole torus at once.
+- **Each crease keeps its width there.** The fill of a crease with another angle than 90° has the ball that makes it as wide as the cut.
+- **What keeps the old corner:** a wall that is curved beside the corner, a corner where no face stands at a right angle to the edge of the
+  other two, more than three edges, and a `bevel` of one step. In the corpus, 6 of the 14 mixed corners of `scan_pylon_cluster` are like that.
+- **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
+  lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
+  goes round the rim, and the centre of the round ball is two radii away from it.
 
 ## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
 
@@ -7283,3 +7545,92 @@ The user has not ruled this. It is derived from "a written distance is built, or
   cannot all have one step. *Rejected:* to give each row its own `u`, because the columns are then crooked and the word `grid` is wrong.
 - **The test is the lengths of the lines that the rows use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
   of the rail decides.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+This closes AF-442: one rule for a polygon, wherever it stands.
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. An author thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## The grain of a wood stands still in its part, and the review names a board with its lines across (RULED by the user, 2026-12-31)
+
+The user: "yes, keep the grain rule and add the note. Not sure if info or warning tier".
+
+`plank |> rotz(90°)` turns the solid, and the pattern stays in the space of the part. The other rule was that each piece carries its grain.
+
+- **Why the rule stays.** Round r63 (`aitna/eval/FINDINGS.md`): 18 programs of authors who saw only the documentation, under both rules. The other rule repaired
+  none and broke two good ones, because an author names the trunk in the directions of the finished model. It also gave a welded hull a visible join.
+- **Copies and instances carry their grain**, as before (R13).
+- **`W-GRAIN-ACROSS`** is for the fault that no rule repairs: a leg, a post or a rail with no trunk of its own. A piece counts when it is at least
+  4 times longer than wide, with its long side more than 45° from the trunk.
+- **Why 4.** 605 pieces of wood in 45 programs. At 4 there are 20 across, and all are mistakes. At 3 there is also the crossband of the inlaid table (3.7),
+  which is across on purpose. The 4 comes from the same programs that it was tested on.
+- **A part made with `fracture` has no row.** Its pieces come from one block, as the border of the broken inlay in the docs.
+- **Why a warning.** `W-` means "it builds, and it is probably not what you want". **Trigger to make it a note, `N-`:** more programs with crossed grain on purpose at 4 or more.
+- **Why the review and not `check`.** The rule needs the built size. `check` reads the text only.
+- **A comment on the `finish` line hides it too** (`vocab.LOOK_CODES`), because the repair goes there.
+
+## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
+
+A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Agent, Parts,
+Sliders, Motion and History. The agent is the main way to make a model, so it has the first tab and is not in
+the menu. The drawer is closed, half or full. The three buttons for model, split and code are
+gone. The code does not work well on a phone, so it is in the menu and behind "Show the code" of a part.
+
+A tap on a part, in the list or on the model, SELECTS it: the part is marked in the model, and the drawer
+shows its properties and its tools. It does not go to the line of the code. A desktop has the code beside
+the model, so there a tap still goes to the line.
+
+The editor has the look of the site and of the demo pages: the tokens of `ide/site/brand`, and one hot
+colour for what is selected or is the main action.
+
+## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
+
+Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
+numbers of the copies are one row. It names the first pair, the number of pairs and the two kinds of part.
+
+- `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
+- **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
+- `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.
+
+## A `loadout` is a named set of values for the params (RULED by the user, 2026-12-31)
+
+`loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]`. Operational semantics §4.4 has the rules. The user: "it gives us a way for a
+file author to give a bunch of like presets that you can flip between in the viewer and editor".
+
+- **A param that the list does not name takes its DEFAULT** (RULED). The other reading keeps what the sliders show, and then the model
+  depends on the order of the clicks.
+- **The list is that of `rangeset`, and the parsers have one rule for both.** A `rangeset` says what can move together, and a `loadout` says what the
+  model is. An author who mixes them gets an error that names the other word. `preset`, `variant`, `config` and `configuration` name `loadout`.
+- **The IR holds what `--params` takes.** So a tool needs no new path: a loadout is the values of a build, and values from the caller go on top.
+- **The review looks at each loadout without a question.** They are few, and each one is a model that somebody ships. Its rows stand with those of the
+  other options of a pick, and name the loadout. A review with values of its own (`--params`) leaves them out.
+- **`--loadout all` has the defaults too, and the name is in the file name** (`walker.scout.glb`), so no build writes over another.
+- **A value reads no param.** A value that reads one gives another model when that slider moves, and then the name says nothing.
+- **No loadout takes the values of another**, and an instance cannot ask for one yet (the plan, sections 2 and 4).
+- It moves no geometry, so no golden moved.
+
+## The reader chooses which clip a view plays (2027-01-01)
+
+A view plays ONE clip and the loops outside the clips, because a joint has one line in one clip. It was always the first clip, so an author saw the
+others only in the exported file.
+
+- **The name goes into the compile session,** and not into the page alone: the tables of the joints, the preview and the instant sliders are of one
+  clip (`anim.rs::in_view`). Another clip is a new session with the same values.
+- **A name that an edit took away gives the first clip,** with no message: the row of buttons shows which one plays.
+- **The choice is not in the program and not in a share link.** It is a place to look at, as the time of the clock is.
+- **The GLB of a page with sliders has the first clip alone.** The compiler makes the others when the reader asks.

@@ -409,9 +409,7 @@ def write_box_uvs(objs):
         _co, tex = _positions(me)
         lo, span = _tex_frame(ob, tex)
         lo, span = np.asarray(lo, dtype=float), np.asarray(span, dtype=float)
-        loop_vert = np.empty(len(me.loops), dtype=np.int64)
-        me.loops.foreach_get("vertex_index", loop_vert)
-        at = tex[loop_vert]
+        at = tex
         axes = np.empty((len(me.loops), 2), dtype=np.int64)
         turned = np.zeros((len(me.loops), 2), dtype=bool)
         for p in me.polygons:
@@ -451,6 +449,79 @@ def is_framed(value, bdir, load_image):
                for n in _walk(tree_of(value, bdir, load_image)))
 
 
+def sticker_at(st, p, near=None):
+    """The footprint coordinate of the points `p` (three rows) on a cone or a sphere: the plane
+    of `chart.sticker_chart`, moved and turned to the mark. On a cone the points stay on the side
+    of the cut that `near` is on."""
+    p = np.asarray(p, dtype=float)
+    o, n, x_, y_ = (np.array([float(c) for c in st[k]]) for k in ("o", "n", "x", "y"))
+    if "sphere" in st:
+        R = float(st["sphere"])
+        q = p - (o - n * R)[:, None]
+        a, b, h = x_ @ q, y_ @ q, n @ q
+        s = np.hypot(a, b)
+        k = R * np.arctan2(s, h) / np.maximum(s, 1e-300)
+        x, y = a * k, b * k
+    else:
+        r, dr, h = (float(v) for v in st["cone"])
+        ln = math.hypot(h, dr)
+        k, side = abs(dr) / ln, 1.0 if dr < 0.0 else -1.0
+        rho0 = r / k
+        a_, e_ = y_ * h - n * dr, y_ * dr + n * h
+        a_, e_ = a_ / np.linalg.norm(a_), e_ / np.linalg.norm(e_)
+        apex = o + y_ * (side * rho0)
+
+        def angle(q):
+            q = q - np.outer(a_, a_ @ q)
+            return np.arctan2(x_ @ q, e_ @ q)
+        q = p - apex[:, None]
+        th, rho = angle(q), np.linalg.norm(q, axis=0)
+        if near is not None:
+            to = angle((np.asarray(near, dtype=float) - apex)[:, None])
+            th = th - 2.0 * np.pi * np.round((th - to) / (2.0 * np.pi))
+        x, y = rho * np.sin(th * k), side * (rho0 - rho * np.cos(th * k))
+    x0, y0, turn = (float(v) for v in st["at"])
+    cs, sn = math.cos(turn), math.sin(turn)
+    return (x - x0) * cs + (y - y0) * sn, (y - y0) * cs - (x - x0) * sn
+
+
+def _tube_at(c, p):
+    """The footprint coordinate of the points `p` (three rows) on a swept tube, from the cells `c`
+    of its mark. A point off the cells is far away."""
+    p = np.asarray(p, dtype=float).T
+    nw = len(c["w"])
+    at = np.asarray(c["at"], dtype=float)
+    xy = np.asarray(c["xy"], dtype=float)
+    out = np.full((len(p), 2), 1e3)
+    best = np.full(len(p), (1e-3 * c["turn"][1]) ** 2)
+    pad = 1e-3 * c["turn"][1]
+    for i in range(len(c["s"]) - 1):
+        for j in range(nw - 1):
+            k = (i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1)
+            lo, hi = at[list(k)].min(axis=0) - pad, at[list(k)].max(axis=0) + pad
+            here = np.nonzero(((p >= lo) & (p <= hi)).all(axis=1))[0]
+            if not len(here):
+                continue
+            for t in ((k[0], k[1], k[2]), (k[0], k[2], k[3])):
+                a, ab, ac = at[t[0]], at[t[1]] - at[t[0]], at[t[2]] - at[t[0]]
+                g = np.array([[ab @ ab, ab @ ac], [ab @ ac, ac @ ac]])
+                if np.linalg.det(g) <= 0.0:
+                    continue
+                ap = p[here] - a
+                u, v = np.linalg.solve(g, np.stack([ap @ ab, ap @ ac]))
+                u = np.clip(u, 0.0, 1.0)
+                v = np.clip(v, 0.0, 1.0 - u)
+                d = ((ap - np.outer(u, ab) - np.outer(v, ac)) ** 2).sum(axis=1)
+                won = d < best[here]
+                best[here[won]] = d[won]
+                out[here[won]] = xy[t[0]] + np.outer(u, xy[t[1]] - xy[t[0]])[won] \
+                    + np.outer(v, xy[t[2]] - xy[t[0]])[won]
+    x0, y0, th = (float(v) for v in c["place"])
+    cs, sn = math.cos(th), math.sin(th)
+    x, y = out[:, 0] - x0, out[:, 1] - y0
+    return x * cs + y * sn, y * cs - x * sn
+
+
 def _footprint_at(decal, p):
     """`(uv, puv)` of a mark at the points `p` of its host: the coordinate of an image, and the
     metres of the footprint (`render.py::_decal_pixel`). Where two marks overlap, the later one
@@ -461,7 +532,11 @@ def _footprint_at(decal, p):
     for m in decal["marks"]:
         o, n, tu, tv = (np.array([float(c) for c in m[k]]) for k in ("o", "n", "tu", "tv"))
         hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
-        if axis is None:
+        if "sticker" in m:
+            mx, my = sticker_at(m["sticker"], p)
+        elif "cells" in m:
+            mx, my = _tube_at(m["cells"], p)
+        elif axis is None:
             q = [p[k] - o[k] for k in range(3)]
             mx, my = dot(q, tu), dot(q, tv)
         else:
@@ -924,17 +999,23 @@ def _tex_frame(ob, tex):
 
 
 def _positions(me):
-    """`(co, tex)`: the vertex positions of a mesh, and its texture-space positions."""
-    nv = len(me.vertices)
-    co = np.empty(nv * 3)
+    """`(co, tex)` of each corner of a mesh: its position, and its texture-space position."""
+    co, at = np.empty(len(me.vertices) * 3), np.empty(len(me.loops), dtype=np.int64)
     me.vertices.foreach_get("co", co)
-    co = co.reshape(nv, 3)
+    me.loops.foreach_get("vertex_index", at)
+    co = co.reshape(-1, 3)[at]
     a = me.attributes.get("aitna_tex")
-    if a is None or a.domain != "POINT" or len(a.data) != nv:
+    if a is None or a.domain != "CORNER":
         return co, co
-    tex = np.empty(nv * 3)
+    tex = np.empty(len(me.loops) * 3)
     a.data.foreach_get("vector", tex)
-    return co, tex.reshape(nv, 3)
+    return co, tex.reshape(-1, 3)
+
+
+def _turned(me):
+    """For each polygon: is its texture space a mirror image of its place?"""
+    a = me.attributes.get("aitna_tex_turned")
+    return [False] * len(me.polygons) if a is None else [d.value for d in a.data]
 
 
 def bake_pending(objs, pixels=True):
@@ -966,16 +1047,8 @@ def bake_pending(objs, pixels=True):
             co, tex = _positions(me)
             lo, span = _tex_frame(ob, tex)
             part_of[oi] = len(parts)
-            near = {}               # the neighbours of a vertex, for `_face_normal`
-            for e in () if np.array_equal(co, tex) else me.edges:
-                a, b = e.vertices
-                near.setdefault(a, []).append(b)
-                near.setdefault(b, []).append(a)
-            parts.append({"ob": ob, "co": co, "tex": tex, "lo": lo, "span": span, "near": near,
-                          "framed": any(n[0] == "leaf" and n[1].get("frame")
-                                        for j in gjobs for n in _walk(j["tree"]))})
-            loop_vert = np.empty(len(me.loops), dtype=np.int64)
-            me.loops.foreach_get("vertex_index", loop_vert)
+            parts.append({"ob": ob, "tex": tex, "lo": lo, "span": span})
+            turned = _turned(me)
             tris_of = {}
             for lt in me.loop_triangles:
                 tris_of.setdefault(lt.polygon_index, []).append(tuple(lt.loops))
@@ -986,11 +1059,10 @@ def bake_pending(objs, pixels=True):
                 loops = list(p.loop_indices)
                 where = {li: k for k, li in enumerate(loops)}
                 tris = [(where[a], where[b], where[c]) for a, b, c in tris_of.get(p.index, [])]
-                pos = [tuple(co[loop_vert[li]]) for li in loops]
+                pos = [tuple(co[li]) for li in loops]
                 polys.append((oi, p.index))
                 recs.append({"part": part_of[oi], "pos": pos, "tris": tris,
-                             "n": tuple(p.normal), "loops": loops,
-                             "verts": [int(loop_vert[li]) for li in loops]})
+                             "n": tuple(p.normal), "loops": loops, "turned": turned[p.index]})
         if not recs:
             continue
         strips, gjobs = _split_strips(gjobs, parts)
@@ -1094,7 +1166,7 @@ def _write_strips(strips, recs, polys, meshes, parts):
     for (oi, _), r in zip(polys, recs):
         me = meshes[oi].data
         tex = parts[r["part"]]["tex"]
-        ps = [tex[v] for v in r["verts"]]
+        ps = [tex[li] for li in r["loops"]]
         e1, e2 = ps[1] - ps[0], ps[2] - ps[0]
         d = TF.strip_dir(tuple(np.cross(e1, e2)))
         for scale, name in names.items():
@@ -1103,32 +1175,14 @@ def _write_strips(strips, recs, polys, meshes, parts):
                 uvl.data[li].uv = TF.strip_uv(p, d, scale)
 
 
-def _face_normal(tri, part, verts):
-    """The outward unit normal in texture space of the triangle `tri` of the polygon
-    `verts` (`texbake::face_normal`), or zero for no area.
-
-    The texture-space map of a mirrored copy reverses the orientation, and the mesh does not
-    keep the map. An edge that leaves the plane of the polygon shows it: the edge is on the
-    same side of the polygon in both spaces, or the map is a mirror. A flat sheet has no
-    such edge, and no inside."""
+def _face_normal(tri, turned):
+    """The outward unit normal in texture space of the triangle `tri` (`texbake::face_normal`), or
+    zero for no area. `turned` says that the texture space of its face is a mirror image."""
     n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
     size = math.sqrt(float(n @ n))
     if size <= 0.0:
         return np.zeros(3)
-    n = n / size
-    if np.abs(n).max() < TF.ACROSS and not part["framed"]:
-        return n                        # no lattice axis is near, so the side has no use
-    co, tex = part["co"], part["tex"]
-    a, b, c = (co[verts[k]] for k in (0, 1, 2))
-    m = np.cross(b - a, c - a)
-    t = np.cross(tex[verts[1]] - tex[verts[0]], tex[verts[2]] - tex[verts[0]])
-    best = 0.0
-    for v in verts:
-        for w in part["near"].get(v, ()):
-            s, u = float((co[w] - co[v]) @ m), float((tex[w] - tex[v]) @ t)
-            if abs(s * u) > abs(best):
-                best = s * u
-    return -n if best < 0.0 else n
+    return n / (-size if turned else size)
 
 
 def _bake_group(gjobs, recs, parts, lay):
@@ -1173,10 +1227,9 @@ def _bake_group(gjobs, recs, parts, lay):
     for ti, (pi, t) in enumerate(zip(tri_poly, tri_k)):
         r = recs[pi]
         pr = parts[r["part"]]
-        vs = [r["verts"][k] for k in t]
-        tex[ti] = pr["tex"][vs]
+        tex[ti] = pr["tex"][[r["loops"][k] for k in t]]
         lo[ti], span[ti] = pr["lo"], pr["span"]
-        normal[ti] = _face_normal(tex[ti], pr, r["verts"])
+        normal[ti] = _face_normal(tex[ti], r["turned"])
         uvv[ti] = _uv_view(tex[ti], pr["lo"], pr["span"], gjobs[0]["uv_mode"])
     acc = {id(j): np.zeros((len(tid), 3)) for j in gjobs}
     marked = any(j["decal"] for j in gjobs)

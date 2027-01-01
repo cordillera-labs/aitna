@@ -288,6 +288,27 @@ def gen_program(rng):
             s.clip, s.clip_at = clip
         else:
             clip = None
+    if rng.random() < 0.3:
+        seq = A.SequenceStmt(name=pick(rng, NAMES))
+        for k in range(1, rng.randrange(2, 5)):
+            step = pick(rng, NAMES)
+            if rng.random() < 0.5:                       # a step with no name
+                step = f"step {k} of {seq.name}"
+                for _ in range(rng.randrange(1, 3)):
+                    body.append(A.AnimateStmt(name=pick(rng, NAMES), mode="once", clip=step, clip_at=(100 + len(body), 0)
+                                              if body[-1:] == [] or getattr(body[-1], "clip", "") != step
+                                              else body[-1].clip_at))
+            seq.steps.append(step)
+            seq.steps_at.append((0, 0))
+        body.append(seq)
+    if rng.random() < 0.3:
+        loadout = rng.random() < 0.5
+        def axis():
+            end = rng.randrange(3)
+            return (A.LoadoutEntry if loadout else A.RangesetAxis)(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
+                              if end == 1 else None, value=gen_operand(rng, depth) if end == 2 else None)
+        rows = [axis() for _ in range(rng.randrange(1, 4))]
+        body.append(A.LoadoutStmt(name=pick(rng, NAMES), entries=rows) if loadout else A.RangesetStmt(name=pick(rng, NAMES), axes=rows))
     stmts.append(A.ShapeDef(name=pick(rng, HEADS), body=body))
     return stmts
 

@@ -1,0 +1,8 @@
+{
+  "baked": "e5b37c95b233eb4b:0b423ad8fb9aa134601931d527f4357daed49d743791408fdabba8bf04a7a1e2",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "e5b37c95b233eb4b:0b423ad8fb9aa134601931d527f4357daed49d743791408fdabba8bf04a7a1e2",
+  "rel": "aitna/eval/programs/loadout_probe.aitna"
+}

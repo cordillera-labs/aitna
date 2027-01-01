@@ -83,7 +83,6 @@ eval__programs__octopod_strider.aitna I-ARRAY:2,I-DOUBLE-SIDED:1,I-LABEL-NAME:4,
 eval__programs__orbital_dock.aitna I-LET:2
 eval__programs__orbital_ring.aitna I-RATIO:1
 eval__programs__overlap_relief_probe.aitna I-LET:1
-eval__programs__pan_tilt_camera.aitna I-MOUNT:1
 eval__programs__parked_tool_arm.aitna I-LET:1,I-MIRROR:1
 eval__programs__parts_drawer.aitna I-HOLLOW:1,I-LABEL-NAME:7
 eval__programs__parts_drawer_v2.aitna I-LABEL-NAME:7
@@ -93,6 +92,7 @@ eval__programs__planar_cut_probe.aitna I-LET:1
 eval__programs__port_on_moving_part_probe.aitna I-LET:1
 eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2,I-RATIO:4
 eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
+eval__programs__ram_horn.aitna I-LET:1
 eval__programs__reactor_core.aitna I-MIRROR:1
 eval__programs__region_round_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__revolve_probe.aitna I-LET:1
@@ -110,13 +110,14 @@ eval__programs__sensor_tower.aitna I-LET:1
 eval__programs__shade_sail.aitna I-LABEL-NAME:1
 eval__programs__signal_board.aitna I-PIVOT:1
 eval__programs__slide_out_of_solid.aitna I-LET:2,I-MIRROR:1
-eval__programs__soft_weld_probe.aitna I-DOUBLE-SIDED:1,I-LET:1
+eval__programs__soft_weld_probe.aitna I-LET:1
 eval__programs__solar_concentrator.aitna I-ARRAY:2,I-LET:7
 eval__programs__solar_tracker.aitna I-PIVOT:1
 eval__programs__spaceship_patrol.aitna I-LET:2
 eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1
 eval__programs__strider_body.aitna I-ANIM-OVER:1
+eval__programs__sweep_law_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__sweep_scanner.aitna I-ANIM-LCM:1,I-LET:1
 eval__programs__sweep_tube_probe.aitna I-LET:1
 eval__programs__telescoping_mast.aitna I-MOUNT:10
@@ -129,7 +130,6 @@ eval__programs__two_arm_sweep.aitna I-COUPLE:1
 eval__programs__vent_collar_v3.aitna I-RATIO:2
 eval__programs__walker_bot.aitna I-ARRAY:3,I-COUPLE:2
 eval__programs__wall_hook.aitna I-LET:1
-eval__programs__weld_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__welder_arm.aitna I-LET:1
 eval__programs__worn_tool_chest.aitna I-COUPLE:1,I-LABEL-NAME:2,I-LET:1,I-MOUNT:6
 eval__showcase__banked_chicane.aitna I-DOUBLE-SIDED:3

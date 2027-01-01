@@ -3,6 +3,13 @@
     {
       "code": "W-FLOAT",
       "parts": [
+        "far__disc_mark"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
         "leaf"
       ],
       "suppressed": false
@@ -31,7 +38,7 @@
     "unit__arm",
     "unit__post"
   ],
-  "pieces": 3,
+  "pieces": 4,
   "rel": "aitna/eval/programs/rare_forms_probe.aitna",
   "shape": "rare_forms_probe",
   "tier": "standard"

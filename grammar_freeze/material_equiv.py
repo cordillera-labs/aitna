@@ -322,7 +322,7 @@ TOL_TEX_RANGE_ABS = 1.0e-4
 
 # A metric divergence that is an OPEN DESIGN QUESTION rather than a port bug,
 # pinned by exact key so it cannot hide inside the FAIL count. Same discipline
-# as `mesh_equiv.KNOWN_DIVERGENCES`. Empty: no Rust candidate graded yet.
+# as `mesh_equiv.KNOWN_DIVERGENCES`.
 KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 
 NO_SHAPE = "no top-level shape to realize (a library module)"
@@ -932,6 +932,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
+    from aitna.bpy import realize as Rz
 
     with open(list_path) as fh:
         rels = json.load(fh)
@@ -969,7 +970,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             rec["blender"] = bpy.app.version_string
             rec.update(ok=True, shape=sd.name, parts=parts,
                        eval_skips=sorted({f"{s}.{p}: {e}"
-                                          for s, p, e in E.EVAL_SKIPS}))
+                                          for s, p, e in E.EVAL_SKIPS}), unbuilt=list(Rz.UNBUILT))
             if dump is not None:
                 dump["shape"] = sd.name
         except _NoShape:
@@ -1149,7 +1150,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
           f"(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def prune_orphan_goldens(keep: set[str]) -> None:
@@ -1256,7 +1257,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None, only: str | None =
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def seed_cache() -> int:
@@ -1552,6 +1553,10 @@ def main(argv: list[str]) -> int:
                 else:
                     passes += 1
 
+    lost, built_now = corpus.not_in_reference({r: (load_golden(r)["parts"], r_parts[r]) for r in rels if r in r_parts
+                                               and r not in ref_fail and r not in no_shape and r not in no_golden})
+    fails += [] if corpus.daily() else lost
+
     if timing_table:
         timing.print_table("material_equiv")
     if timing_json:
@@ -1620,7 +1625,7 @@ def main(argv: list[str]) -> int:
               "no_shape": len(no_shape), "no_golden": len(no_golden)}
     if corpus.daily():
         old = corpus.old_reference(INDEX_PATH, stamp_hashes(rels))
-        return corpus.daily_verdict("material", len(fails), corpus.gaps(skips, ref_fail, partial, no_golden) + old,
+        return corpus.daily_verdict("material", len(fails), corpus.gaps(skips + lost, ref_fail, partial, no_golden) + old,
                                     len(stale_pins))
     if update:
         old = load_baseline()
@@ -1667,11 +1672,14 @@ def main(argv: list[str]) -> int:
             print("  unchanged — ratchet holds")
         baseline_bad = bool(regressions or improvements)
 
+    for k in built_now:
+        print(f"\n  STALE: the reference builds {k} now. Take it out of grammar_freeze/reference_gaps.json")
     if stale_pins:
         print("\n  STALE PIN — a KNOWN_DIVERGENCES entry no longer fires; delete "
               "it from grammar_freeze/material_equiv.py:")
         for rel, part, field in stale_pins:
             print(f"    * {rel}::{part} {field}")
+    stale_pins += built_now
 
     # A STALE PIN reddens BOTH the report and `--gate` exit contracts (aligned
     # with `mesh_equiv.py` — see its comment at the equivalent site, and

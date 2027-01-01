@@ -1,0 +1,30 @@
+import std "materials" as mat
+
+cutting_board_maple = shape {
+  let board_length: distance = 0.45
+  let board_width: distance = 0.28
+  let board_thickness: distance = 0.025
+  let end_width: distance = 0.04                      # cross piece, measured along X
+
+  let half_length: Scalar = board_length / 2
+  let half_width: Scalar = board_width / 2
+  let stave_reach: Scalar = half_length - end_width   # half the length of a long board
+  let stave_width: Scalar = board_width / 5
+
+  # One long board of the middle, along X; side_y is its lower edge in Y
+  fn stave(side_y: Scalar): Solid =
+    box((-stave_reach, side_y, 0), (stave_reach, side_y + stave_width, board_thickness))
+
+  part stave_1 = stave(-half_width)
+  part stave_2 = stave(-half_width + stave_width)
+  part stave_3 = stave(-half_width + 2 * stave_width)
+  part stave_4 = stave(-half_width + 3 * stave_width)
+  part stave_5 = stave(-half_width + 4 * stave_width)
+
+  # Cross pieces along Y, one at each short end
+  part end_west = box((-half_length, -half_width, 0), (-stave_reach, half_width, board_thickness))
+  part end_east = box((stave_reach, -half_width, 0), (half_length, half_width, board_thickness))
+
+  finish [stave_1, stave_2, stave_3, stave_4, stave_5] with: mat.maple
+  finish [end_west, end_east] with: mat.maple(mat.along_y)
+}

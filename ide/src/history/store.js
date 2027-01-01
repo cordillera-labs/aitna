@@ -35,14 +35,15 @@ export class StoreError extends Error {
   }
 }
 
-export function memoryStore() {
-  const data = Object.fromEntries(Object.keys(TABLES).map((name) => [name, new Map()]));
+/** `tables` is the form of another store, for example that of the chats (`agent/chats.js`). */
+export function memoryStore({ tables = TABLES } = {}) {
+  const data = Object.fromEntries(Object.keys(tables).map((name) => [name, new Map()]));
   let last = Promise.resolve();
   const text = JSON.stringify;
   const run = async (names, write, body) => {
     const copy = Object.fromEntries(names.map((name) => [name, write ? new Map(data[name]) : data[name]]));
     const t = Object.fromEntries(names.map((name) => {
-      const { key, index } = TABLES[name];
+      const { key, index } = tables[name];
       const keyOf = (row) => (Array.isArray(key) ? key.map((k) => row[k]) : row[key]);
       return [name, {
         get: async (k) => copy[name].get(text(k)),
@@ -74,13 +75,13 @@ const settled = (request) => new Promise((resolve, reject) => {
 const isFull = (error) => error?.name === "QuotaExceededError";
 
 /** Open the store of this browser. Rejects when the browser has none (a private window can). */
-export function browserStore({ name = NAME, timeoutMs = 2000 } = {}) {
+export function browserStore({ name = NAME, tables = TABLES, timeoutMs = 2000 } = {}) {
   return new Promise((resolve, reject) => {
     const give = setTimeout(() => reject(new StoreError("the browser storage did not answer")), timeoutMs);
     let open;
     try { open = indexedDB.open(name, DB_VERSION); } catch (e) { clearTimeout(give); reject(e); return; }
     open.onupgradeneeded = () => {
-      for (const [table, { key, index }] of Object.entries(TABLES)) {
+      for (const [table, { key, index }] of Object.entries(tables)) {
         const made = open.result.createObjectStore(table, { keyPath: key });
         if (index) made.createIndex(index, index);
       }

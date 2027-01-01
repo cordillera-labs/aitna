@@ -1,8 +1,8 @@
 {
-  "baked": "280fc32a77bd50b3:3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
+  "baked": "21ee3c7e2c0193e8:3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
   "in": [
     "assets"
   ],
-  "input_hash": "280fc32a77bd50b3:3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
+  "input_hash": "3e6f9d77b0b5bb15ec1a30b81bbc1a83a20c5617f47c8a313a139d380c05342c",
   "rel": "aitna/eval/programs/coral_arms_probe.aitna"
 }

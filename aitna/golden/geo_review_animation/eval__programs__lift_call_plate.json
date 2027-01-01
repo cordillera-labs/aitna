@@ -3,23 +3,7 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "left_bezel",
-        "wall"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "plate",
-        "wall"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "right_bezel",
         "wall"
       ],
       "suppressed": false

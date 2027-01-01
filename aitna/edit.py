@@ -80,7 +80,7 @@ def _body_indent(source, sd):
 # among the finishes, a `joint`/`animate` among the animation. We GROUP by kind
 # (insert after the last same-section statement) rather than impose a canonical
 # order, since assets differ on where the finish run sits relative to animation.
-_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim"}
+_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim", "SequenceStmt": "anim", "RangesetStmt": "anim"}
 _KW_SECTION = {"finish": "finish", "joint": "anim", "animate": "anim"}
 
 
@@ -255,8 +255,10 @@ def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
             raise ValueError(f'"{n}" is bound inside this statement — '
                              "the expression cannot move out of it")
 
-    # a `clip` block holds `animate` lines alone, so the `let` goes before the block
-    o_off = _offset_at(source, *(getattr(owner, "clip_at", None) or (owner.line, owner.col)))
+    # a `clip` and a `sequence` hold `animate` lines alone, so the `let` goes before them
+    o_at = getattr(owner, "clip_at", None) or (owner.line, owner.col)
+    o_at = next(((s.line, s.col) for s in sd.body if o_at in getattr(s, "steps_at", ())), o_at)
+    o_off = _offset_at(source, *o_at)
     o_bol = source.rfind("\n", 0, o_off) + 1
     indent = source[o_bol:o_off]
     if indent.strip():                             # owner shares its line — indent by col

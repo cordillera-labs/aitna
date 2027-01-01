@@ -1,0 +1,8 @@
+{
+  "baked": "79e1adb05b8d3575:33147dcd5b14df6b5f82bdaa08b6598217fdca03e9588d89b27bfec2dfa80705",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "79e1adb05b8d3575:33147dcd5b14df6b5f82bdaa08b6598217fdca03e9588d89b27bfec2dfa80705",
+  "rel": "aitna/eval/programs/bend_probe.aitna"
+}

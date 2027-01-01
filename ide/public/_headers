@@ -14,6 +14,7 @@
 #            blob:         three.js fetches the textures of a GLB from blob: addresses.
 #            https hosts   the providers of the chat agent (and the OpenRouter sign-in).
 #            localhost     a model server on the visitor's computer, on any port.
+#   font-src 'self'        the fonts of the page (`site/brand`).
 #   worker-src             the compile, build and picture workers.
 #   frame-ancestors 'none' no page can put the IDE in a frame. The IDE has no embed
 #                          mode; `<aitna-view>` is a different build.
@@ -22,7 +23,7 @@
 # and build again. The chat panel reads the policy and names a host that it refuses.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: https://api.anthropic.com https://api.openai.com https://openrouter.ai http://localhost:* https://localhost:* http://127.0.0.1:* https://127.0.0.1:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
 

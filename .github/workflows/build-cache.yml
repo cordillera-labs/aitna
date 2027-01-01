@@ -39,7 +39,7 @@ jobs:
             build: cargo build --locked --release -p aitna-cli
           - key: core-tests         # `aitna-core tests and clippy`
             toolchain: 1.98.0
-            build: cargo test --profile ci --locked --no-run -p aitna-core && cargo clippy --locked --workspace --all-targets
+            build: cargo test --profile ci --locked --no-run -p aitna-core -p aitna-measure && cargo clippy --locked --workspace --all-targets
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

@@ -1,0 +1,36 @@
+# A twisted stone column on a square plinth. The shaft is one square section,
+# swept up a vertical rail while it gets narrower and turns about the rail.
+candy_column = shape {
+  param shaft_height: distance in 1.5..3.5 = 2.4
+  param base_width: distance in 0.24..0.36 = 0.3
+  param top_width: distance in 0.12..0.22 = 0.18
+  param turn_count: count in <1, 2, 3> = 2
+  param plinth_width: distance in 0.52..0.8 = 0.54
+  param plinth_height: distance in 0.1..0.4 = 0.2
+
+  where top_width < base_width
+  where base_width * sqrt(2) < plinth_width
+
+  let stone: Material = material(
+    base_colour: (0.55, 0.5, 0.42),
+    roughness: 0.85,
+    normal: (texture(pattern: noise, pitch: 0.02, range: (0, 0.8))))
+  let dark_stone: Material = material(
+    base_colour: (0.28, 0.26, 0.23),
+    roughness: 0.9,
+    normal: (texture(pattern: noise, pitch: 0.02, range: (0, 0.8))))
+
+  part plinth = box((-plinth_width / 2, -plinth_width / 2, 0),
+                    (plinth_width / 2, plinth_width / 2, plinth_height)) |> bevel(0.012)
+
+  # The rail starts at the origin, so the base of the shaft is its local origin.
+  let rail: Path = segment((0, 0, 0), (0, 0, shaft_height))
+  part shaft = sweep(quad(base_width),
+                     scale: { s -> 1 - (1 - top_width / base_width) * s },
+                     twist: { s -> tau * turn_count * s }) along rail
+
+  attach shaft to:(planar(normal: (0, 0, 1)) on plinth) at:(0.5, 0.5)
+
+  finish plinth with:dark_stone
+  finish shaft with:stone
+}

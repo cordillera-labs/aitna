@@ -17,7 +17,7 @@
     "strip",
     "tubes"
   ],
-  "pieces": 14,
+  "pieces": 15,
   "rel": "aitna/eval/programs/face_identity_probe.aitna",
   "shape": "face_identity_probe",
   "tier": "mechanism"
