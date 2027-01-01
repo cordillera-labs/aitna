@@ -9673,3 +9673,21 @@ no message. Where one tangent is more than 1.5 times the other, the arc is now a
 stays inside the corner.
 
 `W-CUT-WIDE` still says that the cut folds a face, and there the face stays double (11 of the 1,200 solids).
+
+## AF-523 — a sweep gets thinner at a sharp corner of its rail
+
+**STATUS — OPEN, it waits for a ruling.** A bar of 0.16 × 0.16 around a corner of 90°:
+
+```aitna
+t = shape {
+  part p = sweep(quad(0.16, 0.16), up: (0, 0, 1)) along polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.6, 0)])
+}
+```
+
+The section at the corner lies in the plane between the two directions, but it keeps the size of the profile. In that plane a mitre is longer
+by `1 / cos(θ/2)`, with `θ` the angle of the turn. So at 90° the bar narrows to 71 % of its width, and its volume is 0.0262 and not 0.0307.
+Both kernels do this (`bm_sweep`, `law_sweep`, `_bm_sweep`, `_bm_law_sweep`). The plan of 2026-08-06 (§10.2) reads the behaviour as a mitre,
+and "a `sweep` denotes the region that its profile covers" asks for one.
+
+**Proposed fix.** Stretch the section at a corner by `1 / cos(θ/2)` in the direction of the turn. The factor is 1 on a straight rail, and on a
+sampled curve it differs from 1 by less than the error of the sampling. It changes the look of each sweep along a `polyline` with a sharp corner.

@@ -2692,6 +2692,32 @@ def test_sharp_closed_rail_is_no_fold():
         (PASS if ok else FAIL).append(f"sweep: a thin tube around a closed rail is watertight ({pts})")
 
 
+def test_sweep_covers_its_region():
+    """A coil that runs into itself is one watertight solid, with the overlap counted one time, and a
+    hollow pipe around a closed rail keeps its hole (`_covered`, `_turn_holes`)."""
+    import bmesh
+    from aitna import sweep_law
+    coil = "sweep(point(0.3, 0, 0), twist: { s -> 3 * tau * s }) along segment((0, 0, 0), (0, 0, %s))"
+    ring = math.pi * 0.0016 * math.tau * 0.3
+    for name, src, low, high, walls in (
+            ("a tight coil", f"sweep(disc(0.05)) along ({coil % 0.21})", 0.030, 0.0443, 1),
+            ("a wide coil", f"sweep(disc(0.05)) along ({coil % 0.6})", 0.0440, 0.0452, 1),
+            ("a closed pipe", "sweep(annulus(0.03, 0.05)) along circle(0.3)", 0.99 * ring, ring, 2)):
+        Rnd.clear_scene()
+        objs = Rnd.build(parse(f"t = shape {{ part h = {src} }}"), {})[0]
+        bm = bmesh.new()
+        if objs:
+            bm.from_mesh(objs[0].data)
+        ok = bool(bm.faces) and all(len(e.link_faces) == 2 and e.is_contiguous for e in bm.edges)
+        ok = ok and len(Rz._face_islands(bm)) == walls
+        volume = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if ok and low < volume < high else FAIL).append(
+            f"sweep: {name} is the region that its profile covers (closed {ok}, volume {volume:.5f})")
+    runs = sweep_law.runs({(i, i + 4) for i in range(6)}, 10), sweep_law.runs({(2, 7)}, 10)
+    (PASS if runs == ([(0, 4), (4, 8), (8, 10)], [(0, 7), (7, 10)]) else FAIL).append(f"sweep: the runs of a rail ({runs})")
+
+
 def test_sweep_no_self_intersection():
     # A tube swept around a bend tighter than the profile radius must NOT fold
     # through itself: with naive straight section placement the inner wall crosses
@@ -8183,6 +8209,7 @@ def main():
     test_sweep_frame_no_twist()
     test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
+    test_sweep_covers_its_region()
     test_sweep_no_self_intersection()
     test_sharp_closed_rail_is_no_fold()
     test_planar_csg_dispatch()
