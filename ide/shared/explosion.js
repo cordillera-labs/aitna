@@ -42,7 +42,8 @@ export class Explosion {
   #looks = 0;
 
   /**
-   * `request()` resolves to the bytes of the pieces, or to `{ error }`, and `cancel()` stops it. `restOf(part)` is the
+   * `request(sent)` resolves to the bytes of the pieces, or to `{ error }`, and `cancel()` stops it. A request that waits
+   * before it reads the program calls `sent()` when it reads it: the pieces are then those of the program of that moment. `restOf(part)` is the
    * place where the part rests, as 16 numbers by rows, or nothing for a part that no joint moves. `changed()` says that
    * the next frame differs, for a viewport that draws only then. `lend` is that of `DirectScene`. `name` is the text
    * beside the slider.
@@ -146,15 +147,19 @@ export class Explosion {
   }
 
   async #make() {
-    const breaks = this.#breaks;
-    const rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
-    this.#busy = this.#key;
-    this.#names = null;
+    let breaks, rests;
+    const sent = () => {
+      breaks = this.#breaks;
+      rests = breaks.map((parts) => matrix(this.#restOf(parts[0])));
+      this.#busy = this.#key;
+      this.#names = null;
+    };
+    sent();
     this.#note.textContent = this.value ? BREAKING : "";
     this.#count++;
     let answer;
     try {
-      answer = await this.#request();
+      answer = await this.#request(sent);
       if (!answer.error) answer = { root: (await new GLTFLoader().parseAsync(answer, "")).scene };
     } catch (e) {
       answer = { error: String(e?.message || e) };
