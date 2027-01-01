@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
 use crate::ast::{Block, Expr, ExprKind, NamedTag, Stmt, StmtKind};
-use crate::sem::{const_num, expr_children};
+use crate::fold::const_num;
+use crate::tree::expr_children;
 use crate::token::Span;
 
 /// Layouts that take a list in `of`, and cycle through it copy by copy.
