@@ -1874,6 +1874,23 @@ pub fn open(
     Ok(Build { program: p.program, resolver: p.resolver, params })
 }
 
+/// The `loadout` of the entry shape of a source, in its order. The values of one are values for [`open`].
+pub fn loadouts(
+    src: &str,
+    path: &str,
+    want: Option<&str>,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+) -> Result<Vec<crate::ir::LoadoutRec>, String> {
+    let has = |s: &Stmt| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| matches!(s.kind, StmtKind::Loadout { .. })));
+    if !crate::parser::parse(src).map_err(|e| e.message())?.iter().any(has) {
+        return Ok(Vec::new());
+    }
+    let b = open(src, path, want, "", base_dir, resolver).map_err(|e| e.to_string())?;
+    let (_, body) = crate::ast::pick_shape(&b.program, path, want)?;
+    crate::compile::loadouts_of(body, &b.program, base_dir, &b.resolver)
+}
+
 /// Does a shape of this source have a pick?
 pub fn has_picks(src: &str) -> bool {
     crate::parser::parse(src).is_ok_and(|p| {

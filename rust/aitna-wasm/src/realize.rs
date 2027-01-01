@@ -146,6 +146,15 @@ impl RealizeOut {
         }
     }
 
+    /// Write the name of the loadout into the file (`asset.extras.aitna_loadout`) and into the review.
+    fn say_loadout(&mut self, name: &str) {
+        if let Ok((mut doc, bin)) = pieces_glb::open(&self.glb) {
+            doc["asset"]["extras"] = serde_json::json!({ "aitna_loadout": name });
+            self.glb = container(&doc, bin);
+            self.note("loadout", name.into());
+        }
+    }
+
     /// The text of a refusal: the `error` of the review.
     fn refusal(&self) -> String {
         serde_json::from_str::<serde_json::Value>(&self.review)
@@ -683,11 +692,21 @@ fn realize_envelope(
         !clip_specs.is_empty(),
         warm,
     );
+    if let Some(name) = loadout_of(&ir, params_json) {
+        out.say_loadout(name);
+    }
     out.names = Some(Box::new(draws::Names::of(ir)));
     if details.texture != Level::Standard {
         out.note("texture_detail", details.texture.name().into());
     }
     out
+}
+
+/// The `loadout` whose values are exactly those of this build.
+fn loadout_of<'a>(ir: &'a aitna_core::ir::AssetIR, params_json: &str) -> Option<&'a str> {
+    let values = aitna_core::picks::values_from_json(params_json).ok().filter(|v| !v.is_empty())?;
+    let same = |l: &&aitna_core::ir::LoadoutRec| l.values.len() == values.len() && l.values.iter().all(|(k, v)| values.get(k) == Some(v));
+    ir.loadouts.iter().find(same).map(|l| l.name.as_str())
 }
 
 /// Does a channel of a material in `v` have a pattern or a picture? A plain value is no object.
