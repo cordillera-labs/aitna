@@ -1,4 +1,4 @@
-# The look of the demo pages
+# The look of the demo pages and of the editor
 
 | File | Is |
 |---|---|

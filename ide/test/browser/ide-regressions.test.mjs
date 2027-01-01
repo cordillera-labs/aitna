@@ -413,7 +413,7 @@ test("source and structure panes use the IDE dark scrollbar palette",
     for (const [pane, style] of Object.entries(styles)) {
       assert.equal(style.colorScheme, "dark", `${pane} pane did not request dark controls`);
       assert.equal(style.scrollbarWidth, "thin", `${pane} pane scrollbar is not theme-sized`);
-      assert.match(style.scrollbarColor, /rgb\(38, 50, 66\).*rgb\(11, 14, 19\)/,
+      assert.match(style.scrollbarColor, /rgb\(43, 52, 58\).*rgb\(11, 14, 16\)/,
         `${pane} pane uses ${style.scrollbarColor}`);
     }
   });
