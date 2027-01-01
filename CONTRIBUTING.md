@@ -357,6 +357,8 @@ A comparison of the kernels cannot find a defect that both have, so
 - **Built model** (`generative_mesh_laws.py`, Rust only). After each operator that has a
   selector, a direction or a side, a motion, a mirror and a scale of the result move the
   geometry and the paint, and the operator did something.
+- **Cuts** (`generative_mesh_laws.py`, Rust only). A bevel or a round of two random bodies leaves no
+  face that lies back on the next one and stays in the box of its solid, or the review says so.
 - **Fields** (`generative_field_laws.py`). `∪`, `∩` and `∖` are `min` and `max` of the exact
   distances, a blend contains the union, and the textures obey the laws of a ring in both
   kernels. After a change to a boolean, a blend, an `offset` or a `weld` in `realize.py`, run the
