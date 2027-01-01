@@ -6854,14 +6854,15 @@ of the ellipse, and its origin was up to 4.3 mm away on a rail of 2 m by 4 m. Mo
 
 **Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
 
-**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+**STATUS — FIXED 2027-01-01.** A `Sweep` carries the exact directions of its rail at the two ends, `start` and `end`
+(`frame_law.curve_ends`), and each end section is normal to one. The text below is the report. `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
 arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
 0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
 tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
 
-**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
-each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
-EXTENT is exact; its interior sampler still walks the polyline").
+**What stays.** A section inside the rail takes the direction between its two neighbours. On an arc that is the exact
+tangent. Where a short step meets a long one it is not (TECH_DEBT, "A chart's EXTENT is exact; its interior sampler still
+walks the polyline"). A sweep along `edges` of a solid reads the facets of the mesh, so its ends keep the lean.
 
 ## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
 
