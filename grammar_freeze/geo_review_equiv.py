@@ -547,13 +547,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
         'twisted-panel',
 }
 
-# `inlaid_table`: the wood and the line of two apron halves. A row names a host with all its parts, so one
-# pair of parts changes four rows.
-for _k in range(4):
-    _w0, _w1, _l0, _l1 = (f"apron__{_k}__halves__{h}__{p}" for p in ("wood", "line") for h in (0, 1))
-    for _row in ((_l0, _w0), (_l0, _w0, _l1, _w1), (_l0, _w0, _l1), (_l1, _w1)):
-        _KNOWN_ANIMATION_ONLY[('aitna/gallery/inlaid_table.aitna', 'I-LOOSE', _row)] = 'mesh-resolution'
-
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
 # different question, not a superset of verdicts: `W-FLOAT` reads the intensive
 # relation pass from `animation` up, so a pin fitted at `standard` need not
