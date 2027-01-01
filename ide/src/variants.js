@@ -5,6 +5,7 @@
 import {
   canRandomizeVariant, describeVariant, displayNumber, finite, hueColour, hueStrip, isHue, owns,
 } from "../shared/params.js";
+import { loadoutBar, loadoutsOf } from "../shared/loadouts.js";
 import { slideTrack } from "../shared/slide.js";
 import { keepPickFocus, pickControl } from "./picks/control.js";
 
@@ -188,6 +189,16 @@ export function renderVariants(container, params, overrides, callbacks, options 
     "Explore and randomize parameters. Use LOCK IN to save preview values as source defaults."));
 
   if (options.frozen) container.append(element("p", "variant-frozen", options.frozen));
+
+  const loadouts = loadoutsOf(options.asset, params);
+  if (loadouts.length) {
+    const bar = loadoutBar(loadouts, params, callbacks.onLoadout);
+    bar.last(options.lastLoadout);
+    bar.show(overrides);
+    for (const button of bar.el.children) button.disabled = busy;
+    container.append(bar.el);
+    callbacks.onLoadoutShown?.(bar);
+  }
 
   const commitArea = element("div", "variant-commit-area");
   const status = element("p", pendingCount ? "variant-pending-note" : "variant-saved-note",

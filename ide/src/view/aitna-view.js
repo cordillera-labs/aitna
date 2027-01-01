@@ -27,6 +27,7 @@
  *   pieces    the GLB of the pieces of each `break` of the model, plain or with gzip. The element then
  *             shows a slider that pulls them apart.
  *   apart     how far the pieces are apart at the start, 0 to 1.
+ *   loadout   the name of a `loadout` of the program: the model starts with its values, and not with the defaults.
  *   first     "name,name,…": the controls to show at once. A button shows the others. With no
  *             names, all the controls show.
  *   still     do not move before the reader asks. `prefers-reduced-motion` does the same.
@@ -267,7 +268,7 @@ class AitnaView extends HTMLElement {
     let took = "";                         // the time until the first new picture
     const build = (asset) => {
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
-        seeds: asset.seeds,
+        seeds: asset.seeds, asset,
         first: words("first"), labels,
         onChange: (values, name) => {
           if (byHand && poses.length && !name && !Object.keys(values).length) this.#byHand = false;      // Reset
@@ -281,6 +282,8 @@ class AitnaView extends HTMLElement {
       });
       // A model with nothing to choose takes the whole width.
       if (!this.#panel.count) { box.hidden = true; this.$(".layout").classList.add("alone"); }
+      const start = this.getAttribute("loadout");
+      if (start && !this.#panel.loadout(start)) console.warn(`aitna-view: no loadout ${start}`);
     };
     const file = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
     this.#live = new LiveModel({
