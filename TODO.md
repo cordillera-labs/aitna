@@ -41,7 +41,7 @@ REPAIRS in our own examples, each one a true contact that the new poses show: th
 with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
 touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
 through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
-and 1 of `banked_racetrack` stand on one spot, and each lens slides through its solid cap. `escape_pod_hatch` turns the hatch with the bolts
+and 1 of `banked_racetrack` stand on one spot, because `gap:` on a swept ribbon does not give its distance (AF-499). `escape_pod_hatch` turns the hatch with the bolts
 out (0.017): the machine never does that, so it needs an interlock and no other shape.
 
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)

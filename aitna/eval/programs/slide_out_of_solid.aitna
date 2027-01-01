@@ -1,0 +1,18 @@
+# Two pistons that start inside a block and rise out of it. `solid` has no bore, so the piston
+# comes out through the metal: W-CLASH, although the parts overlap at rest already (AF-498).
+# `bored` has one, and there the motion is clear.
+let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 0.8, roughness: 0.35)
+
+slide_out_of_solid = shape {
+  param out: ratio in 0..1 = 0
+  let block: Solid = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2))
+  let piston: Solid = box((-0.06, -0.06, 0.02), (0.06, 0.06, 0.18))
+  part solid = block |> move((-0.2, 0, 0))
+  part bored = (block ∖ box((-0.062, -0.062, 0.018), (0.062, 0.062, 0.3))) |> move((0.2, 0, 0))
+  part stuck = piston |> move((-0.2, 0, 0))
+  part free = piston |> move((0.2, 0, 0))
+  joint rise_stuck = slide stuck to: (segment((-0.2, 0, 0), (-0.2, 0, 0.25))) -> s = out
+  joint rise_free = slide free to: (segment((0.2, 0, 0), (0.2, 0, 0.25))) -> s = out
+  finish all with: steel
+  animate out pingpong period: 2
+}
