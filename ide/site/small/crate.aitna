@@ -1,0 +1,18 @@
+# A small crate that breaks: paint outside and oak inside, and a stencil on one side. For `pages.test.mjs`.
+let green: Vec3 = (0.02, 0.085, 0.06)
+let navy: Vec3 = (0.02, 0.05, 0.14)
+let red_lead: Vec3 = (0.24, 0.028, 0.014)
+let oak: Material = material(base_colour: (0.5, 0.3, 0.14), roughness: 0.6, density: 700)
+let marks: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIElEQVR42mNgGAUY4N6ls//x4SFmAD4x+hgwRANxBAIAumTREQElAOAAAAAASUVORK5CYII="
+
+crate = shape {
+  param pieces: count in 6..24 = 8
+  param cracks: index in 0..50 = 4
+  param paint: Vec3 in <green, navy, red_lead> = green
+  part walls = cube(0.4) ∖ cube(0.34)
+  surface front = planar(normal: (0, 1, 0)) on walls
+  surface stencil = quad(0.2, 0.2) on front @ (50%, 50%)
+  finish walls with: material(base_colour: paint, roughness: 0.5) inside: oak
+  finish stencil with: texture(image: marks)
+  break all with: fracture(count: pieces, seed: cracks)
+}

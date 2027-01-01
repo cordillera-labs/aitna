@@ -23,7 +23,7 @@ Contributions are licensed under the project's dual `MIT OR Apache-2.0` terms
 
 | Your change | Run | CI |
 |---|---|---|
-| a model in `aitna/gallery/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI. No golden, no bake, no gate. | `models.yml` |
+| a model in `aitna/gallery/` or `aitna/environments/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI, and `cargo test --release -p aitna-cli --test models NAME::` in `rust/`. No golden, no bake, no gate. | `models.yml` |
 | the compiler: `rust/`, `aitna/*.py`, `aitna/bpy/`, `aitna/eval/programs/`, the spec | the Python gate, the Rust tests, and the gates of the fixed set below | `gates.yml`, `release-cli-deb.yml`, `blender.yml` |
 | nothing: each day, on `main` | every program and model in every gate | `conformance-daily.yml` |
 
@@ -37,6 +37,9 @@ gh workflow run conformance-daily.yml --ref BRANCH      # the full run on a bran
 python3 grammar_freeze/daily.py run --store /tmp/store --out /tmp/verdict.json   # the same on your machine: hours
                                                                                 # with an empty store
 ```
+
+A test of ONE model goes to `rust/aitna-cli/tests/models`, and only the daily run and a change of that model run it. A test of the
+compiler uses a small program of its own, and no showcase model.
 
 A release needs a green daily run on its tree. `release-cli-deb.yml` stops without one and prints the command that starts it.
 
@@ -388,7 +391,7 @@ change to the evaluator, a material, a pattern or a joint, also run every exampl
 cd rust && cargo test -p aitna-wasm --release --test slider_link -- --ignored --nocapture
 ```
 
-It takes about two minutes after the build. A failure names the slider values and the first number that
+The daily run does this too. It takes about ten minutes after the build. A failure names the slider values and the first number that
 differs. Do not loosen the tolerance: make `link.rs` refuse the operation, or teach it.
 
 `ide/shared/slider-link.mjs` is the twin of `Program::eval`. After a change to an operation, run

@@ -1,4 +1,4 @@
-name: Aitna nightly, new seeds and the racetrack
+name: Aitna nightly, new seeds
 
 # A red run on `main` opens or updates one issue, and a green run closes it.
 
@@ -52,28 +52,8 @@ jobs:
           path: seeds.txt
           retention-days: 30
 
-  # Two tests of aitna/environments/speedway.aitna, which no corpus gate reads. The pull request
-  # jobs do not run them: a debug build skips the first, and the second is always `ignore`.
-  # On a machine with 4 cores both take about 8 minutes after the build.
-  racetrack:
-    name: Racetrack, wheels on the road and equal kernels
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust
-      - name: Wheels on the road, and the wires of both kernels
-        working-directory: rust
-        run: cargo test --locked --release -p aitna-cli --test speedway -- --include-ignored --test-threads=1
-
   report:
-    needs: [new-seeds, racetrack]
+    needs: [new-seeds]
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -94,11 +74,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SEEDS: ${{ needs.new-seeds.result }}
-          RACETRACK: ${{ needs.racetrack.result }}
         run: |
-          result=failure
-          if [ "$SEEDS" = success ] && [ "$RACETRACK" = success ]; then result=success; fi
-          { printf 'New seeds: %s. Racetrack: %s.\n\n```\n' "$SEEDS" "$RACETRACK"
+          { printf 'New seeds: %s.\n\n```\n' "$SEEDS"
             tail -c 45000 seeds.txt 2>/dev/null || echo 'The run of the seeds has no output.'
             printf '\n```\n'; } > report.md
-          python3 tools/ci/conformance_runs.py issue "$result" report.md generative-nightly.yml
+          python3 tools/ci/conformance_runs.py issue "$SEEDS" report.md generative-nightly.yml

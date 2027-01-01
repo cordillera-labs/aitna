@@ -61,11 +61,14 @@ const HEAVY_COPY: usize = 32 << 10;
 pub(super) struct Names {
     parts: HashMap<String, NamePath>,
     materials: BTreeSet<String>,
+    /// Does the program have a `break`?
+    breaks: bool,
 }
 
 impl Names {
     pub(super) fn of(ir: aitna_core::ir::AssetIR) -> Names {
         Names {
+            breaks: !ir.breaks.is_empty(),
             parts: ir.parts.into_iter().map(|p| (p.id, p.names)).collect(),
             materials: ir.material_names,
         }
@@ -73,6 +76,11 @@ impl Names {
 }
 
 impl RealizeOut {
+    /// Can the program have a file of pieces? A caller that makes one compiles the program again.
+    pub fn breaks(&self) -> bool {
+        self.names.as_ref().is_none_or(|n| n.breaks)
+    }
+
     /// The GLB with fewer draws. The program is not compiled again.
     pub fn merged(&self, level: MergeLevel) -> Result<MergedGlb, String> {
         let names = self

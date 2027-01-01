@@ -52,7 +52,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.133593,
+      "depth": 0.116291,
       "parts": [
         "jib_boom",
         "spreader_side_b"
@@ -62,9 +62,29 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.133593,
+      "depth": 0.116291,
       "parts": [
         "jib_boom",
+        "spreader_side_c"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.1,
+      "parts": [
+        "machine_room",
+        "spreader_side_a"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.324041,
+      "parts": [
+        "machine_room",
         "spreader_side_c"
       ],
       "rest": 0.0,
@@ -122,7 +142,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.300246,
+      "depth": 0.185594,
       "parts": [
         "spreader_body",
         "tower_column"
@@ -132,7 +152,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0598297,
+      "depth": 0.0599999,
       "parts": [
         "spreader_body",
         "twistlock_bl"
@@ -142,7 +162,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0598297,
+      "depth": 0.0599999,
       "parts": [
         "spreader_body",
         "twistlock_br"
@@ -152,7 +172,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0598297,
+      "depth": 0.0599999,
       "parts": [
         "spreader_body",
         "twistlock_fl"
@@ -162,7 +182,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0598297,
+      "depth": 0.0599999,
       "parts": [
         "spreader_body",
         "twistlock_fr"
@@ -172,7 +192,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.027651,
+      "depth": 0.016164,
       "parts": [
         "spreader_side_a",
         "tower_column"
@@ -192,7 +212,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0607061,
+      "depth": 0.0749998,
       "parts": [
         "spreader_side_c",
         "tie_front"
@@ -202,7 +222,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.300246,
+      "depth": 0.220091,
       "parts": [
         "spreader_side_c",
         "tower_column"

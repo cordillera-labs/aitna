@@ -258,9 +258,9 @@ inlaid_table = shape {
   part frame_band = place(ring(count: 4, radius: 0)) of { map(count: 4) of { i: index -> crossband(inside: m + 0.02 * k + 0.0001, r: r - 0.0012, from_a: i * tau / 16, wide: tau / 16) } } |> move(on_top)
   # a slim gilt moulding: one profile round the edge, `x` in and `y` up, with a small bead, a flat and a large bead
   fn bead(y: Scalar, big: Scalar, a: Angle): Vec = (-0.0002 - big * cos(a), y + big * sin(a), 0)
-  part moulding = sweep(polygon([(0.0016, -0.0125, 0), bead(-0.0112, 0.0013, -90°), bead(-0.0112, 0.0013, -45°), bead(-0.0112, 0.0013, 0°), bead(-0.0112, 0.0013, 45°),
+  part moulding = sweep(polygon([(0.0018, -0.0125, 0), bead(-0.0112, 0.0013, -90°), bead(-0.0112, 0.0013, -45°), bead(-0.0112, 0.0013, 0°), bead(-0.0112, 0.0013, 45°),
     (0, -0.0098, 0), (0, -0.0061, 0), bead(-0.0032, 0.0026, -65°), bead(-0.0032, 0.0026, -40°), bead(-0.0032, 0.0026, -15°), bead(-0.0032, 0.0026, 15°), bead(-0.0032, 0.0026, 40°),
-    bead(-0.0032, 0.0026, 65°), (0, -0.0003, 0), (0, 0.0022, 0), (0.0016, 0.0022, 0)])) along (edge(r + 0.0008)) |> move(on_top)
+    bead(-0.0032, 0.0026, 65°), (0, -0.0003, 0), (0, 0.0022, 0), (0.0018, 0.0022, 0)])) along (edge(r + 0.0008)) |> move(on_top)
   part apron = place(ring(count: 4, radius: 0)) of { side(r: r - 0.012, z0: under - 0.085, z1: under, x: r + 0.022, curve: curve) }
   part legs = place(ring(count: 4, radius: 0, start: pi / 4)) of { leg(x: r + 0.022, top: under, curve: curve, wood: inlay) }
   finish core with: walnut(frame(origin: (0.2, 0.1, 0), normal: (1, 0.1, 0.05)))

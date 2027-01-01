@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "cap",
+    "foot",
+    "tank"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/baked_paint_probe.aitna",
+  "shape": "baked_paint_probe",
+  "tier": "mechanism"
+}
