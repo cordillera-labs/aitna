@@ -168,7 +168,7 @@ pub mod timings;
 pub mod token;
 pub mod types;
 pub mod units;
-pub mod vecnorm;
+pub use aitna_measure::norm as vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};

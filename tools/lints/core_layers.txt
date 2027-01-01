@@ -6,7 +6,7 @@
 # To repair an entry, move the item that the path needs into a module that both can use, and delete the line. An entry that
 # is not needed any more is an error. A new entry needs a reason that says what must move.
 
-layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types vecnorm
+layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
 layer syntax: ast checker depth easing level lexer outline parser probe signatures signcall suppress units vocab
 layer numbers: exactnum mat4 tape wire6
 layer form: curve detail exact2d geo geom pathmath rigmath shape_motion

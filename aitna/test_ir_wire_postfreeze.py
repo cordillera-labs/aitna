@@ -936,6 +936,12 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
         "clip_probe",
     ),
+    # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
+    (
+        "aitna/eval/programs/length_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__length_probe.aitna",
+        "length_probe",
+    ),
 ]
 
 

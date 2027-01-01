@@ -1905,6 +1905,11 @@ class Env:
             return XTup.of(("segment", a, b), (xa, xb))
         return ("segment", a, b)
 
+    def _call_length(self, n: A.Call):
+        """`length(<path>)`: the exact arc length (op-sem §3.7.1), an INEXACT number."""
+        v = _seg_path(self.eval(n.pos[0]))
+        return _chart.path_or_edge_length(self, v)
+
     def _call_path(self, n: A.Call):
         """`path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is a
         rotation line, a path a translation domain. pivot±dir/2 reconstruct the

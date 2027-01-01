@@ -367,7 +367,7 @@ fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
     ch
 }
 
-fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
+pub(crate) fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
     params.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
