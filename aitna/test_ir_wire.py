@@ -280,7 +280,7 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The wire is 9.0 (the rail and the faces of a copy). A 9.0 reader refuses a 3.x to 8.x wire at
+    """The wire is 9.0 (the rail and the faces of a copy, the fields of `Sweep`). A 9.0 reader refuses a 3.x to 8.x wire at
     the header and names the migration."""
     fails = 0
     if (ir.IR_MAJOR, ir.IR_MINOR) != (9, 0):
@@ -331,7 +331,7 @@ MIGRATION_6_FIXTURES = MIGRATION_5_FIXTURES
 # The 7.x → 8.0 MIGRATION fixtures, in the same way: 8.0 only added to the patterns.
 MIGRATION_7 = os.path.join(HERE, "golden", "ir_wire_7x_fixtures")
 # The 8.x → 9.0 MIGRATION fixtures, in the same way: no copy in them has a `travel` joint or a
-# finish on its faces.
+# finish on its faces, and no sweep in them has a law.
 MIGRATION_8 = os.path.join(HERE, "golden", "ir_wire_8x_fixtures")
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),

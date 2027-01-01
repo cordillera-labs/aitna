@@ -211,7 +211,7 @@ SIGNATURES = {
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
-    "planar": _sig("", "normal facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
+    "planar": _sig("", "normal", "on", form="`planar(normal: (0, 0, 1)) on s`"),
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
@@ -231,7 +231,7 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
+    "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
@@ -271,7 +271,7 @@ SIGNATURES = {
     "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`", d="gap"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
-    "mirror": _sig("axis?", "normal at by", "of", "of",
+    "mirror": _sig("axis?", "normal at", "of", "of",
                    form="`mirror(axis: x) of { … }`", either="axis|normal", d="at"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
@@ -396,6 +396,8 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("planar", "facing"): "`normal:` says which face: write `planar(normal: (0, 0, 1)) on s`",
+    ("mirror", "by"): "it copies its part one time: write `mirror(axis: x) of { … }`",
     ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
@@ -856,12 +858,12 @@ CODES = {
         I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
         I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
         N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
-        W-ALTERNATE W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
+        W-ALTERNATE W-ANIM-DEAD W-ANIM-JUMP W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
-        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
+        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
         E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
-        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
         W-ZFIGHT""".split(),
     "animation": """
         I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
@@ -1011,6 +1013,21 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
         got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
         return f"`{head}` takes {sig.form} (got {got})"
     return None
+
+
+SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `smoothstep(x, lo, hi)`; here "
+                    "the value is a literal and a bound is not (a shader puts the edges first)")
+
+
+SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "
+            "follows it")
+
+
+def rail_fn_error(name):
+    """What `scale:` and `twist:` of a `sweep` take."""
+    gives = "a factor, or a pair for X and Y" if name == "scale" else "an angle"
+    return (f"`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives "
+            f"{gives}: `{name}: {{ s -> … }}`")
 
 
 # the heads that take ONE list or its values one by one
@@ -1283,10 +1300,27 @@ def arg_sort_error(kind, name, param, ann, sort):
 CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
                "`clip wave = { animate swing once period: 2 }`")
 
+SEQUENCE_SYNTAX = ("a sequence is `sequence NAME = [ … ]`, a list of clips that play one after the other. A step is the "
+                   "name of a clip or a block of `animate` lines: `sequence grab = [close, { animate arm once period: 1 }]`")
+
+
+def step_name(k, sequence):
+    """The clip of the lines of step `k` (from 1) of `sequence`, when the step has no name. The name of
+    a clip has no space, so the two are never mixed up."""
+    return f"step {k} of {sequence}"
+
+
+def clip_words(clip):
+    """A clip in a message: "the clip `lift`", or "step 2 of `extend`"."""
+    head, of, sequence = clip.rpartition(" of ")
+    return f"{head}{of}`{sequence}`" if of else f"the clip `{clip}`"
+
+
 # The other words that an author can write for a `rangeset`. `WORD NAME = [` is no statement.
 RANGESET_WORDS = ("poses", "motion", "mode", "moveset")
 RANGESET_SYNTAX = ("`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is `lift`, `lift over 0..1` "
                 "or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`")
+
 
 def axis_of_instance(part, axis):
     """An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`."""
@@ -1301,11 +1335,37 @@ CLIP_NAMES = ("loop", "once", "material", "material_once")
 
 def clip_name_error(name):
     return (f"the name `{name}` belongs to the motion outside each clip in the exported file. Give "
-            f"this clip another name")
+            f"it another name")
 
 
 def clip_again(name):
     return f"two clips have the name `{name}`. Put their lines in one block, or rename one of them"
+
+
+def sequence_again(name):
+    return f"a clip or a sequence of this shape has the name `{name}` already. Give this one another name"
+
+
+def sequence_in_sequence(name):
+    return f"`{name}` is a sequence, and a step is a clip. Write the clips of `{name}` in this list"
+
+
+def no_clip(name, clips):
+    """A step names no clip of the shape."""
+    have = f" The clips are {', '.join(f'`{c}`' for c in clips)}" if clips else ""
+    return f"no clip of this shape has the name `{name}`.{have}"
+
+
+def step_without_end(clip):
+    return (f"{clip_words(clip)} repeats, so it has no end and the next step never starts. Write `once` on the line "
+            f"that ends the step")
+
+
+def sequence_jump(sequence, channel, k0, held, k, start):
+    """W-ANIM-JUMP: step `k` starts `channel` at another value than step `k0` left it at."""
+    return (f"in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held:g}, and step {k} starts it at "
+            f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}. To keep the "
+            f"jump, write `# aitna-ignore: W-ANIM-JUMP` on the line of step {k}")
 
 
 def rangeset_again(name):
@@ -1354,7 +1414,7 @@ RANGESET_OVER, RANGESET_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a n
 
 def clip_and_outside(name, clip, other, what):
     """A line of a clip, and a line outside each clip that moves the same thing."""
-    return (f"animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside "
+    return (f"animate '{name}' in {clip_words(clip)} moves {what}, and the line `animate {other}` outside "
             f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
             f"motions. Put that line in each clip that needs it, or remove it")
 

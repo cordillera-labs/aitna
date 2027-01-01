@@ -29,6 +29,7 @@ use std::path::Path;
 use crate::anim::{Bucket, Channel};
 use crate::ast::Stmt;
 use crate::compile::Params;
+use crate::frame_reads::Read;
 use crate::ir::{AssetIR, JointNode};
 
 use super::Tier;
@@ -123,6 +124,12 @@ impl Motion<'_> {
     /// Every `animate` channel of the asset, resolved.
     pub(super) fn channels(&self, ir: &AssetIR) -> Vec<Channel> {
         crate::anim::resolved_channels(self.body, self.program, self.base_dir, self.resolver, ir)
+    }
+
+    /// The reads of the frame law at other values of the params named in `values`.
+    pub(super) fn frame_reads(&self, values: &[(&str, f64)]) -> Result<Vec<Read>, String> {
+        let (built, reads) = crate::frame_reads::collect(|| self.compile(values));
+        built.map(|_| reads)
     }
 
     /// The program at other values of the params named in `values`.

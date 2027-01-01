@@ -26,7 +26,7 @@
     "turret__barrel",
     "turret__cradle"
   ],
-  "pieces": 2,
+  "pieces": 3,
   "rel": "aitna/eval/programs/frigate.aitna",
   "shape": "frigate",
   "tier": "animation"

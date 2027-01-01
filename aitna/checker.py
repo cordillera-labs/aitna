@@ -22,6 +22,7 @@ from . import texdecode as _texdecode
 from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
+from . import rigmath as _rigmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -207,6 +208,9 @@ def _ran(places, ran) -> bool:
     return bool(places) and all(p in ran for p in places)
 
 
+_NEAR = 20      # lines between a comment and the row that it can mean; `suppress.rs::NEAR` is the twin
+
+
 def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
     """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
     holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
@@ -234,7 +238,11 @@ def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
                 continue
             else:
                 where = "in this file" if d.target is None else f"on line {d.target}"
-                why = f"there is no `{code}` {where}. Remove the code from the comment"
+                near = min((ln for c, ln in rows if c == code and d.target and ln and not sup.covers(code, ln)
+                            and abs(ln - d.target) <= _NEAR), key=lambda ln: (abs(ln - d.target), -ln), default=None)
+                fix = (f"The nearest one is on line {near}: put the comment there" if near
+                       else "Remove the code from the comment")
+                why = f"there is no `{code}` {where}. {fix}"
             out.append((d, f"this ignore matches nothing: {why}" if why else
                         f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
     return out
@@ -1581,7 +1589,6 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_travel_seg(sd)
-        self.check_seat_turn(sd)
         self.check_style(sd)
         self._dof_only = {}
         self.pop()
@@ -3257,6 +3264,8 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.SequenceStmt):
+            pass                                     # `check_clips`
         elif isinstance(st, A.RangesetStmt):
             self.check_rangeset(st)
         elif isinstance(st, A.JointStmt):
@@ -3720,14 +3729,25 @@ class Checker:
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
-            if not st.clip:
+            if not st.clip or " " in st.clip:       # a step with no name (`vocab.step_name`)
                 continue
             at = A.Name(*st.clip_at, id=st.clip)
             if st.clip in vocab.CLIP_NAMES:
                 self.err("E-NAME", vocab.clip_name_error(st.clip), at)
             if first.setdefault(st.clip, st.clip_at) != st.clip_at:
                 self.err("E-NAME", vocab.clip_again(st.clip), at)
-        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        sequences = [s for s in sd.body if isinstance(s, A.SequenceStmt)]
+        taken = set(first)
+        for s in sequences:
+            if s.name in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(s.name), s)
+            if s.name in taken:
+                self.err("E-NAME", vocab.sequence_again(s.name), s)
+            taken.add(s.name)
+        for s in sequences:
+            self._check_steps(sd, s, lines, {q.name for q in sequences})
+        inside = first or sequences
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if inside else []
         for st in lines:
             moved = self._moved_by(sd, st.name) if st.clip and outside else {}
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
@@ -3735,13 +3755,15 @@ class Checker:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
 
     def check_one_motion(self, sd: A.ShapeDef):
-        """E-ANIM for two lines of one clip, or outside the clips, that give one joint two motions.
-        Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        """E-ANIM for two lines of one clip, of one sequence, or outside the clips, that give one joint
+        two motions. Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        sequences = [s.steps for s in sd.body if isinstance(s, A.SequenceStmt)]
         rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
         for i, (st, moved) in enumerate(rows):
             for other, its in rows[:i]:
                 what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
-                if what is None or other.clip != st.clip:
+                if what is None or other.clip != st.clip and not any(
+                        other.clip in s and st.clip in s for s in sequences):
                     continue
                 params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
                 if params[0] != params[1]:
@@ -3751,6 +3773,61 @@ class Checker:
                 if all(params) and not st.clip and once[0] != once[1]:
                     self.err("E-ANIM", vocab.once_and_loop(st.name, other.name, what), st)
                     break
+
+    def _check_steps(self, sd: A.ShapeDef, seq: A.SequenceStmt, lines, sequences):
+        """Each step of a sequence is a clip that ends, and no joint jumps from one step to the next
+        one that moves it (W-ANIM-JUMP)."""
+        params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        held = {}                       # the channel: its value now, and the step that gave it
+        for k, (step, pos) in enumerate(zip(seq.steps, seq.steps_at), 1):
+            at = A.Name(*pos, id=step)
+            own = [s for s in lines if s.clip == step]
+            if not own:
+                clips = list(dict.fromkeys(s.clip for s in lines if s.clip and " " not in s.clip))
+                nested = step in sequences
+                self.err("E-ANIM" if nested else "E-NAME", vocab.sequence_in_sequence(step) if nested
+                         else vocab.no_clip(step, clips), at)
+                continue
+            if all(self._effective_anim_mode(sd, s) != "once" for s in own):
+                self.err("E-ANIM", vocab.step_without_end(step), at)
+                continue
+            times = [s for s in own if self._effective_anim_mode(sd, s) == "once"]
+            ends = [self._cycle_of(s) for s in times]
+            last = None if None in ends else max(ends)
+            for s in own:
+                name = self._channel(sd, s.name, params, joints)
+                start, end = self._line_ends(sd, s, last)
+                now = held.get(name)
+                if now is not None and None not in (now[0], start) and abs(now[0] - start) > 1e-6:
+                    self.err("W-ANIM-JUMP", vocab.sequence_jump(seq.name, name, now[1], now[0], k, start), at)
+                held[name] = (end, k)
+
+    def _cycle_of(self, st: A.AnimateStmt):
+        """The seconds of one cycle of a line in a clip that plays one time, or None: not constant."""
+        if st.period is not None:
+            return self._const(st.period)
+        if st.rate is not None:
+            r = self._const(st.rate)
+            return 1.0 / r if r else None
+        return _rigmath.DEFAULT_PERIOD
+
+    def _line_ends(self, sd: A.ShapeDef, st: A.AnimateStmt, last):
+        """`(first, last)` value of a line in a clip of `last` seconds. A value that is not constant is
+        None, and so are both for an `ease:` that can start or end between the two."""
+        e = st.ease
+        if not (e is None or isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)
+                and e.name in ("in", "out", "inOut")):
+            return None, None
+        dom = self._range_bounds(st.domain) if st.domain is not None else self._channel_domain(st.name)
+        lo, hi = dom if dom is not None else (None, None)
+        mode, cycle = self._effective_anim_mode(sd, st), self._cycle_of(st)
+        if mode == "once":
+            return lo, hi
+        laps = last / cycle if last and cycle else None
+        if laps is None or abs(laps - round(laps)) > 1e-9:
+            return lo, None
+        return lo, lo if mode == "pingpong" else hi
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
@@ -3794,6 +3871,29 @@ class Checker:
                      f"multi-axis motion drive JOINTS (hinge/slide about anchors): "
                      f"the rig animates them all at once, in each target.",
                      late)
+
+    def _check_rail_fn(self, name, node):
+        """`scale:` or `twist:` of a `sweep`: a function of the position on the rail."""
+        if isinstance(node, A.Closure):
+            if len(node.params) != 1:
+                self.err("E-ARG", vocab.rail_fn_error(name), node)
+                return
+            self._closure_elem_override[id(node)] = T(RATIO)
+            t, body = self.infer(node), node.body
+            while isinstance(body, A.Block):
+                body = body.result
+        else:
+            words = _easing.ease_position_words(node)
+            prev, self._ease_words = self._ease_words, {id(w) for w in words}
+            try:
+                t, body = self.infer(node), node
+            finally:
+                self._ease_words = prev
+        pair = name == "scale" and t.sort == VEC \
+            and not (isinstance(body, A.VecLit) and len(body.items) != 2)
+        if not (pair or t.sort in NUMERIC or t.sort == "Any"
+                or t.sort == EASE and not isinstance(node, A.Closure)):
+            self.err("E-SORT", f"{vocab.rail_fn_error(name)}; got {t.sort}", node)
 
     def _infer_lone_list(self, e, h):
         """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
@@ -4133,40 +4233,6 @@ class Checker:
                      f"and the pieces articulate (belt-cleat idiom). Sharp "
                      f"corners (end rollers) are wrap points and don't count — "
                      f"rigid pieces pivot there legitimately.", st)
-
-    def check_seat_turn(self, sd: A.ShapeDef):
-        """W-SEAT-TURN — a joint seats its part on a `pivot`/`frame` that has no `up:`, and
-        the default turns the part by a quarter turn (AF-138). A bare joint to a Frame is a
-        mount: the part takes the axes of the frame. With the normal +Z the author expects no
-        turn, but the default `up` is +X, so the +X of the part points to -Y. Not fired where
-        no seat is made (`on`, `by:`, `travel`, one axis of a frame) or for another normal,
-        where a turn is the purpose."""
-        fold = self._scalar_folder(sd)
-        lets = {st.name: st.expr
-                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
-        for st in sd.body:
-            if not isinstance(st, A.JointStmt) or st.jkind == "travel" \
-                    or st.on is not None or st.by is not None:
-                continue
-            f, seen = st.to, set()
-            while isinstance(f, A.Name) and f.id in lets and f.id not in seen:
-                seen.add(f.id)
-                f = lets[f.id]
-            if not isinstance(f, A.Call) or f.head not in ("pivot", "frame") \
-                    or "up" in f.named or f.clause_expr:
-                continue
-            n = f.named.get("about") if f.head == "pivot" else None
-            n = n if n is not None else f.named.get("normal")
-            v = (0.0, 0.0, 1.0) if n is None and f.head == "pivot" \
-                else self._fold_v3(fold, n)
-            if v is None or v[0] != 0.0 or v[1] != 0.0 or v[2] <= 0.0:
-                continue
-            self.err("W-SEAT-TURN",
-                     f"joint '{st.name}' seats its part on a `{f.head}` with no `up:`. The "
-                     "default turns the part by -90° about +Z: its +X points to -Y. To keep the "
-                     "part as it is built, write `frame(origin: …, normal: (0, 0, 1), "
-                     "up: (0, 1, 0))`, or turn about a line, `to: axis(…)`. To keep the turn, "
-                     "write `up: (1, 0, 0)`", st)
 
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
@@ -5173,6 +5239,9 @@ class Checker:
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:       # 90°, 0.25◌
+            x = self._const(n.operand)
+            return None if x is None else x * (_math.pi / 180 if n.op == "°" else 2 * _math.pi)
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             a, b = self._const(n.left), self._const(n.right)
             if a is None or b is None:
@@ -7708,8 +7777,14 @@ class Checker:
     def _inf_ease_map(self, e: A.Call) -> T:
         """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
         scalar map lifted over time (opsem §9). The caller already inferred
-        `e`. `lo` and `hi` are numbers; `smoothstep` with literal `lo == hi` is
-        E-ARG, as for a texture. The Rust twin is `sem.rs::infer_ease_map`."""
+        `e`. The Rust twin is `sem.rs::infer_ease_map`."""
+        self._inf_scalar_map(e)
+        return T(EASE)
+
+    def _inf_scalar_map(self, e: A.Call):
+        """The bounds of `remap | clamp | smoothstep` of an Ease or of a number. They are
+        numbers; `smoothstep` with literal `lo == hi` is E-ARG, as for a texture. So is the
+        order of a shader, `smoothstep(0, 0.1, x)`: with three numbers no sort shows it."""
         h = e.head
         for v in e.pos[1:3]:
             vt = self.infer(v)
@@ -7727,7 +7802,9 @@ class Checker:
                 and lit(e.pos[1]) == lit(e.pos[2])):
             self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
                      "has no ramp", e)
-        return T(EASE)
+        elif h == "smoothstep" and lit(e.pos[0]) is not None \
+                and any(lit(v) is None for v in e.pos[1:3]):
+            self.err("E-ARG", vocab.SMOOTHSTEP_ORDER, e.pos[0])
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -8560,6 +8637,10 @@ class Checker:
             # lift. An unknown (`Any`) first argument (a `fn` parameter) selects
             # neither, so the result is `Any` too.
             t0 = self.infer(e.pos[0])
+            if t0.sort in NUMERIC and not any(
+                    self._infer_quiet(p).sort == TEXTURE for p in e.pos[1:3]):
+                self._inf_scalar_map(e)
+                return t0 if h == "clamp" else T(SCALAR)
             if t0.sort not in (EASE, "Any"):
                 return self._inf_tex_fn(e, t0)
             if t0.sort == "Any":
@@ -9015,6 +9096,13 @@ class Checker:
             if prof is None and e.pos:
                 prof = e.pos[0]
             pt = self.infer(prof) if prof is not None else ANY
+            for name in ("scale", "twist"):
+                if name in e.named:
+                    self._check_rail_fn(name, e.named[name])
+            if "up" in e.named:
+                t = self.infer(e.named["up"])
+                if t.sort not in (VEC, POINT, "Any"):
+                    self.err("E-SORT", f"{vocab.SWEEP_UP}; got {t.sort}", e.named["up"])
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)
@@ -9030,19 +9118,18 @@ class Checker:
                              f"{self._sibling_hint(rail, 'Path')}.", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
+            if pt.sort in (POINT, VEC, FRAME):  # the sweep of a point is a curve
+                return T(PATH, FRAMED, SPINE)
             if pt.sort not in (PATH, SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"sweep needs a Path or a Surface as its profile, got {pt.sort}", e)
+                self.err("E-SORT", f"sweep needs a Path, a Surface or a point as its profile, got {pt.sort}", e)
             # result sort is profile-keyed by SORT, not closedness (sweep raises
             # dimension by one): a Path PROFILE (1-D outline) sweeps to a ruled
             # Surface — an OPEN path → a ribbon/wall, a CLOSED outline (circle) → a
             # tube SHELL; a Surface PROFILE (a filled region, e.g. `disc`) → a Solid
             # tube. Want a solid rod? sweep the filled `disc`, not `circle`.
-            # ORIENTABILITY GUARD: the OneSided tag below is safe ONLY because
-            # sweep has no twist/framing control. A *closed* rail whose frame
-            # twists by an odd multiple of π yields a non-orientable Möbius strip
-            # (no coherent normal). If a twist/frame arg is ever added, this
-            # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
-            # — an open-profile sweep along an open rail is always orientable.
+            # ORIENTABILITY: a closed rail with a half turn gives a Möbius strip,
+            # which has no front. The realizers refuse it (`sweep_law.closing`),
+            # so the OneSided tag below is safe.
             if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
             return T(SOLID, SPINE)
@@ -9121,12 +9208,14 @@ class Checker:
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
         if h == "edges":
-            t = parg(0)
+            src = None if e.pos else e.clause_expr.get("from")      # `edges(normal: n) from s`
+            t = parg(0) if src is None else self.infer(src)
             # `edges s direction:(…)`/`normal:(…)` — a semantic edge-family filter
             # (§10): edges along a direction, or touching a face with that normal.
             # Returns the filtered Group. (Spelled with named-arg predicates, not a
             # `where` clause — `where` is the constraint statement keyword.)
-            self._infer_named(e)
+            for v in e.named.values():
+                self.infer(v)
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
             # edges of a Solid (or of a face incident to one) are solid edges
@@ -9168,7 +9257,7 @@ class Checker:
                 if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
                     return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FACES, EDGES)
-        if h == "weld":
+        if h in ("weld", "fuse"):
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
             # `weld [a,b]`, `weld grp`). Folds a UNIFORM collection of solids, or of
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
@@ -9181,20 +9270,20 @@ class Checker:
                 return T(SOLID, FACES, EDGES)
             if len(sorts) > 1:
                 self.err("E-SORT",
-                         f"weld needs a UNIFORM group — got a mix of "
-                         f"{', '.join(sorted(sorts))}. A `weld` is one solid: make a solid of "
+                         f"{h} needs a UNIFORM group — got a mix of "
+                         f"{', '.join(sorted(sorts))}. A `{h}` is one solid: make a solid of "
                          f"each surface first (`extrude`, `thicken`)", e)
                 return T(SOLID, FACES, EDGES)
             s = sorts.pop()
             if s == SURFACE:
                 if any(o is not None and o.sort == SURFACE and not o.has(PLANAR) for o in ops):
                     self.err("E-CAP",
-                             "weld of surfaces folds coplanar PLANAR surfaces — a curved "
+                             f"{h} of surfaces folds coplanar PLANAR surfaces — a curved "
                              "surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`", e)
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)    # planar-CSG ∪-fold
             if s != SOLID:
                 self.err("E-SORT",
-                         f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
+                         f"{h} ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FACES, EDGES)
             if rounded:
@@ -9218,10 +9307,6 @@ class Checker:
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID)            # smooth-min drops Faces/Edges
-        if h == "fuse":
-            for p in e.pos: self.infer(p)
-            return T(SURFACE, PLANAR, ONESIDED, EDGES)
-
         if h in ("cap", "caps"):
             # The evaluator's rule: a `cap(…)` call is the selector whatever
             # `cap` is bound to — a `part`/`let` is not callable. Only a user

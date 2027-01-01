@@ -25,9 +25,11 @@
 
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
+mod advisory;
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
+mod arrange;
 pub mod atlas;
 pub mod ast;
 pub mod bevel;
@@ -35,6 +37,7 @@ pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
+mod clock;
 pub mod compile;
 pub mod csg;
 mod csg_store;
@@ -80,6 +83,7 @@ pub mod hash;
 /// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
 /// test of `I-CARRY`.
 pub mod hull;
+mod hull_points;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
@@ -155,6 +159,9 @@ pub mod solidify;
 mod symmetry;
 pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
+pub mod sweep_law;
+pub mod frame_law;
+pub mod frame_reads;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.

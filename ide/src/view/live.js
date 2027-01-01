@@ -154,10 +154,11 @@ export class LiveModel {
     if (!this.instant.shown) { this.build("settle"); this.on.busy("motion"); }
   }
 
-  /** The GLB of the pieces of each `break`, or `{ error }`. */
-  async pieces() {
+  /** The GLB of the pieces of each `break`, or `{ error }`. The values are those at the call of `sent`. */
+  async pieces(sent) {
     const missing = await startCompiler();
     if (missing) return { error: `The compiler did not load: ${missing}` };
+    sent();
     const reply = await callWorker(client, { op: "pieces", source: this.source, path: this.path, params: this.values, overlays: {},
       target: TARGET, size: PIECES_PX });
     return reply.ok ? reply.buf : { error: reply.error };

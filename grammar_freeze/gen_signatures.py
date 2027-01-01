@@ -84,7 +84,7 @@ HEADS = {
     "axis": ("", "segment((0, 0, 0), (0, 0, 1))", "", "", _AXIS, {}),
     "path": ("let g = axis((0, 0, 1))\n  ", "g", "", "", "part body = sweep(disc(0.1)) along ({e})", {}),
     "planar": (_S, "", "normal: (0, 0, 1)", "on s", _FACE,
-               {"normal": ("(0, 0, 1)", "(1, 0, 0)"), "facing": None}),
+               {"normal": ("(0, 0, 1)", "(1, 0, 0)")}),
     "cylindrical": ("part s = cyl(0.5, 1)\n  ", "", "", "on s", _WALL,
                     {"axis": ("(0, 0, 1)", "(1, 0, 0)"), "facing": None}),
     "conical": ("part s = cone(0.5, 1, 0.2)\n  ", "", "", "on s", _WALL,
@@ -112,7 +112,10 @@ HEADS = {
              "  let c = rect(2, 1) |> move((0, 0, 2))\n  ", "[a, b, c]", "", "", _PART,
              {"ruled": ("true", "false")}),
     "sweep": (_P, "p", "", "along segment((0, 0, 0), (0, 0, 1))", _PART,
-              {"profile": ("disc(0.5)", "disc(0.6)")}),
+              {"profile": ("disc(0.5)", "disc(0.6)"),
+               "scale": ("{ s -> 1 - 0.5 * s }", "{ s -> (1, 1 - 0.5 * s) }"),
+               "twist": ("{ s -> pi * s }", "{ s -> tau * s }"),
+               "up": ("(0, 1, 0)", "(1, 1, 0)")}),
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
     "bounds": (_S, "s", "", "", _PART, {}),
@@ -155,7 +158,7 @@ HEADS = {
                  "by": None}),
     "mirror": ("", "", "axis: x", "of { cube(0.1) |> move((1, 0, 0)) }", _PART,
                {"axis": ("x", "y"), "normal": ("(1, 0, 0)", "(1, 1, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "by": None}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)")}),
     "connect": ("let a = ring(count: 6, radius: 1)\n"
                 "  let b = ring(count: 6, radius: 1, at: (0, 0, 1))\n  ", "a, b", "",
                 "with strut(box, 0.1)", _PART, {}),
@@ -348,7 +351,7 @@ assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands
 
 # (head, argument) whose unknown name the checker does not see yet (AUTHORING_ISSUES AF-211). None
 # of them takes a word from a fixed set. Do not add a row: refuse the name.
-UNSEEN = {("double_sided", "front"), ("double_sided", "back"), ("fuse", "fillet"), ("fuse", "k"),
+UNSEEN = {("double_sided", "front"), ("double_sided", "back"),
           ("texture", "colours"),
           *((h, "by") for h in ("grid", "linear", "map", "place", "radial", "ring", "scatter"))}
 

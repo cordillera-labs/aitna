@@ -48,8 +48,30 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
   needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
 - **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
   each two joints would be 3120. The other joints are at an end too, and not at rest.
-- **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
-  `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
+- **A review with no `W-CLASH` says that no pose that it READ has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`.
+
+## A search down the distance of two parts finds what 4096 samples miss (2027-01-01)
+
+`clash/seek.rs` starts at the 16 sampled poses where a pair is nearest, and moves one joint at a time to a smaller distance. On the 300 random
+machines of the entry above, the union of all runs has 1589 pairs that can meet.
+
+| poses | pairs found | time of one review |
+|---|---|---|
+| 64 samples and the end rows | 66 % | 13 ms |
+| 4096 samples | 94 % | 0.6 to 2.3 s on two of them |
+| 64 samples and the search | 99 % | 24 ms |
+
+- **The distance tells where to go, and a sample does not.** Two cubes that meet in 4 poses of 10000 have no row at 64 samples, and the search finds them.
+- **The distance of the BOXES comes first.** It costs nothing beside a mesh, and most pairs of a large model never leave it. A pair whose
+  nearest boxes stay farther than half of what the samples changed is not searched. That took `octopod_strider` from 188 s to 4 s.
+- **A pair that always touches gives no direction:** its distance is 0 at each pose. So each pair has a limit of work, and not of steps.
+- **The search needs a trace of its own.** `Dofs` gives the joints as functions of the drivers from one traced compile. A trace that starts at other
+  SIZES can lose how a joint follows a size, and its guards can fail at each pose that could show it. Then a test of it against the compiled poses
+  says nothing. `iris_hatch` had a false clash of a ram with its pin in two of 64 random settings. The trace now starts at the sizes of the
+  model, and it is tested at the rest and at the end of each driver.
+- **The rest of a param is its default.** `AssetIR::param_values` holds the BOUND values only. The first version read 0 for the rest of a param, and
+  found three clashes in `octopod_strider` at a stature that the model does not have. The `rangeset` poses had the same mistake.
 
 ## `AssetIR::param_values` has the BOUND values, and no default (2027-01-01)
 
@@ -2369,6 +2391,10 @@ not on the probe.
 
 ## Blender's EXACT boolean is NONDETERMINISTIC on a tangent union — the mesh differential's integer metrics see it, the float ones do not
 
+**Corrected 2027-01-01.** The solver gives other last digits in each run, and that is all. The change of `closed` and
+`euler` came from our own cleanup after the union: `remove_doubles` tore the mesh in some runs. With `_weld_near`
+30 tanks of 30 are closed, with 1392 triangles and euler 2. The rule below stays true for the last digits.
+
 Found while baking the first `mesh_equiv` golden set (`grammar_freeze/mesh_equiv.py`,
 2026-08-03). Three bakes of `aitna/eval/programs/fuel_depot.aitna` in a row, same
 process, same source, same Blender 5.2.0 LTS, gave part `tank_left` **1390, then
@@ -3012,6 +3038,10 @@ shells, the volume counted the overlap twice, and two faces in one place rendere
   into pieces, and `calc_loop_triangles` folded one triangle of a face with 73 corners over its edge: the face
   has 7,344 mm², its triangles 7,681 mm². The volume does not show it, because the fold cancels; a probe distance
   does. So the reference builds a plain `weld` in its own frame and then places it, as the Rust kernel does.
+- **A weld of near vertices can open a closed mesh.** The copies keep their own grain, so the flat tops stay
+  three faces, and the next cut leaves slivers with two corners less than 1e-6 m apart. `remove_doubles` made
+  the corners one, dropped the slivers, and left 17 edges without two faces. `realize.py::_weld_near` tries the
+  weld first. When that opens the surface, `dissolve_degenerate` collapses the short edges one by one.
 
 ## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
 
@@ -4570,6 +4600,9 @@ wall is not "rounder than the reference's". That pin's real cause is the f32
 quantization asymmetry; TECH_DEBT carries it as its own entry.
 
 ## The Blender bake drifts TOPOLOGY on a re-realized shared Solid (fuel_depot)
+
+**Corrected 2027-01-01: the cause was ours.** `_clean_coincident` ran `remove_doubles` on a closed union with vertices
+very near to each other, and it tore the mesh in two of the three outcomes. The entry before this one has the numbers.
 
 **Found 2026-08-14, during the stamp_press golden rebake; cause settled
 the same day by experiment.** Two bakes of UNCHANGED source do not agree
@@ -7486,16 +7519,7 @@ nearer to Rust after the change. It hid a defect of the port too. A solid boolea
 `bevel.rs::drop_noise_edges` joins such points before the bevel. It is the 3-D twin of
 `csg::drop_noise_vertices` (see "A noise edge in a 2-D boolean clamps the bevel of the whole part").
 
-## The default `up` of a frame with the normal +Z is +X (2026-12-28)
-
-`_make_frame` takes +X as the reference when the normal is near ±Z. The basis is then right = -Y and
-up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` by -90° about +Z
-(AF-138). `pan_tilt_camera` shows the same surprise: its comment says that `mount_pivot.up` is +Y.
-
-The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
-where a joint makes a seat.
-
-### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+## SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
 
 `sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
 greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
@@ -7505,7 +7529,7 @@ bound is the half diagonal PLUS one step: then no neighbour of a skipped point h
 The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
 that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
 
-### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
+## ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
 
 The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
 thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
@@ -7524,7 +7548,7 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
 
 With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
 
-### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+## A root search ends on the surface, and the sign there is rounding (2026-12-29)
 
 A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
 Two defects had this one symptom, and each hid the other:
@@ -7825,6 +7849,20 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
 
+## A rule of the geometry must not read the exact curve in memory (2026-12-30)
+
+`Geo::Path.pieces` and `PartNode::curves` hold the exact curve of a rail, and the wire holds only its points. The export
+realizes a part with `realize_part(geo, curves)`. The review, `aitna realize`, the clash sweep and each foreign reader
+use `realize_value(geo)`, which has no curve. A smooth normal can differ between the two. A POSITION must not.
+
+The first form of the frame law read the start direction of a curved rail from the pieces. The first section then stood 3.7°
+apart in the two paths, for the same part. The review measured a solid that nobody exports. `mesh_equiv` found it, because
+the Blender kernel always has the pieces. The direction is on the wire now (`Sweep.start`), and
+`shading_normals.rs::a_reader_of_the_wire_sweeps_the_same_solid` compares the two readers.
+
+The same gate found that the Blender kernel ignored `up:` on a sweep with no `scale:` and no `twist:`. It has two builders of a
+swept solid (`_bm_sweep`, `_bm_law_sweep`). A new field of `Sweep` goes into both.
+
 ## Parts as drawn are square to the axes, so a ray along +Z often runs along an edge (2026-12-30)
 
 The rest pose of `W-CLASH` (AF-423) measures the parts as drawn. The float ray of Python then read four corners of `strider_mech`
@@ -8054,15 +8092,15 @@ more tests had `#[ignore]` and a comment that asks a person to run them. All wer
 - **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
 - `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
 
-## Blender opens the hull of `spaceship_patrol` (2026-12-31)
+## The cleanup after a union opened the hull of `spaceship_patrol`, and not the bevel of Blender (2026-12-31, corrected 2027-01-01)
 
 The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
-cone, so 6 sharp edges end at one seam. With a flat edge at the bottom (AF-442) the Blender mesh is open, its volume is 0.3692, and
-two corners stick out by 0.015. The port has a closed solid, volume 0.3675. That is the volume of both kernels before the turn, and the
-turn is a quarter turn of the same solid. So the solid is not the cause.
+cone. With a flat edge at the bottom (AF-442) the reference was open, its volume was 0.3692, and two corners stuck out by 0.015. The first
+reading was a fault of the bevel, and the gates held seven rows as known.
 
-Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
-does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).
+The mesh was wrong before the bevel. The EXACT solver gives a closed union with pairs of vertices less than 5e-5 m apart, and
+`remove_doubles` tore it. Since `_weld_near` collapses the short edges there, the reference has volume 0.36751, as the port. The rows
+are gone. The one row of the box that stood before the turn is back (`_BEV_R2`): the two bevels differ by 0.04 mm there. Look at the input of an operation before you blame it: count the edges without two faces after each step.
 
 ## A moved outline needs a limit at a sharp tip (2026-12-31, AF-482)
 
@@ -8070,8 +8108,8 @@ The new corner of an outline is where the two moved sides meet. At a tip with an
 the spike goes round the wall, so each test of one facet passed: it was simple, its area was positive, and the mesh was closed. The solid left its
 own box, and no message said so.
 
-- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven are left, and the
-  folds of the plain cut (AF-501) own them.
+- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven were left, and
+  they were cuts that folded (AF-501).
 - **A limit of the kernel belongs in one place.** `TIP` in `sheet.rs` and `sheet.py` refuses the corner, and the older cut gives its message.
 
 ## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
@@ -8080,6 +8118,26 @@ own box, and no message said so.
 with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
 were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
 face, so it did not see the fault, and the two kernels gave two widths.
+
+## A closed mesh with the right volume can still lie double (2027-01-01, AF-501)
+
+A flat face with a piece too much, and a piece in the same plane that looks the other way, is closed and has the exact volume. So no test of the cut
+saw it. The sign is an edge between two triangles with a cosine of −1.
+
+- **Skip the triangles with no height** (twice the area over the longest edge, below 1e-5 of the solid). Their normal is noise.
+- **A limit that is less strict is wrong for a cut of a selection.** With a cosine of −0.1, the sharp edges that the author keeps count as folds.
+- **Split a quad in both kernels alike before the test.** A bent quad hides a fold between its two triangles when one normal stands for it.
+- **Two points of a curve can go to one new corner.** Ask for that with the two ids of the new corners, and not with the places.
+
+## A mean of facet normals shades a fan of thin triangles with spikes (2027-01-01, AF-482)
+
+Where a ball runs over a rim, each strip has thin triangles, because the points of the wall and the places of the ball do not pair up. The mean
+of the facets round a point was up to 1.1 mm wrong at the ball centre, and a `bevel` there had one flat normal for each thin triangle. The kernel
+knows the centre of the ball for each arc, so `bevel/ball.rs::normals` and `sheet.py::_normals` give the exact normals to `bevel_field`.
+
+- **A known normal keeps its side** (`record_known`). The other facets turn their normal to the side of the triangle, and the side of a thin
+  triangle is a rounding.
+- **The test is the ball itself.** From each corner, 12 mm along its normal is a centre, and each centre is 12 mm from a wall.
 
 ## A boolean gives edges that are shorter than an f32 step (2026-12-30)
 

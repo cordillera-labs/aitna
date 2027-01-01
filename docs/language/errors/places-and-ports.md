@@ -2,7 +2,7 @@
 title: Errors: places and ports
 summary: A part that is seated two times, on the wrong thing, or on a port that is not there.
 heads:
-codes: E-DROP I-SEAT-APPROX W-SEAT-DROPPED W-LEAN
+codes: E-DROP I-SEAT-APPROX W-SEAT-DROPPED W-LEAN W-FRAME-JUMP
 picture: none
 also: attach error, mount, seated twice, port missing, anchor not found, cycle, circular dependency, part disappears, wrong place
 ---
@@ -36,7 +36,6 @@ attach lamp.stalk to: (top @ center)                           # E-REL-SUBJECT: 
 attach post to: ((planar(normal: (0, 0, 1)) on post) @ center) # E-REL-CYCLE: a part cannot stand on itself
 attach post to: ((planar(normal: (0, 0, 1)) on (deck ∪ spare)) @ center)  # E-REL-CSG: give the joined solid a name with `part` first
 attach post to: top                                            # E-DOF: say where on the face, `top @ center`
-joint turn = hinge spare to: (pivot((0.1, 0, 0.1))) -> a: angle in 0..1  # W-SEAT-TURN: the seat turns the part by a quarter; give `up:`, or turn about an `axis(…)`
 part pair = mirror(axis: x) of { lamp }                        # W-REL-STAMP: the copies lose the seat; use `mirror(…) of { beacon() }` and attach that
 ```
 
@@ -100,5 +99,7 @@ attach spare to: (top @ (10%, 50%))                            # write the seat 
 - **`W-SEAT-DROPPED`**: the build did not do the `attach`, so the part is still where you drew it. The message has the reason.
 - **`I-SEAT-APPROX`**: the part stands at its place, but the build could not work out how deep it must sit. Look for a small gap.
 - **`W-LEAN`**: a part on a slide cuts into the track on one side. Turn it by the angle in the message.
+- **`W-FRAME-JUMP`**: at one value of a `param`, a bar, a row or a seat turns by a quarter about its own axis. Write the `up:` of the
+  message. See [Sweep](../shapes/sweep.md).
 
 See also: [Put a part on a face](../place/on-a-face.md), [A machine that you use again](../motion/machine-with-ports.md).

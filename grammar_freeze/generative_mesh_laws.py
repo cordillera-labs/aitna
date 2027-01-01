@@ -164,6 +164,37 @@ SAME_FORM = {
         _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
 }
 
+# A section on a straight rail is an extrusion, and `rail @ s` is the
+# frame that carries the section there (op-sem, "The frame of a direction").
+_L = "quad(0.3, 0.1) |> move((0.2, 0.05, 0))"        # no symmetry, so a turn shows
+_RAILS = {"up": (0, 0, 1.2), "steep": (0.2, -0.3, 1.2), "sloped": (0.7, 0.4, 0.6),
+          "level": (-0.8, 0.5, 0), "steep, down": (0.3, 0.1, -1.1), "down": (0, 0, -1.2)}
+_ARCH = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
+_STANDS = {
+    "sweep up a straight rail is an extrude": (
+        f"a = shape {{ part p = sweep({_L}) along segment((0, 0, 0), (0, 0, 1.2)) }}\n",
+        f"a = shape {{ part p = {_L} |> extrude(1.2) }}\n"),
+    **{f"a section stands in `rail @ s`, {name}": (
+        f"a = shape {{ part p = sweep({_L}) along segment((0, 0, 0), {to}) }}\n",
+        f"a = shape {{\n  let r: Path = segment((0, 0, 0), {to})\n  part p = {_L} "
+        f"|> extrude({math.hypot(*to)!r}) |> align(r @ 0)\n}}\n") for name, to in _RAILS.items()},
+    "`frame(normal:)` is `rail @ s` of a straight rail": (
+        f"a = shape {{\n  let r: Path = segment((0, 0, 0), (0.7, 0.4, 0.6))\n"
+        f"  part p = {_L} |> extrude(0.2) |> align(r @ 0)\n}}\n",
+        f"a = shape {{\n  part p = {_L} |> extrude(0.2) "
+        f"|> align(frame(origin: (0, 0, 0), normal: (0.7, 0.4, 0.6)))\n}}\n"),
+    **{f"a section with `up:` stands in the frame with the same `up:`, {name}": (
+        f"a = shape {{ part p = sweep({_L}, up: (0.3, 1, 0.2)) along segment((0, 0, 0), {to}) }}\n",
+        f"a = shape {{\n  part p = {_L} |> extrude({math.hypot(*to)!r}) "
+        f"|> align(frame(origin: (0, 0, 0), normal: {to}, up: (0.3, 1, 0.2)))\n}}\n") for name, to in _RAILS.items()},
+    "the copies on an arch turn with it": (
+        f"a = shape {{\n  let r: Path = {_ARCH}\n  part p = map(count: 13) of {{ i: index -> "
+        f"{_L} |> extrude(0.01) |> align(r @ (i / 12)) }}\n}}\n",
+        f"a = shape {{\n  part p = map(count: 13) of {{ i: index -> {_L} |> extrude(0.01) "
+        f"|> move((0.5, 0, 0)) |> roty(-pi * i / 12) }}\n}}\n"),
+}
+SAME_FORM |= {name: (*pair, TOL) for name, pair in _STANDS.items()}
+
 
 def _scale(k):
     return [[k, 0, 0, 0], [0, k, 0, 0], [0, 0, k, 0], [0, 0, 0, 1]]

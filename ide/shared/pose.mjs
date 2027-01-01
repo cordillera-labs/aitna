@@ -369,6 +369,7 @@ export function partWorlds(joints, owner, dofs = {}) {
 /** Driver value at total phase (cycles) — rigmath.sweep_value. `meta` is a
  *  ChannelRec-ish {kind?, domain?, mode?}; `ease` an optional [0,1]→ℝ fn. */
 export function sweepValue(meta, phase, ease = null) {
+  if (meta.steps?.length) return sequenceValue(meta, phase);
   let dom = meta.domain;
   const kind = meta.kind, mode0 = meta.mode || "";
   if (dom == null && kind === "angle") dom = [0, 2 * Math.PI];
@@ -383,10 +384,30 @@ export function sweepValue(meta, phase, ease = null) {
   return lo + (hi - lo) * u;
 }
 
+/** The value of a channel of a `sequence`: the last step that has started has it, and before the first one, the
+ *  value with which it starts. `anim.rs::sequence_at`, with no `ease:`, as each sweep of this view. */
+function sequenceValue({ steps, secs }, phase) {
+  const t = Math.min(1, Math.max(0, phase)) * secs;
+  const step = steps.findLast((s) => s.start <= t + 1e-9) || steps[0];
+  const at = Math.min(step.secs, Math.max(0, t - step.start)) / step.period;
+  const whole = Math.abs(at - Math.round(at)) < 1e-9;
+  // a line that has just run a whole cycle holds the end of it
+  const ended = step.mode === "loop" && whole && t - step.start >= step.secs - 1e-9;
+  return sweepValue({ domain: step.domain, mode: ended ? "once" : step.mode }, ended ? 1 : whole ? Math.round(at) : at);
+}
+
+/** What `sweepValue` reads of a channel of `asset`. */
+export function channelMeta(asset, ch) {
+  const param = asset.params[ch.name];
+  return { kind: param?.kind, domain: ch.domain || param?.domain || null, mode: ch.mode || "",
+    ...(ch.steps && { steps: ch.steps, secs: ch.period }) };
+}
+
 /** The phase in [0, 1) at which `sweepValue(meta, phase)` is `value`: the first
  *  one, where the sweep passes it twice. A value outside the domain takes the
  *  phase of the nearer end. An animation that starts here starts at the rest pose. */
 export function phaseOfValue(meta, value) {
+  if (meta.steps?.length) return 0;                  // a sequence starts at its first step
   const lo = sweepValue(meta, 0);
   const loop = sweepValue({ ...meta, mode: "loop" }, 0.5);
   const span = 2 * (loop - lo);

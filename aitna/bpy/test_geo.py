@@ -201,18 +201,18 @@ def check_pieces(name, src, expected):
         PASS.append(name)
 
 
-def check_finish_rows(name, src, want):
-    """The parts of each W-FINISH-EMPTY row of the LAST shape of `src`."""
+def check_finish_rows(name, src, want, code="W-FINISH-EMPTY", tier="standard"):
+    """The parts of each row of `code` of the LAST shape of `src`."""
     keep, Rnd.MAIN_SHAPE = Rnd.MAIN_SHAPE, "t"
     try:
         Rnd.clear_scene()
         nodes = parse(src)
         Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
         objs, _ = Rnd.build(nodes, {})
-        advs = Rnd.geo_review(nodes[-1], src, objs, "standard")
+        advs = Rnd.geo_review(nodes[-1], src, objs, tier)
     finally:
         Rnd.MAIN_SHAPE = keep
-    got = [a["parts"] for a in advs if a["code"] == "W-FINISH-EMPTY"]
+    got = [a["parts"] for a in advs if a["code"] == code]
     (PASS if got == want else FAIL).append(name if got == want else f"{name}: {got}")
 
 
@@ -479,6 +479,13 @@ t = shape {
   part block = cube(0.3) |> move((0, 0, 0.2))
 }
 """                                          # block rests on the plate → 1 piece
+LOOSE_COPIES = """
+cell = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube(0.3) |> move((0, 0, 0.2))
+}
+t = shape { part row = map(count: 3) of { i: index -> cell() |> move((i * 3, 0, 0)) } }
+"""
 PIECE_SEATED = """
 t = shape {
   part plate = cube((1, 1, 0.1))
@@ -1013,6 +1020,16 @@ def test_shading_normals():
         except Exception as exc:
             FAIL.append(f"shading normals: {name}: raised {type(exc).__name__}: {exc}")
 
+    # the balls of a fill that runs over a rim (`shading_normals.rs` states the law)
+    rows = _tri_corners(build("t = shape {\n  part a = (cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> "
+                              "move((0.05, 0, -0.06)))) |> round(0.012)\n}\n")[0])
+    near = [(p, n) for p, f, n in rows if dist(p, (0.025, -0.0968, 0.03)) < 0.03 and abs(f[2]) < 0.9999]
+    worst = max(min(abs(math.hypot(p[0] + 0.012 * n[0], p[1] + 0.012 * n[1]) - 0.112),
+                    abs(math.hypot(p[0] - 0.012 * n[0] - 0.05, p[1] - 0.012 * n[1]) - 0.088))
+                for p, n in near)
+    (PASS if len(near) > 500 and worst < 3e-4 else FAIL).append(
+        f"shading normals: the corner of two posts ({len(near)} corners, worst {worst:.1e})")
+
 
 def test_smooth_normals_do_not_move_a_box_texture():
     """`_project_by_face` renders a smooth-shaded part with the picture that the flat-shaded
@@ -1187,8 +1204,11 @@ def test_a_turned_weld_has_no_triangle_outside_its_faces():
         me.calc_loop_triangles()
         area = sum(t.area for t in me.loop_triangles)
         want = sum(p.area for p in me.polygons)
-        if abs(area - want) < 1e-6 * want:
-            PASS.append("weld: the triangles of a turned weld cover its faces")
+        sides = [n for p in me.polygons for n in p.edge_keys]
+        if len(sides) != 2 * len(me.edges) or len(set(sides)) != len(me.edges):
+            FAIL.append("turned weld: an edge without two faces, so the cleanup opened the surface")
+        elif abs(area - want) < 1e-6 * want:
+            PASS.append("weld: a turned weld is closed, and its triangles cover its faces")
         else:
             FAIL.append(f"turned weld: triangles {area:.6g} m², faces {want:.6g} m²")
     except Exception as exc:
@@ -1694,17 +1714,119 @@ a = shape {
 
 
 def test_many_pieces():
-    """Above the limit on separate pieces the contact is measured by part. The Rust twins
-    are in `review.rs`."""
+    """The contact analysis has no limit on the number of pieces. The Rust twins are in
+    `review.rs`."""
     Rnd.clear_scene()
     nodes = parse(MANY_PIECES)
     Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
     objs, _ = Rnd.build(nodes, {})
-    got = [a["parts"] for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
-    ok = got == [["lone"]]
+    got = [(a["code"], sorted(a["parts"]))
+           for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+    ok = got == [("W-FLOAT", ["lone"]), ("I-LOOSE", ["rail", "studs"])]
     (PASS if ok else FAIL).append(f"many pieces: only the lone part floats: {got}")
     check("loft: a ring that closes on its first section does not cross", LOFT_RING,
           "standard", absent=("W-LOFT-CROSS",))
+
+
+def _relations(src):
+    """`(code, parts)` of the relation rules at the `animation` tier."""
+    Rnd.clear_scene()
+    nodes = parse(src)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+    objs, _ = Rnd.build(nodes, {})
+    return [(a["code"], a["parts"])
+            for a in Rnd.relation_advisories(Rnd.main_shape(nodes), objs, True)]
+
+
+CONTACT = """
+t = shape {{
+  part ground = cube((9, 9, 0.1)) |> move((0, 0, -4)) |> scale({k})
+  part a = {a} |> scale({k})
+  part x = {x} |> scale({k})
+}}
+"""
+HELD = """
+wheel = shape {{
+  part hub = cyl(0.1, 0.1) ∖ cyl(0.055, 1)
+  part rim = cyl(0.35, 0.1) ∖ cyl(0.3, 1)
+}}
+t = shape {{
+  part base = cube((1, 1, 0.1)) |> move((0, 0, -2))
+  part post = cyl(0.05, 2) |> move((0, 0, -1))
+  part w = wheel() |> move((0, 0, -0.3))
+{joint}}}
+"""
+
+
+PANEL = "cube((0.3, 0.2, 0.02))"
+# AF-479: two parts that touch in a line are in contact. A gap that the meshes cannot show is no gap.
+LINE_CONTACT = (
+    ("a line, at the end of a panel", PANEL, "cyl(0.04, 0.1) |> move((0.19, 0, 0))", True),
+    ("a line, on the other side", PANEL, "cyl(0.04, 0.1) |> move((-0.19, 0, 0))", True),
+    ("a line, on the long side", PANEL, "cyl(0.04, 0.1) |> move((0, 0.14, 0))", True),
+    ("a line, far from the origin", "cube((0.3, 0.2, 0.02)) |> move((3, 0, 0))", "cyl(0.04, 0.1) |> move((3.19, 0, 0))", True),
+    ("a line, in numbers that are exact", "cube((0.5, 0.25, 0.0625))", "cyl(0.125, 0.25) |> move((0.375, 0, 0))", True),
+    ("a cylinder that lies on a plate", "cube((1, 1, 0.1))", "cyl(0.1, 2) |> rotx(90°) |> move((0, 0, 0.15))", True),
+    ("a line with its ends on the face", "cube((0.3, 0.2, 0.2))", "cyl(0.04, 0.1) |> move((0.19, 0, 0))", True),
+    ("an edge on a face", "cube((1, 1, 1))", "cube((0.5, 0.5, 2)) |> rotz(45°) |> move((0.85355339059, 0, 0))", True),
+    ("an overlap of 1e-8", PANEL, "cyl(0.04, 0.1) |> move((0.18999999, 0, 0))", True),
+    ("an overlap of 1e-6", PANEL, "cyl(0.04, 0.1) |> move((0.189999, 0, 0))", True),
+    ("an overlap of 1e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1899, 0, 0))", True),
+    ("a gap of 1e-8", PANEL, "cyl(0.04, 0.1) |> move((0.19000001, 0, 0))", True),
+    ("a gap of 1e-6", PANEL, "cyl(0.04, 0.1) |> move((0.190001, 0, 0))", True),
+    ("a gap of 1e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1901, 0, 0))", False),
+    ("a gap of 5e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1905, 0, 0))", False),
+)
+
+
+def test_contact():
+    """Contact is touch or overlap at each size of the model, and a gap is a gap. The Rust
+    twins are in `review.rs`."""
+    block, bar = "cube((1, 1, 0.2)) |> move((0, 0, -0.1))", "cyl(0.02, 1) |> roty(pi / 2)"
+    for name, a, x, floats in (
+            ("a box on a block", block, "cube(0.1) |> move((0, 0, 0.05))", False),
+            ("a box 1 mm over it", block, "cube(0.1) |> move((0, 0, 0.051))", True),
+            ("a sphere on it", block, "sphere(0.2) |> rotx(0.3) |> move((0, 0, 0.2))", False),
+            ("a sphere 3 mm over it", block,
+             "sphere(0.2) |> rotx(0.3) |> move((0, 0, 0.203))", True),
+            ("two bars that cross", bar,
+             "cyl(0.02, 1) |> rotx(pi / 2) |> move((0, 0, 0.04))", False),
+            ("two bars 2 mm apart", bar,
+             "cyl(0.02, 1) |> rotx(pi / 2) |> move((0, 0, 0.042))", True),
+            ("a sheet 0.5 mm over it", block, "disc(0.1) |> move((0, 0, 0.0005))", True)):
+        for k in (1.0, 0.01, 100.0):
+            got = _relations(CONTACT.format(a=a, x=x, k=k))
+            (PASS if (("W-FLOAT", ["x"]) in got) == floats else FAIL).append(
+                f"contact: {name} at {k}: {got}")
+    for name, a, x, touch in LINE_CONTACT:
+        got = _relations(f"t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n")
+        want = ["I-LOOSE"] if touch else ["W-FLOAT"]
+        (PASS if [c for c, _ in got] == want else FAIL).append(f"contact: {name}: {got}")
+    # the mesh of the rail is inside the arc between two of its points
+    for at in (45.0, 45.5, 45.94, 46.4, 46.9, 47.3, 47.8):
+        got = _relations("t = shape {\n  part rail = sweep(quad(0.02, 0.02)) along arc((0, 0, 0), 1, 0°, 90°)\n"
+                         f"  part pin = cyl(0.02, 0.1) |> move((1.03 * cos({at}°), 1.03 * sin({at}°), 0))\n}}\n")
+        (PASS if [c for c, _ in got] == ["I-LOOSE"] else FAIL).append(f"contact: a pin on a curved rail at {at}: {got}")
+    hinge = ("  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) "
+             "-> a: angle in 0..1\n")
+    for name, joint, want in (("holds the hub, and not the rim", hinge, ["w__rim"]),
+                              ("is absent", "", ["w__hub", "w__rim"])):
+        got = [p[0] for c, p in _relations(HELD.format(joint=joint)) if c == "W-FLOAT"]
+        (PASS if got == want else FAIL).append(f"contact: a hinge with play {name}: {got}")
+    # a joint lifts trays of loose tiles: one row for the copies of each part
+    tray = ("tray = shape {\n  part tiles = linear(count: 3, offset: (0.2, 0, 0)) of { cube(0.1) }\n"
+            "  part knob = sphere(0.05) |> move((0, 0.5, 0))\n}\nt = shape {\n"
+            "  part base = cube((1, 1, 0.1)) |> move((0, 0, -2))\n"
+            "  part high = map(count: 3) of { i: index -> tray() |> move((0, i * 1.0, 1)) }\n%s}\n")
+    slide = "  joint raise = slide high to: segment((0, 0, 0), (0, 0, 1)) -> z: distance in 0..1\n"
+    for name, joint, want in (("lifts", slide, [3, 3]), ("does not lift", "", [1] * 6)):
+        got = [len(p) for c, p in _relations(tray % joint) if c == "W-FLOAT"]
+        (PASS if got == want else FAIL).append(f"contact: copies that one joint {name}: {got}")
+    pairs = [{"code": "I-LOOSE", "parts": ["grass", f"s{i}"], "msg": ""}
+             for i in range(Rnd._LOOSE_ROWS + 1)]
+    one = Rnd._loose_by_host(pairs)
+    ok = len(one) == 1 and one[0]["parts"][0] == "grass" and Rnd._loose_by_host(pairs[1:]) == pairs[1:]
+    (PASS if ok else FAIL).append("contact: the loose parts of a landscape are one row")
 
 
 def test_overlap_not_asked():
@@ -2493,6 +2615,21 @@ def test_sweep_frame_no_twist():
         FAIL.append(f"sweep frame no twist: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_up_turns_the_profile():
+    # `up: (1, 0, 0)` on a rail straight up puts the Y of the profile on world X, with and without
+    # a taper. The two forms have two builders, and one of them did not read `up`.
+    import aitna.bpy.render as Rnd
+    for name, extra in (("plain", ""), ("tapered", ", scale: { s -> 1 - 0.1 * s }")):
+        try:
+            o = Rnd.build(parse("t = shape { part b = sweep(quad(0.4, 0.1), up: (1, 0, 0)" + extra
+                                 + ") along segment((0, 0, 0), (0, 0, 1)) }"), {})[0][0]
+            d = [max(c) - min(c) for c in zip(*(v.co for v in o.data.vertices))]
+            ok = abs(d[0] - 0.1) < 1e-5 and abs(d[1] - 0.4) < 1e-5
+            (PASS if ok else FAIL).append(f"sweep `up:`, {name}: the profile follows it {d if not ok else ''}")
+        except Exception as exc:
+            FAIL.append(f"sweep `up:`, {name}: raised {type(exc).__name__}: {exc}")
+
+
 def test_closed_loop_no_seam_twist():
     # A CLOSED non-planar rail carries holonomy: the parallel-transport section frame
     # comes back rotated after one loop (the Möbius drift), which naive closure dumps as
@@ -2501,12 +2638,13 @@ def test_closed_loop_no_seam_twist():
     # no different from any interior quad. Assert the seam is not a concentrated kink.
     import math
     from mathutils import Vector, Quaternion
-    from aitna.bpy.realize import _section_frames, _rail_tangents
+    from aitna.bpy.realize import _section_frames
+    from aitna.frame_law import tangents
     try:
         def per_quad_twist(base):
             pts = [Vector(p) for p in base]; n = len(pts)
             fr = _section_frames(pts, closed=True)
-            tn = _rail_tangents(pts, closed=True)
+            tn = [Vector(t) for t in tangents([tuple(p) for p in pts], True)]
             out = []
             for i in range(n):
                 j = (i + 1) % n
@@ -4971,25 +5109,6 @@ board = shape {
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
 
 
-def test_tube_chart_frames():
-    """The chart of a tube uses the frames of its wall, also round the seam of a
-    closed rail that is not in one plane (AF-177)."""
-    from mathutils import Vector
-    from aitna import pathmath
-    from aitna.bpy import chart as C
-    from aitna.bpy import realize as R
-    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
-           (0.05, -0.5, -0.15)]
-    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
-                               ("open", pathmath.catmull_rom(net), False)):
-        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
-        wall += wall[:1] if closed else []
-        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
-                  for k in (1, 2))
-        (PASS if off < 1e-5 else FAIL).append(
-            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
-
-
 def test_periodic_mount_wraps():
     # A `linear` array centered on its anchor runs u∈[-x,+x]; on a PERIODIC tube chart
     # (a torus wall) the negative-u frames must WRAP around the seam, not pile up at
@@ -7266,7 +7385,7 @@ def test_wall_cuts():
             ("(cyl(0.1, 0.2) ∪ cube((0.5, 0.05, 0.12)))",
              (0.00792063, 0.00800054)),
             ("(cone(0.12, 0.4) ∪ (cube((0.3, 0.05, 0.12)) |> move((0.15, 0, -0.1))))",
-             (0.00717917, 0.00722941)),
+             (0.00717917, 0.00722955)),
             ("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, 0.08)) |> roty(0.3) |> move((0.15, 0, 0))))",
              (0.00694216, 0.00701282)),
             ("(cyl(0.1, 0.4) ∪ (cyl(0.06, 0.3) |> roty(pi / 2) |> move((0.15, 0, 0))))",
@@ -7276,7 +7395,7 @@ def test_wall_cuts():
             ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.3)) |> move((0.1, 0, 0))))",
              (0.00567862, 0.00572847)),
             ("(sphere(0.1) ∪ (cube((0.3, 0.05, 0.05)) |> move((0.15, 0, 0))))",
-             (0.00457723, 0.00460302))):
+             (0.00457723, 0.00460342))):
         for op, want in zip(("bevel", "round"), volumes):
             bm, ok = build(f"{solid} |> {op}(0.012)")
             got = bm.calc_volume(signed=True)
@@ -7429,6 +7548,39 @@ def test_post_corner():
             bm.free()
         ok = len(narrow) == 1 and all(b < a + 1e-6 for a, b in zip(*boxes))
         (PASS if ok else FAIL).append(f"round({radius}) of {solid} stays in its box: {ok}")
+
+
+def test_doubled_faces():
+    """No cut leaves a face that lies back on the next one (AF-501).
+    `rust/aitna-core/tests/doubled_faces.rs` holds the same table, and the laws on random solids."""
+    import bmesh
+    slot = "(cyl(0.071, 0.26) ∖ (cube((0.2694, 0.054, 0.1025)) |> rotz(1.5707963) |> move((0.0446, -0.0628, 0.03))))"
+    blocks = "(cube((0.1604, 0.0525, 0.1548)) ∪ (cube((0.0859, 0.1848, 0.1452)) |> move((0.1012, -0.0238, -0.0261))))"
+    for part, want, built in (
+            (f"{slot} |> bevel(edges({slot}, normal: (0, -1, 0)), radius: 0.0013)", 0.00354963, None),
+            (f"{blocks} |> round(edges({blocks}, direction: (0, 0, 1)), radius: 0.0042)", 0.00346284, None),
+            ("(((disc(0.0575) |> scale((1, 0.6, 1))) |> extrude(0.2221)) ∪ (cyl(0.0936, 0.1131) |> rotx(-0.3624)"
+             " |> roty(0.2133) |> move((0.0908, -0.0585, -0.0109)))) |> round(0.014)", 0.0043472, None),
+            ("(cyl(0.0657, 0.1606) ∖ (cube((0.2447, 0.1107, 0.1241)) |> rotx(1.5707963) |> roty(1.5707963)"
+             " |> rotz(0.9118) |> move((0.0601, 0.068, -0.0386)))) |> round(0.0177)", 0.0017193, None),
+            ("(((disc(0.0959) |> scale((1, 0.6, 1))) |> extrude(0.1715)) ∪ (cone(0.1009, 0.2032)"
+             " |> rotx(1.5707963) |> move((0.0868, -0.0152, 0.0057)))) |> round(0.014)", 0.00479025, 0.01312)):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {part}\n}}"), {})
+        bm = bmesh.new()
+        bm.from_mesh(objs[0].data)
+        opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        got = bm.calc_volume(signed=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="FIXED")
+        least = 1e-5 * Vector(objs[0].dimensions).length
+        high = {f: f.calc_area() * 2.0 > least * max(e.calc_length() for e in f.edges) for f in bm.faces}
+        twice = sum(all(high[f] for f in e.link_faces) and e.calc_face_angle(0.0) > math.radians(179.2)
+                    for e in bm.edges)
+        bm.free()
+        told = [round(c[2], 5) for c in Rz.NARROW_CUTS]
+        ok = not opened and not twice and told == ([built] if built else []) and not Rz.WIDE_CUTS
+        (PASS if ok and abs(got - want) < 3e-4 * want else FAIL).append(
+            f"one face at each place of {part}: {opened} open edges, {twice} doubled, {told}, volume {got}, want {want}")
 
 
 def test_real_edges():
@@ -7844,6 +7996,7 @@ def main():
     test_wall_cuts()
     test_whole_seams()
     test_post_corner()
+    test_doubled_faces()
     test_real_edges()
     test_paint_by_direction()
     test_faces_normal()
@@ -7870,6 +8023,7 @@ def main():
     test_extrude_linear_sweep()
     test_sweep_along_segment()
     test_sweep_frame_no_twist()
+    test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
@@ -7922,7 +8076,6 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
-    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()
@@ -7945,6 +8098,7 @@ def main():
     test_motion_clash()
     test_lean()
     test_many_pieces()
+    test_contact()
     test_overlap_not_asked()
     test_clash_not_asked()
     test_clash_baseline()
@@ -8060,6 +8214,9 @@ def main():
     check("float silent on an attached part", PIECE_SEATED, "standard", absent=["W-FLOAT"])
     check("loose fires on a touching-but-unattached pair (intensive)", PIECE_TOUCH,
           "intensive", present=["I-LOOSE"])
+    check_finish_rows("loose speaks once for the copies of one pair", LOOSE_COPIES,
+                      [["row__0__block", "row__0__plate"] + [f"row__{i}__{p}" for i in (1, 2) for p in ("block", "plate")]],
+                      "I-LOOSE", "intensive")
     check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["I-LOOSE"])
     check("loose silent on an attached pair (intensive)", PIECE_SEATED,
           "intensive", absent=["I-LOOSE"])

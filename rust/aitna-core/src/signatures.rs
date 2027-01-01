@@ -392,6 +392,20 @@ pub(crate) fn signature_error(
     Some(format!("`{head}` takes {} (got {got})", sig.form))
 }
 
+/// The E-ARG text for the argument order of a shader (`vocab.SMOOTHSTEP_ORDER`).
+pub(crate) const SMOOTHSTEP_ORDER: &str = "smoothstep takes the value FIRST and then two numbers — \
+    `smoothstep(x, lo, hi)`; here the value is a literal and a bound is not (a shader puts the edges \
+    first)";
+
+/// What `scale:` and `twist:` of a `sweep` take (`vocab.rail_fn_error`).
+pub(crate) fn rail_fn_error(name: &str) -> String {
+    let gives = if name == "scale" { "a factor, or a pair for X and Y" } else { "an angle" };
+    format!(
+        "`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives \
+         {gives}: `{name}: {{ s -> … }}`"
+    )
+}
+
 /// The E-ARG text for a call without a thing that `NEEDS` lists, or `None`. `words` holds its
 /// clauses and its blocks (`vocab.needs_error`).
 pub(crate) fn needs_error(

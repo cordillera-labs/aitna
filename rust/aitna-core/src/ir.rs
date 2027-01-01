@@ -18,6 +18,7 @@
 //! different major; a higher minor is forward-compatible (additive optional
 //! fields, ignored if unknown).
 
+pub(crate) use crate::clock::Stamp;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,8 @@ use serde_json::Value;
 // - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 //   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
+// - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+//   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 //   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 //   each copy by the direction of the first one.
@@ -88,7 +91,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
-/// 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
+/// 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
@@ -318,7 +321,7 @@ pub struct JointNode {
     /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
     pub(crate) animate: Vec<Stamp>,
-    /// Not wire data. The clocks of instances ([`crate::anim::Clock`]) that move the DOF.
+    /// Not wire data. The clocks of instances ([`crate::clock::Clock`]) that move the DOF.
     /// `drivers` has the params of the outermost shape only.
     #[serde(skip)]
     pub(crate) clocks: std::collections::BTreeSet<String>,
@@ -326,33 +329,6 @@ pub struct JointNode {
     /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
     #[serde(skip)]
     pub(crate) place: bool,
-}
-
-/// An `animate` line on a joint. Its easing curve is a function, so two of them are equal
-/// when the rest is equal.
-#[derive(Clone)]
-pub(crate) struct Stamp(pub(crate) std::rc::Rc<crate::anim::RawAnim>);
-
-impl PartialEq for Stamp {
-    fn eq(&self, other: &Stamp) -> bool {
-        let of = |s: &Stamp| (s.0.name.clone(), s.0.mode.clone(), s.0.domain, s.0.period, s.0.clip.clone());
-        of(self) == of(other)
-    }
-}
-
-impl Stamp {
-    /// The line in the host of the instance `name`: its clip has the name of the instance too.
-    pub(crate) fn of_instance(&self, name: &str) -> Stamp {
-        let Some(clip) = &self.0.clip else { return self.clone() };
-        let clip = std::iter::once(name.to_string()).chain(clip.iter().cloned()).collect();
-        Stamp(std::rc::Rc::new(crate::anim::RawAnim { clip: Some(clip), ..(*self.0).clone() }))
-    }
-}
-
-impl std::fmt::Debug for Stamp {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "animate {} {} {:?} {:?}", self.0.name, self.0.mode, self.0.domain, self.0.period)
-    }
 }
 
 fn one() -> f64 {
@@ -592,6 +568,23 @@ pub struct ChannelRec {
     /// The `clip` that holds the line. The key is absent for a line outside each clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<String>,
+    /// The steps of a channel of a `sequence`. The key is absent for each other line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepRec>,
+}
+
+/// What one step of a `sequence` gives to a channel. The times are in seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRec {
+    pub start: f64,
+    pub secs: f64,
+    /// The clip of the step. The key is absent for a step with no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    pub mode: String,
+    pub domain: [f64; 2],
+    pub period: f64,
+    pub ease: Option<String>,
 }
 
 /// A `rangeset` of the shape: its axes take each value of their ranges in each combination.
@@ -680,7 +673,7 @@ pub struct AssetIR {
     pub(crate) copy_frames: Unwired<Vec<(String, crate::mat4::Mat4)>>,
     /// Not wire data. The params that an instance animates itself.
     #[serde(skip)]
-    pub(crate) clocks: Vec<crate::anim::Clock>,
+    pub(crate) clocks: Vec<crate::clock::Clock>,
 }
 
 /// A value beside the wire: two assets with one wire are equal, whatever it holds.
@@ -757,7 +750,7 @@ impl AssetIR {
     /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, 8.0 only added to the patterns, an 8.x wire poses under the 9.0 law as it did
+    /// `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the 9.0 law as it did
     /// before, and its finish regions keep their form. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;

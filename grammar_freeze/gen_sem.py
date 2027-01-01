@@ -193,18 +193,13 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
      "E-SORT"),
-    # FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value
-    ("tex_remap_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: remap(0.5, 0.2, 0.8))\n}\n",
-     "E-SORT"),
+    # FIELD FIRST (DECISIONS 2026-10-21): a colour is one value
+    ("smoothstep_shader_order",
+     "d = shape {\n  param w: ratio in 0..1 = 0.5\n  part p = cube(1 + smoothstep(0.4, 0.6, w))\n}\n",
+     "E-ARG"),
     ("tex_clamp_colour_field",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))\n}\n",
-     "E-SORT"),
-    ("tex_smoothstep_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))\n}\n",
      "E-SORT"),
     ("tex_smoothstep_glsl_order",
      "d = shape {\n  part p = cube(1)\n"
@@ -674,6 +669,36 @@ BOUNDARY = [
      "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
      "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q]\n  rangeset p = [a]\n}\n",
      "E-NAME"),
+    ("sequence_step_with_no_end",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, idle]\n}\n",
+     "E-ANIM"),
+    ("sequence_in_a_sequence",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence r = [q]\n}\n",
+     "E-ANIM"),
+    ("sequence_of_no_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, back]\n}\n",
+     "E-NAME"),
+    ("sequence_with_the_name_of_a_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence idle = [out]\n}\n",
+     "E-NAME"),
+    ("sequence_that_jumps",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, { animate push once period: 1 }, { animate a once period: 1 }]\n}\n",
+     "W-ANIM-JUMP"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)
@@ -1185,9 +1210,6 @@ BOUNDARY = [
     ("hull_of_a_face_of_a_solid",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
-    # the default `up` of a pivot turns the part (AF-138)
-    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
-     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
     # a surplus or a missing operand (AF-96)
     ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
     ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),

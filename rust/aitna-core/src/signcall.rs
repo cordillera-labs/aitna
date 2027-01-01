@@ -253,7 +253,7 @@ fn lower_stmt(s: &mut Stmt, bad: &mut Vec<Refusal>) {
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             domain.iter_mut().chain(period).chain(rate).chain(ease).for_each(each);
         }
-        StmtKind::Import { .. } => {}
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } => {}
         StmtKind::Shape { body, .. } => body.iter_mut().for_each(|s| lower_stmt(s, bad)),
     }
 }
