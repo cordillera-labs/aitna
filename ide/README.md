@@ -417,6 +417,15 @@ when the chat is closed, and it counts the answers that nobody read. A message t
 up does not move the chat. When a provider is busy, the page tries again two times. Then it says what happened in
 plain words, with a button for a new try (`src/agent/trouble.js`).
 
+**An answer can be too long.** The limit of one answer is 16,000 tokens, and it includes the thinking. When a model
+reaches it, the turn goes on by itself with less thinking, two times. Then the chat says whose limit it was.
+
+**The chats stay in the browser** (`src/agent/chats.js`). One chat is one conversation: "new" starts the next one, and
+"chats" has the list. A chat opens again with its design and with the whole history of the model. A change of the
+model does not end a chat. Another model of the same provider reads the same history. A model of another provider
+gets the chat as text, because the two kinds of history differ. The menu (on a desktop: the settings) writes one
+chat or all of them as a Markdown file. No key is in a chat or in the file.
+
 **A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
 each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
 change starts from. When the text changed since then, the editor writes nothing. The answer holds the
@@ -448,7 +457,7 @@ agents, the variation sheet and the pictures of the history together.
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
 the address bar, and exchanges the code for a key. It saves the designs before it
-leaves, and opens the same design again. The chat starts again. The form asks for a
+leaves, and opens the same design and the same chat again. The form asks for a
 spending limit on the key, and OpenRouter shows it to the visitor, who can change
 it. **disconnect** erases the key from the browser. The key stays valid at
 OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or

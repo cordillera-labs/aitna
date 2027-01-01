@@ -138,7 +138,7 @@
   #agent-view > #side-chat { display: flex; flex-direction: column; }
   #side-tab-chat { display: none; }
   #chat-head { gap: 8px; padding: 2px 8px 2px 16px; font-size: 14px; }
-  #chat-head button { min-height: 40px; padding: 0 12px; font-size: 14px; }
+  #chat-head button { min-height: 40px; padding: 0 10px; font-size: 14px; }
   #chat-spend { font-size: 12px; }
   #chat-log { padding: 12px 16px; }
   .chat-msg { font-size: 15px; }
@@ -150,7 +150,12 @@
     content: "Say what to build or what to change. Choose 2, 3 or 4 to get that many ideas side by side."; color: var(--dim); font-size: 15px;
   }
   #chat-setup { max-height: none; flex: 1 1 auto; padding: 12px 16px; border: 0; }
-  #side-chat:has(> #chat-setup:not([hidden])) > :is(#chat-log, #chat-foot, #chat-input-row) { display: none; }   /* one thing at a time */
+  #chat-chats { max-height: none; flex: 1 1 auto; padding: 4px 16px; border: 0; }
+  .chat-list-open strong { font-size: 15px; }
+  .chat-list-open span, .chat-list-none { font-size: 13px; }
+  .chat-list-open { min-height: 52px; }
+  .chat-list-drop { min-height: 40px; min-width: 64px; font-size: 13px; }
+  #side-chat:has(> :is(#chat-setup, #chat-chats):not([hidden])) > :is(#chat-log, #chat-foot, #chat-input-row) { display: none; }   /* one thing at a time */
   .chat-setup-row, .chat-setup-openrouter, .chat-setup-check, .chat-setup-state { font-size: 14px; }
   .chat-setup-row :is(input, select), .chat-setup-connect, .chat-setup-actions button { min-height: 42px; font-size: 16px; }
   #chat-status { min-height: 48px; gap: 12px; padding: 4px 8px 4px 16px; font-size: 15px; }

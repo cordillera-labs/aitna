@@ -100,6 +100,9 @@
         </select>
         <p class="settings-note">Changes the live view only, never an export.
           Direct draws patterns on the graphics card. The other view shows the model from the exported file.</p>
+        <label>Chats with the agent</label>
+        <button type="button" data-chats="one" disabled title="the chat on screen as a text file (Markdown), with each tool call">download this chat</button>
+        <button type="button" data-chats="all" disabled title="all the chats of this browser in one text file (Markdown)">download all chats</button>
       </div>
     </details>
     <div id="build-health" aria-label="design status">
@@ -212,6 +215,11 @@
       <label class="mobile-target-label">Style lint (S-*)
         <input type="checkbox" id="mobile-style-lint-toggle" aria-label="enable style lint tier" />
       </label>
+    </section>
+    <section>
+      <h2>Chats with the agent</h2>
+      <button type="button" data-chats="one" disabled title="the chat on screen as a text file (Markdown), with each tool call">download this chat</button>
+      <button type="button" data-chats="all" disabled title="all the chats of this browser in one text file (Markdown)">download all chats</button>
     </section>
     <section>
       <h2>More</h2>
@@ -346,10 +354,12 @@
             <div id="chat-head">
               <span id="chat-conn" class="dim">— agent not connected —</span>
               <span id="chat-spend" class="pill" hidden>—</span>
+              <button id="chat-list-btn" type="button" title="the chats of this browser: open one again, or delete it">chats</button>
               <button id="chat-settings-btn" type="button" title="connect a model">connect</button>
-              <button id="chat-clear-btn" type="button" title="clear this conversation">clear</button>
+              <button id="chat-clear-btn" type="button" title="start a new chat; this one stays in the list">new</button>
             </div>
             <div id="chat-setup" hidden></div>
+            <div id="chat-chats" hidden></div>
             <div id="chat-log"></div>
             <div id="chat-foot">
               <button id="chat-jump" type="button" hidden></button>
