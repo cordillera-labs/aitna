@@ -8,7 +8,7 @@
     "wall_bracket",
     "yaw_base"
   ],
-  "pieces": 1,
+  "pieces": 2,
   "rel": "aitna/eval/programs/pan_tilt_camera.aitna",
   "shape": "pan_tilt_camera",
   "tier": "mechanism"

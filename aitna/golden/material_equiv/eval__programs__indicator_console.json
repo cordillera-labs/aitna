@@ -152,8 +152,8 @@
           }
         },
         {
-          "area": 0.0156727106,
-          "area_fraction": 0.125000011,
+          "area": 0.0156727104,
+          "area_fraction": 0.12500001,
           "name": "mat_4",
           "pbr": {
             "alpha": 1.0,
@@ -200,8 +200,8 @@
           }
         },
         {
-          "area": 0.0156727104,
-          "area_fraction": 0.12500001,
+          "area": 0.0156727105,
+          "area_fraction": 0.125000011,
           "name": "mat_6",
           "pbr": {
             "alpha": 1.0,
