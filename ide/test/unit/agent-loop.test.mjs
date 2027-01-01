@@ -306,7 +306,7 @@ test("the system prompt carries the instructions, the session and the cheat shee
 test("the request holds nothing that the current models refuse", () => {
   const { body } = anthropicProvider({ apiKey: "k" })
     .buildRequest({ system: "S", messages: [], tools: [], maxTokens: 16000 });
-  assert.deepEqual(Object.keys(body).sort(), ["max_tokens", "messages", "model", "system", "tools"]);
+  assert.deepEqual(Object.keys(body).sort(), ["max_tokens", "messages", "model", "stream", "system", "tools"]);
 });
 
 test("Haiku costs more for a prompt above 100K tokens", () => {

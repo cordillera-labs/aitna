@@ -17,6 +17,7 @@
 import { newId } from "../history/history.js";
 import { runAgentTurn, STOP_REASONS } from "./loop.js";
 import { createSession } from "./session.js";
+import { troubleText } from "./trouble.js";
 
 // Short: the card of an agent is 150 px wide.
 const DOES = {
@@ -29,7 +30,7 @@ const DOES = {
 export const doingText = (tool) => DOES[tool] || "works";
 
 /** The end of a loop, as `{ state, now, detail }`. */
-export function endOf({ stop, detail }, limits = {}) {
+export function endOf({ stop, detail, trouble }, limits = {}) {
   const say = (state, now, more = "") => ({ state, now, detail: more });
   switch (stop) {
     case STOP_REASONS.DONE: return say("done", "ready");
@@ -40,7 +41,7 @@ export function endOf({ stop, detail }, limits = {}) {
     case STOP_REASONS.REFUSAL: return say("failed", "the model declined", detail || "");
     case STOP_REASONS.MAX_TOKENS: return say("failed", "the answer was cut off", "The answer reached the output limit of the model.");
     case STOP_REASONS.CONTEXT_FULL: return say("failed", "the work is too long for the model");
-    default: return say("failed", "the model call failed", detail || "unknown error");
+    default: return say("failed", "the model call failed", trouble ? troubleText(trouble).replaceAll("**", "") : detail || "unknown error");
   }
 }
 
