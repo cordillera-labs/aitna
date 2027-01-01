@@ -5788,10 +5788,9 @@ t = shape {
     except Exception as exc:
         fails.append(f"seated raised {type(exc).__name__}: {exc}")
 
-    # 5) non-metric host: the relief SKIPS with the metric E-CAP (a build drop →
-    #    E-DROP in the IDE), the part itself still builds.
+    # 5) a BALL holds a relief: the mark lies on it as a sticker does. The largest radius
+    #    grows by the depth, and the part stays one closed piece.
     try:
-        from aitna.bpy import evaluator as EV
         b = build("""
 t = shape {
   part ball = sphere(0.5)
@@ -5800,12 +5799,33 @@ t = shape {
   emboss mark depth:0.02
 }
 """)
+        o = b["ball"]
+        rmax = max(v.co.length for v in o.data.vertices)
+        pieces, _isl = Rnd.connected_pieces(list(b.values()))
+        if not (abs(rmax - 0.52) < 2e-3 and pieces == 1 and nonmanifold(o) == 0):
+            fails.append(f"ball-relief: rmax={rmax:.4f} pieces={pieces} "
+                         f"nonman={nonmanifold(o)}")
+    except Exception as exc:
+        fails.append(f"ball-relief raised {type(exc).__name__}: {exc}")
+
+    # 5b) a mark that would meet itself on the ball: the relief SKIPS with the E-CAP (a build
+    #     drop → E-DROP in the IDE), the part itself still builds.
+    try:
+        from aitna.bpy import evaluator as EV
+        b = build("""
+t = shape {
+  part ball = sphere(0.5)
+  surface skin = spherical on ball
+  surface mark = (disc(3.4) on skin) @ (50%, 50%)
+  emboss mark depth:0.02
+}
+""")
         o = b.get("ball")
         skip = next((s for s in EV.EVAL_SKIPS if s[1].startswith("emboss")), None)
-        if not (o is not None and skip is not None and "a mark lies on a flat face" in skip[2]):
-            fails.append(f"sphere-gate: ball={o is not None} skip={skip}")
+        if not (o is not None and skip is not None and "would meet itself" in skip[2]):
+            fails.append(f"ball-too-far: ball={o is not None} skip={skip}")
     except Exception as exc:
-        fails.append(f"sphere-gate raised {type(exc).__name__}: {exc}")
+        fails.append(f"ball-too-far raised {type(exc).__name__}: {exc}")
 
     # 6) `cap on <prim>`: cyl/cone/prism join the profile-along-an-axis family —
     #    a cyl's top cap hosts a mark; a frustum has a top cap; a POINTED cone's
@@ -5991,7 +6011,7 @@ t = shape {
     else:
         PASS.append("charted marks: flat emboss fuses+paints, wall quad conforms, "
                     "engrave recesses, seated-host mark rides the seat, "
-                    "non-metric host drops cleanly, cap-on-cyl/cone/frustum "
+                    "a ball holds a relief, a mark too large for it drops, cap-on-cyl/cone/frustum "
                     "charts (pointed apex drops), seats ride emboss/engrave "
                     "footprints, region law: stacks/straddles/cancellation "
                     "compose order-independently")
@@ -7718,20 +7738,45 @@ def test_bevel_ends():
 def test_faces_normal():
     """`faces(s, normal: n)` names faces of the SHAPE and not facets of the mesh (AF-311).
     `rust/aitna-core/tests/faces_normal.rs` holds the same table."""
+    import bmesh
     from aitna.bpy import evaluator as E
 
-    def slabs(solid, normal):
+    def slab(solid, filter):
         Rnd.clear_scene()
         objs, _ = Rnd.build(_parse_src(
-            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s, normal: {normal})) of "
+            f"t = shape {{\n  let s = {solid}\n  part p = map(faces(s{filter})) of "
             f"{{ f: Surface -> f |> thicken(0.02) }}\n}}"), {})
-        me = objs[0].data
+        return objs[0].data
+
+    def slabs(solid, normal):
+        me = slab(solid, f", normal: {normal}")
         me.calc_loop_triangles()
         return len(me.loop_triangles) // 12
 
+    # a curved face is one face
+    disc = lambda r: 24 * r * r * math.sin(math.tau / 48)
+    wall, side = (disc(0.12) - disc(0.1)) * 0.2, 0.4 * 0.4 * 0.02
+    for solid, filter, want in (
+            ("cyl(0.1, 0.2)", ", normal: (1, 0, 0)", wall),
+            ("cyl(0.1, 0.2)", ", normal: (1, 0.03, 0)", wall),
+            ("cyl(0.1, 0.2) |> rotx(0.7) |> move((1, 2, 3))", ", normal: (1, 0, 0)", wall),
+            ("cyl(0.1, 0.2)", "", wall + 2 * disc(0.1) * 0.02),
+            ("cube(0.4) ∖ cyl(0.1, 3)", ", normal: (1, 0, 0)", side + (disc(0.1) - disc(0.08)) * 0.4)):
+        bm = bmesh.new()
+        bm.from_mesh(slab(solid, filter))
+        got = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if abs(got - want) < 1e-5 * want else FAIL).append(
+            f"a slab on faces(s{filter}) of {solid}: volume {got}, want {want}")
+    me = slab("cyl(0.1, 0.2)", ", normal: (0, 0, 1)")
+    rough = 0
+    for loop, n in zip(me.loops, me.attributes[Rnd.SH.NORMAL_ATTR].data):
+        p, n = me.vertices[loop.vertex_index].co, n.vector
+        rough += abs(n.z) < 0.5 and n.xy.dot(p.xy.normalized()) < 1 - 1e-6
+    (FAIL if rough else PASS).append(f"the side of a slab on a cap is smooth: {rough} corners are not")
+
     posts = "hull([cyl(0.1, 0.2), cyl(0.1, 0.2) |> move((0.5, 0, 0))])"
     for solid, normal, faces in (
-            ("cube(0.4) ∖ cyl(0.1, 3)", "(1, 0, 0)", 1),
             ("cube(0.4) |> round(0.05)", "(0, 0, 1)", 1),
             ("cube(0.4) |> rotz(0.6)", "(cos(0.6), sin(0.6), 0)", 1),
             ("cube(0.4) ∪ (cube(0.2) |> move((0, 0, 0.3)))", "(-1, 0, 0)", 2),
@@ -7739,7 +7784,7 @@ def test_faces_normal():
         got = slabs(solid, normal)
         (PASS if got == faces or faces is None and got else FAIL).append(
             f"faces(normal: {normal}) of {solid}: {got} faces, want {faces or 'one or more'}")
-    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 0)"), ("cube(0.2)", "(1, 1, 1)")):
+    for solid, normal in (("cyl(0.1, 0.2)", "(1, 0, 1)"), ("cube(0.2)", "(1, 1, 1)")):
         E.EVAL_SKIPS.clear()
         try:
             slabs(solid, normal)

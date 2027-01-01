@@ -96,6 +96,7 @@ use solids::{Measure, Solid};
 mod bend;
 mod lean;
 mod sheet;
+mod slice;
 
 pub use clash::{Clash, ClashSamples};
 pub use coverage::{Motion, NotRun, Reason};

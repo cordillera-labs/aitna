@@ -8,6 +8,22 @@ must agree bug-for-bug.
 
 ---
 
+## A rule that samples the params must not compile the whole model each time (2026-12-30)
+
+`W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of
+32 parts hold a frame, and they take 8 % of the compile. `review/slice.rs` compiles only those.
+
+- **A part that HOLDS a frame is not a part whose frame MOVES.** Each leg of `hexapod` holds two rails, and 11 params reach the
+  leg. One of them, `femur_length`, reaches a rail. So the slice follows an argument into the shape that receives it.
+- **The slice reads names and resolves no scope**, so it can be wrong. It is compiled at rest first, and its reads must be reads
+  of the full model. That check sees a lost statement and not a param that the walk missed. For that, compare the slice
+  with the full model at each sampled value over the corpus: 553 values in 501 programs, no read missing (2026-12-30).
+- **A slice can build where the model does not.** A part with no frame can refuse a value. A row must not
+  name a value that the author can never see, so the full model builds once before a new row counts. A failure in
+  the slice is a failure of the model too.
+
+---
+
 ## A program with picks must go through `picks::open` (2026-12-30)
 
 `param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
@@ -6480,6 +6496,11 @@ cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keep
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
 
+**The empty texels of that atlas do not take the mean.** The mean holds the colour of the label, and a small
+mip mixes it into the edge of each chart: a faint yellow frame stood round a letter on a tube, at a distance only.
+An atlas with decals fills its empty texels from the nearest charts (`atlas::spread`). An atlas
+with no decal keeps the mean, so its bytes do not change.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
@@ -8174,3 +8195,21 @@ lay against the solid, and without the scraps no edge occurs two times.
 `recalc_normals` turns each connected surface out. A hollow pipe around a closed rail is two surfaces, and nothing in the mesh says that one
 of them is a hole. The pipe was full, and closed, in both kernels, so no gate saw it. Only the volume shows it: `π(R² + r²)·L` and not
 `π(R² − r²)·L`.
+
+## A boolean gives edges that are shorter than an f32 step (2026-12-30)
+
+The boolean kernel takes f32 positions, and it gives a mesh that closes by its INDICES. When two ends of an edge
+round to one position, `csg::quantized` drops the two triangles on that edge, and their other edges then form a slit. The
+old fallback, a weld by position, closes the slit and also joins each other pair of vertices at one place, so a pinch
+becomes an edge with four faces. The next boolean then says "a directed edge is used twice". `csg::contracted` joins
+only the ends of the short edge. The last form keeps the triangles that lost their area, because their indices
+still close. Each form is tried only when the one before it does not close, so no mesh that passed before changes.
+
+Three more facts came from 600 random reliefs on cones and spheres, which all build now:
+
+- **A raised wall and a cut wall on one line must have ONE triangulation.** The lift onto a curved face twists a wall. Two
+  triangulations of a twisted quad cross, and the boolean leaves slivers (`region_meshes`, `twin`).
+- **The lines that divide the cells cross each other.** `_split_segments` skips a pair with one owner, and all lines had the
+  owner −1. That was correct for the strips of a wall, which are parallel.
+- **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
+  of its length alone puts a mark on the other side of the ball at the distance 0.

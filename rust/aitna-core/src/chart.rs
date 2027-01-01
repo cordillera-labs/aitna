@@ -54,19 +54,19 @@ pub enum Domain {
 
 // ---- tiny vec3 helpers (chart math is world-space float tuples) -------------
 type V3 = [f64; 3];
-fn add(a: V3, b: V3) -> V3 {
+pub(crate) fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
-fn sub(a: V3, b: V3) -> V3 {
+pub(crate) fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
-fn mul(a: V3, s: f64) -> V3 {
+pub(crate) fn mul(a: V3, s: f64) -> V3 {
     [a[0] * s, a[1] * s, a[2] * s]
 }
-fn dot(a: V3, b: V3) -> f64 {
+pub(crate) fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
-fn cross(a: V3, b: V3) -> V3 {
+pub(crate) fn cross(a: V3, b: V3) -> V3 {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -76,7 +76,7 @@ fn cross(a: V3, b: V3) -> V3 {
 fn length(a: V3) -> f64 {
     dot(a, a).sqrt()
 }
-fn norm(a: V3) -> V3 {
+pub(crate) fn norm(a: V3) -> V3 {
     let l = {
         let l = length(a);
         if l == 0.0 {
@@ -97,7 +97,7 @@ fn xform_dir_delta(mat: &Mat4, d: V3) -> V3 {
 /// A frame the chart samples: `(origin, n̂, t̂_u, t̂_v)`.
 pub type Frame4 = (V3, V3, V3, V3);
 
-type SampleFn = Box<dyn Fn(f64, f64) -> Frame4>;
+pub(crate) type SampleFn = std::rc::Rc<dyn Fn(f64, f64) -> Frame4>;
 type ContainsFn = Box<dyn Fn(f64, f64) -> bool>;
 
 /// χ_S plus its placement metadata. `sample(u,v)` → (origin, n̂, t̂_u, t̂_v).
@@ -121,6 +121,8 @@ pub struct Chart {
     /// cone is `metric = false` and still tier 1, because `g` casts a ray and
     /// never divides a length by `e_u`.
     pub seat: Option<crate::seat::SeatHost>,
+    /// How a swept tube bends, for the sticker of a mark on it.
+    pub(crate) bends: Option<std::rc::Rc<crate::tube::Bends>>,
 }
 
 impl Chart {
@@ -138,7 +140,7 @@ impl Chart {
             domain_u: Domain::Bounded,
             domain_v: Domain::Bounded,
             flat: false,
-            seat: None,
+            seat: None,            bends: None,
         }
     }
 
@@ -182,7 +184,7 @@ impl Chart {
             }
         };
         let inner = self.sample_fn;
-        let sample_fn: SampleFn = Box::new(move |u, v| {
+        let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
             let (o, n, tu, _tv) = inner(u, v);
             let n2 = norm(mat.xform_dir(n, DirLaw::Covector));
             let tu2 = norm(mat.xform_dir(tu, DirLaw::Vector));
@@ -204,14 +206,380 @@ impl Chart {
             // `g` is homogeneous of degree 1 in the host lengths and the face
             // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
             seat: self.seat.map(|h| h.scaled(s)),
+            bends: self.bends.map(|b| b.scaled(s).into()),
         }
+    }
+}
+
+/// A sphere as a rectangle, for a raster that holds many marks: the angle about the axis `a` as
+/// a length on the circle through one anchor, and the way up from the equator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Globe {
+    r: f64,
+    c: V3,
+    a: V3,
+    e1: V3,
+    e2: V3,
+    round: f64,
+}
+
+impl Globe {
+    /// The length of a whole turn.
+    pub fn turn(&self) -> f64 {
+        TAU * self.round
+    }
+
+    pub fn at(&self, p: V3) -> (f64, f64) {
+        let w = sub(p, self.c);
+        let z = dot(w, self.a);
+        let q = sub(w, mul(self.a, z));
+        let around = self.round * libm::atan2(dot(w, self.e2), dot(w, self.e1));
+        (around, self.r * libm::atan2(z, dot(q, q).sqrt()))
+    }
+
+    /// The point of the sphere, and its normal.
+    pub fn point(&self, around: f64, up: f64) -> (V3, V3) {
+        let quarter = 0.5 * std::f64::consts::PI;
+        let (t, lat) = (around / self.round, (up / self.r).clamp(-quarter, quarter));
+        let e = add(mul(self.e1, libm::cos(t)), mul(self.e2, libm::sin(t)));
+        let q = add(mul(e, libm::cos(lat)), mul(self.a, libm::sin(lat)));
+        (add(self.c, mul(q, self.r)), q)
+    }
+
+    pub fn poles(&self) -> [V3; 2] {
+        [add(self.c, mul(self.a, self.r)), sub(self.c, mul(self.a, self.r))]
+    }
+}
+
+/// A place on a face: a point of a cone or a sphere, or the metres along the rail and round the
+/// section of a tube.
+#[derive(Clone, Copy, Debug)]
+pub enum Place {
+    Point(V3),
+    Wall(f64, f64),
+}
+
+/// The chart of a mark on a curved face, with its anchor at `(0, 0)`: the geodesic map
+/// (`sticker_chart`, chart.py; op-sem §3.9). [`Sticker::sample`] of `(x, y)` is the point at the
+/// end of the geodesic that leaves the anchor in the direction `x·x̂ + y·ŷ` with the length
+/// `√(x² + y²)`, all in metres. `x̂` is `t̂_u` of the face and `ŷ = n̂ × x̂`, so a shape is never
+/// mirrored.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sticker {
+    /// `(u, v)` on the face.
+    pub anchor: (f64, f64),
+    /// The radius of the largest disc about the anchor that does not meet itself.
+    pub reach: f64,
+    o: V3,
+    n: V3,
+    x: V3,
+    y: V3,
+    on: StickerOn,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum StickerOn {
+    Sphere { r: f64, c: V3 },
+    /// `r` is the radius at the anchor, `k` is the sine of the half angle and `s` the side of `ŷ` that the apex is on. `a` is the
+    /// axis, and `e` the direction from the axis to the anchor.
+    Cone {
+        r: f64,
+        r0: f64,
+        dr: f64,
+        h: f64,
+        l: f64,
+        k: f64,
+        s: f64,
+        rho0: f64,
+        apex: V3,
+        a: V3,
+        e: V3,
+    },
+    Tube(crate::tube::Tube),
+}
+
+impl StickerOn {
+    fn sphere(o: V3, n: V3, r: f64) -> (StickerOn, f64) {
+        (StickerOn::Sphere { r, c: sub(o, mul(n, r)) }, std::f64::consts::PI * r)
+    }
+
+    /// `r` is the radius at the anchor.
+    fn cone(o: V3, n: V3, y: V3, [r0, dr, h]: [f64; 3], r: f64) -> Option<(StickerOn, f64)> {
+        use std::f64::consts::PI;
+        let l = crate::vecnorm::hypot2(h, dr);
+        let k = dr.abs() / l;
+        if k < 1e-9 || r < 1e-9 {
+            return None;
+        }
+        let s = if dr < 0.0 { 1.0 } else { -1.0 };
+        let rho0 = r / k;
+        let a = norm(sub(mul(y, h), mul(n, dr)));
+        let e = norm(add(mul(y, dr), mul(n, h)));
+        let apex = add(o, mul(y, s * rho0));
+        let reach = rho0 * libm::sin((PI * k).min(PI / 2.0));
+        Some((StickerOn::Cone { r, r0, dr, h, l, k, s, rho0, apex, a, e }, reach))
+    }
+}
+
+impl Sticker {
+    pub fn is_ball(&self) -> bool {
+        matches!(self.on, StickerOn::Sphere { .. })
+    }
+
+    /// The sticker of the face `ch` at `(u, v)`. `None` for a face that has no such map yet.
+    pub fn new(ch: &Chart, u: f64, v: f64) -> Option<Sticker> {
+        use crate::seat::SeatHost;
+        if let Some(bends) = &ch.bends {
+            let fold = |x: f64, d: Domain| if d == Domain::Periodic { x - x.floor() } else { x };
+            let (u, v) = (fold(u, ch.domain_u), fold(v, ch.domain_v));
+            let (o, n, x, _tv) = ch.sample(u, v);
+            let y = cross(n, x);
+            // does `y` run with `w`, or against it? `t̂_v` of a chart that was moved is
+            // `n̂ × t̂_u`, so the points say it
+            let way = sub(ch.sample(u, v + 1e-3).0, ch.sample(u, v - 1e-3).0);
+            let side = if dot(y, way) >= 0.0 { 1.0 } else { -1.0 };
+            let face = (ch.sample_fn.clone(), ch.domain_u == Domain::Periodic);
+            let tube = crate::tube::Tube::new(bends.clone(), face, (u, v), side);
+            let reach = 0.5 * bends.e_v;
+            return Some(Sticker { anchor: (u, v), reach, o, n, x, y, on: StickerOn::Tube(tube) });
+        }
+        let seat = ch.seat.as_ref()?;
+        if !matches!(seat, SeatHost::Sphere { .. } | SeatHost::Cone { .. }) {
+            return None;
+        }
+        let (o, n, x, _tv) = ch.sample(u, v);
+        let y = cross(n, x);
+        let (on, reach) = match *seat {
+            SeatHost::Sphere { r, .. } => StickerOn::sphere(o, n, r),
+            SeatHost::Cone { r0, dr, h, .. } => StickerOn::cone(o, n, y, [r0, dr, h], r0 + dr * v)?,
+            _ => return None,
+        };
+        Some(Sticker { anchor: (u, v), reach, o, n, x, y, on })
+    }
+
+    /// The record of a decal: the frame at the anchor, and the face.
+    pub fn to_wire(&self) -> serde_json::Value {
+        let mut w = serde_json::json!({ "o": self.o, "n": self.n, "x": self.x, "y": self.y });
+        match &self.on {
+            StickerOn::Sphere { r, .. } => w["sphere"] = serde_json::json!(r),
+            StickerOn::Cone { r, dr, h, .. } => w["cone"] = serde_json::json!([r, dr, h]),
+            StickerOn::Tube(_) => {}
+        }
+        w
+    }
+
+    /// The inverse of [`Sticker::to_wire`]. The edge of the face is not in the record.
+    pub fn read(w: &serde_json::Value) -> Option<Sticker> {
+        let v3 = |k: &str| {
+            let a = w.get(k)?.as_array()?;
+            Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+        };
+        let (o, n, x, y) = (v3("o")?, v3("n")?, v3("x")?, v3("y")?);
+        let (on, reach) = match (w.get("sphere").and_then(|r| r.as_f64()), v3("cone")) {
+            (Some(r), _) => StickerOn::sphere(o, n, r),
+            (_, Some([r, dr, h])) => StickerOn::cone(o, n, y, [r, dr, h], r)?,
+            _ => return None,
+        };
+        Some(Sticker { anchor: (0.0, 0.0), reach, o, n, x, y, on })
+    }
+
+    /// Do the two stand at one anchor?
+    pub fn same_anchor(&self, b: &Sticker) -> bool {
+        self.o == b.o && self.x == b.x && self.y == b.y
+    }
+
+    /// The sphere about `axis`. A cone has none, because its own plane holds each mark.
+    pub fn globe(&self, axis: V3) -> Option<Globe> {
+        let StickerOn::Sphere { r, c } = self.on else { return None };
+        let z = dot(self.n, axis).clamp(-1.0, 1.0);
+        let out = sub(self.n, mul(axis, z));
+        let e1 = if length(out) > 1e-6 { norm(out) } else { norm(cross(axis, self.x)) };
+        let round = r * (1.0 - z * z).sqrt().max(0.3);
+        Some(Globe { r, c, a: axis, e1, e2: cross(axis, e1), round })
+    }
+
+    /// The angle of `p` about the axis of a cone, from the anchor.
+    pub fn angle(&self, p: V3) -> Option<f64> {
+        let StickerOn::Cone { apex, a, e, .. } = self.on else { return None };
+        let w = sub(p, apex);
+        let q = sub(w, mul(a, dot(w, a)));
+        Some(libm::atan2(dot(q, self.x), dot(q, e)))
+    }
+
+    /// The sticker of a cone with its anchor turned by `th` about the axis.
+    pub fn turned(&self, th: f64) -> Sticker {
+        let StickerOn::Cone { r, dr, h, l, s, rho0, apex, a, e, .. } = self.on else {
+            return self.clone();
+        };
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let e2 = add(mul(e, cs), mul(self.x, sn));
+        let x = sub(mul(self.x, cs), mul(e, sn));
+        let y = mul(add(mul(e2, dr), mul(a, h)), 1.0 / l);
+        let n = mul(sub(mul(e2, h), mul(a, dr)), 1.0 / l);
+        let o = sub(apex, mul(y, s * rho0));
+        match StickerOn::cone(o, n, y, [r, dr, h], r) {
+            Some((on, reach)) => Sticker { anchor: self.anchor, reach, o, n, x, y, on },
+            None => self.clone(),
+        }
+    }
+
+    /// The `(x, y)` of the point of a cone at the angle `th`, which can be past half a turn.
+    pub fn locate_at(&self, p: V3, th: f64) -> (f64, f64) {
+        let StickerOn::Cone { k, s, rho0, apex, .. } = self.on else { return self.locate(p) };
+        let w = sub(p, apex);
+        let rho = dot(w, w).sqrt();
+        (rho * libm::sin(th * k), s * (rho0 - rho * libm::cos(th * k)))
+    }
+
+    /// The point, the normal and the two tangents at `(x, y)`.
+    pub fn sample(&self, x: f64, y: f64) -> Frame4 {
+        match self.on {
+            StickerOn::Tube(ref t) => t.sample(x, y),
+            StickerOn::Sphere { r, c } => {
+                let d = (x * x + y * y).sqrt();
+                if d < 1e-15 {
+                    return (self.o, self.n, self.x, self.y);
+                }
+                let t = add(mul(self.x, x / d), mul(self.y, y / d));
+                let (cs, sn) = (libm::cos(d / r), libm::sin(d / r));
+                let n2 = add(mul(self.n, cs), mul(t, sn));
+                let t2 = sub(mul(t, cs), mul(self.n, sn));
+                let s2 = cross(n2, t2); // square to the geodesic
+                let tu = sub(mul(t2, x / d), mul(s2, y / d));
+                (add(c, mul(n2, r)), n2, tu, cross(n2, tu))
+            }
+            StickerOn::Cone { dr, h, l, k, s, rho0, apex, a, e, .. } => {
+                let down = rho0 - s * y;
+                let rho = (x * x + down * down).sqrt();
+                let th = libm::atan2(x, down) / k;
+                let (cs, sn) = (libm::cos(th), libm::sin(th));
+                let e2 = add(mul(e, cs), mul(self.x, sn));
+                let g = mul(add(mul(e2, dr), mul(a, h)), 1.0 / l); // along the wall, to v = 1
+                let n2 = mul(sub(mul(e2, h), mul(a, dr)), 1.0 / l);
+                let t = sub(mul(self.x, cs), mul(e, sn));
+                // the line to the apex turned by `ψ = atan2(x, down)` in the development
+                let (c1, s1) = if rho > 1e-15 { (down / rho, x / rho) } else { (1.0, 0.0) };
+                let tu = add(mul(t, c1), mul(g, -s * s1));
+                (add(apex, mul(g, -s * rho)), n2, tu, cross(n2, tu))
+            }
+        }
+    }
+
+    /// The `(x, y)` of a point of the face: the inverse of [`Sticker::sample`].
+    pub fn locate(&self, p: V3) -> (f64, f64) {
+        match self.on {
+            // a point of a tube has no closed form: `find` takes the place on the wall
+            StickerOn::Tube(_) => (f64::INFINITY, 0.0),
+            StickerOn::Sphere { r, c } => {
+                let q = norm(sub(p, c));
+                let (a, b, h) = (dot(q, self.x), dot(q, self.y), dot(q, self.n));
+                let s = (a * a + b * b).sqrt();
+                if s <= 1e-15 {
+                    // the anchor, or the far point
+                    return (if h > 0.0 { 0.0 } else { std::f64::consts::PI * r }, 0.0);
+                }
+                let k = r * libm::atan2(s, h) / s;
+                (a * k, b * k)
+            }
+            StickerOn::Cone { k, s, rho0, apex, a, e, .. } => {
+                let w = sub(p, apex);
+                let z = dot(w, a);
+                let q = sub(w, mul(a, z));
+                let th = libm::atan2(dot(q, self.x), dot(q, e));
+                let rho = dot(w, w).sqrt();
+                (rho * libm::sin(th * k), s * (rho0 - rho * libm::cos(th * k)))
+            }
+        }
+    }
+
+    /// The place of `(x, y)` on the face, in a form that a sticker with another anchor on the same
+    /// face can read ([`Sticker::find`]).
+    pub fn place(&self, x: f64, y: f64) -> Place {
+        match &self.on {
+            StickerOn::Tube(t) => {
+                let (s, w, _) = t.walk(x, y);
+                Place::Wall(s, w)
+            }
+            _ => Place::Point(self.sample(x, y).0),
+        }
+    }
+
+    /// The `(x, y)` of a place.
+    pub fn find(&self, p: Place) -> (f64, f64) {
+        match (&self.on, p) {
+            (StickerOn::Tube(t), Place::Wall(s, w)) => t.find(s, w, true),
+            (_, Place::Point(p)) => self.locate(p),
+            _ => (f64::INFINITY, 0.0),
+        }
+    }
+
+    /// The `(x, y)` in the plane of `st`, a sticker on the same face, of a point of this one.
+    pub fn find_in(&self, st: &Sticker, x: f64, y: f64) -> (f64, f64) {
+        st.find(self.place(x, y))
+    }
+
+    /// The part of the mesh of a tube below a footprint.
+    pub fn cells(&self, hw: f64, hh: f64, at: [f64; 3]) -> Option<serde_json::Value> {
+        match &self.on {
+            StickerOn::Tube(t) => Some(t.cells(hw, hh, at)),
+            _ => None,
+        }
+    }
+
+    /// [`crate::tube::Tube::off_chord`]; 0 on a face with no corner.
+    pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
+        match &self.on {
+            StickerOn::Tube(t) => t.off_chord(pts, len),
+            _ => 0.0,
+        }
+    }
+
+    /// On a tube, 0.9 of the radius of a round section of the same length; else 0.
+    pub fn round(&self) -> f64 {
+        if self.is_tube() {
+            0.9 * self.reach / std::f64::consts::PI
+        } else {
+            0.0
+        }
+    }
+
+    pub fn is_tube(&self) -> bool {
+        matches!(self.on, StickerOn::Tube(_))
+    }
+
+    /// Does the line to `(x, y)` stay where the map has one answer? `part` is the part of the reach
+    /// that a cone and a sphere allow.
+    pub fn fits(&self, x: f64, y: f64, part: f64) -> bool {
+        match &self.on {
+            StickerOn::Tube(t) => t.fits(x, y),
+            _ => (x * x + y * y).sqrt() <= part * self.reach,
+        }
+    }
+
+    /// Is `(x, y)` on the face?
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        if let StickerOn::Tube(t) = &self.on {
+            return t.holds(x, y);
+        }
+        let StickerOn::Cone { r0, dr, k, s, rho0, .. } = self.on else { return true };
+        let down = rho0 - s * y;
+        let t = ((x * x + down * down).sqrt() * k - r0) / dr;
+        (-1e-9..=1.0 + 1e-9).contains(&t)
+    }
+
+    /// The same as a metric [`Chart`], so a relief and a decal take it as they take a wall.
+    pub fn chart(&self) -> Chart {
+        let st = self.clone();
+        let mut ch = Chart::new(std::rc::Rc::new(move |x, y| st.sample(x, y)), 1.0, 1.0);
+        ch.contains_fn = Some(Box::new(|_x, _y| true));
+        ch
     }
 }
 
 /// An un-chartable surface (`_uncharted`): a degenerate identity chart carrying the
 /// E-CAP reason. Reaching `sample`/`@` on one raises the reference's E-CAP.
 fn uncharted(reason: impl Into<String>) -> Chart {
-    let sample_fn: SampleFn = Box::new(|_u, _v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(|_u, _v| {
         (
             [0.0, 0.0, 0.0],
             [0.0, 0.0, 1.0],
@@ -232,7 +600,7 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         domain_u: Domain::Bounded,
         domain_v: Domain::Bounded,
         flat: false,
-        seat: None,
+        seat: None,        bends: None,
     }
 }
 
@@ -347,7 +715,7 @@ fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
     let t_v = cross(n, t_u);
     let c: V3 = [cx, cy, 0.0];
     let (eu, ev) = (e_u, e_v);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let o = add(
             c,
             add(mul(t_u, (u - 0.5) * eu), mul(t_v, (v - 0.5) * ev)),
@@ -475,7 +843,7 @@ fn planar_on_solid(host: &Geo, n: V3) -> Chart {
     let e_u = 2.0 * dot(t_u, half).abs();
     let e_v = 2.0 * dot(t_v, half).abs();
     let (eu, ev) = (e_u, e_v);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let o = add(
             face_c,
             add(mul(t_u, (u - 0.5) * eu), mul(t_v, (v - 0.5) * ev)),
@@ -553,7 +921,7 @@ fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
     let flip = if facing == "inward" { -1.0 } else { 1.0 };
     let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
     let z0 = c[2] - h / 2.0;
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let th = TAU * (u - 0.5);
         let (cs, sn) = (libm::cos(th), libm::sin(th));
         let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
@@ -596,7 +964,7 @@ fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
     let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
     let z0 = c[2] - h / 2.0;
     let dr = r1 - r0;
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let th = TAU * (u - 0.5);
         let (cs, sn) = (libm::cos(th), libm::sin(th));
         let r = r0 + dr * v;
@@ -638,7 +1006,7 @@ fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
     }
     let c = geo_centroid(base); // LOCAL centroid; `mat` applies the move once
     let pi = std::f64::consts::PI;
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let phi = TAU * (u - 0.5);
         let psi = pi * v;
         let (sp, cp) = (libm::sin(psi), libm::cos(psi));
@@ -689,7 +1057,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let flat = parent.flat;
     let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
     let inner = parent;
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
     });
     Chart {
@@ -710,6 +1078,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         // `g` is invariant under that map.
         flat,
         seat,
+        bends: None,
     }
 }
 
@@ -733,7 +1102,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         _ => None,
     };
     let inner = parent;
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (o, n, tu, tv) = inner.sample(1.0 - u, v);
         (o, mul(n, -1.0), mul(tu, -1.0), tv)
     });
@@ -751,6 +1120,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         domain_v,
         flat,
         seat,
+        bends: None,
     }
 }
 
@@ -1117,8 +1487,16 @@ fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
 
 /// The frames of a sweep along `rail`, at each point of `pts`: those of the realizer.
 pub(crate) fn rail_frames(rail: Option<&Geo>, pts: &[V3], up: Option<V3>) -> Vec<(V3, V3, V3)> {
-    let start = curve::path_sample_at(rail.and_then(geo_path_pieces), 0.0).map(|s| s.1);
-    crate::frame_law::rail_frames(pts, start, up)
+    crate::frame_law::rail_frames(pts, rail_ends(rail, pts), up)
+}
+
+/// The exact directions of `rail` at its two ends, where its points `pts` do not hold them.
+pub(crate) fn rail_ends(rail: Option<&Geo>, pts: &[V3]) -> crate::frame_law::Ends {
+    let at = |s: f64| curve::path_sample_at(rail.and_then(geo_path_pieces), s).map(|s| s.1);
+    match (at(0.0), at(1.0)) {
+        (Some(a), Some(b)) => crate::frame_law::curve_ends(pts, a, b),
+        _ => [None; 2],
+    }
 }
 
 /// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
@@ -1191,7 +1569,7 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facin
         Domain::Bounded
     };
     let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (p, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
         let o = add(p, mul(chord, (v - 0.5) * w)); // ribbon normal = tangent × chord
         let n = norm(cross(t, chord));
@@ -1367,9 +1745,18 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, f
         Domain::Bounded
     };
 
+    let bends = crate::tube::Bends::new(
+        &frames,
+        &seglen,
+        &sec2d,
+        &per,
+        (e_u, e_v),
+        (total, perim),
+        du == Domain::Periodic,
+    );
     let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
     let (sec2d_c, per_c) = (sec2d, per);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
         let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
         let (x, y) = (xy[0], xy[1]);
@@ -1390,6 +1777,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, f
     ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
     ch.domain_u = du;
     ch.domain_v = Domain::Periodic;
+    ch.bends = Some(bends.into());
     Some(ch)
 }
 
@@ -1568,7 +1956,7 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
         Domain::Bounded
     };
     let (mer_c, seg_c) = (mer.clone(), seg);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let th = ang * u;
         let (cs, sn) = (libm::cos(th), libm::sin(th));
         let (r, z, dr, dz) = mer_at(&mer_c, &seg_c, total, v);
@@ -1644,7 +2032,7 @@ fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
         Domain::Bounded
     };
     let walk = loft::Walk::new(pairs);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (pa, pb) = walk.at(u);
         let o = lerp_dir(pa, pb, v);
         let (a1, b1) = walk.at((u + 1e-3).min(1.0));
@@ -1675,7 +2063,7 @@ fn loft_through(sections: &[Geo], curves: &[Vec<Piece>], ruled: bool) -> Chart {
     let la = exact_or_sampled_length(&sections[0], &loft::section_samples(curves)[0]);
     let walk = loft::Through::new(curves.to_vec(), ruled);
     let du = if walk.closed { Domain::Periodic } else { Domain::Bounded };
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (o, a, b) = walk.at(u, v);
         let (mut t_u, t_v) = (norm(a), norm(b));
         let mut n = norm(cross(t_u, t_v));
@@ -1715,7 +2103,7 @@ fn v3_of(v: &Value) -> Option<V3> {
 /// `metric=true`, `simply=true` (the `Chart::new` defaults).
 fn cap_chart_from(o: V3, n_out: V3, e_u: f64, e_v: f64, t_u: V3, t_v: V3) -> Chart {
     let (c, n, tu, tv, eu, ev) = (o, n_out, t_u, t_v, e_u, e_v);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let oo = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
         (oo, n, tu, tv)
     });
@@ -2066,7 +2454,7 @@ fn planar_cut_chart(bmin: V3, bmax: V3, n_out: V3, p: V3) -> Chart {
         add(mul(t_u, (umax + umin) / 2.0), mul(t_v, (vmax + vmin) / 2.0)),
     );
     let (c, nn, tu, tv, eu, ev) = (face_c, n_out, t_u, t_v, e_u, e_v);
-    let sample_fn: SampleFn = Box::new(move |u, v| {
+    let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let o = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
         (o, nn, tu, tv)
     });
@@ -2634,5 +3022,92 @@ mod planar_on_lathe_and_loft_tests {
         assert!(ch.charted, "loft host is uncharted: {}", ch.reason);
         assert_eq!((ch.e_u, ch.e_v), (1.0, 1.0));
         assert_eq!(ch.sample(0.5, 0.5).0, [0.0, 0.0, 1.0]);
+    }
+
+    /// The laws of [`Sticker`]: the way back, lengths along a line from the anchor, no change of
+    /// size at all on a cone, and a frame that is not mirrored.
+    #[test]
+    fn a_sticker_keeps_lengths_and_finds_its_way_back() {
+        use super::*;
+        use crate::seat::SeatHost;
+        let cone = |r0: f64, dr: f64, h: f64| {
+            let f: SampleFn = std::rc::Rc::new(move |u, v| {
+                let (cs, sn) = ((TAU * u).cos(), (TAU * u).sin());
+                let r = r0 + dr * v;
+                let n = norm([h * cs, h * sn, -dr]);
+                ([r * cs, r * sn, v * h], n, [-sn, cs, 0.0], norm([dr * cs, dr * sn, h]))
+            });
+            let mut c = Chart::new(f, 1.0, 1.0);
+            c.seat = Some(SeatHost::Cone { r0, dr, h, sigma: 1.0 });
+            c
+        };
+        let ball: SampleFn = std::rc::Rc::new(|u, v| {
+            let (a, b) = (TAU * u, std::f64::consts::PI * v);
+            let n = [b.sin() * a.cos(), b.sin() * a.sin(), b.cos()];
+            (mul(n, 0.4), n, [-a.sin(), a.cos(), 0.0], [0.0; 3])
+        });
+        let mut ball = Chart::new(ball, 1.0, 1.0);
+        ball.seat = Some(SeatHost::Sphere { r: 0.4, sigma: 1.0 });
+        for (ch, flat) in [(cone(0.4, -0.3, 0.8), true), (cone(0.1, 0.4, 0.3), true), (ball, false)] {
+            let st = Sticker::new(&ch, 0.2, 0.4).unwrap();
+            let (o, n, ..) = ch.sample(0.2, 0.4);
+            assert!(length(sub(st.sample(0.0, 0.0).0, o)) < 1e-15);
+            for i in 0..40 {
+                let (a, d) = (f64::from(i) * 0.7, st.reach * 0.02 * f64::from(i));
+                let (x, y) = (d * a.cos(), d * a.sin());
+                let (p, m, tu, tv) = st.sample(x, y);
+                let (bx, by) = st.locate(p);
+                assert!((bx - x).abs() + (by - y).abs() < 1e-12, "{x} {y} -> {bx} {by}");
+                assert!(dot(cross(tu, tv), m) > 0.999_999);
+                let e = 1e-6;
+                let speed = |i: f64, j: f64| {
+                    let q = sub(st.sample(x + e * i, y + e * j).0, st.sample(x - e * i, y - e * j).0);
+                    length(q) / (2.0 * e)
+                };
+                assert!((speed(a.cos(), a.sin()) - 1.0).abs() < 1e-8);
+                let across = speed(-a.sin(), a.cos());
+                assert!(if flat { (across - 1.0).abs() < 1e-8 } else { across <= 1.0 + 1e-8 });
+            }
+            assert!(dot(n, st.sample(0.0, 0.0).1) > 0.999_999);
+        }
+        let far = Sticker::new(&cone(0.4, -0.3, 0.8), 0.2, 0.4).unwrap();
+        assert!(far.holds(0.0, 0.1) && !far.holds(0.0, -0.5));
+    }
+
+    /// A letter on a bent tube reads the same after the body is turned or mirrored: `+y` of the
+    /// mark is `n̂ × x̂` on the body too. `t̂_v` of a moved chart cannot say how `v` runs.
+    #[test]
+    fn a_sticker_on_a_tube_is_never_mirrored() {
+        use super::*;
+        use crate::tube::Bends;
+        let (big, r) = (0.6, 0.15);
+        let turn = |k: usize| TAU * k as f64 / 192.0;
+        // `v` runs against `n̂ × t̂_u` for `way` = −1
+        for way in [1.0, -1.0] {
+            let frames: Vec<_> = (0..=192)
+                .map(turn)
+                .map(|a| ([big * a.cos(), big * a.sin(), 0.0], [a.cos(), a.sin(), 0.0], [0.0, 0.0, way]))
+                .collect();
+            let sec: Vec<[f64; 2]> = (0..192).map(turn).map(|a| [r * a.cos(), r * a.sin()]).collect();
+            let (seg, per) = (vec![turn(1) * big; 192], vec![turn(1) * r; 192]);
+            let e = (TAU * big, TAU * r);
+            let ring: SampleFn = std::rc::Rc::new(move |u, v| {
+                let (a, b) = (TAU * u, TAU * v);
+                let (out, up) = (b.cos(), way * b.sin());
+                let n = [out * a.cos(), out * a.sin(), up];
+                let tv = [-b.sin() * a.cos(), -b.sin() * a.sin(), way * b.cos()];
+                (add([big * a.cos(), big * a.sin(), 0.0], mul(n, r)), n, [-a.sin(), a.cos(), 0.0], tv)
+            });
+            for pose in [Mat4::ident(), crate::eval::align_z([0.6, 0.64, 0.48]), Mat4::scale([-1.0, 1.0, 1.0])] {
+                let mut ch = Chart::new(ring.clone(), e.0, e.1);
+                ch.bends = Some(Bends::new(&frames, &seg, &sec, &per, e, e, true).into());
+                let st = Sticker::new(&ch.transformed(pose), 0.3, 0.2).unwrap();
+                let (at, d) = (|x, y| st.sample(x, y).0, 1e-3);
+                let (_, n, x, y) = st.sample(0.0, 0.0);
+                assert!(dot(norm(sub(at(d, 0.0), at(-d, 0.0))), x) > 0.999);
+                assert!(dot(norm(sub(at(0.0, d), at(0.0, -d))), y) > 0.999, "way {way}");
+                assert!(dot(cross(x, y), n) > 0.999);
+            }
+        }
     }
 }

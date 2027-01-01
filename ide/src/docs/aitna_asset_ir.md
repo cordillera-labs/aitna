@@ -166,7 +166,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
-  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
     stand 90° from the picture that an 8.x reader drew.
@@ -193,7 +193,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     an even number of sides are turned by half a side. An older SOURCE turns too: `|> rotz(pi / n)` on
     a polygon with an even number of sides gives its old look.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
-    decal" below). An 8.x reader draws it as a rectangle.
+    decal" below), and a mark on a cone, a sphere or a swept tube has the key `sticker` or `cells`.
+    An 8.x reader draws the first as a rectangle, and the others flat.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
     that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
@@ -292,11 +293,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has three optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has four optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
-  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
-  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
-  and where `up` is there. A node without them holds a constant
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
+  directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
+  has the same direction. The two end sections are normal to them. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
 - **`Bend`** (wire 9.0) is a solid that goes along a path: `child`, the straight solid; `path`, the exact curve as a
   list of pieces, as in the `curves` of a `LoftN`; `at`, the length on the path at which `x = 0` of the child lies; and
@@ -365,6 +366,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   | `hw`, `hh` | half the width and half the height of the box, in metres. A `disc` has its radius in both |
   | `loops` | on a `region` only (wire 9.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
   | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
+  | `sticker` | on a cone and a sphere only (wire 9.0): `{"o", "n", "x", "y", "at"}` and one of `"sphere": R` or `"cone": [r, dr, h]`. `o`, `n`, `x`, `y` are the frame at the ANCHOR, `at` is `[x, y, θ]`, the place and the turn of the footprint in the plane of the sticker, and `r` is the radius at the anchor. The map is in op-sem §3.9 |
+  | `cells` | on a swept tube only (wire 9.0): the part of the mesh below the mark. `s` and `w` are its lines, in metres along the rail and round the section. For each node, `w` first, `at` is its point and `xy` its place in the plane of the sticker. `turn` is `[length of a closed rail or 0, length round]`, `box` the footprint `[s, s, w, w]`, and `place` its `[x, y, θ]` in that plane. A reader interpolates `xy` over a cell |
   | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
 
   A reader paints the mark where the signed distance to the outline is above 0, in the plane of

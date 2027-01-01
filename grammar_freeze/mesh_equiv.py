@@ -470,6 +470,21 @@ for _m in ("closed", "euler"):
         ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
     ] = _PINCH_W1
 
+# --------------------------------------------------------------------------
+# The marks on curved faces (2026-12-30).
+_STICKER_W1 = ("golden wrong by construction: Blender's EXACT union of the letter "
+               "on the bent tube leaves two edges at its foot that four faces use, "
+               "so its mesh is not closed and its euler is wrong. The port's mesh is "
+               "closed, with euler 2 at each weld from 0 to 1e-4 m; volume, aabb "
+               "and probe_dist agree")
+for _m in ("closed", "euler"):
+    KNOWN_DIVERGENCES[
+        ('aitna/eval/programs/sticker_marks.aitna', 'pipe', _m)
+    ] = _STICKER_W1
+    KNOWN_DIVERGENCES[('aitna/eval/programs/sticker_marks.aitna', 'globe', _m)] = (
+        "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
+        "open at this angle. With the triangle turned by 7° its mesh is closed. The "
+        "port's mesh is closed, and volume, aabb and probe_dist agree")
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
 _SLIVER = {
@@ -488,6 +503,14 @@ _FLUSH_CUT = ("Blender's exact solver drops faces where the cutter ends flush wi
               "inlay, 0.0087677837 - 0.0001050342. The same cutter 4 mm higher agrees in both kernels")
 for _m in ("volume", "components", "closed", "euler"):
     KNOWN_DIVERGENCES[('aitna/eval/programs/together_border_round_an_edge.aitna', 'top', _m)] = _FLUSH_CUT
+
+# The end face of the pipe is square to the helix (AF-307), so one corner of its rim is a point of the bore of the flange.
+_RIM_ON_BORE = (
+    "a contact at one point: a corner of the rim of the pipe lies on the bore of the flange, at (-0.05657, -0.05657, 0). "
+    "Blender joins the two sheets there, so that vertex is pinched and the count is odd. The port keeps them apart. Both "
+    "meshes are closed, and the volume, the box and the probes agree")
+for _m in ("euler", "genus"):
+    KNOWN_DIVERGENCES[('aitna/eval/programs/spiral_conduit.aitna', 'body', _m)] = _RIM_ON_BORE
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

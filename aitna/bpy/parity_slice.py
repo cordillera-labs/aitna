@@ -22,6 +22,8 @@ SLICE = [
     os.path.join(TOOLS, "rp_decal_values.aitna"),
     os.path.join(TOOLS, "rp_decal_wear.aitna"),
     os.path.join(TOOLS, "rp_picture_sides.aitna"),
+    os.path.join(TOOLS, "rp_stickers.aitna"),
+    os.path.join(TOOLS, "rp_sticker_wear.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "mark_on_copies_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",

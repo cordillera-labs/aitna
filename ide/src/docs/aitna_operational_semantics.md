@@ -501,15 +501,16 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       tangent are one edge (the rim of a rounded slot). A seam between two facets of one
       smooth surface is no edge. The realizer reads the tangent from the exact normals of the
       two faces, never from an angle between facets.
-    † The `normal:` of `faces`, where the faces are geometry, takes each FLAT face of the shape
-      within 15° of v. A facet of a curved wall is a sample of the mesh and no face, so
-      `normal:` does not take it. The realizer reads that from the exact normals too. A hull
-      of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
-      normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
-      along v somewhere, within 33° too. The nearest place must not be only the seam where the
-      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
-      beside it. The band of a cut along one smooth rim is one face.
+    † A member of `faces(s)` is a face of the SHAPE. A curved face, such as the wall of a
+      cylinder, is ONE face: its facets are samples of the mesh. The realizer reads that from
+      the exact normals too. A hull of curved operands and a soft blend (`smoothmin`, a weld
+      with a fillet) have no exact normals, so there each facet is a face. The band of a cut
+      along one smooth rim is one face.
+      The `normal:` of `faces` takes each flat face within an angle of v, and a curved face
+      WHOLE when it looks along v somewhere, within that angle too. The angle is 15° where the
+      faces are geometry and 33° in a `finish`. The nearest place must not be only the seam
+      where the face goes on smoothly into another one, so a rounded edge is not taken with the
+      flat face beside it. As geometry, a filter that takes no face is `E-ARG` at build time.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -1257,7 +1258,9 @@ Four consumers read this function: the first section of a `sweep`, the first fra
 `frame_law.rs::axes`.
 
 **The frames along a rail.** A rail reads the function ONE time, at its exact start direction. The points of a curved rail
-do not hold that direction, so a `Sweep` on the wire carries it as `start`. Each next frame
+do not hold that direction, so a `Sweep` on the wire carries it as `start`, and the direction at the other
+end as `end`. The first and the last section are normal to these exact directions, so an end face is square to the
+curve, and a guest on the `cap` lies flat on it. Each next frame
 is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
 crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
@@ -2011,8 +2014,8 @@ Its consumers are:
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
     multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
     is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
-    face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
-    for a relief. `finish` and a relief are thus **orthogonal
+    face, a flat cap, or the wall of a cylinder, a cone, a sphere or a swept tube. Another host is
+    `E-CAP`, as it is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
     the review and in an export. A mark of `∅`, and a layout with no copy, paint nothing with
@@ -2023,6 +2026,37 @@ Its consumers are:
     go through more than one level, and an array on the path stands for each of its copies. On the whole of an
     instance, `… on wing`, the face is that of all its parts together, as for an `attach`. The wire holds one
     finish for each part. A relief needs a part of the shape itself: `emboss` of such a mark is `E-PORT-MISSING`.
+
+**A mark on a cone, a sphere or a swept tube is a sticker.** Such a face has no one plane for all marks, so each
+anchor `p` has its own. Let `n̂` be the outward normal at `p`, `x̂` the tangent `t̂_u` of the chart and
+`ŷ = n̂ × x̂`. A point `(x, y)` of the shape, in metres, goes to
+
+    E(x, y) = the end of the geodesic from p in the direction x·x̂ + y·ŷ, of length √(x² + y²)
+
+(`chart.sticker_chart`, `chart::Sticker`). So each length from the anchor is exact, and the shape is
+never mirrored. On a flat face and on a cylinder wall the development is this same map.
+
+- *A cone* unrolls to a wedge, so a mark there keeps each length and each angle. With `k = |dr| / l` the
+  sine of the half angle and `ρ₀ = r / k` the way from `p` to the tip, the point at the way `ρ` from the tip and
+  the angle `ψ` in the wedge is at the angle `ψ / k` about the axis.
+- *A sphere* of radius `R`: the angle at the centre is `d / R`, `d = √(x² + y²)`. A length ACROSS the geodesic
+  shrinks by `sin(d/R) / (d/R)`, which is 0.96 for a mark of radius `R / 2`.
+- *A swept tube* (`tubular on`): `t̂_u` runs along the rail. With `s` metres along the rail and `y` metres round the
+  section, a length on the wall is `dℓ² = f² ds² + dy²`, where `f = 1 − κ(s)·p` is the length of the wall for one metre of the
+  rail, `κ` the curvature of the rail and `p` the point of the section. The geodesic at the angle `φ` to the rail obeys
+  `ds/dℓ = cos φ / f`, `dy/dℓ = sin φ`, `dφ/dℓ = (∂f/∂y / f)·cos φ`, and both kernels follow it with the same steps of
+  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall. A relief over an edge of
+  the section goes round it. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message
+  gives the depth that is enough.
+- *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
+  on a cone, or half of the way round a tube. So is a mark on a tube over a corner of the rail (a turn of more than
+  0.35 rad at one point). The message gives the reach that fits.
+- *The edge of the face.* A decal stops there. A relief that goes past it is `E-CAP`, because there is no
+  surface to raise. The seam of the chart has no effect.
+- *Marks that overlap* add as on a flat face, in the plane of the mark in the middle. A row whose marks overlap
+  in a chain further than half the reach of that plane is `E-CAP`.
+- *A layout* gives the anchors with its own rule for a face that is not metric (§3.8), so `gap:` is `E-CAP` and
+  `spread:` is the word.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the
@@ -2036,7 +2070,7 @@ Its consumers are:
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
   composes them), and a flush `finish` paints one decal per anchor. Each consumer
-  distributes on any metric host: a flat face, a cap and the wall of a cylinder.
+  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone, a sphere or a swept tube.
   Where two marks of one layout overlap, the later one gives the footprint
   coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
@@ -2073,11 +2107,10 @@ Its consumers are:
   MOST SPECIFIC contributing mark (smallest footprint area; walls stamp to the
   outline that made them) — `finish <mark>` paints the raised button, not the
   pedestal it stands on.
-- *Metric tier*: v1 hosts are the `metric=True` charts that are also
-  finitely isometric — any flat face/cap and the cylinder wall. A charted but
-  non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the
-  metric gate) — no silently sheared marks. (Cone joins after the analytic
-  sector-development; doubly-curved via the log map — plan §11.)
+- *Host tier*: a host is a `metric=True` chart that is also finitely
+  isometric (any flat face/cap and the cylinder wall), or a cone, a sphere or a
+  swept tube, with the map above. A charted host with no such map (a
+  warped loft) is refused at build (`E-CAP`) — no silently sheared marks.
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean

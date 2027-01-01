@@ -1378,3 +1378,11 @@ the first tab of the drawer, so a button to speak has its place beside `#chat-in
 
 Trigger: the chat on a phone is in use, and a speech service or the speech recognition of the browser is chosen.
 Open: what hears the speech, who pays for it, and how the agent answers while the person looks at the model.
+
+## A mark projected from a direction (2026-12-29)
+
+A mark on a curved face is a sticker (Alex, 2026-12-29). A projection keeps a stripe or a livery straight
+from ONE view, and it smears where the body turns away. It needs a word of its own. `star on door along
+(0, -1, 0)` is only a draft, and `along` has a meaning already for a sweep and a layout.
+
+**Trigger:** an asset that needs a straight stripe over a body with two curvatures.

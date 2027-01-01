@@ -1000,9 +1000,9 @@
         0.0556356872,
         0.0846748432
       ],
-      "ref_tris": 260,
-      "ref_verts": 132,
-      "volume": 0.0779560674
+      "ref_tris": 252,
+      "ref_verts": 128,
+      "volume": 0.0779551732
     }
   },
   "shape": "conveyor_curved"

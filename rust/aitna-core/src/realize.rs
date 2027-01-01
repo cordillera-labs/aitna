@@ -608,7 +608,7 @@ struct Walls<'a> {
     /// The wall faces only.
     mesh: &'a Mesh,
     /// The count of triangles up to the end of each step.
-    ends: &'a [usize],
+    upto: &'a [usize],
     /// The faces of the section, and the vertices of ring `r`: `None` where the section is one point.
     caps: &'a [Vec<usize>],
     ring: &'a dyn Fn(usize) -> Option<Vec<u32>>,
@@ -629,8 +629,8 @@ struct Walls<'a> {
 /// are not in the test: a cap lies in the plane of its own ring only up to rounding, and the exact
 /// predicate reads that rounding as a crossing (`guard_rail::beam`).
 fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Option<Mesh>, String> {
-    let n = w.ends.len();
-    let step: Vec<usize> = (0..w.mesh.tris.len()).map(|t| w.ends.partition_point(|&e| e <= t)).collect();
+    let n = w.upto.len();
+    let step: Vec<usize> = (0..w.mesh.tris.len()).map(|t| w.upto.partition_point(|&e| e <= t)).collect();
     let crossed = crate::csg::crossing_parts(w.mesh, &step);
     if crossed.is_empty() {
         return Ok(None);
@@ -644,8 +644,8 @@ fn covered(w: &Walls, folds: impl FnOnce() -> bool, rail: &[Vec3]) -> Result<Opt
     let mut pieces = Vec::new();
     while let Some(run) = left.pop() {
         let piece = {
-            let first = if run.start == 0 { 0 } else { w.ends[run.start - 1] };
-            let mut m = Mesh { tris: w.mesh.tris[first..w.ends[run.end - 1]].to_vec(), ..Mesh::new() };
+            let first = if run.start == 0 { 0 } else { w.upto[run.start - 1] };
+            let mut m = Mesh { tris: w.mesh.tris[first..w.upto[run.end - 1]].to_vec(), ..Mesh::new() };
             m.pos.clone_from(&w.mesh.pos);
             for cap in w.caps {
                 if let Some(ring) = (w.ring)(run.start) {
@@ -698,7 +698,7 @@ fn bm_sweep(
     prof: Option<&Geo>,
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
-    (up, start): (Option<Vec3>, Option<Vec3>),
+    (up, ends): (Option<Vec3>, frame_law::Ends),
     check: bool,
 ) -> Result<Mesh, String> {
     if rail.len() < 2 {
@@ -712,7 +712,7 @@ fn bm_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let mut m = Mesh::new();
     // a closed rail repeats its first frame, which no ring needs
-    let frames = &frame_law::rail_frames(rail, start, up)[..pts.len()];
+    let frames = &frame_law::rail_frames(rail, ends, up)[..pts.len()];
     let rings: Vec<Vec<u32>> = frames
         .iter()
         .map(|(p, u, v)| {
@@ -745,7 +745,7 @@ fn bm_sweep(
         let (_, u, v) = &frames[i];
         add(muls(*u, t[0]), muls(*v, t[1]))
     };
-    let (mut ends, mut of_loop) = (Vec::with_capacity(span), Vec::new());
+    let (mut upto, mut of_loop) = (Vec::with_capacity(span), Vec::new());
     for i in 0..span {
         let i1 = (i + 1) % n;
         let (a, b) = (&rings[i], &rings[i1]);
@@ -774,7 +774,7 @@ fn bm_sweep(
             }
             of_loop.resize(m.tris.len(), li);
         }
-        ends.push(m.tris.len());
+        upto.push(m.tris.len());
     }
     if check && !caps.is_empty() {
         let ring = |r: usize| Some(rings[r % n].clone());
@@ -783,7 +783,7 @@ fn bm_sweep(
                 (0..=span).map(|r| rings[r % n].iter().map(|&v| m.pos[v as usize]).collect()).collect();
             sweep_law::folds(&(0..=span).map(|r| frames[r % n]).collect::<Vec<_>>(), &at, &loops)
         };
-        let walls = Walls { mesh: &m, ends: &ends, caps: &caps, ring: &ring, closed: rail_closed };
+        let walls = Walls { mesh: &m, upto: &upto, caps: &caps, ring: &ring, closed: rail_closed };
         if let Some(region) = covered(&walls, folds, &pts)? {
             return Ok(region);
         }
@@ -821,7 +821,7 @@ fn law_sweep(
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
     law: &[sweep_law::Row],
-    (up, start): (Option<Vec3>, Option<Vec3>),
+    (up, ends): (Option<Vec3>, frame_law::Ends),
 ) -> Result<Mesh, String> {
     let closed = closed_loop(rail);
     let fr = sweep_law::fractions(rail);
@@ -829,7 +829,7 @@ fn law_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let ((verts2d, loops, sides), cuts) = sweep_law::refine(&rows, (verts2d, loops, sides));
     let caps = sweep_law::cut_caps(caps, &cuts);
-    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, start, up));
+    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, ends, up));
     let rings: Vec<Vec<Vec3>> =
         rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();
     let to = closed.then(|| sweep_law::closing(&rows, &verts2d, &loops)).transpose()?;
@@ -854,7 +854,7 @@ fn law_sweep(
         let (_, u, v) = &poses[q];
         unit(cross(add(muls(*u, x), muls(*v, y)), wall.along(r, end, p)))
     };
-    let (mut ends, mut of_loop) = (Vec::with_capacity(last), Vec::new());
+    let (mut upto, mut of_loop) = (Vec::with_capacity(last), Vec::new());
     for r in 0..last {
         let (a, b) = (&ids[r], &ids[r + 1]);
         for (li, (l, wraps)) in loops.iter().enumerate() {
@@ -887,14 +887,14 @@ fn law_sweep(
             }
             of_loop.resize(m.tris.len(), li);
         }
-        ends.push(m.tris.len());
+        upto.push(m.tris.len());
     }
     if !caps.is_empty() {
         if sweep_law::folds(&poses, &rings, &loops) {
             return Err(fold_error(rail));
         }
         let ring = |r: usize| (!tip(r)).then(|| ids[r].clone());
-        if let Some(region) = covered(&Walls { mesh: &m, ends: &ends, caps: &caps, ring: &ring, closed }, || false, rail)? {
+        if let Some(region) = covered(&Walls { mesh: &m, upto: &upto, caps: &caps, ring: &ring, closed }, || false, rail)? {
             return Ok(region);
         }
     }
@@ -2712,7 +2712,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Sweep { profile, rail, law, up, start } => {
+        Geo::Sweep { profile, rail, law, up, start, end } => {
             // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
             // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
             // `edges_paths` already bakes `mat` into world coordinates, so the
@@ -2725,8 +2725,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     if pts.len() < 2 {
                         continue;
                     }
-                    let ends = edge_sides(&pts);
-                    let piece = bm_sweep(profile.as_deref(), &pts, &ends, (None, ends.first().map(|s| s.0)), false)?;
+                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), (None, [None; 2]), false)?;
                     acc.extend(&piece);
                 }
                 return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
@@ -2748,9 +2747,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => Default::default(),
             };
             let mut m = if law.is_empty() {
-                bm_sweep(profile.as_deref(), &rail_pts, &sides, (*up, *start), true)?
+                bm_sweep(profile.as_deref(), &rail_pts, &sides, (*up, [*start, *end]), true)?
             } else {
-                law_sweep(profile.as_deref(), &rail_pts, &sides, law, (*up, *start))?
+                law_sweep(profile.as_deref(), &rail_pts, &sides, law, (*up, [*start, *end]))?
             };
             m.transform(mat);
             Ok(Some(m))
@@ -3993,7 +3992,7 @@ mod tests {
 
     /// `bm_sweep` along the polyline `rail`.
     fn swept(prof: Option<&Geo>, rail: &[Vec3], check: bool) -> Result<Mesh, String> {
-        bm_sweep(prof, rail, &shade::path_sides(&[], rail), (None, None), check)
+        bm_sweep(prof, rail, &shade::path_sides(&[], rail), (None, [None; 2]), check)
     }
 
     /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in

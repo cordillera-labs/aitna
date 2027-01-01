@@ -1371,7 +1371,7 @@ fn kids(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 
 /// Each word in `e` that can stand for a name, the heads of the calls included. A name
 /// that a closure hides is there too: one name too many keeps a statement.
-fn words(e: &Expr, out: &mut HashSet<String>) {
+pub(crate) fn words(e: &Expr, out: &mut HashSet<String>) {
     each_expr(e, &mut |x| {
         if let ExprKind::Str(s) | ExprKind::Sort(s) | ExprKind::Name(s) = &x.kind {
             out.insert(s.clone());

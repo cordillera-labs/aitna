@@ -5992,8 +5992,8 @@ build, each with its reason:
 - *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
   pattern in it turns with it.
 - *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
-  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
-  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+  relief. It was a row of the review, and the export painted nothing. `W-DECAL-DIST-CYL` retired with
+  this, because its case builds. On a cone and a sphere a mark is a sticker (below).
 - *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
   only the colour. A channel that is one value on both writes no texture, so the file grows only
   where the materials differ.
@@ -6534,10 +6534,12 @@ a face. A renderer reads float32, and so does the reference in Blender.
   paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
   replaces the `part` line, and the `finish` that stays or the one to add.
 - **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
-  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+  it, and compares the parts. The mark must also paint the points that the sheet covered
+  (`Decal::covers`). An `attach` uses the axes of the face and a mark stands upright, so on the walls `-X`
+  and `+Y` of a box the line has `|> rotz(180°)`.
 - **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
-  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
-  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes, such as an `offset`. The review
+  has no list of mark shapes: it tries the shape, and the checker answers.
 - **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
 - The Blender review gives the same pair with the common text. The differential grades the pair.
 
@@ -6697,6 +6699,11 @@ what the language does now, so no model changes. No new syntax. A projection in 
 its own later; that is not ruled.
 
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+**BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
+and in a layout. The wall of a solid loft has no name in the language, so no mark
+can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+ruled (DEFERRED).
 
 ## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
 
@@ -7351,8 +7358,20 @@ refers to" (AF-311).
   `round` along an edge is a face, a smooth rim has one band, and each corner of a `round` is a face. Without that, the twelve edges of
   a rounded cube are one face, and paint on one edge paints all of them.
 - **A hull of curves and a soft blend** have no exact normals, so there each facet is still judged by itself.
-- **Open:** as geometry (`map`, `∂`), `normal:` takes flat faces only, and a curved wall is an error. The same principle can give the whole
-  wall there too.
+- **As geometry too:** the next entry.
+
+## Building on a curved wall takes the whole wall (RULED 2027-01-01)
+
+The user, about `faces(s, normal: n)` as geometry: "if you were attaching something, it would be attached to [...] multiple sections of the
+curve mesh, because the mesh is just an approximation. It is meant to be a single curve." (AF-311).
+
+- **A member of `faces(s)` is a face of the shape,** in a `map`, under `∂` and in a `finish`. `map(faces(cyl(0.1, 0.2)))` has three members. So
+  the count does not change with the detail of the mesh.
+- **`normal:` takes a curved face by the rule of paint.** It is taken whole when it looks along `n` somewhere that is not only a seam. On a
+  block with a bore, the side takes the wall of the bore too. `planar(normal: n) on s` names the one flat face.
+- **The angle stays 15° for geometry and 33° for paint.** The ruling is about what one face is. It does not change which flat faces a selector
+  takes.
+- **A slab on a face keeps the exact outline of the face.** The rim of a cap is a circle, so the side of `f |> thicken(t)` is smooth there.
 
 ## The detail of an export: geometry and textures are two options (RULED 2026-12-31)
 
