@@ -8611,7 +8611,7 @@ fn harvest_copy(
     // The call owns a param that it gives.
     let clock_of: HashMap<String, String> = crate::anim::own_clocks(sub_body)
         .filter(|p| !bind.contains_key(*p))
-        .map(|p| (p.to_string(), crate::anim::Clock::name(home.src, home.source, sub_name, p)))
+        .map(|p| (p.to_string(), crate::clock::Clock::name(home.src, home.source, sub_name, p)))
         .collect();
     let at: Params = parent_env.clock_values().map(|(n, v)| (n.clone(), v.clone())).collect();
     for (p, clock) in &clock_of {
