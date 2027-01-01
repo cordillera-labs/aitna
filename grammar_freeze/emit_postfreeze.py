@@ -465,10 +465,11 @@ def emit_stmt(s: A.Node) -> str:
         return f'{s.name} = shape {{\n{body}\n}}'
     if isinstance(s, A.SequenceStmt):
         return _emit_sequence(s)
-    if isinstance(s, A.RangesetStmt):
+    if isinstance(s, (A.RangesetStmt, A.LoadoutStmt)):
         axis = lambda a: (f'{a.name} over {emit(a.over)}' if a.over is not None else      # noqa: E731
                           f'{a.name} = {emit(a.value)}' if a.value is not None else a.name)
-        return f'rangeset {s.name} = [{", ".join(map(axis, s.axes))}]'
+        word, rows = ('rangeset', s.axes) if isinstance(s, A.RangesetStmt) else ('loadout', s.entries)
+        return f'{word} {s.name} = [{", ".join(map(axis, rows))}]'
     if isinstance(s, A.ExprStmt):
         return emit(s.expr)      # retired at top level post-freeze; kept for completeness
     raise NotImplementedError(f'emit_stmt: {type(s).__name__}')

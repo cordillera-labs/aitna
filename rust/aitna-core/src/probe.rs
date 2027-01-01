@@ -266,7 +266,7 @@ fn find_stmt_expr<'a>(
                     }
                 })
         }
-        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).any(|e| expr(e, path)),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).any(|e| expr(e, path)),
         StmtKind::Animate {
             domain,
             period,
@@ -302,6 +302,7 @@ fn statement_kind_and_name(st: &Stmt) -> (Option<String>, Option<String>) {
         StmtKind::Animate { name, .. } => ("animate", Some(name)),
         StmtKind::Sequence { name, .. } => ("sequence", Some(name)),
         StmtKind::Rangeset { name, .. } => ("rangeset", Some(name)),
+        StmtKind::Loadout { name, .. } => ("loadout", Some(name)),
         StmtKind::Import { .. } => ("import", None),
         StmtKind::Shape { name, .. } => ("shape", Some(name)),
     };

@@ -380,11 +380,12 @@ class Parser:
                 body += self.parse_clip()
             elif self.at_word("sequence") and self.peek(1).kind == "IDENT":
                 body += self.parse_sequence()
-            elif self.at_word("rangeset") and self.peek(1).kind == "IDENT":
+            elif self.at_word("rangeset", "loadout") and self.peek(1).kind == "IDENT":
                 body.append(self.parse_rangeset())
-            elif self.at_word(*vocab.RANGESET_WORDS) and self.peek(1).kind == "IDENT" \
+            elif self.at_word(*vocab.RANGESET_WORDS, *vocab.LOADOUT_WORDS) and self.peek(1).kind == "IDENT" \
                     and [self.peek(k).val for k in (2, 3)] == ["=", "["]:
-                raise ParseError(vocab.RANGESET_SYNTAX, self.peek().line, self.peek().col)
+                poses = self.at_word(*vocab.RANGESET_WORDS)
+                raise ParseError(vocab.RANGESET_SYNTAX if poses else vocab.LOADOUT_SYNTAX, self.peek().line, self.peek().col)
             else:
                 body.append(self.parse_shape_stmt())
             self._end_stmt()
@@ -530,10 +531,13 @@ class Parser:
         return name
 
     def parse_rangeset(self) -> A.Node:
-        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`."""
-        t = self.next()  # rangeset
-        bad = ParseError(vocab.RANGESET_SYNTAX, t.line, t.col)
-        st = A.RangesetStmt(t.line, t.col, name=self.next().val)
+        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`, and `loadout NAME = [param = value]`, which
+        has the same form. The checker refuses the other entries of a loadout."""
+        t = self.next()  # rangeset | loadout
+        loadout = t.val == "loadout"
+        bad = ParseError(vocab.LOADOUT_SYNTAX if loadout else vocab.RANGESET_SYNTAX, t.line, t.col)
+        st = (A.LoadoutStmt if loadout else A.RangesetStmt)(t.line, t.col, name=self.next().val)
+        entries, entry = (st.entries, A.LoadoutEntry) if loadout else (st.axes, A.RangesetAxis)
         for sym in "=[":
             if not self.at_sym(sym):
                 raise bad
@@ -542,20 +546,20 @@ class Parser:
             at = self.peek()
             if at.kind != "IDENT":
                 raise bad
-            axis = A.RangesetAxis(at.line, at.col, name=self.parse_axis_name())
+            axis = entry(at.line, at.col, name=self.parse_axis_name())
             if self.at_word("over"):
                 self.next()
                 axis.over = self.parse_range()
             elif self.at_sym("="):
                 self.next()
                 axis.value = self.parse_expr()
-            st.axes.append(self._finish(axis))
+            entries.append(self._finish(axis))
             if self.at_sym(","):
                 self.next()
             elif not self.at_sym("]"):
                 raise bad
         self.next()
-        if not st.axes:
+        if not entries:
             raise bad
         return self._finish(st)
 

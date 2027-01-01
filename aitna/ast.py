@@ -189,6 +189,19 @@ class RangesetStmt(Node):             # rangeset NAME = [axis, …]
 
 
 @dataclass
+class LoadoutEntry(Node):          # one entry of a `loadout`: NAME = value
+    name: str = ""                 # a param
+    over: Node = None              # `NAME over lo..hi` has the form of a `rangeset`, and it is an error here
+    value: Node = None
+
+
+@dataclass
+class LoadoutStmt(Node):           # loadout NAME = [param = value, …]
+    name: str = ""
+    entries: List[LoadoutEntry] = field(default_factory=list)
+
+
+@dataclass
 class PartStmt(Node):
     name: str = ""
     expr: Node = None

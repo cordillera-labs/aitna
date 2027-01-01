@@ -439,6 +439,12 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     span,
                     ..Member::default()
                 },
+                StmtKind::Loadout { name, .. } => Member {
+                    kind: "loadout",
+                    name: name.clone(),
+                    span,
+                    ..Member::default()
+                },
                 StmtKind::Animate { name, mode, .. } => Member {
                     kind: "animate",
                     name: name.clone(),

@@ -1678,7 +1678,7 @@ fn compile_body<'a>(
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
-            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => {}
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {}
             // `attach` is a SEAT, not a declaration: it adds no part of its own, it
             // moves one that already exists. Resolved by `attach_seat_pass` below,
             // which has to run after EVERY part (and every relief) is built — the
@@ -2049,6 +2049,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    let loadouts = shape_loadouts(body, &mut imports.env(body, HashMap::new(), program), &params)?;
     let sets = shape_rangesets(body, &mut imports.env(body, HashMap::new(), program), &params, &joints)?;
     crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
@@ -2087,6 +2088,7 @@ fn compile_body<'a>(
         seats,
         breaks: resolved_breaks(breaks, &part_owners)?,
         rangesets: sets,
+        loadouts,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
         // attached by `compile_static_recorded`. A nested sub-shape compile
@@ -5199,6 +5201,58 @@ fn shape_rangesets(
         out.push(crate::ir::RangesetRec { name: name.clone(), axes: found });
     }
     Ok(out)
+}
+
+/// `shape_loadouts` (`evaluator.py`): the `loadout` of a shape. The env has each param at its default.
+fn shape_loadouts(body: &[Stmt], env: &mut Env, params: &Value) -> Result<Vec<crate::ir::LoadoutRec>, String> {
+    use crate::vocab;
+    let arg = |msg: String| format!("E-ARG: {msg}");
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Loadout { name, entries } = &st.kind else { continue };
+        let mut values = BTreeMap::new();
+        for a in entries {
+            let meta = &params[&a.name];
+            if meta.is_null() {
+                let names: Vec<&str> = body.iter().filter_map(param_name).collect();
+                return Err(format!("E-NAME: {}", vocab::loadout_unknown(&a.name, &names, false)));
+            }
+            let Some(e) = &a.value else { return Err(arg(vocab::loadout_value(&a.name))) };
+            if let Some(options) = meta["options"].as_array() {
+                let options: Vec<&str> = options.iter().filter_map(Value::as_str).collect();
+                let said = crate::ast::text_of(e).unwrap_or_else(|| "this value".into());
+                if !options.contains(&said.as_str()) {
+                    return Err(arg(vocab::loadout_option(&a.name, &said, &options)));
+                }
+                values.insert(a.name.clone(), Value::String(said));
+                continue;
+            }
+            let v = match env.eval(e)? {
+                Val::Num(n) => n,
+                _ => return Err(format!("E-SORT: {}", vocab::rangeset_sort(&a.name, vocab::RANGESET_VALUE, "another value"))),
+            };
+            if let (Some([lo, hi]), true) = (meta["domain"].as_array().map(Vec::as_slice), meta["choice_labels"].is_null()) {
+                let (x, y) = (lo.as_f64().unwrap_or(f64::NEG_INFINITY), hi.as_f64().unwrap_or(f64::INFINITY));
+                let (lo, hi) = (x.min(y), x.max(y));
+                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                if !(lo - slack..=hi + slack).contains(&v.f()) {
+                    let g = crate::sem::pyg;
+                    return Err(arg(vocab::loadout_outside(&a.name, &g(v.f()), &g(lo), &g(hi))));
+                }
+            }
+            values.insert(a.name.clone(), crate::exactnum::param_wire(&v));
+        }
+        out.push(crate::ir::LoadoutRec { name: name.clone(), values });
+    }
+    Ok(out)
+}
+
+/// The name of a `param` statement.
+fn param_name(st: &Stmt) -> Option<&str> {
+    match &st.kind {
+        StmtKind::Param { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).
@@ -11046,6 +11100,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Animate { .. } => "animate",
         StmtKind::Sequence { .. } => "sequence",
         StmtKind::Rangeset { .. } => "rangeset",
+        StmtKind::Loadout { .. } => "loadout",
         StmtKind::Import { .. } => "import",
         StmtKind::Shape { .. } => "shape",
     }

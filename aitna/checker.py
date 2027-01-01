@@ -3279,6 +3279,8 @@ class Checker:
             pass                                     # `check_clips`
         elif isinstance(st, A.RangesetStmt):
             self.check_rangeset(st)
+        elif isinstance(st, A.LoadoutStmt):
+            self.check_loadout(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3791,6 +3793,59 @@ class Checker:
                     self.err("E-ARG", vocab.rangeset_outside(a.name, v, lo, hi), a)
                     break
 
+    def check_loadout(self, st: A.LoadoutStmt):
+        """The entries of a `loadout`: each gives one param of the shape one constant of its sort and its domain."""
+        sd, seen = self._sd, set()
+        params = {s.name: s for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = {n for s in sd.body if isinstance(s, A.JointStmt) for n in (s.name, s.dof_name)}
+        for e in st.entries:
+            p = params.get(e.name)
+            if "." in e.name:
+                self.err("E-NAME", vocab.loadout_member(e.name), e)
+            elif p is None:
+                self.err("E-NAME", vocab.loadout_unknown(e.name, list(params), e.name in joints), e)
+            elif e.name in seen:
+                self.err("E-ARG", vocab.loadout_twice(e.name), e)
+            elif e.value is None:
+                self.err("E-ARG", vocab.loadout_value(e.name), e)
+            elif _picks.kind_of(p):
+                options = _picks.meta(p)["options"]
+                if _picks.text_of(e.value) not in options:
+                    self.err("E-ARG", vocab.loadout_option(e.name, _picks.text_of(e.value) or "this value", options), e.value)
+            else:
+                self._check_loadout_number(st, e, p, sd, params)
+            seen.add(e.name)
+
+    def _check_loadout_number(self, st, e, p, sd, params):
+        kind = self._param_kind_key(p.kind)
+        sort = self.infer(e.value).sort
+        msg = vocab.arg_sort_error("param", p.name, p.name, kind, sort) or (
+            None if sort in (*NUMERIC, BOOL, "Any", EMPTY) else vocab.rangeset_sort(p.name, vocab.RANGESET_VALUE, sort))
+        if msg is not None:
+            self.err("E-SORT", msg.replace("this argument", "its value here"), e.value)
+            return
+        used = refgraph.ref_closure(sd, e.value, None, refgraph.fnmap(sd))
+        reads = [n for n in params if n in used]
+        if reads:
+            self.err("E-ARG", vocab.loadout_constant(p.name, reads), e.value)
+            return
+        if kind == "angle":
+            self._lint_plain_angle(f"`{p.name}` of the loadout `{st.name}`", e.value)
+        v = self._const(e.value)
+        if v is None:
+            return
+        if kind in ("count", "index") and (abs(v - round(v)) > 1e-9 or v < 0):
+            self.err("E-ARG", vocab.loadout_whole(p.name, kind, v), e.value)
+        elif isinstance(p.domain, A.ChoiceSet):
+            items = [self._const(it) for it in p.domain.items]
+            if None not in items and v not in items:
+                said = [_picks.text_of(it) or f"{x:g}" for it, x in zip(p.domain.items, items)]
+                self.err("E-ARG", vocab.loadout_option(p.name, _picks.text_of(e.value) or f"{v:g}", said), e.value)
+        else:
+            lo, hi = self._range_bounds(p.domain) or (None, None)
+            if lo is not None and hi is not None and not min(lo, hi) - 1e-9 <= v <= max(lo, hi) + 1e-9:
+                self.err("E-ARG", vocab.loadout_outside(p.name, v, min(lo, hi), max(lo, hi)), e.value)
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
@@ -3800,6 +3855,14 @@ class Checker:
                 if s.name in sets:
                     self.err("E-NAME", vocab.rangeset_again(s.name), s)
                 sets.add(s.name)
+        names = set()
+        for s in sd.body:
+            if isinstance(s, A.LoadoutStmt):
+                if s.name in vocab.LOADOUT_NAMES:
+                    self.err("E-NAME", vocab.loadout_name(s.name), s)
+                elif s.name in names:
+                    self.err("E-NAME", vocab.loadout_again(s.name), s)
+                names.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:

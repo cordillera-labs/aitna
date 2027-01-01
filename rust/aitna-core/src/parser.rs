@@ -243,8 +243,8 @@ impl ParseError {
         if let Some(span) = sequence_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::SEQUENCE_SYNTAX.into() };
         }
-        if let Some(span) = rangeset_fault(e.location, toks, spans) {
-            return ParseError::Refused { span, message: crate::vocab::RANGESET_SYNTAX.into() };
+        if let Some((span, message)) = rangeset_fault(e.location, toks, spans) {
+            return ParseError::Refused { span, message: message.into() };
         }
         if let Some(span) = cracks_missing(&e, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
@@ -556,30 +556,33 @@ fn sequence_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span>
     None
 }
 
-/// The failure is in a `rangeset` and between its entries, not in the expression of one: the span of
-/// the word.
-fn rangeset_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+/// The failure is in a `rangeset` or a `loadout` and between its entries, not in the expression of one:
+/// the span of the word, and the text.
+fn rangeset_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(Span, &'static str)> {
+    use crate::vocab::{LOADOUT_SYNTAX, LOADOUT_WORDS, RANGESET_SYNTAX, RANGESET_WORDS};
+    let poses = |w: &str| w == "rangeset" || RANGESET_WORDS.contains(&w);
     let head = (0..=at.min(toks.len().checked_sub(1)?)).rev().find(|&i| {
         (i == 0 || matches!(toks[i - 1], Tok::Newline | Tok::Op { op: Op::LBrace, .. }))
-            && matches!(toks[i], Tok::Name(w) if w == "rangeset" || crate::vocab::RANGESET_WORDS.contains(&w))
+            && matches!(toks[i], Tok::Name(w) if poses(w) || w == "loadout" || LOADOUT_WORDS.contains(&w))
             && matches!(toks.get(i + 1), Some(Tok::Name(_)))
     })?;
     if toks[head..at.min(toks.len())].iter().any(|t| matches!(t, Tok::Newline)) {
         return None;
     }
-    if !matches!(toks[head], Tok::Name("rangeset")) {
+    let said = if matches!(toks[head], Tok::Name(w) if poses(w)) { RANGESET_SYNTAX } else { LOADOUT_SYNTAX };
+    if !matches!(toks[head], Tok::Name("rangeset" | "loadout")) {
         let list = matches!(
             toks.get(head + 2..head + 4),
             Some([Tok::Op { op: Op::Eq, .. }, Tok::Op { op: Op::LBrack, .. }])
         );
-        return list.then(|| Span { start: spans[head].0, end: spans[head].1 });
+        return list.then(|| (Span { start: spans[head].0, end: spans[head].1 }, said));
     }
     let before = &toks[at.saturating_sub(1)];
     let inside = matches!(before, Tok::Op { op, .. } if !matches!(op, Op::Comma | Op::LBrack | Op::RBrack | Op::RParen))
         && at > head + 3
         || matches!(before, Tok::Name("over"));
     let (start, end) = spans[head];
-    (!inside).then_some(Span { start, end })
+    (!inside).then_some((Span { start, end }, said))
 }
 
 /// The failure is in a statement that starts with `breakable`, or with a `break` that has no
@@ -877,7 +880,7 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<(u32, Misplaced)>) {
             }
         }
         StmtKind::Sequence { .. } => {}
-        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| walk_expr_for_applied_value(e, hits)),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| walk_expr_for_applied_value(e, hits)),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
@@ -1575,11 +1578,13 @@ peg::parser! {
 
         rule shape_item() -> Vec<Stmt> = clip_stmt() / sequence_stmt() / s:(rangeset_stmt() / shape_stmt()) { vec![s] }
 
-        // `rangeset` is no reserved word.
+        // `rangeset` and `loadout` are no reserved words.
         rule rangeset_stmt() -> Stmt =
-            lo:position!() kw("rangeset") name:name_t() op(Op::Eq) op(Op::LBrack)
+            lo:position!() loadout:(kw("rangeset") { false } / kw("loadout") { true }) name:name_t() op(Op::Eq) op(Op::LBrack)
             axes:(rangeset_axis() ++ op(Op::Comma)) op(Op::Comma)? op(Op::RBrack) hi:position!() {
-                StmtKind::Rangeset { name: name.to_string(), axes }.spanned(span_of(spans, lo, hi))
+                let name = name.to_string();
+                let st = if loadout { StmtKind::Loadout { name, entries: axes } } else { StmtKind::Rangeset { name, axes } };
+                st.spanned(span_of(spans, lo, hi))
             }
 
         rule rangeset_axis() -> crate::ast::RangesetAxis =

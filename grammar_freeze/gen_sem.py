@@ -654,6 +654,50 @@ BOUNDARY = [
      "  clip out = { animate swing once period: 2 }\n"
      "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
+    ("loadout_outside_the_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 2]\n}\n",
+     "E-ARG"),
+    ("loadout_of_no_option",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [n = 3]\n}\n",
+     "E-ARG"),
+    ("loadout_with_no_value",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q]\n}\n",
+     "E-ARG"),
+    ("loadout_over_a_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q over 0..1]\n}\n",
+     "E-ARG"),
+    ("loadout_that_reads_a_param",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0.1 * n]\n}\n",
+     "E-ARG"),
+    ("loadout_of_no_param",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [base = 1]\n}\n",
+     "E-NAME"),
+    ("loadout_param_twice",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0, q = 1]\n}\n",
+     "E-ARG"),
+    ("loadout_of_a_vector",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = (0, 1)]\n}\n",
+     "E-SORT"),
+    ("loadout_with_one_name",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0]\n  loadout p = [q = 1]\n}\n",
+     "E-NAME"),
+    ("loadout_with_the_name_default",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout default = [q = 0]\n}\n",
+     "E-NAME"),
+    ("loadout_into_an_instance",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [base.q = 0]\n}\n",
+     "E-NAME"),
     ("rangeset_of_a_coupled_joint",
      "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
      "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"

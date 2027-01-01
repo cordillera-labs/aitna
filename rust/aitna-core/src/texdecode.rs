@@ -341,7 +341,7 @@ impl<'a, 'm> Walk<'a, 'm> {
                 }
             }
             StmtKind::Sequence { .. } => {}
-            StmtKind::Rangeset { .. } => {} // a pose is a number
+            StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {} // a number, or the name of an option
             StmtKind::Break { subject, fracture } => {
                 self.expr(subject, scopes);
                 self.expr(fracture, scopes);
