@@ -23,7 +23,7 @@ pub use crate::arrange::{region_meshes, Fp2d, Loops, ProtoFace, P2};
 use crate::arrange::inside_loops;
 use crate::outline2::Region;
 use std::sync::Arc;
-use crate::chart::{surface_chart, Chart};
+use crate::chart::{surface_chart, Chart, Sticker};
 use crate::geo::Geo;
 use crate::vecnorm::hypot2;
 use serde_json::{json, Value};
@@ -37,6 +37,23 @@ pub const COINCIDENCE_EPS_FRAC: f64 = 5e-4;
 pub const STRIP_PHASE: f64 = 0.381966;
 
 pub const HOST_SEG: f64 = 48.0; // realize's `_CYL_SEG` — the curved-host facet count
+const BALL_SEG: f64 = 32.0; // realize's `SPH_SEG`, the facets round a ball
+
+/// The lowest place of a facet of a round wall, as a part of the radius.
+pub fn facet_cos() -> f64 {
+    libm::cos(std::f64::consts::PI / HOST_SEG)
+}
+
+/// [`facet_cos`] of the host of a sticker. A ball has half as many facets from pole to pole as
+/// round, so the middle of a facet lies below the face in two directions.
+pub fn sticker_facet_cos(st: &Sticker) -> f64 {
+    if st.is_ball() {
+        let c = libm::cos(std::f64::consts::PI / BALL_SEG);
+        c * c
+    } else {
+        facet_cos()
+    }
+}
 const MAX_STEPS: i64 = 64; // conform-tessellation cap per profile axis
 
 /// A resolved mark's profile in its host chart — the byte-exact-relevant fields of
@@ -214,7 +231,7 @@ pub fn relief_mesh(
     let sag = [ru, rv]
         .into_iter()
         .flatten()
-        .map(|rr| rr * (1.0 - libm::cos(std::f64::consts::PI / HOST_SEG)))
+        .map(|rr| rr * (1.0 - facet_cos()))
         .fold(0.0_f64, f64::max);
     let sink = 2.0 * sag + (COINCIDENCE_EPS_FRAC * w.max(h)).max(0.05 * depth);
     let (z_top, z_bot) = if kind == "emboss" {
@@ -296,6 +313,8 @@ pub struct Footprint {
     /// `(x, y, turn, round)`: where the mark lies in the plane of its chart. A chart that does
     /// not close has no way `round`.
     plane: (f64, f64, (f64, f64), f64),
+    /// The chart of the mark on a cone or a sphere. Its plane belongs to its anchor.
+    pub sticker: Option<Sticker>,
 }
 
 pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> Footprint {
@@ -348,6 +367,7 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
             mark.turn,
             if ch.domain_u == crate::chart::Domain::Periodic { e_u } else { 0.0 },
         ),
+        sticker: None,
     }
 }
 
@@ -730,6 +750,22 @@ pub enum Relation {
 
 /// `same_host` says that both marks are on one host surface value.
 pub fn fp_relation(a: &Footprint, b: &Footprint, same_host: bool) -> Relation {
+    if let (true, Some(own), Some(st)) = (same_host, &a.sticker, &b.sticker) {
+        // two marks that are far apart: the outline of one can go round the far point of the
+        // other
+        let near = hypot2(a.hw, a.hh) + hypot2(b.hw, b.hh);
+        if crate::vecnorm::dist3(a.o, b.o) > near {
+            return Relation::Disjoint;
+        }
+        let (ax, ay, ..) = a.plane;
+        let (x, y) = own.find_in(st, ax, ay);
+        let (x0, y0, ..) = b.plane;
+        if hypot2(x - x0, y - y0) > near {
+            return Relation::Disjoint;
+        }
+        let m = COINCIDENCE_EPS_FRAC * a.hw.max(a.hh).max(b.hw).max(b.hh);
+        return region_relation(&loops_on_sticker(a, st), &loops_on_sticker(b, st), m);
+    }
     if a.n[0] * b.n[0] + a.n[1] * b.n[1] + a.n[2] * b.n[2] < a.ndot.min(b.ndot) {
         return Relation::Disjoint;
     }
@@ -804,6 +840,73 @@ fn loops_in(a: &Footprint, b: &Footprint) -> Loops {
     fp_loops(a).into_iter().map(|c| c.into_iter().map(to).collect()).collect()
 }
 
+/// `_loops_on_sticker`: the loops of footprint `fp` in the chart `st` of a sticker on the same
+/// face. A straight edge of one chart is a curve in the other, so a long edge gives more points.
+pub fn loops_on_sticker(fp: &Footprint, st: &Sticker) -> Loops {
+    let (x0, y0, (cs, sn), _) = fp.plane;
+    let to = |(x, y): P2| (x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+    let loops: Loops =
+        fp_loops(fp).into_iter().map(|c| c.into_iter().map(to).collect()).collect();
+    let Some(own) = fp.sticker.as_ref().filter(|o| o.anchor != st.anchor) else { return loops };
+    let step = fp.hw.max(fp.hh) / 8.0;
+    let moved = |c: &Vec<P2>| -> Vec<P2> {
+        let mut out = Vec::new();
+        for i in 0..c.len() {
+            let (p, q) = (c[i], c[(i + 1) % c.len()]);
+            let n = (hypot2(q.0 - p.0, q.1 - p.1) / step).ceil().max(1.0);
+            for k in 0..n as usize {
+                let k = k as f64;
+                let at = (p.0 + (q.0 - p.0) * k / n, p.1 + (q.1 - p.1) * k / n);
+                out.push(own.find_in(st, at.0, at.1));
+            }
+        }
+        out
+    };
+    loops.iter().map(moved).collect()
+}
+
+/// `_group_sticker`: the one chart for marks that overlap on a cone or a sphere, that of the
+/// mark in the middle. A row can overlap in a chain that goes round the body, and no one chart
+/// holds it.
+/// `marks` holds the name and the footprint of each.
+pub(crate) fn group_sticker<'a>(marks: &[(&str, &'a Footprint)]) -> Result<&'a Sticker, String> {
+    let far = |st: &Sticker| {
+        let to = |f: &Footprint| {
+            let (own, (u, v, ..)) = (f.sticker.as_ref().unwrap_or(st), f.plane);
+            let (x, y) = own.find_in(st, u, v);
+            hypot2(x, y) + hypot2(f.hw, f.hh)
+        };
+        marks.iter().map(|m| to(m.1)).fold(0.0, f64::max)
+    };
+    let mut all = marks.iter().filter_map(|m| m.1.sticker.as_ref());
+    let mut best = all.next().ok_or("a sticker is missing")?;
+    for st in all {
+        if far(st) < far(best) * (1.0 - 1e-9) {
+            best = st;
+        }
+    }
+    let holds = if best.is_tube() {
+        let mut all = marks.iter().flat_map(|m| loops_on_sticker(m.1, best)).flatten();
+        all.all(|p| best.fits(p.0, p.1, 1.0))
+    } else {
+        far(best) <= 0.5 * best.reach
+    };
+    if marks.len() > 1 && !holds {
+        let mut names: Vec<&str> = Vec::new();
+        for &(name, _) in marks {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        return Err(format!(
+            "E-CAP: the marks '{}' overlap in a chain that goes too far round the body. Leave a \
+             gap between the marks of the row (§3.9)",
+            names.join("', '")
+        ));
+    }
+    Ok(best)
+}
+
 /// `_loops_on_chart`: the loops of footprint `a` in the frame of `b`, in the plane of the one
 /// chart that holds both. The wall of a cylinder unrolls to that plane, so two marks on it
 /// compare exactly as two marks on a flat face do.
@@ -873,7 +976,8 @@ pub fn no_mark_here(ch: &Chart) -> String {
     let why = why.strip_suffix(" — use `spread`").unwrap_or(why);
     let why = why.strip_suffix("; use `spread`").unwrap_or(why);
     format!(
-        "E-CAP: a mark lies on a flat face, a flat cap or the wall of a cylinder, and {why} (§3.9)"
+        "E-CAP: a mark lies on a flat face, or on the wall of a cylinder, a cone, a sphere or a \
+         swept tube, and {why} (§3.9)"
     )
 }
 
@@ -948,6 +1052,7 @@ mod tests {
             ndot,
             region: None,
             plane: (0.0, 0.0, (1.0, 0.0), 0.0),
+            sticker: None,
         }
     }
 

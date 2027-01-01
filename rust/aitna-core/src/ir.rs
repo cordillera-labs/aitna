@@ -80,6 +80,8 @@ use serde_json::Value;
 // - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
 // - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
 //   reader puts the follower at a wrong place of the curve.
+// - The mark keys `sticker` and `cells`, a decal on a cone, a sphere or a tube. An 8.x reader draws
+//   it flat.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2

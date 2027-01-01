@@ -114,6 +114,8 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
 # - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
 #   reader puts the follower at a wrong place of the curve.
+# - The mark keys `sticker` and `cells`, a decal on a cone, a sphere or a tube. An 8.x reader draws
+#   it flat.
 IR_MAJOR = 9
 IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.

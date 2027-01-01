@@ -1070,8 +1070,11 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   in `spread:` instead).
   A layout of marks works on a flat face and on a cylinder wall, for `finish`, `emboss` and
   `engrave`.
-- Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
-  (`cylindrical on …`). The host part must be a **Solid**. On the wall of a cylinder that stands, a
+- Hosts: any flat face/cap, and the wall of a cylinder (`cylindrical on …`), a cone
+  (`conical on …`), a sphere (`spherical on …`) or a swept tube (`tubular on …`). On the last
+  three a mark lies like a **sticker**: it keeps its shape and size. A row there takes
+  `spread:`, not `gap:`. A mark so large that it meets itself is `E-CAP`, and so is a relief past the
+  edge of the face. A loft takes no mark yet, and no sweep with `scale:` or `twist:`. The host part must be a **Solid**. On the wall of a cylinder that stands, a
   `quad(width, height)` runs `width` **around** the wall (chart-u, the angle) and `height` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - **A mark stands upright.** On each wall and slope its `y` points up and its `x` to the right, seen
@@ -1109,9 +1112,8 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   ```
   A pattern with NO `frame:` on a decal reads the decal itself. On a part `alpha:` takes a number (`E-SORT`).
   The decal composites OVER whatever the face already carries (its finish, or
-  bare clay), and stacked decals layer in source order. Metric hosts only (flat
-  face / cap / cylinder wall), same as relief: a decal on a cone, a sphere, a loft or a
-  bent sweep is `E-CAP`. If the SAME mark is also
+  bare clay), and stacked decals layer in source order. The hosts are the
+  same as for a relief. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
   A decal also goes on a part of an instance or of each copy: `disc(0.1) on (planar(normal:(0,0,1)) on

@@ -202,7 +202,9 @@ fn split_segments(fps: &[Fp2d], tol: f64, lines: &[Vec<P2>]) -> Vec<Seg> {
             if xj > xi + tol {
                 break;
             }
-            if raw[i].2 == raw[j].2 || yj.0 > yi.1 + tol || yi.0 > yj.1 + tol {
+            // one footprint does not cross itself, and the lines cross each other
+            let same = raw[i].2 == raw[j].2 && raw[i].2 != usize::MAX;
+            if same || yj.0 > yi.1 + tol || yi.0 > yj.1 + tol {
                 continue;
             }
             let (k, m) = (i.min(j), i.max(j));
@@ -545,12 +547,14 @@ fn subdivide(
 /// `_conform` (`arrange.py:240`): resolve T-junctions — split every face edge at the
 /// (welded) vertices lying ON it, then centroid-fan. Insertion-ordered vertex table
 /// (later duplicates update the value, keep the position) mirrors Python's dict.
-fn conform(faces: &[ProtoFace], tol: f64) -> Vec<ProtoFace> {
+///
+/// The vertices of the faces `beside` split an edge too.
+fn conform(faces: &[ProtoFace], tol: f64, beside: &[ProtoFace]) -> Vec<ProtoFace> {
     // insertion-ordered vertex dedup keyed by banker's-rounded (x,y,z) cell.
     let mut order: Vec<P3> = Vec::new();
     let mut index: std::collections::HashMap<(i64, i64, i64), usize> =
         std::collections::HashMap::new();
-    for (pts, _span) in faces {
+    for (pts, _span) in faces.iter().chain(beside) {
         for &p in pts {
             let key = (
                 py_round_i64(p.0 / tol),
@@ -636,12 +640,16 @@ fn conform(faces: &[ProtoFace], tol: f64) -> Vec<ProtoFace> {
 /// `cuts` (`None` for a group of `disc` and `quad` marks) are the lines where the lift onto a
 /// curved host has an edge. Each face then lies in one plane of the lifted surface, so a thin
 /// face cannot fold over its neighbour.
+///
+/// `twin` gives the two solids the SAME triangles on a wall that both have. The lift onto a face
+/// with two curvatures twists a wall, and two different triangulations of it cross.
 pub fn region_meshes(
     fps: &[Fp2d],
     scale: f64,
     sink: f64,
     subdiv: i64,
     cuts: Option<&[[P2; 2]]>,
+    twin: bool,
 ) -> (Vec<ProtoFace>, Vec<ProtoFace>) {
     // canonical footprint order — geometry, not source order, keys everything.
     let fp_key = |fp: &Fp2d| -> (f64, f64, f64, f64, usize) {
@@ -759,6 +767,7 @@ pub fn region_meshes(
         let hb = h(below);
         let ha = h(above);
         let span = fps[*own].spans.last().unwrap().clone();
+        let (mut up, mut down) = (None, None);
         // raised-solid wall
         let rb = if hb > 0.0 { Some(hb) } else { None };
         let ra = if ha > 0.0 { Some(ha) } else { None };
@@ -769,10 +778,7 @@ pub fn region_meshes(
             };
             let z1 = [rb, ra].into_iter().flatten().fold(f64::NEG_INFINITY, f64::max);
             if z1 > z0 {
-                raised.push((
-                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
-                    span.clone(),
-                ));
+                up = Some((z0, z1));
             }
         }
         // cut-solid wall
@@ -785,18 +791,30 @@ pub fn region_meshes(
                 _ => cut_top,
             };
             if z1 > z0 {
-                cut.push((
-                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
-                    span,
-                ));
+                down = Some((z0, z1));
+            }
+        }
+        for (out, wall, other) in [(&mut raised, up, down), (&mut cut, down, up)] {
+            let Some((z0, z1)) = wall else { continue };
+            let mut z = vec![z0];
+            if let (true, Some((p, q))) = (twin, other) {
+                z.extend([p, q].into_iter().filter(|v| z0 < *v && *v < z1));
+            }
+            z.push(z1);
+            for w in z.windows(2) {
+                let (z0, z1) = (w[0], w[1]);
+                let pts = vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)];
+                out.push((pts, span.clone()));
             }
         }
     }
     // a region has many vertices, so a thin triangle can pass close to one that is not on its
     // edge: there the test is exact
     let tol = if cuts.is_none() { 8e-7 } else { 1e-9 } * scale;
-    let raised = conform(&raised, tol);
-    let cut = conform(&cut, tol);
+    let beside = |f: &[ProtoFace]| if twin { f.to_vec() } else { Vec::new() };
+    let (by_cut, by_raised) = (beside(&cut), beside(&raised));
+    let raised = conform(&raised, tol, &by_cut);
+    let cut = conform(&cut, tol, &by_raised);
 
     let unrot = |faces: Vec<ProtoFace>| -> Vec<ProtoFace> {
         faces

@@ -449,6 +449,79 @@ def is_framed(value, bdir, load_image):
                for n in _walk(tree_of(value, bdir, load_image)))
 
 
+def sticker_at(st, p, near=None):
+    """The footprint coordinate of the points `p` (three rows) on a cone or a sphere: the plane
+    of `chart.sticker_chart`, moved and turned to the mark. On a cone the points stay on the side
+    of the cut that `near` is on."""
+    p = np.asarray(p, dtype=float)
+    o, n, x_, y_ = (np.array([float(c) for c in st[k]]) for k in ("o", "n", "x", "y"))
+    if "sphere" in st:
+        R = float(st["sphere"])
+        q = p - (o - n * R)[:, None]
+        a, b, h = x_ @ q, y_ @ q, n @ q
+        s = np.hypot(a, b)
+        k = R * np.arctan2(s, h) / np.maximum(s, 1e-300)
+        x, y = a * k, b * k
+    else:
+        r, dr, h = (float(v) for v in st["cone"])
+        ln = math.hypot(h, dr)
+        k, side = abs(dr) / ln, 1.0 if dr < 0.0 else -1.0
+        rho0 = r / k
+        a_, e_ = y_ * h - n * dr, y_ * dr + n * h
+        a_, e_ = a_ / np.linalg.norm(a_), e_ / np.linalg.norm(e_)
+        apex = o + y_ * (side * rho0)
+
+        def angle(q):
+            q = q - np.outer(a_, a_ @ q)
+            return np.arctan2(x_ @ q, e_ @ q)
+        q = p - apex[:, None]
+        th, rho = angle(q), np.linalg.norm(q, axis=0)
+        if near is not None:
+            to = angle((np.asarray(near, dtype=float) - apex)[:, None])
+            th = th - 2.0 * np.pi * np.round((th - to) / (2.0 * np.pi))
+        x, y = rho * np.sin(th * k), side * (rho0 - rho * np.cos(th * k))
+    x0, y0, turn = (float(v) for v in st["at"])
+    cs, sn = math.cos(turn), math.sin(turn)
+    return (x - x0) * cs + (y - y0) * sn, (y - y0) * cs - (x - x0) * sn
+
+
+def _tube_at(c, p):
+    """The footprint coordinate of the points `p` (three rows) on a swept tube, from the cells `c`
+    of its mark. A point off the cells is far away."""
+    p = np.asarray(p, dtype=float).T
+    nw = len(c["w"])
+    at = np.asarray(c["at"], dtype=float)
+    xy = np.asarray(c["xy"], dtype=float)
+    out = np.full((len(p), 2), 1e3)
+    best = np.full(len(p), (1e-3 * c["turn"][1]) ** 2)
+    pad = 1e-3 * c["turn"][1]
+    for i in range(len(c["s"]) - 1):
+        for j in range(nw - 1):
+            k = (i * nw + j, (i + 1) * nw + j, (i + 1) * nw + j + 1, i * nw + j + 1)
+            lo, hi = at[list(k)].min(axis=0) - pad, at[list(k)].max(axis=0) + pad
+            here = np.nonzero(((p >= lo) & (p <= hi)).all(axis=1))[0]
+            if not len(here):
+                continue
+            for t in ((k[0], k[1], k[2]), (k[0], k[2], k[3])):
+                a, ab, ac = at[t[0]], at[t[1]] - at[t[0]], at[t[2]] - at[t[0]]
+                g = np.array([[ab @ ab, ab @ ac], [ab @ ac, ac @ ac]])
+                if np.linalg.det(g) <= 0.0:
+                    continue
+                ap = p[here] - a
+                u, v = np.linalg.solve(g, np.stack([ap @ ab, ap @ ac]))
+                u = np.clip(u, 0.0, 1.0)
+                v = np.clip(v, 0.0, 1.0 - u)
+                d = ((ap - np.outer(u, ab) - np.outer(v, ac)) ** 2).sum(axis=1)
+                won = d < best[here]
+                best[here[won]] = d[won]
+                out[here[won]] = xy[t[0]] + np.outer(u, xy[t[1]] - xy[t[0]])[won] \
+                    + np.outer(v, xy[t[2]] - xy[t[0]])[won]
+    x0, y0, th = (float(v) for v in c["place"])
+    cs, sn = math.cos(th), math.sin(th)
+    x, y = out[:, 0] - x0, out[:, 1] - y0
+    return x * cs + y * sn, y * cs - x * sn
+
+
 def _footprint_at(decal, p):
     """`(uv, puv)` of a mark at the points `p` of its host: the coordinate of an image, and the
     metres of the footprint (`render.py::_decal_pixel`). Where two marks overlap, the later one
@@ -459,7 +532,11 @@ def _footprint_at(decal, p):
     for m in decal["marks"]:
         o, n, tu, tv = (np.array([float(c) for c in m[k]]) for k in ("o", "n", "tu", "tv"))
         hw, hh = max(float(m["hw"]), 1e-6), max(float(m["hh"]), 1e-6)
-        if axis is None:
+        if "sticker" in m:
+            mx, my = sticker_at(m["sticker"], p)
+        elif "cells" in m:
+            mx, my = _tube_at(m["cells"], p)
+        elif axis is None:
             q = [p[k] - o[k] for k in range(3)]
             mx, my = dot(q, tu), dot(q, tv)
         else:

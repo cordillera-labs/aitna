@@ -1,0 +1,23 @@
+# Render-parity probe: a mark on a curved face wears with the paint below it (AF-462 on a ball, a cone and a bent
+# tube). The `alpha:` of each mark has a `frame:`, so it reads the part at the point below the mark. One ball has
+# a row of marks, whose raster is the whole ball.
+let grain: Frame = frame(origin: (0.2, 0.1, 0), normal: (0.3, 0.2, 1))
+let wear: Texture = smoothstep(pattern(noise, pitch: 0.06, frame: grain), 0.5, 0.56)
+let metal: Vec = (0.45, 0.45, 0.47)
+let painted: Material = material(base_colour: mix((0.05, 0.15, 0.4), metal, mask: wear), roughness: 0.6)
+let worn: Material = material(base_colour: (0.8, 0.6, 0.05), alpha: 1 - wear, roughness: 0.5)
+rp_sticker_wear = shape {
+  part ball = sphere(0.16) |> move((-0.1, 0.1, 0.16))
+  part beads = sphere(0.16) |> move((-0.18, -0.3, 0.16))
+  part horn = cone(0.15, 0.36, 0.06) |> move((0.22, 0.08, 0.18))
+  part pipe = sweep(disc(0.08)) along (arc((0, 0, 0), 0.3, 0, pi / 2)) |> rotx(90°) |> move((0.3, -0.24, 0))
+  surface a = disc(0.1) on (spherical on ball) @ (62%, 60%)
+  surface b = linear(count: 6, spread: 0%..83.3%) on (spherical on beads) of { quad(0.08, 0.06) }
+  surface c = quad(0.16, 0.14) on (conical on horn) @ (62%, 45%)
+  surface d = quad(0.2, 0.14) on (tubular on pipe) @ (50%, 62%)
+  finish all with: painted
+  finish a with: worn
+  finish b with: worn
+  finish c with: worn
+  finish d with: worn
+}

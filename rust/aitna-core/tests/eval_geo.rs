@@ -2505,6 +2505,21 @@ fn mark_shapes_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A mark on a cone and on a sphere lies like a sticker (op-sem §3.9), as a relief and as a decal,
+/// alone and in a layout.
+#[test]
+fn sticker_marks_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__sticker_marks.aitna", "sticker_marks");
+}
+#[test]
+fn sticker_marks_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__sticker_marks.aitna",
+        "sticker_marks",
+        "aitna/eval/programs/sticker_marks.aitna",
+    );
+}
+
 /// A mark stands upright (§3.9): the four warning signs of `hazard_rail` are on the +Y wall, where
 /// the chart runs down.
 #[test]

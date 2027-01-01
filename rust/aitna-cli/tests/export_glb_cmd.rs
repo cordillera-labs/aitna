@@ -295,14 +295,10 @@ fn a_lost_part_fails_the_export() {
     }
 }
 
-/// The word of a selector shows a cone to the checker, and only the build sees a sheet that is no
-/// face of a solid. Each one refuses the decal: a finish that paints nothing is an error.
+/// A sheet is no face of a solid. The build refuses the decal: a finish that paints nothing is an error.
 #[test]
 fn a_decal_that_has_no_flat_host_fails_the_export() {
-    let hosts = [
-        ("cone", "cone(0.4, 0.8)", "conical(axis: (0, 0, 1)) on h"),
-        ("sheet", "quad(1)", "h"),
-    ];
+    let hosts = [("sheet", "quad(1)", "h")];
     for (name, host, face) in hosts {
         let src = format!(
             "{name} = shape {{\n  part h = {host}\n  surface f = {face}\n  surface m = disc(0.1) on f \
@@ -312,6 +308,68 @@ fn a_decal_that_has_no_flat_host_fails_the_export() {
         assert!(!ok && file.is_none(), "{name}: {stderr}");
         assert!(stderr.contains("E-CAP"), "{name}: {stderr}");
     }
+}
+
+/// A mark on a curved face that cannot lie there as it is: it would meet itself, a relief
+/// goes past the edge of the face, or a row overlaps in a chain round the body.
+/// A mark stands upright, so on this pipe the height of a mark goes along the rail.
+#[test]
+fn a_sticker_that_does_not_fit_fails_the_export() {
+    let cone = ("cone(0.2, 0.4)", "conical(axis: (0, 0, 1)) on h");
+    let ball = ("sphere(0.2)", "spherical on h");
+    let pipe = (
+        "sweep(disc(0.05)) along polyline([(0, 0, 0), (0, 0, 1), (0.6, 0, 1.4)])",
+        "tubular on h",
+    );
+    let cases = [
+        (
+            pipe,
+            "quad(0.4, 0.05) on f @ (30%, 50%)",
+            "finish m with: red",
+            "meet itself",
+        ),
+        (
+            pipe,
+            "quad(0.05, 0.4) on f @ (58%, 50%)",
+            "finish m with: red",
+            "corner below it",
+        ),
+        (
+            cone,
+            "disc(0.23) on f @ (0%, 50%)",
+            "finish m with: red",
+            "meet itself",
+        ),
+        (
+            cone,
+            "disc(0.05) on f @ (0%, 5%)",
+            "emboss m depth: 0.01",
+            "past the edge",
+        ),
+        (
+            ball,
+            "linear(count: 12, spread: 0%..92%) on f of { disc(0.08) }",
+            "emboss m depth: 0.01",
+            "goes too far round the body",
+        ),
+    ];
+    for ((host, face), mark, use_, why) in cases {
+        let src = format!(
+            "p = shape {{\n  let red: Material = material(base_colour: (0.8, 0.1, 0.1))\n  part h = \
+             {host}\n  surface f = {face}\n  surface m = {mark}\n  {use_}\n}}\n"
+        );
+        let (ok, stderr, file) = export_source("p", &src, &[]);
+        assert!(!ok && file.is_none(), "{mark}: {stderr}");
+        assert!(
+            stderr.contains("E-CAP") && stderr.contains(why),
+            "{mark}: {stderr}"
+        );
+    }
+    // the far point of a sphere is not the anchor: two marks there do not meet
+    let two = "p = shape {\n  part h = sphere(0.2)\n  surface f = spherical on h\n  surface m = \
+               linear(count: 2, spread: 0%..50%) on f of { disc(0.05) }\n  emboss m depth: 0.01\n}\n";
+    let (ok, stderr, _) = export_source("p", two, &[]);
+    assert!(ok, "{stderr}");
 }
 
 /// The checker refuses the program, so the export does too, with each error at its place. An

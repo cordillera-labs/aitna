@@ -1,0 +1,390 @@
+//! The geodesics of the wall of a swept tube, for a mark on it (op-sem §3.9). The twin of
+//! `Bends` and `_tube_sticker` in `chart.py`.
+
+use crate::mat4::Vec3;
+use crate::mesh::{add, cross, dot, muls as mul, sub};
+
+/// The point, the normal and the two tangents (`chart::Frame4`).
+type Frame4 = (Vec3, Vec3, Vec3, Vec3);
+type SampleFn = std::rc::Rc<dyn Fn(f64, f64) -> Frame4>;
+
+/// A vector of the length 1, as `chart.py::_norm`.
+fn norm(a: Vec3) -> Vec3 {
+    let l = dot(a, a).sqrt();
+    let l = if l == 0.0 { 1.0 } else { l };
+    a.map(|c| c / l)
+}
+use std::f64::consts::PI;
+use std::rc::Rc;
+
+/// How a tube bends: `f(s, w)` is the length on the wall for one metre of the rail, at `s` metres
+/// of the rail and `w` metres round the section. `f = 1 − κ(s)·p(w)`: `κ` is the curvature of the
+/// rail in the frame of the section, and `p` the point of the section.
+#[derive(Debug, PartialEq)]
+pub struct Bends {
+    pub e_u: f64,
+    pub e_v: f64,
+    closed: bool,
+    sec: Vec<[f64; 2]>,
+    ws: Vec<f64>,
+    ss: Vec<f64>,
+    corners: Vec<f64>,
+    bends: Vec<(f64, f64, (f64, f64))>,
+}
+
+impl Bends {
+    pub fn new(
+        frames: &[(Vec3, Vec3, Vec3)],
+        seglen: &[f64],
+        sec: &[[f64; 2]],
+        per: &[f64],
+        (e_u, e_v): (f64, f64),
+        (total, perim): (f64, f64),
+        closed: bool,
+    ) -> Bends {
+        let (ku, kv) = (e_u / total, e_v / perim);
+        let (mut ws, mut acc) = (vec![0.0], 0.0);
+        for d in per {
+            acc += d;
+            ws.push(acc * kv);
+        }
+        // the turn of the rail at each of its points, spread over half a step on each side. A
+        // rail that turns by more than 0.35 at one point has a corner there
+        let m = seglen.len();
+        let dirs: Vec<Vec3> = frames.windows(2).map(|w| norm(sub(w[1].0, w[0].0))).collect();
+        let (mut bends, mut corners, mut at) = (Vec::new(), Vec::new(), 0.0);
+        let mut ss = vec![0.0];
+        for i in 0..=m {
+            let sides = match i {
+                _ if closed && (i == 0 || i == m) => Some((m - 1, 0)),
+                0 => None,
+                _ if i == m => None,
+                _ => Some((i - 1, i)),
+            };
+            if let Some((before, after)) = sides {
+                let turn = sub(dirs[after], dirs[before]);
+                let half = 0.5 * seglen[before].min(seglen[after]) * ku;
+                let (_, e1, e2) = frames[i];
+                let k = (dot(turn, e1) / (2.0 * half), dot(turn, e2) / (2.0 * half));
+                if dot(turn, turn) > 0.1225 {
+                    corners.push(at);
+                } else if k != (0.0, 0.0) {
+                    bends.push((at - half, at + half, k));
+                }
+            }
+            if i < m {
+                at += seglen[i] * ku;
+                ss.push(at);
+            }
+        }
+        Bends { e_u, e_v, closed, sec: sec.to_vec(), ws, ss, corners, bends }
+    }
+
+    /// The same tube at `k` times the size.
+    pub fn scaled(&self, k: f64) -> Bends {
+        Bends {
+            e_u: self.e_u * k,
+            e_v: self.e_v * k,
+            closed: self.closed,
+            sec: self.sec.iter().map(|p| [p[0] * k, p[1] * k]).collect(),
+            ws: self.ws.iter().map(|w| w * k).collect(),
+            ss: self.ss.iter().map(|s| s * k).collect(),
+            corners: self.corners.iter().map(|c| c * k).collect(),
+            bends: self.bends.iter().map(|&(a, b, (x, y))| (a * k, b * k, (x / k, y / k))).collect(),
+        }
+    }
+
+    /// The point of the section at `w`, and its direction there.
+    fn section(&self, w: f64) -> (f64, f64, f64, f64) {
+        let w = w - self.e_v * (w / self.e_v).floor();
+        let (mut lo, mut hi) = (0, self.sec.len());
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2;
+            if self.ws[mid] <= w {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        let (a, b) = (self.sec[lo], self.sec[(lo + 1) % self.sec.len()]);
+        let d = self.ws[lo + 1] - self.ws[lo];
+        let t = if d > 0.0 { (w - self.ws[lo]) / d } else { 0.0 };
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let k = if d > 0.0 { 1.0 / d } else { 0.0 };
+        (a[0] + dx * t, a[1] + dy * t, dx * k, dy * k)
+    }
+
+    /// `κ` at `s` metres of the rail.
+    fn curve(&self, s: f64) -> (f64, f64) {
+        let s = if self.closed { s - self.e_u * (s / self.e_u).floor() } else { s };
+        let wraps = |lo: f64, hi: f64| self.closed && (lo <= s - self.e_u || s + self.e_u < hi);
+        self.bends
+            .iter()
+            .find(|&&(lo, hi, _)| lo <= s && s < hi || wraps(lo, hi))
+            .map_or((0.0, 0.0), |b| b.2)
+    }
+
+    /// `(f, ∂f/∂w)`.
+    fn f(&self, s: f64, w: f64) -> (f64, f64) {
+        let (a, b) = self.curve(s);
+        if a == 0.0 && b == 0.0 {
+            return (1.0, 0.0);
+        }
+        let (x, y, dx, dy) = self.section(w);
+        (1.0 - a * x - b * y, -a * dx - b * dy)
+    }
+}
+
+/// The geodesic map of a tube from one anchor. On the wall, `s` metres along the rail and `y`
+/// metres round the section are square to each other, and a length is `dℓ² = f² ds² + dy²` with `f`
+/// of [`Bends`]. A geodesic with the angle `φ` to the rail then obeys
+///
+/// ```text
+/// ds/dℓ = cos φ / f      dy/dℓ = sin φ      dφ/dℓ = (∂f/∂y / f)·cos φ
+/// ```
+///
+/// and steps of Runge and Kutta follow it.
+#[derive(Clone)]
+pub struct Tube {
+    b: Rc<Bends>,
+    face: SampleFn,
+    /// Is the rail a closed loop?
+    ring: bool,
+    s0: f64,
+    w0: f64,
+    /// `y` runs with `w`, or against it.
+    side: f64,
+}
+
+impl std::fmt::Debug for Tube {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Tube").field("s0", &self.s0).field("w0", &self.w0).finish()
+    }
+}
+
+impl PartialEq for Tube {
+    fn eq(&self, o: &Tube) -> bool {
+        self.b == o.b && (self.s0, self.w0) == (o.s0, o.w0)
+    }
+}
+
+impl Tube {
+    pub(crate) fn new(
+        b: Rc<Bends>,
+        (face, ring): (SampleFn, bool),
+        (u, v): (f64, f64),
+        side: f64,
+    ) -> Tube {
+        let (s0, w0) = (u * b.e_u, v * b.e_v);
+        Tube { b, face, ring, s0, w0, side }
+    }
+
+    fn rate(&self, s: f64, w: f64, phi: f64) -> (f64, f64, f64) {
+        let (f, fw) = self.b.f(s, w);
+        let c = libm::cos(phi);
+        (c / f, self.side * libm::sin(phi), self.side * fw / f * c)
+    }
+
+    /// `(s, w, turn)` at the end of the geodesic: the place, not folded at a seam, and how far
+    /// the direction turned from the rail.
+    pub fn walk(&self, x: f64, y: f64) -> (f64, f64, f64) {
+        let d = (x * x + y * y).sqrt();
+        if d < 1e-15 {
+            return (self.s0, self.w0, 0.0);
+        }
+        let phi0 = libm::atan2(y, x);
+        let (mut s, mut w, mut phi) = (self.s0, self.w0, phi0);
+        let hop = self.b.e_v / (8.0 * PI);
+        let m = (d / hop).ceil().clamp(4.0, 256.0);
+        let h = d / m;
+        for _ in 0..m as usize {
+            let (a1, b1, c1) = self.rate(s, w, phi);
+            let (a2, b2, c2) = self.rate(s + 0.5 * h * a1, w + 0.5 * h * b1, phi + 0.5 * h * c1);
+            let (a3, b3, c3) = self.rate(s + 0.5 * h * a2, w + 0.5 * h * b2, phi + 0.5 * h * c2);
+            let (a4, b4, c4) = self.rate(s + h * a3, w + h * b3, phi + h * c3);
+            s += h / 6.0 * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+            w += h / 6.0 * (b1 + 2.0 * b2 + 2.0 * b3 + b4);
+            phi += h / 6.0 * (c1 + 2.0 * c2 + 2.0 * c3 + c4);
+        }
+        (s, w, phi - phi0)
+    }
+
+    fn at(&self, s: f64, w: f64) -> Frame4 {
+        let (u, v) = (s / self.b.e_u, w / self.b.e_v);
+        (self.face)(if self.ring { u - u.floor() } else { u }, v - v.floor())
+    }
+
+    pub fn sample(&self, x: f64, y: f64) -> Frame4 {
+        let (s, w, turn) = self.walk(x, y);
+        let (p, n, t, _) = self.at(s, w);
+        let t = norm(sub(t, mul(n, dot(t, n))));
+        let q = cross(n, t);
+        let (cs, sn) = (libm::cos(turn), libm::sin(turn));
+        let tu = add(mul(t, cs), mul(q, sn));
+        (p, n, tu, cross(n, tu))
+    }
+
+    /// The `(x, y)` of the place `(s, w)`, the near way round a closed axis.
+    pub fn find(&self, mut s: f64, mut w: f64, fold: bool) -> (f64, f64) {
+        let (e_u, e_v) = (self.b.e_u, self.b.e_v);
+        if fold && self.ring {
+            s -= e_u * ((s - self.s0) / e_u + 0.5).floor();
+        }
+        if fold {
+            w -= e_v * ((w - self.w0) / e_v + 0.5).floor();
+        }
+        let mut x = (s - self.s0) * self.b.f(self.s0, self.w0).0;
+        let mut y = self.side * (w - self.w0);
+        for _ in 0..30 {
+            let (a, b, turn) = self.walk(x, y);
+            let (ds, dy) = ((s - a) * self.b.f(a, b).0, self.side * (w - b));
+            let (cs, sn) = (libm::cos(turn), libm::sin(turn));
+            let (i, j) = (ds * cs + dy * sn, dy * cs - ds * sn);
+            x += i;
+            y += j;
+            if i * i + j * j < (1e-12 * e_v) * (1e-12 * e_v) {
+                break;
+            }
+        }
+        (x, y)
+    }
+
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        self.ring || (-1e-9..=self.b.e_u + 1e-9).contains(&self.walk(x, y).0)
+    }
+
+    /// Is the end of the line within half a turn of each closed axis, with no corner of the rail
+    /// on the way?
+    pub fn fits(&self, x: f64, y: f64) -> bool {
+        let (s, w, _) = self.walk(x, y);
+        let (lo, hi) = (s.min(self.s0), s.max(self.s0));
+        let e_u = self.b.e_u;
+        let corner = |c: &f64| [-1.0, 0.0, 1.0].iter().any(|k| lo < c + k * e_u && c + k * e_u < hi);
+        (w - self.w0).abs() < 0.499 * self.b.e_v
+            && (!self.ring || hi - lo < 0.499 * e_u)
+            && !self.b.corners.iter().any(corner)
+    }
+
+    /// How far the section stands off a chord of the length `len`, along the line from its centre,
+    /// at a corner of the section below `pts`. The cells of a relief are such chords.
+    pub fn off_chord(&self, pts: &[(f64, f64)], len: f64) -> f64 {
+        let b = &self.b;
+        let n = b.sec.len();
+        let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+        for &(x, y) in pts {
+            let w = self.walk(x, y).1;
+            (lo, hi) = (lo.min(w - len), hi.max(w + len));
+        }
+        let mean = |k: usize| crate::vecnorm::sum(b.sec.iter().map(|p| p[k])) / n as f64;
+        let (cx, cy) = (mean(0), mean(1));
+        let mut far = 0.0_f64;
+        for i in 0..n {
+            let w = b.ws[i];
+            if w + b.e_v * ((hi - w) / b.e_v).floor() < lo {
+                continue;
+            }
+            let (qx, qy) = (b.sec[i][0] - cx, b.sec[i][1] - cy);
+            for j in 1..8 {
+                let back = len * f64::from(j) / 8.0;
+                let (p, q) = (b.section(w - back), b.section(w - back + len));
+                let (px, py, dx, dy) = (p.0 - cx, p.1 - cy, q.0 - p.0, q.1 - p.1);
+                let across = qx * dy - qy * dx;
+                if across != 0.0 {
+                    let part = (px * dy - py * dx) / across;
+                    far = far.max((1.0 - part).abs() * (qx * qx + qy * qy).sqrt());
+                }
+            }
+        }
+        far
+    }
+
+    /// The part of the mesh below a footprint: the lines `s` and `w`, and for each node (`w`
+    /// first) its point and its `(x, y)` in the plane of the sticker. `box` is the footprint itself,
+    /// `s` and then `w`.
+    pub fn cells(&self, hw: f64, hh: f64, [x0, y0, th]: [f64; 3]) -> serde_json::Value {
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
+        let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+        for i in 0..64 {
+            let k = f64::from(i % 16) / 8.0 - 1.0;
+            let (x, y) = [(k, -1.0), (1.0, k), (-k, 1.0), (-1.0, -k)][i as usize / 16];
+            let (x, y) = (x * hw, y * hh);
+            let (s, w, _) = self.walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs);
+            lo = (lo.0.min(s), lo.1.min(w));
+            hi = (hi.0.max(s), hi.1.max(w));
+        }
+        let b = &self.b;
+        let ring = if self.ring { b.e_u } else { 0.0 };
+        let (ls, lw) = (lines(&b.ss, ring, lo.0, hi.0), lines(&b.ws, b.e_v, lo.1, hi.1));
+        let nodes = || ls.iter().flat_map(|&s| lw.iter().map(move |&w| (s, w)));
+        serde_json::json!({
+            "s": ls,
+            "w": lw,
+            "at": nodes().map(|(s, w)| self.at(s, w).0).collect::<Vec<_>>(),
+            "xy": nodes().map(|(s, w)| self.find(s, w, false)).collect::<Vec<_>>(),
+            "turn": [ring, b.e_v],
+            "box": [lo.0, hi.0, lo.1, hi.1],
+            "place": [x0, y0, th],
+        })
+    }
+}
+
+/// The lines of the mesh across `lo..hi`, with one more on each side. A closed axis goes on past
+/// its seam.
+fn lines(knots: &[f64], turn: f64, lo: f64, hi: f64) -> Vec<f64> {
+    let n = knots.len() as i64 - 1;
+    let at: Vec<f64> = if turn > 0.0 {
+        let far = |k: i64| knots[k.rem_euclid(n) as usize] + turn * k.div_euclid(n) as f64;
+        (-n..=2 * n).map(far).collect()
+    } else {
+        knots.to_vec()
+    };
+    let first = at.iter().rposition(|&x| x <= lo).unwrap_or(0);
+    let last = at.iter().position(|&x| x >= hi).unwrap_or(at.len() - 1);
+    at[first.saturating_sub(1)..(last + 2).min(at.len())].to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wall of a torus, whose geodesics obey Clairaut: `f·cos φ` keeps its value. `f` is the
+    /// distance from the axis as a part of the radius of the rail.
+    #[test]
+    fn a_geodesic_of_a_ring_obeys_clairaut() {
+        let (big, r) = (0.6, 0.15);
+        let turn = |n: usize, k: usize| std::f64::consts::TAU * k as f64 / n as f64;
+        let rail: Vec<Vec3> =
+            (0..=192).map(|k| turn(192, k)).map(|a| [big * a.cos(), big * a.sin(), 0.0]).collect();
+        let frames: Vec<_> =
+            (0..=192).map(|k| turn(192, k)).zip(&rail).map(|(a, p)| (*p, [a.cos(), a.sin(), 0.0], [0.0, 0.0, 1.0])).collect();
+        let sec: Vec<[f64; 2]> =
+            (0..192).map(|k| turn(192, k)).map(|a| [r * a.cos(), r * a.sin()]).collect();
+        let seg = vec![turn(192, 1) * big; 192];
+        let per = vec![turn(192, 1) * r; 192];
+        let (e_u, e_v) = (std::f64::consts::TAU * big, std::f64::consts::TAU * r);
+        let b = Rc::new(Bends::new(&frames, &seg, &sec, &per, (e_u, e_v), (e_u, e_v), true));
+        let face: SampleFn = Rc::new(|_, _| ([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0; 3]));
+        let t = Tube::new(b.clone(), (face, true), (0.3, 0.2), 1.0);
+        let clairaut = |x: f64, y: f64| {
+            let (s, w, turned) = t.walk(x, y);
+            b.f(s, w).0 * (libm::atan2(y, x) + turned).cos()
+        };
+        for k in 0..24 {
+            let a = 0.26 * f64::from(k);
+            let (x, y) = (0.2 * a.cos(), 0.2 * a.sin());
+            let start = clairaut(1e-9 * a.cos(), 1e-9 * a.sin());
+            assert!((clairaut(x, y) - start).abs() < 2e-3, "{a}: {start} {}", clairaut(x, y));
+            let (s, w, _) = t.walk(x, y);
+            let (i, j) = t.find(s + e_u, w - e_v, true);
+            assert!((i - x).abs() + (j - y).abs() < 1e-9, "{a}: {i} {j}");
+        }
+        // a straight pipe is flat
+        let up = [([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]), ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0])];
+        let b = Rc::new(Bends::new(&up, &[1.0], &sec, &per, (1.0, e_v), (1.0, e_v), false));
+        let face: SampleFn = Rc::new(|_, _| ([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0; 3]));
+        let t = Tube::new(b, (face, false), (0.5, 0.5), 1.0);
+        let (s, w, _) = t.walk(0.2, -0.1);
+        assert!((s - 0.7).abs() < 1e-14 && (w - (0.5 * e_v - 0.1)).abs() < 1e-14);
+        assert!(t.holds(0.4, 0.0) && !t.holds(0.6, 0.0) && !t.fits(0.0, 0.5));
+    }
+}

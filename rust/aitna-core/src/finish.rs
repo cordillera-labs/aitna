@@ -945,8 +945,9 @@ fn resolve_in(
             }
             Ok(narrow(hit))
         }
-        "tubular" => Err(
-            "a finish on a `tubular` face is not built by this kernel: finish the whole \
+        // the record of a decal on a tube holds the mesh below its marks
+        "tubular" => sel.get("decal").and_then(|d| Decal::read(d, &Value::Null)).and_then(|d| d.triangles(mesh)).ok_or_else(
+            || "a finish on a `tubular` face is not built by this kernel: finish the whole \
                           part, or make the tube its own part"
                 .into(),
         ),
