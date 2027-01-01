@@ -185,9 +185,10 @@ test("another option of a paint shows with no build", { timeout: 120_000 }, asyn
 
 test("the crate opens in pieces, and another number of pieces breaks it again", async () => {
   const { page, errors } = await open(ROLES.breaks.page);
-  const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart")?.textContent.replace(/.*apart/, "").trim())?.[1],
+  const count = () => page.waitForFunction(() => /^(\d+) pieces$/.exec(view().querySelector(".apart .explosion-note")?.textContent)?.[1],
     null, { timeout: 60_000 }).then((h) => h.jsonValue());
   const before = Number(await count());
+  assert.equal(await page.evaluate(() => view().querySelector(".apart label").textContent), "explode");
   await page.evaluate(() => set("Pieces", 1));
   await page.waitForFunction((n) => Number(/(\d+) pieces$/.exec(view().querySelector(".apart").textContent)?.[1]) > n, before, { timeout: 60_000 });
   assert.match(await page.evaluate(() => view().querySelector(".status").textContent), /^Broken again in /);
