@@ -2527,6 +2527,35 @@ def test_sweep_open_profile_ribbon():
         FAIL.append(f"sweep open profile ribbon: raised {type(exc).__name__}: {exc}")
 
 
+def test_a_ribbon_chart_is_on_the_ribbon():
+    """Each `ribbon @ (u, v)` is on the mesh of the sweep, wherever the profile is drawn (AF-500)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from aitna.bpy import chart as C, evaluator as E
+    from aitna.parser_postfreeze import parse as _parse
+    worst = {}
+    bend, corner = "arc((0, 0, 0), 3, 0°, 90°)", "polyline([(0, 0, 0), (4, 0, 0), (4, 4, 0)])"
+    for name, profile, rail in [("beside the rail", "segment((0.5, 0, 0), (1.5, 0.4, 0))", bend),
+                                ("beside a corner", "segment((0.5, 0, 0), (1.5, 0, 0))", corner),
+                                ("upright", "segment((0, -0.3, 0), (0, 0.3, 0))", bend),
+                                ("curved", "catmull([(-1, 0, 0), (0, 0.6, 0), (1, 0, 0)])", bend),
+                                ("folded", "polyline([(1, 0, 0), (1, 0.5, 0), (-1, 0.5, 0)])", bend)]:
+        prog = _parse(f"t = shape {{\n  part b = sweep({profile}) along {rail}\n}}")
+        Rnd.clear_scene()
+        ob = Rnd.build(prog, {})[0][0]
+        me = ob.data
+        tree = BVHTree.FromPolygons([ob.matrix_world @ v.co for v in me.vertices], [p.vertices for p in me.polygons])
+        env = E.Env(prog[0], {})
+        ch = C.surface_chart(env, env.eval(prog[0].body[0].expr))
+        at = [ch.sample(u / 7, v / 9)[0] for u in range(8) for v in range(10)]
+        worst[name] = max(tree.find_nearest(Vector(p))[3] for p in at)
+    bad = {k: round(d, 5) for k, d in worst.items() if d > 2e-3}
+    if bad:
+        FAIL.append(f"ribbon chart: off the mesh of the sweep: {bad}")
+    else:
+        PASS.append(f"ribbon chart: on the mesh of the sweep (worst {max(worst.values()):.1e})")
+
+
 def test_extrude_linear_sweep():
     # extrude is a LINEAR sweep and raises dimension by SORT, not closedness: a Path
     # (outline) → a Surface WALL — a closed outline (circle) is a tube SHELL (open, no
@@ -8204,6 +8233,7 @@ def main():
     test_chain_circulates()
     test_sweep_arbitrary_profile()
     test_sweep_open_profile_ribbon()
+    test_a_ribbon_chart_is_on_the_ribbon()
     test_extrude_linear_sweep()
     test_sweep_along_segment()
     test_sweep_frame_no_twist()
