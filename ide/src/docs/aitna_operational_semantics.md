@@ -2142,6 +2142,9 @@ never mirrored. On a flat face and on a cylinder wall the development is this sa
   corner too: next to the corner its floor is in the mitre, the plane between the two sides. On each side the floor is flat and has
   the depth of the mark. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message gives the
   depth that is enough.
+- *A mark beside a miter keeps its shape.* On the leg of a sweep next to a sharp corner, the line of one `v` leans into the
+  plane of the miter ("A corner of the rail"), and the leg unrolls to a plane all the same. So a mark there keeps its
+  lengths and its angles (`_run_lean`, `tube.rs::Run`).
 - *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
   on a cone, or half of the way round a body. So is a mark on a tube over a corner of the rail (a turn of more than
   0.35 rad at one point, and each corner of a sweep with `corner: pivot`). The message gives the reach that fits.
