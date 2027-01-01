@@ -1421,6 +1421,65 @@ def rangeset_sort(name, what, got):
 RANGESET_OVER, RANGESET_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
 
 
+# A `loadout` is a named set of values for the params of a shape.
+LOADOUT_WORDS = ("preset", "variant", "config", "configuration")
+LOADOUT_SYNTAX = ("`loadout NAME = [ … ]` gives params their values. An entry is `param = value`: "
+                  "`loadout scout = [leg_length = 1.4, livery = glacier]`")
+# `default` is each param at its default, and `--loadout all` is each loadout.
+LOADOUT_NAMES = ("default", "all")
+
+
+def loadout_name(name):
+    what = "the model with each param at its default" if name == "default" else "all loadouts together"
+    return f"`{name}` already means {what}. Give this loadout another name"
+
+
+def loadout_again(name):
+    return f"two loadouts have the name `{name}`. Rename one of them"
+
+
+def loadout_unknown(name, params, joint):
+    """`joint`: the name is a joint, or the DOF of one."""
+    if joint:
+        return (f"`{name}` is a joint, and a loadout gives values to params. For the joints and params that move "
+                f"together, write a `rangeset`")
+    has = f". Its params are {', '.join(f'`{p}`' for p in params)}" if params else ""
+    return f"no param of this shape has the name `{name}`{has}"
+
+
+def loadout_member(path):
+    """The name goes into an instance."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` goes into the part `{part}`, and a loadout sets the params of its own shape. Give the param in "
+            f"the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def loadout_twice(name):
+    return f"this loadout has `{name}` already. One loadout gives a param one value"
+
+
+def loadout_value(name):
+    return (f"`{name}` has no value. An entry of a `loadout` is `{name} = value`. For the joints and params that move "
+            f"together, write a `rangeset`")
+
+
+def loadout_option(name, said, options):
+    return f"`{said}` is no option of `{name}`. Its options are {', '.join(f'`{o}`' for o in options)}"
+
+
+def loadout_constant(name, params):
+    return (f"the value of `{name}` reads {', '.join(f'`{p}`' for p in params)}. A loadout is one fixed model, so write a "
+            f"value that no param changes")
+
+
+def loadout_outside(name, value, lo, hi):
+    return f"`{name}` goes from {lo:g} to {hi:g}, and this loadout gives it {value:g}"
+
+
+def loadout_whole(name, kind, value):
+    return f"`{name}` is a {kind}, so it takes a whole number from 0 up, and not {value:g}"
+
+
 def clip_and_outside(name, clip, other, what):
     """A line of a clip, and a line outside each clip that moves the same thing."""
     return (f"animate '{name}' in {clip_words(clip)} moves {what}, and the line `animate {other}` outside "

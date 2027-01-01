@@ -627,6 +627,14 @@ pub struct RangesetAxisRec {
     pub at: Option<f64>,
 }
 
+/// A `loadout` of the shape. `values` is what `--params` takes ([`crate::picks::open`]): the name of the
+/// option of a pick, else a number as in `param_values`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoadoutRec {
+    pub name: String,
+    pub values: BTreeMap<String, Value>,
+}
+
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
 /// that can use the pieces makes them ([`crate::pieces`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -681,6 +689,9 @@ pub struct AssetIR {
     /// The `rangeset` of the shape, in its order. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rangesets: Vec<RangesetRec>,
+    /// The `loadout` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadouts: Vec<LoadoutRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

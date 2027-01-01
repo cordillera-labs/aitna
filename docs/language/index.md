@@ -200,6 +200,8 @@ is normative.
   *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
+- [Settings that go together](controls/loadouts.md): A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.
+  *Also: preset, variant, configuration, config, profile, style set, product variant, skin, saved settings.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
   *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
 - [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.

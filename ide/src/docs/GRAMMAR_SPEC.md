@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | rangeset_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | rangeset_stmt | loadout_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -589,6 +589,13 @@ rangeset_axis  ::= axis_name ( 'over' range | '=' expr )?
 **`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
 an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
 semantics §9.3.2.
+
+```
+loadout_stmt   ::= 'loadout' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+```
+
+**`loadout` is not a reserved word** either. Its list has the form of a `rangeset`, so that the parsers have one rule. An entry with
+no value, or with `over`, parses, and the checker refuses it (`E-ARG`). Meaning: operational semantics §4.4.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a

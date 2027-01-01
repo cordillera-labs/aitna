@@ -1,0 +1,30 @@
+# Three named models of one lantern post (`loadout`). A number, an angle, a count, a colour and a head that is a part of its
+# own: each sort of param that a loadout can set. `tall_post` is a constant with a name, and a loadout can read it.
+
+let iron: Material = material(base_colour: (0.05, 0.05, 0.06), metallic: 0.9, roughness: 0.45)
+let moss: Vec3 = (0.08, 0.2, 0.1)
+let brick: Vec3 = (0.4, 0.09, 0.05)
+let tall_post: distance = 1.5
+
+let globe: Solid = sphere(0.09) |> move((0, 0, 0.09))
+let box_lamp: Solid = prism(6, 0.09, 0.2) |> move((0, 0, 0.1))
+
+loadout_probe = shape {
+  param post_length: distance in 0.6..1.6 = 1
+  param lean: angle in -20°..20° = 0°
+  param steps: count in 1..5 = 2
+  param foot_size: ratio in <0.5, 0.75, 1> = 0.75
+  param paint: Vec3 in <moss, brick> = moss
+  param lamp: Solid in <globe, box_lamp> = globe
+
+  part foot = map(count: steps) of { i: index -> cyl(0.28 * foot_size - 0.03 * i, 0.04) |> move((0, 0, 0.02 + 0.04 * i)) }
+  part post = cyl(0.03, post_length) |> move((0, 0, 0.04 * steps + post_length / 2))
+  part head = lamp |> rotx(lean) |> move((0, 0, 0.04 * steps + post_length))
+
+  finish post with: iron
+  finish [foot, head] with: material(base_colour: paint, roughness: 0.4)
+
+  loadout garden = [post_length = 0.7, lean = 10°, paint = brick]
+  loadout street = [post_length = tall_post, steps = 4, foot_size = 1, lamp = box_lamp]
+  loadout stub = [steps = 1]
+}

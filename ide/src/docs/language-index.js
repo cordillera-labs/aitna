@@ -85,6 +85,12 @@ export const LANGUAGE_PAGES = [
   "also": "constraint, validation, assert, rule, relation, inequality, valid range, guard"
  },
  {
+  "name": "controls/loadouts",
+  "title": "Settings that go together",
+  "summary": "A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.",
+  "also": "preset, variant, configuration, config, profile, style set, product variant, skin, saved settings"
+ },
+ {
   "name": "controls/maths",
   "title": "Numbers and angles",
   "summary": "The arithmetic, the functions of a number, and angles in degrees or radians.",

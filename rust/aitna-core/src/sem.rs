@@ -4730,6 +4730,99 @@ dom.span,
         }
     }
 
+    /// The entries of a `loadout`: each gives one param of the shape one constant of its sort and its domain.
+    fn check_loadout(&mut self, set: &str, entries: &[crate::ast::RangesetAxis]) {
+        use crate::vocab;
+        let body = self.shape_body.clone().unwrap_or_default();
+        let params: Vec<(&str, &Stmt)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Param { name, .. } => Some((name.as_str(), s)),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<&str> = params.iter().map(|p| p.0).collect();
+        let joint = |n: &str| {
+            body.iter().any(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } => {
+                    name == n || matches!(dof, Some(Dof::Param { name, .. } | Dof::Coupled { name, .. }) if name == n)
+                }
+                _ => false,
+            })
+        };
+        let mut seen: HashSet<&str> = HashSet::new();
+        for a in entries {
+            let at = Span { start: a.at, end: a.at + a.name.len() as u32 };
+            let name = a.name.as_str();
+            let param = params.iter().rev().find(|p| p.0 == name).map(|p| p.1);
+            match (param, &a.value) {
+                _ if crate::anim::is_member(name) => self.err_at(at, "E-NAME", vocab::loadout_member(name)),
+                (None, _) => self.err_at(at, "E-NAME", vocab::loadout_unknown(name, &names, joint(name))),
+                _ if seen.contains(name) => self.err_at(at, "E-ARG", vocab::loadout_twice(name)),
+                (_, None) => self.err_at(at, "E-ARG", vocab::loadout_value(name)),
+                (Some(p), Some(e)) => match crate::picks::meta(p) {
+                    Some(meta) => {
+                        let options = meta["options"].as_array().into_iter().flatten();
+                        let options: Vec<&str> = options.filter_map(|o| o.as_str()).collect();
+                        let said = crate::ast::text_of(e);
+                        if !said.as_deref().is_some_and(|s| options.contains(&s)) {
+                            let said = said.as_deref().unwrap_or("this value");
+                            self.err_at(e.span, "E-ARG", vocab::loadout_option(name, said, &options));
+                        }
+                    }
+                    None => self.check_loadout_number(set, p, e, &body, &names),
+                },
+            }
+            seen.insert(name);
+        }
+    }
+
+    fn check_loadout_number(&mut self, set: &str, param: &Stmt, e: &Expr, body: &[Stmt], names: &[&str]) {
+        use crate::vocab;
+        let StmtKind::Param { name, kind, domain, .. } = &param.kind else { return };
+        let kind = kind.as_deref().unwrap_or("").to_lowercase();
+        let sort = self.infer(e).sort;
+        let number = [ANY, EMPTY, crate::types::BOOL].contains(&sort.as_str()) || is_numeric(&sort);
+        let other = || (!number).then(|| vocab::rangeset_sort(name, vocab::RANGESET_VALUE, &sort));
+        if let Some(msg) = arg_sort_error("param", name, name, &kind, &sort).or_else(other) {
+            self.err_at(e.span, "E-SORT", msg.replace("this argument", "its value here"));
+            return;
+        }
+        let used = ref_closure_thru_fns(body, e, &fnmap(body));
+        let reads: Vec<&str> = names.iter().copied().filter(|n| used.contains(*n)).collect();
+        if !reads.is_empty() {
+            self.err_at(e.span, "E-ARG", vocab::loadout_constant(name, &reads));
+            return;
+        }
+        if kind == "angle" {
+            self.lint_plain_angle(&format!("`{name}` of the loadout `{set}`"), e);
+        }
+        let Some(v) = self.const_fold(e) else { return };
+        if is_count_kind(&kind) && ((v - v.round()).abs() > 1e-9 || v < 0.0) {
+            self.err_at(e.span, "E-ARG", vocab::loadout_whole(name, &kind, &pyg(v)));
+            return;
+        }
+        match domain {
+            Some(Domain::Choice(items)) => {
+                let Some(values) = items.iter().map(|i| self.const_fold(i)).collect::<Option<Vec<f64>>>() else { return };
+                if !values.contains(&v) {
+                    let text = |e: &Expr, v: f64| crate::ast::text_of(e).unwrap_or_else(|| pyg(v));
+                    let all: Vec<String> = items.iter().zip(&values).map(|(i, v)| text(i, *v)).collect();
+                    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+                    self.err_at(e.span, "E-ARG", vocab::loadout_option(name, &text(e, v), &all));
+                }
+            }
+            Some(Domain::Range(r)) => {
+                let Some((Some(x), Some(y))) = self.range_bounds(r, 0) else { return };
+                let (lo, hi) = (x.min(y), x.max(y));
+                if !(lo - 1e-9..=hi + 1e-9).contains(&v) {
+                    self.err_at(e.span, "E-ARG", vocab::loadout_outside(name, &pyg(v), &pyg(lo), &pyg(hi)));
+                }
+            }
+            None => {}
+        }
+    }
+
     /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
     /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
     fn check_clips(&mut self, body: &[Stmt]) {
@@ -4739,6 +4832,15 @@ dom.span,
                 if !sets.insert(name) {
                     self.err_at(s.span, "E-NAME", crate::vocab::rangeset_again(name));
                 }
+            }
+        }
+        let mut names = HashSet::new();
+        for s in body {
+            let StmtKind::Loadout { name, .. } = &s.kind else { continue };
+            if crate::vocab::LOADOUT_NAMES.contains(&name.as_str()) {
+                self.err_at(s.span, "E-NAME", crate::vocab::loadout_name(name));
+            } else if !names.insert(name) {
+                self.err_at(s.span, "E-NAME", crate::vocab::loadout_again(name));
             }
         }
         type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
@@ -6574,6 +6676,7 @@ m.span,
             }
             StmtKind::Sequence { .. } => {} // `check_clips`
             StmtKind::Rangeset { name, axes } => self.check_rangeset(name, axes),
+            StmtKind::Loadout { name, entries } => self.check_loadout(name, entries),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
@@ -14264,6 +14367,9 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         StmtKind::Rangeset { axes, .. } => {
             out.extend(axes.iter().filter_map(|a| Some(a.name.split('.').next()?.to_string())));
             axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
+        }
+        StmtKind::Loadout { entries, .. } => {
+            entries.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
         }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {

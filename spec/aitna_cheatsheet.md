@@ -1547,6 +1547,10 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
         and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
+preset  loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]   # a model with a name
+        A `loadout` in the body of a shape gives its params values that look good together. A param that it does not name takes its
+        DEFAULT. A value is a constant inside the domain, or the name of an option; it reads no param. Only params of this shape, no
+        joint (a `rangeset` has those), and no param of an instance. Write two or three for a model with many knobs.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —

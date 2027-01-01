@@ -120,6 +120,9 @@ def clips(r):
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
         f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
         f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]",
+        "param clp_size: distance in 0.1..0.5 = 0.2", "param clp_sides: count in <3, 4> = 3",
+        "part clp_bar = prism(clp_sides, clp_size, 0.3) |> move((-7, 0, 0))",
+        f"loadout clp_big = [clp_size = {turn(r, ['0.4', '0.1 + 0.3', '0.5'])}]", "loadout clp_square = [clp_sides = 4, clp_size = 0.1]",
         f"sequence clp_all = [clp_open, clp_shut, {{ animate clp_k over 1..0 once period: {turn(r, [1, 2])} }}]"]
 
 

@@ -269,6 +269,17 @@ let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
 let_holding_a_fn_named_after_head.aitna E-SHADOW-HEAD
 let_named_head_captures_nothing.aitna CLEAN
+loadout_into_an_instance.aitna E-NAME
+loadout_of_a_vector.aitna E-SORT
+loadout_of_no_option.aitna E-ARG
+loadout_of_no_param.aitna E-NAME
+loadout_outside_the_range.aitna E-ARG
+loadout_over_a_range.aitna E-ARG
+loadout_param_twice.aitna E-ARG
+loadout_that_reads_a_param.aitna E-ARG
+loadout_with_no_value.aitna E-ARG
+loadout_with_one_name.aitna E-NAME
+loadout_with_the_name_default.aitna E-NAME
 loft_computed_list.aitna E-ARG
 loft_list_solid.aitna E-SORT
 loft_list_topology.aitna E-CAP

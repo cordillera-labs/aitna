@@ -7431,3 +7431,17 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## A `loadout` is a named set of values for the params (RULED by the user, 2026-12-31)
+
+`loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]`. Operational semantics §4.4 has the rules. The user: "it gives us a way for a
+file author to give a bunch of like presets that you can flip between in the viewer and editor".
+
+- **A param that the list does not name takes its DEFAULT** (RULED). The other reading keeps what the sliders show, and then the model
+  depends on the order of the clicks.
+- **The list is that of `rangeset`, and the parsers have one rule for both.** A `rangeset` says what can move together, and a `loadout` says what the
+  model is. An author who mixes them gets an error that names the other word. `preset`, `variant`, `config` and `configuration` name `loadout`.
+- **The IR holds what `--params` takes.** So a tool needs no new path: a loadout is the values of a build, and values from the caller go on top.
+- **A value reads no param.** A value that reads one gives another model when that slider moves, and then the name says nothing.
+- **No loadout takes the values of another**, and an instance cannot ask for one yet (the plan, sections 2 and 4).
+- It moves no geometry, so no golden moved.

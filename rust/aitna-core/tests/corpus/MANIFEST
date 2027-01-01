@@ -52,6 +52,8 @@ _neg_44.aitna REJECT
 _neg_45.aitna REJECT
 _neg_46.aitna REJECT
 _neg_47.aitna REJECT
+_neg_48.aitna REJECT
+_neg_49.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -265,6 +267,7 @@ eval__programs__link_plate_set.aitna ACCEPT
 eval__programs__list_on_row_face_probe.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
+eval__programs__loadout_probe.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
 eval__programs__loft_sections_probe.aitna ACCEPT
 eval__programs__loft_sheet_probe.aitna ACCEPT

@@ -94,6 +94,8 @@ NEGATIVES = [
     ('empty rangeset',            's = shape {\n  rangeset q = []\n}'),
     ('a dot with no name',     's = shape {\n  rangeset q = [a.]\n}'),
     ('rangeset of a number',      's = shape {\n  rangeset q = [1]\n}'),
+    ('loadout with no list',      's = shape {\n  loadout q = j\n}'),
+    ('another word for a loadout', 's = shape {\n  preset q = [j = 1]\n}'),
     ('clip outside a shape',   'clip w = { animate j once }'),
 ]
 

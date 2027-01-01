@@ -302,6 +302,64 @@ pub(crate) fn rangeset_sort(name: &str, what: &str, got: &str) -> String {
 }
 pub(crate) const RANGESET_OVER: &str = "`over` needs a range, `lo..hi`";
 pub(crate) const RANGESET_VALUE: &str = "`=` needs a number";
+
+/// The other words that an author can write for a `loadout`: a named set of values for the params.
+pub(crate) const LOADOUT_WORDS: [&str; 4] = ["preset", "variant", "config", "configuration"];
+pub(crate) const LOADOUT_SYNTAX: &str = "`loadout NAME = [ … ]` gives params their values. An entry is `param = value`: \
+     `loadout scout = [leg_length = 1.4, livery = glacier]`";
+/// `default` is each param at its default, and `--loadout all` is each loadout.
+pub(crate) const LOADOUT_NAMES: [&str; 2] = ["default", "all"];
+pub(crate) fn loadout_name(name: &str) -> String {
+    let what = if name == "default" { "the model with each param at its default" } else { "all loadouts together" };
+    format!("`{name}` already means {what}. Give this loadout another name")
+}
+pub(crate) fn loadout_again(name: &str) -> String {
+    format!("two loadouts have the name `{name}`. Rename one of them")
+}
+/// `joint`: the name is a joint, or the DOF of one.
+pub(crate) fn loadout_unknown(name: &str, params: &[&str], joint: bool) -> String {
+    if joint {
+        return format!(
+            "`{name}` is a joint, and a loadout gives values to params. For the joints and params that move \
+             together, write a `rangeset`"
+        );
+    }
+    let has = if params.is_empty() { String::new() } else { format!(". Its params are {}", ticked(params)) };
+    format!("no param of this shape has the name `{name}`{has}")
+}
+/// The name goes into an instance.
+pub(crate) fn loadout_member(path: &str) -> String {
+    let (part, name) = in_part(path);
+    format!(
+        "`{path}` goes into the part `{part}`, and a loadout sets the params of its own shape. Give the param in \
+         the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here"
+    )
+}
+pub(crate) fn loadout_twice(name: &str) -> String {
+    format!("this loadout has `{name}` already. One loadout gives a param one value")
+}
+pub(crate) fn loadout_value(name: &str) -> String {
+    format!(
+        "`{name}` has no value. An entry of a `loadout` is `{name} = value`. For the joints and params that move \
+         together, write a `rangeset`"
+    )
+}
+pub(crate) fn loadout_option(name: &str, said: &str, options: &[&str]) -> String {
+    format!("`{said}` is no option of `{name}`. Its options are {}", ticked(options))
+}
+pub(crate) fn loadout_constant(name: &str, params: &[&str]) -> String {
+    format!(
+        "the value of `{name}` reads {}. A loadout is one fixed model, so write a \
+         value that no param changes",
+        ticked(params)
+    )
+}
+pub(crate) fn loadout_outside(name: &str, value: &str, lo: &str, hi: &str) -> String {
+    format!("`{name}` goes from {lo} to {hi}, and this loadout gives it {value}")
+}
+pub(crate) fn loadout_whole(name: &str, kind: &str, value: &str) -> String {
+    format!("`{name}` is a {kind}, so it takes a whole number from 0 up, and not {value}")
+}
 /// A line of a clip, and a line outside each clip that moves the same thing.
 pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
     format!(

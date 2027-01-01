@@ -1,0 +1,570 @@
+{
+  "aitna_ir": 9,
+  "aitna_ir_minor": 0,
+  "anchors": [],
+  "channels": [],
+  "drivers": {},
+  "edges": [],
+  "finishes": [
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.05,
+          0.05,
+          0.06
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "iron",
+        "metallic": 0.9,
+        "mid": "m0",
+        "name": null,
+        "normal": null,
+        "roughness": 0.45,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "post"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.08,
+          0.2,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "foot_finish",
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "foot"
+      ],
+      "uv": ""
+    },
+    {
+      "$": "Finish",
+      "cycle": [],
+      "material": {
+        "$": "MaterialDef",
+        "alpha": null,
+        "base_colour": [
+          0.08,
+          0.2,
+          0.1
+        ],
+        "emission": null,
+        "emission_strength": null,
+        "flow": null,
+        "flow_width": null,
+        "ior": null,
+        "label": "foot_finish",
+        "metallic": null,
+        "mid": "m1",
+        "name": null,
+        "normal": null,
+        "roughness": 0.4,
+        "transmission": null
+      },
+      "specificity": 0,
+      "target": [
+        "part",
+        "head"
+      ],
+      "uv": ""
+    }
+  ],
+  "instances": [],
+  "joints": [],
+  "loadouts": [
+    {
+      "name": "garden",
+      "values": {
+        "lean": [
+          "mul",
+          [
+            "rat",
+            "1/18"
+          ],
+          [
+            "pi"
+          ]
+        ],
+        "paint": "brick",
+        "post_length": "7/10"
+      }
+    },
+    {
+      "name": "street",
+      "values": {
+        "foot_size": "1",
+        "lamp": "box_lamp",
+        "post_length": "3/2",
+        "steps": "4"
+      }
+    },
+    {
+      "name": "stub",
+      "values": {
+        "steps": "1"
+      }
+    }
+  ],
+  "param_values": {},
+  "params": {
+    "foot_size": {
+      "choice_labels": [
+        null,
+        null,
+        null
+      ],
+      "default": 0.75,
+      "domain": [
+        0.5,
+        0.75,
+        1.0
+      ],
+      "kind": "ratio"
+    },
+    "lamp": {
+      "default": "globe",
+      "domain": null,
+      "kind": "Solid",
+      "options": [
+        "globe",
+        "box_lamp"
+      ]
+    },
+    "lean": {
+      "default": 0.0,
+      "domain": [
+        -0.3490658503988659,
+        0.3490658503988659
+      ],
+      "kind": "angle"
+    },
+    "paint": {
+      "default": "moss",
+      "domain": null,
+      "kind": "Vec3",
+      "options": [
+        "moss",
+        "brick"
+      ]
+    },
+    "post_length": {
+      "default": 1.0,
+      "domain": [
+        0.6,
+        1.6
+      ],
+      "kind": "distance"
+    },
+    "steps": {
+      "default": 2.0,
+      "domain": [
+        1.0,
+        5.0
+      ],
+      "kind": "count"
+    }
+  },
+  "parts": [
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Group",
+        "items": [
+          {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/25"
+                  ],
+                  "r": [
+                    "rat",
+                    "21/100"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "1/50"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          },
+          {
+            "$": "Xf",
+            "child": {
+              "$": "Xf",
+              "child": {
+                "$": "Prim",
+                "kind": "cyl",
+                "params": {
+                  "h": [
+                    "rat",
+                    "1/25"
+                  ],
+                  "r": [
+                    "rat",
+                    "9/50"
+                  ]
+                }
+              },
+              "mat": {
+                "$": "Mat4",
+                "x": [
+                  [
+                    "translate",
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "0"
+                    ],
+                    [
+                      "rat",
+                      "3/50"
+                    ]
+                  ]
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            },
+            "place": true
+          }
+        ],
+        "rig": null,
+        "stamps": []
+      },
+      "id": "foot",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 123,
+        "end_line": 20,
+        "kind": "part",
+        "line": 20,
+        "name": "foot",
+        "path": "aitna/eval/programs/loadout_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Prim",
+          "kind": "cyl",
+          "params": {
+            "h": [
+              "rat",
+              "1"
+            ],
+            "r": [
+              "rat",
+              "3/100"
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "29/50"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "post",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 85,
+        "end_line": 21,
+        "kind": "part",
+        "line": 21,
+        "name": "post",
+        "path": "aitna/eval/programs/loadout_probe.aitna"
+      }
+    },
+    {
+      "attach_parent": null,
+      "geo": {
+        "$": "Xf",
+        "child": {
+          "$": "Xf",
+          "child": {
+            "$": "Xf",
+            "child": {
+              "$": "Prim",
+              "kind": "sphere",
+              "params": {
+                "r": [
+                  "rat",
+                  "9/100"
+                ]
+              }
+            },
+            "mat": {
+              "$": "Mat4",
+              "x": [
+                [
+                  "translate",
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "0"
+                  ],
+                  [
+                    "rat",
+                    "9/100"
+                  ]
+                ]
+              ]
+            }
+          },
+          "mat": {
+            "$": "Mat4",
+            "x": [
+              [
+                "rot",
+                "x",
+                [
+                  "turns",
+                  [
+                    "rat",
+                    "0"
+                  ]
+                ]
+              ]
+            ]
+          }
+        },
+        "mat": {
+          "$": "Mat4",
+          "x": [
+            [
+              "translate",
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "0"
+              ],
+              [
+                "rat",
+                "27/25"
+              ]
+            ]
+          ]
+        }
+      },
+      "id": "head",
+      "instance": null,
+      "owner": null,
+      "placement_anchor_kind": null,
+      "placement_basis_u": null,
+      "placement_basis_v": null,
+      "placement_kind": null,
+      "placement_normal_x_source_ref": null,
+      "placement_normal_y_source_ref": null,
+      "placement_normal_z_source_ref": null,
+      "placement_origin_x_source_ref": null,
+      "placement_origin_y_source_ref": null,
+      "placement_origin_z_source_ref": null,
+      "placement_source_ref": null,
+      "placement_target": null,
+      "placement_up_x_source_ref": null,
+      "placement_up_y_source_ref": null,
+      "placement_up_z_source_ref": null,
+      "placement_value": null,
+      "placement_x_source_ref": null,
+      "placement_y_source_ref": null,
+      "placement_z_source_ref": null,
+      "rotate_x_source_ref": null,
+      "rotate_y_source_ref": null,
+      "rotate_z_source_ref": null,
+      "scale_kind": null,
+      "scale_source_ref": null,
+      "scale_x_source_ref": null,
+      "scale_y_source_ref": null,
+      "scale_z_source_ref": null,
+      "source_ref": {
+        "col": 3,
+        "end_col": 77,
+        "end_line": 22,
+        "kind": "part",
+        "line": 22,
+        "name": "head",
+        "path": "aitna/eval/programs/loadout_probe.aitna"
+      }
+    }
+  ],
+  "shape": "loadout_probe",
+  "skips": [],
+  "source": "aitna/eval/programs/loadout_probe.aitna"
+}

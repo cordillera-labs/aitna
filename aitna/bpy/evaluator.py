@@ -9338,6 +9338,43 @@ def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
                outer=_file_scope(program, base_dir)).eval_ease(node)
 
 
+def shape_loadouts(sd: A.ShapeDef, program, base_dir) -> List[dict]:
+    """The `loadout` of a shape: `[{"name", "values": {param: value}}]`. `values` is what `--params` takes: the
+    name of the option of a pick, else the number. Rust twin: `compile.rs::shape_loadouts`."""
+    sets = [st for st in sd.body if isinstance(st, A.LoadoutStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params, out = shape_params(sd, program, base_dir), []
+    for st in sets:
+        values = {}
+        for e in st.entries:
+            meta = params.get(e.name)
+            if meta is None:
+                raise EvalError(f"E-NAME: {_vocab.loadout_unknown(e.name, list(params), False)}")
+            if e.value is None:
+                raise EvalError(f"E-ARG: {_vocab.loadout_value(e.name)}")
+            if "options" in meta:
+                said = _picks.text_of(e.value)
+                if said not in meta["options"]:
+                    raise EvalError(f"E-ARG: {_vocab.loadout_option(e.name, said or 'this value', meta['options'])}")
+                values[e.name] = said
+                continue
+            v, dom = env.eval(e.value), meta.get("domain")
+            if isinstance(v, bool):
+                v = int(v)
+            if not isinstance(v, (int, float, XN.Exact)):
+                raise EvalError(f"E-SORT: {_vocab.rangeset_sort(e.name, _vocab.RANGESET_VALUE, 'another value')}")
+            if isinstance(dom, tuple):
+                lo, hi = sorted(map(float, dom))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                if not lo - slack <= float(v) <= hi + slack:
+                    raise EvalError(f"E-ARG: {_vocab.loadout_outside(e.name, float(v), lo, hi)}")
+            values[e.name] = XN.param_wire(v)
+        out.append({"name": st.name, "values": values})
+    return out
+
+
 def option_value(sd: A.ShapeDef, node, program=None, base_dir=None):
     """The number of the option `node` of a param of `sd`."""
     return Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir)).eval(node)
