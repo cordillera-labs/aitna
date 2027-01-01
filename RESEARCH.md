@@ -8,6 +8,21 @@ must agree bug-for-bug.
 
 ---
 
+## Two polygons with one chord read as an open mesh (2027-01-01)
+
+`sticker_marks::globe` was open in some bakes of one source and closed in others. The mesh of Blender was closed each time.
+Blender triangulates each polygon alone. Two polygons that meet along a nearly straight row of vertices `a m b` can both
+take the chord `a b`, and four triangles then hold it. The corners of a polygon decide if it takes the chord, and the EXACT
+solver changes their order from run to run.
+
+So `mesh_equiv.mesh_metrics` reads the topology of the reference from its POLYGONS, not from their triangles. Of 32 fresh bakes
+each is then closed, and the pins of `globe`, `pipe` and the `coat` of `strike_craft` are gone. A mesh that is "open" here with four triangles on an edge, and with
+no edge of the polygon mesh that has one face or three, has this cause.
+
+The rows of near vertices come from `arrange.py`: it divides the WHOLE mark at the x of each vertex, so two vertices that
+almost agree in x give strips of 1 micrometre in each cell. A trial that ends a cell only at its own corners gave 237 points
+in place of 509 for the raised solid of `globe` (TECH_DEBT). It did not cure the count by itself.
+
 ## A rule that samples the params must not compile the whole model each time (2026-12-30)
 
 `W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of

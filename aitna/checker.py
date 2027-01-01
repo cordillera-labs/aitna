@@ -6611,7 +6611,7 @@ class Checker:
         # `double_sided front:X back:Y` INTRODUCES X/Y as side-handle names; those
         # A.Names are binding sites, not references, so they aren't out-edges (the
         # `surface X = part.front` bindings legitimately point back at the part).
-        graph = {n: (self._names_in(e) & set(binds)) - set(self._double_sided_names(e))
+        graph = {n: (refgraph.free_names(e) & set(binds)) - set(self._double_sided_names(e))
                  for n, e in binds.items()}
         WHITE, GRAY, BLACK = 0, 1, 2
         color = {n: WHITE for n in graph}
