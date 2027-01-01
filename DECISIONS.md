@@ -7533,6 +7533,10 @@ values of `--params`, and the output says so. A program cannot read them: the si
 pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
 for the defaults (AF-258).
 
+**Two parts (derived 2027-01-01).** `--from A --to B` gives the distance between the two surfaces and the two nearest points
+(`aitna_measure::triangles`). For parts that share volume there is no distance, and the answer is the depth of the deepest shared point, as
+`W-CLASH` measures it. So the two tools never give two depths for one pair.
+
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
 
 ## A regular polygon stands on a flat edge (RULED 2026-12-31)

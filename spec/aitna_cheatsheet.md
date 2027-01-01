@@ -1272,7 +1272,8 @@ to land it on another part's face.
 
 **Where did it land? Ask, do not calculate.** `aitna measure FILE` prints the box of each part in the
 world (min, max, size, in metres), the joint that moves it, the part that it sits on, and the point and
-the normal of each seat. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
+the normal of each seat. `--from flag --to arm.tip` adds the distance between two parts and their nearest points, or how deep
+they are in each other. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
 `--json` is for a program. A param and the free value of a joint (`t`, or `arm.t` in an instance) both
 work in `--params`. The boxes come from the mesh.
 

@@ -492,8 +492,20 @@ fn cmd_measure(args: &Args) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let only: Vec<&str> = args.all("--part").flatten().collect();
-    match measure_file(file, values.clone(), &only) {
+    let two = match (args.value("--from"), args.value("--to")) {
+        (Some(a), Some(b)) => Some((a, b)),
+        (None, None) => None,
+        (a, _) => {
+            let (has, needs) = if a.is_some() { ("--from", "--to") } else { ("--to", "--from") };
+            eprintln!("aitna measure: {has} needs {needs}: name the two parts. See `aitna measure --help`");
+            return ExitCode::from(2);
+        }
+    };
+    let mut only: Vec<&str> = args.all("--part").flatten().collect();
+    if let (Some((a, b)), true) = (two, only.is_empty()) {
+        only = vec![a, b];
+    }
+    match measure_file(file, values.clone(), &only, two) {
         Ok((shape, m)) => {
             if args.has("--json") {
                 let mut v = m.to_json();
@@ -523,6 +535,7 @@ fn measure_file(
     file: &str,
     values: serde_json::Map<String, serde_json::Value>,
     only: &[&str],
+    two: Option<(&str, &str)>,
 ) -> Result<(String, aitna_core::measure::Measurement), String> {
     let path = Path::new(file);
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -541,7 +554,11 @@ fn measure_file(
     }))
     .map_err(|panic| format!("panic: {}", panic_message(&panic)))??;
     let dofs = aitna_core::measure::dofs(&ir, &dofs, &declared).map_err(|e| format!("--params: {e}"))?;
-    Ok((name.to_string(), aitna_core::measure::measure(&ir, &dofs, only)?))
+    let mut m = aitna_core::measure::measure(&ir, &dofs, only)?;
+    if let Some((from, to)) = two {
+        m.between = Some(aitna_core::measure::between(&ir, &dofs, from, to)?);
+    }
+    Ok((name.to_string(), m))
 }
 
 /// The builds that `--loadout` asks for: the name of each one, and its values with those of `--params` on

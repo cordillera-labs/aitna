@@ -80,6 +80,7 @@ use crate::mat4::Vec3;
 use crate::realize::Mesh;
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
+use aitna_measure::triangles::nearest_on_triangle;
 
 mod clash;
 mod contact;
@@ -1058,6 +1059,11 @@ fn shared_faces(meshes: &[(&[Vec3], Vec<[u32; 3]>)]) -> Vec<Vec<[u32; 3]>> {
         k.sort_unstable();
     }
     keep.iter().zip(meshes).map(|(k, m)| k.iter().map(|&i| m.1[i]).collect()).collect()
+}
+
+/// How deep two meshes are in each other, for `aitna measure`, or `None` when they share no volume.
+pub(crate) fn depth_shared(a: &Mesh, b: &Mesh) -> Option<f64> {
+    clash::depth_shared(&solid_of(a), &solid_of(b))
 }
 
 /// The whole mesh as one [`Island`], for the ray-parity test. No island split:
@@ -3399,54 +3405,6 @@ fn tri_unit_normal(t: [Vec3; 3]) -> Option<Vec3> {
     Some([n[0] / len, n[1] / len, n[2] / len])
 }
 
-/// The point of one triangle closest to `p` (Ericson, *Real-Time Collision
-/// Detection*, the closest-point regions — the POINT that
-/// [`crate::synthesize::point_tri_dist2`] measures the distance to).
-fn point_tri_closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
-    let lerp = |x: Vec3, d: Vec3, t: f64| [x[0] + d[0] * t, x[1] + d[1] * t, x[2] + d[2] * t];
-    let ab = sub(b, a);
-    let ac = sub(c, a);
-    let ap = sub(p, a);
-    let d1 = dot(ab, ap);
-    let d2 = dot(ac, ap);
-    if d1 <= 0.0 && d2 <= 0.0 {
-        return a;
-    }
-    let bp = sub(p, b);
-    let d3 = dot(ab, bp);
-    let d4 = dot(ac, bp);
-    if d3 >= 0.0 && d4 <= d3 {
-        return b;
-    }
-    let vc = d1 * d4 - d3 * d2;
-    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
-        return lerp(a, ab, d1 / (d1 - d3));
-    }
-    let cp = sub(p, c);
-    let d5 = dot(ab, cp);
-    let d6 = dot(ac, cp);
-    if d6 >= 0.0 && d5 <= d6 {
-        return c;
-    }
-    let vb = d5 * d2 - d1 * d6;
-    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
-        return lerp(a, ac, d2 / (d2 - d6));
-    }
-    let va = d3 * d6 - d5 * d4;
-    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
-        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        return lerp(b, sub(c, b), w);
-    }
-    let denom = 1.0 / (va + vb + vc);
-    let v = vb * denom;
-    let w = vc * denom;
-    [
-        a[0] + ab[0] * v + ac[0] * w,
-        a[1] + ab[1] * v + ac[1] * w,
-        a[2] + ab[2] * v + ac[2] * w,
-    ]
-}
-
 fn dist(a: Vec3, b: Vec3) -> f64 {
     let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
@@ -3701,7 +3659,7 @@ impl Bvh {
             if n.count > 0 {
                 for &t in &self.order[n.start..n.start + n.count] {
                     let tri = tri_of(island, t);
-                    let q = sub(point_tri_closest(p, tri), p);
+                    let q = sub(nearest_on_triangle(p, tri), p);
                     let d2 = dot(q, q);
                     if d2 < best && tri_unit_normal(tri).is_some() {
                         if d2 <= stop {
