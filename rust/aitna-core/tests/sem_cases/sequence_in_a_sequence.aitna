@@ -1,0 +1,10 @@
+s = shape {
+  part arm = cube(0.2)
+  part tip = cube(0.1) |> move((3, 0, 0))
+  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0
+  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0
+  clip out = { animate swing once period: 1 }
+  clip idle = { animate push loop period: 1 }
+  sequence q = [out]
+  sequence r = [q]
+}

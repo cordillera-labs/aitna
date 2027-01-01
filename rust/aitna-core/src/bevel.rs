@@ -73,13 +73,14 @@
 //! exactly 0.2 from `(0.8, 0.8, 0.8)`. The port reproduces both surfaces. A corner
 //! where outer and inner edges meet lies on no sphere; [`Patch`] makes its surface.
 
+mod ball;
 mod seam;
 mod sheet;
 
 use crate::mat4::Vec3;
 use crate::mesh::Mesh;
 use crate::region::{self, Regions};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The reference's `limit_method = "ANGLE"` at 40°, in radians
 /// (`realize.py::_bevel`).
@@ -209,7 +210,11 @@ pub fn bevel(
         // the old cut keeps its result where it has the whole width
         let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
         let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
-        let sheets = if ends.is_empty() && !done { run(Way::Sheets) } else { (Ok(None), (None, None, was.2)) };
+        let none = (Ok(None), (None, None, was.2));
+        let new = ends.is_empty() && !done;
+        // first with the full radius over each rim (AF-482); a chamfer has no ball
+        let balls = if new && sel.is_none() && segments > 1 { run(Way::Balls) } else { none.clone() };
+        let sheets = if matches!(balls.0, Ok(Some(_))) || !new { balls } else { run(Way::Sheets) };
         let fits = matches!(sheets.0, Ok(Some(_)));
         // the old cut knows where it folds a face
         let mut sheets = sheets;
@@ -258,6 +263,8 @@ enum Way {
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
     Sheets,
+    /// [`Way::Sheets`] with each crease that a fill runs into, and `None` when there is none.
+    Balls,
 }
 
 /// [`bevel`], in one [`Way`].
@@ -272,7 +279,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets);
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets | Way::Balls);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -285,7 +292,8 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
-    let flipped = if matches!(way, Way::Sheets) { flip_needles(m) } else { None };
+    let on_sheets = matches!(way, Way::Sheets | Way::Balls);
+    let flipped = if on_sheets { flip_needles(m) } else { None };
     let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -321,6 +329,7 @@ fn cut(
     // ---------------------------------------------------------------- pick
     let mut face_edges = r.face_edges();
     let mut beveled: HashMap<(u32, u32), ()> = HashMap::new();
+    let mut soft: Vec<(u32, u32)> = Vec::new();
     match sel {
         None => {
             for e in &face_edges {
@@ -329,6 +338,13 @@ fn cut(
                 }
             }
             seam::whole(m, &r, &face_edges, &mut beveled);
+            if way == Way::Balls {
+                soft = seam::creases(m, &r, &face_edges, &beveled);
+                if soft.is_empty() {
+                    return Ok(None);
+                }
+                beveled.extend(soft.iter().map(|e| (*e, ())));
+            }
         }
         Some(named) => {
             let mut want: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
@@ -372,10 +388,14 @@ fn cut(
 
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
-    if way == Way::Sheets {
-        let Some(s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
+    if on_sheets {
+        let Some(mut s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
         let size = extent(m);
-        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size) else { return Ok(None) };
+        if !soft.is_empty() {
+            let Some(all) = s.corners(&r, &beveled, &soft, size) else { return Ok(None) };
+            s.corners = all;
+        }
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, segs, size) else { return Ok(None) };
         if let Some(low) = low {
             let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
             let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));
@@ -870,6 +890,18 @@ fn cut(
         Some((_, off)) => (off.at[&(e.a, e.b)] as u32, next_at[&(e.b, e.a)]),
     };
     let mut rings: HashMap<((u32, u32), u32), Vec<u32>> = HashMap::new();
+    // where steps of a curve vanish beside a pivot, some points of the solid share a ring
+    let mut shared: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    let mut used: HashMap<u32, HashSet<u32>> = HashMap::new();
+    let balls = sheets.as_ref().filter(|(s, _)| !s.corners.soft.is_empty());
+    if balls.is_some() {
+        for c in corners.iter().filter(|c| cycles.iter().any(|k| corners[k[0]].v == c.v)) {
+            [Some(&c.region), second.get(&(c.region, c.v))].into_iter().flatten().for_each(|i| {
+                used.entry(*i).or_default().insert(c.v);
+            });
+        }
+    }
+    let many = |i: &u32| used.get(i).is_some_and(|v| v.len() > 1);
     let mut merged: HashMap<u32, ()> = HashMap::new();
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
@@ -919,14 +951,28 @@ fn cut(
         let ((d0, n00, n01), (d1, n11, n10)) = (edge(g0), edge(g1));
         let sides = [(d0, n00, n01), (d1, n10, n11)];
         let mut ring = vec![i_s];
-        for k in 1..segs {
+        let share = many(&i_s) || many(&i_e);
+        let got = shared.get(&(i_s.min(i_e), i_s.max(i_e))).filter(|_| share);
+        if let Some(got) = got {
+            ring = if got[0] == i_s { got.clone() } else { got.iter().rev().copied().collect() };
+            ring.pop();
+        }
+        for k in ring.len()..segs {
             let t = k as f64 / segs as f64;
+            if share {
+                out.pos.push(arc_point(a0, b0, corner_n[&(i_s, v)], corner_n[&(i_e, v)], t));
+                ring.push((out.pos.len() - 1) as u32);
+                continue;
+            }
             let p = mitre_point(a0, b0, r.pos[v as usize], &sides, t)
                 .unwrap_or_else(|| arc_point(a0, b0, ns, ne, t));
             out.pos.push(p);
             ring.push((out.pos.len() - 1) as u32);
         }
         ring.push(i_e);
+        if share {
+            shared.insert((i_s.min(i_e), i_s.max(i_e)), ring.clone());
+        }
         let e0 = ekey(v, corners[cyc[g0]].next);
         let e1 = ekey(v, corners[cyc[g1]].next);
         let rev: Vec<u32> = ring.iter().rev().copied().collect();
@@ -977,12 +1023,20 @@ fn cut(
                 rings.insert(((e.a, e.b), v), vec![i0; segs + 1]);
                 continue;
             }
+            if let Some(got) = shared.get(&(i0.min(i1), i0.max(i1))) {
+                let got = if got[0] == i0 { got.clone() } else { got.iter().rev().copied().collect() };
+                rings.insert(((e.a, e.b), v), got);
+                continue;
+            }
             for k in 1..segs {
                 let p = arc_point(p0, p1, corner_n[&(g0, v)], corner_n[&(g1, v)], k as f64 / segs as f64);
                 out.pos.push(p);
                 ring.push((out.pos.len() - 1) as u32);
             }
             ring.push(i1);
+            if many(&i0) || many(&i1) {
+                shared.insert((i0.min(i1), i0.max(i1)), ring.clone());
+            }
             rings.insert(((e.a, e.b), v), ring);
         }
         let ra = rings[&((e.a, e.b), e.a)].clone();
@@ -1034,6 +1088,16 @@ fn cut(
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
         if merged.contains_key(&v) {
+            continue;
+        }
+        if let Some((s, off)) = balls.filter(|(s, _)| s.corners.pivots.contains_key(&v) || s.corners.feet.contains_key(&v)) {
+            if let Some(o) = owners {
+                claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+            }
+            let work = ball::Work { s, off, rings: &rings, segs, size: extent(m) };
+            if work.fill(&mut out, v).is_none() {
+                return Ok(None);
+            }
             continue;
         }
         let mut lp: Vec<u32> = Vec::new();
@@ -1135,7 +1199,7 @@ fn cut(
         out.set_prov(prov);
     }
     // the walls on both sides of an edge that stays have the same point on it, under two names
-    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty()) {
+    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty() || !s.corners.soft.is_empty()) {
         let mut first: HashMap<[u64; 3], u32> = HashMap::new();
         let same: Vec<u32> = (0..off.nodes.len() as u32).map(|i| *first.entry(bits(out.pos[i as usize])).or_insert(i)).collect();
         out.tris.iter_mut().flatten().for_each(|v| *v = *same.get(*v as usize).unwrap_or(v));
@@ -1144,6 +1208,9 @@ fn cut(
     // together, or the rounding of a later turn makes its triangles cross (AF-424).
     if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
         out = joined;
+    }
+    if way == Way::Balls && ball::folded(&out, first_new, extent(m)) {
+        return Ok(None);
     }
     if is_closed(whole) && !is_closed(&out) {
         return if whole_width { Ok(None) } else { Err(OPENED.into()) };
@@ -2328,18 +2395,20 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], segs: usize, at: impl Fn(usize, f64, 
 /// 3e-4 of `w³`.
 const PULL: f64 = 0.48;
 
+/// The way between two directions, along the great circle.
+fn slerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+    let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
+    if angle < 1e-9 {
+        return a;
+    }
+    let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
+    muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
+}
+
 /// The directions of a ball corner. Block `i` goes from the corner point `i` of the ring to the
 /// middle of the arc after it (`u = 1`), of the arc before it (`v = 1`), and to `apex`.
 fn ball_patch(dirs: &[Vec3], apex: Vec3, segs: usize) -> impl Fn(usize, f64, f64) -> Vec3 {
     let n = dirs.len() / segs;
-    let slerp = |a: Vec3, b: Vec3, t: f64| {
-        let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
-        if angle < 1e-9 {
-            return a;
-        }
-        let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
-        muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
-    };
     let pull = |s: f64| s * (1.0 + PULL * (1.0 - s));
     let tip: Vec<Vec3> = (0..n).map(|i| dirs[i * segs]).collect();
     let mid: Vec<Vec3> = (0..n).map(|i| slerp(tip[i], tip[(i + 1) % n], 0.5)).collect();

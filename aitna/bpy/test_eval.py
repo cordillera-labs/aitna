@@ -7956,7 +7956,7 @@ def test_clip_past_a_domain():
 
 def test_clip_shows():
     # A player runs one clip at a time, with the `loop` lines outside the clips under it.
-    from aitna import clips as CL
+    from aitna import clips as CL, rigmath as RM
     turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
     out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
     nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
@@ -7975,6 +7975,17 @@ def test_clip_shows():
        str(CL.view(chans)))
     ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
         [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
     homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
     ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
     ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
@@ -8071,6 +8082,79 @@ wagon = shape {
   attach tool to:(planar(normal: (0, 0, 1)) on arm) at:(0.5, 0.5)
 }
 """
+
+
+def test_mark_on_copies():
+    """AF-458. A mark on a part of a copy is the mark that the shape of the copy could write,
+    with the pose of the copy. The Rust twin is
+    `finish.rs::a_mark_on_a_copy_is_the_mark_inside_of_its_shape`."""
+    from .. import ir as IR
+
+    def marks(on):
+        return (f"  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n"
+                f"  finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n"
+                f"  finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n")
+
+    def decals(inside, outside):
+        prog = parse(f"""let r = material(base_colour: (1, 0, 0), alpha: pattern(noise, pitch: 0.1))
+unit = shape {{
+  param k: ratio in 0..1 = 0.3
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part body = cube((1, 2, 3)) |> rotz(10°)
+  part tip = cyl(0.5, 1) |> move((0, 0, 2))
+  part cart = cube(1) |> move((0, 0, 5))
+  joint go = travel cart to: route -> k
+{inside}}}
+mid = shape {{ part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }} }}
+p = shape {{
+  part one = unit() |> scale(2) |> rotz(40°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}
+  part deep = mid() |> rotx(30°) |> move((0, 30, 0))
+{outside}}}
+""")
+        out = {}
+        for f in IR.compile_ir(prog[-1], {}, program=prog).finishes:
+            _, owner, sel = f.target
+            rows = [m[k] for m in (sel.get("decal") or {}).get("marks", ())
+                    for k in ("o", "n", "tu", "tv", "hw", "hh")]
+            out[owner.replace("::", "__"), sel["kind"]] = [
+                x for v in rows for x in (v if isinstance(v, (tuple, list)) else (v,))]
+        return out
+    want = decals(marks(""), "")
+    got = decals("", "".join(map(marks, ("one.", "pair.", "deep.low."))))
+    ok("a mark on a copy: three marks on each of five units",
+       len(got) == 15 and all(got.values()), str(list(got)))
+    ok("a mark on a copy is the mark inside of its shape",
+       got.keys() == want.keys() and all(
+           len(got[k]) == len(want[k]) and max(abs(a - b) for a, b in zip(got[k], want[k])) < 1e-9
+           for k in want), str(set(got) ^ set(want)))
+
+
+def test_mark_on_a_turned_part_of_a_copy():
+    """AF-458 with AF-463. The ramp is turned in its own shape until its long side is level, so the
+    face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    has that distance. The Rust twin is `finish.rs::a_mark_on_a_turned_part_of_a_copy_lies_on_its_face`."""
+    from .. import ir as IR
+    on = "".join(f"  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n"
+                 for k in ("one", "pair", "ring"))
+    prog = parse(f"""let r = material(base_colour: (1, 0, 0))
+unit = shape {{
+  part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)
+  part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))
+}}
+p = shape {{
+  part one = unit() |> rotz(40°) |> rotx(20°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}
+  part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}
+{on}}}
+""")
+    marks = [(f.target[1], m) for f in IR.compile_ir(prog[-1], {}, program=prog).finishes
+             for m in f.target[2]["decal"]["marks"]]
+    far = {k: sum(a * b for a, b in zip(m["o"], m["n"])) for k, m in marks}
+    ok("a mark on a turned part: one instance, two copies of a mirror and three of a ring",
+       len(marks) == 6 and len({tuple(round(x, 9) for x in m["n"]) for _, m in marks}) == 6, str(list(far)))
+    ok("a mark on a turned part of a copy lies on the face",
+       all(abs(d - 0.5 ** 0.5) < 1e-9 for d in far.values()), str(far))
 
 
 def test_travel_instance_pose():
@@ -8177,6 +8261,27 @@ def test_travel_instance_pose():
     bad = {k: off(m @ base[k], got[k]) for k in base}
     ok("travel instance, a carriage on a carriage", len(bad) == 7 and max(bad.values()) < 1e-12,
        str(bad))
+
+
+def test_gearbox_loop_closes():
+    """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
+    rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gallery", "planetary_gearbox.aitna")
+    with open(path, encoding="utf-8") as f:
+        program = parse(f.read())
+    sd = next(s for s in program if getattr(s, "name", "") == "planetary_gearbox")
+    place = math.tau / 17
+    for planets in (3, 4, 5, 6, 7):
+        for teeth in (13, 17, 21, 25, 29):
+            first, last = (E.dof_values(sd, {"planets": planets, "teeth": teeth, "clock": c}, program=program)
+                           for c in (0.0, math.tau))
+            gap = slip = 0.0
+            for i in range(planets):
+                wheel, cage = (last[n] - first[n] for n in (f"train::{i}__mesh", f"train::{i}__cage"))
+                turn = (wheel + cage) / place
+                gap = max(gap, abs(turn - round(turn)))
+                slip = max(slip, abs((wheel + cage) / wheel / 0.585 - 1))
+            ok(f"gearbox {planets} x {teeth}: the rollers close the loop", gap < 1e-9 and slip < 0.02, f"{gap} {slip}")
 
 
 def test_mark_of_an_empty_shape():
@@ -8356,6 +8461,8 @@ CASES = (
     test_nested_limit,
     test_instance_defaults,
     test_travel_instance_pose,
+    test_mark_on_copies,
+    test_mark_on_a_turned_part_of_a_copy,
     test_param_domain,
     test_clip_past_a_domain,
     test_clip_shows,
@@ -8370,6 +8477,7 @@ CASES = (
     test_subshape_value_forms,
     test_inside_of_a_finish_list,
     test_the_label_of_a_material,
+    test_gearbox_loop_closes,
 )
 
 

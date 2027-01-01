@@ -47,26 +47,6 @@
         "deck"
       ],
       "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0127864,
-      "parts": [
-        "left__shin",
-        "left__thigh"
-      ],
-      "rest": 0.0,
-      "suppressed": false
-    },
-    {
-      "code": "W-CLASH",
-      "depth": 0.0108789,
-      "parts": [
-        "right__shin",
-        "right__thigh"
-      ],
-      "rest": 0.0,
-      "suppressed": false
     }
   ],
   "eval_skips": [],
@@ -88,7 +68,7 @@
     "right__thigh",
     "vane"
   ],
-  "pieces": 6,
+  "pieces": 8,
   "rel": "aitna/eval/programs/mechanism_probe.aitna",
   "shape": "mechanism_probe",
   "tier": "animation"

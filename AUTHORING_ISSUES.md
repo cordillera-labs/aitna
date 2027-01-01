@@ -6337,10 +6337,10 @@ for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of gr
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
 
-**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
-it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
-and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
-scene (TECH_DEBT, "The contact tolerance grows with the scene").
+**Half of it is done (2026-12-29).** The contact of two parts is touch or overlap now, with no limit on
+the number of pieces, and `I-LOOSE` gives one row for each host above 100 rows. What stays open is the
+ground: a part less than 9.3 m over the lowest point counts as standing (TECH_DEBT, "Two rules still
+have a tolerance that grows with the scene").
 
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
@@ -6518,6 +6518,21 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+## AF-295 — two programs of the corpus have a part that floats by a small gap
+
+**Kind:** a defect of two models · found with the contact rule (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The review now reads contact as touch or overlap, so it gives a new and true
+`W-FLOAT` for each:
+
+| program | part | nearest part | gap |
+|---|---|---|---|
+| `aitna/eval/programs/console.aitna` | `display_screen` | `display_bezel` | 5 mm |
+| `aitna/eval/programs/gauges.aitna` | `switches` | `switch_panel` | 1 mm |
+
+**Proposed fix.** Move each part to its host, and bake its goldens again. The two rows can also stay as
+true examples of the warning.
 
 ---
 
@@ -8459,6 +8474,41 @@ paint of an array changes only where its copies turn, and only for an `axis:` th
 model that names the world direction for one turned copy would have to name the direction of the copy.
 A plain array needs one axis for each item on the wire, so the change belongs to an open major.
 
+## AF-458 — a mark on a part of an instance paints nothing, with no message
+
+**Kind:** a silent loss · both kernels · found with AF-235 (2026-12-30)
+
+**STATUS — FIXED (2026-12-31), in both kernels.**
+
+```aitna
+unit = shape { part body = cube(0.1) }
+s = shape {
+  part one = unit()
+  finish (disc(0.02) on (planar(normal: (0, 1, 0)) on one.body) @ (0.5, 0.5)) with: material(base_colour: (1, 0, 0))
+}
+```
+
+Both checkers said OK, and the export had no paint. The same was true for a whole instance, each copy of an array
+and a mirror. Only `aitna review` had a row, `W-FINISH-EMPTY` on 'any part'. The name of such a mark was `E-PORT-MISSING`.
+
+**The cause.** A decal is computed from the geometry of its host, and `one.body` has no value in the shape. Now the
+mark reads the part in the frame of its copy, and then takes the pose of the copy, as a finish inside of the shape
+does. `mark_on_copies_probe` holds the forms.
+
+## AF-464 — a face selector two levels down paints the whole instance
+
+**Kind:** a silent wrong result · both kernels · found with AF-458 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31), in both kernels.** `finish (planar(normal: n) on rig.wing.panel) with: red` read `n` in the
+world and painted the whole of `rig`, because a selector kept one member of the path. It now names the part, and an
+array on the path stands for each of its copies. `… on rig.wing` names all parts of the wing.
+
+## AF-465 — a row of marks is one stripe in the GLB, with the size and the turn of the first
+
+**Kind:** a second number for one defect · Rust exporter (2026-12-31)
+
+**STATUS — DONE.** It is AF-330: read that entry. `mark_on_copies_probe` holds a row and a ring of marks too.
+
 ## AF-480 — `to: (face @ (u, v))` on a curved host leaves the rim of a flat foot off the surface, with no message
 
 **Kind:** a silent gap · both checkers · found on `cyl(0.1, 0.2)` with a bar `cube((0.05, 0.12, 0.2))` (2026-12-31)
@@ -8673,6 +8723,30 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
+## AF-479 — a contact in one line is `W-FLOAT` in Blender and `I-LOOSE` in Rust
+
+**Kind:** kernel divergence of the review · found with AF-458 (2026-12-31)
+
+**STATUS — FIXED with the contact rule.** See DECISIONS, "Contact is touch or overlap, with no share of a size".
+
+```aitna
+line = shape {
+  part panel = cube((0.3, 0.2, 0.02))
+  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+}
+```
+
+The wall of the cylinder meets the end of the panel in one line. The review of Rust gave `I-LOOSE`, and the one of Blender
+gave `W-FLOAT` for `panel`. Rust was right.
+
+**The cause.** The line is between the vertices, so the only test that could find it was "do two triangles cross?".
+`BVHTree.overlap` of Blender leaves out two triangles that only touch, and `tri_tri_intersect` of Rust took them.
+Both kernels now measure the distance of the two triangles (`review/contact.rs`, `aitna/bpy/contact.py`).
+
+**The test.** 15 pairs have one answer in both kernels: a line contact at six places and sizes, an overlap of 1e-8 to
+1e-4 m, a contact with a vertex or an edge in it, and four gaps. A gap of 1e-6 m counts as touch, because the meshes cannot
+show it. A gap of 1e-4 m counts as apart. The tests are `a_contact_in_a_line_is_a_contact` in `review.rs` and `test_contact` in `test_geo.py`.
+
 ## AF-485 — the record of a copy has no call when the copy has a name
 
 **Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
@@ -8826,6 +8900,29 @@ parts that move. One compile could give those poses at all keys too, because eac
 - **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
   such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".
 
+## AF-489 — the roller cages of `planetary_gearbox` do not close the loop
+
+**Kind:** a small jump in a showcase model · found with the count of loops that end in another pose (2026-12-31)
+
+**STATUS — FIXED on `fix/gearbox-rollers`, approved by the user (2026-12-31).** The planet takes `ring_teeth`, and the pace of the rollers is the
+nearest whole number of places. All 25 choices of the counts close exactly in both kernels. The speed is at most 1.8 % away from a roller that does
+not slip (3 planets with 25 teeth), and the review finds no new contact.
+
+The clip of 24 s repeats. The gears land on whole teeth, and nobody sees the repeat. The 17 rollers of each planet land 0.08 of a roller pitch
+away from their first place: **2.3 mm** at the default counts. `joint cage` turns by `-turn * 5 / 12`.
+
+**What closes it.** Against the carrier, the cage turns by `turn * (1 - r)`, and a planet makes `T = ring_teeth / teeth` turns in one loop
+(2.714 at the default). The loop closes where `17 * T * (1 - r)` is a whole number.
+
+| `r` | gap at the default | |
+|---|---|---|
+| `5 / 12` = 0.41667 | 2.3 mm | today |
+| `0.415` | 0.17 mm | the ratio of a roller that does not slip: the radius of the pin is `0.83 * race` and that of the bore is `1.17 * race`, so `r = 0.83 / 2` |
+| `1 - 27 * 21 / (17 * 57)` = 0.41486 | 0 | it is exact for 4 planets with 21 teeth alone |
+
+At the other counts that the model offers, each fixed ratio leaves a gap of up to 18 mm. For all of them, round the number of roller pitches:
+`1 - r = floor(0.585 * 17 * T + 0.5) / (17 * T)`. The `planet` then needs `T` as a param.
+
 ## AF-483 — the paint on the round wall of a turned part goes to the caps
 
 **Kind:** wrong output with no message · both kernels · found with the probe of a worn mark (2026-12-31)
@@ -8882,7 +8979,7 @@ the cores, as the texels of a bake do.
 **Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
 AF-312 (2026-12-31)
 
-**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Four cases are OPEN,
+**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Two cases are OPEN,
 below.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
 
 Measured on 600 random solids: two or three bodies, turned at random, with a random cut of 1 to 20 mm.
@@ -8899,25 +8996,46 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
 
-**OPEN 1: the corner rule.** The outline of a wall can go all the way round the end of another face, with an angle near 360°. Two round posts
-of different heights that touch have such a point where the lower top meets the higher wall. The new corner of a side and the next one is
-then far away, or nowhere. The rule fails where the angle is 320° or more.
+**OPEN 1: the corner rule. FIXED for `round` on upright posts with flat tops (2026-12-31), OPEN for the rest.** The outline of a wall can go
+all the way round the end of another face, with an angle near 360°. Two round posts of different heights that touch have such a point where
+the lower top meets the higher wall. The new corner of a side and the next one is then far away, or nowhere.
 
 ```
 t = shape {
-  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> bevel(0.0046)
+  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> round(0.0046)
 }
 ```
 
-Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> round(0.012)` is built 0.18 mm wide.
-
 **The rule of the user:** the radius stays the same all along. A form that gets narrower towards the point is out, and so is a step.
 
-**Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
-ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
-point, so its round runs out by itself. The fill goes
-first (DECISIONS, "`round(r)` fills the inside edges first"). The same
-ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
+**What is built** (`bevel/sheet/pivot.rs`, `bevel/ball.rs`, `sheet.py::Pivot`, DECISIONS "`round(r)` fills the inside edges first"): the ball
+of the fill pivots over the rim, and the ball of the round follows it. Measured on 300 random pairs of posts. Only 6 had the whole radius
+before.
+
+| pairs | the radius that is built |
+|---|---|
+| 197 | the radius that is written |
+| 92 | more than half of it, with `W-CUT-NARROW`. The low top is too narrow for the ball |
+| 11 | 10 % to 50 % of it, with the same message |
+
+**What keeps the old rule and its message:**
+
+- a `bevel`. Its form at this corner waits for the user;
+- a cut with a selector;
+- a top that is not flat, or that leans, and a wall that is not at a right angle to it;
+- a crease that is not parallel to the normal of that top;
+- a corner with more than three edges.
+
+`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
+
+**FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
+flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:
+
+```
+(cyl(0.1, 0.3) ∪ (cyl(0.0706, 0.1122) |> rotx(0.2714) |> move((-0.0089, 0.0442, 0.0148)))) |> round(0.0039)
+```
+
+Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
 
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
@@ -9209,6 +9327,39 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-496 — two animated params of one joint: only one of them moves it
+
+**Kind:** a wrong motion with no message · both kernels, the export · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).**
+
+```aitna
+two = shape {
+  param clock: ratio in 0..1 = 0
+  param amount: ratio in 0..1 = 0
+  part a = cube(1)
+  part b = cube(1) |> move((3, 0, 0))
+  let h: distance = amount * (1 + cos(tau * clock))
+  joint j = slide b to: (segment((3, 0, 0), (3, 0, 1))) -> s = h
+  clip go = {
+    animate clock loop period: 4
+    animate amount over 0.5..1 loop period: 4
+  }
+}
+```
+
+A wave that grows was a straight line in the GLB. The bake made one track for each param with the other params at rest, and the track of the
+last line replaced the others. `aitna anim`, `render --anim` and the Blender export did the same.
+
+- **The export** samples the joint with all params of the clip at their values (`anim/together.rs`), and it looks for jumps on that path.
+  The clips of the corpus do not change: no program had such a joint.
+- **The live view was right** for a joint with an exact function of its params, which is nearly each one. A joint with none (a `hash` of a param)
+  read one table after the other. The view now builds the model again for these params (`ChannelTracks::drop_shared`).
+- **The review was right.** `W-CLASH` binds all params of a pose together, so it tested the true motion while the file held another one. That is why no
+  rule said a thing.
+- **`E-ANIM`** is new for the two cases that no file can hold: a line on the joint and a line on its param, and a `once` line and a line that
+  repeats outside the clips. The export has `E-ANIM-TARGET` for the same cases through an instance, which the checker does not see.
 
 ## AF-507 — an export with two clocks that meet late does not end
 

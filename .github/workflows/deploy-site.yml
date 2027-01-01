@@ -69,6 +69,9 @@ jobs:
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
         run: node ide/site/build.mjs --url "$SITE_URL"
+      # A pull request tests the pages on small models, so a fault that only a real model shows stops here.
+      - name: Test the pages of the real models
+        run: node --test ide/site/pages.test.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ide/dist-site

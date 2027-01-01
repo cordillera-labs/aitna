@@ -25,8 +25,15 @@ use crate::mat4::Vec3;
 use crate::region::{FaceEdge, Regions};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod pivot;
+pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows};
+
 type P2 = [f64; 2];
 type Edge = (u32, u32);
+
+/// The cosine of the turn at a tip where the new corner is 10 widths away from the old one. The
+/// outline goes round a sharper tip with a spike, and the spike goes far over the walls.
+const TIP: f64 = -0.98;
 
 /// The two ends of an edge, the lower one first.
 fn key(e: Edge) -> Edge {
@@ -118,6 +125,8 @@ pub(super) struct Sheets {
     tips: Vec<u32>,
     /// The points where a cut meets an edge that stays sharp.
     pub ends: HashSet<u32>,
+    /// The corners where a ball runs over a rim.
+    pub corners: Corners,
 }
 
 /// Join the regions of `r` over each smooth edge that is not cut.
@@ -166,7 +175,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
     let mut seen: HashSet<Edge> = HashSet::new();
     let mut starts: Vec<Edge> = side.keys().copied().filter(|e| !is_inner(e.0, e.1)).collect();
     starts.sort_unstable();
-    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new() };
+    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new(), corners: Corners::default() };
     let mut rim: HashSet<u32> = HashSet::new();
     for &e0 in &starts {
         if seen.contains(&e0) {
@@ -263,6 +272,7 @@ pub(super) struct Offset {
     pub over: HashMap<Edge, Vec<usize>>,
     /// The part of each facet that is left: its triangles, as nodes.
     pub faces: Vec<(u32, Vec<[u32; 3]>)>,
+    pub rows: Rows,
 }
 
 impl Offset {
@@ -283,7 +293,7 @@ impl Offset {
 }
 
 pub(super) enum Fit {
-    Whole(Offset),
+    Whole(Box<Offset>),
     /// The largest width at which each edge that is no step of a curve is still there, and the
     /// ends of the edge that vanishes.
     Narrow(f64, Vec3, Vec3),
@@ -294,12 +304,12 @@ pub(super) enum Fit {
 /// [`offset`] at the width `w`, or at the largest width below it that fits. With a smaller width
 /// comes the limit: the ends of the edge that vanishes there, or the one point of a wall that has
 /// no room.
-pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64) -> Option<(Offset, Option<Limit>)> {
+pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, segs: usize, size: f64) -> Option<(Offset, Option<Limit>)> {
     let mut low: Option<Limit> = None;
     let mut wide = w;
     for _ in 0..2 {
-        match offset(r, s, cut, wide, size) {
-            Some(Fit::Whole(o)) => return Some((o, low)),
+        match offset(r, s, cut, wide, segs, size) {
+            Some(Fit::Whole(o)) => return Some((*o, low)),
             // no width comes with an edge that is too short for where two cuts end
             Some(Fit::Narrow(lim, a, b)) if lim > 0.0 => {
                 low = Some(Limit { built: lim, at: Some((a, b)) });
@@ -319,7 +329,7 @@ pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
             Some(_) if k > 40 || hi - lo < 1e-4 * hi => break,
             Some(_) => half,
         };
-        match offset(r, s, cut, x, size) {
+        match offset(r, s, cut, x, segs, size) {
             Some(Fit::Whole(o)) => (lo, best) = (x, Some(o)),
             no => {
                 hi = x;
@@ -331,7 +341,7 @@ pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
             }
         }
     }
-    best.map(|o| (o, Some(Limit { built: lo, at })))
+    best.map(|o| (*o, Some(Limit { built: lo, at })))
 }
 
 /// Why a cut is narrower than its source says.
@@ -363,6 +373,8 @@ struct Side {
     away: bool,
     /// Set for the first part of a side: the edge goes on at the point where a cut stops.
     split: Option<Split>,
+    /// The length of the edge.
+    long: f64,
 }
 
 impl Side {
@@ -390,21 +402,40 @@ struct Place {
     on: Option<Edge>,
 }
 
-pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64) -> Option<Fit> {
+pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, segs: usize, size: f64) -> Option<Fit> {
     let mut stops = Stops::new();
+    let rows = s.rows(r, &s.corners, w, segs, size)?;
+    let work = Work { r, s, cut, w, size, rows: &rows };
     if !s.ends.is_empty() {
         // a face at the end of a cut needs the places where the walls beside it stop
-        if let Some(low) = outlines(r, s, cut, w, size, &mut stops, true)? {
+        if let Some(low) = outlines(&work, &mut stops, true)? {
             return Some(low);
         }
     }
-    outlines(r, s, cut, w, size, &mut stops, false)?
+    match outlines(&work, &mut stops, false)?? {
+        Fit::Whole(mut o) => {
+            o.rows = rows;
+            Some(Fit::Whole(o))
+        }
+        fit => Some(fit),
+    }
+}
+
+/// What the outlines of a cut need.
+struct Work<'a> {
+    r: &'a Regions,
+    s: &'a Sheets,
+    cut: &'a HashMap<Edge, ()>,
+    w: f64,
+    size: f64,
+    rows: &'a Rows,
 }
 
 /// The work of [`offset`]. With `find`, only the `stops`: `None` inside when each outline fits.
-fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
+fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
+    let &Work { r, s, cut, w, size, rows } = work;
     let eps = 1e-7 * size;
-    let mut out = Offset { nodes: Vec::new(), at: HashMap::new(), over: HashMap::new(), chord: HashMap::new(), faces: Vec::new() };
+    let mut out = Offset { nodes: Vec::new(), at: HashMap::new(), over: HashMap::new(), chord: HashMap::new(), faces: Vec::new(), rows: Rows::default() };
     let mut lim = (f64::INFINITY, [0.0; 3], [0.0; 3]);
     // the pieces of the outlines in each facet, and the nodes on each line between two facets
     let mut pieces: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
@@ -434,7 +465,7 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
                 }
                 let is_cut = cut.contains_key(&(e.0.min(e.1), e.0.max(e.1)));
                 let d = [v[0] / len, v[1] / len];
-                sides.push(Side { e, facet, a, d, w: if is_cut { w } else { 0.0 }, next, smooth: [false; 2], chord: None, away: false, split: None });
+                sides.push(Side { e, facet, a, d, w: if is_cut { rows.width.get(&e).copied().unwrap_or(w) } else { 0.0 }, next, smooth: [false; 2], chord: None, away: false, split: None, long: len });
             }
             for k in 0..l {
                 let j = (k + 1) % l;
@@ -445,7 +476,7 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
                 }
             }
             if !find {
-                sides = s.with_chords(r, sides, stops, eps)?;
+                sides = s.with_chords(work, sides, stops, eps)?;
             }
             let l = sides.len();
             // the frame of side `j` in the frame of side `i`, on the way forward
@@ -548,13 +579,19 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
             let mut corner: Vec<usize> = Vec::with_capacity(m); // at the END of live[x]
             for x in 0..m {
                 let (i, j) = (live[x], live[(x + 1) % m]);
+                if sides[i].w > 0.0 && sides[j].w > 0.0 {
+                    let (d, e) = (sides[i].d, ahead(i, j).way(sides[j].d));
+                    if cross2(d, e) < 0.0 && dot2(d, e) < TIP {
+                        return None;
+                    }
+                }
                 let id = out.nodes.len();
                 let mut k = i;
                 loop {
                     if sides[k].old() {
                         out.at.insert(sides[k].e, id);
                     } else if sides[k].chord.is_some() {
-                        out.chord.insert(sides[(k + l - 1) % l].e, vec![id]);
+                        out.chord.entry(into(k)?).or_default().push(id);
                     }
                     k = (k + 1) % l;
                     if k == j {
@@ -663,6 +700,7 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
                 starts.push((here.facet, here.on));
                 let (mut at, mut done, mut came) = (from, 0.0, here.on.map(|e| (e.0.min(e.1), e.0.max(e.1))));
                 let mut over = Vec::new();
+                let ball = !s.corners.soft.is_empty() && [h, i, j].iter().any(|k| sides[*k].chord.is_some());
                 loop {
                     // an old edge stays in its facet
                     let hit = if side.still() { None } else { s.leave(r, &here, start, d, done, came, eps) };
@@ -676,6 +714,15 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
                             let f = &s.facets[here.facet as usize];
                             let pos = f.solid(here.frame.back().point(along(start, d, t)));
                             if !s.inner.contains(&key(e)) {
+                                // the end of a chain lies on the old outline
+                                if ball && long - t < 1e-4 * size {
+                                    ends.push((here.facet, at));
+                                    break;
+                                }
+                                if ball && t < 1e-4 * size {
+                                    done = t;
+                                    continue;
+                                }
                                 return Some(Some(Fit::Through(pos)));
                             }
                             let n = unit(add(f.n, s.facets[g as usize].n));
@@ -739,7 +786,7 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
                 }
                 pieces.entry(f).or_default().push((at, to));
                 if sides[live[x]].chord.is_some() {
-                    let e = sides[(live[x] + l - 1) % l].e;
+                    let e = into(live[x])?;
                     let ids = out.chord.entry(e).or_default();
                     let k = ids.iter().position(|i| *i == to)?;
                     ids.splice(k..k, over);
@@ -801,7 +848,10 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
             if a != a0 {
                 return None;
             }
-            loops.push(lp);
+            // there and back is not a hole: the facet falls apart there
+            if lp.len() > 2 {
+                loops.push(lp);
+            }
         }
         let n = s.facets[f as usize].n;
         let bounds: Vec<Vec<Vec3>> =
@@ -816,7 +866,7 @@ fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64,
         out.faces.push((f, triangulate_face(&pos, &loops, n)?));
     }
     out.drop_unused();
-    Some(Some(Fit::Whole(out)))
+    Some(Some(Fit::Whole(Box::new(out))))
 }
 
 /// The point of the line `e` that is nearest to `x`, and how far it is.
@@ -831,13 +881,31 @@ impl Sheets {
     /// `sides` with a chord at each corner of a face that a cut ends at. The walls beside the corner
     /// stop on its two edges, and the chord goes from the one stop to the other. At an inside
     /// corner of a wall with the cut, the chord goes from the stop to the old corner.
-    fn with_chords(&self, r: &Regions, mut sides: Vec<Side>, stops: &Stops, eps: f64) -> Option<Vec<Side>> {
-        let l = sides.len();
+    fn with_chords(&self, work: &Work, mut sides: Vec<Side>, stops: &Stops, eps: f64) -> Option<Vec<Side>> {
+        let (r, l) = (work.r, sides.len());
+        let mut chains: BTreeMap<usize, Vec<Side>> = BTreeMap::new();
         let mut chords: BTreeMap<usize, Side> = BTreeMap::new();
         let mut splits: BTreeMap<usize, Vec<(f64, P2, Split)>> = BTreeMap::new();
         for j in 0..l {
             let i = (j + l - 1) % l;
             let v = sides[j].e.0;
+            let here = [sides[i].e.0, v, sides[j].e.1];
+            let mut points: Vec<(Vec3, u32)> = Vec::new();
+            if let (Some(p), Some(rows)) = (self.corners.pivots.get(&v), work.rows.pivots.get(&v)) {
+                for (h, corner, first) in [(0, p.wall, p.up), (1, p.side, p.rim)] {
+                    if here == corner {
+                        points = rows.iter().map(|q| (q.hands[h].at, q.hands[h].f)).collect();
+                        if first != here[0] {
+                            points.reverse(); // from the end of the side `i` to the start of `j`
+                        }
+                    }
+                }
+            } else if let Some(rows) = work.rows.feet.get(&v).filter(|_| self.corners.feet[&v].base == here) {
+                points = rows.iter().map(|q| (q[0], sides[j].facet)).collect();
+            }
+            if !points.is_empty() {
+                chains.insert(j, pivot::chain(work, &mut sides, i, j, &points)?);
+            }
             if !self.ends.contains(&v) {
                 continue;
             }
@@ -852,6 +920,7 @@ impl Sheets {
                 chord: Some(old),
                 away: false,
                 split: None,
+                long: 0.0,
             };
             // where the wall beside this one, which walks the edges the other way, stops
             let back = |e: Edge| stops.get(&((e.1, e.0), v)).copied().flatten();
@@ -935,6 +1004,7 @@ impl Sheets {
         }
         let mut out = Vec::with_capacity(l + chords.len());
         for (j, mut side) in sides.into_iter().enumerate() {
+            out.extend(chains.remove(&j).into_iter().flatten());
             out.extend(chords.remove(&j));
             let mut at = splits.remove(&j).unwrap_or_default();
             at.sort_by(|p, q| p.0.total_cmp(&q.0));
@@ -1046,7 +1116,9 @@ impl Sheets {
             }
         }
         let (inside, mut here) = best?;
-        if inside < -1e-6 {
+        // the end of a pivot lies on the rim, to the rounding of a crease beside a sliver
+        let slack = !self.corners.soft.is_empty() && -inside * long < 1e3 * eps;
+        if inside < -1e-6 && !slack {
             return None;
         }
         let (mut done, mut came) = (0.0, None);

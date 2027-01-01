@@ -674,6 +674,36 @@ BOUNDARY = [
      "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
      "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q]\n  rangeset p = [a]\n}\n",
      "E-NAME"),
+    ("sequence_step_with_no_end",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, idle]\n}\n",
+     "E-ANIM"),
+    ("sequence_in_a_sequence",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence r = [q]\n}\n",
+     "E-ANIM"),
+    ("sequence_of_no_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, back]\n}\n",
+     "E-NAME"),
+    ("sequence_with_the_name_of_a_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence idle = [out]\n}\n",
+     "E-NAME"),
+    ("sequence_that_jumps",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, { animate push once period: 1 }, { animate a once period: 1 }]\n}\n",
+     "W-ANIM-JUMP"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)

@@ -196,6 +196,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
     line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
     gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+  - **Sequences.** A `sequence` gives one row of `channels` for each joint or param that it moves. `clip` is its name, `mode` is `once`,
+    `period` is its whole length, and `domain` holds the least and the greatest end of a range in it. The row has the key `steps`, a list of
+    `{"start", "secs", "clip"?, "mode", "domain", "period", "ease"}` with the times in seconds. The value at `t` is that of the
+    last step with `start <= t`, held after its `secs`, and before the first step, the value with which it starts (operational semantics
+    §9.3.3). A line of a step with no name has no row of its own, and its step has no `clip`.
   - **`align` is a placement** (AF-492). The `Xf` of `solid |> align(frame)` carries `"place": true`, so the grain goes along with the
     solid. An 8.x wire had no mark there. A migration leaves it, because the wire does not say which `Xf` came from `align`.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
@@ -676,7 +681,7 @@ datum lives, and the field-by-field table are in
   A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
   order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
   and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
-  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  mark `aitna_playback`, and `I-ANIM-ONCE` says if its last pose is its first one. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
   So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
   animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,

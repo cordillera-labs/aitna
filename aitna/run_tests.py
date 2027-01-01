@@ -5780,16 +5780,29 @@ s = shape {
   attach b to: (side @ center)
 }
 """)
-NEG["E-PORT-MISSING a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
+NEG["E-PORT-MISSING emboss of a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
 s = shape {
   part one = unit()
   surface side = planar(normal: (0, 1, 0)) on one.body
   surface spot = disc(0.1) on side @ (0.5, 0.5)
-  finish spot with: red
+  emboss spot depth: 0.01
 }
 """)
+POS["finish of a name for a mark on a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  let t = one.body
+  surface side = planar(normal: (0, 1, 0)) on t
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  surface dots = grid(rows: 2, cols: 2) on side of { disc(0.05) }
+  finish spot with: red
+  finish dots with: red
+}
+"""
 POS["finish of a name for a face of a part of an instance"] = """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
@@ -7242,6 +7255,57 @@ washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
 """)
 NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
 washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
+NEG["E-ANIM a param and its joint in one clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate j over 0..0.5 pingpong period: 2
+}
+""")
+NEG["E-ANIM a joint and its param, inside a clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  clip go = {
+    animate j over 0..0.5 pingpong period: 2
+    animate q pingpong period: 2
+  }
+}
+""")
+NEG["E-ANIM a param and its joint, in two steps of one sequence (AF-496)"] = ("E-ANIM", """
+two = shape {
+  param a: ratio in 0..1 = 0
+  part base = cube(0.2)
+  part tip = cube(0.2) |> move((0.6, 0, 0))
+  joint reach = slide tip to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = a
+  sequence run = [
+    { animate a once period: 1 },
+    { animate reach once period: 1 },
+  ]
+}
+""")
+
+NEG["E-ANIM one joint in `loop` and in `once` (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate w once period: 2
+}
 """)
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {

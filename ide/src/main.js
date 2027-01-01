@@ -53,7 +53,7 @@ import { missedPill } from "./review-pill.js";
 import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
-import { matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -2831,7 +2831,7 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode])]);
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps])]);
 // The picture of a live build takes the clocks as params, so the rests of its joints differ.
 const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
   x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
@@ -4355,8 +4355,9 @@ function applyReview(src) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
       const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
-      const rest = otherAdvs.length - drops - floats;
+      const floating = otherAdvs.filter((a) => a.code === "W-FLOAT");
+      const floats = floating.reduce((n, a) => n + (a.parts?.length || 1), 0);  // one row can name many copies
+      const rest = otherAdvs.length - drops - floating.length;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
       if (floats) bits.push(`${floats} floating`);
@@ -6569,11 +6570,7 @@ function buildControls({ rewind = false } = {}) {
   const prev = new Map(channels);
   channels.clear();
   for (const ch of asset.channels) {
-    const meta = {
-      kind: asset.params[ch.name]?.kind,
-      domain: ch.domain || asset.params[ch.name]?.domain || null,
-      mode: ch.mode || "",
-    };
+    const meta = channelMeta(asset, ch);
     const period = ch.period || 1.6;
     const old = prev.get(ch.name);
     const direct = directTargets.get(ch.name) || null;

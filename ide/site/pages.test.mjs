@@ -1,8 +1,8 @@
 // The built pages (`ide/dist-site`) in a browser: `node --test ide/site/pages.test.mjs`, after `build.mjs`.
 //
 // The tests are those of the page and not of a model, so they run on two sites. A pull request builds three small
-// models, `build.mjs --models ide/site/small/models.json`. A change of the pages themselves and the daily run build
-// the real site. `ROLES` says which model shows each thing.
+// models, `build.mjs --models ide/site/small/models.json`. The daily run and a deploy build the real site. `ROLES` says
+// which model shows each thing.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";

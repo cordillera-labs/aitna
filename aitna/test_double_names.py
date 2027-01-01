@@ -129,7 +129,9 @@ def main(argv=None) -> int:
     rust = os.path.abspath(os.environ["AITNA_RUST_BIN"]) if "--rust" in argv else None
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.dirname(here)
-    corpus = [os.path.join(d, f) for d, _dirs, fs in os.walk(here) for f in fs if f.endswith(".aitna")]
+    # a run with `--rust` beside this one has its programs in a hidden folder of the corpus, for a moment
+    corpus = [os.path.join(d, f) for d, _dirs, fs in os.walk(here) for f in fs
+              if f.endswith(".aitna") and not os.path.basename(d).startswith(".")]
     from grammar_freeze.corpus import tested
     corpus = [os.path.join(root, r) for r in tested([os.path.relpath(p, root) for p in corpus])]
     with tempfile.TemporaryDirectory() as folder:

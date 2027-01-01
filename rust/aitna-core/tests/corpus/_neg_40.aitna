@@ -1,3 +1,3 @@
 s = shape {
-  motion q = [j]
+  sequence q = []
 }

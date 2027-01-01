@@ -1,7 +1,7 @@
 {
   "_": "Committed ratchet for grammar_freeze/generative.py --gate: the seeds of each known gap, refusal and uncompared program. It may only shrink. Regenerate with --update-baseline and COMMIT the diff with its cause.",
   "seeds": 2000,
-  "programs_sha256": "ce795143f6775948077becae57f4440fb7eca5a75e8729218917881a3b0d735a",
+  "programs_sha256": "62ad211517d84bc802e88efe8e8c521ec97a7e143912757b4baba92400610037",
   "gap": {
     "python: EvalError: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [287, 633, 1045, 1375, 1729, 1877, 1919],
     "python: skipped a part: EvalError: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [87, 135, 161, 167, 307, 327, 333, 391, 419, 427, 461, 503, 505, 543, 621, 625, 629, 631, 645, 649, 657, 671, 687, 713, 759, 789, 797, 861, 883, 887, 933, 941, 1049, 1091, 1115, 1175, 1209, 1261, 1301, 1321, 1369, 1395, 1413, 1427, 1433, 1481, 1511, 1553, 1565, 1611, 1611, 1635, 1669, 1721, 1725, 1731, 1761, 1773, 1791, 1795, 1803, 1805, 1813, 1923, 1943],
