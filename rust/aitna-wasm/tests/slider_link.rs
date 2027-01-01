@@ -910,34 +910,66 @@ fn a_mark_that_needs_a_new_raster_is_refused() {
     }
 }
 
-/// Each livery of the real craft in each condition, and each condition of a worn one.
-#[test]
-#[ignore = "minutes: run it in release"]
-fn the_livery_of_the_strike_craft_is_instant() {
+/// The real craft with `condition` at `own`.
+fn strike_craft(own: u32) -> Linked {
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/strike_craft.aitna");
     let src = std::fs::read_to_string(path).unwrap();
-    let default = "param condition: index in <0, 1, 2, 3> = 0\n  # how the wings";
+    let default = "param condition: index in <0, 1, 2, 3> = 0\n  # the badge";
     assert!(src.contains(default));
+    linked(&src.replace(default, &default.replace("= 0", &format!("= {own}")))).expect("it builds")
+}
+
+/// Each livery of the real craft in each condition.
+#[test]
+#[ignore = "minutes: run it in release"]
+fn the_livery_of_the_strike_craft_is_instant() {
     for own in 0..4 {
-        let src = src.replace(default, &default.replace("= 0", &format!("= {own}")));
-        let l = linked(&src).expect("it builds");
-        for name in ["livery", "condition"] {
-            let live = name == "livery" || own > 0;
-            assert_eq!(l.sliders().contains(&name), live, "{own}: {:?}", l.refused);
-        }
+        let l = strike_craft(own);
+        assert!(l.sliders().contains(&"livery"), "{own}: {:?}", l.refused);
         for livery in 0..5 {
-            let condition = if own == 0 { 0 } else { 1 + livery % 3 };
-            let at = BTreeMap::from([
-                ("livery".to_string(), f64::from(livery)),
-                ("condition".into(), f64::from(condition)),
-            ]);
-            let at: BTreeMap<_, _> = (at.into_iter())
-                .filter(|(n, _)| own > 0 || n == "livery")
-                .collect();
+            let at = BTreeMap::from([("livery".to_string(), f64::from(livery))]);
             assert_eq!(l.check(&at), Ok(true), "{own}: {at:?}");
         }
     }
+}
+
+/// Each condition of a worn craft, with a livery. A fresh one has other parts, so there it waits.
+#[test]
+#[ignore = "minutes: run it in release"]
+fn the_condition_of_a_worn_strike_craft_is_instant() {
+    for own in 0..4 {
+        let l = strike_craft(own);
+        assert_eq!(l.sliders().contains(&"condition"), own > 0, "{own}: {:?}", l.refused);
+        for livery in (0..5).filter(|_| own > 0) {
+            let at = BTreeMap::from([
+                ("livery".to_string(), f64::from(livery)),
+                ("condition".into(), f64::from(1 + livery % 3)),
+            ]);
+            assert_eq!(l.check(&at), Ok(true), "{own}: {at:?}");
+        }
+    }
+}
+
+/// Wear of weight 0 is a texture of one value, so its paint is a number: alone, in a product, and below a mark.
+#[test]
+fn a_texture_of_one_value_is_a_number() {
+    let l = linked(&format!(
+        "{COLOURS}let wear: Texture = smoothstep(pattern(noise, pitch: 0.05), 0.4, 0.6)
+        thing = shape {{
+          param tint: Vec3 in <navy, sand> = navy
+          let worn: Texture = mix(tint, (0.1, 0.1, 0.1), mask: 0 * wear)
+          part a = cube((0.5, 0.5, 0.1))
+          part b = cube((0.5, 0.5, 0.1)) |> move((1, 0, 0))
+          surface m = quad(0.2, 0.1) on (planar(normal: (0, 0, 1)) on b) @ center
+          finish a with: material(base_colour: worn, metallic: 0, roughness: 0.5)
+          finish b with: material(base_colour: 0.72 * worn, metallic: 0, roughness: 0.5)
+          finish m with: material(base_colour: 0.5 * tint, metallic: 0, roughness: 0.5)
+        }}"
+    ))
+    .unwrap();
+    assert_eq!(l.sliders(), ["tint"], "{:?}", l.refused);
+    assert_eq!(l.check(&BTreeMap::from([("tint".to_string(), json!("sand"))])), Ok(true));
 }
 
 /// The colour of the inlay is a slider of the real table, at each option of it.
