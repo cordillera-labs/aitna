@@ -1410,6 +1410,9 @@ impl Meet<'_> {
     }
 }
 
+/// The pairs of one group, and the joints and params that move them.
+type Found<'c> = (Vec<&'c Clash>, BTreeSet<&'c str>);
+
 /// The pairs of [`reach`], in one group for each two joints that part their chains, by the names of
 /// the joints. So the fingers of two hands are one entry, and two runs have the same order.
 fn meets<'c>(ir: &'c AssetIR, plan: &Plan, hits: &'c [Clash]) -> Vec<Meet<'c>> {
@@ -1424,7 +1427,7 @@ fn meets<'c>(ir: &'c AssetIR, plan: &Plan, hits: &'c [Clash]) -> Vec<Meet<'c>> {
         out.reverse();
         out
     };
-    let mut out: BTreeMap<[Option<&str>; 2], (Vec<&Clash>, BTreeSet<&str>)> = BTreeMap::new();
+    let mut out: BTreeMap<[Option<&str>; 2], Found<'_>> = BTreeMap::new();
     for c in hits {
         let (a, b) = (chain(&c.parts[0]), chain(&c.parts[1]));
         let both = a.iter().zip(&b).take_while(|(x, y)| x.id == y.id).count();
@@ -1437,7 +1440,7 @@ fn meets<'c>(ir: &'c AssetIR, plan: &Plan, hits: &'c [Clash]) -> Vec<Meet<'c>> {
             group.1.extend(j.drivers.iter().map(String::as_str));
         }
     }
-    let meet = |(joints, (mut pairs, moved)): ([Option<&'c str>; 2], (Vec<&'c Clash>, BTreeSet<&str>))| {
+    let meet = |(joints, (mut pairs, moved)): ([Option<&'c str>; 2], Found<'c>)| {
         pairs.sort_by(|a, b| b.depth.total_cmp(&a.depth).then_with(|| a.parts.cmp(&b.parts)));
         pairs[1..].sort_by(|a, b| a.parts.cmp(&b.parts));
         let named = |(n, _): &&(String, f64)| moved.contains(n.as_str()) || plan.sized.contains(n);

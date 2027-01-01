@@ -111,7 +111,7 @@ def clips(r):
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
         f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
-        f"rangeset clp_work = [clp_j{r.choice(['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
 
 
 @form
