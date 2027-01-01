@@ -7313,9 +7313,9 @@ The user: "Edges should only return real edges." (AF-490).
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
 
-## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+## A written distance is built, or it is refused (RULED 2026-12-31)
 
-The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+It follows from the rule that a program denotes what it says (AF-499).
 
 - **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
   distance without a message.
@@ -7325,7 +7325,7 @@ The user has not ruled this. It is derived from the rule that a program denotes 
 - **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
 - **A step by position is the step by name**, as in free space.
 
-## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for two posts)
 
 The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
 
@@ -7347,8 +7347,12 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
   centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
   where a closed form exists.
-- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
-  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **The way there.** BUILT for `round` with no selector (2026-12-31): the corners at which the present cut finds no new corner (AF-482,
+  OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
+  Then all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
+  lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
+  goes round the rim, and the centre of the round ball is two radii away from it.
 
 ## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
 
