@@ -240,6 +240,10 @@ pub fn bevel(
                 || joined.1 .0.zip(sheets.1 .0).is_some_and(|(j, s)| s.built * part >= j.built);
             if fits && wider { sheets } else { joined }
         };
+        // no width is free of the fold: the cut stays, and the message gives the place
+        if let (None, None, Some(at)) = (&now.0, &now.1, now.3) {
+            now.1 = Some(WideCut { asked: width, fits: 1e-3 * width, at: Some(at) });
+        }
     }
     let out = out?;
     NARROW_CUT.with(|c| c.set(was.0));

@@ -9139,7 +9139,7 @@ no message at all. Of 600 with no selector, 27 had one, and 10 gave no message. 
 |---|---|---|
 | a cut that ends at an inside corner puts a chord in the outline of the flat face, and the flat end of the cut takes the rest back | Rust | `bevel/flat.rs` fills such a face again from its own outline |
 | short steps of a curve vanish beside a corner, and two old points go to one new corner. Each of them built its own arc there | both | the points share one arc |
-| a strip has no room, and it folds over its neighbour or leaves the box of the solid | both | the largest width with no such fault, with `W-CUT-NARROW` |
+| a strip has no room, and it folds over its neighbour or leaves the box of the solid | both | the largest width with no such fault, with `W-CUT-NARROW`. Where each width has one, the cut stays, with `W-CUT-WIDE` |
 
 **Also FIXED: an arc left the solid where two cuts with different angles meet.** At the end of a slot, an edge of 14° and an edge of 90° had one
 corner. The two tangents of the arc there were 1.2 and 4.9 mm long. No circle has both, and the mean circle left the solid by 14.7 mm, with

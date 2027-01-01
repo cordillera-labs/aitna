@@ -109,6 +109,15 @@ fn an_arc_between_two_uneven_cuts_stays_in_the_corner() {
     assert!(said.is_empty() && doubled(&m) == 0, "{said:?}");
 }
 
+/// The slot of a cone runs out along an edge of this block, and a strip folds there at each width. Then
+/// the message says that the cut folds a face.
+#[test]
+fn a_fold_at_each_width_has_a_message() {
+    let solid = "((cube((0.1635, 0.1720, 0.3197)) |> rotx(1.5707963) |> move((0.0028, -0.0577, -0.0120))) ∖ (cone(0.0951, 0.2449) |> rotx(1.5707963) |> move((0.0425, -0.0509, 0.0381))))";
+    let (m, said) = build(&format!("{solid} |> round(0.002)"));
+    assert!(doubled(&m) == 0 || said.len() == 1 && said[0].starts_with("W-CUT-WIDE"), "{said:?}");
+}
+
 /// The laws on random solids. A cut that says nothing leaves no doubled face, and no cut leaves the
 /// box of its solid.
 #[test]
