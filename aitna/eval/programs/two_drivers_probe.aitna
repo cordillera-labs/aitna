@@ -1,0 +1,37 @@
+# Two params drive one joint, and each param has its own clock. The joint is a function of both at each moment, and no
+# channel alone holds its motion (AF-496). `lift` shares a param with `turn`, and `turn` shares the other one with `far`.
+limb = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  let wave: distance = 0.8 * a * (0.5 + 0.5 * cos(tau * b))
+  part base = cube(0.2)
+  part tip = cube(0.2) |> move((0.6, 0, 0))
+  joint reach = slide tip to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = wave
+}
+
+two_drivers_probe = shape {
+  param clock: ratio in 0..1 = 0
+  param amount: ratio in 0..1 = 0.5
+  param sway: ratio in 0..1 = 0
+
+  # a wave that grows
+  part post = cube(0.4)
+  part cap = cube(0.4) |> move((1.5, 0, 0))
+  let h: distance = amount * (1 + cos(tau * clock))
+  joint lift = slide cap to: (segment((1.5, 0, 0), (1.5, 0, 1))) -> s = h
+
+  # a hinge on the slide, with one param of it and one more
+  part flag = box((1.8, -0.05, -0.05), (2.4, 0.05, 0.05))
+  joint turn = hinge flag on lift to: (axis(segment((1.8, 0, 0), (1.8, 0.2, 0)))) -> r = -0.6 * amount * sway
+
+  # a joint of one param, which another joint reads too
+  part far = cube(0.3) |> move((-1.5, 0, 0))
+  joint drift = slide far to: (segment((-1.5, 0, 0), (-1.5, 1, 0))) -> s = sway
+
+  # the same through an instance
+  part arm = limb(a: amount, b: clock) |> move((0, 1.2, 0))
+
+  animate clock loop period: 2
+  animate amount over 0.2..1 pingpong period: 6
+  animate sway pingpong period: 3
+}
