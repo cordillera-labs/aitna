@@ -534,7 +534,7 @@ dish_head = shape {
     place(ring(count: 3, radius: 0)) of { rod((0.80, 0, 0.36), (0.06, 0, 0.86), 0.013) }, cone(0.10, 0.18, 0.05) |> move((0, 0, 0.88)), rod((0, 0, 0.0), (0, 0, 0.16), 0.055)]) |> rotx(dish_aim) |> move(dish_head_at)
   part lamp = sphere(0.03) |> move((0, 0, 1.0)) |> rotx(dish_aim, about: origin) |> move(dish_head_at)
   part yoke = group([
-    block(0.30, 0.34, 0.34, 0.05) |> rotx(dish_aim, about: center) |> move(dish_head_at + (0, -0.105, -0.147)),
+    block(0.30, 0.34, 0.34, 0.05) |> move((0, 0, -0.17)) |> rotx(dish_aim, about: origin) |> move(dish_head_at),
     rod(dish_head_at + (0, 0, -0.38), dish_head_at + (0, 0, -0.20), 0.115), rod(dish_head_at + (0, 0, -0.46), dish_head_at + (0, 0, -0.30), 0.060)])
   finish dish with: light_coat
   finish feed with: pipe_metal
