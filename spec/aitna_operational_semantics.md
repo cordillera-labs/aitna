@@ -420,8 +420,8 @@ along a rail"), a point `p` of the profile goes to
 - The solid folds where `k·ρ·κ ≥ 1`, with `ρ` the reach of the profile to the inner side and `κ` the
   curvature of the rail. The realizer refuses it.
 - `k = 1` and `φ = 0` for all `s` give the sweep with no law, bit for bit.
-- The wall has no chart yet: a mount or a mark on `tubular on` it is `E-CAP`. A `finish` of the whole wall needs
-  no chart, so it works. The end caps have a chart.
+- The wall has no chart yet: a mount, an `attach`, a mark or one side of `tubular on` it is `E-CAP`, and the message says
+  that it is not implemented yet. The build stops. A `finish` of the whole wall needs no chart, so it works. The end caps have a chart.
 
 The IR holds the law as the table `Sweep.law = [[s, k₁, k₂, φ], …]`, sampled in one place
 (`aitna/sweep_law.py::table`, `sweep_law.rs`). It has a row at each sample point of the rail. Between

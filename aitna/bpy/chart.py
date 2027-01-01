@@ -1899,8 +1899,8 @@ class Bends:
         return 1.0 - a * x - b * y, -a * dx - b * dy
 
 
-_LAW_NO_CHART = ("the wall of a sweep with `scale:` or `twist:` has no surface coordinates yet: mount on "
-                 "an end cap, or on a frame of the rail (`rail @ s`)")
+LAW_NO_CHART = ("a mark, one side or a place on the sides of a sweep with `scale:` or `twist:` is not implemented "
+                "yet. A `finish` of all the sides works. Put a part on an end cap, or on a frame of the rail (`rail @ s`)")
 
 
 _OTHER_SIDE = {"sphere": "`spherical on` it", "box": "`planar(normal: …) on` it, which names one flat side"}
@@ -1914,7 +1914,7 @@ def side_wall(ev, host, facing="outward", way=None):
     base, mat = _peel_xf(host)
     if isinstance(base, G.Sweep) and base.rail:
         if base.law:
-            return _LAW_NO_CHART
+            return LAW_NO_CHART
         tube = _sweep_tube(ev, base, facing)
         if tube is None:
             return ("`tubular` needs a CLOSED section. An OPEN section sweeps to a ribbon: mount on "
@@ -2316,7 +2316,7 @@ def surface_chart(ev, geo, facing="outward"):
             return _flat_chart(ev, geo)
         return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
     if isinstance(geo, G.Sweep):
-        return _uncharted(_LAW_NO_CHART) if geo.law else _sweep_ribbon(ev, geo, facing)
+        return _uncharted(LAW_NO_CHART) if geo.law else _sweep_ribbon(ev, geo, facing)
     if isinstance(geo, G.Revolve):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):

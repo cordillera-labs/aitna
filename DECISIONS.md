@@ -6167,6 +6167,8 @@ refuses the same export, shows the same rows, and has one button for the partial
   hold it.
 - **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
   part is in the file, at the place where it was built.
+  **One case is an error** (RULED 2027-01-01): a seat on the side of a sweep with `scale:` or `twist:`, which is not
+  implemented yet. The author gets a clear refusal there and no file.
 
 WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
 Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,

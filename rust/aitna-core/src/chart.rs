@@ -1931,8 +1931,9 @@ fn straight_tube(base: &Geo, facing: &str) -> Result<Tube, String> {
     Ok(Tube { walls, flip, frames: rail.iter().map(|&p| (p, eu, ev)).collect(), rail, length: h })
 }
 
-const LAW_NO_CHART: &str = "the wall of a sweep with `scale:` or `twist:` has no surface coordinates \
-                            yet: mount on an end cap, or on a frame of the rail (`rail @ s`)";
+pub const LAW_NO_CHART: &str = "a mark, one side or a place on the sides of a sweep with `scale:` or `twist:` is not \
+                                implemented yet. A `finish` of all the sides works. Put a part on an end cap, or on a \
+                                frame of the rail (`rail @ s`)";
 
 /// What [`side_wall`] finds.
 enum Sides<'a> {

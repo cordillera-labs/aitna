@@ -276,6 +276,42 @@ fn a_lost_part_fails_the_export() {
     }
 }
 
+/// The sides of a sweep with `scale:` or `twist:` have no places yet. Each use of one stops the build, and
+/// the message says that it is not implemented. A `finish` of all the sides works.
+#[test]
+fn a_place_on_a_tapered_or_twisted_sweep_is_refused() {
+    let uses = [
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  finish m with: red",
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  emboss m depth: 0.004",
+        "surface m = quad(0.03) on skin @ (10%, 50%)\n  engrave m depth: 0.004",
+        "surface one = tubular(direction: (0, 1, 0)) on bar\n  finish one with: red",
+        "part knob = sphere(0.01)\n  attach knob to: (skin @ (10%, 50%))",
+        "part knob = sphere(0.01) |> align(skin @ (10%, 50%))",
+        "part knob = grid(rows: 3, cols: 1) on skin of { sphere(0.01) }",
+        "finish skin with: red",
+    ];
+    for law in ["scale: { s -> 1 - 0.5 * s }", "twist: { s -> 1.5 * s }"] {
+        for (i, what) in uses.iter().enumerate() {
+            let src = format!(
+                "let red: Material = material(base_colour: (0.8, 0.1, 0.1))\nt = shape {{\n  part bar = \
+                 sweep(quad(0.1), {law}) along segment((0, 0, 0), (0, 0, 0.5))\n  surface skin = tubular on bar\n  \
+                 {what}\n}}\n"
+            );
+            let (ok, stderr, file) = export_source(&format!("law{i}"), &src, &[]);
+            let works = i == uses.len() - 1;
+            assert_eq!(
+                (ok, file.is_some()),
+                (works, works),
+                "{law} {what}: {stderr}"
+            );
+            assert!(
+                works || stderr.contains("is not implemented yet"),
+                "{law} {what}: {stderr}"
+            );
+        }
+    }
+}
+
 /// A sheet is no face of a solid. The build refuses the decal: a finish that paints nothing is an error.
 #[test]
 fn a_decal_that_has_no_flat_host_fails_the_export() {

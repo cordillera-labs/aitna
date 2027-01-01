@@ -1079,7 +1079,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   (`conical on …`), a sphere (`spherical on …`) or the sides of a swept, lofted or extruded body
   (`tubular on …`). On the last three a mark lies like a **sticker**: it keeps its shape and size. A row there takes
   `spread:`, not `gap:`. A mark so large that it meets itself is `E-CAP`, and so is a relief past the
-  edge of the face. A sweep with `scale:` or `twist:` takes no mark. The host part must be a **Solid**.
+  edge of the face. A mark, one side or a place on the sides of a sweep with `scale:` or `twist:` is not implemented yet (`E-CAP`). The host part must be a **Solid**.
 - A mark on ONE side of a body with corners: pick the side, then the place on it. `surface front =
   tubular(direction: (0, -1, 0)) on tower`, then `quad(0.05, 0.02) on front @ center`. On `tubular on tower` with no
   direction a mark can lie over a corner: it folds round it, and a relief goes round it too. On the wall of a cylinder that stands, a

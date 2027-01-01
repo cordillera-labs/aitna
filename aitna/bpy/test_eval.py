@@ -1773,6 +1773,20 @@ def test_sweep_law():
         env = E.Env(nodes[0], {})
         return env.eval(next(s for s in nodes[0].body if isinstance(s, A.PartStmt)).expr)
 
+    for what in ("surface m = quad(0.03) on w @ (10%, 50%)\n  emboss m depth: 0.004",
+                 "part k = sphere(0.01)\n  attach k to: (w @ (10%, 50%))",
+                 "part k = grid(rows: 3, cols: 1) on w of { sphere(0.01) }"):
+        sd = _shape("t = shape {\n  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along "
+                    f"segment((0, 0, 0), (0, 0, 0.5))\n  surface w = tubular on bar\n  {what}\n}}")
+        # a lost part or a lost mark is a row of the skips, and a seat is an error
+        n, said = len(E.EVAL_SKIPS), ""
+        try:
+            E.eval_shape(sd, {})
+        except E.EvalError as exc:
+            said = str(exc)
+        said += " ".join(r[2] for r in E.EVAL_SKIPS[n:]) if "attach" not in what else ""
+        ok(f"sweep law: a place on the side is not implemented ({what[:12]})", "is not implemented yet" in said, said)
+
     taper = law("sweep(disc(0.2), scale: { s -> 1 - 0.5 * s })").law
     ok("sweep law: a straight taper needs its two ends only",
        taper == [(0.0, 1.0, 1.0, 0.0), (1.0, 0.5, 0.5, 0.0)], str(taper))

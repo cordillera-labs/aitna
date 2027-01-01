@@ -1300,9 +1300,12 @@ def _tube_faces(ob, marks):
         # facet, has the place between the nodes
         place, on = BK.on_cells(c, co, [(s, w) for s in c["s"] for w in c["w"]], 1e-4)
         flat = 1e-6 * round_
+        # a side of the body that closes the ring has its corners on the cells and its middle off them
+        middle = np.array([tuple(p.center) for p in me.polygons]).reshape(-1, 3)
+        below = BK.on_cells(c, middle, c["xy"], 2e-2)[1]
         for p in me.polygons:
             vs = [me.loops[li].vertex_index for li in p.loop_indices]
-            if p.index in out or not on[vs].all():
+            if p.index in out or not below[p.index] or not on[vs].all():
                 continue
             cell = place[vs]
             if np.ptp(cell[:, 0]) < flat or np.ptp(cell[:, 1]) < flat:

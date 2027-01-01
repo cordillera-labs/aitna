@@ -7498,7 +7498,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 # a later `attach <host> …` left the copies behind).
                 local_attach_mats[name] = G.Mat4()
             except Exception as e:
-                if strict:
+                if strict or _chart.LAW_NO_CHART in str(e):
                     raise
                 EVAL_SKIPS.append((sd.name, f"attach {name}", f"{type(e).__name__}: {e}"))
                 print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
@@ -7510,7 +7510,8 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             for reason in seat_report:
                 graph.seat_declines.append({"part": name, "reason": reason})
         except Exception as e:
-            if strict:
+            # a form that is not implemented yet is an error and no skip: the author asked for it
+            if strict or _chart.LAW_NO_CHART in str(e):
                 raise
             # label the drop as the ATTACH (so a diagnostic points at the attach
             # statement, where the failure is, not the part's declaration line)

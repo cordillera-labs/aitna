@@ -56,8 +56,8 @@
     "light_bank": {
       "slots": [
         {
-          "area": 0.0156727094,
-          "area_fraction": 0.125000001,
+          "area": 0.0156727093,
+          "area_fraction": 0.125,
           "name": "mat_0",
           "pbr": {
             "alpha": 1.0,
@@ -128,7 +128,7 @@
           }
         },
         {
-          "area": 0.0156727074,
+          "area": 0.0156727073,
           "area_fraction": 0.124999985,
           "name": "mat_3",
           "pbr": {

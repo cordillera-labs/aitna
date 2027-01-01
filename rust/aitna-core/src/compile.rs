@@ -3279,7 +3279,8 @@ fn seat_skip(err: &str) -> Option<String> {
         || err == seat::ERR_UP_PARALLEL
         || err.starts_with(seat::ERR_BY_SORT)
         || err.starts_with("attach `by:")
-        || err.starts_with("E-CAP: surface is not charted — ");
+        // a form that is not implemented yet is an error and no skip: the author asked for it
+        || (err.starts_with("E-CAP: surface is not charted — ") && !err.ends_with(chart::LAW_NO_CHART));
     reference_raises.then(|| format!("EvalError: {err}"))
 }
 
