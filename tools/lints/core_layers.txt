@@ -9,10 +9,10 @@
 layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
 layer syntax: ast checker depth easing fold level lexer outline parser probe signatures signcall suppress tree units vocab
 layer numbers: exactnum mat4 tape wire6
-layer form: arrange curve detail exact2d geo geom pathmath rigmath shape_motion
-layer mesh: bevel bridge csg csg_store hull mass mesh region sdf select shade solidify
+layer form: arrange curve detail exact2d frame_law geo geom pathmath rigmath shape_motion
+layer mesh: bevel bridge csg csg_store hull mass mesh region sdf select shade solidify sweep_law
 layer surface: chart edges hull_points loft outline2 relief seat
-layer language: advisory anim clock compile dof_range dof_reach eval fn_defaults fn_memo instance_records ir modules param_domain part_motion picks relations seat_tangent seeds sem symmetry texdecode
+layer language: advisory anim clock compile dof_range dof_reach eval fn_defaults fn_memo frame_reads instance_records ir modules param_domain part_motion picks relations seat_tangent seeds sem symmetry texdecode
 layer picture: atlas decal finish pieces profile raster_budget realize shader texbake texeval texture_sizes
 layer tools: edit ide link measure review rewrite synthesize
 

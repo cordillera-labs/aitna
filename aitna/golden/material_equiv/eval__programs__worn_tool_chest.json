@@ -282,7 +282,7 @@
           }
         },
         {
-          "area": 0.170400071,
+          "area": 0.170400075,
           "area_fraction": 1.0,
           "name": "worn_paint",
           "pbr": {
@@ -321,7 +321,7 @@
           }
         }
       ],
-      "total_area": 0.170400071
+      "total_area": 0.170400075
     },
     "wheel_front_left": {
       "slots": [

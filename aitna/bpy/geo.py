@@ -569,6 +569,13 @@ class Path:
 class Sweep:
     profile: "GeoNode" = None
     rail: "Path" = None             # the path to sweep the profile along
+    # `[(s, k₁, k₂, φ)]`, the scale and the twist along the rail (`sweep_law.table`)
+    law: list = field(default=None, metadata={"wire": "nondefault"})
+    # the direction that the Y of the profile follows along the rail (`frame_law.axes_up`)
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    # the exact direction in which a curved rail starts (`frame_law.curve_start`): the points of the
+    # rail do not hold it, and the first section reads it
+    start: "Vec" = field(default=None, metadata={"wire": "nondefault"})
 
 
 @dataclass

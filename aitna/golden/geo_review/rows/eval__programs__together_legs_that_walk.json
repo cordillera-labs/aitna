@@ -1,8 +1,8 @@
 {
-  "baked": "fb7e9cb27b1c5156:00cfb7a0f0cf94e82d5358faa687f5eadee0c455c5d047c95ee844b5b258732a",
+  "baked": "0b48f2ac0cee0f82:00cfb7a0f0cf94e82d5358faa687f5eadee0c455c5d047c95ee844b5b258732a",
   "in": [
     "assets"
   ],
-  "input_hash": "fb7e9cb27b1c5156:00cfb7a0f0cf94e82d5358faa687f5eadee0c455c5d047c95ee844b5b258732a",
+  "input_hash": "00cfb7a0f0cf94e82d5358faa687f5eadee0c455c5d047c95ee844b5b258732a",
   "rel": "aitna/eval/programs/together_legs_that_walk.aitna"
 }

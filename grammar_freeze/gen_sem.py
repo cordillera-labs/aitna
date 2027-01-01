@@ -193,18 +193,13 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
      "E-SORT"),
-    # FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value
-    ("tex_remap_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: remap(0.5, 0.2, 0.8))\n}\n",
-     "E-SORT"),
+    # FIELD FIRST (DECISIONS 2026-10-21): a colour is one value
+    ("smoothstep_shader_order",
+     "d = shape {\n  param w: ratio in 0..1 = 0.5\n  part p = cube(1 + smoothstep(0.4, 0.6, w))\n}\n",
+     "E-ARG"),
     ("tex_clamp_colour_field",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))\n}\n",
-     "E-SORT"),
-    ("tex_smoothstep_number_field",
-     "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))\n}\n",
      "E-SORT"),
     ("tex_smoothstep_glsl_order",
      "d = shape {\n  part p = cube(1)\n"
@@ -1223,9 +1218,6 @@ BOUNDARY = [
     ("hull_of_a_face_of_a_solid",
      "s = shape {\n  param w: distance in 0..2 = 1\n  let ends = [disc(1), disc(1) |> move((1, 0, 0))]\n"
      "  part a = hull(planar(normal: (0, 0, 1)) on cube(1))\n}\n", "E-CAP"),
-    # the default `up` of a pivot turns the part (AF-138)
-    ("seat_turn", "d = shape {\n  part a = cube(1)\n  joint j = hinge a to:pivot((0, 0, 0.2)) "
-     "-> q: angle in 0..1 rest: 0\n}\n", "W-SEAT-TURN"),
     # a surplus or a missing operand (AF-96)
     ("disc_two_args", "d = disc(1, 2)\n", "E-ARG"),
     ("segment_three_points", "d = segment((0,0,0), (0,0,1), (1,1,1))\n", "E-ARG"),

@@ -1,8 +1,8 @@
 {
-  "baked": "fb7e9cb27b1c5156:cfb3816cf8df0e8c3149b593ceb8af7864aed16f93aba4ac54f981e63135f344",
+  "baked": "0b48f2ac0cee0f82:cfb3816cf8df0e8c3149b593ceb8af7864aed16f93aba4ac54f981e63135f344",
   "in": [
     "assets"
   ],
-  "input_hash": "fb7e9cb27b1c5156:cfb3816cf8df0e8c3149b593ceb8af7864aed16f93aba4ac54f981e63135f344",
+  "input_hash": "cfb3816cf8df0e8c3149b593ceb8af7864aed16f93aba4ac54f981e63135f344",
   "rel": "aitna/eval/programs/cut_past_facets_probe.aitna"
 }

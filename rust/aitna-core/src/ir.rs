@@ -68,6 +68,8 @@ use serde_json::Value;
 // - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 //   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
+// - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+//   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 //   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 //   each copy by the direction of the first one.
@@ -87,7 +89,7 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
-/// 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
+/// 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 /// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
@@ -746,7 +748,7 @@ impl AssetIR {
     /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, 8.0 only added to the patterns, an 8.x wire poses under the 9.0 law as it did
+    /// `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the 9.0 law as it did
     /// before, and its finish regions keep their form. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;

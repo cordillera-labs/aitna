@@ -12,8 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235). An
-incompatible change joins it until a release closes it.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235), and a
+`Sweep` its law and its `up`. An incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -330,9 +330,9 @@ the others are probes.
 Alex chose the direction on 2026-12-29: `k(s)`, a number or a pair, scales any profile along its
 rail, and `φ(s)` turns it. The design, its
 limits and its open points are in the last section of
-[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). Order: a blind eval
-for the spelling, the ruling, both kernels, then the carved leg as the test. It does not wait for
-the other steps here.
+[agent-plans/2026-12-29-field-sort.md](agent-plans/2026-12-29-field-sort.md). The spelling is ruled and both kernels have it, on `feat/sweep-scale-twist`.
+The start frame, `up:` and `W-FRAME-JUMP` are ruled and built there. The three new wire fields
+open IR 9.0. Next: the library function `helix`, a chart for a wall whose section changes, and the carved leg as the test.
 
 ### BUILT: the review sees a load that leans the wrong way (AF-240, #121)
 

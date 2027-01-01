@@ -402,6 +402,38 @@ fn the_remeshing_ops_use_the_crease_fallback() {
     assert!(mean < 0.05, "mean error {mean}");
 }
 
+/// The wire holds the points of a rail and not its curve. A reader of the wire must still put
+/// each section where the export puts it, so the start of a curved rail is on the wire.
+#[test]
+fn a_reader_of_the_wire_sweeps_the_same_solid() {
+    let src = "t = shape {
+  let bend: Path = catmull([(0, 0, 0), (0.3, 0, 0.3), (0.3, 0.4, 0.6), (0, 0.5, 0.9)])
+  part a = sweep(quad(0.12, 0.05)) along bend
+  part b = sweep(quad(0.12, 0.05), scale: { s -> 1 - 0.7 * s }) along bend
+  part c = sweep(quad(0.12, 0.05), up: (0, 1, 0)) along bend
+}
+";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|st| match &st.kind {
+            StmtKind::Shape { body, .. } => Some(body.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let ir = aitna_core::compile::compile_static_in(
+        "t", &body, src, None, &Default::default(), &prog, None,
+    )
+    .expect("compile");
+    assert_eq!(ir.parts.len(), 3);
+    for p in &ir.parts {
+        assert!(!p.curves.is_empty());
+        let exact = realize_part(&p.geo, &p.curves).unwrap().unwrap();
+        let read = aitna_core::realize::realize_value(&p.geo).unwrap().unwrap();
+        assert_eq!(exact.pos, read.pos, "{}", p.id);
+    }
+}
+
 /// The corners both realizers must agree on (`aitna/golden/shading_normals.json`).
 /// `aitna/bpy/test_geo.py` checks the same file on Blender.
 #[test]

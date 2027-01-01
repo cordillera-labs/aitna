@@ -85,6 +85,7 @@ mod contact;
 mod coverage;
 mod detach;
 pub mod export;
+mod jump;
 pub mod options;
 mod shapes;
 mod solids;
@@ -3236,7 +3237,8 @@ pub fn review_with(
         .filter(|_| tier >= Tier::Animation)
         .map(|m| m.channels(ir));
     let tell = |out: &Review, advisories: &[Advisory], at_rest: &[&str]| {
-        let not_run = coverage::unfinished(ir, tier, channels.as_deref(), at_rest);
+        let at_rest = [at_rest, &[jump::CODE]].concat();
+        let not_run = coverage::unfinished(ir, tier, channels.as_deref(), &at_rest);
         if let (Some(early), false) = (early, not_run.is_empty()) {
             early(settle(Review { not_run, ..out.clone() }, advisories.to_vec()));
         }
@@ -3311,6 +3313,15 @@ pub fn review_with(
     } else {
         out.not_run = coverage::no_source(ir, tier);
     }
+    let _jump = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-FRAME-JUMP".into());
+    let (rows, not_run) = jump::jump(
+        ir,
+        motion,
+        if tier == Tier::Mechanism { usize::MAX } else { jump::CEILING },
+    );
+    drop(_jump);
+    advisories.extend(rows);
+    out.not_run.extend(not_run);
     if tier < Tier::Mechanism && (channels.is_some() || tier == Tier::Standard) {
         out.not_run.extend(clash::unasked(ir, channels.as_deref().unwrap_or_default()));
     }

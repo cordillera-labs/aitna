@@ -1765,6 +1765,38 @@ def test_ease_word_is_the_curve():
         ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
 
 
+def test_sweep_law():
+    head = "s = shape {\n  let mast: Path = segment((0, 0, 0), (0, 0, 1))\n  part p = "
+
+    def law(call, rail="mast"):
+        nodes = parse(f"{head}{call} along {rail}\n}}\n")
+        env = E.Env(nodes[0], {})
+        return env.eval(next(s for s in nodes[0].body if isinstance(s, A.PartStmt)).expr)
+
+    taper = law("sweep(disc(0.2), scale: { s -> 1 - 0.5 * s })").law
+    ok("sweep law: a straight taper needs its two ends only",
+       taper == [(0.0, 1.0, 1.0, 0.0), (1.0, 0.5, 0.5, 0.0)], str(taper))
+    turn = law("sweep(quad(1, 1), twist: { s -> tau * s })").law
+    ok("sweep law: a turn has a row for each 1/64",
+       len(turn) == 65 and max(b[3] - a[3] for a, b in zip(turn, turn[1:])) < 0.0982)
+    ok("sweep law: scale 1 and twist 0 are the plain sweep",
+       law("sweep(disc(0.2), scale: { s -> 1 }, twist: 0)").law is None)
+    for why, arg, text in [("negative", "{ s -> 1 - 1.5 * s }", "s = "),
+                           ("zero inside", "{ s -> abs(s - 0.5) }", "s = 0.5"),
+                           ("one component zero", "{ s -> (1 - s, 1) }", "s = 1")]:
+        try:
+            law(f"sweep(disc(0.2), scale: {arg})")
+            ok(f"sweep law: {why} is refused", False)
+        except E.EvalError as exc:
+            ok(f"sweep law: {why} is refused, with its place", "E-ARG" in str(exc) and text in str(exc),
+               str(exc))
+    from .. import sweep_law as L
+    square, loop = [(-1, -1), (1, -1), (1, 1), (-1, 1)], [([0, 1, 2, 3], True)]
+    rows = [(0.0, 1.0, 1.0, 0.0, 0), (1.0, 1.0, 1.0, math.pi / 2, 1)]
+    ok("sweep law: a square with a quarter turn closes on its next corner",
+       L.closing(rows, square, loop) == [1, 2, 3, 0], str(L.closing(rows, square, loop)))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -2640,10 +2672,9 @@ t = shape {
        lin(plain) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(plain) == (0.0, 0.0, 0.1), f"{lin(plain)} @ {pos(plain)}")
 
-    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir): with |n_z|>0.9
-    # the ref is +X, giving right=(0,-1,0), up=(1,0,0) — the historical co-align
-    # seat is a +90° yaw with the pivot (the segment MIDPOINT, z=0.05) dropped on
-    # the face point. Pinned bytes: this must NOT change when the Frame mate lands.
+    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir) to the identity
+    # basis (`frame_law.axes`): the co-align seat has no yaw, and the pivot (the segment
+    # MIDPOINT, z=0.05) drops on the face point.
     hnd = seat("""
 t = shape {
   part tbl = cube((1, 1, 0.2))
@@ -2651,9 +2682,36 @@ t = shape {
   attach blk to:((planar(normal: (0, 0, 1)) on tbl) @ (0.5, 0.5)) by:axis(segment((0, 0, 0), (0, 0, 0.1)))
 }
 """)
-    ok("by:<axis>: coerced handle keeps the historical co-align seat (no mate)",
-       lin(hnd) == [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    ok("by:<axis>: a coerced handle seats with no yaw (no mate)",
+       lin(hnd) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
+
+
+def test_rail_frames_follow_the_section():
+    # `rail @ s` is the frame that carries the section of a sweep there: as drawn at a steep start,
+    # Y up at a flat one, and an arch turns its copies by equal steps (AF-212).
+    def frame(rail, s):
+        m = dict(E.eval_shape(_shape(
+            f"t = shape {{ let r: Path = {rail}\n  part p = cube(0.1) |> align(r @ {s}) }}"), {}, strict=True))["p"].mat.m
+        return [m[0], m[4], m[8]], [m[1], m[5], m[9]]
+
+    def near(a, b):
+        return all(abs(p - q) < 1e-6 for p, q in zip(a, b))
+    ok("rail up: the frame is the identity",
+       frame("segment((0, 0, 0), (0, 0, 2))", 0.5) == ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))
+    x, y = frame("segment((0, 0, 0), (2, 0, 0))", 0.5)
+    ok("level rail: X is level and Y is up", near(x, (0, 1, 0)) and near(y, (0, 0, 1)), f"{x} {y}")
+    ok("a swept solid with `up:` gives its own frame",
+       near(frame("sweep(quad(1, 1), up: (1, 0, 0)) along segment((0, 0, 0), (0, 0, 2))", 0.5)[1], (1, 0, 0)))
+    try:
+        frame("sweep(quad(1, 1), up: (0, 0, 2)) along segment((0, 0, 0), (0, 0, 2))", 0.5)
+        ok("an `up:` along the rail is an error", False)
+    except E.EvalError as exc:
+        ok("an `up:` along the rail is an error with a repair", "`up: (0, 1, 0)`" in str(exc), str(exc))
+    arch = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
+    got = [frame(arch, f"({k} / 12)")[0] for k in range(13)]
+    want = [(math.cos(math.radians(15 * k)), 0.0, math.sin(math.radians(15 * k))) for k in range(13)]
+    ok("an arch turns each copy by 15 degrees", all(map(near, got, want)), f"{got}")
 
 
 def test_attach_mate_pylon_chain():
@@ -7201,9 +7259,9 @@ saddle = shape {
   part pipe = sweep(disc(0.3)) along catmull([(0,0,0), (0,0,0.5), (0,0,1)])
   part pad = plate()
   attach pad to:(tubular on pipe) at:(0.5, 0.5) by:sole
-""")[1]
-    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == 0.32,
-       f"y={x!r}")
+""")[0]
+    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == -0.32,
+       f"x={x!r}")
 
     p = seat("""
   part barrel = cyl(0.5, 2.0)
@@ -7834,8 +7892,11 @@ def test_ring_ops():
         ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
            t.op == head and isinstance(t.args[0], G.TextureDef)
            and t.args[1:] == [0.25, 0.75], f"{t!r}")
-    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
-                        ("smoothstep", "0.5")):
+    for call, want in (("remap(0.5, 0.2, 0.8)", "1/2"), ("clamp(1.5, 0, 0.4)", "2/5"),
+                       ("smoothstep(0.5, 0.4, 0.8)", "5/32"), ("0.1 |> clamp(0.2, 0.4)", "1/5")):
+        got = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {}).eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} is the exact number {want}", got == E.XN.Exact.rat(E.XN.Fraction(want)), repr(got))
+    for head, field in (("remap", "(0.2, 0.4, 0.6)"), ("clamp", "(0.2, 0.4, 0.6)")):
         raised = ""
         try:
             leaf(f"{head}({field}, 0, 0.4)")
@@ -8438,6 +8499,7 @@ CASES = (
     test_attach_by_anchor_distributes,
     test_attach_frame_mate,
     test_attach_nonframe_by_inert,
+    test_rail_frames_follow_the_section,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,
@@ -8508,6 +8570,7 @@ CASES = (
     test_const_shadowing_flip,
     test_callable_shadow_refused,
     test_ease_word_is_the_curve,
+    test_sweep_law,
     test_mirror_normal_guard,
     test_mirror_oblique_householder,
     test_mirror_at,
