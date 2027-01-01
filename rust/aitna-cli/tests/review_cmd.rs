@@ -107,6 +107,24 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
     }
 }
 
+/// The `mechanism` tier samples, so it says how much it read and which params it held.
+#[test]
+fn the_review_says_what_it_read() {
+    let src = "two = shape {
+  param width: distance in 0.1..0.3 = 0.2
+  part a = box((0, 0, 0), (width, 0.1, 0.1))
+  part b = box((0, 0, 1), (0.1, 0.1, 1.1))
+  joint j = hinge a to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> p: angle in 0..1 rest: 0
+  joint k = hinge b to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..1 rest: 0
+}";
+    let (env, err) = review("read", src, "mechanism");
+    assert_eq!((&env["mixed_poses"], &env["not_moved"]), (&68.into(), &serde_json::json!(["width"])));
+    assert!(err.contains("68 mixed poses of the joints. A contact between them can stay unseen"), "{err}");
+    assert!(err.contains("not moved: width (no joint follows them"), "{err}");
+    let (env, err) = review("read-less", src, "animation");
+    assert!(env["mixed_poses"].is_null() && env["not_moved"].is_null() && !err.contains("mixed"), "{err}");
+}
+
 /// One sample holds no motion, so the command refuses it.
 #[test]
 fn a_bad_knob_is_a_usage_error() {
@@ -179,25 +197,30 @@ fn a_part_under_a_thin_roof_is_not_inside_it() {
 /// has. The twin is in `aitna/bpy/test_geo.py`, FINISH_COPIES_SOME and FINISH_COPIES_NONE.
 #[test]
 fn a_finish_on_a_part_of_an_array_has_one_verdict() {
-    let empty = |name: &str, normal: &str| {
+    let empty = |name: &str, normal: &str, on: &str| {
         let src = format!(
             "unit = shape {{\n  part body = cube(0.4)\n  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))\n}}\n\
              t = shape {{\n  part bank = map(count: 3) of {{ i: index -> unit() |> rotz(i * 0.35) |> \
-             move((i, 0, 0)) }}\n  finish (planar(normal: {normal}) on bank.body) with: \
+             move((i, 0, 0)) }}\n  finish (planar(normal: {normal}) on {on}) with: \
              material(base_colour: (0, 1, 0))\n}}\n"
         );
         let (env, _) = review(name, &src, "standard");
         let rows = env["advisories"].as_array().unwrap().iter();
         rows.filter(|a| a["code"] == "W-FINISH-EMPTY").cloned().collect::<Vec<_>>()
     };
-    assert_eq!(empty("some", "(1, 0, 0)"), Vec::<serde_json::Value>::new());
-    let none = empty("none", "(1, 0, 1)");
+    assert_eq!(empty("some", "(1, 0, 0)", "bank.body"), Vec::<serde_json::Value>::new());
+    let none = empty("none", "(1, 0, 1)", "bank.body");
     assert_eq!(none.len(), 1, "{none:?}");
     assert_eq!(
         none[0]["parts"],
         serde_json::json!(["bank__0__body", "bank__1__body", "bank__2__body"])
     );
     assert!(none[0]["msg"].as_str().unwrap().contains("region of 'bank__body'"), "{none:?}");
+    // a selector on the whole array is one finish for each part of each copy
+    let all = empty("all", "(1, 0, 1)", "bank");
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["parts"].as_array().unwrap().len(), 6, "{all:?}");
+    assert!(all[0]["msg"].as_str().unwrap().contains("region of 'bank'"), "{all:?}");
 }
 
 /// The material on the solid gives the weight, and a coat on its faces gives none.

@@ -82,7 +82,7 @@ use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{rest_part_worlds, Mesh};
+use crate::realize::Mesh;
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
@@ -150,7 +150,7 @@ impl Tier {
         match self {
             Tier::Off | Tier::Standard => 0,
             Tier::Animation => 250_000,
-            Tier::Mechanism => 400_000,
+            Tier::Mechanism => 1_600_000,
         }
     }
 }
@@ -164,11 +164,13 @@ pub struct Options {
     pub clash_ceiling: Option<u64>,
     /// The samples of one loop of a geometry channel, for `W-DETACH`.
     pub detach_samples: usize,
+    /// One `I-REACH` for each pair, and not one with their number.
+    pub list_reach: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8 }
+        Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8, list_reach: false }
     }
 }
 
@@ -219,6 +221,15 @@ pub struct Review {
     /// port declines to resolve. It excuses the `W-FINISH-*` codes on that
     /// asset and nothing else — the geometry codes read no finish.
     pub finish_errors: BTreeMap<String, String>,
+    /// The poses of `W-CLASH` that move two or more joints or params together, at the
+    /// `mechanism` tier. A clash between two of them has no row.
+    pub mixed_poses: usize,
+    /// The params with a range that move no joint, at the `mechanism` tier: each one had its
+    /// value in all poses.
+    pub not_moved: Vec<String>,
+    /// The pairs that overlap at rest, where the motion goes no deeper. `W-CLASH` measured them
+    /// against that overlap alone.
+    pub overlap_at_rest: Vec<[String; 2]>,
     /// `(finish subject, disjoint component count)` for every `planar` region
     /// finish that painted. The reference counts components over Blender
     /// POLYGONS and the port over welded triangles, so the number is reported
@@ -290,6 +301,15 @@ impl Review {
         });
         if !self.breaks.is_empty() {
             out["breaks"] = self.breaks.iter().map(crate::pieces::Broken::to_json).collect();
+        }
+        if self.mixed_poses > 0 {
+            out["mixed_poses"] = self.mixed_poses.into();
+        }
+        if !self.not_moved.is_empty() {
+            out["not_moved"] = self.not_moved.clone().into();
+        }
+        if !self.overlap_at_rest.is_empty() {
+            out["overlap_at_rest"] = serde_json::json!(self.overlap_at_rest);
         }
         if !self.masses.is_empty() {
             out["mass"] = self.mass_json();
@@ -370,31 +390,7 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
-/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
-pub(crate) fn rest_worlds(ir: &AssetIR) -> HashMap<String, crate::mat4::Mat4> {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            rail_turn: j.rail_turn,
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
-    let owner: HashMap<String, String> = ir
-        .parts
-        .iter()
-        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
-        .collect();
-    rest_part_worlds(&joints, &owner)
-}
+pub(crate) use crate::realize::{rest_worlds, vec3_or_zero};
 
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
@@ -531,14 +527,6 @@ fn has_no_object(geo: &serde_json::Value) -> bool {
         Some("Op" | "Smin" | "Bridge") => has_no_object(&geo["a"]) && has_no_object(&geo["b"]),
         _ => false,
     }
-}
-
-fn vec3_or_zero(v: &[f64]) -> Vec3 {
-    [
-        v.first().copied().unwrap_or(0.0),
-        v.get(1).copied().unwrap_or(0.0),
-        v.get(2).copied().unwrap_or(0.0),
-    ]
 }
 
 // ------------------------------------------------------------- SELF-CROSS --
@@ -2970,10 +2958,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
 
         for i in targets {
             let mesh = parts[i].mesh;
-            let copies = crate::finish::copy_of(parts[i].name, parts[i].geo, mesh, owner);
-            let each = crate::finish::planar_of_list(f, &copies, mesh);
-            let of_list = each.is_some();
-            let idxs = match each.map_or_else(|| resolve(mesh, &geos[i], kind, &selector), Ok) {
+            let idxs = match resolve(mesh, &geos[i], kind, &selector) {
                 Ok(v) => v,
                 Err(why) => {
                     errs.entry(parts[i].name.to_string()).or_insert(why);
@@ -2991,8 +2976,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
                 }
                 continue;
             }
-            // a list means the face of each copy, so more than one face is no surprise
-            if subkind == "planarplane" && !of_list {
+            if subkind == "planarplane" {
                 ambiguous = ambiguous.max(face_components(mesh, &idxs));
             }
             painted += idxs.len();
@@ -3009,7 +2993,7 @@ fn finish_rows(ir: &AssetIR, parts: &[Finished<'_>], marks_only: bool) -> Finish
         let named: Vec<String> = run.iter().map(|o| export_name(o)).collect();
         if named.len() > 1 {
             // a run of copies has the name of the array and the part, `bank__body`
-            sub = without_copy_index(&named[0]);
+            sub = without_copy_index(&sel["of"].as_str().map_or_else(|| named[0].clone(), export_name));
         }
         let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
@@ -3078,17 +3062,24 @@ fn without_copy_index(name: &str) -> String {
 /// verdict on the RUN of them, and not on a copy that has no such face. `owners` is on the last
 /// finish of the run. Two neighbours are of one run when they differ in the copy index of the
 /// owner only, and no owner comes two times (a second finish on the same faces starts again at
-/// the first copy). The material can differ: a `with:` list gives each copy its own entry.
+/// the first copy). The copies of a run differ in the direction too, and their selector then
+/// names the target of the finish in `of` (AF-235). The material can differ: a `with:` list gives each copy its own entry.
 fn authored_runs<'f>(finishes: &[&'f serde_json::Value]) -> Vec<(bool, Option<Vec<&'f str>>)> {
     let owner = |f: &'f serde_json::Value| f["target"][1].as_str();
+    let of = |f: &'f serde_json::Value| {
+        f["target"][2]["of"].as_str().map(|o| without_copy_index(&crate::finish::export_name(o)))
+    };
     let bare = |f: &'f serde_json::Value| {
         let own = crate::finish::export_name(owner(f).filter(|_| f["target"][0] == "region")?);
         let bare = without_copy_index(&own);
         (bare != own && f["target"][2]["kind"] != "provenance").then_some(bare)
     };
     let same = |a: &'f serde_json::Value, b: &'f serde_json::Value| {
-        bare(a).is_some_and(|n| Some(n) == bare(b))
-            && a["target"][2] == b["target"][2]
+        let one = match (of(a), of(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => bare(a).is_some_and(|n| Some(n) == bare(b)) && a["target"][2] == b["target"][2],
+        };
+        one
             && a["uv"] == b["uv"]
             && a["specificity"] == b["specificity"]
     };
@@ -3281,9 +3272,11 @@ pub fn review_with(
         let _t = crate::timings::span_labelled(crate::timings::Stage::Review, || "W-CLASH".into());
         if tier >= Tier::Mechanism {
             out.not_run.extend(clash::open_domains(ir));
+            out.not_moved = clash::held(ir);
         }
         match clash::plan(ir, m, ch, opts.clash_samples, tier) {
             Ok(plan) => {
+                out.mixed_poses = plan.mixed;
                 let ceiling = opts.clash_ceiling.unwrap_or(tier.clash_ceiling());
                 let mut swept = clash::sweep(ir, &locals, &plan, tier, ceiling, shapes);
                 // `W-LEAN` names the correction, so it goes before a clash of the rest pose.
@@ -3295,7 +3288,13 @@ pub fn review_with(
                 advisories.extend(leaning);
                 out.not_run.extend(left);
                 advisories.extend(swept.hits.iter().map(|c| clash::advisory(c, tier)));
+                let told = swept.hits.iter().map(|c| c.parts.clone()).chain(swept.refused.iter().cloned()).collect();
+                if let Some(more) = clash::reach(ir, &locals, &plan, &told, tier, ceiling, shapes) {
+                    advisories.extend(clash::reach_advisories(ir, &plan, &more.hits, opts.list_reach));
+                    out.not_run.extend(clash::refusal(more.refused, ceiling).map(|n| NotRun { code: "I-REACH".into(), ..n }));
+                }
                 out.clashes = swept.hits;
+                out.overlap_at_rest = swept.excused;
                 out.not_run.extend(clash::refusal(swept.refused, ceiling));
                 out.not_run.extend(clash::unbuilt(&swept.failed));
             }

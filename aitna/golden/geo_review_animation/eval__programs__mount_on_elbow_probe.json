@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "housing",
+        "pipe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "pipe",
+          "housing",
+          0.0296077
+        ]
+      ],
+      "parts": [
+        "housing",
+        "pipe"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "housing",
+    "pipe"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/mount_on_elbow_probe.aitna",
+  "shape": "mount_on_elbow_probe",
+  "tier": "animation"
+}

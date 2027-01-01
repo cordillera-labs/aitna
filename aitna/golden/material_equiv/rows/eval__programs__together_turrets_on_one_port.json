@@ -1,0 +1,8 @@
+{
+  "baked": "66ff6c15f6af20a1:6345fdc5b5be091615055cae7f116ec503e90826ab2edccdff352e3bfd3871a4",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "66ff6c15f6af20a1:6345fdc5b5be091615055cae7f116ec503e90826ab2edccdff352e3bfd3871a4",
+  "rel": "aitna/eval/programs/together_turrets_on_one_port.aitna"
+}

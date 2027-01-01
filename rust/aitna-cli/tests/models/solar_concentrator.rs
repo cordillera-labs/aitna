@@ -181,7 +181,7 @@ fn export(label: &str, params: &Value) -> Glb {
         .arg(source())
         .arg("-o")
         .arg(&out)
-        .args(["--texture-size", "256", "--params", &params.to_string()])
+        .args(["--max-texture-size", "256", "--params", &params.to_string()])
         .output()
         .expect("launch aitna");
     assert!(

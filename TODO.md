@@ -12,7 +12,8 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
+Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235). An
+incompatible change joins it until a release closes it.
 
 **In work, in the order of the landings:**
 
@@ -30,13 +31,30 @@ Release 0.3.0 closes IR 8. The next incompatible change of the wire opens IR 9.
 **Rules of the landings.** CI starts only on a PR to `main` that has no conflict. Merge main into a
 stacked branch after each landing. A golden or a baseline moves only with a reason in the PR.
 
+## 2026-12-31 — the poses that move all joints together (branch `fix/clash-sampling`)
+
+BUILT: independent steps, the end rows, and 64 samples (RESEARCH, "Steps that are multiples of one number do not fill a box"). Next, the
+strong form: sample for each PAIR of parts only the joints that move that pair. A cheap test of the boxes can read thousands of poses, and
+the meshes are measured only where the boxes meet. Measure the cost first. A pose with a driver param compiles the whole program: that is
+most of the time of `strike_craft`, and the samples of one compile (`perf/pose-samples`) can replace it.
+
+REPAIRS in our own examples, each one a true contact that the new poses show: the spreader of `harbor_crane` rises through the machine room
+with the trolley at the tower (0.5); the hook block of `tower_crane` rises into the jib (0.011); the front and rear thighs of `walker_bot`
+touch when both lean inward (0.0025); the tool of `parked_tool_arm` folds into the latch (0.015); the clapper of `brass_hand_bell` goes
+through the wall when it swings in both directions together (0.004); three cleats of `conveyor_curved` pass through the lips (0.008); lights 0
+and 1 of `banked_racetrack` stand on one spot, because `gap:` on a swept ribbon does not give its distance (AF-499). `escape_pod_hatch` turns the hatch with the bolts
+out (0.017): the machine never does that, so it needs an interlock and no other shape.
+
 ## 2026-12-31 — conformance in three speeds (branch `ci/daily-conformance`)
 
 BUILT: the fixed set of a pull request, `conformance-daily.yml`, `models.yml` and the block of a release (DECISIONS, "Conformance tests
 the kernels and not the models"). A full run with an empty store takes 2 h 50. The recorded times in
 `grammar_freeze/corpus_seconds.json` are those of our kernel; `corpus.py --record` writes new ones.
 
-## 2026-12-31 — the detail of an export (branch `feat/two-details`)
+**The focused set (branches `test/focused-set` and `test/small-language-programs`).** BUILT (DECISIONS, "The fixed set is small
+programs"). A repaired defect brings its small program with it. Four past differences still have none (DECISIONS, the list).
+
+## 2026-12-31 — the detail of an export (MERGED)
 
 [agent-plans/2026-12-31-export-quality.md](agent-plans/2026-12-31-export-quality.md) has the design. The kernel, the CLI, the
 Blender names and the export panel of the editor are built.
@@ -44,6 +62,10 @@ Blender names and the export panel of the editor are built.
 **Small and separate:** five parts of `orbital_dock` stand 8 mm off its hull at the rim: the four pylons and the horn. They sit on
 a frame, and `by:` is a hand-built frame or absent, so `I-SEAT-TANGENT` says nothing. Repair them the next time that somebody opens
 the file: `anchor root = planar(normal: (0, 0, -1)) on boom`, and `to: skin_chart at: (u, v)`. Check the turn of each pylon.
+
+NEXT, all RULED by the user on 2026-12-31, each a small branch: `--texture-size N` as an exact size, also for one material (`walnut=4096`) and up to 8192, with
+`--max-texture-size N` for the old meaning (`feat/texture-sizes`); `--texture-memory 64MB` as the budget of the whole model; the same options in the
+export panel of the editor.
 
 ## 2026-12-31 — the merge of an export (branch `feat/export-merge`)
 
@@ -84,7 +106,11 @@ of an option names no line.
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
 BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
-clips that play one after the other, then `poses`, the poses that the review tests.
+clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
+
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
+(`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
 
@@ -144,8 +170,10 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
   gap. The pins can only get fewer.
 - `grammar_freeze/generative_laws.py` holds the laws that need no second kernel: a motion of
   the operand is a motion of the result, the full range changes nothing, and pieces compose.
-- `aitna/fuzz_sorts.py` writes the current spelling, and the coverage list comes from
-  `vocab.py`, so a new word that no program uses is red.
+- `aitna/fuzz_sorts.py` writes the current spelling. `aitna/fuzz_coverage.py` reads each word,
+  option, clause and named choice from `vocab.py` and the parser, and one that no program uses is red.
+  `aitna/fuzz_forms.py` is the table of forms, and a new statement goes there.
+- A red nightly run opens one issue on `main`, and a green one closes it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
@@ -2177,7 +2205,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).

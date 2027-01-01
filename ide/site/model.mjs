@@ -65,7 +65,7 @@ const small = gzipSync(await io.writeBinary(doc), { level: 9 });
 writeFileSync(join(out, `${name}.glbz`), small);
 writeFileSync(join(out, `${name}.aitna`), source);
 // The pieces of each `break`, as `aitna export glb` writes them beside the model.
-const { buffer } = core.pieces_glb_with_overlays(source, `${name}.aitna`, "{}", "{}", "three", 1024);
+const { buffer } = core.pieces_glb_with_overlays(source, `${name}.aitna`, "{}", "{}", "three", '{"max": 1024}');
 if (buffer.byteLength) writeFileSync(join(out, `${name}.pieces.glbz`), gzipSync(new Uint8Array(buffer), { level: 9 }));
 writeFileSync(join(out, `${name}.json`), JSON.stringify({
   raw: raw.length, small: small.length, breaks: buffer.byteLength > 0,

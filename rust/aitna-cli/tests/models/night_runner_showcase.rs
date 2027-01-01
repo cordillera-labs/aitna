@@ -172,7 +172,7 @@ fn assert_glb_variant(label: &str, params: &str) -> (usize, usize) {
         .arg(source())
         .arg("--output")
         .arg(&output)
-        .args(["--target", "generic", "--json", "--texture-size", "256"]);
+        .args(["--target", "generic", "--json", "--max-texture-size", "256"]);
     if !params.is_empty() {
         command.args(["--params", params]);
     }

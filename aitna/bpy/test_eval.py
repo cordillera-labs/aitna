@@ -4929,6 +4929,23 @@ def test_charted_combinator_arg_shape_arity():
        [tuple(round(c, 6) for c in p) for p in got_range] == want_range,
        str(got_range))
 
+    # A length is a length on each face that has one: a step, and a range from the edge u = 0
+    # (AF-499). `quad(4, 1)` goes from x = -2, and the wall has the radius 2.
+    def row_of(host, call):
+        src = f"t = shape {{\n  let s: Surface = {host}\n  part row = {call} on s of {{ cube(0.02) }}\n}}"
+        return _stamped_centers(src, "row")
+
+    for call, want in [("linear(count: 3, gap: 1)", [-1, 0, 1]), ("linear(3, 1)", [-1, 0, 1]),
+                       ("linear(count: 3, gap: 1..3)", [-1, 0, 1]),
+                       ("linear(count: 3, offset: 0..2)", [-2, -1, 0]),
+                       ("grid(1, 3, 1)", [-1, 0, 1]),
+                       ("grid(rows: 1, cols: 3, gap: (0..2, 0))", [-2, -1, 0])]:
+        got = [round(p[0], 9) for p in row_of("quad(4, 1)", call)]
+        ok(f"charted {call}: each length is built", got == want, str(got))
+    wall = row_of("cylindrical on cyl(2, 6)", "linear(count: 4, gap: 0..3)")
+    arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
+    ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
@@ -4971,7 +4988,7 @@ def test_layout_overflow_lint():
 t = shape {
   part drum = cyl(0.5, 2)
   surface wall = cylindrical(axis: (0, 0, 1)) on drum
-  part studs = linear(count: 10, gap: (0.5, 0)) on wall of { cube(0.05) }
+  part studs = linear(count: 10, gap: 0.5) on wall of { cube(0.05) }
 }
 """
     ok("layout: a row wrapping a cylinder seam is silent (periodic u)",
@@ -5718,7 +5735,7 @@ def test_loft_sections():
     # corner has its arc on the other side
     tri, _ = sec("ngon(3, 1) |> round(0.1)")
     ok("loft sections: the setback is r·tan(turn / 2)",
-       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+       abs(math.dist(C.piece_point(tri[0], 1.0)[:2], (-math.sqrt(0.75), -0.5)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
     ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
     inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
              and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
@@ -6755,17 +6772,28 @@ def test_scatter_dist():
 
 
 def test_fuzz_audits():
-    # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
-    # accepts must appear in a VALID generated program (no generator↔checker drift — how
-    # the `shell` realizer hole hid); (2) every deliberately-defective program must be
+    # The fuzzer is a permanent guard, not just a manual tool: (1) every word, option, clause
+    # and named choice of the language must appear in a VALID generated program, or in
+    # `fuzz_coverage.EXCLUDED` with its reason; (2) every deliberately-defective program must be
     # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
     # seed counts keep it fast; both are pure-Python.
     from .. import fuzz as _fz
-    # 1100 seeds: the ~45% structured route dilutes the flat op-ladder and rare-in-valid
-    # ops (weld; faces/travel/connect branches) need the larger sample the tool defaults
-    # toward — reliable across runs at ~2.5s.
-    seen, missing = _fz.coverage(1100)
-    ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
+    seen, faults = _fz.coverage()
+    ok("fuzz: the programs use the whole language", not faults, "; ".join(faults))
+    from .. import fuzz_coverage as _fc
+    # a new word of each kind must make the audit red
+    row = _fc.vocab.SIGNATURES["cube"]
+    _fc.vocab.SIGNATURES["cube"] = row._replace(options=("sparkle",))
+    words, _fc.parser_words = _fc.parser_words, lambda: words() | {"twirl"}
+    try:
+        _, faults = _fc.audit(["a = shape {\n  part p = cube(1)\n}"])
+    finally:
+        _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
+    ok("fuzz: a new option and a new statement word are faults until a program has them",
+       {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
+    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    ok("fuzz: an exclusion of a word that a program uses is a fault",
+       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")

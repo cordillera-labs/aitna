@@ -11,6 +11,8 @@
 //! Gated by the FIPS 180-4 test vectors ([`tests`]) and, across the language
 //! boundary, by `grammar_freeze`'s IR envelope comparison against `_geo_hash`.
 
+use std::hash::{BuildHasherDefault, Hasher};
+
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -97,6 +99,37 @@ pub fn sha256_hex(text: &str) -> String {
     }
     out
 }
+
+/// A hasher for the short keys of the evaluator (names and f64 bits). The keys
+/// come from one program and the tables live for one compile, so the table needs
+/// speed and not a defence against chosen keys.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct QuickHasher(u64);
+
+impl Hasher for QuickHasher {
+    fn finish(&self) -> u64 {
+        self.0 ^ (self.0 >> 29)
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut w = [0u8; 8];
+            w[..chunk.len()].copy_from_slice(chunk);
+            self.write_u64(u64::from_le_bytes(w));
+        }
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u64(v.into());
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.write_u64(v as u64);
+    }
+    fn write_u64(&mut self, v: u64) {
+        let h = (self.0 ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 = h ^ (h >> 32);
+    }
+}
+
+pub(crate) type Quick = BuildHasherDefault<QuickHasher>;
 
 #[cfg(test)]
 mod tests {

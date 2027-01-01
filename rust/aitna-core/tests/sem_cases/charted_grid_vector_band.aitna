@@ -1,0 +1,3 @@
+s = shape {
+  part a = grid(rows: 2, cols: 3, spread: ((0.1, 0.9), 0.2)) on (quad(4, 1)) of { cube(0.05) }
+}

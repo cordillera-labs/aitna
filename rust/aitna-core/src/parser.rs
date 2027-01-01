@@ -240,6 +240,12 @@ impl ParseError {
         if let Some(span) = clip_fault(e.location, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::CLIP_SYNTAX.into() };
         }
+        if let Some((span, message)) = member_axis(e.location, toks, spans) {
+            return ParseError::Refused { span, message };
+        }
+        if let Some(span) = rangeset_fault(e.location, toks, spans) {
+            return ParseError::Refused { span, message: crate::vocab::RANGESET_SYNTAX.into() };
+        }
         if let Some(span) = cracks_missing(&e, toks, spans) {
             return ParseError::Refused { span, message: crate::vocab::BREAK_SYNTAX.into() };
         }
@@ -513,6 +519,50 @@ fn clip_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
         }
     }
     (at < toks.len() && !matches!(toks[line], Tok::Name("animate"))).then_some(span)
+}
+
+/// The failure is at the `.` of `animate left.shoulder`, or of an entry `left.shoulder` of a `rangeset`.
+fn member_axis(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<(Span, String)> {
+    let (Some(Tok::Op { op: Op::Dot, .. }), Some(Tok::Name(axis))) = (toks.get(at), toks.get(at + 1)) else {
+        return None;
+    };
+    let [.., before, Tok::Name(part)] = &toks[..at] else { return None };
+    let entry = matches!(before, Tok::Op { op: Op::LBrack | Op::Comma, .. }) && {
+        let line = toks[..at].iter().rposition(|t| matches!(t, Tok::Newline)).map_or(0, |i| i + 1);
+        let first = toks[line..at].iter().position(|t| matches!(t, Tok::Name("rangeset")));
+        first.is_some_and(|i| i == 0 || matches!(toks[line + i - 1], Tok::Op { op: Op::LBrace, .. }))
+    };
+    if !entry && !matches!(before, Tok::Name("animate")) {
+        return None;
+    }
+    let (start, end) = spans[at - 1];
+    Some((Span { start, end }, crate::vocab::axis_of_instance(part, axis)))
+}
+
+/// The failure is in a `rangeset` and between its entries, not in the expression of one: the span of
+/// the word.
+fn rangeset_fault(at: usize, toks: &[Tok], spans: &[(u32, u32)]) -> Option<Span> {
+    let head = (0..=at.min(toks.len().checked_sub(1)?)).rev().find(|&i| {
+        (i == 0 || matches!(toks[i - 1], Tok::Newline | Tok::Op { op: Op::LBrace, .. }))
+            && matches!(toks[i], Tok::Name(w) if w == "rangeset" || crate::vocab::RANGESET_WORDS.contains(&w))
+            && matches!(toks.get(i + 1), Some(Tok::Name(_)))
+    })?;
+    if toks[head..at.min(toks.len())].iter().any(|t| matches!(t, Tok::Newline)) {
+        return None;
+    }
+    if !matches!(toks[head], Tok::Name("rangeset")) {
+        let list = matches!(
+            toks.get(head + 2..head + 4),
+            Some([Tok::Op { op: Op::Eq, .. }, Tok::Op { op: Op::LBrack, .. }])
+        );
+        return list.then(|| Span { start: spans[head].0, end: spans[head].1 });
+    }
+    let before = &toks[at.saturating_sub(1)];
+    let inside = matches!(before, Tok::Op { op, .. } if !matches!(op, Op::Comma | Op::LBrack | Op::RBrack | Op::RParen))
+        && at > head + 3
+        || matches!(before, Tok::Name("over"));
+    let (start, end) = spans[head];
+    (!inside).then_some(Span { start, end })
 }
 
 /// The failure is in a statement that starts with `breakable`, or with a `break` that has no
@@ -809,6 +859,7 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<(u32, Misplaced)>) {
                 walk_dof_for_applied_value(d, hits);
             }
         }
+        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| walk_expr_for_applied_value(e, hits)),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
@@ -1502,7 +1553,24 @@ peg::parser! {
             / part_stmt() / anchor_stmt() / surface_stmt()
             / joint_stmt() / attach_stmt() / finish_stmt() / break_stmt() / relief_stmt() / emit_stmt()
 
-        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:shape_stmt() { vec![s] }
+        rule shape_item() -> Vec<Stmt> = clip_stmt() / s:(rangeset_stmt() / shape_stmt()) { vec![s] }
+
+        // `rangeset` is no reserved word.
+        rule rangeset_stmt() -> Stmt =
+            lo:position!() kw("rangeset") name:name_t() op(Op::Eq) op(Op::LBrack)
+            axes:(rangeset_axis() ++ op(Op::Comma)) op(Op::Comma)? op(Op::RBrack) hi:position!() {
+                StmtKind::Rangeset { name: name.to_string(), axes }.spanned(span_of(spans, lo, hi))
+            }
+
+        rule rangeset_axis() -> crate::ast::RangesetAxis =
+            at:position!() name:name_t() end:rangeset_end()? {
+                let (over, value) = end.unwrap_or_default();
+                crate::ast::RangesetAxis { name: name.to_string(), at: span_of(spans, at, at + 1).start, over, value }
+            }
+
+        rule rangeset_end() -> (Option<Expr>, Option<Expr>) =
+            kw("over") e:range() { (Some(e), None) }
+            / op(Op::Eq) e:expr() { (None, Some(e)) }
 
         // `clip` is no reserved word. Its lines are statements of the body (`ast::Clip`).
         rule clip_stmt() -> Vec<Stmt> =

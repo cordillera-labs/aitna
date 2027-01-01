@@ -5,6 +5,7 @@
 //! deliberately close to the reference so a later structural-equivalence oracle
 //! can canonicalize both to the same S-expression.
 
+use std::path::Path;
 use crate::token::Span;
 use std::cell::Cell;
 
@@ -224,6 +225,35 @@ impl PartialEq for Clip {
     }
 }
 
+/// One entry of a `rangeset`: `NAME`, `NAME over lo..hi` or `NAME = value`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RangesetAxis {
+    /// A joint, a param or a DOF, as in `animate`.
+    pub name: String,
+    /// The byte where the entry starts. As the span of a statement, it is not in the JSON and no
+    /// part of equality.
+    #[serde(skip)]
+    pub at: u32,
+    pub over: Option<Expr>,
+    /// The axis is held here.
+    pub value: Option<Expr>,
+}
+
+impl PartialEq for RangesetAxis {
+    fn eq(&self, other: &RangesetAxis) -> bool {
+        (&self.name, &self.over, &self.value) == (&other.name, &other.over, &other.value)
+    }
+}
+
+impl RangesetAxis {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.over.iter().chain(&self.value)
+    }
+    pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        self.over.iter_mut().chain(&mut self.value)
+    }
+}
+
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
@@ -314,6 +344,11 @@ pub enum StmtKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clip: Option<Clip>,
     },
+    /// `rangeset NAME = [axis, …]`: the axes take each value of their ranges in each combination.
+    Rangeset {
+        name: String,
+        axes: Vec<RangesetAxis>,
+    },
     Import {
         path: String,
         alias: Option<String>,
@@ -375,6 +410,7 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
                 crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
             }}
         }
+        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Import { .. } => {}
@@ -412,4 +448,49 @@ pub fn text_of(e: &Expr) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /
+/// `render.py::main_shape`): the shape `want` names, else the shape named like
+/// the file stem, else the LAST shape declared.
+pub fn pick_shape<'a>(
+    program: &'a [Stmt],
+    path: &str,
+    want: Option<&str>,
+) -> Result<(&'a str, &'a [Stmt]), String> {
+    let shapes: Vec<(&str, &[Stmt])> = program
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    if shapes.is_empty() {
+        return Err("no shape in file".into());
+    }
+    if let Some(w) = want.filter(|w| !w.is_empty()) {
+        return shapes
+            .iter()
+            .find(|(n, _)| *n == w)
+            .copied()
+            .ok_or_else(|| format!("shape '{w}' not in file"));
+    }
+    let stem = Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string());
+    Ok(shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .copied()
+        .unwrap_or_else(|| *shapes.last().expect("a non-empty shape list")))
+}
+
+/// The names of the parts that a shape body declares.
+pub(crate) fn part_names(body: &[Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
 }

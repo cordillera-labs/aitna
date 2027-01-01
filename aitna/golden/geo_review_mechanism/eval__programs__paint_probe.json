@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cap",
+    "foot",
+    "plate",
+    "tank",
+    "tile"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/paint_probe.aitna",
+  "shape": "paint_probe",
+  "tier": "mechanism"
+}

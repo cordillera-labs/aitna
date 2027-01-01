@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "drum",
+    "knobs",
+    "lights",
+    "lip"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/row_on_ribbon_probe.aitna",
+  "shape": "row_on_ribbon_probe",
+  "tier": "mechanism"
+}

@@ -1,0 +1,7 @@
+# Tapered arms on a ring blend into a trunk: a blend of a weld with a fillet, whose pieces are blends too.
+coral_arms_probe = shape {
+  let stalk: Solid = cone(0.09, 0.4, 0.05)
+  let arm: Solid = smoothmin(stalk, cone(0.06, 0.25, 0.035) |> roty(0.6) |> move((0.08, 0, 0.2)), k: 0.1)
+  let arms: Solid = weld(place(ring(count: 2, radius: 0.16, at: (0, 0, 0.2))) of { arm }, fillet: 0.1)
+  part coral = smoothmin(cone(0.14, 0.5, 0.08), arms, k: 0.1)
+}

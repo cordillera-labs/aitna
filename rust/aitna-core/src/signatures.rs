@@ -427,6 +427,28 @@ pub(crate) fn vector_args<'a>(
 }
 
 /// A value of `sort` in a message (`vocab.sort_noun`).
+/// The E-SORT text for `length` of a value that is no path (`vocab.length_error`).
+pub(crate) fn length_error(sort: &str, is_list: bool) -> String {
+    if is_list {
+        return "`length` is the arc length of ONE path, and it does not count the items of a list".into();
+    }
+    match sort {
+        "Group" => "`length` is the arc length of ONE path, and this is a group. For one edge of a solid, name \
+                    its two faces: `length((∂ top) ∩ (∂ front))`"
+            .into(),
+        "Solid" | "Surface" => {
+            let rim = if sort == "Surface" { " its rim, `length(∂ s)`, or" } else { "" };
+            format!(
+                "`length` is the arc length of a path, and this is {}. Measure{rim} one edge of a solid: \
+                 `length((∂ top) ∩ (∂ front))`",
+                sort_noun(sort)
+            )
+        }
+        "Axis" => "`length` is the arc length of a path, and an axis has no ends. Write `length(path(a))`".into(),
+        _ => format!("`length` is the arc length of a path, and this is {}", sort_noun(sort)),
+    }
+}
+
 pub(crate) fn sort_noun(sort: &str) -> String {
     if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
 }
@@ -779,6 +801,63 @@ pub(crate) fn along_error(named: &[(String, Expr)], along: bool, on: bool) -> Op
         "`up:` gives the whole turn of a copy about the path, so `roll:` beside it has no meaning. \
          Use one of them"
             .into()
+    })
+}
+
+/// The (name, value) pairs of the spacing arguments of a `linear` or a `grid`
+/// (`vocab.spacing_args`), in the order that the builds read them. A step with no name has the
+/// name of its place.
+pub(crate) fn spacing_args<'a>(head: &str, pos: &'a [Expr], named: &'a [(String, Expr)]) -> Vec<(&'static str, &'a Expr)> {
+    let (names, slot): (&[&'static str], usize) = match head {
+        "linear" => (&["offset", "gap", "spread"], 1),
+        "grid" => (&["gap", "spread"], 2),
+        _ => return Vec::new(),
+    };
+    let placed = pos.get(slot).map(|e| (names[0], e));
+    let by_name = |k: &&'static str| named.iter().find(|(n, _)| n == k).map(|(_, e)| (*k, e));
+    placed.into_iter().chain(names.iter().filter_map(by_name)).collect()
+}
+
+/// The form of a spacing argument, for [`spacing_error`].
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Spacing {
+    /// `a..b`
+    Range,
+    /// `(a, b)`
+    Vector,
+    /// a vector with a vector in it
+    Nested,
+    /// a vector with a range in it
+    Ranges,
+    Other,
+}
+
+/// The E-ARG text for the spacing of a `linear` or a `grid` (`vocab.spacing_error`). `on`: it
+/// lies on a face.
+pub(crate) fn spacing_error(head: &str, on: bool, given: &[(&str, Spacing)]) -> Option<String> {
+    if let (true, [(a, _), (b, _), ..]) = (on, given) {
+        let both = if a == b { format!("`{a}:` two times") } else { format!("`{a}:` and `{b}:`") };
+        return Some(format!("a `{head}` on a face has one spacing, and this one has {both}. Keep one of them"));
+    }
+    let (k, form) = *given.first()?;
+    Some(match (head, on, form) {
+        ("linear", true, Spacing::Vector) => format!(
+            "a row on a face has one step, so its `{k}:` takes no vector. Write the step alone, \
+             `{k}: 0.2`, or the band that the row fills, `{k}: 0.1..0.9`. `at: (u, v)` moves the \
+             row off the middle"
+        ),
+        ("grid", false, Spacing::Range | Spacing::Ranges) => format!(
+            "a range fills a face, and a `grid` in free space has none. Write the two steps: \
+             `{k}: (0.1, 0.2)`"
+        ),
+        ("grid", true, Spacing::Range) => format!(
+            "a `grid` has two directions, so its `{k}:` takes a range for each: \
+             `{k}: (0.1..0.9, 0.2..0.8)`"
+        ),
+        ("grid", _, Spacing::Nested) => {
+            format!("the band of one direction is a range `a..b`: `{k}: (0.1..0.9, 0.2..0.8)`")
+        }
+        _ => return None,
     })
 }
 
