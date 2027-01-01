@@ -551,7 +551,7 @@ fn loadout_builds(args: &Args, path: &Path) -> Result<Vec<(String, String)>, Str
     let own = aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")).map_err(|e| format!("--params: {e}"))?;
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let found = aitna_core::picks::loadouts(&src, &path.to_string_lossy(), None, Some(base_dir), &Default::default())?;
+    let found = aitna_core::compile::loadouts(&src, &path.to_string_lossy(), None, Some(base_dir), &Default::default())?;
     let default = ("default".to_string(), Default::default());
     let all: Vec<_> = std::iter::once(default).chain(found.into_iter().map(|l| (l.name, l.values))).collect();
     let names: Vec<&str> = all.iter().map(|l| l.0.as_str()).collect();

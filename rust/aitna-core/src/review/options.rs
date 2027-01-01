@@ -176,7 +176,7 @@ impl<'a> Target<'a> {
         let options = picks::other_options(self.src, self.path, self.shape, &values);
         let mut others: Vec<Other> = options.into_iter().map(|(param, option)| Other::Option { param, option }).collect();
         if values.is_empty() {
-            let all = picks::loadouts(self.src, self.path, self.shape, self.base_dir, self.resolver);
+            let all = crate::compile::loadouts(self.src, self.path, self.shape, self.base_dir, self.resolver);
             others.extend(all.unwrap_or_default().into_iter().map(Other::Loadout));
         }
         (values, others)
