@@ -25,6 +25,7 @@
 
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
+mod advisory;
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
@@ -36,6 +37,7 @@ pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
+mod clock;
 pub mod compile;
 pub mod csg;
 mod csg_store;

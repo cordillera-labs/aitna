@@ -69,6 +69,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+pub use crate::advisory::{rail_scale_advisories, Advisory};
+use crate::advisory::obj_name;
 use crate::ast::Stmt;
 use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
@@ -158,31 +160,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options { clash_samples: ClashSamples::default(), clash_ceiling: None, detach_samples: 8, list_reach: false }
-    }
-}
-
-/// One advisory. `parts` is the advisory's SUBJECT set, which is what the
-/// differential grades; `msg` is prose for an author and is not graded.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Advisory {
-    pub code: String,
-    pub parts: Vec<String>,
-    pub msg: String,
-}
-
-impl Advisory {
-    /// The stage that produced the finding. A code names a defect and its severity
-    /// only (DECISIONS, "A diagnostic code names a DEFECT CLASS"): `W-DETACH` and
-    /// `I-CARRY` come from the checker (`check`) and from this review (`review`).
-    /// `E-DROP` reports a part that the build refused.
-    pub fn stage(&self) -> &'static str {
-        if self.code == "E-DROP" { "build" } else { "review" }
-    }
-
-    fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "code": self.code, "stage": self.stage(), "parts": self.parts, "msg": self.msg,
-        })
     }
 }
 
@@ -368,12 +345,6 @@ fn masses(
         .collect();
     let filled = crate::finish::apply_finishes(&ins, &fills, None);
     parts.iter().zip(&filled).map(|((n, m), f)| (n.clone(), crate::mass::body(m, &f.density))).collect()
-}
-
-/// The reference's object name for an IR part id — `render.build` flattens the
-/// namespace separator (`realize_parts` in `aitna-cli` makes the same map).
-fn obj_name(id: &str) -> String {
-    id.replace("::", "__")
 }
 
 pub(crate) use crate::realize::{rest_worlds, vec3_or_zero};
@@ -1450,27 +1421,6 @@ fn cut_miss_advisory(part: &str, (missed, asked): (usize, usize)) -> Advisory {
 }
 
 // ----------------------------------------------------------- W-RAIL-SCALE --
-
-/// `W-RAIL-SCALE` — a pose scales a `travel` rail that bends by different factors, so the
-/// carriage is right at the rest pose alone. The reference is
-/// `render.py::rail_scale_advisories`. An export of a clip gives the same row.
-pub fn rail_scale_advisories(ir: &AssetIR) -> Vec<Advisory> {
-    ir.joints
-        .iter()
-        .filter(|j| j.rail_uneven)
-        .map(|j| Advisory {
-            code: "W-RAIL-SCALE".into(),
-            parts: j.part.iter().map(|p| obj_name(p)).collect(),
-            msg: format!(
-                "joint '{}': an uneven scale stretches its rail, so what rides it has the right \
-                 shape and place at the rest pose only. Keep the rail even: scale the shape by \
-                 one factor, as in `|> scale(2)`. For an uneven size, scale the profile inside \
-                 the shape, as in `sweep(disc(0.02) |> scale((1, 2, 1))) along rail`",
-                j.id
-            ),
-        })
-        .collect()
-}
 
 // ----------------------------------------------------------- W-LOFT-CROSS --
 
