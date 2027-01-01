@@ -959,13 +959,21 @@ the upper end.
     `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
     `F(T) = (s₀ + s₁)·T` otherwise, which is `|s₁² − s₀²|/√a`.
 
-- `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
-  `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
+- `Cubic`, and an `Arc` that is an ellipse: no closed form. COMPOSITE GAUSS-LEGENDRE, 5
+  nodes per panel over `K` equal panels of `[0, T]`, with `K = 24` for a `Cubic` and `K = 48`
+  for an ellipse, and a panel is split where its value is not good enough (below).
   Panel `j ∈ [0, K)` has half-width `h = T/(2·K)` and centre
   `m_j = T·(2j+1)/(2·K)`; the term at node `ξ_i` with weight `w_i` is
-  `h · w_i · |p′(m_j + h·ξ_i)|`. The `5·K` terms are summed in PANEL-MAJOR,
-  node order by a compensated sum (`sum()` in Python 3.12+,
-  `pathmath::neumaier_sum` in Rust).
+  `h · w_i · |p′(m_j + h·ξ_i)|`. The terms are summed in the order of the curve
+  by a compensated sum (`sum()` in Python 3.12+, `aitna_measure::norm::sum` in Rust).
+
+  The error is below `1e-12` of the length. Let `Q` be the sum of the `5·K` terms. The two
+  halves of a panel have the half-width `h/2` and the centres `m − h/2` and `m + h/2`. When
+  the sum of the 10 terms of the halves differs from the sum of the 5 terms of the panel by
+  more than `1e-12 · Q / K`, the two halves take the place of the panel, and each one gets the
+  same test. A panel is halved 40 times at most. Else the panel keeps its own 5 terms, so a
+  smooth curve has the value of the plain rule bit for bit. A turn where the speed is 0 or
+  almost 0 needs about 20 halvings.
 
   The 5-node rule on `[−1, 1]` is DERIVED, never transcribed — every constant is
   a closed form over integer literals and `sqrt`, and IEEE-754 `sqrt` is
@@ -979,10 +987,9 @@ the upper end.
   weights = (w_outer, w_inner, w_mid, w_inner, w_outer)
   ```
 
-  `K = 24` is measured, not guessed. Over the 107 distinct cubic pieces the
-  corpus evaluates, against the same rule at 1024 panels, the worst RELATIVE
-  error is 3.5e-12. The sweep: `K = 8` → 2.2e-8, `12` → 2.9e-10, `16` → 5.2e-11,
-  `24` → 3.5e-12, `32` → 2.4e-13.
+  The plain rule alone is not enough. Over the 107 distinct cubic pieces of the corpus of
+  2026-08 its worst RELATIVE error was 3.5e-12, but it is 2.2e-6 at a turn of a `catmull` with
+  almost no speed, and 1.1e-7 on an ellipse with an aspect of 30 (against `mpmath`, 30 digits).
 
 **Arc-length inversion inside one piece.** Given `s ∈ [0, L]`, the parameter `t`
 with `F(pc, t) = s`. A `Line` and a circle travel at constant speed, so `t = s/L`
@@ -1011,6 +1018,23 @@ converged point a fixed point of the iteration, so running out the step count
 costs nothing. A NaN candidate still fails the test and bisects. Measured over
 the same 107 cubics: the residual reaches the quadrature floor by 6 steps and
 does not move after it.
+
+**`length(P)`.** The arc length of the path `P`, a `Distance`: the sum of the lengths of its
+pieces in the read frame, as in "`@ t` over a whole piece list" below. It is an INEXACT number
+(§7), also when the exact value is a whole number. It reads no mesh, so no quality and no
+resolution changes it. A closed path gives the whole way round.
+
+- The rim of a flat shape is a path: `length(∂ quad(2, 1)) = 6`. The rim of an `annulus` is
+  two circles ⇒ E-SORT.
+- An edge of a solid is a path (§10). Its length is defined where the form of the solid gives it
+  with no mesh: `∂ F` and `(∂ F) ∩ (∂ G)` for two flat faces of a `cube` or a `box`, and `∂ F`
+  for an end of a `cyl` or a `cone`, each one also after a transform. A part of an edge,
+  `edge @ a..b`, has `|b − a|` of the whole. Each other edge ⇒ E-CAP. Two faces that do not
+  meet ⇒ E-CAP.
+- A `Group` of paths (`edges(s)`), a list, a `Surface`, a `Solid`, an `Axis` or a number ⇒ E-SORT.
+
+Implementations: `chart.path_or_edge_length`, `edges::path_or_edge_length`, over the crate
+`aitna-measure`, which knows no part and no IR.
 
 **The carried transform.** Pieces are LOCAL to the value; the transform above
 them stays an `Xf` wrapper, and the reader composes it

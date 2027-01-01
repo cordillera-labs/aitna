@@ -284,6 +284,16 @@ def panels(r):
 
 
 @form
+def measured(r):
+    """A bar that is as long as a path, an edge of a box, or a part of the edge."""
+    line = turn(r, [S.open_path(r), S.closed_path(r), "((∂ msr_top) ∩ (∂ msr_side)) @ 0.2..0.7", "(∂ msr_top) ∩ (∂ msr_side)",
+                    f"{S.open_path(r)} |> scale((1, {S.lit(r, 0.5, 2)}, 1))"])
+    return [], ["let msr_h: Solid = box((0, 0, 0), (0.5, 0.7, 0.2))",
+                "surface msr_top = planar(normal: (0, 0, 1)) on msr_h", "surface msr_side = planar(normal: (0, 1, 0)) on msr_h",
+                f"part msr_a = cube(({r.choice(['', '0.5 * '])}length({line}), 0.05, 0.05)) |> {_far(r)}"]
+
+
+@form
 def pieces(r):
     """A solid in pieces, as geometry and as a `break`."""
     cells = turn(r, [f"dist: grid, nx: {r.randint(1, 3)}, ny: 2, nz: {r.randint(1, 2)}", f"nx: 2, ny: {r.randint(1, 3)}",

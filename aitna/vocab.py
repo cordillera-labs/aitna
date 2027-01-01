@@ -302,6 +302,7 @@ SIGNATURES = {
     "then": _sig("_ _", form="two curves: `then(a, b)`"),
     # numbers
     **{h: _sig("_", form=f"one number: `{h}(x)`") for h in MATH1},
+    "length": _sig("_", form="ONE path: `length(p)`"),
     "atan2": _sig("_ _", form="two numbers: `atan2(y, x)`"),
     "mod": _sig("_ _", form="two numbers: `mod(x, n)`"),
     "min": _sig("_ _ *", form="two or more numbers: `min(a, b)`"),
@@ -320,7 +321,7 @@ KEEPS_THE_MESH = frozenset(
      "boundary", "group", "bounds", "double_sided",
      "ring", "radial", "linear", "grid", "map", "place", "chain", "scatter", "connect",
      "material", "texture", "pattern", "mix", "smoothstep", "clamp", "remap",
-     "bezier", "steps", "stops", "reverse", "then", "atan2", "mod", "min", "max", "hash", "rand"}
+     "bezier", "steps", "stops", "reverse", "then", "length", "atan2", "mod", "min", "max", "hash", "rand"}
     | set(MATH1))
 # These set the number of the parts, on each head.
 TOPOLOGY_ARGS = frozenset({"count", "sides", "rows", "cols", "density", "seed"})
@@ -536,6 +537,40 @@ _FAMILIES = {
     "Solid": "shape solid", "Surface": "shape", "Path": "shape",
     "Material": "paint", "Texture": "paint",
 }
+
+
+def length_error(sort, is_list=False):
+    """The E-SORT text for `length` of a value that is no path (Rust twin:
+    `signatures.rs::length_error`)."""
+    if is_list:
+        return "`length` is the arc length of ONE path, and it does not count the items of a list"
+    if sort == "Group":
+        return ("`length` is the arc length of ONE path, and this is a group. For one edge of a solid, name "
+                "its two faces: `length((∂ top) ∩ (∂ front))`")
+    if sort in ("Solid", "Surface"):
+        rim = " its rim, `length(∂ s)`, or" if sort == "Surface" else ""
+        return (f"`length` is the arc length of a path, and this is {sort_noun(sort)}. Measure{rim} one edge "
+                f"of a solid: `length((∂ top) ∩ (∂ front))`")
+    if sort == "Axis":
+        return "`length` is the arc length of a path, and an axis has no ends. Write `length(path(a))`"
+    return f"`length` is the arc length of a path, and this is {sort_noun(sort)}"
+
+
+# An edge of a solid that `length` cannot measure (Rust twin: `chart.rs::edge_length`).
+LENGTH_NO_EDGE = "E-CAP: `length` found no edge: the two faces do not meet"
+LENGTH_UNKNOWN = ("E-CAP: `length` knows the edges of a box, and the rims of a `cyl` or a `cone`. This edge is "
+                  "another one, so its length is not known before the solid is built. Bind the path that makes "
+                  "the edge, `let rim: Path = …`, and use it for the solid and for `length(rim)`")
+
+
+LENGTH_RING = ("E-SORT: `length` is the arc length of ONE path, and the rim of an `annulus` is two circles. "
+               "Measure one of them: `length(circle(r))`")
+
+
+def length_many(n):
+    """The E-SORT text for `length` of `n` edges."""
+    return (f"E-SORT: `length` is the arc length of ONE path, and these are {n}. For one edge of a solid, "
+            f"name its two faces: `length((∂ top) ∩ (∂ front))`")
 
 
 def sort_noun(sort):
@@ -866,6 +901,7 @@ NAME_ALIASES = {
     "torus": "`sweep(disc(r)) along (circle(R))`",
     "subtract": _MINUS, "minus": _MINUS, "sub": _MINUS,
     "add": _PLUS, "combine": _PLUS, "intersection": _BOTH,
+    "arc_length": "`length`", "arclength": "`length`", "len": "`length`",
     "breakable": "`break a with: fracture(count: 8)`", "shatter": "`fracture`",
 }
 
