@@ -23,7 +23,7 @@ shipped is the commit each `STATUS` names, and the ongoing work is in `TODO.md`.
 
 **Round-1 tally:** DONE — AF-2, AF-4, AF-5, AF-6, AF-9, AF-10. PARTIAL — AF-1
 (documented, not fixed). TRIAGED but not fixed, with its proposed fix rejected —
-AF-3. Still untriaged — AF-7, AF-8, AF-11.
+AF-3. DONE later — AF-8. Still untriaged — AF-7, AF-11.
 
 **Provenance of this round.** One asset, one session (2026-07-22): the Reroute
 wall-mounted pusher — 14 parts, a 5-stage telescope on chained slide joints,
@@ -364,8 +364,10 @@ in that session's scratchpad for the exact drift.
 
 **Kind:** tooling gap · the single most-repeated question when authoring with charts
 
-**STATUS — OPEN (2026-07-23).** Same as AF-7: `tools/author/measure.py` is committed
-and in use; `aitna measure` has not been decided.
+**STATUS — DONE (2026-12-31).** `aitna measure FILE [--part NAME] [--params JSON] [--json]` prints the box of
+each part in the world, the joint that moves it, the part that it sits on, and the point and the normal of each
+seat. It measures at a pose. `tools/author/measure.py` is gone, and the command gives the same boxes as that script. Two steps
+follow: the closest points of two parts (`--from A --to B`), and the seats inside an instance (`TECH_DEBT.md`).
 
 `attach X to:(planar on H normal:n) at:(u,v)` is the right primitive and I used it
 everywhere. But the follow-up question — *where is X now, in world coordinates?* —

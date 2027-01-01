@@ -29,7 +29,7 @@
 //! [`Mesh::signed_volume`]: crate::mesh::Mesh::signed_volume
 
 use crate::csg_store;
-use crate::fn_memo::Quick;
+use crate::hash::Quick;
 use crate::mat4::{Mat4, Vec3};
 use crate::mesh::{Mesh, Sides};
 use manifold_rust::manifold::Manifold;
@@ -1259,7 +1259,7 @@ fn planar_boolean_in(
         Vec2::new(quantize1(dot3(d, u)), quantize1(dot3(d, v)))
     };
     let contours = |m: &Mesh| -> Vec<Vec<Vec2>> {
-        crate::realize::boundary_loops_of(m)
+        crate::mesh::boundary_loops(m)
             .into_iter()
             .map(|l| l.iter().map(|&i| to2d(m.pos[i])).collect())
             .collect()

@@ -1323,3 +1323,31 @@ they change the bytes of the files.
 the user must see it first.
 
 **Trigger.** The time of an export with textures is still a complaint after `texeval`.
+
+## The bake of an export on more than one worker of the browser (parked 2026-12-31)
+
+A browser gives a wasm module one core, so a long bake takes one core. A trial cut each raster into bands of rows, and 2 to 4
+workers baked them. The page held the queue, and a worker that failed gave its band back. The file had the same bytes for each number of workers.
+
+Whole export in headless Chromium on 4 cores, with the peak memory of the page:
+
+| workers | `bombe_chest` | `inlaid_table` | `night_runner` |
+|---|---|---|---|
+| 1 | 32.9 s, 976 MB | 31.9 s, 1918 MB | 10.6 s, 1559 MB |
+| 2 | 21.5 s, 1318 MB | 26.9 s, 2500 MB | 9.9 s, 2062 MB |
+| 3 | 18.1 s, 1453 MB | 26.4 s, 2826 MB | 10.0 s, 2264 MB |
+| 4 | 17.9 s, 1576 MB | 26.9 s, 3211 MB | 10.2 s, 2441 MB |
+
+**Why not now.** Only the chest gains 1.8 times. Each worker must compile and realize the whole model first, and one worker fills the borders, encodes
+and writes. The software drawing of the page took about one of the four cores, so a machine with a graphics card can gain more; nobody measured one.
+
+**Trigger:** the bake on one core is as fast as it gets, and a long bake still takes over 15 s.
+
+## A texture detail that knows what the eye can see (2026-12-31)
+
+`--texture-detail high` gives `glass_paperweight` a file of 9.4 MB, and 2.3 MB at `standard`. The picture is the same: the pattern is black felt
+under glass. The loss of `raster_budget.rs` compares the values of the pattern, and it does not know the light, the glass or how dark a colour is.
+
+**Why not now.** One model shows it, and only at `high`. A rule for dark colours could take detail from a dark wood that a viewer looks at. AF-493 has the cause and a proposed fix.
+
+**Trigger.** A second model whose file grows two times or more for a picture with no visible change.

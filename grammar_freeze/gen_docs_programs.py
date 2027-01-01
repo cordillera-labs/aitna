@@ -33,6 +33,8 @@ def programs() -> dict[str, str]:
 
 def stale() -> list[str]:
     """Each copy that is absent, that differs from its page, or whose page is gone."""
+    if not os.path.isdir(os.path.join(REPO, PAGES)):
+        return [f"{PAGES} is not here, and it is the source of {OUT}/together_*. A sandbox takes it from `giwri.toml`"]
     want = programs()
     have = {os.path.relpath(p, REPO) for p in glob.glob(os.path.join(REPO, OUT, "together_*.aitna"))}
     bad = [f"{rel} has no page in {PAGES}" for rel in sorted(have - set(want))]

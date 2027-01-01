@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "arm",
+    "base"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/held_ease_probe.aitna",
+  "shape": "held_ease_probe",
+  "tier": "animation"
+}

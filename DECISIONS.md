@@ -7063,7 +7063,7 @@ of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the referen
 program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
 differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
 `break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
-`solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
+The eight gates
 took 186 s on 4 cores on that day, and 950 s before.
 
 ### The fixed set is small programs, each aimed at one thing (RULED 2026-12-31)
@@ -7074,11 +7074,16 @@ a specific feature and are typically quite minimal. So they are actually a much 
 real test model could be potentially even more focused and small."
 
 So the eval programs stay. The measure showed where the cost was: 24 of 334 programs took 241 of 411 core-seconds, and the programs
-that repeat others took 17. Fifteen of the slow ones moved to the daily run, and small programs reach the same code:
+that repeat others took 17. The slow ones moved to the daily run in two steps, and small programs reach the same code. The 24 alone
+reached 1879 lines of `aitna-core`. About 280 of them have no small program now, and 80 of these are patterns, which the cases of
+`texture_equiv.py` compare one by one:
 
 - `soft_chain_probe`, `soft_offset_probe`, `soft_shrink_probe`, `soft_weld_probe`, `baked_paint_probe` and `mark_row_probe` replace them.
   Two past changes of the kernels moved only slow programs: one function for a tree of blends (#133), and marks of any flat shape.
   Both move the new programs, which was the condition for the change.
+- Twelve programs hold what nine models showed of the language: `clock_through_fn_probe`, `clock_in_nested_paint_probe`,
+  `held_ease_probe`, `port_on_moving_part_probe`, `hung_from_curve_probe`, `tram_on_bend_probe`, `chain_on_clock_probe`,
+  `two_kinds_on_a_ring_probe`, `row_on_ribbon_probe`, `turn_about_own_middle_probe`, `mount_on_elbow_probe` and `coral_arms_probe`.
 - `together_*` is the first program of each page of `docs/language/together`. The PAGE is the source (`gen_docs_programs.py`), so
   an interaction that the docs promise is one that both kernels agree on. The first run found a fault of the reference (AF-497), and
   a small program for a fault that only `sensor_tower` showed: Blender's exact solver drops faces, here where a cutter ends flush.
@@ -7088,9 +7093,9 @@ that repeat others took 17. Fifteen of the slow ones moved to the daily run, and
 - `rust/aitna-core/tests/small_programs.rs` has numbers that geometry gives and no build, because a comparison of two kernels is
   blind to a defect that both have.
 
-What it does not give is much time: the eight gates take 186 s on 4 cores, and with the set before they took 204 s, one run after
-the other on the same machine. The recorded seconds of a program are no share of that time. Most of what is left is the start and
-the reference side of each program, so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
+The time went down less than the recorded seconds promise. On one machine with 4 cores the eight gates took 204 s with the set before,
+186 s after the first step, and 142 s after the second. Most of what is left is the start and the reference side of each program,
+so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
 
 A new program shows ONE thing, and its first line says what. Measure its time: a small program is not always a fast one. The first
 `baked_paint_probe` took 30 s, because the comparison calculates each texel of a noise in Python, and it takes 2 s with a `wave`.
@@ -7197,8 +7202,8 @@ no release, so there is no alias. The design and the measurements are in
 
 - **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
   default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
-- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
-  be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
+  `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
 - **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
   the two together are an error.
@@ -7304,3 +7309,15 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
 - **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
   limit below a boolean, and AF-495 has the rest.
+
+## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
+
+`aitna measure` prints where each part is (AF-8). Its boxes come from the mesh at the detail `standard`, at rest or at the
+values of `--params`, and the output says so. A program cannot read them: the size of a shape in the language is `bounds(s)` and
+`length(…)`, which are exact and depend on no mesh. The place of a seat comes from the compiler, so it is exact.
+
+`--params` takes the params of the shape and the free values of its joints, because an author who asks for a clearance asks at a
+pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
+for the defaults (AF-258).
+
+**The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
