@@ -39,7 +39,7 @@ export function endOf({ stop, detail, trouble }, limits = {}) {
     case STOP_REASONS.STEP_CEILING: return say("failed", "stopped at the limit of model calls");
     case STOP_REASONS.HARD_STOP: return say("failed", "stopped at the spend limit", `The limit is $${limits.hardStopUsd}. The settings of the chat have it.`);
     case STOP_REASONS.REFUSAL: return say("failed", "the model declined", detail || "");
-    case STOP_REASONS.MAX_TOKENS: return say("failed", "the answer was cut off", "The answer reached the output limit of the model.");
+    case STOP_REASONS.MAX_TOKENS: return say("failed", "the answer was cut off", detail.replaceAll("**", ""));
     case STOP_REASONS.CONTEXT_FULL: return say("failed", "the work is too long for the model");
     default: return say("failed", "the model call failed", trouble ? troubleText(trouble).replaceAll("**", "") : detail || "unknown error");
   }

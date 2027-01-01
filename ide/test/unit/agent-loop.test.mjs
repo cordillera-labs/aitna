@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { anthropicProvider, openaiProvider, ANTHROPIC_MODELS } from "../../src/agent/providers.js";
+import { anthropicProvider, openaiProvider, openrouterProvider, ANTHROPIC_MODELS } from "../../src/agent/providers.js";
 import { runAgentTurn, estimateCost, DEFAULT_LIMITS, STOP_REASONS } from "../../src/agent/loop.js";
 import { buildSystemPrompt, makeConversationPrompt } from "../../src/agent/prompt.js";
 import { loadSettings, AGENT_SETTINGS_KEY } from "../../src/agent/settings.js";
@@ -336,17 +336,53 @@ test("one conversation keeps one system prompt", () => {
   assert.equal(prompt("more", { path: "b.aitna" }).text, "more");
 });
 
-async function oneTurn(provider, body) {
+async function oneTurn(provider, body, limits = { goOns: 0 }) {
   const script = scriptedFetch([body]);
   const messages = [];
   provider.pushUser(messages, "go");
   const ran = [];
   const result = await runAgentTurn({
-    provider, fetchImpl: script.impl, system: "S", messages, host,
+    provider, fetchImpl: script.impl, system: "S", messages, host, limits,
     events: { tool: (e) => ran.push(e.name) },
   });
   return { result, messages, ran, sent: script.calls[0].body };
 }
+
+test("an answer that was cut off: the turn goes on by itself and thinks less, two times", async () => {
+  const cut = (usage) => ({ ...openaiTurn({ role: "assistant", content: null, reasoning: "x" }, "length"), usage });
+  const run = async (provider, script) => {
+    const messages = [], phases = [];
+    provider.pushUser(messages, "go");
+    const result = await runAgentTurn({ provider, fetchImpl: script.impl, system: "S", messages, host,
+      events: { phase: (e) => phases.push(e.phase) } });
+    return { result, messages, phases, sent: script.calls.map((c) => c.body) };
+  };
+  const good = await run(openrouterProvider({ apiKey: "k" }),
+    scriptedFetch([cut({ completion_tokens: 16000 }), openaiTurn({ role: "assistant", content: "ready" }, "stop")]));
+  assert.equal(good.result.stop, STOP_REASONS.DONE);
+  assert.deepEqual(good.sent.map((b) => b.reasoning), [undefined, { effort: "low" }]);
+  assert.match(good.messages[1].content, /length limit/);
+  assert.deepEqual(good.phases.slice(0, 2), ["wait", "again"]);
+
+  const claude = await run(anthropicProvider({ apiKey: "k" }),
+    scriptedFetch([anthropicTurn([], "max_tokens"), anthropicTurn([{ type: "text", text: "ready" }], "end_turn")]));
+  assert.deepEqual(claude.sent.map((b) => b.output_config), [undefined, { effort: "low" }]);
+
+  const ours = await run(openrouterProvider({ apiKey: "k" }), scriptedFetch([1, 2, 3].map(() => cut({ completion_tokens: 16000 }))));
+  assert.equal(ours.result.stop, STOP_REASONS.MAX_TOKENS);
+  assert.equal(ours.sent.length, 3);
+  assert.match(ours.result.detail, /before it said anything.*One answer can have 16,000 tokens here/);
+  const theirs = await run(openrouterProvider({ apiKey: "k" }), scriptedFetch([1, 2, 3].map(() => cut({ completion_tokens: 4096 }))));
+  assert.match(theirs.result.detail, /stopped after 4,096 tokens.*limit of the model or its provider/);
+});
+
+test("a call that was cut off leaves arguments that are JSON", async () => {
+  const call = { id: "c", type: "function", function: { name: "set_source", arguments: '{"text": "cup = sh' } };
+  const { messages, ran } = await oneTurn(openaiProvider({}), openaiTurn({ role: "assistant", content: null, tool_calls: [call] }, "length"));
+  assert.deepEqual(ran, []);
+  assert.equal(messages[1].tool_calls[0].function.arguments, "{}");
+  assert.equal(messages[2].tool_call_id, "c");
+});
 
 test("a refusal runs no call and adds nothing to the history", async () => {
   const body = { ...anthropicTurn([{ type: "tool_use", id: "t", name: "check", input: {} }], "refusal"),
