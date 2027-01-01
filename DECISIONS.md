@@ -6261,7 +6261,7 @@ op-sem has the law ("A row on a path").
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
   the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
-  edge selection. `path @ a..b` as the path waits for AF-225.
+  edge selection. (`path @ a..b` as the path builds since 2026-12-31, AF-225.)
 
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
@@ -6518,6 +6518,9 @@ The question was: switch to the "really touching" rule and fix the two models it
 - Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
   0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
 - The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+- The copies of one part that one joint moves give one row of `W-FLOAT`, with their count, one example and
+  all their names (relayed by the coordinating session, 2027-01-01). WHY: `inlaid_table` with its inlay
+  raised has 166 parts in the air for one reason, and 166 rows hide each other warning.
 
 ## `field(s)` retires (RATIFIED by Alex 2026-12-29)
 
@@ -6958,6 +6961,33 @@ accepted them, and only the export stopped.
 - **A clip that moves a `param` of an instance needs one instance.** A param that a shape animates has one value for all its instances
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
+
+## An error is for what must not render, and a tier says which poses are checked (RULED by the user, 2026-12-31)
+
+The user, on a jump between two steps of a `sequence`: "Definitely not an error because it's renderable, errors are things which we don't,
+can't, or shouldn't render because they are mathematically incoherent." And: "yes, keep the tiers and mark intended snaps per line with an ignore."
+
+- **An error** is for a program that the kernels do not, cannot or must not render, because it is mathematically incoherent. A program that
+  renders gets a warning at most. This is the rule for a new code. Nobody went through the old codes yet.
+- **A tier says WHICH poses the review checks**: the poses of the clips (`animation`), or the whole range of each joint (`mechanism`). It does
+  not say how strict the review is.
+- **`W-ANIM-JUMP` is one warning, and no tier changes it.** `check` gives it, and `check` has no tiers.
+- **A snap on purpose is marked on its own line**, with `# aitna-ignore: W-ANIM-JUMP` on the line of the step that jumps. A model can be exact
+  inside and snap in a game. The comment hides that one jump, and the text of the warning names it.
+
+## A `sequence` plays clips one after the other, and each joint starts at its first value (RULED by the user, 2026-12-31)
+
+`sequence extend = [{ animate door once period: 1 }, { animate leg over 90°..0 once period: 2 }]`. Operational semantics §9.3.3 has the rules.
+
+- **Why the word.** `clip grab = [close, lift]` was read as "at once" by one of two cold readers, and nobody read `sequence` so (round r62).
+- **The rule of the starting value.** A landing gear that extends has its leg folded while the door opens. With the rest value before the first
+  move, the leg stands out and then jumps in. Three of four authors with a list stopped at this question.
+- **A step with no name.** Two free authors wrote `then` between lines, and a block in the list is nearest to that. It makes no animation of its
+  own, so a file does not fill with halves of a motion. A NAMED clip is always one.
+- **The lowering makes one ordinary line for each joint.** Its `ease:` runs the steps. So no reader of the lines, about twelve in each kernel, has a
+  case for a sequence, and an instance, a clock and a part that moves worked with no change. The `domain` is the hull of the ranges, because the
+  tables of a view and the test for a dead line read it.
+- **A jump is a warning.** A cut can be wanted, and it renders: see the ruling on errors above.
 
 ## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
 
@@ -7411,3 +7441,12 @@ the model, so there a tap still goes to the line.
 
 The editor has the look of the site and of the demo pages: the tokens of `ide/site/brand`, and one hot
 colour for what is selected or is the main action.
+
+## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
+
+Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
+numbers of the copies are one row. It names the first pair, the number of pairs and the two kinds of part.
+
+- `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
+- **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
+- `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.

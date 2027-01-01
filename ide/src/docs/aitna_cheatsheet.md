@@ -235,6 +235,7 @@ local swing plane, rotated to its compass position.
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
+        the part of a path is a path: a rail, a profile, a `travel` track. For a part of a tube cut its rail: `sweep(p) along (rail @ 0.2..0.6)`
 ```
 
 A line that starts with `|>` continues the statement above it; a line that
@@ -1511,6 +1512,15 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sequence  sequence extend = [                  # clips one AFTER the other: one animation with this name
+            { animate door once period: 1 },                    # a step: a block, or the name of a `clip`
+            { animate leg over 90°..0 once period: 2 },
+          ]
+          sequence retract = [{ animate leg once period: 2 }, { animate door over 80°..0 once period: 1 }]
+          A joint stands at the first value of its first step from the start (the leg is folded while the door opens),
+          and after its step it holds the end. Ranges are absolute: start each step where the one before ended, or it
+          is W-ANIM-JUMP (a jump on purpose: `# aitna-ignore: W-ANIM-JUMP` on the line of that step). Each step needs a `once` line (E-ANIM). No sequence in a sequence. Lines that run together stand
+          in ONE step. It plays one time.
 sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
         rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
         For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right

@@ -1375,12 +1375,31 @@ pub fn joint_rests_begin<'a>(
     param: &str,
     values: &[Num],
 ) -> Result<Vec<HashMap<String, f64>>, String> {
-    let Some((first, more)) = values.split_first() else { return Ok(Vec::new()) };
+    let rows: Vec<Vec<Num>> = values.iter().map(|v| vec![v.clone()]).collect();
+    joint_rests_together(shape, body, src, source, param_values, program, base_dir, resolver, &[param], &rows)
+}
+
+/// [`joint_rests_begin`] for some params that move together: each of `rows` has the value of
+/// each of `params`.
+#[allow(clippy::too_many_arguments)]
+pub fn joint_rests_together<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &Params,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+    params: &[&str],
+    rows: &[Vec<Num>],
+) -> Result<Vec<HashMap<String, f64>>, String> {
+    let Some((first, more)) = rows.split_first() else { return Ok(Vec::new()) };
     let mut binding = param_values.clone();
-    binding.insert(param.to_string(), first.clone());
+    binding.extend(params.iter().map(|p| p.to_string()).zip(first.iter().cloned()));
     let ask = LaneAsk {
-        params: vec![param.to_string()],
-        more: more.iter().map(|v| vec![v.clone()]).collect(),
+        params: params.iter().map(|p| p.to_string()).collect(),
+        more: more.to_vec(),
         refused: &Cell::new(false),
         posed: &Cell::new(false),
     };
@@ -1704,7 +1723,7 @@ fn compile_body<'a>(
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
-            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Rangeset { .. } => {}
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => {}
             // `attach` is a SEAT, not a declaration: it adds no part of its own, it
             // moves one that already exists. Resolved by `attach_seat_pass` below,
             // which has to run after EVERY part (and every relief) is built — the
@@ -5001,7 +5020,7 @@ pub(crate) fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f
 /// `_ease_label(node)` (`evaluator.py:5426–5438`): a serializable identity for an
 /// ease expr — a `Name` (`sine`), a dotted `Field` (`sine.inOut`), or a `Call`
 /// head (`bezier(…)` → `bezier`).
-fn ease_label(node: &Expr) -> Option<String> {
+pub(crate) fn ease_label(node: &Expr) -> Option<String> {
     match &node.kind {
         ExprKind::Name(id) => Some(id.clone()),
         ExprKind::Field(base, name) => {
@@ -5049,7 +5068,9 @@ fn shape_channels(
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    for a in crate::anim::shape_animations(body, &mut env) {
+    let lines = crate::anim::shape_animations(body, &mut env);
+    let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
+    for a in lines {
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
             j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
@@ -5069,6 +5090,12 @@ fn shape_channels(
         else {
             continue;
         };
+        if let Some(e) = ease {
+            env.check_calls(e)?;
+        }
+        if clip.as_ref().is_some_and(|c| c.name.contains(' ')) {
+            continue; // a step with no name is only in its sequence
+        }
         let dom = animated_range(body, joints, name, domain_range_expr(domain.as_ref(), &mut env));
         // timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
         let period_v = if let Some(p) = period {
@@ -5084,9 +5111,6 @@ fn shape_channels(
         } else {
             None
         };
-        if let Some(e) = ease {
-            env.check_calls(e)?;
-        }
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
         let ease_v = ease
             .as_ref()
@@ -5099,6 +5123,19 @@ fn shape_channels(
             period: period_v,
             ease: ease_v,
             clip: clip.as_ref().map(|c| c.name.clone()),
+            steps: Vec::new(),
+        });
+    }
+    for a in sequences {
+        let scale = |d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d);
+        out.push(ChannelRec {
+            name: a.name.clone(),
+            mode: a.mode.clone(),
+            domain: a.domain.map(scale).map(|(lo, hi)| vec![lo, hi]),
+            period: a.period,
+            ease: None,
+            clip: a.clip.as_ref().map(|c| c[0].clone()),
+            steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
         });
     }
     Ok(out)
@@ -10997,6 +11034,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Attach { .. } => "attach",
         StmtKind::Joint { .. } => "joint",
         StmtKind::Animate { .. } => "animate",
+        StmtKind::Sequence { .. } => "sequence",
         StmtKind::Rangeset { .. } => "rangeset",
         StmtKind::Import { .. } => "import",
         StmtKind::Shape { .. } => "shape",

@@ -4,14 +4,8 @@
       "code": "I-LOOSE",
       "parts": [
         "radial_studs__0__stud",
-        "ring_studs__0__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "radial_studs__2__stud",
+        "ring_studs__0__stud",
         "ring_studs__3__stud"
       ],
       "suppressed": false

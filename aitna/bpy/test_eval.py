@@ -5646,7 +5646,7 @@ def test_loft_through():
     cub = _loft_value(ribs[1]).pieces[1]
     quad = G.QuadBez((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), (3.0, 0.0, 1.0))
     for pc in (cub, quad):
-        sub = L._sub_piece(pc, 0.2, 0.7)
+        sub = L._curve.sub_piece(pc, 0.2, 0.7)
         ok(f"loft through: a part of a {type(pc).__name__} is the same curve",
            all(_close(C.piece_point(sub, x), C.piece_point(pc, 0.2 + 0.5 * x), 1e-15)
                for x in (0.0, 0.3, 0.8, 1.0)))
@@ -6266,6 +6266,61 @@ def test_closed_tube_mounts():
     seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
                                                          (0.375, exact(0)[1])))
     ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
+def test_part_of_a_path():
+    """`path @ lo..hi` is a Path of its own (op-sem §3.7.1, "A part of a path"). The laws are in
+    `grammar_freeze/generative_laws.py`; this holds the pieces and the refusals."""
+    def value(expr, pre=""):
+        sd = _shape("t = shape { " + pre + "let p = " + expr + " }")
+        return E.Env(sd, {}).eval(sd.body[-1].expr)
+
+    def refused(expr):
+        try:
+            return f"{expr} gave {value(expr)}"
+        except E.EvalError as ex:
+            return str(ex)
+
+    p = value("polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) @ 0.25..0.5")
+    ok("part of a path: it ends at a corner, with no piece of no length",
+       p.pts == [(0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], str(p.pts))
+    p = value("(circle(1) |> move((0, 0, 2))) @ 0.25..0.75")
+    ok("part of a path: an arc stays ONE exact arc, in the frame of the reader",
+       len(p.pieces) == 1 and isinstance(p.pieces[0], G.Arc) and p.pieces[0].center == (0.0, 0.0, 2.0),
+       str(p.pieces))
+    ok("part of a path: a part of a segment is a segment, so `axis(…)` reads it",
+       value("segment((0, 0, 0), (0, 0, 2)) @ 0.25..0.5") == ("segment", (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)))
+    e = value("((∂ (planar(normal: (0, 0, 1)) on s) ∩ ∂ (planar(normal: (1, 0, 0)) on s)) @ 0.2..0.7) @ 0.2..0.4",
+              "let s = cube(1)\n")
+    ok("part of a path: a part of a part of an edge composes",
+       all(abs(a - b) < 1e-12 for a, b in zip(e.span, (0.3, 0.4))), str(e.span))
+    ok("part of a path: a range that goes down is E-ARG", refused("circle(1) @ 0.6..0.2").startswith("E-ARG"),
+       refused("circle(1) @ 0.6..0.2"))
+    tube = "sweep(disc(0.1)) along circle(1) @ 0.2..0.6"
+    ok("part of a path: a part of a tube is refused, with the repair",
+       "along (rail @" in refused(f"(({tube.split(' @')[0]}) @ 0.2..0.6)"), refused(tube))
+    rim = value("∂ (quad(1, 0.6) |> move((0, 0, 1)))")
+    ok("outline of a region: `∂` gives a closed Path in the frame of the region",
+       isinstance(rim, G.Path) and rim.pts[0] == rim.pts[-1] and len(rim.pieces) == 4 and rim.pts[0][2] == 1.0, str(rim))
+    ok("outline of a region: a hole has a second outline", "two outlines" in refused("∂ annulus(0.1, 0.3)"))
+
+
+def test_nested_layouts_stay_exact():
+    """Each pose writes the exact pivot of a joint in its smallest number field. Without that,
+    three turns of 2 degrees, 0.019 and 0.586 of a turn pass the limit of the degree, and the
+    joint lost its exact pivot in the reference only (seed 2026123112841)."""
+    src = """link = shape {
+  part bar = cube(0.1)
+  joint flex = hinge bar to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in -1..1 rest: 0
+}
+t = shape {
+  part a = ring(count: 1, radius: 0.5, start: 2°) of { ring(count: 2, radius: 0.5, start: 0.019◌) of { link() } |> rotz(0.586◌) }
+}"""
+    nodes = parse(src)
+    asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=None, source=None, source_root=None)
+    ok("a layout of a turned layout: each joint keeps its exact pivot and axis",
+       len(asset.joints) == 2 and all({"pivot", "axis"} <= set(j.x or {}) for j in asset.joints),
+       str([sorted(j.x or {}) for j in asset.joints]))
 
 
 def test_path_pieces():
@@ -7956,7 +8011,7 @@ def test_clip_past_a_domain():
 
 def test_clip_shows():
     # A player runs one clip at a time, with the `loop` lines outside the clips under it.
-    from aitna import clips as CL
+    from aitna import clips as CL, rigmath as RM
     turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
     out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
     nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
@@ -7975,6 +8030,17 @@ def test_clip_shows():
        str(CL.view(chans)))
     ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
         [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
     homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
     ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
     ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
@@ -8252,6 +8318,27 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_gearbox_loop_closes():
+    """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
+    rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gallery", "planetary_gearbox.aitna")
+    with open(path, encoding="utf-8") as f:
+        program = parse(f.read())
+    sd = next(s for s in program if getattr(s, "name", "") == "planetary_gearbox")
+    place = math.tau / 17
+    for planets in (3, 4, 5, 6, 7):
+        for teeth in (13, 17, 21, 25, 29):
+            first, last = (E.dof_values(sd, {"planets": planets, "teeth": teeth, "clock": c}, program=program)
+                           for c in (0.0, math.tau))
+            gap = slip = 0.0
+            for i in range(planets):
+                wheel, cage = (last[n] - first[n] for n in (f"train::{i}__mesh", f"train::{i}__cage"))
+                turn = (wheel + cage) / place
+                gap = max(gap, abs(turn - round(turn)))
+                slip = max(slip, abs((wheel + cage) / wheel / 0.585 - 1))
+            ok(f"gearbox {planets} x {teeth}: the rollers close the loop", gap < 1e-9 and slip < 0.02, f"{gap} {slip}")
+
+
 def test_mark_of_an_empty_shape():
     """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
     head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
@@ -8398,6 +8485,8 @@ CASES = (
     test_fill,
     test_region_round,
     test_closed_tube_mounts,
+    test_part_of_a_path,
+    test_nested_layouts_stay_exact,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
@@ -8445,6 +8534,7 @@ CASES = (
     test_subshape_value_forms,
     test_inside_of_a_finish_list,
     test_the_label_of_a_material,
+    test_gearbox_loop_closes,
 )
 
 

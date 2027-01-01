@@ -454,7 +454,7 @@ pub(super) fn plan(
             continue;
         }
         let joints_of: Vec<Option<&str>> = show.lines.iter().map(|l| keyed_joint(l.channel)).collect();
-        let n = rigmath::fair_count(samples.path, show.lines.iter().map(|l| l.laps()));
+        let n = rigmath::fair_count(samples.path * show.steps(), show.lines.iter().map(|l| l.laps()));
         for i in 0..n + usize::from(show.ends) {
             let (mut drivers, mut joints, mut label) = (Vec::new(), Vec::new(), Vec::new());
             for (l, joint) in show.lines.iter().zip(&joints_of) {
@@ -581,7 +581,11 @@ impl<'a> Planner<'a> {
             for a in &set.axes {
                 let rest = match ir.joints.iter().find(|j| j.id == a.name) {
                     Some(j) => j.rest,
-                    None => ir.param_values.get(&a.name).map_or(0.0, |v| v.f()),
+                    // `param_values` has the bound values alone
+                    None => match ir.param_values.get(&a.name) {
+                        Some(v) => v.f(),
+                        None => ir.params[&a.name]["default"].as_f64().unwrap_or(0.0),
+                    },
                 };
                 let driver = ir.joints.iter().all(|j| j.id != a.name);
                 let whole = driver && whole_param(&ir.params[&a.name]);
@@ -974,11 +978,11 @@ fn models<'a>(
         failed.entry(name.to_string()).or_insert_with(|| why.to_string());
     }
     // the shapes that the loop below realizes
-    let mut new: Vec<&serde_json::Value> = Vec::new();
+    let mut new: Vec<(&serde_json::Value, &[crate::geo::Curve])> = Vec::new();
     for p in std::iter::once(ir).chain(sizes).flat_map(|m| &m.parts) {
         let here = known.get(p.id.as_str()).is_some_and(|v| v.iter().any(|(g, _)| **g == p.geo));
         if !here {
-            new.push(&p.geo);
+            new.push((&p.geo, &p.curves));
         }
     }
     shapes.fill(&new, false);
@@ -994,7 +998,7 @@ fn models<'a>(
                     let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || {
                         format!("W-CLASH {}", p.id)
                     });
-                    let made = shapes.get(&p.geo, false);
+                    let made = shapes.get(&p.geo, &p.curves, false);
                     let mesh = made.get().and_then(|m| m.mesh());
                     let mesh = mesh.unwrap_or_else(|| Err("panic in the realizer".into()));
                     let b = match mesh {
@@ -1779,6 +1783,23 @@ mod tests {
             // the `animation` tier plays the clips, and there is none
             assert_eq!(codes(&run(&arms(lines), Tier::Animation, true)), [""; 0], "{lines}");
         }
+    }
+
+    /// While one axis of a set goes to its ends, a param stays at its default and not at 0: the two cubes
+    /// meet only there.
+    #[test]
+    fn a_param_of_a_rangeset_rests_at_its_default() {
+        let src = "t = shape {
+  param p: ratio in 0..1 = 0.534
+  part shuttle = box((0, 0, 0), (0.01, 0.01, 0.01))
+  part lift = box((0.537, 0, -0.6), (0.547, 0.01, -0.59))
+  joint x = slide shuttle to: (segment((0, 0, 0), (1, 0, 0))) -> a = p
+  joint z = slide lift to: (segment((0, 0, 0), (0, 0, 1))) -> b: ratio in 0..1 rest: 0
+  rangeset both = [p, z over 0..0.597]
+}";
+        let clash_samples = ClashSamples { domain: 0, ..Default::default() };
+        let r = run_with(src, Tier::Mechanism, true, Options { clash_samples, ..Default::default() });
+        assert_eq!(pairs(&r), [("lift", "shuttle")]);
     }
 
     /// Two arms with a tip each are ONE entry of the list, and its pose names no joint that does

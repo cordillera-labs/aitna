@@ -1537,6 +1537,7 @@ impl Sem {
             self.err_at(at, code, msg);
         }
         self.check_clips(body);
+        self.check_one_motion(body);
         // W-ANIM-MULTI (`check_anim_composition`, checker.py 2316): two or more
         // animated params that each hand-drive a rigid TRANSFORM (not a joint) —
         // the renderer composes only ONE transform channel per pass, so the extra
@@ -4674,7 +4675,8 @@ dom.span,
             })
             .collect();
         let mut first: HashMap<&str, u32> = HashMap::new();
-        for clip in lines.iter().filter_map(|l| l.1) {
+        // a step with no name is no clip of the shape (`vocab::step_name`)
+        for clip in lines.iter().filter_map(|l| l.1).filter(|c| !c.name.contains(' ')) {
             let at = Span { start: clip.at, end: clip.at + 4 };
             if crate::vocab::CLIP_NAMES.contains(&clip.name.as_str()) {
                 self.err_at(at, "E-NAME", crate::vocab::clip_name_error(&clip.name));
@@ -4683,7 +4685,25 @@ dom.span,
                 self.err_at(at, "E-NAME", crate::vocab::clip_again(&clip.name));
             }
         }
-        if first.is_empty() {
+        let sequences: Vec<(&str, &[crate::ast::Step], Span)> = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Sequence { name, steps } => Some((name.as_str(), steps.as_slice(), s.span)),
+                _ => None,
+            })
+            .collect();
+        let mut taken: HashSet<&str> = first.keys().copied().collect();
+        for (name, _, span) in &sequences {
+            if crate::vocab::CLIP_NAMES.contains(name) {
+                self.err_at(*span, "E-NAME", crate::vocab::clip_name_error(name));
+            }
+            if !taken.insert(name) {
+                self.err_at(*span, "E-NAME", crate::vocab::sequence_again(name));
+            }
+        }
+        for (name, steps, _) in &sequences {
+            self.check_steps(body, name, steps, &sequences.iter().map(|s| s.0).collect::<Vec<_>>());
+        }
+        if first.is_empty() && sequences.is_empty() {
             return;
         }
         let outside: Vec<_> =
@@ -4698,6 +4718,153 @@ dom.span,
             if let Some((other, what)) = both {
                 self.err_at(*span, "E-ANIM", crate::vocab::clip_and_outside(name, &clip.name, other, what));
             }
+        }
+    }
+
+    /// `check_one_motion`: E-ANIM for two lines of one clip, of one sequence, or outside the clips,
+    /// that give one joint two motions. Two PARAMS of one joint are one motion, when they are in one animation
+    /// of the file.
+    fn check_one_motion(&mut self, body: &[Stmt]) {
+        struct Row<'a> {
+            name: &'a str,
+            clip: Option<&'a str>,
+            span: Span,
+            once: bool,
+            moved: Vec<(String, String)>,
+        }
+        let param = |k: &str| k.starts_with("param ");
+        let one_sequence = |a: Option<&str>, b: Option<&str>| {
+            body.iter().any(|s| match &s.kind {
+                StmtKind::Sequence { steps, .. } => {
+                    [a, b].iter().all(|c| steps.iter().any(|s| Some(s.name.as_str()) == *c))
+                }
+                _ => false,
+            })
+        };
+        let mut rows: Vec<Row<'_>> = Vec::new();
+        for s in body {
+            let StmtKind::Animate { name, clip, mode, domain, .. } = &s.kind else { continue };
+            let row = Row {
+                name,
+                clip: clip.as_ref().map(|c| c.name.as_str()),
+                span: s.span,
+                once: self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body) == "once",
+                moved: Self::moved_by(body, name),
+            };
+            let together = |r: &&Row<'_>| r.clip == row.clip || one_sequence(r.clip, row.clip);
+            let found = rows.iter().filter(together).find_map(|r| {
+                let (_, what) =
+                    row.moved.iter().find(|(k, _)| !param(k) && r.moved.iter().any(|i| i.0 == *k))?;
+                let [mine, its] = [&row.moved, &r.moved].map(|m| m.iter().any(|(k, _)| param(k)));
+                if mine != its {
+                    Some(crate::vocab::param_and_joint(name, r.name, what))
+                } else if mine && row.clip.is_none() && row.once != r.once {
+                    Some(crate::vocab::once_and_loop(name, r.name, what))
+                } else {
+                    None
+                }
+            });
+            if let Some(msg) = found {
+                self.err_at(row.span, "E-ANIM", msg);
+            }
+            rows.push(row);
+        }
+    }
+
+    /// `_check_steps`: each step of a sequence is a clip that ends, and no joint jumps from one step
+    /// to the next one that moves it (W-ANIM-JUMP).
+    fn check_steps(&mut self, body: &[Stmt], sequence: &str, steps: &[crate::ast::Step], sequences: &[&str]) {
+        let params: HashSet<&str> = param_names(body).into_iter().collect();
+        let joints = relations::analyze_shape_relations(body).surviving_joint_names;
+        let lines: Vec<(&str, &Stmt)> = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Animate { clip: Some(c), .. } => Some((c.name.as_str(), s)),
+                _ => None,
+            })
+            .collect();
+        // the channel: its value now, and the step that gave it
+        let mut held: HashMap<String, (Option<f64>, usize)> = HashMap::new();
+        for (k, step) in steps.iter().enumerate().map(|(i, s)| (i + 1, s)) {
+            let at = Span { start: step.at, end: step.at + step.name.len() as u32 };
+            let own: Vec<&Stmt> = lines.iter().filter(|l| l.0 == step.name).map(|l| l.1).collect();
+            if own.is_empty() {
+                if sequences.contains(&step.name.as_str()) {
+                    self.err_at(at, "E-ANIM", crate::vocab::sequence_in_sequence(&step.name));
+                    continue;
+                }
+                let mut clips: Vec<&str> = Vec::new();
+                for (c, _) in lines.iter().filter(|l| !l.0.contains(' ')) {
+                    if !clips.contains(c) {
+                        clips.push(c);
+                    }
+                }
+                self.err_at(at, "E-NAME", crate::vocab::no_clip(&step.name, &clips));
+                continue;
+            }
+            let modes: Vec<String> = own.iter().map(|s| self.mode_of(s, body)).collect();
+            let ends = own.iter().zip(&modes).filter(|(_, m)| *m == "once").map(|(s, _)| self.cycle_of(s));
+            let ends: Vec<Option<f64>> = ends.collect();
+            if ends.is_empty() {
+                self.err_at(at, "E-ANIM", crate::vocab::step_without_end(&step.name));
+                continue;
+            }
+            let last = ends.into_iter().collect::<Option<Vec<f64>>>().and_then(|e| e.into_iter().reduce(f64::max));
+            for (st, mode) in own.iter().zip(&modes) {
+                let StmtKind::Animate { name, .. } = &st.kind else { continue };
+                let name = animate_channel(body, name, &params, &joints);
+                let (start, end) = self.line_ends(st, mode, last, body);
+                if let (Some(&(Some(now), k0)), Some(start)) = (held.get(&name), start) {
+                    if (now - start).abs() > 1e-6 {
+                        let (now, start) = (pyg(now), pyg(start));
+                        self.err_at(at, "W-ANIM-JUMP", crate::vocab::sequence_jump(sequence, &name, (k0, &now), k, &start));
+                    }
+                }
+                held.insert(name, (end, k));
+            }
+        }
+    }
+
+    fn mode_of(&self, st: &Stmt, body: &[Stmt]) -> String {
+        let StmtKind::Animate { name, mode, domain, .. } = &st.kind else { return String::new() };
+        self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body)
+    }
+
+    /// `_cycle_of`: the seconds of one cycle of a line in a clip that plays one time, or `None` where
+    /// they are not constant.
+    fn cycle_of(&self, st: &Stmt) -> Option<f64> {
+        match &st.kind {
+            StmtKind::Animate { period: Some(p), .. } => self.const_fold(p),
+            StmtKind::Animate { rate: Some(r), .. } => self.const_fold(r).filter(|r| *r != 0.0).map(|r| 1.0 / r),
+            _ => Some(DEFAULT_PERIOD),
+        }
+    }
+
+    /// `_line_ends`: the first and the last value of a line in a clip of `last` seconds. A value that is
+    /// not constant is `None`, and so are both for an `ease:` that can start or end between the two.
+    fn line_ends(&self, st: &Stmt, mode: &str, last: Option<f64>, body: &[Stmt]) -> (Option<f64>, Option<f64>) {
+        let StmtKind::Animate { name, domain, ease, .. } = &st.kind else { return (None, None) };
+        let plain = match ease.as_ref().map(|e| &e.kind) {
+            None => true,
+            Some(ExprKind::Field(b, view)) => {
+                matches!(b.kind, ExprKind::Name(_)) && EASE_VARIANTS.contains(&view.as_str())
+            }
+            _ => false,
+        };
+        if !plain {
+            return (None, None);
+        }
+        let range = match domain {
+            Some(e) => self.range_bounds(e, 0),
+            None => self.channel_domain(name, body),
+        };
+        let (lo, hi) = range.unwrap_or((None, None));
+        if mode == "once" {
+            return (lo, hi);
+        }
+        let laps = last.zip(self.cycle_of(st)).filter(|(t, c)| *t != 0.0 && *c != 0.0).map(|(t, c)| t / c);
+        match laps.filter(|l| (l - l.round()).abs() <= 1e-9) {
+            None => (lo, None),
+            Some(_) => (lo, if mode == "pingpong" { lo } else { hi }),
         }
     }
 
@@ -6380,6 +6547,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
+            StmtKind::Sequence { .. } => {} // `check_clips`
             StmtKind::Rangeset { name, axes } => self.check_rangeset(name, axes),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
@@ -11232,8 +11400,12 @@ m.span,
                 }
             }
             "edges" => {
-                let subj = self.parg(pos, 0);
-                self.infer_named_and_clauses(named, clauses, &[]);
+                // `edges(normal: n) from s`
+                let subj = match Self::clause(clauses, "from").filter(|_| pos.is_empty()) {
+                    Some(src) => self.infer(&src.clone()),
+                    None => self.parg(pos, 0),
+                };
+                self.infer_named_and_clauses(named, &[], &[]);
                 if matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE) && !subj.has(EDGES) {
                     self.err("E-CAP", "edges needs Edges".into());
                 }
@@ -11296,7 +11468,7 @@ m.span,
                     None => t(SOLID, &[FACES, EDGES]),
                 }
             }
-            "weld" => {
+            "weld" | "fuse" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
                 let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
@@ -11310,18 +11482,18 @@ m.span,
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}. A `weld` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!("{h} needs a UNIFORM group — got a mix of {}. A `{h}` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
                     t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
                         if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
-                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`".into());
+                            self.err("E-CAP", format!("{h} of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`"));
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
-                        self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
+                        self.err("E-SORT", format!("{h} ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FACES, EDGES])
                     } else if rounded {
                         t(SOLID, &[])
@@ -11348,12 +11520,6 @@ m.span,
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[])
-            }
-            "fuse" => {
-                for p in pos {
-                    self.infer(p);
-                }
-                t(SURFACE, &[PLANAR, ONESIDED, EDGES])
             }
             "cap" | "caps" => {
                 let host = Self::clause(clauses, "on").cloned().or_else(|| pos.first().cloned());
@@ -13925,6 +14091,7 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
                 dof_refs(d, out);
             }
         }
+        StmtKind::Sequence { .. } => {}
         StmtKind::Rangeset { axes, .. } => {
             out.extend(axes.iter().map(|a| a.name.clone()));
             axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
@@ -15713,7 +15880,6 @@ pub(crate) fn pyg(x: f64) -> String {
         body
     }
 }
-
 
 /// In the text of [`Sem::bare_fn`].
 const BARE_FN: &str = "so its name alone is no value";

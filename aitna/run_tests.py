@@ -2831,6 +2831,15 @@ thing = shape {
 }
 """
 
+POS["edges from a solid, as the selector of a cut"] = """
+thing = shape {
+  let s = cube(1)
+  part p = s |> bevel((edges(normal: (0, 0, 1)) from s), radius: 0.05)
+  let two: Solid = fuse([s, sphere(0.6)], fillet: 0.05)       # `fuse` is `weld`, also in its sort
+  part q = two |> move((2, 0, 0))
+}
+"""
+
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
   let mixed = group([cube(1), sphere(1)])
@@ -7255,6 +7264,57 @@ washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
 """)
 NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
 washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
+NEG["E-ANIM a param and its joint in one clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate j over 0..0.5 pingpong period: 2
+}
+""")
+NEG["E-ANIM a joint and its param, inside a clip (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  clip go = {
+    animate j over 0..0.5 pingpong period: 2
+    animate q pingpong period: 2
+  }
+}
+""")
+NEG["E-ANIM a param and its joint, in two steps of one sequence (AF-496)"] = ("E-ANIM", """
+two = shape {
+  param a: ratio in 0..1 = 0
+  part base = cube(0.2)
+  part tip = cube(0.2) |> move((0.6, 0, 0))
+  joint reach = slide tip to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = a
+  sequence run = [
+    { animate a once period: 1 },
+    { animate reach once period: 1 },
+  ]
+}
+""")
+
+NEG["E-ANIM one joint in `loop` and in `once` (AF-496)"] = ("E-ANIM", """
+rig = shape {
+  param q: ratio in 0..1 = 0
+  param w: ratio in 0..1 = 0.5
+  let reach: distance = 0.8
+  part a = cube(0.1)
+  part b = cube(0.1) |> move((0.3, 0, 0))
+  joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = reach * q * w
+  animate q pingpong period: 2
+  animate w once period: 2
+}
 """)
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {

@@ -289,6 +289,39 @@ s = shape {
     assert_eq!(g.notes("W-ANIM-CLIP"), ["the clip `glow` moves no joint and no part, so the file has no animation with this name"]);
 }
 
+/// `I-ANIM-ONCE` says what a player shows that repeats the clip. The poses at the two ends count,
+/// and not the values of the channels.
+#[test]
+fn a_clip_that_plays_one_time_says_if_a_repeat_jumps() {
+    let note = |lines: &str| {
+        let src = format!(
+            "s = shape {{
+  param q: ratio in 0..1 = 0
+  part lid = cube(0.1)
+  part cap = cube(0.1) |> move((1, 0, 0.1 * sin(q * 180°)))
+  joint lift = slide lid to: (segment((0, 0, 0), (0, 0, 0.3))) -> l: ratio in 0..1 rest: 0
+  joint turn = hinge cap to: (axis(segment((1, 0, 0), (1, 0, 1)))) -> t: angle in 0..tau rest: 0
+  {lines}
+}}
+"
+        );
+        let mut notes = export(&src, None, "generic").notes("I-ANIM-ONCE");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        notes.remove(0)
+    };
+    for (lines, jumps) in [
+        ("clip c = { animate lift once period: 1 }", true),
+        ("sequence c = [{ animate lift once period: 1 }, { animate lift over 1..0 once period: 1 }]", false),
+        ("sequence c = [{ animate lift once period: 1 }]", true),
+        ("clip c = { animate turn once period: 1 }", false),
+        ("clip c = { animate q once period: 1 }", false),
+    ] {
+        let note = note(lines);
+        assert_eq!(note.contains("a repeat jumps back to the first pose"), jumps, "{note}");
+        assert_eq!(note.contains("a repeat shows no jump"), !jumps, "{note}");
+    }
+}
+
 /// A corner in the motion of a part is a key of the clip that has it. Another clip, and the
 /// lines outside, keep their own keys, also where they move the same part (AF-471).
 #[test]

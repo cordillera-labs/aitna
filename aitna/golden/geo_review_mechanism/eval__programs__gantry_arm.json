@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0417468,
+      "depth": 0.0416777,
       "parts": [
         "fore",
         "upper"
@@ -20,7 +20,7 @@
     "rail_track",
     "upper"
   ],
-  "pieces": 3,
+  "pieces": 2,
   "rel": "aitna/eval/programs/gantry_arm.aitna",
   "shape": "gantry_arm",
   "tier": "mechanism"

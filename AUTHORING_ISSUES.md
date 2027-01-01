@@ -4710,8 +4710,9 @@ instance of that shape in Rust.
 
 **Kind:** a documented construct that no kernel builds · found by `generative` (2026-12-28)
 
-**STATUS — OPEN, and loud; pinned in `generative_baseline.json`.** A part of an EDGE of a solid,
-`edge @ a..b`, is built.
+**STATUS — FIXED (2026-12-31), both kernels.** A part of a path is a Path with exact pieces
+(op-sem §3.7.1, "A part of a path"), and a part of a part composes, also for an edge of a solid.
+The laws of `generative_laws` hold for each kind of path, an ellipse and an `elbow` included.
 
 ```
 x = shape {
@@ -4809,6 +4810,9 @@ x = shape {
   part d = map([link(), link()]) of { l -> l |> move((1, 0, 0)) }
 }
 ```
+
+`scatter(…) on s of { link() }` is the same gap, and with `by: port` the reference builds each copy
+at its origin and gives no message. The generative lane pins it (2026-12-31).
 
 An instance as an argument of a `fn` is the same gap. The pipe written in the block builds in
 both kernels.
@@ -4987,8 +4991,8 @@ uses `parse_postfix`, as for `on`. No corpus file changes its tree. Three probes
 - **`by: zzword`** on `grid`, `linear`, `ring`, `radial`, `map`, `place`, `scatter`. With a body,
   the build says that the copy has no such port. A bare `ring(…, by: zzword)` has no body, and the
   argument does nothing.
-- **`fuse(a, b, fillet: zzword)`**: the checker is silent, and the build stops. With `k: zzword`
-  the Python build is silent too. `weld` refuses both.
+- `fuse(a, b, fillet: zzword)` is FIXED (2026-12-31): the checkers read `fuse` as `weld`, as both
+  builds do. Before, they gave two fused solids the sort of a flat shape.
 - **`texture(…, colours: zzword)`**: the checker is silent, and the build stops.
 - **`double_sided(front: zzword)`**: both are silent. The names are the author's, so this one may
   be correct.
@@ -6337,10 +6341,10 @@ for 77 parts: trees, a wall, a car park. Nobody attaches a tree to a sheet of gr
 earlier version also had 19 `W-ZFIGHT`. They were real, and the asset has none now, but an
 author must find them between the others.
 
-**The false rows are gone (2026-12-29).** Above 600 separate pieces the review measured no contact, and
-it reported each unrelated part above the ground. It measures whole parts there now, in both kernels,
-and the speedway gets no `W-FLOAT`. What stays open is the opposite: the tolerance is 9.3 m on this
-scene (TECH_DEBT, "The contact tolerance grows with the scene").
+**Half of it is done (2026-12-29).** The contact of two parts is touch or overlap now, with no limit on
+the number of pieces, and `I-LOOSE` gives one row for each host above 100 rows. What stays open is the
+ground: a part less than 9.3 m over the lowest point counts as standing (TECH_DEBT, "Two rules still
+have a tolerance that grows with the scene").
 
 **Proposed fix.** A part that says that it is the ground (a word on the part, for a ruling).
 Things that stand on it or over it do not float.
@@ -6518,6 +6522,21 @@ The name of the edge comes first when a selector gives one. A later step is a li
 limit from a piece that continues a longer edge.
 
 **Work-around.** Name the edges with a selector, or cut the solid twice with an inset box.
+
+## AF-295 — two programs of the corpus have a part that floats by a small gap
+
+**Kind:** a defect of two models · found with the contact rule (2026-12-29)
+
+**STATUS — OPEN, untriaged.** The review now reads contact as touch or overlap, so it gives a new and true
+`W-FLOAT` for each:
+
+| program | part | nearest part | gap |
+|---|---|---|---|
+| `aitna/eval/programs/console.aitna` | `display_screen` | `display_bezel` | 5 mm |
+| `aitna/eval/programs/gauges.aitna` | `switches` | `switch_panel` | 1 mm |
+
+**Proposed fix.** Move each part to its host, and bake its goldens again. The two rows can also stay as
+true examples of the warning.
 
 ---
 
@@ -8708,6 +8727,30 @@ The type of a vector now says which of its components have no fraction (`types.W
 **Found with it.** `inner(kind: h)` with `let h = 2.5` had no message for a param of a SHAPE. The count rule left each constant to the
 check of the domain, and that check does not follow a `let`. It now leaves only what that check reads.
 
+## AF-479 — a contact in one line is `W-FLOAT` in Blender and `I-LOOSE` in Rust
+
+**Kind:** kernel divergence of the review · found with AF-458 (2026-12-31)
+
+**STATUS — FIXED with the contact rule.** See DECISIONS, "Contact is touch or overlap, with no share of a size".
+
+```aitna
+line = shape {
+  part panel = cube((0.3, 0.2, 0.02))
+  part tip = cyl(0.04, 0.1) |> move((0.19, 0, 0))
+}
+```
+
+The wall of the cylinder meets the end of the panel in one line. The review of Rust gave `I-LOOSE`, and the one of Blender
+gave `W-FLOAT` for `panel`. Rust was right.
+
+**The cause.** The line is between the vertices, so the only test that could find it was "do two triangles cross?".
+`BVHTree.overlap` of Blender leaves out two triangles that only touch, and `tri_tri_intersect` of Rust took them.
+Both kernels now measure the distance of the two triangles (`review/contact.rs`, `aitna/bpy/contact.py`).
+
+**The test.** 15 pairs have one answer in both kernels: a line contact at six places and sizes, an overlap of 1e-8 to
+1e-4 m, a contact with a vertex or an edge in it, and four gaps. A gap of 1e-6 m counts as touch, because the meshes cannot
+show it. A gap of 1e-4 m counts as apart. The tests are `a_contact_in_a_line_is_a_contact` in `review.rs` and `test_contact` in `test_geo.py`.
+
 ## AF-485 — the record of a copy has no call when the copy has a name
 
 **Kind:** a difference between the kernels, in the overlay for the editor only · found by `nested_frames_probe` (2026-12-31)
@@ -8860,6 +8903,29 @@ parts that move. One compile could give those poses at all keys too, because eac
   with `E-ANIM-TARGET`. A cube that grows with 2 quick phases exports now: 24 keys in 0.4 s, and 96 keys in 4 s.
 - **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
   such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".
+
+## AF-489 — the roller cages of `planetary_gearbox` do not close the loop
+
+**Kind:** a small jump in a showcase model · found with the count of loops that end in another pose (2026-12-31)
+
+**STATUS — FIXED on `fix/gearbox-rollers`, approved by the user (2026-12-31).** The planet takes `ring_teeth`, and the pace of the rollers is the
+nearest whole number of places. All 25 choices of the counts close exactly in both kernels. The speed is at most 1.8 % away from a roller that does
+not slip (3 planets with 25 teeth), and the review finds no new contact.
+
+The clip of 24 s repeats. The gears land on whole teeth, and nobody sees the repeat. The 17 rollers of each planet land 0.08 of a roller pitch
+away from their first place: **2.3 mm** at the default counts. `joint cage` turns by `-turn * 5 / 12`.
+
+**What closes it.** Against the carrier, the cage turns by `turn * (1 - r)`, and a planet makes `T = ring_teeth / teeth` turns in one loop
+(2.714 at the default). The loop closes where `17 * T * (1 - r)` is a whole number.
+
+| `r` | gap at the default | |
+|---|---|---|
+| `5 / 12` = 0.41667 | 2.3 mm | today |
+| `0.415` | 0.17 mm | the ratio of a roller that does not slip: the radius of the pin is `0.83 * race` and that of the bore is `1.17 * race`, so `r = 0.83 / 2` |
+| `1 - 27 * 21 / (17 * 57)` = 0.41486 | 0 | it is exact for 4 planets with 21 teeth alone |
+
+At the other counts that the model offers, each fixed ratio leaves a gap of up to 18 mm. For all of them, round the number of roller pitches:
+`1 - r = floor(0.585 * 17 * T + 0.5) / (17 * T)`. The `planet` then needs `T` as a param.
 
 ## AF-483 — the paint on the round wall of a turned part goes to the caps
 
@@ -9266,6 +9332,39 @@ mount on it is not.
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
 
+## AF-496 — two animated params of one joint: only one of them moves it
+
+**Kind:** a wrong motion with no message · both kernels, the export · 2026-12-31
+
+**STATUS — FIXED (2026-12-31).**
+
+```aitna
+two = shape {
+  param clock: ratio in 0..1 = 0
+  param amount: ratio in 0..1 = 0
+  part a = cube(1)
+  part b = cube(1) |> move((3, 0, 0))
+  let h: distance = amount * (1 + cos(tau * clock))
+  joint j = slide b to: (segment((3, 0, 0), (3, 0, 1))) -> s = h
+  clip go = {
+    animate clock loop period: 4
+    animate amount over 0.5..1 loop period: 4
+  }
+}
+```
+
+A wave that grows was a straight line in the GLB. The bake made one track for each param with the other params at rest, and the track of the
+last line replaced the others. `aitna anim`, `render --anim` and the Blender export did the same.
+
+- **The export** samples the joint with all params of the clip at their values (`anim/together.rs`), and it looks for jumps on that path.
+  The clips of the corpus do not change: no program had such a joint.
+- **The live view was right** for a joint with an exact function of its params, which is nearly each one. A joint with none (a `hash` of a param)
+  read one table after the other. The view now builds the model again for these params (`ChannelTracks::drop_shared`).
+- **The review was right.** `W-CLASH` binds all params of a pose together, so it tested the true motion while the file held another one. That is why no
+  rule said a thing.
+- **`E-ANIM`** is new for the two cases that no file can hold: a line on the joint and a line on its param, and a `once` line and a line that
+  repeats outside the clips. The export has `E-ANIM-TARGET` for the same cases through an instance, which the checker does not see.
+
 ## AF-507 — an export with two clocks that meet late does not end
 
 **Kind:** an export that hangs · Rust exporter · found by the random programs (2027-01-01)
@@ -9295,3 +9394,179 @@ its compiles one by one, and the distance of a corner from the way of a part doe
 
 The files have the same bytes. A clip whose channels turn back more often than the 2,400 keys that a clip can have is refused before the search
 (`anim.rs::turns_over_limit`). That message and `W-ANIM-KEYS` name the periods, when they meet, and near ones that meet sooner.
+
+## AF-502 — `fill(∂ region)` and each other use of `∂` of a flat shape as a path does not build in Rust
+
+**Kind:** kernel divergence, an error in Rust · found by the generative lane (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The outline of a flat shape is a closed Path with exact pieces in
+both kernels (op-sem §3.7.1, "The outline of a region"). A shape with a hole, or with two islands, has
+no single outline, and both kernels say so.
+
+## AF-511 — a joint on nested layouts lost its exact pivot in the reference
+
+**Kind:** the two kernels differ in the last digit of a pivot · Python reference · found by the
+generative lane, seeds 2026123112841 and 2026123115369 (2026-12-31)
+
+**STATUS — FIXED (2026-12-31).** The product of the layouts gave each number in a larger number field
+than the number needs. The degree then passed the limit of 512, and the reference rounded the pivot.
+`exactnum.smallest` writes each number in its smallest field, as the Rust kernel does.
+
+## AF-512 — two clocks with a very long common loop make an export slow
+
+**Kind:** time of an export · Rust (`anim.rs`) · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN for a refusal.** A generated program that took 73 s takes 0.7 s since AF-507. An export that ends
+in E-ANIM-TARGET can still be slow: here 26 s, and more than 60 s with two clips beside it.
+
+```aitna
+a = shape {
+  part fan = cone(0.5, 0.83, 0.16)
+  joint f = spin fan to:(axis((0, 0, 1))) -> turn: angle in 0..tau rest: 0
+  animate f loop rate: 1.33 ease: remap(steps(6), 0.15, 0.64)
+  param t: ratio in 0..1 = 0
+  part p = cone(0.31, 0.53, 0.09) |> scale((1, 1, 1 + t)) |> move((5.49, -1.41, 0.71))
+  animate t over 0..0.5 loop period: 1.63 ease: sine.out
+}
+```
+
+The periods meet again only after 16300 s, so the clip can never hold the motion.
+
+**Proposed fix.** `turns_over_limit` refuses such a clip before the search, and it counts a channel that starts
+again at another value. Here it does not stop the search; find which channel it leaves out.
+
+## AF-513 — a thin tube around a closed rail with a sharp corner is refused as a fold
+
+**Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN, waits for a ruling.**
+
+```aitna
+a = shape {
+  part q = sweep(disc(0.01)) along (polyline([(0,0,0), (1,0,0), (0,1,0), (0,0,0)]))
+}
+```
+
+The build stops with "folds through itself", for each radius and for each start point. The walls at
+the corner touch. The predicate is exact, but it reads rounded positions, and these cross by 3e-17 m.
+
+**Proposed fix.** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
+the operand gate. DECISIONS says "There is no tolerance in the decision", so the fix needs a ruling.
+
+## AF-514 — a `where` that names a false `bool` gives no W-WHERE-REST
+
+**Kind:** a missing warning · both checkers · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  param open: bool = false
+  where open                  # false at rest, and no message
+  part p = cube((1, 1, 1))
+}
+```
+
+A comparison of two numbers gives the warning. The fold that decides a `where` reads numbers and
+comparisons, and it does not read the default value of a `bool` parameter.
+
+**Proposed fix.** Give the fold the defaults of the `bool` parameters, and `not`, `and` and `or`, in both
+checkers (`_scalar_folder`, `scalar_fold_x`). A corpus program can then get a new warning, so read the
+review of the corpus after the change.
+
+## AF-515 — `bevel` of two coaxial cones with a very small top is refused
+
+**Kind:** a loud refusal with a way out · Rust (`bevel.rs`, `OPENED`) · found by the generative lane,
+seed 2027010200644 (2026-12-31)
+
+**STATUS — OPEN.** `cone(0.26, 0.55, 0.03) ∪ cone(0.3, 0.26, 0.11) |> bevel(0.01)` stops with "its corners
+do not fit". A radius of 0.005 builds, and so does a top of 0.05 with the radius 0.01. The cut of the
+top rim takes a third of its radius, and no wall of the model is that thin.
+Seed 2027010602890 stops with the same text: `loft(ngon(5, 0.1), disc(0.28) |> move((0, 0, 0.53))) ∪ cone(0.38, 0.37, 0.18) |> round(0.02)`.
+
+**Proposed fix.** Find which two cuts do not meet, and name that edge in the message.
+
+## AF-516 — a turned ring of frames differs by one unit in the last place between the kernels
+
+**Kind:** the two kernels differ in the last bit of a matrix · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part p = place(ring(count: 2, radius: 0.41, start: 0.044◌) |> rotate(30°, (1, 1, 0))) of { f: Frame -> cyl(0.04, 0.1) |> align(f) }
+}
+```
+
+In `geo.items[0].child.mat.m[1]` the reference has `-0.19022398841925914` and Rust has
+`-0.19022398841925917`. The Rust number is the correctly rounded exact value. In the reference the
+products in `Mat4.__matmul__` and `xform_point` have the field degree 800, which is over the limit of 512, so the reference
+rounds them. The values themselves lie in a field of degree 400. An angle of 0.04 turns, or a
+turn about one axis, gives equal bits. Why Rust has the better number here is not found.
+
+**Proposed fix.** Reduce a coefficient to its smallest field before the test of the limit, in both
+kernels (`exactnum._cnorm`, `exactnum::cnorm`). Then the answer does not depend on the order of the
+operations. A reduction at that degree takes 0.3 s in the reference, 7 s for this program, so it
+needs a faster test for a subfield. The limit is normative (op-sem, `DEGREE_CEILING`).
+
+## AF-517 — `break` of two parts stops when one cell only touches a part
+
+**Kind:** an error for a correct program, loud · Rust (`pieces.rs`) · found by the generative lane,
+seed 2027010300029 (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part cone_a = cone(0.32, 0.55, 0.17) |> move((4.64, 0.26, 0.97))
+  part hex = prism(6, 0.41, 0.41) |> move((4.46, 0.54, 0.63))
+  break [cone_a, hex] with: fracture(dist: grid, nx: 3, ny: 2, nz: 2)
+}
+```
+
+The export stops with "a piece of `hex` has no volume: Empty". Each of the two parts breaks alone.
+
+**Proposed fix.** `one_body` leaves out a fragment with no volume, and refuses only a piece in which
+no fragment has a volume.
+
+## AF-518 — a tube along an edge has no chart
+
+**Kind:** a loud refusal of a correct program, both kernels · found by the generative lane, seed
+2027010302885 (2026-12-31)
+
+**STATUS — OPEN.** `box(…) |> align((sweep(disc(0.02)) along (edge)) @ center)`, where `edge` is the
+intersection of the outlines of two faces of a cube, stops with "E-CAP: surface is not charted — sweep
+ribbon has a degenerate rail". The edge has a length, and the same tube along `polyline([a, b])` has a chart.
+
+**Proposed fix.** The chart samples the rail of an `Edges` node, as the realizer does. Until then the
+message must say that the rail is an edge.
+
+## AF-519 — the `v` extent of a seat on a moved cube differs in the last digits between the kernels
+
+**Kind:** the two kernels differ by 3e-14 in one number · found by the generative lane, seed 2027010501042
+(2027-01-01)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part p = cyl(0.04, 0.13) |> move((planar(normal: (1, 0, 0)) on (cube(1.1) |> move((-0.07, 0.18, -0.17)) |> move((0.02, -0.12, -0.04)))) @ (0.56, 0.45))
+}
+```
+
+In `parts[0].placement_basis_v[2]` the reference has `1.1000000000000167` and Rust has `1.099999999999989`. The
+side of the cube is 1.1. The seeds 608904 and 610212 differ by one unit in the last place of a translation, which can
+be another cause. Both kernels seem to take a difference of two rounded points; the cause is not
+found.
+
+**Proposed fix.** Take the extent from the chart of the face, which has it exactly.
+
+## AF-520 — a flat region whose hole touches its outline does not fill
+
+**Kind:** a loud refusal with a wrong reason · Rust · found by the generative lane (2027-01-01)
+
+**STATUS — OPEN.** `part p = ngon(3, 0.26) ∩ annulus(0.13, 0.25)` stops with "the fill of a planar region folds
+over itself". The circle of 0.13 touches each side of the triangle, so the region falls apart into three
+corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
+
+**Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
