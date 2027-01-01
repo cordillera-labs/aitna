@@ -620,7 +620,10 @@ def side(g, p):
         lo, hi = side(g.profile, p)
         return max(lo, slab), max(hi, slab)
     if isinstance(g, G.Bevel) and not _loft.is_rounded(g):
-        return side(g.child, p)[0], INF
+        # an inside edge gets a fill. It is inside the hull, and no point of it is farther from the
+        # walls than the width.
+        lo, w = side(g.child, p)[0], abs(g.width)
+        return lo if _no_fill(g.child, p, w) else max(lo - w, _apart(g.child, p)), INF
     if isinstance(g, G.Shell):
         grown = _grow(g.child, abs(g.thickness))
         return UNKNOWN if grown is None else (side(grown, p)[0], INF)
@@ -642,6 +645,27 @@ def side(g, p):
         got, n = outline(g), facing(g)
         return UNKNOWN if got is None or n is None else _side_of_outline(*got, p, n)
     return _apart(g, p), INF
+
+
+def _no_fill(g, p, w):
+    """Does no fill of the width `w` come near `p`? A fill has two walls, and each one is at most
+    `2w` from its points."""
+    if isinstance(g, G.Xf):
+        if abs(g.mat.linear_det()) < 1e-15:
+            return False
+        return _no_fill(g.child, g.mat.inverse().xform_point(p), w / _least_scale(g.mat))
+    if isinstance(g, G.Group) or (isinstance(g, G.Weld) and g.fillet == 0.0):
+        items = g.items
+    elif isinstance(g, G.Op) and g.op == "union":
+        items = [g.a, g.b]
+    elif isinstance(g, G.Extrude):
+        return _no_fill(g.profile, p, w)
+    else:
+        # a convex shape has no inside edge
+        return isinstance(g, G.Hull) or (isinstance(g, G.Prim) and g.kind in (
+            "box", "cyl", "cone", "sphere", "prism", "disc", "quad", "ngon"))
+    near = [i for i in items if side(i, p)[0] < 2.0 * w]
+    return len(near) < 2 and all(_no_fill(i, p, w) for i in near)
 
 
 def _apart(g, p):

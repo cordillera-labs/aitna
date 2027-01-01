@@ -693,7 +693,12 @@ pub fn side(g: &Geo, p: Vec3) -> (f64, f64) {
             let (lo, hi) = side(f, p);
             (lo.max(slab), hi.max(slab))
         }
-        Geo::Bevel { child: Some(c), .. } if !loft::is_rounded(g) => (side(c, p).0, f64::INFINITY),
+        // an inside edge gets a fill. It is inside the hull, and no point of it is farther from the
+        // walls than the width.
+        Geo::Bevel { width, child: Some(c), .. } if !loft::is_rounded(g) => {
+            let (lo, w) = (side(c, p).0, width.abs());
+            (if no_fill(c, p, w) { lo } else { (lo - w).max(apart(c, p)) }, f64::INFINITY)
+        }
         Geo::Shell { child: Some(c), thickness } => match grow(c, thickness.abs()) {
             Some(g) => (side(&g, p).0, f64::INFINITY),
             None => UNKNOWN,
@@ -725,6 +730,30 @@ pub fn side(g: &Geo, p: Vec3) -> (f64, f64) {
             None => UNKNOWN,
         },
         _ => apart_or(g, p),
+    }
+}
+
+/// Does no fill of the width `w` come near `p`? A fill has two walls, and each one is at most `2w`
+/// from its points.
+fn no_fill(g: &Geo, p: Vec3, w: f64) -> bool {
+    let one = |items: Vec<&Geo>| {
+        let near: Vec<&Geo> = items.into_iter().filter(|i| side(i, p).0 < 2.0 * w).collect();
+        near.len() < 2 && near.iter().all(|i| no_fill(i, p, w))
+    };
+    match g {
+        Geo::Xf { mat, child: Some(c), .. } => {
+            let m = as_mat4(mat);
+            m.linear_det().abs() >= 1e-15 && no_fill(c, m.inverse().xform_point(p), w / least_scale(&m))
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, fillet: 0.0 } => one(items.iter().collect()),
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "union" => one(vec![a, b]),
+        Geo::Extrude { profile: Some(f), .. } => no_fill(f, p, w),
+        // a convex shape has no inside edge
+        Geo::Prim { kind, .. } => {
+            matches!(kind.as_str(), "box" | "cyl" | "cone" | "sphere" | "prism" | "disc" | "quad" | "ngon")
+        }
+        Geo::Hull { .. } => true,
+        _ => false,
     }
 }
 
