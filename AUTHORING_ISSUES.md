@@ -9370,3 +9370,22 @@ ribbon has a degenerate rail". The edge has a length, and the same tube along `p
 
 **Proposed fix.** The chart samples the rail of an `Edges` node, as the realizer does. Until then the
 message must say that the rail is an edge.
+
+## AF-519 — the `v` extent of a seat on a moved cube differs in the last digits between the kernels
+
+**Kind:** the two kernels differ by 3e-14 in one number · found by the generative lane, seed 2027010501042
+(2027-01-01)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part p = cyl(0.04, 0.13) |> move((planar(normal: (1, 0, 0)) on (cube(1.1) |> move((-0.07, 0.18, -0.17)) |> move((0.02, -0.12, -0.04)))) @ (0.56, 0.45))
+}
+```
+
+In `parts[0].placement_basis_v[2]` the reference has `1.1000000000000167` and Rust has `1.099999999999989`. The
+side of the cube is 1.1. Both kernels seem to take a difference of two rounded points; the cause is not
+found.
+
+**Proposed fix.** Take the extent from the chart of the face, which has it exactly.

@@ -73,6 +73,35 @@ fn the_wall_of_a_cut_shows_the_grain_of_the_solid() {
     }
 }
 
+/// The whole flat face of a cut has one grain: that of the block and not of the turned pins in it, and that of the
+/// half that did not move. `test_geo.py::_CUT_FACES` has the same solids.
+#[test]
+fn a_flat_face_of_a_cut_has_one_grain() {
+    let pins = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })";
+    let halves = "weld(mirror(axis: x) of { box((0, 0, 0), (0.5, 0.4, 0.4)) })";
+    let cases = [
+        (format!("({pins}) ∩ box((-2, 0.03, -2), (2, 2, 2))"), 1, 0.03),
+        (format!("({pins}) ∖ box((0, -2, 0.25), (2, 0.03, 2))"), 2, 0.25),
+        (format!("{halves} ∖ box((-2, 0.1, 0.2), (2, 0.3, 2))"), 2, 0.2),
+    ];
+    for (solid, axis, at) in cases {
+        let m = &parts(&format!("  part a = {solid}\n"))[0];
+        let mut seen = 0;
+        for (i, t) in m.tris.iter().enumerate() {
+            let pos = t.map(|v| m.pos[v as usize]);
+            if pos.iter().all(|p| (p[axis] - at).abs() < 1e-6) {
+                seen += 1;
+                for p in pos {
+                    let tex = m.tex_of(i).xform_point(p);
+                    assert!((0..3).all(|k| (tex[k] - p[k]).abs() < 1e-6), "{solid}: {p:?} reads {tex:?}");
+                }
+            }
+        }
+        assert!(seen > 0, "{solid} has no such face");
+        assert!(m.tex.iter().any(|&k| k != m.tex[0]), "{solid} holds one grain only");
+    }
+}
+
 /// A plain colour reads no texture space, so two flush boards stay one flat face.
 #[test]
 fn a_part_with_no_pattern_keeps_its_triangles() {
