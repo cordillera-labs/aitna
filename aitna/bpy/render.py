@@ -4156,8 +4156,8 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
             top = deep + r
             if top <= enough:
                 continue
-            if both and v > best:
-                climb(m, v, r)
+            if both and v > best and R.winds(a, m) and R.winds(b, m):
+                climb(m, v, r)          # from a wrong start it costs 1500 points and is refused
             if top > best + slack:
                 serial += 1
                 heapq.heappush(heap, (-top, serial, l, h))
@@ -4257,13 +4257,18 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
         mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
         turn = (lambda r: r.inverted()) if swap else (lambda r: r)
 
+        low = _pair_depth(mover, still, box, turn(rel0), 0.0, True) if any(
+            s == true_at for s, _ in rels.values()) else 0.0
+
         def deepest(confirm):
             worst, pose, best = beat, None, None
             for s, rel in rels.values():
                 rest = s == true_at
                 d = _pair_depth(mover, still, box, turn(rel), worst, confirm or rest)
-                if rest:
-                    d = _true_depth_over(_moved_soup(mover, turn(rel)), still, d, eps / 16.0)
+                if rest:                # the twin, with the reason, is `clash.rs::measure`
+                    there, slack, asked = _moved_soup(mover, turn(rel)), eps / 16.0, low + beat
+                    if d > asked or _rest_depth(there, still, d, asked + slack, slack) >= asked + slack:
+                        d = _true_depth_over(there, still, d, slack)
                 if d > worst:
                     worst, pose, best = d, s, rel
             return worst, pose, best
