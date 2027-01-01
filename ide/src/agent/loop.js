@@ -61,7 +61,7 @@ const sleep = (ms, signal) => new Promise((go) => {
 const REFUSED = ["refusal", "content_filter"];
 const CUT_OFF = ["max_tokens", "length"];
 
-const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch { /* a UI sink must never break the loop */ } };
+const emit = (events, type, payload) => { try { events?.[type]?.(payload); } catch (error) { console.error(error); /* a UI sink must never break the loop */ } };
 
 /**
  * Run ONE visitor turn to completion.

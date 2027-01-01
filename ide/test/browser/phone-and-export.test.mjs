@@ -137,6 +137,12 @@ test("the chat says what the agent does, and the tab counts what is not read", {
   assert.equal(moves, "work-breathe");
   assert.deepEqual(await badTargets(page, "#chat-stop-btn"), []);
 
+  // a tool call is a row of the chat
+  await say({ tool_calls: [{ index: 0, id: "c", type: "function", function: { name: "get_source", arguments: "{}" } }] });
+  await say({}, "tool_calls"); await close();
+  await page.waitForSelector("#chat-log .chat-tool.ok");
+  await answer();
+
   // the answer comes while the chat is closed
   await page.tap("#mode-agent");
   await say({ content: "First.\n\n" + "A long line of the answer.\n\n".repeat(40) });

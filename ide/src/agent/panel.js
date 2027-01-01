@@ -165,8 +165,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const brief = summarizeArgs(name, args);
     head.appendChild(el("span", "chat-tool-name", name));
     if (brief) head.appendChild(el("span", "chat-tool-args", brief));
-    const status = el("span", "chat-tool-status", "…");
-    head.appendChild(status);
+    const end = el("span", "chat-tool-status", "…");
+    head.appendChild(end);
     const detail = el("pre", "chat-tool-detail");
     detail.hidden = true;
     head.onclick = () => { detail.hidden = !detail.hidden; if (!detail.hidden) row.scrollIntoView({ block: "nearest" }); };
@@ -179,7 +179,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
         const ok = result?.ok !== false;
         row.classList.remove("pending");
         row.classList.add(ok ? "ok" : "err");
-        status.textContent = ok ? "ok" : "error";
+        end.textContent = ok ? "ok" : "error";
         detail.textContent = JSON.stringify(
           result?.image ? { ...result, image: `<${result.image.mediaType}>` } : result, null, 2,
         ).slice(0, 4000);
