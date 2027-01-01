@@ -6,6 +6,9 @@ use crate::mesh::{add, cross, dot, muls as mul, sub};
 
 /// The point, the normal and the two tangents (`chart::Frame4`).
 type Frame4 = (Vec3, Vec3, Vec3, Vec3);
+/// The miter at one end of a run: its place, the length of the leg, and the lean of the two axes of the
+/// section there.
+type Miter = (f64, f64, [f64; 2]);
 type SampleFn = std::rc::Rc<dyn Fn(f64, f64) -> Frame4>;
 
 /// A vector of the length 1, as `chart.py::_norm`.
@@ -29,6 +32,8 @@ pub struct Bends {
     ws: Vec<f64>,
     ss: Vec<f64>,
     corners: Vec<f64>,
+    /// For each corner with a miter, its `(len, lean)` on the leg before it and on the leg after it.
+    leans: Vec<Option<[(f64, [f64; 2]); 2]>>,
     bends: Vec<(f64, f64, (f64, f64))>,
 }
 
@@ -53,7 +58,7 @@ impl Bends {
         // corner of the rail is one: the wall fans out on one side of it and folds on the other
         let m = seglen.len();
         let dirs: Vec<Vec3> = frames.windows(2).map(|w| norm(sub(w[1].0, w[0].0))).collect();
-        let (mut bends, mut corners, mut at) = (Vec::new(), Vec::new(), 0.0);
+        let (mut bends, mut corners, mut leans, mut at) = (Vec::new(), Vec::new(), Vec::new(), 0.0);
         let mut ss = vec![0.0];
         for i in 0..=m {
             let sides = match i {
@@ -69,6 +74,8 @@ impl Bends {
                 let k = (dot(turn, e1) / (2.0 * half), dot(turn, e2) / (2.0 * half));
                 if dot(turn, turn) > 0.1225 || pivot && crate::frame_law::is_mitered(&frames[i]) {
                     corners.push(at);
+                    let lean = |i: usize| (seglen[i] * ks, [dot(e1, dirs[i]), dot(e2, dirs[i])]);
+                    leans.push((!pivot).then(|| [lean(before), lean(after)]));
                 } else if k != (0.0, 0.0) {
                     bends.push((at - half, at + half, k));
                 }
@@ -78,7 +85,7 @@ impl Bends {
                 ss.push(at);
             }
         }
-        Bends { e_s, e_w, closed, sec: sec.to_vec(), ws, ss, corners, bends }
+        Bends { e_s, e_w, closed, sec: sec.to_vec(), ws, ss, corners, leans, bends }
     }
 
     /// The same tube at `k` times the size.
@@ -91,8 +98,29 @@ impl Bends {
             ws: self.ws.iter().map(|w| w * k).collect(),
             ss: self.ss.iter().map(|s| s * k).collect(),
             corners: self.corners.iter().map(|c| c * k).collect(),
+            leans: self.leans.iter().map(|l| l.map(|ends| ends.map(|(len, a)| (len * k, a)))).collect(),
             bends: self.bends.iter().map(|&(a, b, (x, y))| (a * k, b * k, (x / k, y / k))).collect(),
         }
+    }
+
+    /// The miters at the two ends of the run of the rail that holds `s0`: at the corner before it,
+    /// and at the one after it (see [`Run`]).
+    fn legs(&self, s0: f64) -> Run {
+        let turns: &[f64] = if self.closed { &[-1.0, 0.0, 1.0] } else { &[0.0] };
+        let (mut lo, mut hi) = (None::<(f64, Option<Miter>)>, None::<(f64, Option<Miter>)>);
+        for (c, lean) in self.corners.iter().zip(&self.leans) {
+            for k in turns {
+                let c = c + k * self.e_s;
+                let end = |i: usize| (c, lean.map(|l| (c, l[i].0, l[i].1)));
+                if c <= s0 && lo.is_none_or(|x| c > x.0) {
+                    lo = Some(end(1));
+                }
+                if c > s0 && hi.is_none_or(|x| c < x.0) {
+                    hi = Some(end(0));
+                }
+            }
+        }
+        Run { lo: lo.and_then(|x| x.1), hi: hi.and_then(|x| x.1) }
     }
 
     /// The point of the section at `w`, and its direction there.
@@ -136,6 +164,52 @@ impl Bends {
     }
 }
 
+/// One run of the rail, between two corners. At a miter the line of one `s` lies in the plane of the
+/// miter, and it turns until it is square to the rail at the far end of the leg. So the point
+/// `(s, w)` is `z = s + (a·p(w))·(1 − t/len)` metres along the leg, `t` metres from the corner, with
+/// `a` the lean of the axes of the section there. In `(z, w)` the leg unrolls to a plane.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Run {
+    lo: Option<Miter>,
+    hi: Option<Miter>,
+}
+
+impl Run {
+    fn leans(&self, b: &Bends, w: f64) -> (f64, f64) {
+        let (x, y, ..) = b.section(w);
+        let lean = |end: Option<Miter>| end.map_or(0.0, |(_, _, a)| a[0] * x + a[1] * y);
+        (lean(self.lo), lean(self.hi))
+    }
+
+    /// `z` of the place `(s, w)`.
+    fn lay(&self, b: &Bends, s: f64, w: f64) -> f64 {
+        if self.lo.is_none() && self.hi.is_none() {
+            return s;
+        }
+        let (a, c) = self.leans(b, w);
+        let at_lo = self.lo.map_or(0.0, |(at, len, _)| a * (1.0 - (s - at) / len).max(0.0));
+        let at_hi = self.hi.map_or(0.0, |(at, len, _)| c * (1.0 - (at - s) / len).max(0.0));
+        s + at_lo + at_hi
+    }
+
+    /// `s` of the place `(z, w)`.
+    fn lift(&self, b: &Bends, z: f64, w: f64) -> f64 {
+        if self.lo.is_none() && self.hi.is_none() {
+            return z;
+        }
+        let (a, c) = self.leans(b, w);
+        match (self.lo, self.hi) {
+            // one leg between two miters
+            (Some((lo, len, _)), Some((hi, ..))) if hi - lo < 1.000001 * len => {
+                lo + (z - lo - a) / (1.0 + (c - a) / len)
+            }
+            (Some((lo, len, _)), _) if z < lo + len => lo + (z - lo - a) / (1.0 - a / len),
+            (_, Some((hi, len, _))) if z > hi - len => hi - (hi - z + c) / (1.0 + c / len),
+            _ => z,
+        }
+    }
+}
+
 /// The geodesic map of a tube from one anchor. On the wall, `w` metres round the section and `s`
 /// metres along the rail are square to each other, and a length is `dℓ² = dw² + f² ds²` with `f`
 /// of [`Bends`]. `x` runs round and `y` along. A geodesic with the angle `φ` to the section obeys
@@ -153,6 +227,9 @@ pub struct Tube {
     ring: bool,
     s0: f64,
     w0: f64,
+    run: Run,
+    /// `z` of the anchor in the run.
+    z0: f64,
     /// `x` runs with `w` and `y` with `s`, or against it.
     sx: f64,
     sy: f64,
@@ -183,7 +260,9 @@ impl Tube {
         (sx, sy): (f64, f64),
     ) -> Tube {
         let (s0, w0) = (v * b.e_s, u * b.e_w);
-        Tube { b, face, ring, s0, w0, sx, sy }
+        let run = b.legs(s0);
+        let z0 = run.lay(&b, s0, w0);
+        Tube { b, face, ring, s0, w0, run, z0, sx, sy }
     }
 
     fn rate(&self, s: f64, w: f64, phi: f64) -> (f64, f64, f64) {
@@ -195,12 +274,18 @@ impl Tube {
     /// `(s, w, turn)` at the end of the geodesic: the place, not folded at a seam, and how far
     /// the direction turned from the section.
     pub fn walk(&self, x: f64, y: f64) -> (f64, f64, f64) {
+        let (z, w, turn) = self.unrolled(x, y);
+        (self.run.lift(&self.b, z, w), w, turn)
+    }
+
+    /// `(z, w, turn)` at the end of the geodesic, with `z` of [`Run`].
+    fn unrolled(&self, x: f64, y: f64) -> (f64, f64, f64) {
         let d = (x * x + y * y).sqrt();
         if d < 1e-15 {
-            return (self.s0, self.w0, 0.0);
+            return (self.z0, self.w0, 0.0);
         }
         let phi0 = libm::atan2(y, x);
-        let (mut s, mut w, mut phi) = (self.s0, self.w0, phi0);
+        let (mut s, mut w, mut phi) = (self.z0, self.w0, phi0);
         let hop = self.b.e_w / (8.0 * PI);
         let m = (d / hop).ceil().clamp(4.0, 256.0);
         let h = d / m;
@@ -240,11 +325,12 @@ impl Tube {
         if fold {
             w -= e_w * ((w - self.w0) / e_w + 0.5).floor();
         }
+        let z = self.run.lay(&self.b, s, w);
         let mut x = self.sx * (w - self.w0);
-        let mut y = self.sy * (s - self.s0) * self.b.f(self.s0, self.w0).0;
+        let mut y = self.sy * (z - self.z0) * self.b.f(self.z0, self.w0).0;
         for _ in 0..30 {
-            let (a, b, turn) = self.walk(x, y);
-            let (dx, dy) = (self.sx * (w - b), self.sy * (s - a) * self.b.f(a, b).0);
+            let (a, b, turn) = self.unrolled(x, y);
+            let (dx, dy) = (self.sx * (w - b), self.sy * (z - a) * self.b.f(a, b).0);
             let (cs, sn) = (libm::cos(turn), libm::sin(turn));
             let (i, j) = (dx * cs + dy * sn, dy * cs - dx * sn);
             x += i;

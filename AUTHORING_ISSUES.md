@@ -9839,4 +9839,22 @@ t = shape {
 
 The mark has 70 % of its volume at 18° and 80 % at 12°. The mesh is closed, and the two kernels agree. A round section and a mark
 beside the corner are right. Before the miter of AF-523 it was 68 % and 61 %. The fix is a line of points of the relief on each corner
-of the rail that the mark crosses, as `Bends.cells` has it for the grid of a decal.
+of the rail that the mark crosses, as `Bends.cells` has it for the grid of a decal. A mark beside such a small corner also leans a
+little, by 4 mm in 50 mm at most on a bar of 0.16: the miters of AF-526 do not include the small corners.
+
+## AF-526 — a mark on a leg beside a miter is a parallelogram
+
+**STATUS — FIXED (2027-01-01).** A square decal on the top of a bar with a corner of 90° leaned by 38° near the corner and by 25° at the
+middle of the leg, and on the outer side it was 13 % too long:
+
+```aitna
+t = shape {
+  part q = sweep(quad(0.16, 0.16), up: (0, 0, 1)) along polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.6, 0)])
+  surface m = quad(0.05, 0.05) on (tubular on q) @ (0.625, 0.25)
+  emboss m depth: 0.01
+}
+```
+
+The sections of a leg turn from the plane of the miter to the plane across the rail, so a line of one `v` is not square to the rail.
+The map of a mark read `v` as a length along the leg. Now it unrolls the leg, which is exact (`_run_lean`, `tube.rs::Run`). The volume
+of the mark did not show the fault, because a lean keeps the area.

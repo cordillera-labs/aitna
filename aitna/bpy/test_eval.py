@@ -2776,6 +2776,18 @@ def test_the_corners_of_a_sweep():
         st = E._chart.sticker_chart(E._chart.tubular_on_solid(E.Env(_shape("t = shape {}"), {}), bar), 0.25, v)
         got = all(st.fits(x, y) for x in (-0.03, 0.03) for y in (-0.03, 0.03))
         ok(f"a mark at v = {v} of a tube with a corner of {deg}°, `{form}`", got == fits, str(got))
+    # a mark on a leg beside a miter is a square with sides of 50 mm, on each side of the bar
+    d, off = 0.025, 0.0
+    for rail in (knee, "rect(0.9, 0.6)"):
+        ch = E._chart.tubular_on_solid(E.Env(_shape("t = shape {}"), {}), sweep("quad(0.16, 0.16)", rail))
+        for u, v in [(u, v) for u in (0.125, 0.375, 0.625, 0.875) for v in (0.18, 0.3, 0.45, 0.56)]:
+            st = E._chart.sticker_chart(ch, u, v)
+            square = [(-d, -d), (d, -d), (d, d), (-d, d)]
+            if all(st.fits(*p) for p in square):
+                P = [st.sample(*p)[0] for p in square]
+                off = max(off, abs(math.dist(P[1], P[2]) - 2 * d), abs(math.dist(P[0], P[2]) - math.dist(P[1], P[3])),
+                          *(math.dist(st.find(st.place(*p)), p) for p in square))
+    ok("a mark beside a miter keeps its lengths and its angles", 0.0 < off < 1e-9, str(off))
 
 
 def test_attach_mate_pylon_chain():

@@ -1928,7 +1928,7 @@ class Bends:
         # corner of the rail is one: the wall fans out on one side of it and folds on the other
         m = len(seglen)
         dirs = [_norm(_sub(b[0], a[0])) for a, b in zip(frames, frames[1:])]
-        self.bends, self.corners, at = [], [], 0.0
+        self.bends, self.corners, self.leans, at = [], [], [], 0.0
         for i in range(m + 1):
             before, after = i - 1, i
             if closed and i in (0, m):
@@ -1940,6 +1940,9 @@ class Bends:
                 k = (_dot(turn, e1) / (2.0 * half), _dot(turn, e2) / (2.0 * half))
                 if _dot(turn, turn) > 0.1225 or pivot and _frame_law.is_mitered(frames[i]):
                     self.corners.append(at)
+                    self.leans.append(None if pivot else (
+                        seglen[before] * ku, [_dot(e, dirs[before]) for e in (e1, e2)],
+                        seglen[after] * ku, [_dot(e, dirs[after]) for e in (e1, e2)]))
                 elif k != (0.0, 0.0):
                     self.bends.append((at - half, at + half, k))
             if i < m:
@@ -1953,8 +1956,18 @@ class Bends:
         out.sec = [(x * k, y * k) for x, y in self.sec]
         out.ws, out.ss = [w * k for w in self.ws], [s * k for s in self.ss]
         out.corners = [c * k for c in self.corners]
+        out.leans = [at and (at[0] * k, at[1], at[2] * k, at[3]) for at in self.leans]
         out.bends = [(lo * k, hi * k, (a / k, b / k)) for lo, hi, (a, b) in self.bends]
         return out
+
+    def legs(self, s0):
+        """The miters at the two ends of the run of the rail that holds `s0`: `(c, len, a)` at the
+        corner before it and `(c, len, b)` at the one after it, or None (see `run_lean`)."""
+        turns = (-1, 0, 1) if self.closed else (0,)
+        at = [(c + k * self.E_s, n) for c, n in zip(self.corners, self.leans) for k in turns]
+        lo = max((x for x in at if x[0] <= s0), key=lambda x: x[0], default=None)
+        hi = min((x for x in at if x[0] > s0), key=lambda x: x[0], default=None)
+        return (lo and lo[1] and (lo[0], *lo[1][2:]), hi and hi[1] and (hi[0], *hi[1][:2]))
 
     def section(self, w):
         """The point of the section at `w`, and its direction there."""
@@ -2628,6 +2641,37 @@ def sticker_chart(ch, u, v):
     return out
 
 
+def _run_lean(B, s0):
+    """`(lay, lift)` of the run of the rail between two corners that holds `s0`. At a miter the line of
+    one `s` lies in the plane of the miter, and it turns until it is square to the rail at the far end
+    of the leg. So the point `(s, w)` is `z = s + (a·p(w))·(1 − t/len)` metres along the leg, `t` metres
+    from the corner, with `a` the lean of the axes of the section there. In `(z, w)` the leg unrolls
+    to a plane. `lay(s, w)` is `z`, and `lift(z, w)` is `s`."""
+    lo, hi = B.legs(s0)
+    if not lo and not hi:
+        return (lambda s, _w: s), (lambda z, _w: z)
+
+    def lean(end, w):
+        x, y, _dx, _dy = B.section(w)
+        return end[2][0] * x + end[2][1] * y if end else 0.0
+
+    def lay(s, w):
+        a = lean(lo, w) * max(0.0, 1.0 - (s - lo[0]) / lo[1]) if lo else 0.0
+        b = lean(hi, w) * max(0.0, 1.0 - (hi[0] - s) / hi[1]) if hi else 0.0
+        return s + a + b
+
+    def lift(z, w):
+        a, b = lean(lo, w), lean(hi, w)
+        if lo and hi and hi[0] - lo[0] < 1.000001 * lo[1]:        # one leg between two miters
+            return lo[0] + (z - lo[0] - a) / (1.0 + (b - a) / lo[1])
+        if lo and z < lo[0] + lo[1]:
+            return lo[0] + (z - lo[0] - a) / (1.0 - a / lo[1])
+        if hi and z > hi[0] - hi[1]:
+            return hi[0] - (hi[0] - z + b) / (1.0 + b / hi[1])
+        return z
+    return lay, lift
+
+
 def _tube_sticker(ch, u, v):
     """`sticker_chart` of a tube. On the wall, `w` metres round the section and `s` metres along the
     rail are square to each other, and a length is `dℓ² = dw² + f² ds²` with `f` of `Bends`. `x` of
@@ -2652,19 +2696,21 @@ def _tube_sticker(ch, u, v):
     s0, w0 = v * B.E_s, u * B.E_w
     hop = B.E_w / (8.0 * math.pi)
 
+    lay, lift = _run_lean(B, s0)
+    z0 = lay(s0, w0)
+
     def rate(s, w, phi):
         f, fw = B.f(s, w)
         c = fmath.sin(phi)
         return sy * c / f, sx * fmath.cos(phi), -sx * fw / f * c
 
-    def walk(x, y):
-        """`(s, w, turn)` at the end of the geodesic: the place, not folded at a seam, and how
-        far the direction turned from the section."""
+    def unrolled(x, y):
+        """`(z, w, turn)` at the end of the geodesic, with `z` of `_run_lean`."""
         d = math.sqrt(x * x + y * y)
         if d < 1e-15:
-            return s0, w0, 0.0
+            return z0, w0, 0.0
         phi0 = fmath.atan2(y, x)
-        s, w, phi = s0, w0, phi0
+        s, w, phi = z0, w0, phi0
         m = min(256, max(4, math.ceil(d / hop)))
         h = d / m
         for _ in range(m):
@@ -2676,6 +2722,12 @@ def _tube_sticker(ch, u, v):
             w += h / 6.0 * (b1 + 2.0 * b2 + 2.0 * b3 + b4)
             phi += h / 6.0 * (c1 + 2.0 * c2 + 2.0 * c3 + c4)
         return s, w, phi - phi0
+
+    def walk(x, y):
+        """`(s, w, turn)` at the end of the geodesic: the place, not folded at a seam, and how
+        far the direction turned from the section."""
+        z, w, turn = unrolled(x, y)
+        return lift(z, w), w, turn
 
     def smp(x, y):
         s, w, turn = walk(x, y)
@@ -2693,10 +2745,11 @@ def _tube_sticker(ch, u, v):
             s -= B.E_s * math.floor((s - s0) / B.E_s + 0.5)
         if fold:
             w -= B.E_w * math.floor((w - w0) / B.E_w + 0.5)
-        x, y = sx * (w - w0), sy * (s - s0) * B.f(s0, w0)[0]
+        z = lay(s, w)
+        x, y = sx * (w - w0), sy * (z - z0) * B.f(z0, w0)[0]
         for _ in range(30):
-            a, b, turn = walk(x, y)
-            dx, dy = sx * (w - b), sy * (s - a) * B.f(a, b)[0]
+            a, b, turn = unrolled(x, y)
+            dx, dy = sx * (w - b), sy * (z - a) * B.f(a, b)[0]
             cs, sn = fmath.cos(turn), fmath.sin(turn)
             i, j = dx * cs + dy * sn, dy * cs - dx * sn
             x, y = x + i, y + j
