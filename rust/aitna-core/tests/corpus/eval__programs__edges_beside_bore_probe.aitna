@@ -1,0 +1,5 @@
+# `edges(s, direction:)` takes the four long edges and no piece of the rim of the bore, so the cut keeps its width (AF-393).
+edges_beside_bore_probe = shape {
+  let raw: Solid = box((-0.03, -0.02, -0.015), (0.03, 0.02, 0.015)) ∖ cyl(radius: 0.004, height: 0.04)
+  part block = raw |> bevel(edges(raw, direction: (1, 0, 0)), radius: 0.0008)
+}

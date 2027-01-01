@@ -4507,6 +4507,26 @@ appearance would then depend on where it sits, and an animated joint would make
 its part's texture move across the surface, which would also force a bake per
 pose against E-ANIM.
 
+## The wall of a cut shows the grain of the solid that is cut (RULED 2026-12-31)
+
+The user saw three pictures for each question and said "Grain improvements look good". The coordinating session relayed it.
+
+- **A cut.** `∖` and `∩` make new surface inside the solid on their left. That surface shows the grain of this solid, also where the tool is a
+  copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
+  Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
+- **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. A triangle of the wall takes the space of the
+  face of the solid beside it, and passes it on to the next one.
+- A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
+
+### `align` is a placement, so the grain goes along (2026-12-31)
+
+The user said: "something that feels like it should work is combinators turning planks with end grain staying with the plank". Each
+combinator did so already, but `place(fs) of { f: Frame -> plank |> align(f) }` did not: R18 names the pose of an instance, the seat of an
+`attach` and the copy of a stamper, and not `align`. `align(frame)` puts a finished solid into a frame, as those three do, so its `Xf` has
+the mark `place` too (AF-492). The words of the user are about combinators, and the reading
+for `align` was ours. The user then saw the pictures and approved it (relayed by the coordinating session, 2026-12-31).
+
 ## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
 
 Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
@@ -5503,12 +5523,19 @@ of `rust/aitna-core/src/review/clash.rs`.
    kernels take the least count from 12 up that shares no factor with any `c`
    (`fair_count`). It costs one more pose on 15 corpus assets. `harbor_crane` goes
    from 9 pairs to 20, because 12 samples held its spreader still.
-4. **The ceiling counts contact triangles**, 250 000 at `animation` and 400 000 at
-   `mechanism`: about twice the heaviest corpus asset. A clock would give two
+4. **The ceiling counts contact triangles**, 250 000 at `animation` and 1 600 000 at
+   `mechanism` (400 000 until 2026-12-31, when the samples went from 16 to 64): about twice the heaviest corpus asset. A clock would give two
    answers on two machines. Only the Rust core has a ceiling: it runs in a browser.
 5. **The browser runs the review (RATIFIED, with the 9 % larger bundle).** It ran
    none before, at any tier. A worker of its own runs it after the final frame, so
    no build and no check waits for it.
+
+**A part inside a SOLID that comes out is a clash (AF-498, 2026-12-31).** The baseline is the overlap at rest, because a pin sits in its hole. It
+also excused a part that is drawn fully inside a solid and slides out through the wall, and the same model with another default value had a
+`W-CLASH`. A part that is fully inside a solid is no pin: the solid has no opening. So a pose where it cuts the surface is a row (`clash.rs::escape`,
+`render.py::escape`). Measured first: "each pair that is clear in some pose" gave 25 pairs on the corpus and 7 in the gallery, 6 of them gears
+that are no fault. This rule gives 5 on the corpus, all true, and none in the gallery. A pair that crosses at rest already is still excused. The
+review gives their number, and `overlap_at_rest` in the JSON has the names.
 
 **A review states what it did not measure.** `Review::not_run` holds one row for
 each rule that the tier asks for, that has a subject, and that gave no complete
@@ -6492,10 +6519,25 @@ The question was: switch to the "really touching" rule and fix the two models it
 Each solid has a distance, so the word has no effect. It gives an error that says to remove it. In 0.2.0
 the checker accepts the word and the build refuses it, so no working program loses anything.
 
-## `--texture-size N` is the largest size, not the size of each texture (RATIFIED by Alex 2026-12-29)
+## `--texture-size N` is exact, for all materials or for one (RULED 2026-12-31)
 
-The texture rule chooses the size of each texture, and `N` limits it. In 0.2.0 the option gave each
-texture that size, also a plain one.
+The user: "We might eventually also add a specific texture resolution size. So if somebody wanted 8K for some reason, they could ask for it",
+and then: "Sure, we can have all these export options." This replaces the ruling of 2026-12-29, where `N` was the largest size. WHY: the
+rule for the detail stops the growth and not `N`. On `bombe_chest`, "at most 4096" gave the same 12 sizes as no option, so a person
+who asked for more got nothing.
+
+- **`--texture-size N`** is the width of each picture that the export bakes, up to 8192. A solid material can have half as many rows, when they hold
+  its charts. A plain colour has no picture, a picture with `image:` keeps its size, and a pattern in a 1-D strip keeps the strip.
+- **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
+  material with a pattern has is an error that lists the names.
+- **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **`--texture-memory 64MB`** is the graphics memory of ALL pictures of the model, in place of 128 MB, or of 64 MB for an engine. The unit is needed. An
+  `image:` and a pattern that repeats along a surface keep their size and count first, and the solid patterns share the rest. Below
+  the usual sizes, the step that costs the least visible detail for its memory goes first, down to 256 pixels. Without the option no size
+  goes below the usual one. More memory lets the file grow too, one byte for eight.
+- **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
+- **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
+- **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
 
 ### The IDE keeps every version of a design, and one action is one version (2026-12-29)
 
@@ -7000,7 +7042,8 @@ compiler development, with an intentional deeper conformance job run periodicall
 enough that seems reasonable, weekly could be too long)". So there are three speeds:
 
 1. **A change of a model** runs no comparison with the reference kernel, and it moves no golden. `models.yml` runs our own
-   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in `rust/aitna-cli/tests`.
+   kernel on the changed models: checker, export, GLB validator, review, and the test of the model in
+   `rust/aitna-cli/tests/models`.
 2. **A change of the compiler** compares the FIXED set: each program of `aitna/eval/programs` but the names in
    `grammar_freeze/daily_only.txt`. Only the fixed set has goldens in the repository, and a golden is a contract for it alone.
 3. **Each day** `conformance-daily.yml` compares every program on `main`: the fixed set, `daily_only.txt` and the gallery.
@@ -7014,17 +7057,50 @@ of `aitna-core`, 1.6 %. Each change of one model also cost a bake of the referen
 program of more than 8 s left too, unless it holds a past difference that no short one holds. Five small programs hold
 differences that only a large model showed before: `face_identity_probe`, `nested_frames_probe`, `pick_probe`,
 `break_probe`, `rare_forms_probe`. The daily set reaches 351 lines of `aitna-core` that the fixed set does not.
-`solar_concentrator` stays, but not in the tier `mechanism`, where its reference takes 47 minutes (AF-255). The eight gates
-take 186 s on 4 cores, and they took 950 s.
+The eight gates
+took 186 s on 4 cores on that day, and 950 s before.
+
+### The fixed set is small programs, each aimed at one thing (RULED 2026-12-31)
+
+The user, 2026-12-31: "Regular PRs should be running a focused suite of dedicated regression test models aimed at specific
+features, compositions, and interactions", and on the programs of the eval rounds: "they were written to exercise the syntax of
+a specific feature and are typically quite minimal. So they are actually a much better source of focused test models. Granted, a
+real test model could be potentially even more focused and small."
+
+So the eval programs stay. The measure showed where the cost was: 24 of 334 programs took 241 of 411 core-seconds, and the programs
+that repeat others took 17. The slow ones moved to the daily run in two steps, and small programs reach the same code. The 24 alone
+reached 1879 lines of `aitna-core`. About 280 of them have no small program now, and 80 of these are patterns, which the cases of
+`texture_equiv.py` compare one by one:
+
+- `soft_chain_probe`, `soft_offset_probe`, `soft_shrink_probe`, `soft_weld_probe`, `baked_paint_probe` and `mark_row_probe` replace them.
+  Two past changes of the kernels moved only slow programs: one function for a tree of blends (#133), and marks of any flat shape.
+  Both move the new programs, which was the condition for the change.
+- Twelve programs hold what nine models showed of the language: `clock_through_fn_probe`, `clock_in_nested_paint_probe`,
+  `held_ease_probe`, `port_on_moving_part_probe`, `hung_from_curve_probe`, `tram_on_bend_probe`, `chain_on_clock_probe`,
+  `two_kinds_on_a_ring_probe`, `row_on_ribbon_probe`, `turn_about_own_middle_probe`, `mount_on_elbow_probe` and `coral_arms_probe`.
+- `together_*` is the first program of each page of `docs/language/together`. The PAGE is the source (`gen_docs_programs.py`), so
+  an interaction that the docs promise is one that both kernels agree on. The first run found a fault of the reference (AF-497), and
+  a small program for a fault that only `sensor_tower` showed: Blender's exact solver drops faces, here where a cutter ends flush.
+- One program for each of seven repaired defects. Coverage does not prove that a defect is SEEN: with an old defect put back, the
+  complete fixed set of that day stayed green for six of ten. For five of the six a Rust test went red. For AF-310, a cut that
+  stops at a facet, no `aitna-core` test did, and none of the ten `aitna-cli` test files of the check.
+- `rust/aitna-core/tests/small_programs.rs` has numbers that geometry gives and no build, because a comparison of two kernels is
+  blind to a defect that both have.
+
+The time went down less than the recorded seconds promise. On one machine with 4 cores the eight gates took 204 s with the set before,
+186 s after the first step, and 142 s after the second. Most of what is left is the start and the reference side of each program,
+so a further cut of programs is not the way to a faster gate. The gain is what the set sees.
+
+A new program shows ONE thing, and its first line says what. Measure its time: a small program is not always a fast one. The first
+`baked_paint_probe` took 30 s, because the comparison calculates each texel of a noise in Python, and it takes 2 s with a `wave`.
 
 WHY the reference side of the daily run is baked and not trusted: the first full bake of the fixed set found a golden of
 `chain_probe` that was older than the reference kernel, and it hid a difference (AF-486). `--seed-cache` had recorded it as new.
 So a row of the index says which inputs its golden was really baked from (`baked`), and the daily run bakes a row where that is old.
 
-Five past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
+Four past differences have no program in the fixed set. Each was found at one placement in a large model, and nobody has written a
 small program that shows it. The daily run alone holds them, and a small program for one of them is welcome:
 
-- Blender's exact solver drops faces on some placements (`sensor_tower`; RESEARCH).
 - A turn breaks the coincident faces of a boolean (`octopod_strider`; RESEARCH).
 - A cutter whose mesh lines run along those of the skin leaves an open edge in Blender (`night_runner`; RESEARCH).
 - The Blender mesh folds a flat face when an operand has faces on one plane (`stewart_platform`; TECH_DEBT).
@@ -7043,6 +7119,22 @@ of each known one. A new one makes the run red.
 
 No gate measures time against a limit: a hosted runner is too uneven. `corpus.py --check` prints a warning for a program of
 the fixed set above 8 s, from the recorded times.
+
+### No showcase model in the tests of a pull request (RULED 2026-12-31)
+
+The user, 2026-12-31: "Complex models, like showcase models, like the Octopod, should not be running in testing on regular
+PRs anyway. Regular PRs should be running a focused suite of dedicated regression test models aimed at specific features,
+compositions, and interactions". So a test has one of two places:
+
+- **It tests one model:** `rust/aitna-cli/tests/models`. The daily run takes it, and so does a pull request that changes the
+  model, a library that the model imports, or the test.
+- **It tests the compiler:** it gets a small program of its own that shows the feature. The same holds for a check that
+  walks over all programs: `corpus.tested` gives it neither the gallery nor `daily_only.txt` in a pull request.
+
+`model_files.rs` holds the first half. A model test that no file compiles, that names no model, or that has no path in
+`models.yml` is red. A test that only a release build runs is red when no job makes that build.
+
+What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
 
 ### A release needs a green daily run on its tree (RULED 2026-12-31)
 
@@ -7104,11 +7196,11 @@ no release, so there is no alias. The design and the measurements are in
 
 - **The geometry** is one error. A facet of `low` is at most 0.02 % of the size of the model away from its curve, and one of `high` 0.005 %. `standard` is the
   default and keeps the fixed counts, byte for byte. A count that the author wrote is form, and no detail changes it.
-- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels. `low` also lets a raster
-  be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
+- **The textures** are one loss: the limit of `raster_budget.rs`, which a viewer sees in a view of 1500 pixels: 10 steps of 255 at `low`, 5 at
+  `standard` and 2.5 at `high`. The user saw five models at each level and said "The levels look fine." `low` also lets a raster be smaller than its first size. The budget of the file stays, and the report names each material that it holds back.
 - **Neither changes the other.** An automatic texture size reads the mesh, so the textures come from the mesh of `standard`.
-- **A size that the author gives goes first.** The detail chooses up to `--texture-size N`. With `--texel-size` there is nothing to choose, so
-  the two together are an error.
+- **A size that the author gives goes first.** The detail chooses up to `--max-texture-size N`. With `--texel-size`, or `--texture-size N` for all, there
+  is nothing to choose, so the two together are an error.
 - **A part that a geometry detail would damage keeps `standard`,** and the report names it with the reason. Never a silent change.
 - **A contact of two parts counts when it is deeper than the error,** because the detail promises an error up to that. Two faces that come into one
   plane flicker, so they count at each depth.
@@ -7159,6 +7251,13 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
+  This holds for each cut, with a selector and without one, also beside a hole or at the edge of a flat face, where the message was
+  `W-CUT-WIDE`.
+- **A cut that ends at an edge that stays sharp stops with a flat face.** The line of that edge goes on, and the cut ends on it.
+- **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
+  First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
+  full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
+  narrow cut with its warning is better than a folded face (AF-482).
 
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
@@ -7169,3 +7268,84 @@ The user: "Edges should only return real edges." (AF-490).
 - **A real edge can be flat.** The seam of two bodies is an edge at each angle, also under the 40° at which a cut with no selector stops. So
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
+
+## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+
+The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+
+- **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
+  distance without a message.
+- **`(a, b)` is a vector and `a..b` is a range, and the checker decides by the sort.** A build has one pair of numbers for both. Before, a row read
+  `gap: (1, 0)` as the band from 1 to 0. Each of the seven rows in the repo with a pair meant a step. *Rejected:* to read `(d, 0)` as the
+  step `d`. A row has one axis, so the second number has no meaning, and `gap: (0.1, 0.9)` would stay a guess.
+- **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
+- **A step by position is the step by name**, as in free space.
+
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+
+The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
+
+- **The meaning.** A ball of the radius r first fills every inside edge of the solid. Then the same ball rounds every outside edge of that
+  result. These are the closing and then the opening of the solid with the ball. The parts of the solid have no order, because the ball rolls
+  over the finished shape.
+- **The radius that is written is the radius that is built.** The user: "that's actually authorial intent". So a round does not get narrower
+  towards a corner, and no step stays there.
+- **Why this order.** Where the ball of an inside edge leaves a face, it pivots over the rim of that face. The rim beside the fill then gets
+  flatter up to the point, and a ball of the same radius touches a narrower and narrower band of it. So the strip of the rim runs out by
+  itself. For two posts of radius 100 mm with their axes 50 mm apart and r = 12 mm, the edge turns by 90° where the pivot starts and by 0° at
+  the point.
+- **What was refused.** The average of both orders: its corner is no surface of a ball. The plain sum of the two fields: it leaves a notch.
+  The other order, rim first, stays possible as an option of the corner. It is not built and has no spelling.
+- **A crease that a fill runs into is filled on,** also where it turns by less than 40°. This is "A cut takes the whole of a seam" once more.
+  Without it a small ledge stays at the end of the fill.
+- **`bevel` has no ball.** In the pivot it takes the flat strip between the two contact lines of the ball. Everywhere else its width is
+  measured on each wall, as before. Pictures go to the user before it lands.
+- **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
+  centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
+  where a closed form exists.
+- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
+  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+
+## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
+
+- **A lost mark never stops the build.** It is `W-FINISH-EMPTY`, as each other finish that paints nothing (`spec/`, §3.9). The review had the
+  rule already, but only for a face with no triangle. The export now prints the row too, because an author who exports does not read the review.
+- **The box of the mark decides,** and not its outline: a ring round a corner of the face counts as painted. One copy of a layout on the face is
+  enough. `W-LAYOUT` speaks for a copy that is over the edge.
+- **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
+  same choice in another spelling.
+- **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
+  limit below a boolean, and AF-495 has the rest.
+
+## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
+
+`aitna measure` prints where each part is (AF-8). Its boxes come from the mesh at the detail `standard`, at rest or at the
+values of `--params`, and the output says so. A program cannot read them: the size of a shape in the language is `bounds(s)` and
+`length(…)`, which are exact and depend on no mesh. The place of a seat comes from the compiler, so it is exact.
+
+`--params` takes the params of the shape and the free values of its joints, because an author who asks for a clearance asks at a
+pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
+for the defaults (AF-258).
+
+**The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+This closes AF-442: one rule for a polygon, wherever it stands.
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. An author thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. They were looked at before and after.

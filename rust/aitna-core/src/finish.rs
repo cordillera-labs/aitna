@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 use crate::decal::Decal;
 use crate::select;
 
@@ -231,17 +231,8 @@ fn f64_at(v: &Value, k: &str, dflt: f64) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(dflt)
 }
 
-pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
-    let a = v.as_array()?;
-    if a.len() < 3 {
-        return None;
-    }
-    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
-}
-
-pub fn is_texture(v: &Value) -> bool {
-    v.get("$").and_then(Value::as_str) == Some("TextureDef")
-}
+pub use crate::texbake::is_texture;
+pub(crate) use crate::texbake::vec3;
 
 /// A texture channel's record, exactly as `material_equiv._texture_info` reads it
 /// back off the graph `_tex_color_socket` builds.
@@ -700,7 +691,7 @@ fn relief_target_ids(geo: &Value) -> Option<HashSet<u32>> {
             .flatten()
         {
             let id = select::prov_id_of_span(s);
-            if id != crate::realize::PROV_UNSET {
+            if id != crate::mesh::PROV_UNSET {
                 out.insert(id);
             }
         }
@@ -721,7 +712,7 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
                     if let Some(spans) = m.get("spans").and_then(Value::as_array) {
                         for s in spans {
                             let id = select::prov_id_of_span(s);
-                            if id != crate::realize::PROV_UNSET {
+                            if id != crate::mesh::PROV_UNSET {
                                 out.insert(id);
                             }
                         }
@@ -816,7 +807,7 @@ pub(crate) fn resolve(
     kind: &str,
     selector: &Selector,
 ) -> Result<Vec<usize>, String> {
-    crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector))
+    crate::csg::patterned(mesh.grain, || crate::detail::run(mesh.detail, || resolve_in(mesh, part, kind, selector)))
 }
 
 fn resolve_in(
@@ -1538,6 +1529,10 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
+                // a mark beside this part makes no slot (`W-FINISH-EMPTY`, when no part shows it)
+                if Decal::read(d, &Value::Null).is_some_and(|d| !d.touches(p.mesh, &idxs)) {
+                    continue;
+                }
                 let was = state[i].tri.clone();
                 for (k, idxs) in entries_of(&copies, &idxs) {
                     let entry = k.map(|k| crate::geo::complete_json(&cycle[k]));
@@ -2168,6 +2163,41 @@ mod tests {
         let outside = decals("", &["one.", "pair.", "deep.low."].map(marks).concat());
         assert_eq!(outside.len(), 15, "three marks on each of five units");
         assert_eq!(outside, decals(&marks(""), ""));
+    }
+
+    /// AF-458 with AF-463: the ramp is turned in its own shape until its long side is level, so the
+    /// face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    /// has that distance. The Python twin is `test_eval.py::test_mark_on_a_turned_part_of_a_copy`.
+    #[test]
+    fn a_mark_on_a_turned_part_of_a_copy_lies_on_its_face() {
+        let on = ["one", "pair", "ring"].map(|k| {
+            format!("  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n")
+        });
+        let src = format!(
+            "let r = material(base_colour: (1, 0, 0))\nunit = shape {{\n\
+             \x20 part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)\n\
+             \x20 part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))\n}}\n\
+             p = shape {{\n  part one = unit() |> rotz(40°) |> rotx(20°)\n\
+             \x20 part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}\n\
+             \x20 part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}\n{}}}\n",
+            on.concat()
+        );
+        let prog = crate::parse(&src).expect("the probe parses");
+        let crate::ast::StmtKind::Shape { body, .. } = &prog.last().unwrap().kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let ir = crate::compile::compile_static("p", body, &src, None, &none, &prog).expect("the probe compiles");
+        let mut owners = Vec::new();
+        for f in &ir.finishes {
+            let t = &f["target"];
+            owners.push(t[1].as_str().unwrap().to_string());
+            for m in t[2]["decal"]["marks"].as_array().expect("a decal") {
+                let far: f64 = (0..3).map(|k| m["o"][k].as_f64().unwrap() * m["n"][k].as_f64().unwrap()).sum();
+                assert!((far - 0.5f64.sqrt()).abs() < 1e-9, "{}: {far}", t[1]);
+            }
+        }
+        owners.sort();
+        owners.dedup();
+        assert_eq!(owners.len(), 6, "one instance, two copies of a mirror and three of a ring: {owners:?}");
     }
 
     #[test]

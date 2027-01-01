@@ -311,7 +311,7 @@ pub struct JointNode {
     /// `rest` and `domain`: the length of the rail for a `ratio` slide, a full turn for a
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
-    pub(crate) dof_scale: f64,
+    pub dof_scale: f64,
     /// Not wire data. The `animate` lines that the shape of this joint has for it: one, or
     /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
     #[serde(skip)]
@@ -557,6 +557,24 @@ pub struct EdgeRec {
     pub host_part: Option<String>,
 }
 
+/// One seat: the place of the target where the port of the part landed, before the pose of the rig.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seat {
+    /// A part of the shape, or an instance.
+    pub part: String,
+    /// The joint that seats the part. `None` for an `attach`.
+    pub joint: Option<String>,
+    /// The part that the target is on, when there is one.
+    pub host: Option<String>,
+    /// The number of the copy, for the copies of an array that seat one by one.
+    pub copy: Option<usize>,
+    /// The line of the statement.
+    pub line: i64,
+    pub point: [f64; 3],
+    /// The normal of the target, away from its solid.
+    pub normal: [f64; 3],
+}
+
 /// One `animate` channel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChannelRec {
@@ -617,6 +635,11 @@ pub struct AssetIR {
     /// It is NOT on the wire. The merge of an export reads it.
     #[serde(skip)]
     pub material_names: std::collections::BTreeSet<String>,
+    /// Where each `attach`, and each joint that seats a part, put it. Only the statements of this
+    /// shape are here, and not those of its instances. It is NOT on the wire:
+    /// [`crate::measure`] reads it.
+    #[serde(skip)]
+    pub seats: Vec<Seat>,
     /// One entry for each `break` statement. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub breaks: Vec<BreakRec>,

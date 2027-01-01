@@ -293,7 +293,7 @@ solar_concentrator = shape {
     prism(16, 0.045 * soft, 0.17) |> roty(pi / 2 * soft) |> move((-0.005, 0, 0.114))]) |> rotz(truck_way) |> move(truck_at)
   attach truck to:on_ground
   finish truck with: white_coat
-  part truck_trim = group([map(count: 3) of { k: index -> prism(16, 0.026 * soft, 0.11) |> rotx(pi / 2 * soft) |> move((0.125 - 0.10 * k - 0.06 * min(1, k) * soft, 0, 0.0262)) }, slab((0.174, 0, 0.137), (0.0025, 0.09, 0.04)), slab((0.14, 0, 0.1745), (0.02, 0.07, 0.01))]) |> rotz(truck_way) |> move(truck_at)
+  part truck_trim = group([map(count: 3) of { k: index -> prism(16, 0.026 * soft, 0.11) |> rotx(pi / 2 * soft) |> move((0.125 - 0.10 * k - 0.06 * min(1, k) * soft, 0, 0.0257)) }, slab((0.174, 0, 0.137), (0.0025, 0.09, 0.04)), slab((0.14, 0, 0.1745), (0.02, 0.07, 0.01))]) |> rotz(truck_way) |> move(truck_at)
   attach truck_trim to:on_ground
   finish truck_trim with: graphite
 

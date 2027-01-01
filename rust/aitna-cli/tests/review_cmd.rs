@@ -107,6 +107,24 @@ fn a_clashing_hinge_is_reported_at_both_motion_tiers() {
     }
 }
 
+/// The `mechanism` tier samples, so it says how much it read and which params it held.
+#[test]
+fn the_review_says_what_it_read() {
+    let src = "two = shape {
+  param width: distance in 0.1..0.3 = 0.2
+  part a = box((0, 0, 0), (width, 0.1, 0.1))
+  part b = box((0, 0, 1), (0.1, 0.1, 1.1))
+  joint j = hinge a to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> p: angle in 0..1 rest: 0
+  joint k = hinge b to: (axis(segment((0, 0, 0), (0, 0, 1)))) -> q: angle in 0..1 rest: 0
+}";
+    let (env, err) = review("read", src, "mechanism");
+    assert_eq!((&env["mixed_poses"], &env["not_moved"]), (&68.into(), &serde_json::json!(["width"])));
+    assert!(err.contains("68 mixed poses of the joints. A contact between them can stay unseen"), "{err}");
+    assert!(err.contains("not moved: width (no joint follows them"), "{err}");
+    let (env, err) = review("read-less", src, "animation");
+    assert!(env["mixed_poses"].is_null() && env["not_moved"].is_null() && !err.contains("mixed"), "{err}");
+}
+
 /// One sample holds no motion, so the command refuses it.
 #[test]
 fn a_bad_knob_is_a_usage_error() {

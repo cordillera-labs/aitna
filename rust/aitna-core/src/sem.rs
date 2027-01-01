@@ -4034,7 +4034,7 @@ at,
                 if clip.as_ref() == here && channel(name) == mine)
         });
         if let Some(first) = first {
-            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            let line = self.root_src.as_deref().map(|src| crate::token::byte_to_linecol(src, first.span.start).0);
             self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
             return;
         }
@@ -4324,11 +4324,11 @@ node.span,
             // the same name (RATIFIED by Alex 2026-10-21). With such a binding in
             // scope, W-EASE-WORD names the binding the word does not read. Port of
             // the `checker.py::check_animate` block.
-            let words = crate::anim::ease_position_words(ease);
+            let words = crate::easing::ease_position_words(ease);
             for w in &words {
                 let ExprKind::Name(id) = &w.kind else { continue };
                 if let Some((form, _)) = self.lookup(id) {
-                    self.err_at(w.span, "W-EASE-WORD", crate::anim::ease_word_msg(id, form));
+                    self.err_at(w.span, "W-EASE-WORD", crate::easing::ease_word_msg(id, form));
                 }
             }
             self.ease_words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
@@ -5323,7 +5323,7 @@ dom.span,
     /// on a normalized-only curved selector (conical/spherical/tubular). The
     /// build-time charted/metric checks that measure the actual geometry stay in
     /// the backend (chart.py), as in the reference.
-    fn check_mount_host(&mut self, named: &[(String, Expr)], clauses: &[(String, Expr)]) {
+    fn check_mount_host(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], clauses: &[(String, Expr)]) {
         let Some(host) = Self::clause(clauses, "on") else {
             return;
         };
@@ -5375,13 +5375,8 @@ dom.span,
         // (circumference/curvature varies). Resolve the selector head THROUGH
         // `@`-sub-patch, `.front`/`.back`, and one let-hop — all inherit the parent's
         // curvature. planar/cylindrical are metric and never fire.
-        let metric_kw = if named.iter().any(|(k, _)| k == "gap") {
-            Some("gap")
-        } else if named.iter().any(|(k, _)| k == "offset") {
-            Some("offset")
-        } else {
-            None
-        };
+        let spacing = crate::signatures::spacing_args(h, pos, named);
+        let metric_kw = spacing.iter().map(|(k, _)| *k).find(|k| *k != "spread");
         if let Some(mk) = metric_kw {
             if let Some(cd) = self.mount_curved_head(host) {
                 if matches!(cd.as_str(), "conical" | "spherical" | "tubular") {
@@ -6353,6 +6348,32 @@ m.span,
     /// when any leaf isn't compile-time constant.
     fn const_fold(&self, e: &Expr) -> Option<f64> {
         const_expr(e)
+    }
+
+    /// A literal `a..b`, or a value of the sort `Range`.
+    fn is_band(&mut self, e: &Expr) -> bool {
+        matches!(e.kind, ExprKind::Range(..)) || self.infer_quiet(e).sort == RANGE
+    }
+
+    /// `_spacing_form`: the form of a spacing argument.
+    fn spacing_form(&mut self, node: &Expr) -> crate::signatures::Spacing {
+        use crate::signatures::Spacing;
+        if let ExprKind::Vec(items) = &node.kind {
+            if items.iter().any(|x| self.is_band(x)) {
+                return Spacing::Ranges;
+            }
+            let nested =
+                items.iter().any(|x| matches!(x.kind, ExprKind::Vec(_)) || self.infer_quiet(x).sort == VEC);
+            return match nested {
+                true => Spacing::Nested,
+                false if items.len() == 2 => Spacing::Vector,
+                false => Spacing::Other,
+            };
+        }
+        if self.is_band(node) {
+            return Spacing::Range;
+        }
+        if self.infer_quiet(node).sort == VEC { Spacing::Vector } else { Spacing::Other }
     }
 
     /// `_check_along`: the arguments that a row on a path takes, and the rail.
@@ -9957,6 +9978,16 @@ m.span,
         {
             self.err_at(head.span, "E-ARG", over);
         }
+        // `(a, b)` is two steps and `a..b` is a band. A build cannot tell one from the other,
+        // because both are a pair of numbers there, so the sort decides here (AF-499).
+        let spacing = match Self::clause(clauses, "along") {
+            None => crate::signatures::spacing_args(h, pos, named),
+            Some(_) => Vec::new(),
+        };
+        let forms: Vec<_> = spacing.iter().map(|(k, x)| (*k, self.spacing_form(x))).collect();
+        if let Some(msg) = crate::signatures::spacing_error(h, Self::clause(clauses, "on").is_some(), &forms) {
+            self.err_at(spacing[0].1.span, "E-ARG", msg);
+        }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
         // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
@@ -10075,11 +10106,7 @@ m.span,
                 }
             }
             if h == "grid" {
-                let gnode2 = named
-                    .iter()
-                    .find(|(n, _)| n == "gap")
-                    .or_else(|| named.iter().find(|(n, _)| n == "spread"))
-                    .map(|(_, v)| v);
+                let gnode2 = spacing.first().map(|(_, v)| *v);
                 if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode2 {
                     if items.len() >= 3 {
                         self.err_at(
@@ -10091,8 +10118,7 @@ m.span,
                 }
             }
             if h == "linear" {
-                for key in ["offset", "gap", "spread"] {
-                    let Some((_, onode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                if let Some((key, onode)) = spacing.first() {
                     if let ExprKind::Vec(items) = &onode.kind {
                         let bad = items.len() >= 3
                             || items.iter().any(|it| {
@@ -10108,7 +10134,6 @@ m.span,
                             );
                         }
                     }
-                    break;
                 }
             }
         }
@@ -10172,18 +10197,17 @@ m.span,
         // both bare AND charted grid — bare grid's `gap:` is just as metric
         // as the charted form's. Ranged forms (`gap:(a..b, …)`) are walked
         // endpoint-wise by `numeric_leaf_sorts`, same as the DISTANCE gate.
-        // `linear`'s own metric pitch keyword is `offset:` (not `gap:`) — out
-        // of this gate's scope (agent-plans/2026-07-29-numeric-sorts.md's residual open
-        // questions), matching `checker.py::_inf_Call`.
-        if h == "grid" {
-            if let Some((_, gnode)) = named.iter().find(|(n, _)| n == "gap") {
+        // The step of a `linear` on a face has the same rule under both of its names.
+        if h == "grid" || charted {
+            if let Some((key, gnode)) = spacing.first().filter(|(k, _)| *k != "spread") {
                 if self.numeric_leaf_sorts(gnode).iter().any(|s| s == RATIO) {
                     self.err_at(
                         gnode.span,
                         "E-SORT",
-                        "`gap:` is a metric pitch (length) — a normalized fraction belongs in \
-                         `spread:`"
-                            .to_string(),
+                        format!(
+                            "`{key}:` is a metric pitch (length) — a normalized fraction belongs in \
+                             `spread:`"
+                        ),
                     );
                 }
             }
@@ -10452,6 +10476,14 @@ m.span,
             "disc" | "quad" | "square" | "ngon" | "polygon" | "plane" | "annulus" | "sector" => {
                 if h == "polygon" {
                     self.lint_polygon_flat(pos);
+                }
+                if h == "annulus" {
+                    let radius = |i: usize, k: &str| {
+                        self.const_fold(named_get(named, k).or_else(|| pos.get(i))?)
+                    };
+                    if radius(0, "inner").zip(radius(1, "outer")).is_some_and(|(a, b)| a >= b) {
+                        self.err("E-ARG", crate::signatures::RING_RADII.into());
+                    }
                 }
                 for p in pos {
                     self.infer(p);
@@ -11291,7 +11323,7 @@ m.span,
                 self.infer_call_args(pos, named, clauses, skip); // scatter `by:` is a per-copy port name (§C)
                 // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
                 if h == "scatter" {
-                    self.check_mount_host(named, clauses);
+                    self.check_mount_host(h, pos, named, clauses);
                 }
                 group_of(t(SOLID, &[FACES, EDGES]), if h == "fracture" { &[PIECES] } else { &[] })
             }
@@ -11391,7 +11423,7 @@ m.span,
                 // of validated.
                 if matches!(h, "radial" | "grid" | "linear") {
                     let mark = self.distributed_mark(h, pos, clauses);
-                    self.check_mount_host(named, clauses);
+                    self.check_mount_host(h, pos, named, clauses);
                     if mark {
                         return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                     }
@@ -11434,7 +11466,7 @@ m.span,
                 // `by:` is a per-copy port name (§C)
                 let elem = self.infer_stamper(h, pos, named, clauses, &["by"]);
                 let mark = self.distributed_mark(h, pos, clauses);
-                self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
+                self.check_mount_host(h, pos, named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if mark {
                     return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                 }
@@ -11887,7 +11919,7 @@ v.span,
     /// all of them.
     fn check_break(&mut self, subject: &Expr, fracture: &Expr) {
         let Some(body) = self.shape_body.clone() else { return };
-        let parts = crate::compile::part_names(&body);
+        let parts = crate::ast::part_names(&body);
         let (Some(names), Some(named)) = (crate::vocab::break_names(subject, &parts), cracks_of_a_break(fracture)) else {
             self.err("E-ARG", crate::vocab::BREAK_FORM.into());
             return;
@@ -19322,7 +19354,9 @@ mod tests {
         );
         // a RANGED gap: is walked endpoint-wise too.
         assert_eq!(
-            codes("s = shape {\n  part p = grid(rows:2, cols:2, gap:(0.1..50%, 0.3)) of { cube(0.05) }\n}"),
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part p = grid(rows:2, cols:2, gap:(0.1..50%, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
             vec!["E-SORT"]
         );
         // boundary: a plain distance/scalar gap:, and the SAME ratio moved to

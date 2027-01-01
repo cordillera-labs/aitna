@@ -1,0 +1,8 @@
+# `about: center` turns a moved part round the middle of its own box, also when a clock drives the turn.
+turn_about_own_middle_probe = shape {
+  param spin: angle in 0..tau = 0.5
+  part still = box((0, 0, 0), (0.2, 0.1, 0.1)) |> rotz(0.5, about: center)
+  part knob = (cyl(0.04, 0.03) |> bevel(0.004)) |> move((-0.35, 0.38, 0)) |> rotz(spin, about: center)
+  part bar = (cube((0.2, 0.04, 0.04)) ∪ (sphere(0.04) |> move((0.1, 0, 0)))) |> move((0, 0.4, 0)) |> roty(spin, about: center)
+  animate spin loop period: 3
+}

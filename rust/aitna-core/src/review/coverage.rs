@@ -127,10 +127,16 @@ impl Motion<'_> {
 
     /// The program at other values of the params named in `values`.
     pub(super) fn compile(&self, values: &[(&str, f64)]) -> Result<AssetIR, String> {
+        self.compile_exact(values.iter().map(|(n, v)| (*n, crate::exactnum::Num::from(*v))))
+    }
+
+    /// [`Motion::compile`] at exact numbers, so that a trace can follow them.
+    pub(super) fn compile_exact<'n>(
+        &self,
+        values: impl IntoIterator<Item = (&'n str, crate::exactnum::Num)>,
+    ) -> Result<AssetIR, String> {
         let mut binding = self.params.clone();
-        for (name, v) in values {
-            binding.insert(name.to_string(), crate::exactnum::Num::from(*v));
-        }
+        binding.extend(values.into_iter().map(|(n, v)| (n.to_string(), v)));
         crate::compile::compile_static_with_params(
             self.shape, self.body, self.src, self.source, &binding, self.program, self.base_dir,
             self.resolver,

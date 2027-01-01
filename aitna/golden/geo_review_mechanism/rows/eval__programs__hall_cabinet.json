@@ -1,8 +1,0 @@
-{
-  "baked": "cadecca39341b445:e466098e5456f42c01961c312e4023005a2cb4478211c8ab89198f578edb45b3",
-  "in": [
-    "assets"
-  ],
-  "input_hash": "e466098e5456f42c01961c312e4023005a2cb4478211c8ab89198f578edb45b3",
-  "rel": "aitna/eval/programs/hall_cabinet.aitna"
-}

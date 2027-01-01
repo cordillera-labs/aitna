@@ -688,7 +688,8 @@ class Checker:
         # trips at build (chart.py E-CAPs `conical/spherical/tubular`).
         cd = self._mount_curved_head(host)
         _sel = vocab.surface_selector(cd)
-        metric_kw = "gap" if "gap" in e.named else ("offset" if "offset" in e.named else None)
+        metric_kw = next((k for k, _ in vocab.spacing_args(e.head, e.pos, e.named)
+                          if k != "spread"), None)
         if _sel is not None and not _sel["metric"] and metric_kw is not None:
             self.err("E-CAP", f"metric `{metric_kw}` needs a metric-rectangular surface — a "
                      f"{cd} face is normalized-only (circumference/curvature varies); use "
@@ -4926,6 +4927,20 @@ class Checker:
             self.err("E-SORT", f"`linear … along` takes a Path, not a {rt.sort}"
                      f"{self._sibling_hint(rail, 'Path')}.", e)
 
+    def _spacing_form(self, node):
+        """The form of a spacing argument, for `vocab.spacing_error`."""
+        def band(x):
+            return isinstance(x, A.Range) or self._infer_quiet(x).sort == RANGE
+        if isinstance(node, A.VecLit):
+            if any(band(x) for x in node.items):
+                return "ranges"
+            nested = any(isinstance(x, A.VecLit) or self._infer_quiet(x).sort == VEC
+                         for x in node.items)
+            return "nested" if nested else "vector" if len(node.items) == 2 else None
+        if band(node):
+            return "range"
+        return "vector" if self._infer_quiet(node).sort == VEC else None
+
     def _range_component(self, it) -> bool:
         """Is a surface/path coord component a RANGE band — a literal `a..b` or a
         name/expr whose inferred sort is Range (a bound range, §3.6)?"""
@@ -8209,6 +8224,14 @@ class Checker:
             _over = vocab.copies_over(h, _counts)
             if _over:
                 self.err("E-ARG", _over, e)
+        # `(a, b)` is two steps and `a..b` is a band. A build cannot tell one from the other,
+        # because both are a pair of numbers there, so the sort decides here (AF-499).
+        _spacing = vocab.spacing_args(h, e.pos, e.named) \
+            if e.clause_expr.get("along") is None else []
+        _msg = vocab.spacing_error(h, e.clause_expr.get("on") is not None,
+                                   [(k, self._spacing_form(x)) for k, x in _spacing])
+        if _msg:
+            self.err("E-ARG", _msg, _spacing[0][1])
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`
@@ -8307,7 +8330,7 @@ class Checker:
         # slice — RESEARCH.md). `gap:` wins over `spread:` when both are given
         # (matches `_chart_layout`'s own precedence).
         if _charted and h == "grid":
-            _gnode2 = e.named.get("gap", e.named.get("spread"))
+            _gnode2 = _spacing[0][1] if _spacing else None
             if isinstance(_gnode2, A.VecLit) and len(_gnode2.items) >= 3:
                 self.err("E-ARG", "a charted `grid`'s `gap:`/`spread:` prices "
                          "the chart's two axes (u,v) only — a chart is a 2-D "
@@ -8318,17 +8341,10 @@ class Checker:
         # and a 2-tuple whose element(s) are THEMSELVES tuples/ranges — grid's
         # dual-axis `(u_spec, v_spec)` spelling, which has no meaning for
         # `linear` (it has no second axis; `at:(u, v)` is the documented way
-        # to anchor the row off-centre on v). A literal 2-tuple of plain
-        # scalars is NOT flagged: `(lo, hi)` IS the range spelling, and the
-        # evaluator now honours it as an absolute fill — previously
-        # `_split2(o)[0]` silently kept only `lo` (dropping `hi`, or silently
-        # discarding a mistaken `v_spec` instead of erroring); same TODO
-        # decision 2 family.
+        # to anchor the row off-centre on v). `vocab.spacing_error` refuses a
+        # flat vector.
         if _charted and h == "linear":
-            for _key in ("offset", "gap", "spread"):
-                _onode = e.named.get(_key)
-                if _onode is None:
-                    continue
+            for _key, _onode in _spacing:
                 if isinstance(_onode, A.VecLit) and (
                         len(_onode.items) >= 3
                         or any(isinstance(_it, (A.VecLit, A.Range))
@@ -8369,15 +8385,14 @@ class Checker:
         # a metric length. E-SORT, both bare AND charted grid (bare grid's
         # `gap:` is just as metric as the charted form's). Ranged forms
         # (`gap:(a..b, …)`) are walked endpoint-wise by `_numeric_leaf_types`,
-        # same as the DISTANCE gate above. `linear`'s own metric pitch keyword
-        # is `offset:` (not `gap:`) — out of this gate's scope, see
-        # agent-plans/2026-07-29-numeric-sorts.md's residual open questions.
-        if h == "grid" and "gap" in e.named:
-            _bad_gap = any(_lt.sort == RATIO
-                           for _lt in self._numeric_leaf_types(e.named["gap"]))
-            if _bad_gap:
-                self.err("E-SORT", "`gap:` is a metric pitch (length) — a "
-                         "normalized fraction belongs in `spread:`", e.named["gap"])
+        # same as the DISTANCE gate above. The step of a `linear` on a face has
+        # the same rule under both of its names.
+        for _key, _gnode in _spacing[:1]:
+            if _key == "spread" or not (_charted or h == "grid"):
+                continue
+            if any(_lt.sort == RATIO for _lt in self._numeric_leaf_types(_gnode)):
+                self.err("E-SORT", f"`{_key}:` is a metric pitch (length) — a "
+                         "normalized fraction belongs in `spread:`", _gnode)
         # I-RATIO: charted `at:`/`spread:` coords read clearer as ratio
         # literals — the plain-scalar and `%` spellings are numerically
         # identical (`0.5` vs `50%`) but only the ratio spelling documents
@@ -8540,6 +8555,11 @@ class Checker:
             # of `arc`; subtract a `disc` for an annular sector / sunburst ray).
             if h == "polygon":
                 self._lint_polygon_flat(e)
+            if h == "annulus":
+                a, b = (self._const(e.named.get(k, e.pos[i] if i < len(e.pos) else None))
+                        for i, k in enumerate(("inner", "outer")))
+                if a is not None and b is not None and a >= b:
+                    self.err("E-ARG", vocab.RING_RADII, e)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)

@@ -16,7 +16,7 @@ use crate::geo::Geo;
 use crate::ir::{AssetIR, PartNode};
 use crate::mass::{Body, NoMass};
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::{Mesh, PROV_UNSET};
+use crate::mesh::{Mesh, PROV_UNSET};
 use crate::select::PROV_BAND;
 
 /// What one cell holds of one part (of one copy, when the part is an array).
@@ -115,7 +115,7 @@ pub fn broken(ir: &AssetIR, base_dir: Option<&Path>) -> Vec<Broken> {
     if ir.breaks.is_empty() {
         return Vec::new();
     }
-    let worlds = crate::review::rest_worlds(ir);
+    let worlds = crate::realize::rest_worlds(ir);
     // All the parts that break get their look together, because the names of the slots are
     // unique in one call.
     let breaks = |id: &String| ir.breaks.iter().any(|b| b.parts.contains(id));

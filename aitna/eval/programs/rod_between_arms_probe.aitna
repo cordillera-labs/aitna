@@ -1,0 +1,5 @@
+# A rod with its ends in two arms of one part is visible between them, so it is not `I-HIDDEN` (AF-429).
+rod_between_arms_probe = shape {
+  part beams = weld(box((0.05, 0, 0), (0.07, 0.1, 1)), box((-0.07, 0, 0), (-0.05, 0.1, 1)))
+  part rod = box((-0.06, 0.04, 0.4), (0.06, 0.06, 0.42))
+}

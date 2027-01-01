@@ -80,6 +80,12 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the layout is larger than the face, and the kernel says how many frames miss it"),
     (r"a closed rim has no start, so a range has no meaning",
      "a range is a part of ONE open edge, and a rim is closed"),
+    (r"`edges\(s\)` names no edge: this solid is smooth all round",
+     "a solid that is smooth all round has no edge"),
+    (r"a GLB cannot show a motion of this program"
+     r"|it is quicker than the most keys of a clip can show"
+     r"|changes the shape of part `.*`: with \d+ morph targets",
+     "a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)"),
 )
 
 
@@ -164,7 +170,7 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
         return [("gap", f"the checkers disagree: python {py_codes or 'accepts'}, "
                         f"rust {rs_codes or 'accepts'}")]
     if py_codes:
-        return [("rejected", "")]
+        return [("rejected", ", ".join(py_codes))]
 
     out: list[tuple[str, str]] = []
     no_bpy = "No module named 'bpy'"
@@ -350,8 +356,8 @@ def load_baseline() -> dict | None:
 
 def summary(found, count: int) -> None:
     rejected = sum(map(len, found["rejected"].values()))
-    print(f"{count} programs: {count - rejected} accepted by both checkers, "
-          f"{rejected} rejected by both")
+    print(f"{count} programs: {count - rejected} accepted by both checkers, {rejected} rejected by both: "
+          + "; ".join(f"{len(seeds)} {codes}" for codes, seeds in sorted(found["rejected"].items())))
     for kind in PINNED:
         failing = set().union(*found[kind].values()) if found[kind] else set()
         print(f"\n  {kind}: {len(failing)} program(s)")

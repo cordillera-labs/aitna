@@ -2,7 +2,17 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0298834,
+      "depth": 0.0145526,
+      "parts": [
+        "arm_tool_head",
+        "cradle_latch"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.0297262,
       "parts": [
         "arm_upper",
         "cradle_base"
@@ -12,7 +22,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.028896,
+      "depth": 0.0244696,
       "parts": [
         "arm_upper",
         "cradle_bumpers"
@@ -22,7 +32,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0229932,
+      "depth": 0.0220895,
       "parts": [
         "arm_upper",
         "cradle_latch"

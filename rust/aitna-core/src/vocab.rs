@@ -394,6 +394,11 @@ pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
 
+/// Is `name` the clock of an instance (`gun.flex`)? No name of a param has a dot.
+pub(crate) fn is_clock_name(name: &str) -> bool {
+    name.contains('.')
+}
+
 #[cfg(test)]
 mod hash_tests {
     use super::hash01;

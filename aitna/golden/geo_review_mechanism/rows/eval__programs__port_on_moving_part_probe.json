@@ -1,0 +1,8 @@
+{
+  "baked": "f7f13a1b4de67961:643ab9b882c022d69e2198f0f637da130421b6a378e027c5c758069c24db2bae",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f7f13a1b4de67961:643ab9b882c022d69e2198f0f637da130421b6a378e027c5c758069c24db2bae",
+  "rel": "aitna/eval/programs/port_on_moving_part_probe.aitna"
+}

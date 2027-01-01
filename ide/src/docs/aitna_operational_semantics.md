@@ -65,7 +65,8 @@ Type   τ  ::= S{φ…}                                  (a sort + a capability 
 (`extrude`, `∂`, `fill`, coercions).
 
 `Empty(S)` (`∅`/`empty S`) inhabits every type at sort `S` (it is `⊥`): it
-typechecks anywhere an `S{…}` is wanted and is the identity for `∪`.
+typechecks anywhere an `S{…}` is wanted and is the identity for `∪`. A bundle or a
+`weld` of no copy is `∅`, also when it is moved or inside another bundle.
 
 **`Shape` is the UNION of the geometric sorts, and is NOT itself a sort:**
 
@@ -139,6 +140,17 @@ table is brief §3.3; this section states the ones the checker decides):
 ──────────────────────────  polyline/catmull/arc/elbow : Path{Framed}
 ──────────────────────────  point : Point      frame : Frame      ring … : FrameSet
 ```
+
+*The corners of a regular polygon.* `ngon(n, r)` and the two caps of `prism(n, r, h)` have the
+corners `c_k = r·(sin φ_k, −cos φ_k)` with `φ_k = π(2k − 1)/n`, `k = 0 … n − 1`. The angle `φ` runs
+counter-clockwise from −Y. So the edge from `c₀` to `c₁` is parallel to X on the −Y side, for each
+`n`, and `r` is the distance from the centre to a corner. The corners go counter-clockwise from
+the left end of that edge, as those of a `quad` do. The law holds for each use: the plain shape,
+`extrude`, `round`, a section of a `loft` or a `sweep`, a mark, a chart and `∂`.
+(`pathmath.polygon_corners`, `pathmath::polygon_corners`.)
+`planar(normal: d) on` a `prism` or an extruded `ngon` charts the flat side that faces along
+`d`: its centre is at `r·cos(π/n)`, and its width is `2r·sin(π/n)`. Where a corner points along `d`, the
+chart lies at the corner.
 
 ### 3.2 Transforms (isometry vs non-uniform scale)
 
@@ -534,9 +546,9 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       one that it does not have gets no cut, and the review gives `W-CUT-MISS`
                       `round` is an exact arc: `segments:` or `cuts:` on it ⇒ E-ARG
                       A width that takes a new edge of a face through a hole of that face makes no
-                      correct face. The build continues, and the review gives `W-CUT-WIDE` with the
-                      largest width that fits. The same holds for a width that takes a corner of a
-                      face through another edge of that face.
+                      correct face. The same holds for a width that takes a corner of a face through
+                      another edge of that face. The kernel builds the largest width that fits, and the
+                      review gives `W-CUT-NARROW`, with sel and without it.
                       A width at which an edge of a face vanishes is the limit of ALL cuts of the
                       call. The kernel builds a wider cut at that width. When this takes more than
                       2 % of the width, the review gives `W-CUT-NARROW` with the width that is
@@ -550,10 +562,12 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       other edge, and a seam that is flatter over its whole length gets no cut.
                       Where a wall has no room for the width, the kernel builds the largest width that
                       fits, and `W-CUT-NARROW` gives that width and the place.
-                      Two cases keep the outline of each flat facet: a cut of a selection that ends inside
-                      a wall, and a point where the wall goes round the end of another face (an angle
-                      of 320° or more). Then the message also says if a facet
-                      of a curve is the limit, and a wider cut can fit.
+                      A cut of a selection can end at an edge that stays sharp. The new outline of each
+                      wall stops there on the line of that edge, and a flat face ends the cut.
+                      One case keeps the outline of each flat facet: a point where the wall goes round
+                      the end of another face (an angle of 320° or more). Then the message also says if a
+                      facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
+                      face there, the review gives `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -657,8 +671,8 @@ realizer, the chart and the shading normal read only them. `loft.matched` and
 *A section* is a `Path`, or a filled region with an exact outline: `disc`, `quad`,
 `ngon`, `polygon`, `sector` or `fill` of a closed Path, under any transforms, with or
 without `|> round(r)`. A `polygon` can be concave, have any number of vertices, and go in
-either direction. The outline starts at angle 0 for a `disc` and an `ngon`,
-at the corner `(−w/2, −h/2)` for a `quad`, at the first point of a `polygon`. A region
+either direction. The outline starts at angle 0 for a `disc`, at the left end of the bottom
+edge for a `quad` and an `ngon` (§3.1), at the first point of a `polygon`. A region
 with a hole and a boolean of regions are `E-CAP`.
 
 A region with rounded corners has the outline of "Rounded corners of a flat region" below.
@@ -1158,6 +1172,11 @@ surface's own construction, so two backends agree. There are **two chart sources
   pair), `t̂_v = n̂ × t̂_u`. A **boundary-less** primitive (`disc`/ellipse — rotationally
   symmetric, no first edge) falls back to the **construction-local +X** (the same local
   frame the whole language uses; a `rotz` re-aims it — never a global axis or bbox).
+- **The place of `planar(normal: N) on s`** is the side `N` of the bounds of `s`, in the frame
+  of `s`. A part of `s` that is turned gives the bounds of its own points: along an axis `e`,
+  `max over p of (M p)·e`, with `M` the matrix of the part, and not the bounds of its turned
+  box. The bounds of `a ∩ b` are what the two bounds share, and those of `a ∖ b` are those of
+  `a`, so a boolean that removes the farthest point leaves an upper limit.
 
 `Charted` is a **derived structural predicate** (the table below), not a stored facet — like
 "has a `Faces` facet," it is read off the construct. `(½,½)` is the chart's **bbox-center**,
@@ -1462,7 +1481,9 @@ selects the coordinate that the leaf reads:
 
 The texture-space position is `p = M_tex·x` for a surface point `x` (R13, R18; IR
 "Texture and material values", item 5). A placement carries the field with the part, and a
-joint pose does not move the field across the surface. Every operation of a tree is point
+joint pose does not move the field across the surface. A surface that a cut makes (`a ∖ b`, `a ∩ b`) lies inside `a`, so it reads
+the `M_tex` of `a`, and that of the piece of `a` beside it when `a` holds several copies. In `a ∪ b` each face keeps its own
+`M_tex`, also where two faces lie in one plane. Every operation of a tree is point
 by point, so the leaves of one tree can take different readings: in a `box` finish, an
 image leaf reads the box projection and a procedural leaf in the same tree reads `p`.
 
@@ -1629,8 +1650,8 @@ the pitch of each leaf is a whole fraction; for one pitch, `p` is that pitch. Th
 has one period of `t = x / p`. An
 atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
 on a large part. When the texels that the tree asks for over the longest axis of a part
-pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` is
-smaller), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+pass the largest atlas side (`atlas::density`, 1024 texels, or the side that `--texture-size` states, or a smaller
+`--max-texture-size`), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
 With `n > 1` repeats of the finest wave in `p`, the strip has the smallest power of two that
 is at least `8·n` texels, from 128 to 4096, and a tree with `n > 1024` has no strip.
 The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
@@ -1657,8 +1678,14 @@ spread:(a..b, …)   RATIO range     → fill that normalized band, even-spaced 
 ```
 A **scalar is always the GAP**; a **range is always the EXTENT** — decided locally, never
 by context (so `spread:(0.8,0.8)` is unambiguously an 0.8 gap; "fill 80%" is the range
-`spread:(0.1..0.9,…)`). (`linear` spells its pitch `offset:`, taking the same length /
-ratio / range forms.) Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
+`spread:(0.1..0.9,…)`). A length range starts at the edge: `gap: a..b` fills the coordinates `a/E` to
+`b/E`. (`linear` spells its pitch `offset:` or `gap:`, taking the same length /
+ratio / range forms.) A `linear` walks one axis, so its spacing is ONE scalar or ONE range, and a vector
+is `E-ARG`: a build cannot tell `(a, b)` from `a..b`, so the checker decides by the sort (`Vec` or `Range`),
+also through a `let` or a parameter. A `grid` takes a scalar for both axes or an item for each axis; one range
+for both, or a vector for one axis, is `E-ARG`. In free space a `grid` has no face to fill, so a range is
+`E-ARG`. A layout on a face has one spacing: a second one is `E-ARG`. A step by position (`linear(5, 0.2)`,
+`grid(2, 5, 0.2)`) is the step by name. A ratio in a metric spacing is `E-SORT`. Bare `grid … on S` ≡ `spread:(0..1,0..1)` (auto-fill, even). The
 metric forms (`gap:` and `gap` ranges) require a **metric-rectangular** surface — a flat
 face, a cylinder, or an arc-length ribbon; on a cone / curved-meridian shell / sphere use
 `spread` (their charts are normalized-only, table above).
@@ -1834,7 +1861,9 @@ Its consumers are:
     face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
     for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
-    un-raised path.
+    un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
+    the review and in an export. A mark of `∅`, and a layout with no copy, paint nothing with
+    no message. A `finish` of a layout of SOLIDS on a face is `E-SORT`.
   - *A decal on a part of an instance or of a copy*, `disc(r) on (planar(…) on wings.panel)`, is the decal
     that the shape of the copy could write on that part, with the pose of the copy: its `@ (u, v)` and its turn
     come from the part in the frame of the copy, and the copy of a `mirror` has the mirror image. The path can

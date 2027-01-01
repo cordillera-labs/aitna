@@ -1,7 +1,7 @@
 //! Face SELECTION on a realized mesh — which triangles a `finish` target names.
 //!
 //! This is the resolver half of the per-face provenance substrate. The stamping
-//! half lives in [`crate::realize`] ([`Mesh::stamp`](crate::realize::Mesh::stamp))
+//! half lives in [`crate::realize`] ([`Mesh::stamp`](crate::mesh::Mesh::stamp))
 //! and in each op that carries the layer through. The reference is
 //! `aitna/bpy/render.py`: `_polys_from_geo` (provenance), `_select_polys` (the
 //! geometric family), `_polys_side` (a slab's front/back) and `_face_components`
@@ -34,7 +34,7 @@
 
 use crate::geo::Geo;
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::{Mesh, PROV_UNSET};
+use crate::mesh::{Mesh, PROV_UNSET};
 use crate::region;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -161,7 +161,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
 
 /// Mix one node's OWN fields — everything except its children.
 fn hash_own(g: &Geo, h: &mut Fnv) {
-    h.str(crate::realize::geo_kind(g));
+    h.str(crate::geo::geo_kind(g));
     match g {
         Geo::Mat4 { m, .. } => {
             for x in m {

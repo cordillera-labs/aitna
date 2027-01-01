@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "tram"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/tram_on_bend_probe.aitna",
+  "shape": "tram_on_bend_probe",
+  "tier": "standard"
+}

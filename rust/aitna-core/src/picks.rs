@@ -1858,7 +1858,7 @@ fn named_number(
 }
 
 /// Read one source for a build: parse it, find its entry shape
-/// ([`crate::ide::pick_shape`]), and put the picks and the numbers of `values` in place. A
+/// ([`crate::ast::pick_shape`]), and put the picks and the numbers of `values` in place. A
 /// pick takes the NAME of an option (`"handle": "lever"`). Each caller that builds a model
 /// comes through here.
 pub fn open(
@@ -1871,7 +1871,7 @@ pub fn open(
 ) -> Result<Build, Refusal> {
     let values = values_from_json(values).map_err(Refusal::Params)?;
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
-    let entry = crate::ide::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
+    let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
     let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
@@ -1893,7 +1893,7 @@ pub fn other_options(
     values: &Map<String, Value>,
 ) -> Vec<(String, String)> {
     let Ok(program) = crate::parser::parse(src) else { return Vec::new() };
-    let Ok((_, body)) = crate::ide::pick_shape(&program, path, want) else { return Vec::new() };
+    let Ok((_, body)) = crate::ast::pick_shape(&program, path, want) else { return Vec::new() };
     let mut out = Vec::new();
     for p in picks_of(body) {
         let now = values.get(&p.name).and_then(|v| p.value(v).ok()).or(p.default);
@@ -1918,7 +1918,7 @@ pub fn written_value(st: &Stmt, v: &Value) -> Option<Result<String, String>> {
 /// `fn`s, and its one part is the option. A material or a colour paints a ball.
 pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, String> {
     let program = crate::parser::parse(src).map_err(|e| e.message())?;
-    let (_, body) = crate::ide::pick_shape(&program, path, None)?;
+    let (_, body) = crate::ast::pick_shape(&program, path, None)?;
     let p = picks_of(body).into_iter().find(|p| p.name == param);
     let p = p.ok_or_else(|| format!("the shape has no pick '{param}'"))?;
     p.value(&json!(option))?;
