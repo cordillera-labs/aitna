@@ -1361,7 +1361,11 @@ surface's own construction, so two backends agree. There are **two chart sources
 - **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
   `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
   ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Ribbon = (rail, profile); revolved shell = (angle,
-  meridian). Reused, not re-invented. The wall of a swept TUBE keeps the `n̂` of the tube
+  meridian). Reused, not re-invented. On a ribbon, `χ(u, v) = P(u) + x·X(u) + y·Y(u)`, where `(x, y)` is the point of the
+  profile at `v` of its length, `P(u)` the point of the rail at `u` of its length, and `(X, Y)` the frame that the
+  `sweep` gives the section there. On a smooth rail the frame between two
+  samples is that of the exact surface. A straight run that ends at a corner goes from ring to ring by straight lines, and so does `χ`. So a mount is on the surface also where the profile is beside the rail, upright or
+  curved. `t̂_v` is the tangent of the profile, so a profile that is drawn backwards has its front on the other side. The `sweep` drops the z of an open profile, so its length is that of its `(x, y)`; where that is 0, the ribbon has no normal, and a seat on it is an `E-CAP`. The wall of a swept TUBE keeps the `n̂` of the tube
   and has an orthogonal basis: `t̂_u` is the rail tangent less its part along `n̂`, and
   `t̂_v = n̂ × t̂_u`, on the side that goes around the section.
 - **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
@@ -1390,6 +1394,14 @@ surface's own construction, so two backends agree. There are **two chart sources
   non-coplanar CSG (§3.3): the realizer measures the developed extent and raises `E-CAP`
   on `gap:` when it is non-constant. So metric-`gap` is verified — statically for the cone,
   at realize for the rest — never silently mis-spaced.
+  The extents are those of the finished surface: a `scale` with a different factor on each axis multiplies `E_u` and `E_v` each by the
+  stretch of its own direction. Where that stretch is not the same all over the surface (a cylinder that became an ellipse), the surface is
+  `spread`-only and a metric spacing is `E-CAP` at realize.
+  On a ribbon a length along `u` is the arc length of the line `u ↦ χ(u, v)` at the `v` of the copies, and not of the rail.
+  So a row has its written step on each line of a ribbon that bends in its own plane. The rows of a `grid` share their `u`,
+  so with more than one row and more than one column the lines of the rows must have the same lengths, or the
+  metric `gap:` is `E-CAP` at realize. They do on a ribbon that bends only out of its plane (an arch), and on an upright wall. A `ring` or a
+  `radial` has the same rule: on lines of different lengths, its `radius:` is `E-CAP` at realize, because the circle is no circle.
 - **Simply-connected** — no hole falls under the chart. A holed / multiply-connected face
   (`annulus`, `quad ∖ disc`) has its **bbox-center in the void**, so the chart would lie:
   mounting on it is **`E-CAP`** ("no single chart over a hole — use a world-space `ring`,

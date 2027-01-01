@@ -5048,6 +5048,62 @@ def test_charted_combinator_arg_shape_arity():
     arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
     ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
 
+    # On a ribbon that bends in its own plane, a length is measured along the line that the copies
+    # stand on, and not along the rail (AF-499).
+    flat = "sweep(segment((-2, 0, 0), (2, 0, 0))) along "
+    corner = flat + "polyline([(0, 0, 0), (8, 0, 0), (8, 8, 0)])"
+    for v in (0, 0.25, 0.5, 1):
+        c = row_of(corner, f"linear(count: 5, gap: 2, at: (0.5, {v}))")
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"bent ribbon: the step of a row at v = {v}", all(abs(x - 2) < 1e-9 for x in d), str(d))
+    bend = flat + "arc((0, 0, 0), 10, 0°, 180°)"
+    for v, r in ((0, 12), (0.5, 10), (1, 8)):
+        c = row_of(bend, f"linear(count: 3, gap: 1..5, at: (0.5, {v}))")
+        turn = [math.atan2(p[1], p[0]) * r for p in c]
+        ok(f"bent ribbon: a band in metres at v = {v}",
+           all(abs(b - a - 2) < 2e-3 for a, b in zip(turn, turn[1:])), str(turn))
+
+    def refused(host, call):
+        try:
+            row_of(host, call)
+        except E.EvalError as ex:
+            return str(ex).startswith("E-CAP")
+        return False
+    two_rows = "grid(rows: 2, cols: 5, gap: (1, 0.5))"
+    ok("bent ribbon: a grid of two rows has no one step", refused(bend, two_rows))
+    ok("bent ribbon: a grid of one row has it", not refused(bend, "grid(rows: 1, cols: 5, gap: 1, at: (0.5, 0))"))
+    ok("bent ribbon: fractions stay legal", not refused(bend, "grid(rows: 2, cols: 5, spread: (0..1, 0..1))"))
+    # a bend out of the plane of the ribbon leaves all lines equal: an arch, and an upright wall
+    # (the arch starts on a vertical, where the profile stays as it is drawn from above)
+    arch = "sweep(segment((0, -2, 0), (0, 2, 0))) along (arc((0, 0, 0), 10, 0°, 180°) |> rotx(90°))"
+    wall = "sweep(segment((2, -1, 0), (2, 1, 0))) along arc((0, 0, 0), 10, 0°, 180°)"
+    for name, host, r in (("an arch", arch, 10), ("an upright wall", wall, 8)):
+        c = row_of(host, two_rows)[1:4]
+        d = [2 * r * math.asin(math.dist(a, b) / (2 * r)) for a, b in zip(c, c[1:])]
+        ok(f"{name}: a grid of two rows has the step", all(abs(x - 1) < 1e-3 for x in d), str(d))
+        c = row_of(host, "radial(count: 4, radius: 0.5)")
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"{name}: a circle has its radius", all(abs(x - 0.5 * math.sqrt(2)) < 1e-3 for x in d), str(d))
+    for h in ("ring", "radial"):
+        ok(f"bent ribbon: a {h} is no circle", refused(bend, f"{h}(count: 4, radius: 1)"))
+    ok("straight ribbon: a circle is legal",
+       not refused(flat + "segment((0, 0, 0), (8, 0, 0))", "ring(count: 4, radius: 1)"))
+
+    # A length is a length on the surface as it is at the end, also after an uneven scale (AF-503).
+    col = "grid(rows: 3, cols: 1, gap: 1)"
+    for host, call in [("quad(4, 4) |> scale((1, 2, 1))", col), ("quad(4, 4) |> scale((3, 1, 1))", "linear(count: 3, gap: 1)"),
+                       ("quad(4, 4) |> rotz(30°) |> scale((1, 2, 1))", col),
+                       ("planar(normal: (0, 0, 1)) on (cube(4) |> scale((1, 2, 1)))", col),
+                       ("cylindrical on (cyl(1, 4) |> scale((1, 1, 2)))", col),
+                       ("(sweep(segment((-1, 0, 0), (1, 0, 0))) along segment((0, 0, 0), (0, 8, 0))) |> scale((1, 2, 1))",
+                        "linear(count: 3, gap: 1)")]:
+        c = row_of(host, call)
+        d = [math.dist(a, b) for a, b in zip(c, c[1:])]
+        ok(f"stretched {host[:40]}: the step", all(abs(x - 1) < 1e-9 for x in d), str(d))
+    oval = "cylindrical on (cyl(1, 4) |> scale((1, 2, 1)))"
+    ok("stretched cylinder: an ellipse has no one step", refused(oval, "linear(count: 3, gap: 0.5)"))
+    ok("stretched cylinder: fractions stay legal", not refused(oval, "linear(count: 3)"))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
@@ -5182,6 +5238,39 @@ t = shape {
     ch2 = _C.surface_chart(env2, w2)
     ok("tubular: declines an OPEN section (a ribbon, not a tube)",
        not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
+
+
+def test_a_ribbon_chart_is_on_the_profile():
+    """`ribbon @ (u, v)` is the point of the profile at `v` of its length, in the frame that the
+    sweep gives the section, and the front is rail x profile (AF-500)."""
+    from aitna.bpy import chart as C
+
+    def seat(profile, v, rail="segment((0, 20, 0), (10, 20, 0))"):
+        sd = _shape(f"t = shape {{ let s: Surface = sweep({profile}) along {rail} }}")
+        env = E.Env(sd, {})
+        o, n, *_ = C.surface_chart(env, env.eval(sd.body[0].expr)).sample(0.5, v)
+        return [round(x + 0.0, 9) + 0.0 for x in (*o, *n)]
+    # the frame on this rail: +X of the profile is +Y, and +Y of the profile is +Z
+    for profile, v, want in [
+        ("segment((-1, 0, 0), (1, 0, 0))", 0.5, [5, 20, 0, 0, 0, 1]),
+        ("segment((2, 0, 0), (3, 0, 0))", 0.0, [5, 22, 0, 0, 0, 1]),
+        ("segment((2, 0, 0), (3, 0, 0))", 0.5, [5, 22.5, 0, 0, 0, 1]),
+        ("segment((3, 0, 0), (2, 0, 0))", 0.0, [5, 23, 0, 0, 0, -1]),
+        ("segment((0, -1, 0), (0, 1, 0))", 1.0, [5, 20, 1, 0, -1, 0]),
+        ("polyline([(0, 0, 0), (0, 1, 0), (3, 1, 0)])", 0.5, [5, 21, 1, 0, 0, 1]),
+        ("catmull([(-1, 0, 0), (0, 1, 0), (1, 0, 0)])", 0.5, [5, 20, 1, 0, 0, 1]),
+    ]:
+        got = seat(profile, v)
+        ok(f"ribbon chart: {profile} at v = {v}", got == want, str(got))
+    # the sweep drops the z of a profile: a tilted one has the width of its (x, y), and one that
+    # runs along the rail has no width and no front
+    def chart(profile):
+        sd = _shape(f"t = shape {{ let s: Surface = sweep({profile}) along segment((0, 0, 0), (9, 0, 0)) }}")
+        env = E.Env(sd, {})
+        return C.surface_chart(env, env.eval(sd.body[0].expr))
+    ok("ribbon chart: a tilted profile", chart("segment((0, 0, 0), (0.6, 0, 0.8))").E_v == 0.6)
+    along = chart("segment((0, 0, -0.4), (0, 0, 0.4))")
+    ok("ribbon chart: a profile along the rail", not along.charted and "no width" in along.reason, along.reason)
 
 
 def test_sweep_shell_charts_as_tube():
@@ -8613,6 +8702,7 @@ CASES = (
     test_charted_combinator_arg_shape_arity,
     test_layout_overflow_lint,
     test_tubular_chart,
+    test_a_ribbon_chart_is_on_the_profile,
     test_sweep_shell_charts_as_tube,
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,

@@ -7297,6 +7297,16 @@ model is a rich source of edge cases that nobody expects. When the daily run fin
 program that shows the same defect. The program goes into `aitna/eval/programs` and joins the set that each pull request compares. Do
 not add the model.
 
+**The reference does not review the motion of six large models (2027-01-01).** They are `strike_craft`, `inlaid_table`,
+`portal_harbor_crane`, `hexapod`, `octopod_strider` and `solar_concentrator` (`corpus.NO_MOTION_REVIEW`).
+The tiers `animation` and `mechanism` build the parts again at each pose and each size. For one model that took the
+reference 40 min to 2 h, and the run was as long as the slowest model, so more machines did not help. A release waits for that
+run. Everything else of these models stays in the run: shape, material, texture, clips, wire, and the review at rest. The past
+differences that only a large model showed were all in the shape. Our own kernel still reviews the motion, in
+`rust/aitna-cli/tests/models`. What we pay: a difference of the two kernels in the motion review of such a model is not seen,
+unless a smaller program shows it too. The report names the six models each day. A model goes
+on the list only when it has such a test, so `stewart_platform` (25 min) stays in the run.
+
 A program that the daily run cannot compare is not green. The report names it, and `daily_known_gaps.json` gives the reason
 of each known one. A new one makes the run red.
 
@@ -7583,6 +7593,17 @@ pose. A joint that follows a param refuses a value of its own. A name or a value
 for the defaults (AF-258).
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A length on a ribbon is measured where the copies stand (2026-12-31, NOT RULED)
+
+The user has not ruled this. It is derived from "a written distance is built, or it is refused" (AF-499).
+
+- **The step of a row is the arc length of `u ↦ χ(u, v)` at the `v` of the row.** On a ribbon that bends in its own plane, the rail is one line of
+  many, and a row on the outside of the bend had a step up to 20 % too long in a ribbon 4 m wide on a radius of 10 m.
+- **A `grid` with more rows on such a ribbon is `E-CAP`.** Its rows share their `u`, so its columns lie on the rulings of the sweep, and the rows
+  cannot all have one step. *Rejected:* to give each row its own `u`, because the columns are then crooked and the word `grid` is wrong.
+- **The test is the lengths of the lines that the rows use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
+  of the rail decides.
 
 ## A regular polygon stands on a flat edge (RULED 2026-12-31)
 

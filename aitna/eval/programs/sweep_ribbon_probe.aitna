@@ -2,12 +2,13 @@
 # open cross-section (a chord `polyline`) swept along a STRAIGHT rail develops to
 # a flat ruled ribbon: `_sweep_ribbon` tries `_sweep_tube_chart` first (None here
 # — the profile is open), then builds `_section_frames` + arc-length `at_u`.
-# `E_u = total` (rail arc-length, `math.dist`/`vector_norm` + Neumaier), `E_v = W`
-# (`_profile_width`, naive `_len`), `metric=true`, `domain_u=BOUNDED` (open rail).
+# `E_u = total` (rail arc-length, `math.dist`/`vector_norm` + Neumaier), `E_v` is the
+# length of the profile (`_open_section`), `metric=true`, `domain_u=BOUNDED` (open rail).
 #
 # rail = polyline (0,0,0)->(1,0,0): one 3-D segment, `total = 1`. The `mid` part
 # lands at `ribbon @ (0.5, 0.5)` — arc-length u=0.5 → the rail MIDPOINT (0.5,0,0),
-# v=0.5 → on the rail (chord offset 0). Every part is Prim/Xf → in-scope.
+# v=0.5 → on the rail (the middle of the profile). The profile is upright, so the
+# front is rail x profile = -Y (AF-500). Every part is Prim/Xf → in-scope.
 tile = shape {
   part stud = cube((0.08, 0.08, 0.05)) |> move((0, 0, 0.025))
 }

@@ -96,8 +96,10 @@ eval__programs__ram_horn.aitna I-LET:1
 eval__programs__reactor_core.aitna I-MIRROR:1
 eval__programs__region_round_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__revolve_probe.aitna I-LET:1
+eval__programs__ribbon_profile_probe.aitna I-RATIO:1
 eval__programs__rivet_field_panel.aitna I-RATIO:1
 eval__programs__rocker_link.aitna I-LET:1
+eval__programs__row_step_probe.aitna I-RATIO:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
 eval__programs__scanner_pylon.aitna I-LET:1
 eval__programs__seat_inset_probe.aitna I-ARRAY:1,I-LET:1
