@@ -24,7 +24,7 @@ arm = shape {
 machine = shape {
   part table = box((-0.6, -0.1, 0), (0.6, 0.1, 0.03))
   part left = arm() |> move((-0.4, 0, 0))
-  part right = arm() |> move((0.4, 0, 0))
+  part right = arm() |> move((0.45, 0, 0))
   finish table with: grey
 
   clip left_in = { animate left.swing over 0..90° once period: 1 }

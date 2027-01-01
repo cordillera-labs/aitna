@@ -9084,11 +9084,13 @@ def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]
     freed = {s.name for s in sd.body if isinstance(s, A.JointStmt) and s.dof_expr is None}
     drives = {s.name: animated_joint(sd, s.name) for s in sd.body if isinstance(s, A.AnimateStmt)}
     drives = {n: j for n, j in drives.items() if j in freed}
-    if not drives and not any(isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name) for s in sd.body):
+    members = any(isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name) for s in sd.body)
+    if not drives and not members:
         return {}
     if joints is None:
         skips = len(EVAL_SKIPS)
-        joints = eval_joints(sd, {}, program, base_dir)
+        # a line for a joint of an instance needs the whole assembly
+        joints = eval_assembly(sd, {}, program, base_dir)[1] if members else eval_joints(sd, {}, program, base_dir)
         del EVAL_SKIPS[skips:]                 # the build reports them
     by = {j["name"]: j for j in joints}
     return {**{n: [by[j]] for n, j in drives.items() if j in by},

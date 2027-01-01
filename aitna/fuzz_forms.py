@@ -104,7 +104,14 @@ def clips(r):
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
-    return [], [
+    # an instance and an array of a shape with a joint, moved from the outside
+    arm = ("clp_arm = shape {\n  part post = cube(0.2)\n  part beam = cube((0.1, 0.5, 0.1)) |> move((0, 0, 0.3))\n"
+           "  joint swing = hinge beam to:(axis(segment((0, 0, 0.3), (0, 0, 0.4)))) -> a: angle in -1..1 rest: 0\n}")
+    far = turn(r, ["clp_one.swing", "clp_row.swing"])
+    return [arm], [
+        "part clp_one = clp_arm() |> move((-4, 0, 0))",
+        "part clp_row = map(count: 2) of { i: index -> clp_arm() |> move((-5, 2 * i, 0)) }",
+        f"clip clp_far = {{ animate {far} once period: 1 }}", f"rangeset clp_arms = [{far} over 0..1]",
         f"part clp_a = {S.solid(r, 1)} |> {_far(r)}", f"part clp_b = {S.prim(r)} |> {_far(r)}",
         f"part clp_c = {S.prim(r)}",
         "joint clp_j = hinge clp_a to:(axis(segment((0, 0, 0), (0, 1, 0)))) -> clp_q: angle in -1..1 rest: 0",
@@ -359,16 +366,3 @@ def running_light(r):
     return [], ["param lgt_t: ratio in 0..1 = 0", f"part lgt_a = sweep(disc(0.02)) along {S.path(r)} |> {_far(r)}",
                 f"finish lgt_a with: material(emission: (0, 1, 1), emission_strength: 9, flow: lgt_t, flow_width: {S.lit(r, 0.05, 0.3)})",
                 f"animate lgt_t loop {_time(r)}"]
-
-
-@form
-def jointed(r):
-    """An instance and an array of a shape with a joint, moved from the outside."""
-    arm = (f"jnt_arm = shape {{\n  part post = {S.prim(r)}\n  part beam = {S.solid(r, 1)} |> move((0, 0, 1))\n"
-           "  joint swing = hinge beam to:(axis(segment((0, 0, 1), (0, 1, 1)))) -> a: angle in -1..1 rest: 0\n"
-           + r.choice(["", f"  animate swing loop {_time(r)}\n"]) + "}")
-    path = r.choice(["jnt_one.swing", "jnt_row.swing"])
-    line = r.choice([f"animate {path} pingpong {_time(r)}", f"clip jnt_go = {{ animate {path} once {_time(r)} }}"])
-    return [arm], [f"part jnt_one = jnt_arm() |> {_far(r)}",
-                   "part jnt_row = map(count: 2) of { i: index -> jnt_arm() |> move((-4, 2 * i, 0)) }",
-                   line, f"rangeset jnt_set = [{path} over 0..1]"]
