@@ -1,0 +1,1430 @@
+{
+  "human_arm": {
+    "name": "human_arm",
+    "training": [
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0.001644736842105263,
+        "after_inverted": 0,
+        "before_min_jac": -0.020606394988773823,
+        "after_min_jac": 0.013012644391377805,
+        "max_rest_delta": 0.015717309911965488,
+        "max_posed_change": 0.015565728468657853,
+        "training_loss": 0.000007199183809922043,
+        "area_objective": 0.0001533569947561939,
+        "max_internal_glb_math_error": 0
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0.019736842105263157,
+        "after_inverted": 0,
+        "before_min_jac": -0.2945428593397324,
+        "after_min_jac": 0.011222228869153208,
+        "max_rest_delta": 0.10358578342522178,
+        "max_posed_change": 0.07725875860381645,
+        "training_loss": 0.0002811581527424167,
+        "area_objective": 0.009929251932615166,
+        "max_internal_glb_math_error": 0
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      },
+      {
+        "phase": 0.0417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00054,
+        "area_ratio_before": 0.99999,
+        "area_ratio_after": 1.00029
+      },
+      {
+        "phase": 0.0833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0021,
+        "area_ratio_before": 0.99985,
+        "area_ratio_after": 1.00104
+      },
+      {
+        "phase": 0.125,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00459,
+        "area_ratio_before": 0.9993,
+        "area_ratio_after": 1.00194
+      },
+      {
+        "phase": 0.1667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0078,
+        "area_ratio_before": 0.99819,
+        "area_ratio_after": 1.00265
+      },
+      {
+        "phase": 0.2083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01154,
+        "area_ratio_before": 0.99689,
+        "area_ratio_after": 1.00327
+      },
+      {
+        "phase": 0.25,
+        "before": 0.001645,
+        "after": 0,
+        "max_impact": 0.01557,
+        "area_ratio_before": 0.99687,
+        "area_ratio_after": 1.0048
+      },
+      {
+        "phase": 0.2917,
+        "before": 0.013158,
+        "after": 0.004934,
+        "max_impact": 0.03257,
+        "area_ratio_before": 1.00003,
+        "area_ratio_after": 1.01991
+      },
+      {
+        "phase": 0.3333,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.04783,
+        "area_ratio_before": 1.00409,
+        "area_ratio_after": 1.03498
+      },
+      {
+        "phase": 0.375,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.06029,
+        "area_ratio_before": 1.00724,
+        "area_ratio_after": 1.04649
+      },
+      {
+        "phase": 0.4167,
+        "before": 0.019737,
+        "after": 0.008224,
+        "max_impact": 0.06955,
+        "area_ratio_before": 1.00935,
+        "area_ratio_after": 1.05378
+      },
+      {
+        "phase": 0.4583,
+        "before": 0.019737,
+        "after": 0,
+        "max_impact": 0.0753,
+        "area_ratio_before": 1.01043,
+        "area_ratio_after": 1.0577
+      },
+      {
+        "phase": 0.5,
+        "before": 0.019737,
+        "after": 0,
+        "max_impact": 0.07726,
+        "area_ratio_before": 1.01075,
+        "area_ratio_after": 1.05893
+      },
+      {
+        "phase": 0.5417,
+        "before": 0.019737,
+        "after": 0,
+        "max_impact": 0.0753,
+        "area_ratio_before": 1.01043,
+        "area_ratio_after": 1.0577
+      },
+      {
+        "phase": 0.5833,
+        "before": 0.019737,
+        "after": 0.008224,
+        "max_impact": 0.06955,
+        "area_ratio_before": 1.00935,
+        "area_ratio_after": 1.05378
+      },
+      {
+        "phase": 0.625,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.06029,
+        "area_ratio_before": 1.00724,
+        "area_ratio_after": 1.04649
+      },
+      {
+        "phase": 0.6667,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.04783,
+        "area_ratio_before": 1.00409,
+        "area_ratio_after": 1.03498
+      },
+      {
+        "phase": 0.7083,
+        "before": 0.013158,
+        "after": 0.004934,
+        "max_impact": 0.03257,
+        "area_ratio_before": 1.00003,
+        "area_ratio_after": 1.01991
+      },
+      {
+        "phase": 0.75,
+        "before": 0.001645,
+        "after": 0,
+        "max_impact": 0.01557,
+        "area_ratio_before": 0.99687,
+        "area_ratio_after": 1.0048
+      },
+      {
+        "phase": 0.7917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01154,
+        "area_ratio_before": 0.99689,
+        "area_ratio_after": 1.00327
+      },
+      {
+        "phase": 0.8333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0078,
+        "area_ratio_before": 0.99819,
+        "area_ratio_after": 1.00265
+      },
+      {
+        "phase": 0.875,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00459,
+        "area_ratio_before": 0.9993,
+        "area_ratio_after": 1.00194
+      },
+      {
+        "phase": 0.9167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0021,
+        "area_ratio_before": 0.99985,
+        "area_ratio_after": 1.00104
+      },
+      {
+        "phase": 0.9583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00054,
+        "area_ratio_before": 0.99999,
+        "area_ratio_after": 1.00029
+      },
+      {
+        "phase": 1,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      }
+    ],
+    "max_baseline_inversion": 0.019737,
+    "max_corrected_inversion": 0.009868,
+    "any_held_out_regression": false
+  },
+  "human_forearm_twist": {
+    "name": "human_forearm_twist",
+    "training": [
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0,
+        "after_inverted": 0,
+        "before_min_jac": 0.07904294584510121,
+        "after_min_jac": 0.06077205334498344,
+        "max_rest_delta": 0.023167088601644525,
+        "max_posed_change": 0.021621942898253838,
+        "training_loss": 0.000015792342341082817,
+        "area_objective": 0.0003869168408093676,
+        "max_internal_glb_math_error": 2.7755575615628914e-17
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0.01644736842105263,
+        "after_inverted": 0,
+        "before_min_jac": -0.17044083411519523,
+        "after_min_jac": 0.011302745827648092,
+        "max_rest_delta": 0.10682104637868818,
+        "max_posed_change": 0.08093256167576368,
+        "training_loss": 0.0002685886033891738,
+        "area_objective": 0.010654753501808733,
+        "max_internal_glb_math_error": 1.1102230246251565e-16
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      },
+      {
+        "phase": 0.0417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00079,
+        "area_ratio_before": 0.99998,
+        "area_ratio_after": 1.00045
+      },
+      {
+        "phase": 0.0833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0031,
+        "area_ratio_before": 0.99973,
+        "area_ratio_after": 1.00158
+      },
+      {
+        "phase": 0.125,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00674,
+        "area_ratio_before": 0.99873,
+        "area_ratio_after": 1.00272
+      },
+      {
+        "phase": 0.1667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01136,
+        "area_ratio_before": 0.9965,
+        "area_ratio_after": 1.00298
+      },
+      {
+        "phase": 0.2083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01642,
+        "area_ratio_before": 0.99312,
+        "area_ratio_after": 1.00184
+      },
+      {
+        "phase": 0.25,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.02162,
+        "area_ratio_before": 0.98955,
+        "area_ratio_after": 0.99995
+      },
+      {
+        "phase": 0.2917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.03722,
+        "area_ratio_before": 0.98712,
+        "area_ratio_after": 1.00535
+      },
+      {
+        "phase": 0.3333,
+        "before": 0.009868,
+        "after": 0,
+        "max_impact": 0.04993,
+        "area_ratio_before": 0.98779,
+        "area_ratio_after": 1.01365
+      },
+      {
+        "phase": 0.375,
+        "before": 0.013158,
+        "after": 0,
+        "max_impact": 0.05981,
+        "area_ratio_before": 0.99023,
+        "area_ratio_after": 1.02251
+      },
+      {
+        "phase": 0.4167,
+        "before": 0.014803,
+        "after": 0,
+        "max_impact": 0.07079,
+        "area_ratio_before": 0.99268,
+        "area_ratio_after": 1.03012
+      },
+      {
+        "phase": 0.4583,
+        "before": 0.014803,
+        "after": 0,
+        "max_impact": 0.07827,
+        "area_ratio_before": 0.99439,
+        "area_ratio_after": 1.0353
+      },
+      {
+        "phase": 0.5,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.08093,
+        "area_ratio_before": 0.99499,
+        "area_ratio_after": 1.0371
+      },
+      {
+        "phase": 0.5417,
+        "before": 0.014803,
+        "after": 0,
+        "max_impact": 0.07827,
+        "area_ratio_before": 0.99439,
+        "area_ratio_after": 1.0353
+      },
+      {
+        "phase": 0.5833,
+        "before": 0.014803,
+        "after": 0,
+        "max_impact": 0.07079,
+        "area_ratio_before": 0.99268,
+        "area_ratio_after": 1.03012
+      },
+      {
+        "phase": 0.625,
+        "before": 0.013158,
+        "after": 0,
+        "max_impact": 0.05981,
+        "area_ratio_before": 0.99023,
+        "area_ratio_after": 1.02251
+      },
+      {
+        "phase": 0.6667,
+        "before": 0.009868,
+        "after": 0,
+        "max_impact": 0.04993,
+        "area_ratio_before": 0.98779,
+        "area_ratio_after": 1.01365
+      },
+      {
+        "phase": 0.7083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.03722,
+        "area_ratio_before": 0.98712,
+        "area_ratio_after": 1.00535
+      },
+      {
+        "phase": 0.75,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.02162,
+        "area_ratio_before": 0.98955,
+        "area_ratio_after": 0.99995
+      },
+      {
+        "phase": 0.7917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01642,
+        "area_ratio_before": 0.99312,
+        "area_ratio_after": 1.00184
+      },
+      {
+        "phase": 0.8333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.01136,
+        "area_ratio_before": 0.9965,
+        "area_ratio_after": 1.00298
+      },
+      {
+        "phase": 0.875,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00674,
+        "area_ratio_before": 0.99873,
+        "area_ratio_after": 1.00272
+      },
+      {
+        "phase": 0.9167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0031,
+        "area_ratio_before": 0.99973,
+        "area_ratio_after": 1.00158
+      },
+      {
+        "phase": 0.9583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00079,
+        "area_ratio_before": 0.99998,
+        "area_ratio_after": 1.00045
+      },
+      {
+        "phase": 1,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      }
+    ],
+    "max_baseline_inversion": 0.016447,
+    "max_corrected_inversion": 0,
+    "any_held_out_regression": false
+  },
+  "human_leg": {
+    "name": "human_leg",
+    "training": [
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0.004934210526315789,
+        "after_inverted": 0,
+        "before_min_jac": -0.058648241784866204,
+        "after_min_jac": 0.013046565157389804,
+        "max_rest_delta": 0.015225677924251873,
+        "max_posed_change": 0.014793138201950657,
+        "training_loss": 0.000007264537560429311,
+        "area_objective": 0.00019181850902300524,
+        "max_internal_glb_math_error": 0
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0.01644736842105263,
+        "after_inverted": 0,
+        "before_min_jac": -0.5506840155542284,
+        "after_min_jac": 0.011087861566064502,
+        "max_rest_delta": 0.16213115160197938,
+        "max_posed_change": 0.12203988886319209,
+        "training_loss": 0.0004647487759907309,
+        "area_objective": 0.009897301791204292,
+        "max_internal_glb_math_error": 0
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      },
+      {
+        "phase": 0.0417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00052,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1.00018
+      },
+      {
+        "phase": 0.0833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00204,
+        "area_ratio_before": 0.99995,
+        "area_ratio_after": 1.00069
+      },
+      {
+        "phase": 0.125,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00441,
+        "area_ratio_before": 0.99979,
+        "area_ratio_after": 1.00146
+      },
+      {
+        "phase": 0.1667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00749,
+        "area_ratio_before": 0.99956,
+        "area_ratio_after": 1.00248
+      },
+      {
+        "phase": 0.2083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.011,
+        "area_ratio_before": 0.99976,
+        "area_ratio_after": 1.00406
+      },
+      {
+        "phase": 0.25,
+        "before": 0.004934,
+        "after": 0,
+        "max_impact": 0.01479,
+        "area_ratio_before": 1.00146,
+        "area_ratio_after": 1.00696
+      },
+      {
+        "phase": 0.2917,
+        "before": 0.013158,
+        "after": 0.001645,
+        "max_impact": 0.03367,
+        "area_ratio_before": 1.00594,
+        "area_ratio_after": 1.02023
+      },
+      {
+        "phase": 0.3333,
+        "before": 0.014803,
+        "after": 0.001645,
+        "max_impact": 0.06015,
+        "area_ratio_before": 1.01088,
+        "area_ratio_after": 1.03254
+      },
+      {
+        "phase": 0.375,
+        "before": 0.018092,
+        "after": 0.001645,
+        "max_impact": 0.08387,
+        "area_ratio_before": 1.01469,
+        "area_ratio_after": 1.04185
+      },
+      {
+        "phase": 0.4167,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.10464,
+        "area_ratio_before": 1.01718,
+        "area_ratio_after": 1.04827
+      },
+      {
+        "phase": 0.4583,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.11762,
+        "area_ratio_before": 1.01851,
+        "area_ratio_after": 1.05245
+      },
+      {
+        "phase": 0.5,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.12204,
+        "area_ratio_before": 1.01892,
+        "area_ratio_after": 1.05383
+      },
+      {
+        "phase": 0.5417,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.11762,
+        "area_ratio_before": 1.01851,
+        "area_ratio_after": 1.05245
+      },
+      {
+        "phase": 0.5833,
+        "before": 0.016447,
+        "after": 0,
+        "max_impact": 0.10464,
+        "area_ratio_before": 1.01718,
+        "area_ratio_after": 1.04827
+      },
+      {
+        "phase": 0.625,
+        "before": 0.018092,
+        "after": 0.001645,
+        "max_impact": 0.08387,
+        "area_ratio_before": 1.01469,
+        "area_ratio_after": 1.04185
+      },
+      {
+        "phase": 0.6667,
+        "before": 0.014803,
+        "after": 0.001645,
+        "max_impact": 0.06015,
+        "area_ratio_before": 1.01088,
+        "area_ratio_after": 1.03254
+      },
+      {
+        "phase": 0.7083,
+        "before": 0.013158,
+        "after": 0.001645,
+        "max_impact": 0.03367,
+        "area_ratio_before": 1.00594,
+        "area_ratio_after": 1.02023
+      },
+      {
+        "phase": 0.75,
+        "before": 0.004934,
+        "after": 0,
+        "max_impact": 0.01479,
+        "area_ratio_before": 1.00146,
+        "area_ratio_after": 1.00696
+      },
+      {
+        "phase": 0.7917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.011,
+        "area_ratio_before": 0.99976,
+        "area_ratio_after": 1.00406
+      },
+      {
+        "phase": 0.8333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00749,
+        "area_ratio_before": 0.99956,
+        "area_ratio_after": 1.00248
+      },
+      {
+        "phase": 0.875,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00441,
+        "area_ratio_before": 0.99979,
+        "area_ratio_after": 1.00146
+      },
+      {
+        "phase": 0.9167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00204,
+        "area_ratio_before": 0.99995,
+        "area_ratio_after": 1.00069
+      },
+      {
+        "phase": 0.9583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00052,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1.00018
+      },
+      {
+        "phase": 1,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      }
+    ],
+    "max_baseline_inversion": 0.018092,
+    "max_corrected_inversion": 0.001645,
+    "any_held_out_regression": false
+  },
+  "quadruped_fore": {
+    "name": "quadruped_fore",
+    "training": [
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0.018092105263157895,
+        "after_inverted": 0,
+        "before_min_jac": -0.1616361723180684,
+        "after_min_jac": 0.07403215033996553,
+        "max_rest_delta": 0.0806507573880349,
+        "max_posed_change": 0.07743545423312348,
+        "training_loss": 0.00007209834497429329,
+        "area_objective": 0.0002829578104929441,
+        "max_internal_glb_math_error": 0
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0.024671052631578948,
+        "after_inverted": 0,
+        "before_min_jac": -0.48231114625347565,
+        "after_min_jac": 0.011471254989672544,
+        "max_rest_delta": 0.1636615591511132,
+        "max_posed_change": 0.11756922183084711,
+        "training_loss": 0.0004058437731693317,
+        "area_objective": 0.00595014732641732,
+        "max_internal_glb_math_error": 0
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      },
+      {
+        "phase": 0.0417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00275,
+        "area_ratio_before": 1.00006,
+        "area_ratio_after": 1.00064
+      },
+      {
+        "phase": 0.0833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0108,
+        "area_ratio_before": 1.00017,
+        "area_ratio_after": 1.00279
+      },
+      {
+        "phase": 0.125,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.02352,
+        "area_ratio_before": 1.00015,
+        "area_ratio_after": 1.00715
+      },
+      {
+        "phase": 0.1667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.03983,
+        "area_ratio_before": 1.0002,
+        "area_ratio_after": 1.01464
+      },
+      {
+        "phase": 0.2083,
+        "before": 0.009868,
+        "after": 0,
+        "max_impact": 0.05819,
+        "area_ratio_before": 1.00321,
+        "area_ratio_after": 1.02555
+      },
+      {
+        "phase": 0.25,
+        "before": 0.018092,
+        "after": 0,
+        "max_impact": 0.07744,
+        "area_ratio_before": 1.00947,
+        "area_ratio_after": 1.03873
+      },
+      {
+        "phase": 0.2917,
+        "before": 0.021382,
+        "after": 0,
+        "max_impact": 0.08774,
+        "area_ratio_before": 1.01649,
+        "area_ratio_after": 1.05731
+      },
+      {
+        "phase": 0.3333,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.09771,
+        "area_ratio_before": 1.0221,
+        "area_ratio_after": 1.0735
+      },
+      {
+        "phase": 0.375,
+        "before": 0.027961,
+        "after": 0,
+        "max_impact": 0.10604,
+        "area_ratio_before": 1.02593,
+        "area_ratio_after": 1.08558
+      },
+      {
+        "phase": 0.4167,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11232,
+        "area_ratio_before": 1.0282,
+        "area_ratio_after": 1.09372
+      },
+      {
+        "phase": 0.4583,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11623,
+        "area_ratio_before": 1.02927,
+        "area_ratio_after": 1.09846
+      },
+      {
+        "phase": 0.5,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11757,
+        "area_ratio_before": 1.02957,
+        "area_ratio_after": 1.10004
+      },
+      {
+        "phase": 0.5417,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11623,
+        "area_ratio_before": 1.02927,
+        "area_ratio_after": 1.09846
+      },
+      {
+        "phase": 0.5833,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11232,
+        "area_ratio_before": 1.0282,
+        "area_ratio_after": 1.09372
+      },
+      {
+        "phase": 0.625,
+        "before": 0.027961,
+        "after": 0,
+        "max_impact": 0.10604,
+        "area_ratio_before": 1.02593,
+        "area_ratio_after": 1.08558
+      },
+      {
+        "phase": 0.6667,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.09771,
+        "area_ratio_before": 1.0221,
+        "area_ratio_after": 1.0735
+      },
+      {
+        "phase": 0.7083,
+        "before": 0.021382,
+        "after": 0,
+        "max_impact": 0.08774,
+        "area_ratio_before": 1.01649,
+        "area_ratio_after": 1.05731
+      },
+      {
+        "phase": 0.75,
+        "before": 0.018092,
+        "after": 0,
+        "max_impact": 0.07744,
+        "area_ratio_before": 1.00947,
+        "area_ratio_after": 1.03873
+      },
+      {
+        "phase": 0.7917,
+        "before": 0.009868,
+        "after": 0,
+        "max_impact": 0.05819,
+        "area_ratio_before": 1.00321,
+        "area_ratio_after": 1.02555
+      },
+      {
+        "phase": 0.8333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.03983,
+        "area_ratio_before": 1.0002,
+        "area_ratio_after": 1.01464
+      },
+      {
+        "phase": 0.875,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.02352,
+        "area_ratio_before": 1.00015,
+        "area_ratio_after": 1.00715
+      },
+      {
+        "phase": 0.9167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.0108,
+        "area_ratio_before": 1.00017,
+        "area_ratio_after": 1.00279
+      },
+      {
+        "phase": 0.9583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00275,
+        "area_ratio_before": 1.00006,
+        "area_ratio_after": 1.00064
+      },
+      {
+        "phase": 1,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      }
+    ],
+    "max_baseline_inversion": 0.027961,
+    "max_corrected_inversion": 0,
+    "any_held_out_regression": false
+  },
+  "quadruped_hind": {
+    "name": "quadruped_hind",
+    "training": [
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0.029605263157894735,
+        "after_inverted": 0,
+        "before_min_jac": -0.6753702810720199,
+        "after_min_jac": 0.01128077120559013,
+        "max_rest_delta": 0.24329391309551193,
+        "max_posed_change": 0.21842917272238588,
+        "training_loss": 0.0008717104977208247,
+        "area_objective": 0.0013579641472262292,
+        "max_internal_glb_math_error": 0
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0.04111842105263158,
+        "after_inverted": 0.001644736842105263,
+        "before_min_jac": -0.939790349559459,
+        "after_min_jac": -0.017487526796979548,
+        "max_rest_delta": 0.28508760063355926,
+        "max_posed_change": 0.2109419448772994,
+        "training_loss": 0.0013471637159215948,
+        "area_objective": 0.0067000713899607305,
+        "max_internal_glb_math_error": 0
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0.016447,
+        "after": 0.016447,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      },
+      {
+        "phase": 0.0417,
+        "before": 0.016447,
+        "after": 0.016447,
+        "max_impact": 0.00829,
+        "area_ratio_before": 1.00108,
+        "area_ratio_after": 1.00036
+      },
+      {
+        "phase": 0.0833,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.03253,
+        "area_ratio_before": 1.00427,
+        "area_ratio_after": 1.00272
+      },
+      {
+        "phase": 0.125,
+        "before": 0.019737,
+        "after": 0.004934,
+        "max_impact": 0.07062,
+        "area_ratio_before": 1.00924,
+        "area_ratio_after": 1.01065
+      },
+      {
+        "phase": 0.1667,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11846,
+        "area_ratio_before": 1.01535,
+        "area_ratio_after": 1.02524
+      },
+      {
+        "phase": 0.2083,
+        "before": 0.027961,
+        "after": 0,
+        "max_impact": 0.17005,
+        "area_ratio_before": 1.02203,
+        "area_ratio_after": 1.04437
+      },
+      {
+        "phase": 0.25,
+        "before": 0.029605,
+        "after": 0,
+        "max_impact": 0.21843,
+        "area_ratio_before": 1.02831,
+        "area_ratio_after": 1.06947
+      },
+      {
+        "phase": 0.2917,
+        "before": 0.034539,
+        "after": 0.006579,
+        "max_impact": 0.20961,
+        "area_ratio_before": 1.03291,
+        "area_ratio_after": 1.08183
+      },
+      {
+        "phase": 0.3333,
+        "before": 0.037829,
+        "after": 0.006579,
+        "max_impact": 0.20375,
+        "area_ratio_before": 1.03562,
+        "area_ratio_after": 1.09454
+      },
+      {
+        "phase": 0.375,
+        "before": 0.037829,
+        "after": 0.004934,
+        "max_impact": 0.20131,
+        "area_ratio_before": 1.03676,
+        "area_ratio_after": 1.10617
+      },
+      {
+        "phase": 0.4167,
+        "before": 0.041118,
+        "after": 0.004934,
+        "max_impact": 0.20653,
+        "area_ratio_before": 1.03681,
+        "area_ratio_after": 1.11479
+      },
+      {
+        "phase": 0.4583,
+        "before": 0.041118,
+        "after": 0.001645,
+        "max_impact": 0.20985,
+        "area_ratio_before": 1.03647,
+        "area_ratio_after": 1.12001
+      },
+      {
+        "phase": 0.5,
+        "before": 0.041118,
+        "after": 0.001645,
+        "max_impact": 0.21094,
+        "area_ratio_before": 1.03629,
+        "area_ratio_after": 1.12175
+      },
+      {
+        "phase": 0.5417,
+        "before": 0.041118,
+        "after": 0.001645,
+        "max_impact": 0.20985,
+        "area_ratio_before": 1.03647,
+        "area_ratio_after": 1.12001
+      },
+      {
+        "phase": 0.5833,
+        "before": 0.041118,
+        "after": 0.004934,
+        "max_impact": 0.20653,
+        "area_ratio_before": 1.03681,
+        "area_ratio_after": 1.11479
+      },
+      {
+        "phase": 0.625,
+        "before": 0.037829,
+        "after": 0.004934,
+        "max_impact": 0.20131,
+        "area_ratio_before": 1.03676,
+        "area_ratio_after": 1.10617
+      },
+      {
+        "phase": 0.6667,
+        "before": 0.037829,
+        "after": 0.006579,
+        "max_impact": 0.20375,
+        "area_ratio_before": 1.03562,
+        "area_ratio_after": 1.09454
+      },
+      {
+        "phase": 0.7083,
+        "before": 0.034539,
+        "after": 0.006579,
+        "max_impact": 0.20961,
+        "area_ratio_before": 1.03291,
+        "area_ratio_after": 1.08183
+      },
+      {
+        "phase": 0.75,
+        "before": 0.029605,
+        "after": 0,
+        "max_impact": 0.21843,
+        "area_ratio_before": 1.02831,
+        "area_ratio_after": 1.06947
+      },
+      {
+        "phase": 0.7917,
+        "before": 0.027961,
+        "after": 0,
+        "max_impact": 0.17005,
+        "area_ratio_before": 1.02203,
+        "area_ratio_after": 1.04437
+      },
+      {
+        "phase": 0.8333,
+        "before": 0.024671,
+        "after": 0,
+        "max_impact": 0.11846,
+        "area_ratio_before": 1.01535,
+        "area_ratio_after": 1.02524
+      },
+      {
+        "phase": 0.875,
+        "before": 0.019737,
+        "after": 0.004934,
+        "max_impact": 0.07062,
+        "area_ratio_before": 1.00924,
+        "area_ratio_after": 1.01065
+      },
+      {
+        "phase": 0.9167,
+        "before": 0.016447,
+        "after": 0.009868,
+        "max_impact": 0.03253,
+        "area_ratio_before": 1.00427,
+        "area_ratio_after": 1.00272
+      },
+      {
+        "phase": 0.9583,
+        "before": 0.016447,
+        "after": 0.016447,
+        "max_impact": 0.00829,
+        "area_ratio_before": 1.00108,
+        "area_ratio_after": 1.00036
+      },
+      {
+        "phase": 1,
+        "before": 0.016447,
+        "after": 0.016447,
+        "max_impact": 0,
+        "area_ratio_before": 1,
+        "area_ratio_after": 1
+      }
+    ],
+    "max_baseline_inversion": 0.041118,
+    "max_corrected_inversion": 0.016447,
+    "any_held_out_regression": false
+  },
+  "raptor_tail": {
+    "name": "raptor_tail",
+    "training": [
+      {
+        "pose_phase": 0,
+        "before_inverted": 0,
+        "after_inverted": 0,
+        "before_min_jac": 0.2828668576943749,
+        "after_min_jac": 0.28293031709666105,
+        "max_rest_delta": 0.009876993343588105,
+        "max_posed_change": 0.009116040085756378,
+        "training_loss": 0.000004855087411773973,
+        "area_objective": 0.00014293141586821186,
+        "max_internal_glb_math_error": 1.3877787807814457e-17
+      },
+      {
+        "pose_phase": 0.25,
+        "before_inverted": 0,
+        "after_inverted": 0,
+        "before_min_jac": 0.28286685769437364,
+        "after_min_jac": 0.28292321914888524,
+        "max_rest_delta": 0.005743342264158763,
+        "max_posed_change": 0.0055934868729562446,
+        "training_loss": 0.0000029426612820505435,
+        "area_objective": 0.00007457720675697238,
+        "max_internal_glb_math_error": 5.551115123125783e-17
+      },
+      {
+        "pose_phase": 0.5,
+        "before_inverted": 0,
+        "after_inverted": 0,
+        "before_min_jac": 0.28286685769437486,
+        "after_min_jac": 0.2829253720006009,
+        "max_rest_delta": 0.010616182456959576,
+        "max_posed_change": 0.009736917485049753,
+        "training_loss": 0.000004448625387021512,
+        "area_objective": 0.00014854624193717697,
+        "max_internal_glb_math_error": 1.3877787807814457e-17
+      },
+      {
+        "pose_phase": 0.75,
+        "before_inverted": 0,
+        "after_inverted": 0,
+        "before_min_jac": 0.28286685769437403,
+        "after_min_jac": 0.2829073317294445,
+        "max_rest_delta": 0.006978455422395196,
+        "max_posed_change": 0.006978222709343947,
+        "training_loss": 0.000005295780857936662,
+        "area_objective": 0.00008304051158934418,
+        "max_internal_glb_math_error": 8.673617379884035e-19
+      }
+    ],
+    "clip": [
+      {
+        "phase": 0,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00912,
+        "area_ratio_before": 0.99584,
+        "area_ratio_after": 1.00157
+      },
+      {
+        "phase": 0.0417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00841,
+        "area_ratio_before": 0.99526,
+        "area_ratio_after": 1.00075
+      },
+      {
+        "phase": 0.0833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00773,
+        "area_ratio_before": 0.99487,
+        "area_ratio_after": 1.00012
+      },
+      {
+        "phase": 0.125,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00702,
+        "area_ratio_before": 0.99479,
+        "area_ratio_after": 0.99982
+      },
+      {
+        "phase": 0.1667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00625,
+        "area_ratio_before": 0.99502,
+        "area_ratio_after": 0.99982
+      },
+      {
+        "phase": 0.2083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00549,
+        "area_ratio_before": 0.99544,
+        "area_ratio_after": 1.00001
+      },
+      {
+        "phase": 0.25,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00559,
+        "area_ratio_before": 0.99589,
+        "area_ratio_after": 1.00021
+      },
+      {
+        "phase": 0.2917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00556,
+        "area_ratio_before": 0.99622,
+        "area_ratio_after": 1.00078
+      },
+      {
+        "phase": 0.3333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00633,
+        "area_ratio_before": 0.99639,
+        "area_ratio_after": 1.00119
+      },
+      {
+        "phase": 0.375,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00714,
+        "area_ratio_before": 0.99644,
+        "area_ratio_after": 1.00146
+      },
+      {
+        "phase": 0.4167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00794,
+        "area_ratio_before": 0.99645,
+        "area_ratio_after": 1.00169
+      },
+      {
+        "phase": 0.4583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00879,
+        "area_ratio_before": 0.99646,
+        "area_ratio_after": 1.00192
+      },
+      {
+        "phase": 0.5,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00974,
+        "area_ratio_before": 0.99647,
+        "area_ratio_after": 1.00217
+      },
+      {
+        "phase": 0.5417,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00925,
+        "area_ratio_before": 0.99642,
+        "area_ratio_after": 1.00194
+      },
+      {
+        "phase": 0.5833,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00883,
+        "area_ratio_before": 0.9963,
+        "area_ratio_after": 1.00164
+      },
+      {
+        "phase": 0.625,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00842,
+        "area_ratio_before": 0.99611,
+        "area_ratio_after": 1.00128
+      },
+      {
+        "phase": 0.6667,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00798,
+        "area_ratio_before": 0.99594,
+        "area_ratio_after": 1.00095
+      },
+      {
+        "phase": 0.7083,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00751,
+        "area_ratio_before": 0.99589,
+        "area_ratio_after": 1.00072
+      },
+      {
+        "phase": 0.75,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00698,
+        "area_ratio_before": 0.99601,
+        "area_ratio_after": 1.00066
+      },
+      {
+        "phase": 0.7917,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00732,
+        "area_ratio_before": 0.99629,
+        "area_ratio_after": 1.00113
+      },
+      {
+        "phase": 0.8333,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00758,
+        "area_ratio_before": 0.99661,
+        "area_ratio_after": 1.00163
+      },
+      {
+        "phase": 0.875,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00783,
+        "area_ratio_before": 0.99681,
+        "area_ratio_after": 1.002
+      },
+      {
+        "phase": 0.9167,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00813,
+        "area_ratio_before": 0.99675,
+        "area_ratio_after": 1.00212
+      },
+      {
+        "phase": 0.9583,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00855,
+        "area_ratio_before": 0.9964,
+        "area_ratio_after": 1.00194
+      },
+      {
+        "phase": 1,
+        "before": 0,
+        "after": 0,
+        "max_impact": 0.00912,
+        "area_ratio_before": 0.99584,
+        "area_ratio_after": 1.00157
+      }
+    ],
+    "max_baseline_inversion": 0,
+    "max_corrected_inversion": 0,
+    "any_held_out_regression": false
+  }
+}

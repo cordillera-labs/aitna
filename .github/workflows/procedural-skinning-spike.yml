@@ -1,0 +1,37 @@
+name: Procedural skinning / animated GLB research
+
+on:
+  workflow_dispatch:
+
+jobs:
+  glb-skin-spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Dependencies
+        run: python -m pip install 'numpy>=2,<3' 'trimesh>=4,<5'
+      - name: Reproduce anatomical skinning tests
+        run: python tools/research/procedural_skinning_spike.py --test
+      - name: Export animated GLB fixtures and metrics
+        run: python tools/research/procedural_skinning_spike.py --output build/procedural_skin
+      - name: Independent GLB library load
+        run: |
+          python - <<'PY'
+          import pathlib, trimesh
+          files=list(pathlib.Path('build/procedural_skin').glob('*.glb'))
+          assert len(files)==7, files
+          for path in files:
+              scene=trimesh.load(path, force='scene')
+              assert len(scene.geometry)>0, path
+              print(path.name, len(scene.geometry))
+          PY
+      - name: Collect artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: procedural-skinning-animated-glbs
+          path: build/procedural_skin/
+          if-no-files-found: error
