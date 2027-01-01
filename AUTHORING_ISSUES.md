@@ -9645,6 +9645,24 @@ over itself". The circle of 0.13 touches each side of the triangle, so the regio
 corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
+## AF-530 — a closure parameter with the name of a part gives a false binding cycle
+
+**Kind:** the checker refuses a correct program · found in a probe of `scale:` (2027-01-01)
+
+**STATUS — OPEN.**
+
+```aitna
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+```
+
+Both checkers say `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
+graph of the bindings reads it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
+
+**Proposed fix.** The graph must not count a name that a closure binds, inside that closure.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
