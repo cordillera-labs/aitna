@@ -4,14 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "floor_plate",
-        "more_rams__0__sleeve"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "floor_plate",
+        "more_rams__0__sleeve",
         "more_rams__1__sleeve"
       ],
       "suppressed": false

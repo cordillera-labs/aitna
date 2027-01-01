@@ -1,8 +1,8 @@
 {
-  "baked": "378136db99634fe9:81e2fab33a5600efc79db807ea1d495bd740728b2dab5241702c8d2ea5c7fddd",
+  "baked": "2bd303146ef485ac:81e2fab33a5600efc79db807ea1d495bd740728b2dab5241702c8d2ea5c7fddd",
   "in": [
     "assets"
   ],
-  "input_hash": "81e2fab33a5600efc79db807ea1d495bd740728b2dab5241702c8d2ea5c7fddd",
+  "input_hash": "2bd303146ef485ac:81e2fab33a5600efc79db807ea1d495bd740728b2dab5241702c8d2ea5c7fddd",
   "rel": "aitna/eval/programs/kneeling_walker.aitna"
 }
