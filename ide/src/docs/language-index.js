@@ -481,6 +481,12 @@ export const LANGUAGE_PAGES = [
   "also": "scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement"
  },
  {
+  "name": "shapes/bend",
+  "title": "Bend a solid",
+  "summary": "Bend a straight solid along a path: a chair bow, a glulam beam, a bent rod. The grain of the wood bends with it.",
+  "also": "bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend"
+ },
+ {
   "name": "shapes/cut-with-a-plane",
   "title": "Cut with a plane",
   "summary": "Slice a solid with a half space, or take its flat cross section.",

@@ -93,6 +93,7 @@ mod shapes;
 mod solids;
 pub use shapes::Shapes;
 use solids::{Measure, Solid};
+mod bend;
 mod lean;
 mod sheet;
 
@@ -3236,6 +3237,7 @@ pub fn review_with(
     advisories.extend(seat_approx_advisories(declines));
     advisories.extend(loft_cross_advisories(ir, shapes));
     advisories.extend(rail_scale_advisories(ir));
+    advisories.extend(bend::long(ir));
     advisories.extend(wide_cuts);
     let sup = motion.map(|m| crate::suppress::Suppressions::scan(m.src)).unwrap_or_default();
     let settle = |mut out: Review, mut advisories: Vec<Advisory>| {

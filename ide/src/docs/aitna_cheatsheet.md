@@ -325,6 +325,13 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
             THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
             `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
+bend      cube((0.98, 0.024, 0.05)) |> bend(along: bow)     a STRAIGHT solid bent along a path: a chair bow, a glulam beam, a bent rod.
+            Make it along X: its X goes along the path, x = 0 lies at the MIDDLE of the path, and the line y = z = 0 lies on it. Its Z has
+            the place that the Y of a `sweep` profile has: up, on a flat path. `up: (0, 0, 1)` states it, as in `sweep`.
+            It does not stretch: `cube((length(bow), 0.024, 0.05))` ends with the path. A longer solid goes on straight, with a note.
+            THE GRAIN FOLLOWS: a wood or another solid pattern bends with the solid. On a `sweep` it goes straight through, as in a
+            piece that is sawn from a plank. Cut holes, tapers and bevels BEFORE the bend, on the straight solid.
+            An error: a path that turns tighter than the solid is thick, a path with a corner, `planar on` the result.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
               let outline: Path = catmull([a, b, c, d, a])

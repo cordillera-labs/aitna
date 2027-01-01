@@ -192,9 +192,19 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// triangle count.
 fn self_intersects(m: &Mesh) -> bool {
     let mut hit = false;
-    each_crossing(m, &mut |_, _| {
+    each_crossing(m, &|_, _| true, &mut |_, _| {
         hit = true;
         true
+    });
+    hit
+}
+
+/// Do two triangles that `test` names cross by more than `depth`?
+pub(crate) fn parts_cross(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, depth: f64) -> bool {
+    let mut hit = false;
+    each_crossing(m, test, &mut |d, _| {
+        hit |= d > depth;
+        hit
     });
     hit
 }
@@ -219,7 +229,7 @@ pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
     // `each_crossing` follows its tree. The sorted terms have one sum.
     let mut depth = 0.0f64;
     let mut terms: Vec<f64> = Vec::new();
-    each_crossing(m, &mut |d, area| {
+    each_crossing(m, &|_, _| true, &mut |d, area| {
         depth = depth.max(d);
         terms.push(d * area);
         false
@@ -284,7 +294,8 @@ pub(crate) fn take_admitted_crossing() -> Option<Crossing> {
 
 /// Call `visit` with the depth of each proper crossing of two non-adjacent
 /// triangles, and the area of the smaller triangle, until `visit` returns true.
-fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
+/// `test` names the pairs to look at.
+fn each_crossing(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let n = m.tris.len();
     if n < 4 {
         return;
@@ -314,7 +325,7 @@ fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let boxes: Vec<(Vec3, Vec3)> = (0..n).map(bounds).collect();
     let tree = crate::shade::Tree::new(&(0..n).map(tri).collect::<Vec<_>>());
     tree.touching_pairs(&boxes, &mut |i, j| {
-        !share_vertex(m.tris[i], m.tris[j]) && crosses((i.min(j), i.max(j)), &mut *visit)
+        test(i, j) && !share_vertex(m.tris[i], m.tris[j]) && crosses((i.min(j), i.max(j)), &mut *visit)
     });
 }
 

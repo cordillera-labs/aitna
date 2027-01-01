@@ -210,6 +210,7 @@ for _tier in _UNGRADED_AT.values():
                         "itself; the reference has no twin of the rule")
     _tier["W-FRAME-JUMP"] = ("the rule compiles the program up to some hundred times, so "
                              "only the Rust kernel has it; `review/jump.rs` holds its tests")
+    _tier["I-BEND-LONG"] = "a note on the source of a `bend`: only the Rust kernel has a review of it"
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
@@ -743,7 +744,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     if not write and (changed or new):
         print("bake-check: the goldens MOVED — re-bake deliberately and review the diff.")
         return 1
-    return _report_kept(stopped)
+    return max(_report_kept(stopped), 1 if corpus.unbuilt(recs) else 0)
 
 
 def index_doc(assets, blender, ref_fail, no_shape, input_hash) -> dict:
@@ -883,7 +884,7 @@ def bake_changed(only: str | None = None) -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return _report_kept(stopped)
+    return max(_report_kept(stopped), 1 if corpus.unbuilt(recs) else 0)
 
 
 def seed_cache() -> int:

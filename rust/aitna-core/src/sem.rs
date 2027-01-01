@@ -11276,6 +11276,34 @@ m.span,
                 }
                 subj
             }
+            "bend" => {
+                let subj = self.parg(pos, 0);
+                if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY) {
+                    let more = if subj.sort == GROUP { ". `weld` makes one solid of a group" } else { "" };
+                    self.err("E-SORT", format!("bend needs ONE Solid, got {}{more}", subj.sort));
+                }
+                match named.iter().find(|(k, _)| k == "along") {
+                    None => self.err("E-SORT", crate::vocab::BEND_NEEDS_PATH.trim_start_matches("E-SORT: ").into()),
+                    Some((_, path)) => {
+                        let sort = self.infer(path).sort;
+                        if ![PATH, ANY].contains(&sort.as_str()) {
+                            let why = crate::vocab::BEND_NEEDS_PATH.trim_start_matches("E-SORT: ");
+                            self.err_at(path.span, "E-SORT", format!("{why}; got {sort}{}", sibling_hint(path, "Path")));
+                        }
+                    }
+                }
+                if let Some((_, v)) = named.iter().find(|(k, _)| k == "up") {
+                    let sort = self.infer(v).sort;
+                    if ![VEC, POINT, ANY].contains(&sort.as_str()) {
+                        self.err_at(v.span, "E-SORT", format!(
+                            "`up:` of a `bend` is a direction, for example `up: (0, 0, 1)`: the Z of the \
+                             solid follows it; got {sort}"
+                        ));
+                    }
+                }
+                // its flat faces are curved, so none can be named after it
+                t(SOLID, &[])
+            }
             "offset" | "round" => {
                 let subj = self.parg(pos, 0);
                 let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
@@ -14789,7 +14817,7 @@ const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 const GEOM_PRIM_HEADS: &[&str] = &[
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
     "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
-    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
+    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull", "bend",
     "skin", "panel", "inset", "section", "fracture",
 ];
 

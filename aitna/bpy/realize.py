@@ -19,9 +19,11 @@ from . import geo as G
 from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
+from . import bent as _bend_rail
 from . import shade as _shade
 from . import sheet as _sheet
 from .. import sweep_law as _law
+from .. import bend as _bend
 from .. import frame_law as _frame_law
 from . import soft as _soft
 from . import hull as _hull_v
@@ -965,7 +967,7 @@ def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
                     _shade.cross(posed(i1, tq), db or wq), _shade.cross(posed(i1, tp), db or wp)])
 
 
-def _tri_crosses(p, q):
+def _tri_crosses(p, q, deep=0.0):
     """Do two triangles cross PROPERLY — does an edge of one pass strictly through the
     interior of the other? A shared face, a shared edge and a tangent touch all give a
     zero signed volume somewhere and are NOT crossings; only a strict sign change of an
@@ -981,8 +983,9 @@ def _tri_crosses(p, q):
             if not ((da > 0 and db < 0) or (da < 0 and db > 0)):
                 continue                       # no strict crossing of the plane
             x = a + (b - a) * (da / (da - db))
-            if all(n.dot((v - u).cross(x - u)) > 0
-                   for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))):
+            hits = [n.dot((v - u).cross(x - u)) / (v - u).length
+                    for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))]
+            if min(hits) > 0 and min(abs(da), abs(db), *hits) > deep * n.length:
                 return True
         return False
     return edge_through(p, q) or edge_through(q, p)
@@ -1023,6 +1026,55 @@ def _min_turn_radius(pts):
         if area2 > 1e-12:
             best = min(best, ab * bc * ca / (2 * area2))
     return best
+
+
+def _bent(obj, field, rail, at):
+    """`obj` bent along `rail`, and its field (`realize.rs::bent`). The texture space of each point
+    is that of the straight solid."""
+    from mathutils.bvhtree import BVHTree
+    _ensure_tex(obj)
+    me = obj.data
+    me.calc_loop_triangles()
+    pos = [tuple(v.co) for v in me.vertices]
+    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    face = [t.polygon_index for t in me.loop_triangles]
+    loops = [tuple(t.loops) for t in me.loop_triangles]
+    polys = [[pos[v] for v in t] for t in tris]
+    normals = [n or [_shade.face_normal(p)] * 3 for p, n in zip(polys, _shade.smooth_faces(polys, field))]
+    b = _bend.bend(pos, tris, normals, rail, at)
+
+    new = bpy.data.meshes.new("bend")
+    new.from_pydata(b.pos, [], b.tris)
+    old, tex = _tex_attr(obj), []
+    for i, w in zip(b.source, b.weights):
+        own = [old.data[k].vector for k in loops[i]]
+        for k in w:
+            tex.extend(sum((q * x for q, x in zip(own, k)), Vector()))
+    new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", tex)
+    turned = me.attributes.get(TURNED_ATTR)
+    if turned is not None:
+        flags = [turned.data[face[i]].value for i in b.source]
+        new.attributes.new(TURNED_ATTR, "BOOLEAN", "FACE").data.foreach_set("value", flags)
+    prov = me.attributes.get(PROV_ATTR)
+    if prov is not None:
+        ids = [prov.data[face[i]].value for i in b.source]
+        new.attributes.new(PROV_ATTR, "INT", "FACE").data.foreach_set("value", ids)
+
+    # two parts of the solid that are more than one step apart must not cross
+    tree = BVHTree.FromPolygons(b.pos, b.tris, epsilon=0.0)
+    deep = 1e-6 * _shade.scale_of(b.pos)
+    for i, j in tree.overlap(tree):
+        if i < j and abs(b.step[i] - b.step[j]) > 1 and not set(b.tris[i]) & set(b.tris[j]) \
+                and _tri_crosses(*([Vector(b.pos[v]) for v in b.tris[k]] for k in (i, j)), deep):
+            raise ValueError("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid "
+                             "cross there. Move the path apart, or make the solid thinner")
+    bpy.data.objects.remove(obj, do_unlink=True)
+    out = bpy.data.objects.new("bend", new)
+    bpy.context.scene.collection.objects.link(out)
+    own = _shade.NormalField()
+    for t, n in zip(b.tris, b.normals):
+        own.push(tuple(b.pos[v] for v in t), n)
+    return out, own
 
 
 def _check_walls(bm, rail_pts=(), folded=False):
@@ -1821,6 +1873,7 @@ _NARROW = []         # `(width, width that is built, a facet of a curve is the l
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
 NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
+UNBUILT = []         # `[name, why]` of each part that the last `realize_parts` did not build
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
 
@@ -3881,6 +3934,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             obj = realize(g.child, mat)
         return _solidified(field, obj, lambda o: _shell(o, g.thickness))
 
+    if t == "Bend":
+        with _own_field() as field:
+            obj = realize(g.child, G.Mat4())
+        if obj is None:
+            return None
+        obj, field = _bent(obj, field, _bend_rail.rail(g, _scaled), g.at)
+        _xform_mesh(obj, mat)
+        _posed_field(field, mat)
+        return obj
+
     if t == "Offset":
         if abs(g.distance) >= 1e-9 and _is_solid(g.child):
             return _soft_obj(g, mat)
@@ -5636,6 +5699,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     WIDE_CUTS.clear()
     NARROW_CUTS.clear()
     MISSED_CUTS.clear()
+    UNBUILT.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
@@ -5652,6 +5716,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
                 o = realize(g, G.Mat4())
         except Exception as exc:
             print(f"  ! part '{name}' realize failed: {exc}")
+            UNBUILT.append([name, f"{type(exc).__name__}: {exc}"[:200]])
             continue
         if _WIDE:
             WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))

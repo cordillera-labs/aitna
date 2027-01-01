@@ -170,6 +170,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
     stand 90° from the picture that an 8.x reader drew.
+  - **The node `Bend`** (below). An 8.x reader cannot draw it.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
     first one.
@@ -297,6 +298,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
   and where `up` is there. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
+- **`Bend`** (wire 9.0) is a solid that goes along a path: `child`, the straight solid; `path`, the exact curve as a
+  list of pieces, as in the `curves` of a `LoftN`; `at`, the length on the path at which `x = 0` of the child lies; and
+  the optional `up`, as in `Sweep`. Op-sem §3.6, "The bend", gives the map. The pieces and not a polyline are on the wire,
+  because the length, the steps of the mesh and the fold all read the exact curve.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -566,7 +571,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, 9.0 added the fields of `Sweep`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  to the patterns, 9.0 added the fields of `Sweep` and the node `Bend`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
   `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
   copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,

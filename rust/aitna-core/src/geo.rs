@@ -229,6 +229,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Fill { child }
             | Geo::Section { solid: child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
@@ -249,8 +250,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail, .. } => {
-                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
         }
@@ -263,6 +264,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Faces { child, .. } => child.as_deref().into_iter().collect(),
             Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
                 items.iter().collect()
@@ -281,8 +283,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref().into_iter().collect()
             }
-            Geo::Sweep { profile, rail, .. } => {
-                profile.as_deref().into_iter().chain(rail.as_deref()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref().into_iter().chain(rail.as_deref()).collect()
             }
             _ => Vec::new(),
         }
@@ -495,6 +497,19 @@ pub enum Geo {
         /// the points of the rail do not hold it, and the first section reads it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start: Option<[f64; 3]>,
+    },
+
+    /// A solid that a path bends ([`crate::bend`], `geo.py::Bend`): its X goes along the path.
+    Bend {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        /// The exact curve, as in [`Geo::LoftN`]: the steps, the length and the fold need it.
+        path: Vec<Piece>,
+        /// The length on the path at which `x = 0` of the child lies.
+        at: f64,
+        /// As in [`Geo::Sweep`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z
@@ -890,6 +905,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Edges { .. } => "Edges",
         Geo::Fracture { .. } => "Fracture",
         Geo::Shell { .. } => "Shell",
+        Geo::Bend { .. } => "Bend",
         Geo::MeshData { .. } => "MeshData",
         Geo::MaterialDef { .. } => "MaterialDef",
         Geo::TextureDef { .. } => "TextureDef",

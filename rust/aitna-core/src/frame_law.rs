@@ -149,7 +149,8 @@ pub fn across<'a>(ts: impl Iterator<Item = &'a V3> + Clone) -> (V3, f64) {
 
 /// The message for an `up:` with no answer somewhere on the rail `pts`. The rail has the direction
 /// of `up` at a point, or passes through it between two points.
-pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
+/// `head` is the word that takes the `up:`.
+pub fn parallel_up(pts: &[V3], up: V3, head: &str) -> Option<String> {
     let closed = is_loop(pts);
     let tg = rail_tangents(pts);
     let u = unit(up);
@@ -177,9 +178,10 @@ pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
     let place =
         if at == 0.0 { "at its start".into() } else { format!("at {:.0} % of its length", 100.0 * at) };
     Some(format!(
-        "E-ARG: the rail of this `sweep` runs along `up: ({})` {place}, so `up:` gives the profile no \
+        "E-ARG: the rail of this `{head}` runs along `up: ({})` {place}, so `up:` gives the {} no \
          direction there. Write a direction across the rail, for example `up: ({})`",
         show(up),
+        if head == "bend" { "solid" } else { "profile" },
         show(fix)
     ))
 }
@@ -329,7 +331,7 @@ mod tests {
     fn a_stated_up_holds_at_each_point() {
         let hill: Vec<V3> = (0..=20).map(|i| i as f64 / 10.0).map(|x| [x, 0.2 * x, (2.0 * x).sin()]).collect();
         let up = [0.0, 0.0, 1.0];
-        assert!(parallel_up(&hill, up).is_none());
+        assert!(parallel_up(&hill, up, "sweep").is_none());
         for ((_, x, y), t) in rail_frames(&hill, None, Some(up)).into_iter().zip(rail_tangents(&hill)) {
             assert!(x[2].abs() < 1e-12 && y[2] > 0.0 && dot(y, t).abs() < 1e-12);
         }
@@ -338,10 +340,10 @@ mod tests {
             (0..=n).map(at).map(|a| [a.cos(), 0.0, a.sin()]).collect()
         };
         for off in [0.0, 0.01] {
-            let why = parallel_up(&ring(64, off), up).expect("a loop passes through the vertical");
+            let why = parallel_up(&ring(64, off), up, "sweep").expect("a loop passes through the vertical");
             assert!(why.contains("for example `up: (0, 1, 0)`"), "{why}");
-            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0]).is_none());
+            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0], "sweep").is_none());
         }
-        assert!(parallel_up(&hill, [0.0; 3]).is_some());
+        assert!(parallel_up(&hill, [0.0; 3], "sweep").is_some());
     }
 }

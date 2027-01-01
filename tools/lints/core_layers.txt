@@ -10,7 +10,7 @@ layer base: branch exact exact_field exact_real fmath hash png pyjson seat_decli
 layer syntax: ast checker depth easing fold level lexer outline parser probe signatures signcall suppress tree units vocab
 layer numbers: exactnum mat4 param_fault tape wire6
 layer form: arrange curve detail exact2d frame_law geo geom normal_field pathmath rigmath shape_motion
-layer mesh: bevel bridge csg csg_store hull mass mesh region sdf select shade solidify sweep_law
+layer mesh: bend bevel bridge csg csg_store hull mass mesh region sdf select shade solidify sweep_law
 layer surface: chart edges hull_points loft outline2 relief seat
 layer language: advisory anim clock compile dof_range dof_reach eval fn_defaults fn_memo frame_reads instance_records ir modules param_domain part_motion pick_rows picks relations seat_tangent seeds sem symmetry texdecode
 layer picture: atlas decal finish pieces profile raster_budget realize shader texbake texeval texture_sizes
@@ -19,6 +19,7 @@ layer tools: edit ide link measure review rewrite synthesize
 # ---- a module uses a layer that builds on it
 anim -> realize            # `realize_part`: the bake of a clip makes the mesh of a part that changes its shape
 edges -> realize           # `realize_in`: an edge selector makes the mesh of its operand
+geom -> bend               # the bounds of a bent solid: they need the axes along its path, which read `shade`
 geom -> loft               # the bounds of a rounded section: they belong in the layer `form`
 select -> realize          # `realize_in`: a face selector makes the mesh of its operand
 
