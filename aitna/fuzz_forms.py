@@ -99,7 +99,7 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, and a line that runs under both."""
+    """Two clips of one mechanism, a line that runs under both, and two sets of its joints."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
@@ -110,7 +110,8 @@ def clips(r):
         f"joint clp_k = slide clp_b {r.choice(['', 'on clp_j '])}to:(segment((0, 0, 0), (0, 0, 0.5)))"
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
-        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}"]
+        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
 
 
 @form
@@ -283,6 +284,16 @@ def panels(r):
 
 
 @form
+def measured(r):
+    """A bar that is as long as a path, an edge of a box, or a part of the edge."""
+    line = turn(r, [S.open_path(r), S.closed_path(r), "((∂ msr_top) ∩ (∂ msr_side)) @ 0.2..0.7", "(∂ msr_top) ∩ (∂ msr_side)",
+                    f"{S.open_path(r)} |> scale((1, {S.lit(r, 0.5, 2)}, 1))"])
+    return [], ["let msr_h: Solid = box((0, 0, 0), (0.5, 0.7, 0.2))",
+                "surface msr_top = planar(normal: (0, 0, 1)) on msr_h", "surface msr_side = planar(normal: (0, 1, 0)) on msr_h",
+                f"part msr_a = cube(({r.choice(['', '0.5 * '])}length({line}), 0.05, 0.05)) |> {_far(r)}"]
+
+
+@form
 def pieces(r):
     """A solid in pieces, as geometry and as a `break`."""
     cells = turn(r, [f"dist: grid, nx: {r.randint(1, 3)}, ny: 2, nz: {r.randint(1, 2)}", f"nx: 2, ny: {r.randint(1, 3)}",
@@ -324,11 +335,12 @@ def pictures(r):
 @form
 def leaves(r):
     """Each pattern, with a unit, a frame, a stretch, a phase, colours and a range."""
-    kind = turn(r, ["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"])
+    kind, head = turn(r, [(k, h) for h in ("pattern(", "texture(pattern: ")
+                          for k in ("checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings")])
     size = r.choice([f"scale: {r.randint(2, 9)}", f"pitch: {S.lit(r, 0.05, 0.3)}"])
     grain = r.choice(["", ", frame: lvs_f", f", frame: lvs_f, stretch: {r.randint(2, 20)}"])
     phase = r.choice(["", f", phase: {S.lit(r, 0, 1)}", ", phase: 0.4 * pattern(noise, pitch: 0.2)"]) if kind in ("wave", "rings") else ""
-    if r.random() < 0.5:
+    if head == "pattern(":
         leaf = f"pattern({kind}, {size}{grain}{phase})"
     else:
         ends = r.choice(["", ", range: (0.2, 0.7)", ", colours: [(0.8, 0.2, 0.1), (0.1, 0.1, 0.2)]"])

@@ -1943,6 +1943,16 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    for name, lines, clash in (
+            ("two sets state that the arms never work together", "rangeset a = [l, r = 0]\n  rangeset b = [r]", False),
+            ("a set of both arms is a promise", "rangeset both = [l, r]", True),
+            ("a held value is a promise", "rangeset a = [l, r = 1]", True),
+            ("a smaller range is all that the set promises", "rangeset both = [l over 0..0.1, r over 0..0.1]", False),
+            ("an arm in no set is tested alone", "rangeset a = [l]", False)):
+        src = CLASH_ARMS.replace("LINES", lines)
+        check(f"rangeset: {name}", src, "mechanism", present=("W-CLASH" if clash else "I-REACH",),
+              absent=("I-REACH" if clash else "W-CLASH",))
+        check(f"rangeset: {name} (the `animation` tier plays clips)", src, "animation", absent=("I-REACH", "W-CLASH"))
     # AF-498: the default value does not decide
     solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))"
     bored = solid + " ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))"
@@ -7454,6 +7464,55 @@ def test_whole_seams():
                 f"{op} of {solid}: closed with no message: {ok}, volume {got}, want {want}")
 
 
+def test_post_corner():
+    """The ball of a fill pivots over the rim at the corner of two posts (AF-482).
+    `rust/aitna-core/tests/post_corner.rs` holds the same table."""
+    import bmesh
+
+    def built(part):
+        Rnd.clear_scene()
+        objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {part}\n}}"), {})
+        bm = bmesh.new()
+        bm.from_mesh(objs[0].data)
+        return bm, [c[2] for c in Rz.NARROW_CUTS], len(Rz.WIDE_CUTS)
+
+    def flat(f):                                 # a face with no height has a normal of noise
+        return f.calc_area() * 2.0 < 2e-5 * max(e.calc_length() for e in f.edges)
+    posts = "(cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))))"
+    for solid, radius, want, most in (
+            (posts, 0.012, 0.01113002, 23.0),
+            (posts, 0.006, 0.01116436, 23.0),
+            (posts.replace("-0.06", "0"), 0.012, 0.01113166, 23.0),
+            ("(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.05, 0, 0))))", 0.012, 0.0081932, 23.0),
+            ("(cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035))))",
+             0.0046, 0.01593424, 32.0)):
+        bm, narrow, wide = built(f"{solid} |> round({radius})")
+        got = bm.calc_volume(signed=True)
+        opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        turn = max(math.degrees(e.calc_face_angle(0.0)) for e in bm.edges
+                   if not any(flat(f) for f in e.link_faces))
+        bm.free()
+        ok = not opened and not narrow and not wide and turn < most
+        (PASS if ok and abs(got - want) < 1e-4 * want else FAIL).append(
+            f"round({radius}) of {solid}: {opened} open edges, {len(narrow) + wide} messages, "
+            f"an edge of {turn:.1f} deg, volume {got}, want {want}")
+    bm, narrow, _ = built("(cyl(0.1118, 0.3) ∪ (cyl(0.0643, 0.1553) |> move((-0.0432, 0.0391, -0.0137))))"
+                          " |> round(0.0047)")
+    bm.free()
+    ok = len(narrow) == 1 and abs(narrow[0] - 0.003569) < 2e-6
+    (PASS if ok else FAIL).append(f"a low top with no room for the ball is built {narrow} wide")
+    for r, h, lean, at, radius in (
+            (0.0706, 0.1122, 0.2714, "(-0.0089, 0.0442, 0.0148)", 0.0039),
+            (0.0618, 0.1062, 0.1886, "(-0.0138, 0.0327, -0.0059)", 0.0075)):
+        solid, boxes = f"(cyl(0.1, 0.3) ∪ (cyl({r}, {h}) |> rotx({lean}) |> move({at})))", []
+        for part in (solid, f"{solid} |> round({radius})"):
+            bm, narrow, _ = built(part)
+            boxes.append([max(s * v.co[k] for v in bm.verts) for k in range(3) for s in (1.0, -1.0)])
+            bm.free()
+        ok = len(narrow) == 1 and all(b < a + 1e-6 for a, b in zip(*boxes))
+        (PASS if ok else FAIL).append(f"round({radius}) of {solid} stays in its box: {ok}")
+
+
 def test_real_edges():
     """`edges(s)` names no line between two facets of a curved wall (AF-490).
     `rust/aitna-core/tests/real_edges.rs` holds the same tables."""
@@ -7825,6 +7884,33 @@ def test_grain_of_a_copy():
                                           f"{ends} an end{', open: ' + c['open'] if 'open' in c else ''}")
         except Exception as exc:
             FAIL.append(f"grain: {c['name']} raised {type(exc).__name__}: {exc}")
+    # a cut through a block with turned pins, and one along two flush mirrored halves: the whole face
+    # of the cut has the grain of the block, and of the half that did not move
+    for name, solid, axis, at in _CUT_FACES:
+        try:
+            Rnd.clear_scene(); Rnd.BASE_DIR = "."; Rnd.MAIN_SHAPE = "t"
+            Rnd.PROGRAM = nodes = parse(f"t = shape {{\n  part a = {solid}\n}}\n")
+            seen = wrong = 0
+            for o in Rnd.build(nodes, {})[0]:
+                me, tex = o.data, Rz._tex_attr(o).data
+                for p in me.polygons:
+                    co = [me.vertices[v].co for v in p.vertices]
+                    if all(abs(v[axis] - at) < 1e-5 for v in co):
+                        seen += 1
+                        wrong += any((tex[i].vector - v).length > 1e-4 for i, v in zip(p.loop_indices, co))
+            (PASS if seen and not wrong else FAIL).append(f"grain: {name}: {wrong} of {seen} faces have the grain of another piece")
+        except Exception as exc:
+            FAIL.append(f"grain: {name} raised {type(exc).__name__}: {exc}")
+
+
+_PINS = "(box((-0.6, -0.4, 0), (0.6, 0.4, 0.5)) ∖ cyl(0.2, 2)) ∪ weld(radial(count: 5, radius: 0.42) of { cyl(0.06, 0.9) })"
+# (name, solid, axis of the normal of the cut face, its place)
+_CUT_FACES = [
+    ("a plane through a block with pins", f"({_PINS}) ∩ box((-2, 0.03, -2), (2, 2, 2))", 1, 0.03),
+    ("a corner out of a block with pins", f"({_PINS}) ∖ box((0, -2, 0.25), (2, 0.03, 2))", 2, 0.25),
+    ("a groove along two flush halves",
+     "weld(mirror(axis: x) of { box((0, 0, 0), (0.5, 0.4, 0.4)) }) ∖ box((-2, 0.1, 0.2), (2, 0.3, 2))", 2, 0.2),
+]
 
 
 def main():
@@ -7839,6 +7925,7 @@ def main():
     test_bevel_ends()
     test_wall_cuts()
     test_whole_seams()
+    test_post_corner()
     test_real_edges()
     test_paint_by_direction()
     test_faces_normal()

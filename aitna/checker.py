@@ -2686,7 +2686,7 @@ class Checker:
         def walk(n):
             if isinstance(n, A.Name):
                 referenced.add(n.id)
-            if isinstance(n, A.AnimateStmt) and n.name:
+            if isinstance(n, (A.AnimateStmt, A.RangesetAxis)) and n.name:
                 referenced.add(n.name)          # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
@@ -2724,12 +2724,15 @@ class Checker:
         rel = relation_resolution.analyze_shape_relations(sd)
         part_sig = {st.name: self._shape_sig(st.expr)
                     for st in sd.body if isinstance(st, A.PartStmt)}
+        stated = {a.name for st in sd.body if isinstance(st, A.RangesetStmt) for a in st.axes}
         groups: Dict[tuple, list] = {}
         for st in sd.body:
             if not isinstance(st, A.JointStmt) or st.name not in rel.surviving_joint_names:
                 continue
             if st.dof_expr is not None or st.dof_domain is None:
                 continue   # already coupled, or no independent param to couple
+            if stated & {st.name, st.dof_name}:
+                continue   # a `rangeset` says with which joints it moves
             of_name = st.of.id if isinstance(st.of, A.Name) else None
             psig = part_sig.get(of_name)
             if psig is None:
@@ -3264,6 +3267,8 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.RangesetStmt):
+            self.check_rangeset(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3456,7 +3461,7 @@ class Checker:
         for s in sd.body:
             if s is st:
                 break
-            if isinstance(s, A.AnimateStmt) and s.clip == st.clip \
+            if isinstance(s, A.AnimateStmt) and (s.clip, s.clip_at) == (st.clip, st.clip_at) \
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
@@ -3660,9 +3665,68 @@ class Checker:
             return out
         return {j.name: f"the joint `{j.name}`" for j in joints if j.dof_name == name}
 
+    def _rangeset_axis(self, sd: A.ShapeDef, name: str):
+        """`(the joint or the param that an entry of a `rangeset` names, None)`, or `(None, the text of the
+        error)`. The joint comes first, then the param, then the DOF of one joint, as in `animate`."""
+        ok = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        joints = [s for s in sd.body if isinstance(s, A.JointStmt) and s.name in ok]
+        params = [s.name for s in sd.body if isinstance(s, A.ParamStmt)]
+        at = [j for j in joints if j.name == name]
+        if not at and name in params:
+            return name, None
+        at = at or [j for j in joints if j.dof_name == name]
+        if len(at) != 1:
+            return None, vocab.rangeset_many(name, [j.name for j in at]) if at else vocab.rangeset_unknown(name)
+        if at[0].dof_expr is None:
+            return at[0].name, None
+        used = refgraph.ref_closure(sd, at[0].dof_expr, None, refgraph.fnmap(sd))
+        return None, vocab.rangeset_follows(name, at[0].name, [p for p in params if p in used])
+
+    def check_rangeset(self, st: A.RangesetStmt):
+        """The entries of a `rangeset`: each names one free axis one time, with a range inside its own."""
+        sd, seen = self._sd, set()
+        for a in st.axes:
+            for node, ok, what in ((a.over, (RANGE,), vocab.RANGESET_OVER), (a.value, NUMERIC, vocab.RANGESET_VALUE)):
+                if node is None:
+                    continue
+                sort = self.infer(node).sort
+                if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
+                    self.err("E-SORT", vocab.rangeset_sort(a.name, what, sort), node)
+            axis, why = self._rangeset_axis(sd, a.name)
+            if axis is None:
+                self.err("E-NAME", why, a)
+                continue
+            if axis in seen:
+                self.err("E-ARG", vocab.rangeset_twice(axis, a.name), a)
+                continue
+            seen.add(axis)
+            if self._channel_kind(sd, axis) == "angle":
+                for n in (a.over.lo, a.over.hi) if isinstance(a.over, A.Range) else (a.value,) if a.value else ():
+                    self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
+            own = self._channel_domain(axis)
+            if own is None:
+                if a.over is None and a.value is None:
+                    self.err("E-ARG", vocab.rangeset_no_range(a.name), a)
+                continue
+            asked = self._range_bounds(a.over) if a.over is not None else (
+                (self._const(a.value),) if a.value is not None else ())
+            if None in own:
+                continue
+            lo, hi = sorted(own)
+            for v in asked or ():
+                if v is not None and not lo - 1e-9 <= v <= hi + 1e-9:
+                    self.err("E-ARG", vocab.rangeset_outside(a.name, v, lo, hi), a)
+                    break
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
+        sets = set()
+        for s in sd.body:
+            if isinstance(s, A.RangesetStmt):
+                if s.name in sets:
+                    self.err("E-NAME", vocab.rangeset_again(s.name), s)
+                sets.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
@@ -8721,6 +8785,12 @@ class Checker:
             self._check_transform_subject(e, h, t)
             for p in e.pos[1:]: self.infer(p)
             return t
+        if h == "length":
+            t = parg(0)
+            is_list = bool(e.pos) and isinstance(e.pos[0], (A.VecLit, A.ListLit))
+            if is_list or t.sort not in (PATH, "Any", EMPTY):
+                self.err("E-SORT", vocab.length_error(t.sort, is_list), e)
+            return T(DISTANCE)
         if h == "deg" or h in SCALAR_FNS:
             argts = [self.infer(p) for p in e.pos]
             for pt in argts:

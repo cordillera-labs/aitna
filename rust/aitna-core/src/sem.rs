@@ -2482,6 +2482,14 @@ at,
         // insertion-ordered dict) so the emitted member set is deterministic.
         // key, the span of the first joint, (joint, DOF) of each joint
         type Group<'a> = (String, Span, Vec<(&'a str, &'a str)>);
+        let stated: HashSet<&String> = body
+            .iter()
+            .filter_map(|st| match &st.kind {
+                StmtKind::Rangeset { axes, .. } => Some(axes.iter().map(|a| &a.name)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
         let mut groups: Vec<Group> = Vec::new();
         for st in body {
             let StmtKind::Joint { name, kind, of, dof, .. } = &st.kind else {
@@ -2496,6 +2504,10 @@ at,
             else {
                 continue;
             };
+            // a `rangeset` says with which joints it moves
+            if stated.contains(name) || stated.contains(dof_name) {
+                continue;
+            }
             let ExprKind::Name(of_name) = &of.kind else {
                 continue;
             };
@@ -4026,12 +4038,12 @@ at,
         let mine = channel(st_name);
         let at = self.cur_span.start;
         let here = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref(),
+            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref().map(|c| c.at),
             _ => None,
         });
         let first = body.iter().take_while(|s| s.span.start < at).find(|s| {
             matches!(&s.kind, StmtKind::Animate { name, clip, .. }
-                if clip.as_ref() == here && channel(name) == mine)
+                if clip.as_ref().map(|c| c.at) == here && channel(name) == mine)
         });
         if let Some(first) = first {
             let line = self.root_src.as_deref().map(|src| crate::token::byte_to_linecol(src, first.span.start).0);
@@ -4550,9 +4562,107 @@ dom.span,
         joints.iter().filter(|(_, d)| has(d)).map(|(j, _)| row(j)).collect()
     }
 
+    /// `_rangeset_axis`: the joint or the param that an entry of a `rangeset` names, or the text of the error.
+    /// The joint comes first, then the param, then the DOF of one joint, as in `animate`.
+    fn rangeset_axis(body: &[Stmt], name: &str) -> Result<String, String> {
+        let rel = relations::analyze_shape_relations(body);
+        let joints: Vec<(&str, Option<&Dof>)> = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name.as_str(), dof.as_ref()))
+                }
+                _ => None,
+            })
+            .collect();
+        let params = param_names(body);
+        let mut at: Vec<_> = joints.iter().filter(|j| j.0 == name).collect();
+        if at.is_empty() && params.contains(&name) {
+            return Ok(name.to_string());
+        }
+        if at.is_empty() {
+            let has = |d: &Dof| matches!(d, Dof::Param { name: n, .. } | Dof::Coupled { name: n, .. } if n == name);
+            at = joints.iter().filter(|j| j.1.is_some_and(has)).collect();
+        }
+        match at[..] {
+            [] => Err(crate::vocab::rangeset_unknown(name)),
+            [(joint, Some(Dof::Coupled { expr, .. }))] => {
+                let used = ref_closure_thru_fns(body, expr, &fnmap(body));
+                let follows: Vec<&str> = params.into_iter().filter(|p| used.contains(*p)).collect();
+                Err(crate::vocab::rangeset_follows(name, joint, &follows))
+            }
+            [(joint, _)] => Ok(joint.to_string()),
+            _ => Err(crate::vocab::rangeset_many(name, &at.iter().map(|j| j.0).collect::<Vec<_>>())),
+        }
+    }
+
+    /// The entries of a `rangeset`: each names one free axis one time, with a range inside its own.
+    fn check_rangeset(&mut self, set: &str, axes: &[crate::ast::RangesetAxis]) {
+        let body = self.shape_body.clone().unwrap_or_default();
+        let mut seen = HashSet::new();
+        for a in axes {
+            let at = Span { start: a.at, end: a.at + a.name.len() as u32 };
+            if let Some(e) = &a.over {
+                let sort = self.infer(e).sort;
+                if ![RANGE, ANY, crate::types::EMPTY].contains(&sort.as_str()) && self.range_bounds(e, 0).is_none() {
+                    self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_OVER, &sort));
+                }
+            }
+            if let Some(e) = &a.value {
+                let sort = self.infer(e).sort;
+                if ![ANY, crate::types::EMPTY].contains(&sort.as_str()) && !is_numeric(&sort) {
+                    self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, &sort));
+                }
+            }
+            let axis = match Self::rangeset_axis(&body, &a.name) {
+                Ok(axis) => axis,
+                Err(why) => {
+                    self.err_at(at, "E-NAME", why);
+                    continue;
+                }
+            };
+            if !seen.insert(axis.clone()) {
+                self.err_at(at, "E-ARG", crate::vocab::rangeset_twice(&axis, &a.name));
+                continue;
+            }
+            if self.channel_kind(&axis, &body).as_deref() == Some("angle") {
+                let what = format!("`{}` of the set `{set}`", a.name);
+                let ends: Vec<&Expr> = match a.over.as_ref().map(|e| &e.kind) {
+                    Some(ExprKind::Range(lo, hi)) => vec![lo, hi],
+                    _ => a.value.iter().collect(),
+                };
+                ends.into_iter().for_each(|e| self.lint_plain_angle(&what, e));
+            }
+            let Some(own) = self.channel_domain(&axis, &body) else {
+                if a.exprs().next().is_none() {
+                    self.err_at(at, "E-ARG", crate::vocab::rangeset_no_range(&a.name));
+                }
+                continue;
+            };
+            let (Some(x), Some(y)) = own else { continue };
+            let (lo, hi) = (x.min(y), x.max(y));
+            let asked = match (&a.over, &a.value) {
+                (Some(e), _) => self.range_bounds(e, 0).map_or(vec![], |(a, b)| vec![a, b]),
+                (_, Some(e)) => vec![self.const_fold(e)],
+                _ => vec![],
+            };
+            let out = asked.into_iter().flatten().find(|v| !(lo - 1e-9 <= *v && *v <= hi + 1e-9));
+            if let Some(v) = out {
+                self.err_at(at, "E-ARG", crate::vocab::rangeset_outside(&a.name, &pyg(v), &pyg(lo), &pyg(hi)));
+            }
+        }
+    }
+
     /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
     /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
     fn check_clips(&mut self, body: &[Stmt]) {
+        let mut sets = HashSet::new();
+        for s in body {
+            if let StmtKind::Rangeset { name, .. } = &s.kind {
+                if !sets.insert(name) {
+                    self.err_at(s.span, "E-NAME", crate::vocab::rangeset_again(name));
+                }
+            }
+        }
         type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
         let lines: Vec<Row<'_>> = body
             .iter()
@@ -6268,6 +6378,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
+            StmtKind::Rangeset { name, axes } => self.check_rangeset(name, axes),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
@@ -10763,6 +10874,14 @@ m.span,
                 }
                 subj
             }
+            "length" => {
+                let at = self.parg(pos, 0);
+                let is_list = pos.first().is_some_and(|p| matches!(p.kind, ExprKind::Vec(_) | ExprKind::List(_)));
+                if is_list || ![PATH, ANY, crate::types::EMPTY].contains(&at.sort.as_str()) {
+                    self.err("E-SORT", crate::signatures::length_error(&at.sort, is_list));
+                }
+                t(DISTANCE, &[])
+            }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
             | "turns" | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
@@ -13942,6 +14061,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
                 dof_refs(d, out);
             }
         }
+        StmtKind::Rangeset { axes, .. } => {
+            out.extend(axes.iter().map(|a| a.name.clone()));
+            axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
+        }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {
                 out.insert(name.clone()); // `animate <name> …` — target is a string
@@ -15786,7 +15909,7 @@ fn limit_denominator_1000(x: f64) -> (i128, i128) {
 /// trailing zeros and a trailing `.` stripped, exponential form outside the
 /// `-4 <= exp < 6` window. (The diagnostic text is not gate-checked; this is a
 /// faithfulness nicety.)
-fn pyg(x: f64) -> String {
+pub(crate) fn pyg(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }

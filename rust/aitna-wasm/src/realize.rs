@@ -1793,7 +1793,7 @@ fn lost_motion(clips: &[GltfClip]) -> Vec<(String, String)> {
             .iter()
             .position(|r| r.0 == l.channel && r.1 == l.why)
             .unwrap_or_else(|| {
-                rows.push((&l.channel, l.why, Vec::new()));
+                rows.push((&l.channel, &l.why, Vec::new()));
                 rows.len() - 1
             });
         if !l.part.is_empty() && !rows[at].2.contains(&l.part.as_str()) {

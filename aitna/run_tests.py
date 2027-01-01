@@ -2475,6 +2475,20 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE a rangeset names no joint of an instance"] = ("E-PARSE", """
+s = shape {
+  part a = cube(1)
+  rangeset q = [a.j]
+}
+""")
+for _w in ("poses", "motion", "mode", "moveset"):
+    NEG[f"E-PARSE `{_w}` in the place of `rangeset`"] = ("E-PARSE", f"""
+s = shape {{
+  part a = cube(1)
+  joint j = slide a to: (segment((0, 0, 0), (1, 0, 0))) -> d: ratio in 0..1 rest: 0
+  {_w} q = [j]
+}}
+""")
 NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
 thing = shape {
   part jib = box(0.02, 0.3, 0.02)
@@ -4915,6 +4929,20 @@ t = shape {
 }
 """)
 
+NO_IMPROVE["a rangeset says which joints move together → no I-COUPLE"] = ("I-COUPLE", """
+gripper = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  part fl = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part fr = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rl = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rr = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint jl = slide fl to:rl -> s: ratio in 0..1 rest: 0
+  joint jr = slide fr to:rr -> s: ratio in 0..1 rest: 0
+  rangeset one = [jl]
+  rangeset two = [jr]
+}
+""")
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0..1 = 0

@@ -51,6 +51,15 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
 - **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
   `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
 
+## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
+
+`inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in
+the shared part, and it can be odd beside it. `rest_depth` climbs from each such start, and the winding number refuses the end of the climb. So
+`best` never moves, and the next box climbs again: 128 s for the cradle of a cannon on its table in `strike_craft`, where the two parts only touch.
+
+- **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
+- **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -6316,6 +6325,11 @@ long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
 modifier. The solver carries a FACE attribute right. It interpolates a CORNER attribute right too, to 5e-7, but not where two faces lie
 flush: there it copies the value of another corner. So the values are made again from the numbers. The text below is the repair of October.
 
+**A rule that goes from triangle to triangle reads the triangulation (2027-01-01).** The first build of AF-487 gave each triangle of a cut wall
+the map of its neighbour. In a block with turned pins the long triangles beside a pin then took the grain of the pin far into the block. All tests of
+the two kernels passed, because their solids hold one map at each wall. The pixel test of the x-ray found it. A wall now takes one map for
+each flat face (`csg.rs::wall_sources`, `realize.py::_wall_maps`).
+
 **The repair:** `_boolean` reads both operands before the modifier: one affine
 map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
 positions and values (`_tex_snapshot`). When the two maps agree, the result takes
@@ -8039,3 +8053,20 @@ turn is a quarter turn of the same solid. So the solid is not the cause.
 
 Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
 does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).
+
+## A moved outline needs a limit at a sharp tip (2026-12-31, AF-482)
+
+The new corner of an outline is where the two moved sides meet. At a tip with an angle of 2°, that point is 50 widths away. On a round wall
+the spike goes round the wall, so each test of one facet passed: it was simple, its area was positive, and the mesh was closed. The solid left its
+own box, and no message said so.
+
+- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven are left, and the
+  folds of the plain cut (AF-501) own them.
+- **A limit of the kernel belongs in one place.** `TIP` in `sheet.rs` and `sheet.py` refuses the corner, and the older cut gives its message.
+
+## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
+
+`ball.rs::folded` refuses a corner where a face lies back on the next one. It compared the area of a triangle with the size of the solid. A flat face
+with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
+were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
+face, so it did not see the fault, and the two kernels gave two widths.

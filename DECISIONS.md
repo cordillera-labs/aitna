@@ -2102,7 +2102,7 @@ circle's is 0.0714 % short of 2πr — `sin(π/48)/(π/48)`, measured 2026-08-02
 correcting the 0.14 % first written here). A wire-format change for travel paths and mount bases. And
 the §F.9 pattern for the two spots with no closed form (cubic arc length, the
 turn integral): fixed-NODE quadrature with normative constants — deterministic
-and source-pure.
+and source-pure. Since 2026-12-31 the arc length also splits a panel until its error is below a bound ("`length(path)`").
 
 **Survey, phases and open riders:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
@@ -4515,8 +4515,13 @@ The user saw three pictures for each question and said "Grain improvements look 
   copy that a layout turned or a mirror made. It is what R13 says of a boolean: "as a longer cut from the same stock would".
   Before this, the wall read the texture space of the tool, and the pattern jumped at the edge of the cut.
 - **A union.** Each piece keeps its own grain. Two mirrored halves keep the mirrored pattern (R13).
-- **How a wall finds its solid.** A solid can hold copies with several texture spaces. A triangle of the wall takes the space of the
-  face of the solid beside it, and passes it on to the next one.
+- **How a wall finds its solid.** A solid can hold copies with several texture spaces. Each flat face of the wall takes ONE space:
+  the one that lies beside the greatest length of its rim. Between equal lengths it is the space of the piece that no combinator moved. A face of the
+  wall with no face of the solid beside it takes the space of the walls beside it, in the same way.
+- **Why one space for a flat face (2027-01-01).** The first build passed the space on from triangle to triangle. A cut through a block with turned
+  pins then showed wedges of the grain of a pin in the area of the block, and the wedges moved with the triangulation. The x-ray of the IDE did not
+  show them, and its pixel test found the difference. The pictures that the user saw hold no such case. The refinement is ours.
+  Its limit: a flat cut across two flush pieces with different spaces shows the grain of one of them.
 - A plain turn of a solid (`|> rotz(90°)`) is not part of this ruling. An evaluation comes first.
 
 ### `align` is a placement, so the grain goes along (2026-12-31)
@@ -6957,6 +6962,29 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
+## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
+
+`rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
+
+- **Why.** The `mechanism` review tested the box of ALL axes and said `W-CLASH`. For a body with two arms that is false. Authors
+  wrote interlocks into their formulas for the tool alone, and one changed the rest pose of a model to pass.
+- **Why a list.** Each cold author who had to guess wrote one (rounds r59 to r61).
+- **Why the word `rangeset`** (RULED by the user, 2026-12-31). A pose is ONE fixed position, and this is a set of ranges that a machine uses
+  together. The first word was `poses`. The words `mode`, `joint_group`, `motion` and `moveset` were looked at. The word is new to a reader, and
+  that is accepted: an author meets it late and can look it up. `poses`, `motion`, `mode` and `moveset` in its place give an error that names it.
+- **A pose that no set states is `I-REACH`, and not silence.** The range of a joint says that the parts can meet there. The row says so
+  one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
+  two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
+  slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
+  with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
+- **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
+- **The names are those of `animate`:** a joint, a param or a DOF. A joint that follows a formula is an error with the param to write. To take
+  it in silence would test one joint and leave its param at rest.
+- **A value outside the declared range is an error.** The set states what happens, and the range states what can happen.
+
+**What it costs.** A host cannot name an axis of an instance yet, so two instances of an `arm` cannot be in two sets. `TODO.md` has it.
+
 ## An export merges the copies inside a named part (RULED 2026-12-31)
 
 `aitna export glb` gives an engine few draws. `--merge parts|all|none` says how far, and `parts` is the default. This replaces the
@@ -7262,6 +7290,22 @@ bevels" (AF-482).
   full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
   narrow cut with its warning is better than a folded face (AF-482).
 
+## `length(path)` is the arc length of ONE path (RULED 2026-12-31)
+
+The user: "use length(…) for curves", and "a wiggly catmull rom has a length that we want to be able to measure".
+
+- **The word is `length`.** `arc_length`, `arclength` and `len` give an error that names it.
+- **Each path has one,** and none is too complex. Where there is no closed form, the kernel integrates the exact curve until the error is
+  below 1e-12 of the length. The old rule had a fixed count of steps and no bound: a very sharp turn was wrong by 2e-6. `@ t` and the
+  charts use the same function, so a place on a path and its length agree. A value that was good before keeps its bits.
+- **No sum and no silent first one.** Several paths are an error, and so is a list: `length` does not count.
+- **An edge of a solid counts when its form is known without a mesh.** That is a box, and the rims of a `cyl` and a `cone`. A number from a
+  mesh would change with the realizer, and the two kernels would not agree. For another edge the author binds the path that makes it.
+- **The number is INEXACT** in the value layer. π and an integral are no numbers of the exact field, and one rule is simpler than a rule for
+  each kind of path.
+- **The arithmetic is in the crate `aitna-measure`** (the user: "the measurement functions feel like they deserve their own crate"). It takes
+  numbers and gives numbers. Its one dependency is `libm`, because the sine of an arc must have the same bits on each platform.
+
 ## `edges(s)` names real edges only (RULED 2026-12-31)
 
 The user: "Edges should only return real edges." (AF-490).
@@ -7272,9 +7316,9 @@ The user: "Edges should only return real edges." (AF-490).
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
 
-## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+## A written distance is built, or it is refused (RULED 2026-12-31)
 
-The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+It follows from the rule that a program denotes what it says (AF-499).
 
 - **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
   distance without a message.
@@ -7284,7 +7328,7 @@ The user has not ruled this. It is derived from the rule that a program denotes 
 - **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
 - **A step by position is the step by name**, as in free space.
 
-## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for two posts)
 
 The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
 
@@ -7306,8 +7350,12 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
   centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
   where a closed form exists.
-- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
-  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **The way there.** BUILT for `round` with no selector (2026-12-31): the corners at which the present cut finds no new corner (AF-482,
+  OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
+  Then all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
+  lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
+  goes round the rim, and the centre of the round ball is two radii away from it.
 
 ## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
 

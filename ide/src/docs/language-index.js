@@ -361,6 +361,12 @@ export const LANGUAGE_PAGES = [
   "also": "driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints"
  },
  {
+  "name": "motion/rangeset",
+  "title": "Joints that never move together",
+  "summary": "`rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.",
+  "also": "configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review"
+ },
+ {
   "name": "motion/slide",
   "title": "A drawer or a piston",
   "summary": "A part moves along a straight line, between two ends.",
@@ -467,6 +473,12 @@ export const LANGUAGE_PAGES = [
   "title": "Hull",
   "summary": "The tightest body round some shapes: slots, struts, rocks, rounded housings.",
   "also": "hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge"
+ },
+ {
+  "name": "shapes/length-of-a-path",
+  "title": "The length of a path",
+  "summary": "Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.",
+  "also": "length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll"
  },
  {
   "name": "shapes/loft",

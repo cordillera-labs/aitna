@@ -458,6 +458,15 @@ TWO_WAYS = {
     "a `fn` with a block body": (
         f"fn f(k: scale): Solid = {{{{\n  let c = {_EL}\n  result c |> scale(k)\n}}}}\npart p = f({{a}})",
         f"part p = {_EL} |> scale({{a}})"),
+    "a move and a turn keep the length of a path": (
+        f"part p = cyl(0.1, length({_RAIL}))", f"part p = cyl(0.1, length({_RAIL} |> rotate({{b}}, (1, 1, 0)) |> move({_AT})))"),
+    "the length of an arc": ("part p = cyl(0.1, length(arc((0, 0, 0), {a}, 0, 2)))", "part p = cyl(0.1, 2 * {a})"),
+    "the length of the edge of a box": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))))",
+        "part p = cyl(0.1, {b})"),
+    "the lengths of two parts of an edge": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0..0.3) + length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0.3..1))",
+        "part p = cyl(0.1, {b})"),
     "`emit` of each part": ("part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))\nemit [p, q]",
                             "part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))"),
 }

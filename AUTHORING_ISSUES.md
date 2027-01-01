@@ -8956,7 +8956,7 @@ the cores, as the texels of a bake do.
 **Kind:** a cut that is narrower than its source says, or that folds the wall, with a message · both kernels · the limit of the repair of
 AF-312 (2026-12-31)
 
-**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Four cases are OPEN,
+**STATUS — the seams are FIXED (2026-12-31), DECISIONS "A cut takes the whole of a seam". Two cases are OPEN,
 below.** The review gives `W-CUT-WIDE` or `W-CUT-NARROW` for each open case.
 
 Measured on 600 random solids: two or three bodies, turned at random, with a random cut of 1 to 20 mm.
@@ -8973,25 +8973,46 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
 
-**OPEN 1: the corner rule.** The outline of a wall can go all the way round the end of another face, with an angle near 360°. Two round posts
-of different heights that touch have such a point where the lower top meets the higher wall. The new corner of a side and the next one is
-then far away, or nowhere. The rule fails where the angle is 320° or more.
+**OPEN 1: the corner rule. FIXED for `round` on upright posts with flat tops (2026-12-31), OPEN for the rest.** The outline of a wall can go
+all the way round the end of another face, with an angle near 360°. Two round posts of different heights that touch have such a point where
+the lower top meets the higher wall. The new corner of a side and the next one is then far away, or nowhere.
 
 ```
 t = shape {
-  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> bevel(0.0046)
+  part p = (cyl(0.1196, 0.2878) ∪ (cyl(0.0941, 0.2845) |> move((0.0677, 0.0361, 0.035)))) |> round(0.0046)
 }
 ```
 
-Two plain posts show it too: `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> round(0.012)` is built 0.18 mm wide.
-
 **The rule of the user:** the radius stays the same all along. A form that gets narrower towards the point is out, and so is a step.
 
-**Proposed fix.** Two passes with a ball of the full radius: the inside edges add material, and the outside edges take it away. Where the
-ball of an inside edge leaves the face, it pivots over the rim and still touches the wall. The rim beside that fill gets flatter up to the
-point, so its round runs out by itself. The fill goes
-first (DECISIONS, "`round(r)` fills the inside edges first"). The same
-ball gives the full radius where a face has no room, and then the narrow cut with its message goes away for `round`.
+**What is built** (`bevel/sheet/pivot.rs`, `bevel/ball.rs`, `sheet.py::Pivot`, DECISIONS "`round(r)` fills the inside edges first"): the ball
+of the fill pivots over the rim, and the ball of the round follows it. Measured on 300 random pairs of posts. Only 6 had the whole radius
+before.
+
+| pairs | the radius that is built |
+|---|---|
+| 197 | the radius that is written |
+| 92 | more than half of it, with `W-CUT-NARROW`. The low top is too narrow for the ball |
+| 11 | 10 % to 50 % of it, with the same message |
+
+**What keeps the old rule and its message:**
+
+- a `bevel`. Its form at this corner waits for the user;
+- a cut with a selector;
+- a top that is not flat, or that leans, and a wall that is not at a right angle to it;
+- a crease that is not parallel to the normal of that top;
+- a corner with more than three edges.
+
+`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
+
+**FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
+flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:
+
+```
+(cyl(0.1, 0.3) ∪ (cyl(0.0706, 0.1122) |> rotx(0.2714) |> move((-0.0089, 0.0442, 0.0148)))) |> round(0.0039)
+```
+
+Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
 
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
@@ -9283,3 +9304,33 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-507 — an export with two clocks that meet late does not end
+
+**Kind:** an export that hangs · Rust exporter · found by the random programs (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** It came with the corner keys of AF-471.
+
+```aitna
+a = shape {
+  part arm = cube(0.5)
+  joint j = slide arm to: (segment((0, 0, 0), (1, 0, 0))) -> slip: ratio in 0..1 rest: 0
+  animate slip pingpong period: 2.38
+  param t: ratio in 0..1 = 0
+  part b = cube(0.5) |> scale((1, 1, 1 + t)) |> move((3, 0, 0))
+  animate t pingpong period: 1.51
+}
+```
+
+The periods meet again only after 359.38 s, and `t` turns back 475 times in this clip. Each turn is a corner. The search for one corner takes about 30 compiles,
+and after EACH of them the look at the clip began again at its first key. So the time was the corners times the keys. Now the search asks for
+its compiles one by one, and the distance of a corner from the way of a part does not read the other keys again (`part_motion::Way`).
+
+| Periods | Keys | Before | Now |
+|---|---|---|---|
+| 2.3 and 1.1 s | 640 | 1.0 s | 0.08 s |
+| 2.38 and 1.5 s | 2,584 | 44 s | 0.4 s |
+| 2.38 and 1.51 s | 2,824 | more than 200 s | 0.5 s |
+
+The files have the same bytes. A clip whose channels turn back more often than the 2,400 keys that a clip can have is refused before the search
+(`anim.rs::turns_over_limit`). That message and `W-ANIM-KEYS` name the periods, when they meet, and near ones that meet sooner.

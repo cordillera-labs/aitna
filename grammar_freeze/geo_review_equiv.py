@@ -171,7 +171,7 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 #
 # `mechanism` asks `W-CLASH` a third question: the poses of the whole DOF domain
 # box, at surface tolerance. Every other code answers there as it does at
-# `animation`, so this tree grades and holds `W-CLASH` alone.
+# `animation`, so this tree grades and holds `W-CLASH` and its twin for a pose that nobody promised, `I-REACH`.
 TIERS = ("standard", "animation", "mechanism")
 # The samples of the DOF box in BOTH kernels here. The counts are parameters of the contract, so
 # the agreement at 16 is the agreement at the default of 64, and Blender reads each pose slowly.
@@ -232,7 +232,7 @@ def configure_tier(tier: str) -> None:
                                  f"geo_review_baseline{suffix}.json")
     PORTED_CODES = {"standard": STANDARD_CODES,
                     "animation": STANDARD_CODES + ANIMATION_CODES,
-                    "mechanism": ("W-CLASH",)}[tier]
+                    "mechanism": ("W-CLASH", "I-REACH")}[tier]
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
     KNOWN_DIVERGENCES = {**_KNOWN_AT.get(tier, {}), **clash_pins(tier)}
 

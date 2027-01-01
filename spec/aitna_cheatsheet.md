@@ -104,6 +104,10 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
               `catmull` is smooth there too, so it does not matter which point you start with.)
+              length(path)   the ARC LENGTH of a path, a number: the distance along it, not between its ends. For each
+              path, also a wiggly `catmull` and a scaled one, and exact (no mesh). A board that fits an arc:
+              `cube((length(bow), 0.02, 0.05))`. ONE path: a group, a list or a solid is E-SORT. For one edge of a box
+              write `length((∂ top) ∩ (∂ front))`; the rim of a `cyl`/`cone` works too, another edge is E-CAP.
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
@@ -1507,6 +1511,13 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
+        rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
+        For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
+        for a crane. A robot with two arms that never work together needs one set for each way of use. An entry is a joint,
+        its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
+        W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
+        a clash and does not repair it: write `over` only where something real stops the joint.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
