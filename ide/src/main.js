@@ -54,6 +54,7 @@ import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { clipTitle } from "../shared/clips.js";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -230,7 +231,10 @@ let buildCount = 0;        // overlapping stale builds must not clear this early
 // older generation.
 let sessionSupported = false;
 let buildGen = 0;
-const sessionCall = (msg) => callWorker(buildClient, msg);
+// Each design plays its first clip, or the one that its row of clips chose.
+const clipOf = new Map();
+const clipShown = () => clipOf.get(scenePath || curPath) ?? "";
+const sessionCall = (msg) => callWorker(buildClient, msg.op === "session_open" ? { clip: clipShown(), ...msg } : msg);
 
 // Ruling P3: the viewport keeps the last good render while a new build runs,
 // and after a build that failed, and marks it STALE (`#render-state`). It
@@ -2824,6 +2828,24 @@ function editorPathForSourcePath(path) {
   return path;
 }
 
+// A button for each clip. The view plays one of them, and the loops outside the clips under it.
+function clipRow(clips, now) {
+  const row = document.createElement("div");
+  row.className = "clips";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Clips");
+  for (const name of clips) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.clip = name;
+    button.textContent = clipTitle(name);
+    button.setAttribute("aria-pressed", String(name === now));
+    button.onclick = () => { clipOf.set(scenePath || curPath, name); recompile(); };
+    row.append(button);
+  }
+  return row;
+}
+
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
@@ -2832,7 +2854,7 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps])]);
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps, c.clip])]);
 // The picture of a live build takes the clocks as params, so the rests of its joints differ.
 const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
   x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
@@ -4631,7 +4653,7 @@ const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
-  callWorker(compileClient, { op: "ir", source, path, params, overlays });
+  callWorker(compileClient, { op: "ir", source, path, params, overlays, clip: clipShown() });
 const coreTracks = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "tracks", source, path, params, overlays, samples: 24 });
 const coreOutline = (source) =>
@@ -6572,6 +6594,7 @@ function buildControls({ rewind = false } = {}) {
     showHelp();
     h.appendChild(help);
     box.append(h, note);
+    if (asset.clips?.length > 1) box.append(clipRow(asset.clips, asset.channels.find((ch) => ch.clip)?.clip));
   }
   const prev = new Map(channels);
   channels.clear();

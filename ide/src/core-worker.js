@@ -45,7 +45,7 @@
 //
 //   The BUILD SESSION ops (the build worker; see `../shared/session-worker.js`):
 //   op "supersede"       { gen }   — a newer build started; drop older ones
-//   op "session_open"    { gen, source, path, params, overlays } — compile
+//   op "session_open"    { gen, source, path, params, overlays, clip } — compile
 //                        once, answer the `ir` envelope
 //   op "session_motion_step" { gen } — make some of the joint rests that the
 //                        tracks and the clip read, at most one compile;

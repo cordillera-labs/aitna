@@ -12,7 +12,7 @@ node --test ide/site/pages.test.mjs      # moves sliders on the built pages
 (cd ide/site && npm run preview)         # http://127.0.0.1:5198/
 ```
 
-`node ide/site/build.mjs --models ide/site/small/models.json` builds three small models in seconds, and the same tests
+`node ide/site/build.mjs --models ide/site/small/models.json` builds four small models in seconds, and the same tests
 run on them. A pull request does this, unless it changes the pages, the viewer or a model. `ROLES` in the test says which
 model shows each thing. The daily run tests the real models.
 

@@ -82,8 +82,8 @@ const keyOf = (params) => JSON.stringify(Object.entries(params).sort(([a], [b]) 
  * `caughtUp()`, when the link shows values that waited for it.
  */
 export class LiveModel {
-  constructor({ source, path, asset = null, manual = {}, stage, on }) {
-    Object.assign(this, { source, path, asset, manual, stage, on, values: {}, base: {}, soon: null, late: false, unbaked: false,
+  constructor({ source, path, asset = null, manual = {}, clip = "", stage, on }) {
+    Object.assign(this, { source, path, asset, manual, clip, stage, on, values: {}, base: {}, soon: null, late: false, unbaked: false,
       revision: 0, needs: null, hand: false, tracks: null, rigged: null, posed: null });
     this.instant = new InstantSliders({
       program: () => path,
@@ -145,6 +145,14 @@ export class LiveModel {
     return false;
   }
 
+  /** Play the clip `name`. The sliders keep their values. */
+  play(name) {
+    this.clip = name;
+    this.instant.change();
+    this.build("settle");
+    this.on.busy("motion");
+  }
+
   /** The clocks take the joints again. */
   letGo() {
     this.hand = false;
@@ -198,14 +206,14 @@ function refuse(model, reason) {
 
 // Open a session, or keep the one that has these values. Answers the asset, or null.
 async function open(model, params, current) {
-  const key = keyOf(params), { revision } = model;
+  const key = keyOf({ ...params, "": model.clip }), { revision } = model;
   if (opened?.model === model && opened.key === key) return opened.asset;
   const missing = await startCompiler();
   if (!current()) return null;
   if (missing) { refuse(model, `The compiler did not load: ${missing}`); return null; }
   generation++;
   opened = null;
-  const reply = await call("session_open", { source: model.source, path: model.path, params, overlays: {} });
+  const reply = await call("session_open", { source: model.source, path: model.path, params, overlays: {}, clip: model.clip });
   if (reply.ok) opened = { model, key, asset: { ...reply.value.asset, seeds: reply.value.seeds }, moves: false };
   if (!current()) return null;
   if (!reply.ok) { if (revision === model.revision) refuse(model, reply.error); return null; }

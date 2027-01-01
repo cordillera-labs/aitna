@@ -216,7 +216,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2        # the first parent of the merge commit is the base
-      # The tests are those of the page, so three small models show each thing. The real models come in when a change
+      # The tests are those of the page, so four small models show each thing. The real models come in when a change
       # touches the pages, the viewer, what it shares with the editor, or a model; the daily run builds them too.
       - name: The small site or the real one
         id: site

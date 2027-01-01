@@ -1,6 +1,6 @@
 // The built pages (`ide/dist-site`) in a browser: `node --test ide/site/pages.test.mjs`, after `build.mjs`.
 //
-// The tests are those of the page and not of a model, so they run on two sites. A pull request builds three small
+// The tests are those of the page and not of a model, so they run on two sites. A pull request builds four small
 // models, `build.mjs --models ide/site/small/models.json`. A change of the pages themselves and the daily run build
 // the real site. `ROLES` says which model shows each thing.
 import assert from "node:assert/strict";
@@ -21,12 +21,15 @@ const ROLES = existsSync(join(OUT, "cabinet")) ? {
   breaks: { page: "crate", raw: "oak", decal: "walls_finish.001" },
   paints: { page: "cabinet", pick: "Colour", options: [2, 0] },
   sliders: { page: "cabinet", hue: "Knob hue", param: "knob_hue", size: "Breadth", from: 0.35 },
+  sets: { page: "lamp", loadout: "small_one", size: "Reach", others: ["Default", "Tall"] },
+  clips: { page: "lamp", names: ["bow", "look"], secs: [2, 3] },
 } : {
   drawers: { page: "bombe_chest", inner: "Dovetails at each corner", more: 1, fewer: 0, pull: "Open top", param: "open_top", whole: "Bulge", slow: true },
   still: { page: "inlaid_table", lift: "Lift the inlay", wood: "Wood of the inlay", woods: 5 },
   breaks: { page: "breakable_crate", raw: "oak", decal: "walls_finish.001" },
   paints: { page: "strike_craft", pick: "Livery", options: [2, 0] },
   sliders: { page: "night_runner", hue: "Paint hue", param: "paint_hue", size: "Nose length", from: 1 },
+  sets: { page: "strike_craft", loadout: "raider", size: "Calm to sharp", others: ["Default", "Surveyor", "Freighter", "Relic"] },
 };
 
 // `PAGES_PART=1/2`: each second test, for one of two machines of CI. With no part, all of them run. They run one
@@ -346,4 +349,45 @@ test("on a phone the picture stays above the controls, and it takes the fingers"
   });
   assert.ok(Math.abs(place.top) < 1 && place.share > 0.4 && place.share < 0.6 && place.below >= 0, JSON.stringify(place));
   await context.close();
+});
+
+test("a loadout sets the sliders, and a slider marks it as changed", { timeout: 120_000 }, async () => {
+  const { sets } = ROLES;
+  const { page, errors, built } = await open(sets.page);
+  const row = () => page.evaluate(() => [...view().querySelectorAll(".loadouts button")]
+    .map((b) => [b.dataset.loadout, b.getAttribute("aria-pressed") === "true", b.textContent]));
+  assert.deepEqual((await row()).filter(([, on]) => on).map(([name]) => name), ["default"]);
+  await page.evaluate((name) => view().querySelector(`[data-loadout="${name}"]`).click(), sets.loadout);
+  await built();
+  const chosen = (await row()).find(([name]) => name === sets.loadout);
+  assert.ok(chosen[1]);
+  await page.evaluate((s) => { seen.length = 0; set(s.size, 0.37); }, sets);
+  const after = await row();
+  assert.deepEqual(after.filter(([, on]) => on), []);
+  assert.equal(after.find(([name]) => name === sets.loadout)[2], `${chosen[2]}, changed`);
+  assert.deepEqual(after.filter(([name]) => name !== sets.loadout).map(([, , text]) => text), sets.others);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+if (ROLES.clips) test("the reader chooses the animation, also with the sliders ready", { timeout: 120_000 }, async () => {
+  const { clips } = ROLES;
+  const { page, errors } = await open(clips.page);
+  const state = () => page.evaluate(() => ({ names: [...view().querySelector(".clips").options].map((o) => o.value),
+    now: view().querySelector(".clips").value, hidden: view().querySelector(".clips").hidden }));
+  assert.deepEqual(await state(), { names: clips.names, now: clips.names[0], hidden: false });
+  const secs = () => page.evaluate(() => document.querySelector("aitna-view").clipTest());
+  assert.equal(Math.round(await secs()), clips.secs[0]);
+  await page.evaluate((name) => {
+    const list = view().querySelector(".clips");
+    list.value = name;
+    list.dispatchEvent(new Event("change", { bubbles: true }));
+  }, clips.names[1]);
+  await page.waitForFunction((n) => Math.round(document.querySelector("aitna-view").clipTest()) === n, clips.secs[1], { timeout: 60_000 });
+  // another value of a slider keeps the animation
+  await page.evaluate(() => { seen.length = 0; set("Reach", 0.8); });
+  await page.waitForFunction(() => seen.some((e) => e.type === "aitna-model" && e.moving), null, { timeout: 60_000 });
+  assert.equal(Math.round(await secs()), clips.secs[1]);
+  assert.deepEqual(errors, []);
+  await page.close();
 });

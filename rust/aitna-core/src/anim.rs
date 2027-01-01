@@ -1154,6 +1154,8 @@ pub struct PhaseArgs<'a> {
     pub program: &'a [Stmt],
     pub base_dir: Option<&'a Path>,
     pub resolver: &'a crate::modules::Resolver,
+    /// The clip that a live view plays ([`in_view`]). `None` is the first one.
+    pub view: Option<&'a str>,
 }
 
 impl<'a> PhaseArgs<'a> {
@@ -1602,7 +1604,7 @@ impl Motion {
     /// `ir` is the compile with `a.params`. `samples` is the size of a track and
     /// `keys` the size of the clip.
     pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
-        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
+        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir), a.view);
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
         let mut jumps = Vec::new();
@@ -2576,7 +2578,7 @@ pub fn bake(
         env.add_import(alias, m);
     }
     // One record has one line for a joint, so it holds what a view plays.
-    let channels = in_view(resolve_channels(body, &mut env, &ir));
+    let channels = in_view(resolve_channels(body, &mut env, &ir), None);
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2615,7 +2617,7 @@ pub fn bake(
         .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
         .collect();
 
-    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver, view: None };
     let mut memo = PhaseMemo::default();
     for c in &channels {
         if c.bucket == Bucket::Geom {
@@ -2823,7 +2825,7 @@ pub fn channel_tracks_of(
     samples: usize,
     ir: &AssetIR,
 ) -> Result<ChannelTracks, String> {
-    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     channel_tracks_shared(&a, rel_path, samples, ir, &mut PhaseMemo::default())
 }
 
@@ -2853,7 +2855,7 @@ pub fn channel_tracks_shared(
     memo.learn(a, ir);
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
-    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
+    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir), a.view);
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, KeyRate::Preview, m));
     mark_carries(&mut channels, &plan);
     let parts = memo.with_parts(a, ir, |m| part_tables(&channels, &plan, samples, m));
@@ -3157,14 +3159,16 @@ fn sets_of(channels: Vec<&Channel>) -> Vec<ClipSet<'_>> {
     sets
 }
 
-/// The channels of a view that plays one thing: the first clip of the program, with the `loop`
-/// lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
-fn in_view(channels: Vec<Channel>) -> Vec<Channel> {
-    let Some(first) = channels.iter().find_map(|c| c.clip.as_ref()).map(|c| c.name.clone()) else {
+/// The channels of a view that plays one thing: the clip `want`, or the first one of the program, with
+/// the `loop` lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
+fn in_view(channels: Vec<Channel>, want: Option<&str>) -> Vec<Channel> {
+    let mut clips = channels.iter().filter_map(|c| c.clip.as_ref()).map(|c| c.name.as_str());
+    let first = clips.clone().next().map(str::to_string);
+    let Some(shown) = want.filter(|w| clips.any(|c| c == *w)).map(str::to_string).or(first) else {
         return channels;
     };
     let shown = |c: &Channel| match &c.clip {
-        Some(clip) => clip.name == first,
+        Some(clip) => clip.name == shown,
         None => !plays_once(c),
     };
     channels.into_iter().filter(shown).collect()
@@ -3474,7 +3478,7 @@ pub fn bake_clip(
     ir: &AssetIR,
     keys: KeyRate,
 ) -> Result<GltfClip, String> {
-    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     bake_clip_shared(&a, ir, keys, &mut PhaseMemo::default())
 }
 
@@ -3795,7 +3799,7 @@ pub fn bake_named_clips(
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     // Every clip of one bake shares the rests.
-    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     let mut memo = PhaseMemo::for_file(morphs);
     memo.learn(&args, ir);
     let mut ctx = part_ctx(&args, ir, keys, &mut memo);
@@ -3956,7 +3960,7 @@ fn part_ctx<'i>(
 ) -> ClipCtx<'i> {
     let mut ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
     if keys == KeyRate::Preview {
-        ctx.channels = in_view(ctx.channels); // the live view plays no other clip
+        ctx.channels = in_view(ctx.channels, a.view); // the live view plays no other clip
     }
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, keys, m));
     mark_carries(&mut ctx.channels, &plan);
