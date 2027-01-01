@@ -797,7 +797,7 @@ fn review_file_envelope(
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
     // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
-    let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+    let compile = || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             aitna_core::compile::compile_static_with_params(
                 name,
@@ -810,7 +810,9 @@ fn review_file_envelope(
                 &resolver,
             )
         }))
-    });
+    };
+    let ((compiled, reads), declines) =
+        aitna_core::seat_declines::collect(|| aitna_core::frame_reads::collect(compile));
     let ir = match compiled {
         Ok(Ok(ir)) => ir,
         Ok(Err(msg)) => return fail(msg),
@@ -825,6 +827,7 @@ fn review_file_envelope(
         program: prog,
         base_dir: Some(base_dir),
         resolver: &resolver,
+        reads: Some(&reads),
     };
     // the reviews of the options below use the shapes of this one
     let shapes = aitna_core::review::Shapes::default();
