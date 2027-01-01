@@ -11,46 +11,11 @@
       "code": "I-LOOSE",
       "parts": [
         "block",
-        "face_band__0__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "block",
-        "face_band__1__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "block",
-        "face_band__2__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "block",
-        "face_band__3__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "block",
-        "face_band__4__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "block",
+        "face_band__0__stud",
+        "face_band__1__stud",
+        "face_band__2__stud",
+        "face_band__3__stud",
+        "face_band__4__stud",
         "face_band__5__stud"
       ],
       "suppressed": false

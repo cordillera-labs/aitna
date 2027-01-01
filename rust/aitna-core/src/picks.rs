@@ -27,7 +27,8 @@ use serde_json::{json, Map, Value};
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{field_path, finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
+use crate::tree::{field_path, finish_entries, finish_lets, peel_transforms};
+use crate::vocab::OPERATOR_HEADS;
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
@@ -1165,29 +1166,27 @@ fn entries(e: &Expr) -> &[Expr] {
     }
 }
 
-/// `planar(…) on p.body` and `faces(p.body, …)`: a `finish` reads `p.body`. Not through a mark:
-/// a mark on `p.body` paints nothing.
+/// `planar(…) on p.body`, `faces(p.body, …)`, and a mark on one of them: a `finish` reads `p.body`.
 fn faced(mut e: &Expr) -> &Expr {
-    fn call(e: &Expr) -> Option<&Vec<Expr>> {
-        match &e.kind {
-            ExprKind::Call { head, pos, .. } => {
-                matches!(&head.kind, ExprKind::Name(h) if FACES.contains(&h.as_str())).then_some(pos)
-            }
-            _ => None,
-        }
-    }
-    loop {
+    for _ in 0..16 {
         e = match &e.kind {
-            ExprKind::Clause { word, head, arg } if word == "on" && call(head).is_some() => arg,
-            _ => match call(e).and_then(|pos| pos.first()) {
-                Some(host) => host,
-                None => return e,
-            },
+            ExprKind::At(base, _) => base, // a mark, `disc(r) on S @ (u, v)`
+            ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+            // `grid(…) on S of { … }`: the `on` is inside of the `of`
+            ExprKind::Clause { word, head, .. } if word == "of" => head,
+            ExprKind::Call { head, pos, .. }
+                if !pos.is_empty()
+                    && matches!(&head.kind, ExprKind::Name(h) if h == "faces" || h == "caps") =>
+            {
+                &pos[0]
+            }
+            // `p.inner.lid` reads `p.inner` first
+            ExprKind::Field(base, _) if matches!(base.kind, ExprKind::Field(..)) => base,
+            _ => break,
         };
     }
+    e
 }
-
-const FACES: [&str; 8] = ["planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps"];
 
 fn listed(names: &[String]) -> String {
     names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
@@ -1275,6 +1274,10 @@ pub(crate) fn missing_ports(
             .filter_map(|(n, e)| {
                 let row = entries(e).iter().map(faced).find_map(|x| match &x.kind {
                     ExprKind::Name(t) => painted.get(t.as_str()),
+                    ExprKind::Field(b, _) => match &b.kind {
+                        ExprKind::Name(t) => painted.get(t.as_str()), // `t.lid`
+                        _ => None,
+                    },
                     _ => None,
                 });
                 Some((*n, row?.clone()))
@@ -1315,6 +1318,8 @@ pub(crate) fn missing_ports(
                 };
                 vec![to.clone(), seat(of, by), driver]
             }
+            // a mark on a part of an instance can be painted, and not raised
+            StmtKind::Relief { subject, .. } => vec![Some(subject.clone())],
             StmtKind::Let { .. } | StmtKind::Named { .. } | StmtKind::Fn { .. } => {
                 go_stmt(&mut w, &mut st.clone(), &none);
                 continue;

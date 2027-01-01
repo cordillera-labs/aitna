@@ -157,7 +157,7 @@ jobs:
           cargo nextest run --release --locked --no-fail-fast --run-ignored only -p aitna-core -p aitna-cli -p aitna-wasm \
             -E 'not (binary(models) | test(corpus_dump))'
 
-  # A pull request tests the pages on four small models, unless it changes the pages or the viewer.
+  # A pull request tests the pages on four small models.
   site:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: the demo pages of the real models

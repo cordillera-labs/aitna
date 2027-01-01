@@ -80,6 +80,10 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the layout is larger than the face, and the kernel says how many frames miss it"),
     (r"a closed rim has no start, so a range has no meaning",
      "a range is a part of ONE open edge, and a rim is closed"),
+    (r"E-CAP: the outlines of (two marks|marks '.*' and '.*') run together",
+     "two marks have one line of their outline in common, so a step wall has no width"),
+    (r"the row is [\d.]+ long and its path is [\d.]+ long",
+     "a row with a stated `offset:` is longer than its path"),
     (r"`edges\(s\)` names no edge: this solid is smooth all round",
      "a solid that is smooth all round has no edge"),
     (r"a GLB cannot show a motion of this program"
@@ -157,8 +161,10 @@ def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
 
 def _skips(who: str, wire: dict) -> list[tuple[str, str]]:
     """The parts that a kernel dropped while it compiled. Each is `shape:part: Err: why`."""
-    return [verdict(who, "skipped a part: " + s.split(": ", 1)[-1])
-            for s in wire.get("skips", [])]
+    whys = [s.split(": ", 1)[-1] for s in wire.get("skips", [])]
+    # an `attach` of a part that is lost is lost too, and the row of the part says why
+    lost = [w for w in whys if not w.endswith("attach must name an already-declared part")]
+    return [verdict(who, "skipped a part: " + w) for w in lost or whys]
 
 
 def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
