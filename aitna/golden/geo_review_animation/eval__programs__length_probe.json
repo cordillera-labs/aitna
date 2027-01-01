@@ -1,0 +1,174 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a02"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a03"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a04"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a05"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a06"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a07"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a08"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a09"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a10"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a11"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a12"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a13"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a14"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a15"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a16"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a17"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a18"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a19"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a20"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "a21"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 21,
+  "ok": true,
+  "parts": [
+    "a01",
+    "a02",
+    "a03",
+    "a04",
+    "a05",
+    "a06",
+    "a07",
+    "a08",
+    "a09",
+    "a10",
+    "a11",
+    "a12",
+    "a13",
+    "a14",
+    "a15",
+    "a16",
+    "a17",
+    "a18",
+    "a19",
+    "a20",
+    "a21"
+  ],
+  "pieces": 21,
+  "rel": "aitna/eval/programs/length_probe.aitna",
+  "shape": "length_probe",
+  "tier": "animation"
+}

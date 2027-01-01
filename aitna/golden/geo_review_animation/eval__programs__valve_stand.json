@@ -92,6 +92,21 @@
         "wheel__spokes"
       ],
       "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wheel__rim",
+          "wheel__spokes",
+          0.011531
+        ]
+      ],
+      "parts": [
+        "wheel__rim",
+        "wheel__spokes"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

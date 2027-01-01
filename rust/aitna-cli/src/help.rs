@@ -101,8 +101,12 @@ usage: aitna review [--tier TIER] [--params JSON] [options] <file.aitna or direc
                            mechanism  also each joint over its full range
                            off        no review
   --params JSON          review a variant, or a pose
-  --clash-samples N[,M]  poses of an animation, and of the range of the joints. The default is 12,16
+  --loadout NAME         review the `loadout` NAME of the file, or `all` for a full review of each one.
+                         Without it, `options` in the answer has what each loadout adds
+  --clash-samples N[,M[,W]]  poses of an animation, and of the range of the joints, and the work of
+                         the search for each two parts (0 is no search). The default is 12,64,10000
   --clash-ceiling V      the most work for a collision, as a count of contact triangles
+  --list-reach           the pairs of `I-REACH`, one entry for each two joints
   --timings[=PATH]       the time of each stage, as JSON, on stderr or in PATH
   --json                 accepted, and the output is always JSON
 
@@ -119,7 +123,7 @@ ran, also with findings. It ends with 1 for a file that `aitna check` refuses.
 
 const MEASURE: &str = r#"Print where each part of a model is: its box in the world, what moves it, and where it sits.
 
-usage: aitna measure [--part NAME]... [--params JSON] [--json] <file.aitna>
+usage: aitna measure [--part NAME]... [--loadout NAME] [--params JSON] [--json] <file.aitna>
 
   --part NAME     only this part. NAME is a part (`flag`), an instance with all its parts (`arm`),
                   or a part of an instance (`arm.tip`). Give it again for more parts.
@@ -152,6 +156,8 @@ usage: aitna export glb [options] <file.aitna> [-o <out.glb>]
 
   -o, --output PATH        the file to write. The default is the source name with `.glb`
   --params JSON            export a variant
+  --loadout NAME           export the `loadout` NAME of the file, or `all` for one file for each loadout
+                           and one with the defaults. The name goes into the file name
   --target PROFILE         the program that will read the file. The default is generic
                            (@PROFILES@)
   --json                   the report of the export as JSON
@@ -164,7 +170,10 @@ animation:
 size and quality:
   --geometry-detail LEVEL  low, standard (the default) or high: how near the mesh is to the curves
   --texture-detail LEVEL   low, standard (the default) or high: how much of a pattern the textures keep
-  --texture-size N         auto (the default), 256, 512, 1024, 2048 or 4096 pixels
+  --texture-size N         the exact size of each picture: 256, 512, 1024, 2048, 4096 or 8192 pixels
+  --texture-size NAME=N    the exact size for one material. Give it once for each material
+  --max-texture-size N     a limit for the sizes that the export chooses
+  --texture-memory SIZE    the graphics memory of all pictures together, for example 64MB
   --texel-size LENGTH      or the length of one pixel on the surface, for example 0.2mm
   --merge LEVEL            parts (the default), all or none: which parts share one mesh
 
@@ -177,6 +186,7 @@ problems:
 examples:
   aitna export glb shelf.aitna
   aitna export glb shelf.aitna --params '{"boards": 5}' -o shelf5.glb
+  aitna export glb walker.aitna --loadout all
   aitna export glb crane.aitna --target godot --clip lift=hoist,slew
 
 The export stops, and writes no file, when an image does not load, when a part cannot be written, and
@@ -192,8 +202,17 @@ marks of `emboss`, `engrave` and a decal have the same points at each detail.
 --texture-detail: this is for a view where the model is 1500 pixels long. `low` gives a smaller file,
 and `high` larger textures inside the same budget of the file. The report names each material that
 the budget holds back. It changes no mesh, no picture, and no pattern that repeats on a surface
-(`uv: chart`). With --texture-size N it chooses each size up to N. --texel-size gives each size, so
-the two together are an error.
+(`uv: chart`). --texel-size and --texture-size N give each size, so one of them together with it is
+an error.
+
+--texture-size: the size of each picture that the export makes from a pattern. The size of one
+material, by its name in the program, goes before the plain size, before --texel-size and before
+--texture-detail. No budget makes a size that you give smaller. A picture with `image:` keeps its
+size, and a plain colour has no picture. 8192 needs about 4 GB of memory.
+
+--texture-memory: 128MB is the default, and 64MB for a game engine. The unit is needed, MB or GB. The
+material that loses the least detail gets a smaller picture first. An image, and a pattern that repeats
+on a surface, keep their size and count first.
 
 --merge: few meshes give an engine few draws. A part never merges across a joint, and equal
 materials become one.

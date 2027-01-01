@@ -15,7 +15,9 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::bent_extent;
 use crate::curve;
+use crate::frame_law;
 use crate::geo::{Geo, Piece};
 use crate::geom::as_mat4;
 use crate::loft;
@@ -362,7 +364,16 @@ fn reach_of(g: &Geo, d: Vec3, want: Want) -> Answer {
         }
         Geo::Extrude { profile: Some(p), height, .. } => extrude(p, *height, d, want),
         Geo::Revolve { profile: Some(p), angle, .. } => revolve(p, *angle, d),
-        Geo::Sweep { profile: Some(p), rail: Some(r) } => sweep(p, r, d),
+        Geo::Sweep { law, .. } if !law.is_empty() => Err(No::Form("sweep` with a `scale:` or a `twist:")),
+        Geo::Sweep { profile: Some(p), rail: Some(r), up, start, end, .. } => sweep(p, r, (*up, [*start, *end]), d),
+        Geo::Bend { .. } => {
+            let found = bent_extent::farthest(g, d, &|b, p| side(b, p).0, least_scale).map_err(|no| match no {
+                bent_extent::No::Bend => No::Form("bend"),
+                bent_extent::No::Cut => No::Cut,
+                bent_extent::No::Bevel => No::Bevel,
+            })?;
+            Ok(found.map(|(h, at)| Reach { h, at: at.into_iter().map(|p| Touch { p, clear: 0.0 }).collect() }))
+        }
         Geo::Loft { a: Some(a), b: Some(b) } => {
             // straight between two points of the outlines
             let (Ok(a), Ok(b)) = (loft::section(a), loft::section(b)) else { return Err(No::Form("loft")) };
@@ -575,7 +586,7 @@ fn revolve(p: &Geo, angle: f64, d: Vec3) -> Answer {
     best(at, d)
 }
 
-fn sweep(p: &Geo, rail: &Geo, d: Vec3) -> Answer {
+fn sweep(p: &Geo, rail: &Geo, (up, ends): (Option<Vec3>, frame_law::Ends), d: Vec3) -> Answer {
     const NONE: No = No::Form("sweep");
     let (pieces, m) = match rail {
         Geo::Edges { .. } => return Err(NONE),
@@ -587,13 +598,9 @@ fn sweep(p: &Geo, rail: &Geo, d: Vec3) -> Answer {
     let straight = pieces.iter().all(|pc| matches!(pc, Piece::Line { .. }));
     if straight {
         // the rings of the mesh ARE the shape: it is straight between two of them
-        let mut pts: Vec<Vec3> = curve::sample_pieces(&pieces).into_iter().map(|q| m.xform_point(q)).collect();
-        let closed = pts.len() > 2 && len(sub(pts[0], pts[pts.len() - 1])) < 1e-9;
-        if closed {
-            pts.pop();
-        }
+        let pts: Vec<Vec3> = curve::sample_pieces(&pieces).into_iter().map(|q| m.xform_point(q)).collect();
         let mut at = Vec::new();
-        for (o, u, v) in crate::rail_frames::section_frames(&pts, closed) {
+        for (o, u, v) in frame_law::rail_frames(&pts, ends, up) {
             let Some(r) = farthest(p, [dot(u, d), dot(v, d), 0.0])
                 .or_else(|e| if zero(len(cross(cross(u, v), d)), d) { Ok(None) } else { Err(e) })?
             else {

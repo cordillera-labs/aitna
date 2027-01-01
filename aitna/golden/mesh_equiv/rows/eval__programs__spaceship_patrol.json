@@ -1,8 +1,8 @@
 {
-  "baked": "249a44106338c8d9:dc8390d05a0c28320aa20ebd7a66e319aec27678988c40896c92de8473d05730",
+  "baked": "5692ef797029c97d:4caa1f0a5ade8e98eadf84f9fdcff1df9444efb9b91a999e813321a48a254b8e",
   "in": [
     "assets"
   ],
-  "input_hash": "dc8390d05a0c28320aa20ebd7a66e319aec27678988c40896c92de8473d05730",
+  "input_hash": "4caa1f0a5ade8e98eadf84f9fdcff1df9444efb9b91a999e813321a48a254b8e",
   "rel": "aitna/eval/programs/spaceship_patrol.aitna"
 }

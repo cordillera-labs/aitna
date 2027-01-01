@@ -144,7 +144,7 @@
     "hose": {
       "slots": [
         {
-          "area": 0.0202686383,
+          "area": 0.0202686385,
           "area_fraction": 1.0,
           "name": "black_rubber",
           "pbr": {
@@ -164,12 +164,12 @@
           }
         }
       ],
-      "total_area": 0.0202686383
+      "total_area": 0.0202686385
     },
     "lever": {
       "slots": [
         {
-          "area": 0.00913386526,
+          "area": 0.00913386534,
           "area_fraction": 1.0,
           "name": "chipped_red",
           "pbr": {
@@ -208,7 +208,7 @@
           }
         }
       ],
-      "total_area": 0.00913386526
+      "total_area": 0.00913386534
     },
     "neck": {
       "slots": [

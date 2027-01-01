@@ -90,7 +90,26 @@ def the_parts_of_the_daily_run_hold_each_program_one_time() -> None:
     assert fixed and not any(r.startswith(corpus.GALLERY) for r in fixed)
 
 
+def a_part_that_the_reference_did_not_build_is_a_fault() -> None:
+    """The reference built one part of three, and each row of its golden was green."""
+    built = {"x.aitna": ({"a": 1}, {"a": 1, "b": 2, "c": "no mesh"}), "y.aitna": (["a", "b"], ["a"])}
+    lost, stale = corpus.not_in_reference(built, {})
+    assert [k for k, _ in lost] == ["x.aitna::b", "x.aitna::c"] and not stale
+    lost, stale = corpus.not_in_reference(built, {"x.aitna::b": "why", "x.aitna::c": "why"})
+    assert not lost and not stale
+    # an entry that is not true any more is a fault, and one of a program outside of the run is not
+    assert corpus.not_in_reference(built, {"y.aitna::a": "why", "z.aitna::a": "why"})[1] == ["y.aitna::a"]
+    recs = {"x.aitna": {"ok": True, "unbuilt": [["b", "ValueError: no"]]}, "y.aitna": {"ok": True}}
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), mock.patch.object(corpus, "reference_gaps", lambda: {}):
+        assert corpus.unbuilt(recs) == 1
+    assert "NOT BUILT: x.aitna::b: ValueError: no" in out.getvalue()
+    with contextlib.redirect_stdout(out), mock.patch.object(corpus, "reference_gaps", lambda: {"x.aitna::b": "why"}):
+        assert corpus.unbuilt(recs) == 0
+
+
 def main() -> int:
+    a_part_that_the_reference_did_not_build_is_a_fault()
     bad = corpus.check()
     assert not bad, "\n".join(bad)
     the_parts_of_the_daily_run_hold_each_program_one_time()

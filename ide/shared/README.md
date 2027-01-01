@@ -13,6 +13,7 @@ only `three` and other files of this folder, and a unit test holds that rule (`t
 | `params.js` | a parameter as a control: its kind, its limits, its options and its random value |
 | `slide.js`, `slider-link.mjs` | the track of a slider, and the sliders that move together |
 | `picks.js` | a parameter that picks a named thing |
+| `loadouts.js` | the named sets of values of a program, and the row of buttons for them |
 | `busy.js` | the sign that the compiler works |
 | `changed-parts.js` | the glow of the parts that a change made new |
 | `explosion.js` | pulls the pieces of a `break` apart |

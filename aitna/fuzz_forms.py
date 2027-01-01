@@ -99,18 +99,31 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, and a line that runs under both."""
+    """Two clips of one mechanism, a line that runs under both, two sets of its
+    joints, and a sequence."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
-    return [], [
+    # an instance and an array of a shape with a joint, moved from the outside
+    arm = ("clp_arm = shape {\n  part post = cube(0.2)\n  part beam = cube((0.1, 0.5, 0.1)) |> move((0, 0, 0.3))\n"
+           "  joint swing = hinge beam to:(axis(segment((0, 0, 0.3), (0, 0, 0.4)))) -> a: angle in -1..1 rest: 0\n}")
+    far = turn(r, ["clp_one.swing", "clp_row.swing"])
+    return [arm], [
+        "part clp_one = clp_arm() |> move((-4, 0, 0))",
+        "part clp_row = map(count: 2) of { i: index -> clp_arm() |> move((-5, 2 * i, 0)) }",
+        f"clip clp_far = {{ animate {far} once period: 1 }}", f"rangeset clp_arms = [{far} over 0..1]",
         f"part clp_a = {S.solid(r, 1)} |> {_far(r)}", f"part clp_b = {S.prim(r)} |> {_far(r)}",
         f"part clp_c = {S.prim(r)}",
         "joint clp_j = hinge clp_a to:(axis(segment((0, 0, 0), (0, 1, 0)))) -> clp_q: angle in -1..1 rest: 0",
         f"joint clp_k = slide clp_b {r.choice(['', 'on clp_j '])}to:(segment((0, 0, 0), (0, 0, 0.5)))"
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
-        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}"]
+        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]",
+        "param clp_size: distance in 0.1..0.5 = 0.2", "param clp_sides: count in <3, 4> = 3",
+        "part clp_bar = prism(clp_sides, clp_size, 0.3) |> move((-7, 0, 0))",
+        f"loadout clp_big = [clp_size = {turn(r, ['0.4', '0.1 + 0.3', '0.5'])}]", "loadout clp_square = [clp_sides = 4, clp_size = 0.1]",
+        f"sequence clp_all = [clp_open, clp_shut, {{ animate clp_k over 1..0 once period: {turn(r, [1, 2])} }}]"]
 
 
 @form
@@ -228,7 +241,8 @@ def walls(r):
         ("sweep(annulus(0.06, 0.1)) along circle(0.6)", "tubular"),
         ("cone(0.5, 0.8, 0.2) |> shell(0.05)", "conical"), ("sphere(0.5) |> shell(0.05)", "spherical")])
     # the mount of the bore of a cone or a sphere is a refusal, and a finish of it is legal
-    pole = r.choice(["", "axis: (0, 0, 1), "]) if wall != "tubular" else ""
+    # each wall comes with an axis in one lap of the five, and with none in the next
+    pole = "axis: (0, 0, 1), " if r.lap // 5 % 2 and wall != "tubular" else ""
     out = [f"part wll_h = ({host}) |> move((0, 0, 4))",
            f"finish ({wall}({pole}facing: {side}) on wll_h) with: {S.paint(r)}",
            f"part wll_v = {lay} on (revolve(polyline([(0.5, 0, 0), (0.7, 0, 0.4), (0.6, 0, 0.8)]), tau))"
@@ -283,6 +297,55 @@ def panels(r):
 
 
 @form
+def measured(r):
+    """A bar that is as long as a path, an edge of a box, or a part of the edge."""
+    line = turn(r, [S.open_path(r), S.closed_path(r), "((∂ msr_top) ∩ (∂ msr_side)) @ 0.2..0.7", "(∂ msr_top) ∩ (∂ msr_side)",
+                    f"{S.open_path(r)} |> scale((1, {S.lit(r, 0.5, 2)}, 1))"])
+    return [], ["let msr_h: Solid = box((0, 0, 0), (0.5, 0.7, 0.2))",
+                "surface msr_top = planar(normal: (0, 0, 1)) on msr_h", "surface msr_side = planar(normal: (0, 1, 0)) on msr_h",
+                f"part msr_a = cube(({r.choice(['', '0.5 * '])}length({line}), 0.05, 0.05)) |> {_far(r)}"]
+
+
+@form
+def swept(r):
+    """A section that grows, turns or keeps a direction along its rail, and the sweep of a point."""
+    k, a = S.lit(r, 0.2, 0.7), S.angle(r, 20, 300)
+    law = turn(r, ["up: (0.2, 0.1, 1)", f"twist: {{ s -> {a} * s }}", f"scale: {{ s -> 1 - {k} * s }}",
+                   f"scale: {{ s -> (1 - {k} * s, 1 + s) }}, twist: {a}", "scale: stops([1, 0.4, 1])",
+                   f"up: (0.2, 1, 0.1), scale: {{ s -> 1 - {k} * s }}, twist: {{ s -> {a} * s }}"])
+    flat = r.choice(["quad(0.1, 0.06)", "ngon(5, 0.06)", "disc(0.05)", "(quad(0.1, 0.06) |> round(0.02))",
+                     "annulus(0.03, 0.05)", "polyline([(-0.1, 0, 0), (0.1, 0, 0)])"])
+    rail = r.choice([f"segment((0, 0, 0), (0.1, {S.lit(r, -0.3, 0.3)}, 1))", "arc((0, 0, 0), 0.6, 0, 1.5)", "circle(0.6)",
+                     "catmull([(0, 0, 0), (0.5, 0.1, 0.1), (1, -0.1, 0), (1.5, 0.1, 0.1)])"])
+    if rail.startswith("circle"):      # a closed rail: the last section must be the first
+        flat, law = "quad(0.12, 0.12)", r.choice(["twist: { s -> tau / 4 * s }", "scale: stops([1, 0.4, 1])"])
+    coil = f"sweep(point({S.lit(r, 0.1, 0.3)}, 0, 0), twist: {{ s -> {r.randint(1, 2)} * tau * s }}) along segment((0, 0, 0), (0, 0, 1))"
+    return [], [f"part swp_a = sweep({flat}, {law}) along {rail} |> {_far(r)}", f"let swp_c: Path = {coil}",
+                f"part swp_b = sweep(disc(0.02)) along swp_c |> {_far(r)}"]
+
+
+@form
+def bent_wood(r):
+    """A board that is worked straight and then bent: by itself, in two layers, in copies, and with a cut after it."""
+    line = S.bend_path(r)
+    board = turn(r, ["cube((length(bwd_r), 0.05, 0.03))", "cube((0.6, 0.05, 0.03)) |> round(0.008)",
+                     "cube((0.6, 0.05, 0.03)) |> bevel(edges(cube((0.6, 0.05, 0.03)), direction: (1, 0, 0)), radius: 0.006)",
+                     "cube((0.7, 0.06, 0.03)) ∖ (cyl(0.01, 1) |> move((0.2, 0, 0)))",
+                     "cone(0.03, 0.6, 0.015) |> roty(90°)", "cyl(0.02, 0.8) |> roty(90°)"])
+    up = r.choice(["", ", up: (0, 0, 1)", ", up: (0.2, 1, 0.3)"])
+    bend = f"bend(along: bwd_r{up})"
+    copies = r.choice([f"({board}) |> {bend}",
+                       f"linear(count: 3, offset: (0, 0, 0.2)) of {{ ({board}) |> {bend} }}",
+                       f"mirror(axis: x, at: 2) of {{ ({board}) |> {bend} }}",
+                       f"(({board}) |> move((0, 0.03, 0)) |> {bend}) ∪ (({board}) |> move((0, -0.02, 0)) |> {bend})",
+                       f"(({board}) |> {bend}) ∖ (cyl(0.01, 9) |> move((bwd_r @ 0.5).origin))",
+                       f"({board}) |> {bend} |> bend(along: arc((0, 0, 0), 9, 0, 0.3))"])
+    return [], [f"let bwd_r: Path = {line}", f"part bwd_a = {copies} |> {_far(r)}",
+                "finish bwd_a with: material(base_colour: mix((0.5, 0.3, 0.1), (0.8, 0.6, 0.4), "
+                "mask: pattern(wave, pitch: 0.02)))"]
+
+
+@form
 def pieces(r):
     """A solid in pieces, as geometry and as a `break`."""
     cells = turn(r, [f"dist: grid, nx: {r.randint(1, 3)}, ny: 2, nz: {r.randint(1, 2)}", f"nx: 2, ny: {r.randint(1, 3)}",
@@ -324,11 +387,12 @@ def pictures(r):
 @form
 def leaves(r):
     """Each pattern, with a unit, a frame, a stretch, a phase, colours and a range."""
-    kind = turn(r, ["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings"])
+    kind, head = turn(r, [(k, h) for h in ("pattern(", "texture(pattern: ")
+                          for k in ("checker", "grid", "noise", "gradient", "dots", "voronoi", "wave", "rings")])
     size = r.choice([f"scale: {r.randint(2, 9)}", f"pitch: {S.lit(r, 0.05, 0.3)}"])
     grain = r.choice(["", ", frame: lvs_f", f", frame: lvs_f, stretch: {r.randint(2, 20)}"])
     phase = r.choice(["", f", phase: {S.lit(r, 0, 1)}", ", phase: 0.4 * pattern(noise, pitch: 0.2)"]) if kind in ("wave", "rings") else ""
-    if r.random() < 0.5:
+    if head == "pattern(":
         leaf = f"pattern({kind}, {size}{grain}{phase})"
     else:
         ends = r.choice(["", ", range: (0.2, 0.7)", ", colours: [(0.8, 0.2, 0.1), (0.1, 0.1, 0.2)]"])

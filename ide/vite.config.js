@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import { pageHeaders } from "./tools/headers.mjs";
 import { getBuildId, getWasmVersion } from "./tools/build-info.mjs";
@@ -30,6 +30,9 @@ function versionJsonPlugin() {
         new URL("./dist/version.json", import.meta.url),
         JSON.stringify({ buildId: BUILD_ID, wasmVersion: WASM_VERSION }, null, 2) + "\n",
       );
+      // The licence of a font goes with the font.
+      for (const name of ["text-OFL.txt", "mono-OFL.txt"])
+        copyFileSync(new URL(`./site/brand/${name}`, import.meta.url), new URL(`./dist/assets/${name}`, import.meta.url));
     },
   };
 }

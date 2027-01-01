@@ -476,10 +476,19 @@ fn cmd_measure(args: &Args) -> ExitCode {
         eprintln!("aitna measure: name one file and no more. See `aitna measure --help`");
         return ExitCode::from(2);
     };
-    let values = match aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")) {
+    let asked = if args.value("--loadout") == Some("all") {
+        Err("--loadout: name one loadout".to_string())
+    } else {
+        loadout_builds(args, Path::new(file))
+    };
+    let asked = asked.and_then(|mut builds| {
+        let text = builds.pop().map_or_else(|| args.value("--params").unwrap_or("").to_string(), |b| b.1);
+        aitna_core::picks::values_from_json(&text).map_err(|e| format!("--params: {e}"))
+    });
+    let values = match asked {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("aitna measure: --params: {e}");
+            eprintln!("aitna measure: {e}");
             return ExitCode::from(2);
         }
     };
@@ -535,6 +544,35 @@ fn measure_file(
     Ok((name.to_string(), aitna_core::measure::measure(&ir, &dofs, only)?))
 }
 
+/// The builds that `--loadout` asks for: the name of each one, and its values with those of `--params` on
+/// top. `default` is the build with no value, and `all` is that one and each loadout.
+fn loadout_builds(args: &Args, path: &Path) -> Result<Vec<(String, String)>, String> {
+    let Some(want) = args.value("--loadout") else { return Ok(Vec::new()) };
+    let own = aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")).map_err(|e| format!("--params: {e}"))?;
+    let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let found = aitna_core::compile::loadouts(&src, &path.to_string_lossy(), None, Some(base_dir), &Default::default())?;
+    let default = ("default".to_string(), Default::default());
+    let all: Vec<_> = std::iter::once(default).chain(found.into_iter().map(|l| (l.name, l.values))).collect();
+    let names: Vec<&str> = all.iter().map(|l| l.0.as_str()).collect();
+    if want != "all" && !names.contains(&want) {
+        let has = match names.len() {
+            1 => "the shape has no loadout".to_string(),
+            _ => format!("its loadouts are {}", names[1..].join(", ")),
+        };
+        return Err(match aitna_core::nearest_name(want, &names) {
+            Some(near) => format!("--loadout: no loadout `{want}`; did you mean `{near}`?"),
+            None => format!("--loadout: no loadout `{want}`; {has}"),
+        });
+    }
+    let json = |mut values: serde_json::Map<String, serde_json::Value>| {
+        values.extend(own.clone());
+        if values.is_empty() { String::new() } else { serde_json::Value::Object(values).to_string() }
+    };
+    let asked = all.into_iter().filter(|l| want == "all" || l.0 == want);
+    Ok(asked.map(|(name, values)| (name, json(values.into_iter().collect()))).collect())
+}
+
 fn cmd_review(args: &Args) -> ExitCode {
     let tier_arg = args.value("--tier").unwrap_or("standard");
     let Some(tier) = aitna_core::review::Tier::parse(tier_arg) else {
@@ -547,7 +585,8 @@ fn cmd_review(args: &Args) -> ExitCode {
         return ExitCode::from(2);
     }
     let mut opts = aitna_core::review::Options::default();
-    // `N` or `N,M`: the samples of the animation, and of the domain box.
+    // `N`, `N,M` or `N,M,W`: the samples of the animation and of the domain box, and the work of
+    // the search for one pair.
     if let Some(v) = args.value("--clash-samples") {
         let ns: Option<Vec<usize>> = v.split(',').map(|n| n.trim().parse().ok()).collect();
         opts.clash_samples = match ns.as_deref() {
@@ -555,10 +594,13 @@ fn cmd_review(args: &Args) -> ExitCode {
                 aitna_core::review::ClashSamples { path: *path, ..opts.clash_samples }
             }
             Some([path, domain]) if *path >= 2 => {
-                aitna_core::review::ClashSamples { path: *path, domain: *domain }
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, ..opts.clash_samples }
+            }
+            Some([path, domain, search]) if *path >= 2 => {
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, search: *search as u64 }
             }
             _ => {
-                eprintln!("aitna: --clash-samples={v:?}: write N or N,M with N of at least 2");
+                eprintln!("aitna: --clash-samples={v:?}: write N or N,M or N,M,W with N of at least 2");
                 return ExitCode::from(2);
             }
         };
@@ -570,13 +612,14 @@ fn cmd_review(args: &Args) -> ExitCode {
         };
         opts.clash_ceiling = Some(n);
     }
+    opts.list_reach = args.has("--list-reach");
     let mut sink = args.all("--timings").next_back().map(TimingsSink::new);
     let paths = &args.files;
     // The envelope is the same bytes with and without `--timings`: the record
     // goes to its own sink, never into the envelope.
-    let mut one = |file: &Path, rel: &str| {
+    let mut review = |file: &Path, rel: &str, params: &str, loadout: Option<&str>| {
         let run = || review_file_envelope(file, rel, tier, opts, params);
-        let env = match sink.as_mut() {
+        let mut env = match sink.as_mut() {
             // a recorder sees one thread, so a review uses one core below it
             Some(sink) => {
                 let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, run);
@@ -585,8 +628,20 @@ fn cmd_review(args: &Args) -> ExitCode {
             }
             None => run(),
         };
+        if let Some(name) = loadout {
+            env["loadout"] = name.into();
+        }
         println!("{env}");
         env.get("error").is_none() && env.get("errors").is_none()
+    };
+    let mut one = |file: &Path, rel: &str| match loadout_builds(args, file) {
+        Ok(builds) if builds.is_empty() => review(file, rel, params, None),
+        Ok(builds) => builds.iter().fold(true, |ok, (name, values)| review(file, rel, values, Some(name)) & ok),
+        Err(why) => {
+            eprintln!("aitna review: {rel}: {why}");
+            println!("{}", serde_json::json!({ "aitna_review": 1, "path": rel, "error": why }));
+            false
+        }
     };
     let mut whole = true;
     for path in paths {
@@ -742,7 +797,7 @@ fn review_file_envelope(
     // The compile runs inside a seat-decline collector: `I-SEAT-APPROX` is not a
     // geometry rule, and its evidence exists only while the seat pass runs
     // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
-    let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+    let compile = || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             aitna_core::compile::compile_static_with_params(
                 name,
@@ -755,7 +810,9 @@ fn review_file_envelope(
                 &resolver,
             )
         }))
-    });
+    };
+    let ((compiled, reads), declines) =
+        aitna_core::seat_declines::collect(|| aitna_core::frame_reads::collect(compile));
     let ir = match compiled {
         Ok(Ok(ir)) => ir,
         Ok(Err(msg)) => return fail(msg),
@@ -770,6 +827,7 @@ fn review_file_envelope(
         program: prog,
         base_dir: Some(base_dir),
         resolver: &resolver,
+        reads: Some(&reads),
     };
     // the reviews of the options below use the shapes of this one
     let shapes = aitna_core::review::Shapes::default();
@@ -785,8 +843,8 @@ fn review_file_envelope(
     }
     if out.mixed_poses > 0 {
         eprintln!(
-            "aitna review: {rel}: {} mixed poses of the joints. A contact between them can stay unseen; \
-             `--clash-samples=12,256` reads more",
+            "aitna review: {rel}: {} mixed poses of the joints, and a search for each two parts. A thin contact can stay \
+             unseen; `--clash-samples=12,256` reads more",
             out.mixed_poses
         );
     }
@@ -2356,6 +2414,34 @@ fn cmd_export(args: &[String]) -> ExitCode {
     if args.help {
         return print_help("export glb");
     }
+    let Some(source) = args.files.first().filter(|_| args.has("--loadout")) else {
+        return export_glb(&args);
+    };
+    let builds = match loadout_builds(&args, Path::new(source)) {
+        Ok(builds) => builds,
+        Err(why) => {
+            eprintln!("aitna export glb: {why}");
+            return ExitCode::from(2);
+        }
+    };
+    let given = args.value("--output").or(args.files.get(1).map(String::as_str));
+    let stem = Path::new(given.unwrap_or(source)).with_extension("");
+    let mut last = ExitCode::SUCCESS;
+    for (name, values) in &builds {
+        let output = match given {
+            Some(output) if args.value("--loadout") != Some("all") => output.to_string(),
+            _ => format!("{}.{name}.glb", stem.display()),
+        };
+        let code = export_glb(&args.with(vec![("--params", values.clone()), ("--output", output)]));
+        if code != ExitCode::SUCCESS {
+            last = code;
+        }
+    }
+    last
+}
+
+/// Write one GLB: the command with its options read, and no `--loadout`.
+fn export_glb(args: &Args) -> ExitCode {
     let refuse = |why: String| {
         eprintln!("aitna export glb: {why}");
         ExitCode::from(2)
@@ -2413,13 +2499,39 @@ fn cmd_export(args: &[String]) -> ExitCode {
             return refuse(format!("--texel-size needs a length with its unit, for example 0.2mm, not {value:?}"));
         }
     }
-    let texture_size = match args.value("--texture-size") {
-        None | Some("auto") => None,
-        Some(value) => match value.parse::<u32>() {
-            Ok(n @ (256 | 512 | 1024 | 2048 | 4096)) => Some(n),
-            _ => return refuse("--texture-size must be auto, 256, 512, 1024, 2048, or 4096".into()),
-        },
+    let mut sizes = aitna_core::texture_sizes::TextureSizes::default();
+    let side = |option: &str, text: &str| {
+        let known = |n: &u32| aitna_core::texture_sizes::SIDES.contains(n);
+        let of = |n: Option<u32>| n.ok_or_else(|| format!("{option} must be {}, not {text:?}", aitna_core::texture_sizes::listed()));
+        of(text.parse::<u32>().ok().filter(known))
     };
+    for value in args.all("--texture-size").flatten() {
+        let (name, text) = match value.split_once('=') {
+            Some((name, text)) => (Some(name), text),
+            None => (None, value),
+        };
+        // `auto` is the default, for a script that always gives the option
+        let n = match (name, text) {
+            (None, "auto") => None,
+            _ => match side("--texture-size", text) {
+                Ok(n) => Some(n),
+                Err(e) => return refuse(e),
+            },
+        };
+        match (name, n) {
+            (Some(""), _) => return refuse("--texture-size MATERIAL=SIZE needs the name of a material".into()),
+            (Some(name), Some(n)) => {
+                sizes.own.insert(name.to_string(), n);
+            }
+            (_, n) => sizes.all = n.map_or(Default::default(), aitna_core::texbake::TexRes::Exact),
+        }
+    }
+    if let Some(text) = args.value("--max-texture-size") {
+        match side("--max-texture-size", text) {
+            Ok(n) => sizes.max = Some(n),
+            Err(e) => return refuse(e),
+        }
+    }
     let mut clips = Vec::<serde_json::Value>::new();
     for value in args.all("--clip").flatten() {
         let Some((name, channels)) = value.split_once('=') else {
@@ -2433,14 +2545,21 @@ fn cmd_export(args: &[String]) -> ExitCode {
             "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
         }));
     }
-    if texel.is_some() && texture_size.is_some() {
-        eprintln!("aitna export glb: give one of --texture-size and --texel-size");
-        return ExitCode::from(2);
+    if let Some(text) = args.value("--texture-memory") {
+        match aitna_core::texture_sizes::memory(text) {
+            Ok(n) => sizes.memory = Some(n),
+            Err(e) => return refuse(format!("--texture-memory: {e}")),
+        }
     }
-    let texture_size = match texel {
-        Some(d) => aitna_core::texbake::TexRes::Texel(d),
-        None => texture_size.into(),
-    };
+    if let Some(d) = texel {
+        if sizes.all != Default::default() {
+            return refuse("--texture-size N and --texel-size both give the size of each picture. Give one of them, or --texture-size MATERIAL=N for one material".into());
+        }
+        sizes.all = aitna_core::texbake::TexRes::Texel(d);
+    }
+    if let Some(e) = sizes.refused(args.has("--texture-detail")) {
+        return refuse(e);
+    }
     let Some(source) = source else {
         eprintln!("aitna export glb: name a file, for example `aitna export glb model.aitna`. See `aitna export glb --help`");
         return ExitCode::from(2);
@@ -2490,6 +2609,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    // measured on `bombe_chest`: one raster of 8192 x 8192 after the other
+    if let Some(n) = sizes.largest().filter(|n| *n > 4096) {
+        eprintln!(
+            "aitna export glb: a texture of {n} px needs about 4 GB of memory while the export runs, and \
+             about 340 MB of graphics memory for each picture. This can take some minutes"
+        );
+    }
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
     let keys_json = keys.map(|k| k.to_string());
     // With `--timings=PATH`, `PATH.reached` lists each stage when it first
@@ -2513,7 +2639,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
                         params,
                         clips_json,
                         target,
-                        texture_size,
+                        &sizes,
                         keys_json,
                         details,
                     )
@@ -2527,7 +2653,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
             params,
             clips_json,
             target,
-            texture_size,
+            &sizes,
             keys_json,
             details,
         ),
@@ -2685,7 +2811,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
     // The pieces of each `break`, in a file of their own. Both files are there, or none.
     let pieces = built
         .breaks()
-        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), texture_size));
+        .then(|| aitna_wasm::pieces_glb_native(&program, source, params, profile.as_deref(), &sizes));
     let pieces = match pieces.transpose() {
         Ok(p) => p.flatten(),
         Err(e) => {
@@ -2733,10 +2859,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: warning {}: {}{at}", text("code"), text("message"));
     }
     // The author asked for a texel length. Say so when the largest raster holds a longer one.
-    if let aitna_core::texbake::TexRes::Texel(asked) = texture_size {
+    if let aitna_core::texbake::TexRes::Texel(asked) = sizes.all {
         for row in report["texture_bake"]["atlases"].as_array().into_iter().flatten() {
             let held = row["density_held"].as_f64().unwrap_or(1.0);
-            if held < 0.99 {
+            // a material with a size of its own did not ask for the texel
+            let own = sizes.own.contains_key(aitna_core::texture_sizes::written_name(&text(row, "material")));
+            if held < 0.99 && !own {
                 eprintln!(
                     "aitna export glb: warning: material `{}` holds texels of {:.2} mm, not {:.2} mm: \
                      the raster is at its limit of {} px. Give the large part its own material, or \
@@ -2835,8 +2963,8 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
     let mut held = String::new();
     if !tall.is_empty() {
         let who = match b["requested"].as_u64() {
-            Some(n) => format!("--texture-size {n}"),
-            None => format!("the limit of this target, {side} px,"),
+            Some(n) if n <= side => format!("--max-texture-size {n}"),
+            _ => format!("the limit of this target, {side} px,"),
         };
         held += &format!("; {who} holds back {}", tall.join(", "));
     }
@@ -2844,10 +2972,35 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
         held += &format!("; the budget holds back {}", cut.join(", "));
     }
     if !held.is_empty() {
-        held += ". For more detail, use --texel-size, or a larger --texture-size";
+        let first = &b["refused"][0];
+        let name = aitna_core::texture_sizes::written_name(first["material"].as_str().unwrap_or(""));
+        held += &format!(
+            ". For more detail, give the material its size, as in --texture-size {name}={}, or give more \
+             memory: --texture-memory 512MB",
+            first["size"]
+        );
     }
+    if b["memory"].as_u64() > b["memory_limit"].as_u64() {
+        let other = b["other_memory"].as_u64();
+        held += if b["requested_memory"].is_u64() && other > b["memory_limit"].as_u64() {
+            "; that is over the budget: the images and the repeating patterns alone need more, and the export keeps their size"
+        } else if bake.get("requested_sizes").is_some() || bake["mode"] == "exact" {
+            "; that is over the budget, because the export keeps the sizes that you gave"
+        } else {
+            "; that is over the budget: the pictures cannot be smaller"
+        };
+    }
+    // a memory that a person gives is for the whole model
+    let (what, share) = match b["requested_memory"].as_u64() {
+        Some(_) if mb("other_memory") > 0.0 => (
+            "textures",
+            format!(" ({:.1} MB of them are images and repeating patterns)", mb("other_memory")),
+        ),
+        Some(_) => ("textures", String::new()),
+        None => ("textures of solid patterns", String::new()),
+    };
     Some(format!(
-        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+        "{what}: {:.0} of {:.0} MB of graphics memory{share}, about {:.1} of {:.0} MB in the \
          file, {:.1} s to bake{held}",
         mb("memory"),
         mb("memory_limit"),

@@ -1765,6 +1765,38 @@ def test_ease_word_is_the_curve():
         ok(f"{call} reads its third value", (e(0.5), e(1.0)) == (1.0, 0.5))
 
 
+def test_sweep_law():
+    head = "s = shape {\n  let mast: Path = segment((0, 0, 0), (0, 0, 1))\n  part p = "
+
+    def law(call, rail="mast"):
+        nodes = parse(f"{head}{call} along {rail}\n}}\n")
+        env = E.Env(nodes[0], {})
+        return env.eval(next(s for s in nodes[0].body if isinstance(s, A.PartStmt)).expr)
+
+    taper = law("sweep(disc(0.2), scale: { s -> 1 - 0.5 * s })").law
+    ok("sweep law: a straight taper needs its two ends only",
+       taper == [(0.0, 1.0, 1.0, 0.0), (1.0, 0.5, 0.5, 0.0)], str(taper))
+    turn = law("sweep(quad(1, 1), twist: { s -> tau * s })").law
+    ok("sweep law: a turn has a row for each 1/64",
+       len(turn) == 65 and max(b[3] - a[3] for a, b in zip(turn, turn[1:])) < 0.0982)
+    ok("sweep law: scale 1 and twist 0 are the plain sweep",
+       law("sweep(disc(0.2), scale: { s -> 1 }, twist: 0)").law is None)
+    for why, arg, text in [("negative", "{ s -> 1 - 1.5 * s }", "s = "),
+                           ("zero inside", "{ s -> abs(s - 0.5) }", "s = 0.5"),
+                           ("one component zero", "{ s -> (1 - s, 1) }", "s = 1")]:
+        try:
+            law(f"sweep(disc(0.2), scale: {arg})")
+            ok(f"sweep law: {why} is refused", False)
+        except E.EvalError as exc:
+            ok(f"sweep law: {why} is refused, with its place", "E-ARG" in str(exc) and text in str(exc),
+               str(exc))
+    from .. import sweep_law as L
+    square, loop = [(-1, -1), (1, -1), (1, 1), (-1, 1)], [([0, 1, 2, 3], True)]
+    rows = [(0.0, 1.0, 1.0, 0.0, 0), (1.0, 1.0, 1.0, math.pi / 2, 1)]
+    ok("sweep law: a square with a quarter turn closes on its next corner",
+       L.closing(rows, square, loop) == [1, 2, 3, 0], str(L.closing(rows, square, loop)))
+
+
 def test_animate_domain_preserved():
     # A bare `animate` (no explicit range) must NOT wipe out the param's declared
     # domain. render.py builds the sweep meta as {**shape_params[name], **anim};
@@ -2640,10 +2672,9 @@ t = shape {
        lin(plain) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(plain) == (0.0, 0.0, 0.1), f"{lin(plain)} @ {pos(plain)}")
 
-    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir): with |n_z|>0.9
-    # the ref is +X, giving right=(0,-1,0), up=(1,0,0) — the historical co-align
-    # seat is a +90° yaw with the pivot (the segment MIDPOINT, z=0.05) dropped on
-    # the face point. Pinned bytes: this must NOT change when the Frame mate lands.
+    # by:<axis> — the +Z axis coerces via _make_frame(pivot, dir) to the identity
+    # basis (`frame_law.axes`): the co-align seat has no yaw, and the pivot (the segment
+    # MIDPOINT, z=0.05) drops on the face point.
     hnd = seat("""
 t = shape {
   part tbl = cube((1, 1, 0.2))
@@ -2651,9 +2682,54 @@ t = shape {
   attach blk to:((planar(normal: (0, 0, 1)) on tbl) @ (0.5, 0.5)) by:axis(segment((0, 0, 0), (0, 0, 0.1)))
 }
 """)
-    ok("by:<axis>: coerced handle keeps the historical co-align seat (no mate)",
-       lin(hnd) == [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    ok("by:<axis>: a coerced handle seats with no yaw (no mate)",
+       lin(hnd) == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
        and pos(hnd) == (0.0, 0.0, 0.05), f"{lin(hnd)} @ {pos(hnd)}")
+
+
+def test_rail_frames_follow_the_section():
+    # `rail @ s` is the frame that carries the section of a sweep there: as drawn at a steep start,
+    # Y up at a flat one, and an arch turns its copies by equal steps (AF-212).
+    def frame(rail, s):
+        m = dict(E.eval_shape(_shape(
+            f"t = shape {{ let r: Path = {rail}\n  part p = cube(0.1) |> align(r @ {s}) }}"), {}, strict=True))["p"].mat.m
+        return [m[0], m[4], m[8]], [m[1], m[5], m[9]]
+
+    def near(a, b):
+        return all(abs(p - q) < 1e-6 for p, q in zip(a, b))
+    ok("rail up: the frame is the identity",
+       frame("segment((0, 0, 0), (0, 0, 2))", 0.5) == ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]))
+    x, y = frame("segment((0, 0, 0), (2, 0, 0))", 0.5)
+    ok("level rail: X is level and Y is up", near(x, (0, 1, 0)) and near(y, (0, 0, 1)), f"{x} {y}")
+    ok("a swept solid with `up:` gives its own frame",
+       near(frame("sweep(quad(1, 1), up: (1, 0, 0)) along segment((0, 0, 0), (0, 0, 2))", 0.5)[1], (1, 0, 0)))
+    try:
+        frame("sweep(quad(1, 1), up: (0, 0, 2)) along segment((0, 0, 0), (0, 0, 2))", 0.5)
+        ok("an `up:` along the rail is an error", False)
+    except E.EvalError as exc:
+        ok("an `up:` along the rail is an error with a repair", "`up: (0, 1, 0)`" in str(exc), str(exc))
+    arch = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
+    got = [frame(arch, f"({k} / 12)")[0] for k in range(13)]
+    want = [(math.cos(math.radians(15 * k)), 0.0, math.sin(math.radians(15 * k))) for k in range(13)]
+    ok("an arch turns each copy by 15 degrees", all(map(near, got, want)), f"{got}")
+
+
+def test_the_end_sections_are_square_to_the_curve():
+    # the last step of the points leans by half of one segment, and the exact direction does not (AF-307)
+    from aitna import frame_law
+    for extra in ("", ", up: (0, 0, 1)", ", twist: { s -> pi * s }"):
+        g = dict(E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05)" + extra
+                                     + ") along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True))["p"]
+        fr = frame_law.rail_frames(g.rail.pts, (g.start, g.end), g.up)
+        lean = [abs(sum(a * b for a, b in zip(axis, t)))
+                for (_, x, y), t in ((fr[0], (0, 1, 0)), (fr[-1], (-1, 0, 0))) for axis in (x, y)]
+        ok(f"the end sections of a sweep along an arc are square to it{extra}", max(lean) < 1e-12, f"{lean}")
+    try:
+        E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05), up: (1, 0, 0)) "
+                            "along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True)
+        ok("an `up:` along the exact end of a curved rail is an error", False)
+    except E.EvalError as exc:
+        ok("an `up:` along the exact end of a curved rail is an error", "at 100 % of its length" in str(exc), str(exc))
 
 
 def test_attach_mate_pylon_chain():
@@ -4929,6 +5005,23 @@ def test_charted_combinator_arg_shape_arity():
        [tuple(round(c, 6) for c in p) for p in got_range] == want_range,
        str(got_range))
 
+    # A length is a length on each face that has one: a step, and a range from the edge u = 0
+    # (AF-499). `quad(4, 1)` goes from x = -2, and the wall has the radius 2.
+    def row_of(host, call):
+        src = f"t = shape {{\n  let s: Surface = {host}\n  part row = {call} on s of {{ cube(0.02) }}\n}}"
+        return _stamped_centers(src, "row")
+
+    for call, want in [("linear(count: 3, gap: 1)", [-1, 0, 1]), ("linear(3, 1)", [-1, 0, 1]),
+                       ("linear(count: 3, gap: 1..3)", [-1, 0, 1]),
+                       ("linear(count: 3, offset: 0..2)", [-2, -1, 0]),
+                       ("grid(1, 3, 1)", [-1, 0, 1]),
+                       ("grid(rows: 1, cols: 3, gap: (0..2, 0))", [-2, -1, 0])]:
+        got = [round(p[0], 9) for p in row_of("quad(4, 1)", call)]
+        ok(f"charted {call}: each length is built", got == want, str(got))
+    wall = row_of("cylindrical on cyl(2, 6)", "linear(count: 4, gap: 0..3)")
+    arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
+    ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
@@ -4971,7 +5064,7 @@ def test_layout_overflow_lint():
 t = shape {
   part drum = cyl(0.5, 2)
   surface wall = cylindrical(axis: (0, 0, 1)) on drum
-  part studs = linear(count: 10, gap: (0.5, 0)) on wall of { cube(0.05) }
+  part studs = linear(count: 10, gap: 0.5) on wall of { cube(0.05) }
 }
 """
     ok("layout: a row wrapping a cylinder seam is silent (periodic u)",
@@ -5629,7 +5722,7 @@ def test_loft_through():
     cub = _loft_value(ribs[1]).pieces[1]
     quad = G.QuadBez((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), (3.0, 0.0, 1.0))
     for pc in (cub, quad):
-        sub = L._sub_piece(pc, 0.2, 0.7)
+        sub = L._curve.sub_piece(pc, 0.2, 0.7)
         ok(f"loft through: a part of a {type(pc).__name__} is the same curve",
            all(_close(C.piece_point(sub, x), C.piece_point(pc, 0.2 + 0.5 * x), 1e-15)
                for x in (0.0, 0.3, 0.8, 1.0)))
@@ -5718,7 +5811,7 @@ def test_loft_sections():
     # corner has its arc on the other side
     tri, _ = sec("ngon(3, 1) |> round(0.1)")
     ok("loft sections: the setback is r·tan(turn / 2)",
-       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+       abs(math.dist(C.piece_point(tri[0], 1.0)[:2], (-math.sqrt(0.75), -0.5)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
     ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
     inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
              and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
@@ -6249,6 +6342,61 @@ def test_closed_tube_mounts():
     seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
                                                          (0.375, exact(0)[1])))
     ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
+def test_part_of_a_path():
+    """`path @ lo..hi` is a Path of its own (op-sem §3.7.1, "A part of a path"). The laws are in
+    `grammar_freeze/generative_laws.py`; this holds the pieces and the refusals."""
+    def value(expr, pre=""):
+        sd = _shape("t = shape { " + pre + "let p = " + expr + " }")
+        return E.Env(sd, {}).eval(sd.body[-1].expr)
+
+    def refused(expr):
+        try:
+            return f"{expr} gave {value(expr)}"
+        except E.EvalError as ex:
+            return str(ex)
+
+    p = value("polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) @ 0.25..0.5")
+    ok("part of a path: it ends at a corner, with no piece of no length",
+       p.pts == [(0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], str(p.pts))
+    p = value("(circle(1) |> move((0, 0, 2))) @ 0.25..0.75")
+    ok("part of a path: an arc stays ONE exact arc, in the frame of the reader",
+       len(p.pieces) == 1 and isinstance(p.pieces[0], G.Arc) and p.pieces[0].center == (0.0, 0.0, 2.0),
+       str(p.pieces))
+    ok("part of a path: a part of a segment is a segment, so `axis(…)` reads it",
+       value("segment((0, 0, 0), (0, 0, 2)) @ 0.25..0.5") == ("segment", (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)))
+    e = value("((∂ (planar(normal: (0, 0, 1)) on s) ∩ ∂ (planar(normal: (1, 0, 0)) on s)) @ 0.2..0.7) @ 0.2..0.4",
+              "let s = cube(1)\n")
+    ok("part of a path: a part of a part of an edge composes",
+       all(abs(a - b) < 1e-12 for a, b in zip(e.span, (0.3, 0.4))), str(e.span))
+    ok("part of a path: a range that goes down is E-ARG", refused("circle(1) @ 0.6..0.2").startswith("E-ARG"),
+       refused("circle(1) @ 0.6..0.2"))
+    tube = "sweep(disc(0.1)) along circle(1) @ 0.2..0.6"
+    ok("part of a path: a part of a tube is refused, with the repair",
+       "along (rail @" in refused(f"(({tube.split(' @')[0]}) @ 0.2..0.6)"), refused(tube))
+    rim = value("∂ (quad(1, 0.6) |> move((0, 0, 1)))")
+    ok("outline of a region: `∂` gives a closed Path in the frame of the region",
+       isinstance(rim, G.Path) and rim.pts[0] == rim.pts[-1] and len(rim.pieces) == 4 and rim.pts[0][2] == 1.0, str(rim))
+    ok("outline of a region: a hole has a second outline", "two outlines" in refused("∂ annulus(0.1, 0.3)"))
+
+
+def test_nested_layouts_stay_exact():
+    """Each pose writes the exact pivot of a joint in its smallest number field. Without that,
+    three turns of 2 degrees, 0.019 and 0.586 of a turn pass the limit of the degree, and the
+    joint lost its exact pivot in the reference only (seed 2026123112841)."""
+    src = """link = shape {
+  part bar = cube(0.1)
+  joint flex = hinge bar to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in -1..1 rest: 0
+}
+t = shape {
+  part a = ring(count: 1, radius: 0.5, start: 2°) of { ring(count: 2, radius: 0.5, start: 0.019◌) of { link() } |> rotz(0.586◌) }
+}"""
+    nodes = parse(src)
+    asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=None, source=None, source_root=None)
+    ok("a layout of a turned layout: each joint keeps its exact pivot and axis",
+       len(asset.joints) == 2 and all({"pivot", "axis"} <= set(j.x or {}) for j in asset.joints),
+       str([sorted(j.x or {}) for j in asset.joints]))
 
 
 def test_path_pieces():
@@ -7129,9 +7277,9 @@ saddle = shape {
   part pipe = sweep(disc(0.3)) along catmull([(0,0,0), (0,0,0.5), (0,0,1)])
   part pad = plate()
   attach pad to:(tubular on pipe) at:(0.5, 0.5) by:sole
-""")[1]
-    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == 0.32,
-       f"y={x!r}")
+""")[0]
+    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == -0.32,
+       f"x={x!r}")
 
     p = seat("""
   part barrel = cyl(0.5, 2.0)
@@ -7762,8 +7910,11 @@ def test_ring_ops():
         ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
            t.op == head and isinstance(t.args[0], G.TextureDef)
            and t.args[1:] == [0.25, 0.75], f"{t!r}")
-    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
-                        ("smoothstep", "0.5")):
+    for call, want in (("remap(0.5, 0.2, 0.8)", "1/2"), ("clamp(1.5, 0, 0.4)", "2/5"),
+                       ("smoothstep(0.5, 0.4, 0.8)", "5/32"), ("0.1 |> clamp(0.2, 0.4)", "1/5")):
+        got = E.Env(parse("s = shape {\n  part p = cube(1)\n}\n")[0], {}).eval(parse(f"v = {call}")[0].expr)
+        ok(f"{call} is the exact number {want}", got == E.XN.Exact.rat(E.XN.Fraction(want)), repr(got))
+    for head, field in (("remap", "(0.2, 0.4, 0.6)"), ("clamp", "(0.2, 0.4, 0.6)")):
         raised = ""
         try:
             leaf(f"{head}({field}, 0, 0.4)")
@@ -7939,7 +8090,7 @@ def test_clip_past_a_domain():
 
 def test_clip_shows():
     # A player runs one clip at a time, with the `loop` lines outside the clips under it.
-    from aitna import clips as CL
+    from aitna import clips as CL, rigmath as RM
     turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
     out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
     nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
@@ -7958,6 +8109,17 @@ def test_clip_shows():
        str(CL.view(chans)))
     ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
         [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
     homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
     ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
     ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
@@ -8054,6 +8216,79 @@ wagon = shape {
   attach tool to:(planar(normal: (0, 0, 1)) on arm) at:(0.5, 0.5)
 }
 """
+
+
+def test_mark_on_copies():
+    """AF-458. A mark on a part of a copy is the mark that the shape of the copy could write,
+    with the pose of the copy. The Rust twin is
+    `finish.rs::a_mark_on_a_copy_is_the_mark_inside_of_its_shape`."""
+    from .. import ir as IR
+
+    def marks(on):
+        return (f"  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n"
+                f"  finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n"
+                f"  finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n")
+
+    def decals(inside, outside):
+        prog = parse(f"""let r = material(base_colour: (1, 0, 0), alpha: pattern(noise, pitch: 0.1))
+unit = shape {{
+  param k: ratio in 0..1 = 0.3
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part body = cube((1, 2, 3)) |> rotz(10°)
+  part tip = cyl(0.5, 1) |> move((0, 0, 2))
+  part cart = cube(1) |> move((0, 0, 5))
+  joint go = travel cart to: route -> k
+{inside}}}
+mid = shape {{ part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }} }}
+p = shape {{
+  part one = unit() |> scale(2) |> rotz(40°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}
+  part deep = mid() |> rotx(30°) |> move((0, 30, 0))
+{outside}}}
+""")
+        out = {}
+        for f in IR.compile_ir(prog[-1], {}, program=prog).finishes:
+            _, owner, sel = f.target
+            rows = [m[k] for m in (sel.get("decal") or {}).get("marks", ())
+                    for k in ("o", "n", "tu", "tv", "hw", "hh")]
+            out[owner.replace("::", "__"), sel["kind"]] = [
+                x for v in rows for x in (v if isinstance(v, (tuple, list)) else (v,))]
+        return out
+    want = decals(marks(""), "")
+    got = decals("", "".join(map(marks, ("one.", "pair.", "deep.low."))))
+    ok("a mark on a copy: three marks on each of five units",
+       len(got) == 15 and all(got.values()), str(list(got)))
+    ok("a mark on a copy is the mark inside of its shape",
+       got.keys() == want.keys() and all(
+           len(got[k]) == len(want[k]) and max(abs(a - b) for a, b in zip(got[k], want[k])) < 1e-9
+           for k in want), str(set(got) ^ set(want)))
+
+
+def test_mark_on_a_turned_part_of_a_copy():
+    """AF-458 with AF-463. The ramp is turned in its own shape until its long side is level, so the
+    face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    has that distance. The Rust twin is `finish.rs::a_mark_on_a_turned_part_of_a_copy_lies_on_its_face`."""
+    from .. import ir as IR
+    on = "".join(f"  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n"
+                 for k in ("one", "pair", "ring"))
+    prog = parse(f"""let r = material(base_colour: (1, 0, 0))
+unit = shape {{
+  part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)
+  part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))
+}}
+p = shape {{
+  part one = unit() |> rotz(40°) |> rotx(20°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}
+  part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}
+{on}}}
+""")
+    marks = [(f.target[1], m) for f in IR.compile_ir(prog[-1], {}, program=prog).finishes
+             for m in f.target[2]["decal"]["marks"]]
+    far = {k: sum(a * b for a, b in zip(m["o"], m["n"])) for k, m in marks}
+    ok("a mark on a turned part: one instance, two copies of a mirror and three of a ring",
+       len(marks) == 6 and len({tuple(round(x, 9) for x in m["n"]) for _, m in marks}) == 6, str(list(far)))
+    ok("a mark on a turned part of a copy lies on the face",
+       all(abs(d - 0.5 ** 0.5) < 1e-9 for d in far.values()), str(far))
 
 
 def test_travel_instance_pose():
@@ -8162,6 +8397,59 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_grain_table():
+    """`grain_across_cases.json` holds the two kernels to one table of `W-GRAIN-ACROSS`."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/grain_across_cases.json")) as fh:
+        table = json.load(fh)
+    for c in table["cases"]:
+        pos, tris = [], []
+        for size, turn, at in c["boxes"]:
+            n, s, k = len(pos), math.sin(math.radians(turn)), math.cos(math.radians(turn))
+            for i in range(8):
+                x, y, z = (size[a] / 2 if i >> a & 1 else -size[a] / 2 for a in range(3))
+                pos.append((k * x - s * y + at[0], s * x + k * y + at[1], z + at[2]))
+            tris += [tuple(n + v for v in t) for t in table["box"]]
+        tex = [tuple(pos[i] for i in t) for t in tris]
+        wood = {c["part"]: (tuple(c["origin"]), tuple(c["trunk"]), c["label"])}
+        rows = grain.advisories([(c["part"], grain.measure(pos, tris, tex, c["trunk"]))], wood, c["src"])
+        ok(f"grain: {c['name']}", [r["msg"] for r in rows] == ([c["says"]] if c["says"] else []), str(rows))
+
+
+def test_grain_trunks():
+    """`grain.TRUNKS` and `grain.WOODS` are those of the library of materials."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../std/materials.aitna")) as fh:
+        lib = fh.read()
+    num = lambda text: tuple(float(x) for x in text.split(","))
+    for k, (origin, normal) in grain.TRUNKS.items():
+        m = re.search(rf"let along_{k}: Frame = frame\(origin: \((.*?)\), normal: \((.*?)\)\)", lib)
+        ok(f"grain: the trunk along_{k}", bool(m) and (num(m[1]), num(m[2])) == (origin, normal), str(m))
+    woods = tuple(re.findall(r"^fn (\w+)\(trunk: Frame = along_x\)", lib, re.M))
+    ok("grain: the woods of the library", woods == grain.WOODS, str(woods))
+
+
+def test_gearbox_loop_closes():
+    """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
+    rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gallery", "planetary_gearbox.aitna")
+    with open(path, encoding="utf-8") as f:
+        program = parse(f.read())
+    sd = next(s for s in program if getattr(s, "name", "") == "planetary_gearbox")
+    place = math.tau / 17
+    for planets in (3, 4, 5, 6, 7):
+        for teeth in (13, 17, 21, 25, 29):
+            first, last = (E.dof_values(sd, {"planets": planets, "teeth": teeth, "clock": c}, program=program)
+                           for c in (0.0, math.tau))
+            gap = slip = 0.0
+            for i in range(planets):
+                wheel, cage = (last[n] - first[n] for n in (f"train::{i}__mesh", f"train::{i}__cage"))
+                turn = (wheel + cage) / place
+                gap = max(gap, abs(turn - round(turn)))
+                slip = max(slip, abs((wheel + cage) / wheel / 0.585 - 1))
+            ok(f"gearbox {planets} x {teeth}: the rollers close the loop", gap < 1e-9 and slip < 0.02, f"{gap} {slip}")
+
+
 def test_mark_of_an_empty_shape():
     """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
     head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
@@ -8261,6 +8549,8 @@ CASES = (
     test_attach_by_anchor_distributes,
     test_attach_frame_mate,
     test_attach_nonframe_by_inert,
+    test_rail_frames_follow_the_section,
+    test_the_end_sections_are_square_to_the_curve,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,
@@ -8308,6 +8598,8 @@ CASES = (
     test_fill,
     test_region_round,
     test_closed_tube_mounts,
+    test_part_of_a_path,
+    test_nested_layouts_stay_exact,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
@@ -8329,6 +8621,7 @@ CASES = (
     test_const_shadowing_flip,
     test_callable_shadow_refused,
     test_ease_word_is_the_curve,
+    test_sweep_law,
     test_mirror_normal_guard,
     test_mirror_oblique_householder,
     test_mirror_at,
@@ -8339,6 +8632,8 @@ CASES = (
     test_nested_limit,
     test_instance_defaults,
     test_travel_instance_pose,
+    test_mark_on_copies,
+    test_mark_on_a_turned_part_of_a_copy,
     test_param_domain,
     test_clip_past_a_domain,
     test_clip_shows,
@@ -8353,6 +8648,9 @@ CASES = (
     test_subshape_value_forms,
     test_inside_of_a_finish_list,
     test_the_label_of_a_material,
+    test_grain_table,
+    test_grain_trunks,
+    test_gearbox_loop_closes,
 )
 
 

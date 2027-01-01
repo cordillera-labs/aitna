@@ -5,6 +5,7 @@ The twin of `rust/aitna-core/src/outlines.rs`: the same arithmetic in the same o
 import math
 
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import curve as _curve
 from . import geo as G
 from . import hull as _hull
@@ -46,10 +47,7 @@ def _axis(i, s=1.0):
 
 
 def _ngon(r, sides):
-    n = max(int(sides), 3)
-    # the ring of the mesh starts at +Y
-    at = [math.pi / 2.0 + TAU * k / n for k in range(n)]
-    return [(r * fmath.cos(a), r * fmath.sin(a), 0.0) for a in at]
+    return [(x, y, 0.0) for x, y in _pathmath.polygon_corners(max(int(sides), 3), r)]
 
 
 def _circle(radius):

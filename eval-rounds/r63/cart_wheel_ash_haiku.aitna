@@ -1,0 +1,16 @@
+import std "materials" as mat
+
+cart_wheel_ash = shape {
+  let wheel_centre_height: Distance = 0.45
+  let spoke: Solid = cube((0.35, 0.03, 0.05)) |> move((0.235, 0, 0))
+
+  part hub = cyl(0.07, 0.14) |> rotx(0.25◌) |> move((0, 0, wheel_centre_height))
+  part spokes = place(ring(count:10, radius:0)) of { spoke } |> rotx(0.25◌) |> move((0, 0, wheel_centre_height))
+  part rim = annulus(0.39, 0.43) |> extrude(0.05) |> rotx(0.25◌) |> move((0, 0.025, wheel_centre_height))
+  part tyre = annulus(0.43, 0.45) |> extrude(0.05) |> rotx(0.25◌) |> move((0, 0.025, wheel_centre_height))
+
+  finish hub with: mat.ash
+  finish spokes with: mat.ash
+  finish rim with: mat.ash
+  finish tyre with: mat.steel
+}

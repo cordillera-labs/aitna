@@ -107,14 +107,15 @@ export function buildSystemPrompt(cheatsheet, context = {}) {
  * system prompt changed after they answered. So a later change of the editor goes into
  * the next message of the visitor, and the earlier turns stay as they were.
  */
-export function makeConversationPrompt(cheatsheet) {
-  let system = null;
-  let stated = "";
-  return (text, context) => {
+export function makeConversationPrompt(cheatsheet, saved = null) {
+  let { system, stated } = saved ?? { system: null, stated: "" };
+  const prompt = (text, context) => {
     const facts = sessionFacts(context);
     const changed = system !== null && facts !== stated;
     system ??= buildSystemPrompt(cheatsheet, context);
     stated = facts;
     return { system, text: changed && facts ? `[The editor now: ${facts.replace(/\n/g, " ")}]\n\n${text}` : text };
   };
+  prompt.saved = () => ({ system, stated });     // for a chat that opens again (`chats.js`)
+  return prompt;
 }

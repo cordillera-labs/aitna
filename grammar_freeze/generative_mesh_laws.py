@@ -22,6 +22,12 @@ volume, and the support `max p·d` in 13 directions `d`. `M` is applied HERE to 
 of `F(X)`, and not by the language. The material makes the laws read a `finish` too: "the
 face that is red" must ride the motion, and the front must stay the front.
 
+Two laws read random cuts of two bodies (`cut_program`), from `aitna realize --json`, because a
+GLB rounds the points to f32:
+
+  ONCE.   a cut with no W-CUT-WIDE and no W-CUT-NARROW leaves no face that lies back on the next one
+  BOX.    a cut with no W-CUT-WIDE never leaves the box of its solid
+
 This is the Rust kernel only, because the mesh of the other kernel needs Blender.
 `generative_laws` runs these laws and holds the list of the known gaps.
 """
@@ -69,6 +75,17 @@ OPS = [
     Op("bevel, the rim of a face", f"s |> bevel(∂ ({_TOP}), radius: {{r}})"),
     Op("bevel, all edges", "s |> bevel({r}, segments: 3)"),
     Op("round, all edges", "s |> round({r})"),
+    # the inside edges are filled first: the ball goes round the edge of the tower, and the round of
+    # the front of the step goes round the axis of the fill
+    Op("round, a tower on a plate", "s |> round({r} * 0.5)",
+       base="(box((-0.3, -0.4, -0.5), ({a}, 0.4, 0)) ∪ box((-0.3, -0.4, -0.1), ({a} * 0.3, 0.1, 0.5)))"),
+    Op("round, a step at a front face", "s |> round({r} * 0.5)",
+       base="(box((-0.3, -0.4, -0.5), ({a}, 0.4, 0)) ∪ box((-0.3, -0.4, -0.1), ({a} * 0.3, 0.4, 0.5)))"),
+    # the top of a low post meets the wall of a higher one: the band goes over the rim of that top
+    Op("bevel, posts of two heights", "s |> bevel({r} * 0.5)",
+       base="(cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move(({a} * 0.3, 0, -0.3))))"),
+    Op("round, posts of two heights", "s |> round({r} * 0.5)",
+       base="(cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move(({a} * 0.3, 0, -0.3))))"),
     Op("inset on a face", f"s |> inset(size: (0.5, 0.6)) on ({_TOP})"),
     Op("panel on a face", f"s |> panel(rows: 2, cols: 2, gap: 0.05) on ({_TOP})"),
     Op("one face, thickened",
@@ -91,6 +108,15 @@ OPS = [
        tol=2e-3),     # the polygon of the profile starts at another angle after a turn
     Op("hull with a point", "hull([s, sphere(0.1) |> move(({dx}, {dy}, {dz} + {a} + 0.5))])"),
     Op("a layout on a face", f"s ∪ weld(grid(rows: 2, cols: 2, spread: (0.5, 0.5)) on ({_TOP}) of {{{{ cyl(0.05, {{r}}) }}}})"),
+    # a move of the operand is a slide along the path, and no move of the result
+    Op("bend", "s |> bend(along: arc((0, 0, 0), 2, 0, {a} + 1))", moved=False),
+    Op("bend with `up:`, out of the plane",
+       "s |> bend(along: catmull([(0, 0, 0), (2, {r}, 0.3), (4, 0, {a}), (6, 0.4, 0)]), up: (0.1, 0.2, 1))", moved=False),
+    Op("bend of a bent solid with a bore",
+       "(s ∖ cyl({r}, 9)) |> bend(along: arc((0, 0, 0), 2, 0, 1)) |> bend(along: segment((-3, 0, 0), (3, 1, {r})))",
+       moved=False),
+    Op("bend, then a cut", "(s |> bend(along: arc((0, 0, 0), 2, 0, 1))) ∖ (cyl({r}, 9) |> move((1.75, 0.96, 0)))",
+       moved=False),
     Op("bevel of a turned solid", "(s |> rotz(0.4)) |> bevel({r})", moved=False),
     Op("finish, a flat face", "s", finish=f"finish (planar(normal: (0, 0, 1)) on p) with: {_RED}", works=False, inside=False),
     Op("finish, a side face", "s", finish=f"finish (planar(normal: (1, 0, 0)) on p) with: {_RED}", works=False, inside=False),
@@ -165,6 +191,98 @@ SAME_FORM = {
         _TWO.format("smoothmin({}, {}, k: 0)".format(*_FLAT)),
         _TWO.format("smoothmin({}, {}, k: 0.000001)".format(*_FLAT)), 1e-3),
 }
+
+# A section on a straight rail is an extrusion, and `rail @ s` is the
+# frame that carries the section there (op-sem, "The frame of a direction").
+_L = "quad(0.3, 0.1) |> move((0.2, 0.05, 0))"        # no symmetry, so a turn shows
+_RAILS = {"up": (0, 0, 1.2), "steep": (0.2, -0.3, 1.2), "sloped": (0.7, 0.4, 0.6),
+          "level": (-0.8, 0.5, 0), "steep, down": (0.3, 0.1, -1.1), "down": (0, 0, -1.2)}
+_ARCH = "arc((0, 0, 0), 0.5, 0, pi) |> rotx(pi / 2)"
+_STANDS = {
+    "sweep up a straight rail is an extrude": (
+        f"a = shape {{ part p = sweep({_L}) along segment((0, 0, 0), (0, 0, 1.2)) }}\n",
+        f"a = shape {{ part p = {_L} |> extrude(1.2) }}\n"),
+    **{f"a section stands in `rail @ s`, {name}": (
+        f"a = shape {{ part p = sweep({_L}) along segment((0, 0, 0), {to}) }}\n",
+        f"a = shape {{\n  let r: Path = segment((0, 0, 0), {to})\n  part p = {_L} "
+        f"|> extrude({math.hypot(*to)!r}) |> align(r @ 0)\n}}\n") for name, to in _RAILS.items()},
+    "`frame(normal:)` is `rail @ s` of a straight rail": (
+        f"a = shape {{\n  let r: Path = segment((0, 0, 0), (0.7, 0.4, 0.6))\n"
+        f"  part p = {_L} |> extrude(0.2) |> align(r @ 0)\n}}\n",
+        f"a = shape {{\n  part p = {_L} |> extrude(0.2) "
+        f"|> align(frame(origin: (0, 0, 0), normal: (0.7, 0.4, 0.6)))\n}}\n"),
+    **{f"a section with `up:` stands in the frame with the same `up:`, {name}": (
+        f"a = shape {{ part p = sweep({_L}, up: (0.3, 1, 0.2)) along segment((0, 0, 0), {to}) }}\n",
+        f"a = shape {{\n  part p = {_L} |> extrude({math.hypot(*to)!r}) "
+        f"|> align(frame(origin: (0, 0, 0), normal: {to}, up: (0.3, 1, 0.2)))\n}}\n") for name, to in _RAILS.items()},
+    "the copies on an arch turn with it": (
+        f"a = shape {{\n  let r: Path = {_ARCH}\n  part p = map(count: 13) of {{ i: index -> "
+        f"{_L} |> extrude(0.01) |> align(r @ (i / 12)) }}\n}}\n",
+        f"a = shape {{\n  part p = map(count: 13) of {{ i: index -> {_L} |> extrude(0.01) "
+        f"|> move((0.5, 0, 0)) |> roty(-pi * i / 12) }}\n}}\n"),
+}
+SAME_FORM |= {name: (*pair, TOL) for name, pair in _STANDS.items()}
+
+
+# `bend` is a map of space (op-sem §3.6, "The bend"). Two kernels that agree can both be wrong,
+# and each of these laws has an answer that comes from another construct.
+_BAR = "(cube((1.4, 0.2, 0.1)) ∖ (cyl(0.05, 1) |> move((0.3, 0, 0))))"
+_ARC = "arc((0, 0, 0), 1.2, 0, 1.4)"
+_WAVE = "catmull([(0, 0, 0), (0.6, 0.2, 0), (1.2, -0.1, 0), (1.8, 0.3, 0)])"
+_part = "a = shape {{\n  let r: Path = {}\n  part p = {}\n}}\n".format
+SAME_FORM |= {
+    "a bend along the X axis changes nothing": (
+        _part("segment((-1, 0, 0), (1, 0, 0))", _BAR),
+        _part("segment((-1, 0, 0), (1, 0, 0))", f"{_BAR} |> bend(along: r)"), TOL),
+    "a bend along a line is a motion": (
+        _part("segment((0, 0, 0), (0, 2, 0))", f"{_BAR} |> rotz(90°) |> move((0, 1, 0))"),
+        _part("segment((0, 0, 0), (0, 2, 0))", f"{_BAR} |> bend(along: r)"), TOL),
+    "a bend of a cut is the cut of two bends": (
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) ∖ (cube((0.2, 0.1, 1)) |> move((0.3, 0, 0)))) |> bend(along: r)"),
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) |> bend(along: r)) ∖ (cube((0.2, 0.1, 1)) |> move((0.3, 0, 0)) |> bend(along: r))"),
+        1e-3),
+    "a bend of a union is the union of two bends": (
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) ∪ (cube((0.2, 0.4, 0.3)) |> move((0.3, 0, 0)))) |> bend(along: r)"),
+        _part(_ARC, "(cube((1.4, 0.2, 0.1)) |> bend(along: r)) ∪ (cube((0.2, 0.4, 0.3)) |> move((0.3, 0, 0)) |> bend(along: r))"),
+        1e-3),
+    "a cut after a bend changes nothing far from it": (
+        _part(_ARC, f"({_BAR} |> bend(along: r)) ∩ halfspace(normal: (0, 1, 0), at: (0, 0.4, 0))"),
+        _part(_ARC, f"(({_BAR} |> bend(along: r)) ∖ (cyl(0.03, 1) |> move((1.19, 0.15, 0)))) "
+                    "∩ halfspace(normal: (0, 1, 0), at: (0, 0.4, 0))"), TOL),
+    **{f"a bar of `length(r)` bent along r is the sweep of its section, {name}": (
+        _part(path, "sweep(quad(0.1, 0.06)) along r"),
+        _part(path, "cube((length(r), 0.1, 0.06)) |> bend(along: r)"), 2e-3) for name, path in
+       {"an arc": _ARC, "a wave": _WAVE, "a wave in space": _WAVE.replace("-0.1, 0)", "-0.1, 0.4)")}.items()},
+}
+# A solid whose section has its centre on the path keeps its volume (Pappus), and stays closed. The
+# chords of the path are shorter than the path, so the law reads the finest mesh.
+SAME_VOLUME = {
+    f"{solid}, {name}": (_part(path, solid), _part(path, f"({solid}) |> bend(along: r)"))
+    for solid in (_BAR, "sphere(0.12)", "cyl(0.1, 1.2) |> roty(90°)", "cone(0.12, 1, 0.05) |> roty(90°)",
+                  "cube((3, 0.2, 0.1)) |> round(0.03)", "hull([sphere(0.12), sphere(0.06) |> move((0.8, 0, 0))])")
+    for name, path in {"an arc": _ARC, "a wave": _WAVE, "a circle": "circle(1)",
+                       "a wave in space": _WAVE.replace("-0.1, 0)", "-0.1, 0.4)")}.items()}
+
+
+def _open_edges(model: dict) -> int:
+    """The edges that do not have a partner in the other direction. The GLB splits a point at a
+    crease, so points at one place are one point."""
+    n: dict = {}
+    for tris in model.values():
+        for t in tris:
+            q = [tuple(round(c, 6) for c in p) for p in t]
+            for a, b in zip(q, q[1:] + q[:1]):
+                if a != b:
+                    n[a, b] = n.get((a, b), 0) + 1
+    return sum(1 for (a, b), k in n.items() if n.get((b, a), 0) != k)
+
+
+def _same_volume(a: dict, b: dict) -> str | None:
+    va, vb = (sum(m["volume"][0] for m in measure(x).values()) for x in (a, b))
+    if abs(va - vb) > 1.5e-3 * va:
+        return f"the volume is {vb:.6f}, and {va:.6f} before the bend"
+    lost = _open_edges(b)
+    return f"{lost} edges are open" if lost else None
 
 
 # `∅` that a boolean leaves, and not the one of the text (AF-506). `_FAR` keeps the model from being
@@ -314,12 +432,12 @@ def difference(got: dict, law: dict, tol: float = TOL) -> str | None:
     return None
 
 
-def _export(binary: str, path: str, src: str) -> dict | str:
+def _export(binary: str, path: str, src: str, *more: str) -> dict | str:
     """The triangles of the exported model, or the reason why there is none."""
     with open(path + ".aitna", "w") as fh:
         fh.write(src)
     p = subprocess.run([binary, "export", "glb", path + ".aitna", "-o", path + ".glb",
-                        "--merge", "none"],
+                        "--merge", "none", *more],
                        capture_output=True, text=True)
     if p.returncode:
         return f"it does not build: {p.stderr.strip()[-200:]}"
@@ -361,17 +479,110 @@ def judge(op: Op, seed: int, binary: str, tmp: str, stem: str) -> dict[str, tupl
     return bad
 
 
+# ------------------------------------------------------------------------------- a cut
+CUTS = 120               # the programs of one seed
+ONCE, BOX = "a cut leaves no face that lies double", "a cut stays in the box of its solid"
+
+
+def cut_program(seed: int, i: int) -> tuple[str, str]:
+    """Two bodies, and a bevel or a round of them in which `s` is the solid."""
+    r = random.Random(f"cut {seed} {i}")
+    u = r.uniform
+
+    def body() -> str:
+        rad, h = u(0.06, 0.12), u(0.12, 0.35)
+        shape = r.choice((f"cyl({rad:.4f}, {h:.4f})", f"sphere({rad:.4f})", f"cone({rad:.4f}, {h:.4f})",
+                          f"cube(({2 * rad:.4f}, {u(0.1, 0.25):.4f}, {h:.4f}))"))
+        lean = r.choice((0.0, u(-0.6, 0.6)))
+        return (f"({shape} |> rotx({r.choice((0, 1.5707963))}) |> roty({lean:.4f})"
+                f" |> move(({u(-0.08, 0.08):.4f}, {u(-0.08, 0.08):.4f}, {u(-0.05, 0.05):.4f})))")
+
+    op, width = r.choice(("bevel", "round")), u(0.001, 0.015)
+    edges = r.choice((None, None, None, "direction: (0, 0, 1)", "normal: (0, 0, 1)", "normal: (1, 0, 0)"))
+    cut = f"{op}({width:.4f})" if edges is None else f"{op}(edges(s, {edges}), radius: {width:.4f})"
+    return f"{body()} {r.choice('∪∪∖')} {body()}", cut
+
+
+def _realized(binary: str, path: str) -> list | None:
+    """The triangles of the first part in f64, or `None`: no material, or a refusal."""
+    p = subprocess.run([binary, "realize", "--json", path], capture_output=True, text=True)
+    lines = p.stdout.splitlines()
+    parts = json.loads(lines[0]).get("parts") if lines else None
+    if not parts or not parts[0].get("triangles"):
+        return None
+    threes = lambda xs: xs if isinstance(xs[0], list) else [xs[i:i + 3] for i in range(0, len(xs), 3)]  # noqa: E731
+    pos = [tuple(p) for p in threes(parts[0]["positions"])]
+    return [tuple(pos[i] for i in t) for t in threes(parts[0]["triangles"])]
+
+
+def _box(tris: list) -> list[float]:
+    """The greatest `x`, `-x`, `y`, `-y`, `z`, `-z`."""
+    return [max(s * p[k] for t in tris for p in t) for k in range(3) for s in (1.0, -1.0)]
+
+
+def doubled(tris: list) -> int:
+    """The pairs of triangles that share an edge and look opposite ways. A triangle with a height
+    below 1e-5 of the solid does not count: its normal is the rounding of its points."""
+    b = _box(tris)
+    size = math.hypot(b[0] + b[1], b[2] + b[3], b[4] + b[5])
+    normals, side = [], {}
+    for i, (a, q, e) in enumerate(tris):
+        u, w = [q[k] - a[k] for k in range(3)], [e[k] - a[k] for k in range(3)]
+        n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        long, twice = max(math.hypot(*u), math.hypot(*w), math.dist(q, e)), math.hypot(*n)
+        normals.append([x / twice for x in n] if twice > 1e-5 * size * long else None)
+        for edge in ((a, q), (q, e), (e, a)):       # by place: one point can have two names
+            side[edge] = i
+    pairs = ((normals[i], normals[side[b, a]]) for (a, b), i in side.items() if i < side.get((b, a), -1))
+    return sum(1 for m, n in pairs if m and n and sum(x * y for x, y in zip(m, n)) < -0.9999)
+
+
+def cut_faults(binary: str, tmp: str, seed: int, i: int) -> dict[str, tuple[str, str]] | None:
+    """law -> (why it does not hold, the program). `None`: the cut has no mesh to read."""
+    solid, cut = cut_program(seed, i)
+    src, tris = {}, {}
+    for name, part in (("plain", "s"), ("cut", f"s |> {cut}")):
+        src[name] = f"t = shape {{\n  let s = {solid}\n  part p = {part}\n}}\n"
+        path = os.path.join(tmp, f"c{seed}_{i}_{name}.aitna")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(src[name])
+        tris[name] = _realized(binary, path)
+        if tris[name] is None:
+            return None
+    said = subprocess.run([binary, "review", "--json", path], capture_output=True, text=True).stdout
+    json.loads(said)                                 # a review that fails is no silent "no message"
+    bad = {}
+    if "W-CUT-WIDE" not in said:
+        if "W-CUT-NARROW" not in said and (n := doubled(tris["cut"])):
+            bad[ONCE] = (f"{n} doubled faces, and no message", src["cut"])
+        out = max(a - b for a, b in zip(_box(tris["cut"]), _box(tris["plain"])))
+        if out > 5e-5:
+            bad[BOX] = (f"the cut leaves the box of the solid by {out:.2g}", src["cut"])
+    return bad
+
+
 def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str, str], str]:
     """`{(operator: law, "rust"): the first broken law}`."""
     bad: dict[tuple[str, str], str] = {}
     with tempfile.TemporaryDirectory(prefix="aitna_mesh_laws_") as tmp, \
             concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        cuts = [(s, i, pool.submit(cut_faults, binary, tmp, s, i)) for s in seeds for i in range(CUTS)]
         jobs = [(op, s, pool.submit(judge, op, s, binary, tmp, f"{i}_{s}"))
                 for i, op in enumerate(OPS) for s in seeds[:op.seeds]]
         for op, s, job in jobs:
             for law, (why, src) in job.result().items():
                 if bad.setdefault((f"{op.name}: {law}", "rust"), f"seed {s}: {why}").startswith(f"seed {s}:") and verbose:
                     print(f"{op.name}: {law}\n  {why}\n{src}")
+        read = 0
+        for s, i, job in cuts:
+            faults = job.result()
+            read += faults is not None
+            for law, (why, src) in (faults or {}).items():
+                bad.setdefault((law, "rust"), f"seed {s}, program {i}: {why}")
+                if verbose:
+                    print(f"{law}\n  seed {s}, program {i}: {why}\n{src}")
+        if 2 * read < len(cuts):
+            bad[ONCE, "rust"] = f"only {read} of {len(cuts)} cuts have a mesh, so the law says too little"
         for i, (name, pair) in enumerate(SAME_PAINT.items()):
             a, b = (_export(binary, os.path.join(tmp, f"p{i}_{k}"), src) for k, src in enumerate(pair))
             why = next((m for m in (a, b) if isinstance(m, str)), None) \
@@ -387,6 +598,13 @@ def run(binary: str, seeds: list[int], verbose: bool = False) -> dict[tuple[str,
                 bad[name, "rust"] = why
                 if verbose:
                     print(f"{name}\n  {why}")
+        for i, (name, pair) in enumerate(SAME_VOLUME.items()):
+            a, b = (_export(binary, os.path.join(tmp, f"v{i}_{k}"), src, "--geometry-detail", "high") for k, src in enumerate(pair))
+            why = next((m for m in (a, b) if isinstance(m, str)), None) or _same_volume(a, b)
+            if why:
+                bad[f"bend keeps the volume: {name}", "rust"] = why
+                if verbose:
+                    print(f"bend keeps the volume: {name}\n  {why}")
         said = list(pool.map(lambda s: box_law(binary, tmp, s), range(BOXES)))
         wrong = next((w for w in said if w), None)
         if wrong is None and said.count("") * 2 > BOXES:
@@ -422,4 +640,5 @@ BOXES = 48
 
 
 def laws() -> int:
-    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM) + 1
+    cuts = 3  # ONCE, BOX of a cut, and BOX of `bounds`
+    return sum(len(programs(op, 0)) - 1 for op in OPS) + len(SAME_PAINT) + len(SAME_FORM) + len(SAME_VOLUME) + cuts

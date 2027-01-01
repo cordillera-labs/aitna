@@ -16,6 +16,8 @@
 //! plain attribute, never serialized), so this evaluator reproduces them
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
+pub(crate) mod ease;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -31,6 +33,7 @@ use crate::tape::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
+use crate::sweep_law;
 use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
@@ -45,9 +48,58 @@ pub struct ReliefWrap {
     pub mesh: Geo,
 }
 
+/// `_placed_marks`: `(chart, mark, sticker)` for each anchor of `mark` on the face `ch`. A face
+/// with a flat development holds all of them in one chart. On a cone or a sphere each anchor has
+/// its own, and the place of the shape about its anchor is in metres there.
+pub fn placed_marks(
+    ch: &chart::Chart,
+    mark: &Mark,
+    name: &str,
+    relief: bool,
+) -> Result<Vec<(Option<chart::Sticker>, MarkGeom)>, String> {
+    if ch.metric {
+        return Ok(mark.instances(ch).iter().map(|m| (None, m.geom())).collect());
+    }
+    let mut out = Vec::new();
+    let who = if name == "?" { "a mark".into() } else { format!("the mark '{name}'") };
+    for (i, (u, v)) in mark.positions().into_iter().enumerate() {
+        let st = chart::Sticker::new(ch, u, v).ok_or_else(|| relief::no_mark_here(ch))?;
+        let m = mark.at_anchor(i).instances(&st.chart()).swap_remove(0).geom();
+        let fp = relief::relief_footprint(&st.chart(), &m, 0.0, "emboss");
+        let pts: Vec<relief::P2> = relief::loops_on_sticker(&fp, &st).into_iter().flatten().collect();
+        let far = pts.iter().map(|p| crate::vecnorm::hypot2(p.0, p.1)).fold(0.0, f64::max);
+        if st.is_tube() {
+            if !pts.iter().all(|p| st.fits(p.0, p.1, 1.0)) {
+                return Err(format!(
+                    "E-CAP: {who} goes more than half way round this tube and would meet \
+                     itself, or the rail has a corner below it. Half of the way round is {:.3} m. \
+                     Make the mark smaller, or move its anchor (§3.9)",
+                    st.reach
+                ));
+            }
+        } else if far > 0.999 * st.reach {
+            return Err(format!(
+                "E-CAP: {who} reaches {far:.3} m from its anchor and would meet itself on \
+                 this face, where at most {:.3} m fits. Make it smaller, or lay a row of marks \
+                 around the body (§3.9)",
+                st.reach
+            ));
+        }
+        if relief && !pts.iter().all(|p| st.holds(p.0, p.1)) {
+            return Err(format!(
+                "E-CAP: {who} goes past the edge of its face, and a relief has no \
+                 surface there. Move its anchor, or make it smaller (§3.9)"
+            ));
+        }
+        out.push((Some(st), m));
+    }
+    Ok(out)
+}
+
 /// A resolved relief record used across the §3.9 pass (`_resolve_relief` output):
 /// the mark's chart/profile/footprint + host + accumulated source spans.
 struct GroupRec {
+    name: String,
     kind: String,
     owner: String,
     ch: crate::chart::Chart,
@@ -156,8 +208,7 @@ pub struct Mark {
 }
 
 impl Mark {
-    /// `ChartedMark.positions`: the anchors of a layout, which can be none, or the one anchor.
-    fn positions(&self) -> Vec<(f64, f64)> {
+    pub fn positions(&self) -> Vec<(f64, f64)> {
         self.anchors.clone().unwrap_or_else(|| vec![(self.u, self.v)])
     }
 
@@ -201,6 +252,16 @@ impl Mark {
                 m
             })
             .collect()
+    }
+
+    /// The mark of the anchor `i` alone, at the corner `(0, 0)` of a chart of its own.
+    pub fn at_anchor(&self, i: usize) -> Mark {
+        let one = |k: Option<&Vec<f64>>| k.filter(|t| !t.is_empty()).map(|t| vec![t[i]]);
+        let vary = self.variants.as_ref().filter(|t| !t.is_empty()).map(|t| vec![t[i].clone()]);
+        let mut m = self.clone();
+        (m.u, m.v, m.anchors) = (0.0, 0.0, None);
+        (m.variants, m.thetas) = (vary, one(self.thetas.as_ref()));
+        m
     }
 
     /// The mark's `MarkGeom` — the profile fields the relief/decal footprint math
@@ -620,8 +681,47 @@ pub(crate) const AXIS_ARG_MSG: &str =
     "axis(…) needs a straight line — a `segment(a, b)` or a direction `(x, y, z)`";
 
 /// `evaluator.py::STRUT_ARG_MSG`.
-const ONE_EDGE: &str = "`@ lo..hi` takes a part of an EDGE of a solid, one time \
-                        (`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)";
+const PART_OF_PATH: &str = "E-CAP: `@ lo..hi` takes a part of a Path. For a part of a tube cut its rail: \
+                            `sweep(p) along (rail @ 0.3..0.7)`";
+
+/// The limits of `path @ lo..hi`, or the refusal of a range that does not go up inside 0..1.
+fn in_order([lo, hi]: [f64; 2]) -> Result<[f64; 2], String> {
+    if 0.0 <= lo && lo < hi && hi <= 1.0 {
+        return Ok([lo, hi]);
+    }
+    Err(format!("E-ARG: `@ {lo}..{hi}` of a path: the range goes up, inside 0..1"))
+}
+
+/// `∂ region`: the outline of a flat region, a closed Path of its own.
+fn rim_of_region(region: &Geo) -> Result<Val, String> {
+    let (pieces, mat) = match chart::geo_path_pieces(region) {
+        Some(got) => got,
+        None => crate::loft::section(region).map_err(crate::loft::no_rim)?,
+    };
+    let pieces = curve::transform_pieces(&pieces, &mat);
+    let pts = curve::sample_pieces(&pieces).iter().map(|p| p.to_vec()).collect();
+    Ok(Val::Geo(Box::new(Geo::Path { pts, pieces, seg: None })))
+}
+
+/// `path @ lo..hi`, a Path of its own (op-sem §3.7.1, "A part of a path").
+fn part_of_path(base: &Geo, [lo, hi]: [f64; 2]) -> Result<Val, String> {
+    let mut inner = base;
+    while let Geo::Xf { child: Some(c), .. } = inner {
+        inner = c;
+    }
+    let got = if matches!(inner, Geo::Sweep { .. }) { None } else { chart::geo_path_pieces(base) };
+    if got.is_none() {
+        return Err(PART_OF_PATH.into());
+    }
+    if [lo, hi] == [0.0, 1.0] {
+        return Ok(Val::Geo(Box::new(base.clone())));
+    }
+    let pieces = curve::sub_pieces(got, lo, hi).ok_or(PART_OF_PATH)?;
+    let pts = curve::sample_pieces(&pieces).iter().map(|p| p.to_vec()).collect();
+    // a part of a segment is a segment
+    let seg = matches!(base, Geo::Path { seg: Some(_), .. }).then(|| std::rc::Rc::new(crate::geo::SegEnds(None)));
+    Ok(Val::Geo(Box::new(Geo::Path { pts, pieces, seg })))
+}
 
 /// Is `err` the refusal of an argument that a site cannot read? The reference raises
 /// each of these with the same text, so the compile drops the part and records a skip
@@ -769,7 +869,7 @@ pub struct Env<'a> {
     /// arguments of an instance at.
     pub(crate) lanes: Option<Rc<Lanes>>,
     /// The clocks of the instances that the compile of this shape met.
-    pub(crate) clocks: Vec<crate::anim::Clock>,
+    pub(crate) clocks: Vec<crate::clock::Clock>,
 }
 
 /// More values of some params of a shape, one LANE for each. A compile gives the
@@ -908,7 +1008,7 @@ impl<'a> Env<'a> {
         }
     }
 
-    /// The values that the caller gives to clocks of instances ([`crate::anim::Clock`]).
+    /// The values that the caller gives to clocks of instances ([`crate::clock::Clock`]).
     pub(crate) fn clock_values(&self) -> impl Iterator<Item = (&String, &Num)> {
         self.binding.iter().filter(|(n, _)| crate::vocab::is_clock_name(n))
     }
@@ -1088,7 +1188,7 @@ impl<'a> Env<'a> {
     ///
     /// [`Env::eval`] answers with a [`Val`], and an `Ease` is not a `Val` (no
     /// corpus construct passes a curve around as a value). The animation baker
-    /// therefore walks the ease EXPRESSION itself (`crate::anim::eval_ease`),
+    /// therefore walks the ease EXPRESSION itself (`ease::eval_ease`),
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
@@ -1988,6 +2088,7 @@ impl<'a> Env<'a> {
                                 span: None,
                             })))
                         }
+                        Val::Geo(g) if crate::loft::is_region(&g) => rim_of_region(&g),
                         other => Ok(other),
                     },
                     _ => Err(format!("unsupported unary '{op}'")),
@@ -2269,7 +2370,18 @@ impl<'a> Env<'a> {
                             if let Some((p, tan)) =
                                 exact.or_else(|| crate::pathmath::sample_polyline(&pts, t.f()))
                             {
-                                return Ok(make_frame_val(p, tan));
+                                // the law stands in the frame of a posed sweep's own rail
+                                let (body, _) = chart::peel_xf(g);
+                                let swept = matches!(body, Geo::Sweep { .. });
+                                let rail: &Geo = if swept { body } else { g };
+                                let own = chart::geo_path_pts(rail).unwrap_or_default();
+                                if !matches!(body, Geo::Sweep { up: Some(_), .. }) {
+                                    if let Some(t) = rail_direction(rail, &own) {
+                                        let at = crate::token::Span { end: coord.span.end, ..base.span };
+                                        crate::frame_reads::note(crate::frame_reads::Kind::Rail, at, t);
+                                    }
+                                }
+                                return Ok(rail_frame(g, &pts, t.f(), p, tan));
                             }
                         }
                     }
@@ -2291,26 +2403,20 @@ impl<'a> Env<'a> {
                             .into())
                     }
                 };
-                let [lo, hi] = part;
-                if span.is_some() {
-                    return Err(ONE_EDGE.into());
-                }
-                if !(0.0 <= lo && lo < hi && hi <= 1.0) {
-                    return Err(format!(
-                        "`@ {lo}..{hi}` of an edge: the range goes up, inside 0..1"
-                    ));
-                }
+                let [lo, hi] = in_order(part)?;
+                let [a, b] = span.unwrap_or([0.0, 1.0]);        // a part of a part
                 return Ok(Val::Geo(Box::new(Geo::Edges {
                     child: child.clone(),
                     by: by.clone(),
                     vec: *vec,
                     other: other.clone(),
                     index: *index,
-                    span: Some(part),
+                    span: Some([a + (b - a) * lo, a + (b - a) * hi]),
                 })));
             }
             if is_range {
-                return Err(ONE_EDGE.into());
+                let Val::Vec(v) = self.eval(coord)? else { return Err(PART_OF_PATH.into()) };
+                return part_of_path(g, in_order([v[0], v[1]])?);
             }
         }
         Err(format!(
@@ -2494,9 +2600,6 @@ impl<'a> Env<'a> {
             if !ch.charted {
                 return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
             }
-            if !ch.metric {
-                return Err(relief::no_mark_here(&ch));
-            }
             let depth = self
                 .eval(depth_expr.ok_or_else(|| format!("{kind} needs depth:"))?)?
                 .as_f64()?;
@@ -2511,17 +2614,25 @@ impl<'a> Env<'a> {
             // all sharing the statement span so `finish <mark>` still paints every copy
             // — the §3.9 region law composes them. A single-anchor mark yields exactly
             // one instance, so this is the old path unchanged.
-            for m_i in mark.instances(&ch) {
-                let mg: MarkGeom = m_i.geom();
-                let fp = relief::relief_footprint(&ch, &mg, depth, kind);
+            let name = match &subject.kind {
+                ExprKind::Name(n) => n.as_str(),
+                _ => "?",
+            };
+            for (sticker, mg) in placed_marks(&ch, &mark, name, true)? {
+                // `Chart` boxes its sample/contains closures and so is not `Clone`; it is a
+                // pure function of the host Geo and of the anchor, so each record charts the
+                // SAME host again (the reference shares one object, with equal values)
+                let own = || match &sticker {
+                    Some(st) => st.chart(),
+                    None => relief::chart_host(&mark.host),
+                };
+                let mut fp = relief::relief_footprint(&own(), &mg, depth, kind);
+                fp.sticker = sticker.clone();
                 recs.push(GroupRec {
+                    name: name.to_string(),
                     kind: kind.to_string(),
                     owner: owner.clone(),
-                    // `Chart` boxes its sample/contains closures and so is not `Clone`;
-                    // it is a pure function of the host Geo, so each record re-charts
-                    // the SAME host instead (the reference shares one object — the
-                    // values are identical either way).
-                    ch: relief::chart_host(&mark.host),
+                    ch: own(),
                     mg,
                     depth,
                     fp,
@@ -2632,7 +2743,7 @@ impl<'a> Env<'a> {
 
         let mut wraps = Vec::new();
         for g in &groups {
-            if g.len() == 1 && recs[g[0]].mg.region.is_none() {
+            if g.len() == 1 && recs[g[0]].mg.region.is_none() && recs[g[0]].fp.sticker.is_none() {
                 // Solitary mark: the fast conform-grid path (`_apply_single_relief`).
                 let r = &recs[g[0]];
                 // the record's OWN statement span — `_span_of(r["st"])`, which is
@@ -2685,15 +2796,38 @@ impl<'a> Env<'a> {
         // the 2-D frame of a shared chart starts at the first mark when a region is in the
         // group, so the span below is the size of the marks and not how far they are from the
         // corner of the chart
-        let region = g.iter().any(|&i| recs[i].mg.region.is_some());
-        let (ox, oy) = if region {
+        let sticker = match m0.fp.sticker {
+            Some(_) if same_host => {
+                let of = |&i: &usize| (recs[i].name.as_str(), &recs[i].fp);
+                Some(relief::group_sticker(&g.iter().map(of).collect::<Vec<_>>())?)
+            }
+            _ => None,
+        };
+        let shared = sticker.map(|st| st.chart());
+        let region = sticker.is_some() || g.iter().any(|&i| recs[i].mg.region.is_some());
+        let (ox, oy) = if sticker.is_some() {
+            (0.0, 0.0)
+        } else if region {
             (m0.mg.u * e_guard(m0.ch.e_u), m0.mg.v * e_guard(m0.ch.e_v))
         } else {
             (0.0, 0.0)
         };
         // lift is chosen per branch; captured data differs, so box it. Borrows the
         // shared chart on the same_host branch, hence the elided lifetime.
-        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if same_host {
+        let lift: Box<dyn Fn(f64, f64, f64) -> [f64; 3] + '_> = if let Some(st) = sticker {
+            for &i in g {
+                fps2d.push(Fp2d {
+                    any: true,
+                    loops: relief::loops_on_sticker(&recs[i].fp, st),
+                    dz: recs[i].fp.dz,
+                    spans: recs[i].spans.clone(),
+                });
+            }
+            Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                let (o, nrm, _tu, _tv) = st.sample(x, y);
+                [o[0] + nrm[0] * z, o[1] + nrm[1] * z, o[2] + nrm[2] * z]
+            })
+        } else if same_host {
             let ch = &m0.ch;
             let e_u = e_guard(ch.e_u);
             let e_v = e_guard(ch.e_v);
@@ -2785,21 +2919,60 @@ impl<'a> Env<'a> {
         // curvature: sink sagitta + subdivision depth, from the shared chart.
         let (mut sag, mut subdiv, mut strip) = (0.0_f64, 0_i64, 0.0_f64);
         if same_host {
-            let ch = &m0.ch;
+            let ch = shared.as_ref().unwrap_or(&m0.ch);
             let cavg_u = crate::compile::neumaier_sum(fps2d.iter().map(|f| f.loops[0][0].0))
                 / (fps2d.len() as f64);
             let e_u = e_guard(ch.e_u);
-            if let Some(r) = relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
-            {
-                sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
-                let step = r * (std::f64::consts::TAU / 96.0);
+            let radius = if sticker.is_some() {
+                let near: Vec<(f64, f64)> =
+                    fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+                near.iter()
+                    .step_by((near.len() / 16).max(1))
+                    .flat_map(|&(x, y)| {
+                        [(0.1, 0.0), (0.0, 0.1)].map(|(i, j)| {
+                            relief::curv_radius(ch, x, y, (i * span2d, j * span2d))
+                        })
+                    })
+                    .flatten()
+                    .reduce(f64::min)
+            } else {
+                relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
+            };
+            // an edge of the section of a tube is no curvature: `off_chord` below measures it
+            let round = sticker.as_ref().map_or(0.0, |st| st.round());
+            if let Some(r) = radius.map(|r| r.max(round)) {
+                sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| relief::sticker_facet_cos(st)));
+                let per_turn = if sticker.is_some() { 48.0 } else { 96.0 };
+                let step = r * (std::f64::consts::TAU / per_turn);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
                 subdiv = raw.clamp(0, 4);
                 strip = step;
             }
         }
+        // a corner of the section of a tube stands off the flat cells of the relief: the cells
+        // get smaller until that is half of the depth, and the sink reaches past it
+        let mut off = 0.0;
+        if let (Some(st), true) = (sticker.as_ref(), strip > 0.0) {
+            let pts: Vec<(f64, f64)> =
+                fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
+            let shallow = fps2d.iter().map(|f| f.dz.abs()).fold(f64::INFINITY, f64::min);
+            loop {
+                off = st.off_chord(&pts, std::f64::consts::SQRT_2 * strip);
+                if off <= (2.0 * sag).max(0.5 * shallow) || span2d > 12.0 * strip {
+                    break;
+                }
+                strip *= 0.5;
+            }
+            if off > (2.0 * sag).max(0.9 * shallow) {
+                return Err(format!(
+                    "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go \
+                     round it. Make it at least {:.2} mm deep, or move it off the edge (§3.9)",
+                    1000.0 * off / 0.9
+                ));
+            }
+        }
         let maxdepth = fps2d.iter().map(|f| f.dz.abs()).fold(0.0_f64, f64::max);
-        let sink = 2.0 * sag
+        let sink = (2.0 * sag).max(off)
             + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
 
         let mut cuts = Vec::new();
@@ -2819,17 +2992,49 @@ impl<'a> Env<'a> {
                 let x = edge(k as f64);
                 cuts.push([(x, y0), (x, y1)]);
             }
+            if sticker.is_some() {
+                // a face with two curvatures, or with one that is not along `ŷ`: triangles
+                let (x0, x1) = (x0 - 0.01 * span2d, x1 + 0.01 * span2d);
+                let (ylo, yhi) = ends(|p| p.1);
+                for k in (ylo / strip).floor() as i64 - 1..=(yhi / strip).ceil() as i64 {
+                    let y = edge(k as f64);
+                    cuts.push([(x0, y), (x1, y)]);
+                }
+                let (first, last) = ((y0 - x1) / strip, (y1 - x0) / strip);
+                for k in first.floor() as i64..=last.ceil() as i64 {
+                    let d = k as f64 * strip;
+                    let (a, b) = ((x0.max(y0 - d), y0.max(x0 + d)), (x1.min(y1 - d), y1.min(x1 + d)));
+                    if a.0 < b.0 {
+                        cuts.push([a, b]);
+                    }
+                }
+                let known = std::cell::RefCell::new(std::collections::HashMap::new());
+                let node = move |i: f64, j: f64, z: f64| -> [f64; 3] {
+                    let key = (i as i64, j as i64, z.to_bits());
+                    *known.borrow_mut().entry(key).or_insert_with(|| lift(edge(i), edge(j), z))
+                };
+                Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
+                    let (fx, fy) = (x / strip - relief::STRIP_PHASE, y / strip - relief::STRIP_PHASE);
+                    let (i, j) = (fx.floor(), fy.floor());
+                    let (t, s) = (fx - i, fy - j);
+                    let (a, c) = (node(i, j, z), node(i + 1.0, j + 1.0, z));
+                    let b = if t >= s { node(i + 1.0, j, z) } else { node(i, j + 1.0, z) };
+                    let (hi, lo) = (t.max(s), t.min(s));
+                    std::array::from_fn(|q| a[q] * (1.0 - hi) + b[q] * (hi - lo) + c[q] * lo)
+                })
+            } else {
             Box::new(move |x: f64, y: f64, z: f64| -> [f64; 3] {
                 let k = (x / strip - relief::STRIP_PHASE).floor();
                 let t = x / strip - relief::STRIP_PHASE - k;
                 let (a, b) = (lift(edge(k), y, z), lift(edge(k + 1.0), y, z));
                 std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
             })
+            }
         } else {
             lift
         };
         let cuts = region.then_some(&cuts[..]);
-        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv, cuts);
+        let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv, cuts, sticker.is_some());
 
         let mut wraps = Vec::new();
         for (proto, op) in [(raised, "union"), (cut, "diff")] {
@@ -2872,6 +3077,107 @@ impl<'a> Env<'a> {
             });
         }
         Ok(wraps)
+    }
+
+    /// The sweep of a point is a path: the smooth curve through its places on the rail
+    /// (`evaluator.py::_sweep_point`).
+    fn sweep_point(
+        &mut self,
+        named: &[(String, Expr)],
+        p: [f64; 3],
+        rail: &Geo,
+        pts: &[[f64; 3]],
+        up: Option<[f64; 3]>,
+    ) -> Result<Val, String> {
+        let fr = sweep_law::fractions(pts);
+        let mut law = self.sweep_law(named, pts, 4.0 * sweep_law::TURN, true)?;
+        if law.is_empty() {
+            law = vec![[0.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]];
+        }
+        let rows = sweep_law::merge(&law, &fr);
+        let poses = sweep_law::poses(&rows, &fr, &chart::rail_frames(Some(rail), pts, up));
+        let ctrl: Vec<[f64; 3]> = rows
+            .iter()
+            .zip(&poses)
+            .map(|((r, _), f)| sweep_law::ring(r, f, &[[p[0], p[1]]])[0])
+            .collect();
+        Ok(catmull_path(&ctrl))
+    }
+
+    /// The `up:` of a sweep. One along the rail at some point has no answer there
+    /// (`evaluator.py::_sweep_up`).
+    fn sweep_up(
+        &mut self,
+        named: &[(String, Expr)],
+        (pts, ends): (&[[f64; 3]], crate::frame_law::Ends),
+        span: crate::token::Span,
+    ) -> Result<Option<[f64; 3]>, String> {
+        let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
+        let up = self.eval(up)?.v3()?;
+        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep", ends) {
+            return Err(why);
+        }
+        crate::frame_reads::note_stated("sweep", span, pts, up);
+        Ok(Some(up))
+    }
+
+    /// The table of `scale:` and `twist:` (`sweep_law::table`), empty with neither.
+    fn sweep_law(
+        &mut self,
+        named: &[(String, Expr)],
+        pts: &[[f64; 3]],
+        turn: f64,
+        point: bool,
+    ) -> Result<Vec<sweep_law::Row>, String> {
+        let get = |name: &str| named.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+        let (scale, twist) = (get("scale"), get("twist"));
+        if scale.is_none() && twist.is_none() {
+            return Ok(Vec::new());
+        }
+        let (scale, twist) = (self.rail_fn(scale)?, self.rail_fn(twist)?);
+        let mut f = |s: f64| -> Result<[f64; 3], String> {
+            let k = match self.law_value(&scale, s)? {
+                None => [1.0, 1.0],
+                Some(Val::Num(n)) => [n.f(), n.f()],
+                Some(Val::Vec(v)) if v.len() == 2 => [v[0], v[1]],
+                _ => return Err(RAIL_FN_SORT.into()),
+            };
+            match self.law_value(&twist, s)? {
+                None => Ok([k[0], k[1], 0.0]),
+                Some(Val::Num(n)) => Ok([k[0], k[1], n.f()]),
+                _ => Err(RAIL_FN_SORT.into()),
+            }
+        };
+        sweep_law::table(&mut f, &sweep_law::fractions(pts), turn, point)
+    }
+
+    /// The function of the position on the rail that an argument denotes: a closure, an `Ease`, or
+    /// a constant.
+    fn rail_fn<'e>(&mut self, e: Option<&'e Expr>) -> Result<RailFn<'e>, String> {
+        Ok(match e {
+            None => RailFn::None,
+            Some(Expr { kind: ExprKind::Closure { params, body }, .. }) if !params.is_empty() => {
+                RailFn::Closure(&params[0].0, body)
+            }
+            Some(e) => match ease::eval_ease(e, self, 0) {
+                Some(ease) => RailFn::Ease(ease),
+                None => RailFn::Value(self.eval(e)?),
+            },
+        })
+    }
+
+    fn law_value(&mut self, f: &RailFn, s: f64) -> Result<Option<Val>, String> {
+        Ok(match f {
+            RailFn::None => None,
+            RailFn::Value(v) => Some(v.clone()),
+            RailFn::Ease(e) => Some(Val::Num(Num::from(e(s)))),
+            RailFn::Closure(name, body) => {
+                self.push_local(name, Val::Num(Num::from(s)));
+                let v = self.eval_block(body);
+                self.pop_local();
+                Some(v?)
+            }
+        })
     }
 
     /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
@@ -2931,11 +3237,36 @@ impl<'a> Env<'a> {
         if word == "along" {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
-                    let profile = self.parg(pos, named, 0, "profile")?.geo()?;
+                    let profile = self.parg(pos, named, 0, "profile")?;
                     let rail = self.rail_value(arg, "sweep")?;
+                    if matches!(rail, Geo::Edges { .. }) && named.iter().any(|(k, _)| k != "profile") {
+                        return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` \
+                                    and no `up:`; sweep along one path"
+                            .into());
+                    }
+                    let on = chart::geo_path_pts(&rail).unwrap_or_default();
+                    let [start, end] = chart::rail_ends(Some(&rail), &on);
+                    let up = self.sweep_up(named, (&on, [start, end]), head.span)?;
+                    let round = matches!(&profile, Val::Geo(g) if is_round(g));
+                    if up.is_none() && !round {
+                        if let Some(t) = rail_direction(&rail, &on) {
+                            crate::frame_reads::note_along(crate::frame_reads::Kind::Sweep, head.span, t, &on);
+                        }
+                    }
+                    if let Val::Vec(_) | Val::Frame { .. } = &profile {
+                        return self.sweep_point(named, profile.v3()?, &rail, &on, up);
+                    }
+                    let mut law = self.sweep_law(named, &on, sweep_law::TURN, false)?;
+                    if sweep_law::is_plain(&law) {
+                        law.clear();
+                    }
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
-                        profile: Some(Box::new(profile)),
+                        profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
+                        law,
+                        up,
+                        start,
+                        end,
                     })));
                 }
             }
@@ -3711,7 +4042,7 @@ impl<'a> Env<'a> {
         if !ch.charted {
             return Err(format!("E-CAP: cannot mark this face — {}", ch.reason));
         }
-        if !ch.metric {
+        if !ch.metric && chart::Sticker::new(&ch, 0.5, 0.5).is_none() {
             return Err(relief::no_mark_here(&ch));
         }
         let mut skips = Vec::new();
@@ -4597,7 +4928,8 @@ impl<'a> Env<'a> {
                 // `+0.0`. Spell both matrices out and multiply, in this order.
                 let src = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
                 let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
-                Ok(apply_mat(subj, mat))
+                // it puts a finished solid into a frame, so the grain goes along (AF-492)
+                Ok(apply_mat_place(subj, mat, true))
             }
             other => Err(format!("unsupported transform '{other}'")),
         }
@@ -4622,8 +4954,15 @@ impl<'a> Env<'a> {
             let m = self.eval(m)?;
             return tex_op("mix", vec![tex_arg(first)?, tex_arg(b)?, tex_arg(m)?]);
         }
-        // a number or a tuple is one value, not a field (FIELD FIRST, DECISIONS
+        // the map of a number is a number. A tuple is one value, not a field (FIELD FIRST, DECISIONS
         // 2026-10-21): the checker's E-SORT, at evaluation (`_tex_fn`)
+        if let (Val::Num(x), [lo, hi]) = (&first, rest) {
+            let (lo, hi) = (self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?);
+            if h == "smoothstep" && lo.f() == hi.f() {
+                return Err("smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into());
+            }
+            return Ok(Val::Num(x.mapped(h, &lo, &hi)));
+        }
         if matches!(first, Val::Num(_) | Val::Vec(_)) {
             return Err(format!("E-SORT: the field of {h} must be a texture"));
         }
@@ -4930,19 +5269,7 @@ impl<'a> Env<'a> {
                 for it in items {
                     ctrl.push(self.eval(it)?.v3()?);
                 }
-                let pts: Vec<Value> = crate::pathmath::catmull_rom(&ctrl, 10)
-                    .into_iter()
-                    .map(|q| json!([q[0], q[1], q[2]]))
-                    .collect();
-                let pieces = crate::pathmath::catmull_pieces(&ctrl)
-                    .into_iter()
-                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
-                    .collect();
-                Ok(Val::Geo(Box::new(Geo::Path {
-                    pts: json!(pts),
-                    pieces,
-                    seg: None,
-                })))
+                Ok(catmull_path(&ctrl))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
             // `evaluator.py:1540`). Bare: the 3 points verbatim. With `fillet:`:
@@ -5174,6 +5501,36 @@ impl<'a> Env<'a> {
                     thickness: t,
                 })))
             }
+            // `bend(x, along: path, up: v?)` (`evaluator.py::_call_bend`)
+            "bend" => {
+                let child = self.eval(arg(pos, 0, "bend")?)?.geo()?;
+                let (_, along) =
+                    named.iter().find(|(k, _)| k == "along").ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let rail = self.eval(along)?.geo()?;
+                let on = match &rail {
+                    Geo::Edges { .. } => None,
+                    rail => chart::geo_path_pts(rail),
+                }
+                .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let path = curve::baked_pieces(chart::geo_path_pieces(&rail), &on)
+                    .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let up = match named.iter().find(|(k, _)| k == "up") {
+                    Some((_, up)) => Some(self.eval(up)?.v3()?),
+                    None => None,
+                };
+                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend", chart::rail_ends(Some(&rail), &on))) {
+                    return Err(why);
+                }
+                match (up, rail_direction(&rail, &on)) {
+                    (Some(up), _) => crate::frame_reads::note_stated("bend", span, &on, up),
+                    (None, Some(t)) => {
+                        crate::frame_reads::note_along(crate::frame_reads::Kind::Bend, span, t, &on);
+                    }
+                    (None, None) => {}
+                }
+                let at = 0.5 * crate::bend::length(&path);
+                Ok(Val::Geo(Box::new(Geo::Bend { child: Some(Box::new(child)), path, at, up })))
+            }
             // `bridge(a, b)` (`_call_bridge`, evaluator.py:2206) — a zero-DOF
             // auto-face loft between two built SOLIDS: no profiles, no args beyond
             // the two solids. The face pick + skin live in the realizer.
@@ -5288,6 +5645,11 @@ impl<'a> Env<'a> {
             }
             // `path(<axis>)` (`_call_path`): the line of an axis as a path to travel along,
             // from `pivot - dir/2` to `pivot + dir/2`. A segment is a path already.
+            // `length(<path>)`: the exact arc length (op-sem §3.7.1), an INEXACT number
+            "length" => {
+                let at = self.eval(arg(pos, 0, "length")?)?.geo()?;
+                Ok(Val::Num(Num::from(crate::edges::path_or_edge_length(&at)?)))
+            }
             "path" => match self.eval(arg(pos, 0, "path")?)? {
                 Val::Axis { origin: o, dir: d } => Ok(segment_val(
                     std::array::from_fn(|k| o[k] - d[k] / 2.0),
@@ -5567,6 +5929,10 @@ impl<'a> Env<'a> {
                     Some(e) => Some(self.eval(e)?.v3x()?),
                     None => None,
                 };
+                if up.is_none() {
+                    let t = crate::frame_law::unit([normal[0].f(), normal[1].f(), normal[2].f()]);
+                    crate::frame_reads::note(crate::frame_reads::Kind::Frame, span, t);
+                }
                 make_frame_num(&origin, &normal, up.as_ref())
             }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
@@ -5892,11 +6258,11 @@ impl<'a> Env<'a> {
             items.push(Geo::Path { pts: json!(loose), pieces: Vec::new(), seg: None });
         }
         let geo = Geo::Hull { items };
-        match crate::hull::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
-            Some(0 | 1) => return Err(crate::hull::NO_AREA.into()),
-            Some(2) if !flat => return Err(crate::hull::FLAT_SOLID.into()),
-            Some(3) if flat => return Err(crate::hull::NOT_FLAT.into()),
-            None if flat => return Err(crate::hull::NOT_SEEN.into()),
+        match crate::hull_points::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
+            Some(0 | 1) => return Err(crate::hull_points::NO_AREA.into()),
+            Some(2) if !flat => return Err(crate::hull_points::FLAT_SOLID.into()),
+            Some(3) if flat => return Err(crate::hull_points::NOT_FLAT.into()),
+            None if flat => return Err(crate::hull_points::NOT_SEEN.into()),
             _ => {}
         }
         Ok(Val::Geo(Box::new(geo)))
@@ -5930,7 +6296,7 @@ impl<'a> Env<'a> {
             Val::Geo(g) => {
                 let from = items.len();
                 Self::flatten_geo(*g, items);
-                if items[from..].iter().any(|g| !crate::hull::has_points(g)) {
+                if items[from..].iter().any(|g| !crate::hull_points::has_points(g)) {
                     return Err(HULL_OPERAND.into());
                 }
             }
@@ -6811,6 +7177,30 @@ fn refuse_list_beside(head: &str, pos: &[Expr]) -> Result<(), String> {
     Ok(())
 }
 
+/// `scale:` or `twist:` of a `sweep` ([`Env::rail_fn`]).
+enum RailFn<'e> {
+    None,
+    Value(Val),
+    Ease(crate::easing::Ease),
+    Closure(&'e str, &'e crate::ast::Block),
+}
+
+const RAIL_FN_SORT: &str = "E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, \
+                            and `twist:` gives one angle";
+
+/// The smooth curve through the points `ctrl`.
+fn catmull_path(ctrl: &[[f64; 3]]) -> Val {
+    let pts: Vec<Value> = crate::pathmath::catmull_rom(ctrl, 10)
+        .into_iter()
+        .map(|q| json!([q[0], q[1], q[2]]))
+        .collect();
+    let pieces = crate::pathmath::catmull_pieces(ctrl)
+        .into_iter()
+        .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
+        .collect();
+    Val::Geo(Box::new(Geo::Path { pts: json!(pts), pieces, seg: None }))
+}
+
 /// Positional argument `i` of a call of `head`, or an error when the call does
 /// not have it.
 fn arg<'e>(pos: &'e [Expr], i: usize, head: &str) -> Result<&'e Expr, String> {
@@ -6938,6 +7328,50 @@ fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
     make_frame_val_up(origin, normal, None).expect("default reference axis is never degenerate")
 }
 
+/// The direction in which a sweep along `rail` starts.
+pub(crate) fn rail_direction(rail: &Geo, pts: &[[f64; 3]]) -> Option<[f64; 3]> {
+    curve::path_sample_at(chart::geo_path_pieces(rail), 0.0)
+        .or_else(|| crate::pathmath::sample_polyline(pts, 0.0))
+        .map(|p| crate::frame_law::rail_start(pts, p.1))
+}
+
+/// Is `profile` a disc or a ring about its origin? A turn of it is the same form.
+fn is_round(profile: &Geo) -> bool {
+    match profile {
+        Geo::Prim { kind, .. } => matches!(kind.as_str(), "disc" | "annulus"),
+        Geo::Path { pieces, .. } => matches!(&pieces[..], [crate::geo::Piece::Arc { center: c, a0, a1, .. }]
+            if c[0] == 0.0 && c[1] == 0.0 && (a1 - a0).abs() >= std::f64::consts::TAU - 1e-9),
+        _ => false,
+    }
+}
+
+/// `rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent as its Z.
+/// A swept solid that was posed carries the frame of its own rail with it
+/// (`evaluator.py::_rail_frame`).
+fn rail_frame(base: &Geo, pts: &[[f64; 3]], s: f64, origin: [f64; 3], normal: [f64; 3]) -> Val {
+    let (body, mat) = chart::peel_xf(base);
+    let swept = matches!(body, Geo::Sweep { .. });
+    let up = if let Geo::Sweep { up, .. } = body { *up } else { None };
+    let own = if swept { chart::geo_path_pts(body) } else { None };
+    let (body, own) = own.as_ref().map_or((base, pts), |own| (body, &own[..]));
+    let tangent = curve::path_sample_at(chart::geo_path_pieces(body), s)
+        .or_else(|| crate::pathmath::sample_polyline(own, s))
+        .map_or(normal, |p| p.1);
+    let (x, y) = if let Some(f) = up.and_then(|up| crate::frame_law::axes_up(tangent, up)) {
+        f
+    } else if own.len() < 3 {
+        crate::frame_law::axes(tangent)
+    } else {
+        let frames = chart::rail_frames(Some(body), own, None);
+        crate::frame_law::frame_at(own, &frames, s, tangent)
+    };
+    if !swept {
+        return Val::Frame { origin, normal, up: y, right: x, x: None };
+    }
+    let right = crate::frame_law::posed(mat.xform_dir(x, crate::mat4::DirLaw::Vector), normal);
+    Val::Frame { origin, normal, up: fcross3(normal, right), right, x: None }
+}
+
 /// `_make_frame` with an EXPLICIT `up:` — the authored rest-roll form. An `up`
 /// parallel to the normal yields a zero in-plane basis, which the reference rejects
 /// loudly rather than silently emitting a degenerate frame.
@@ -6947,13 +7381,12 @@ fn make_frame_val_up(
     up: Option<[f64; 3]>,
 ) -> Result<Val, String> {
     let n = fnorm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = fcross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+    let Some(up) = up else {
+        let (right, up) = crate::frame_law::axes(n);
+        return Ok(Val::Frame { origin, normal: n, up, right, x: None });
+    };
+    let c = fcross3(up, n);
+    if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
         return Err(
             "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate. \
              Pick an `up` transverse to the normal (it sets the port's rest roll)"
@@ -7250,7 +7683,7 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 }
 
 /// `apply_mat` with the placement mark (R18): `place` is true for a stamper copy,
-/// an `attach` seat or an instance pose, false for a modelling pipe.
+/// an `attach` seat, an `align` or an instance pose, false for a modelling pipe.
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         // a segment is its two ends, so it rides the transform end by end, as the
@@ -7304,6 +7737,25 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
         },
         // `apply_transform` refuses a number and a vector before it gets here
         other => other,
+    }
+}
+
+/// The scope of a shape body, from the imports of its file.
+pub(crate) trait BodyScope {
+    /// The environment of a shape body: its file's bindings and `fn`s, and the file
+    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
+    /// so `alias.member` reads the module's own binding.
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
+}
+
+impl BodyScope for crate::modules::Imports {
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
+        let mut env = Env::from_body_with_params(body, binding);
+        env.add_file_lets(program);
+        for (alias, m) in self.all() {
+            env.add_import(alias, m);
+        }
+        env
     }
 }
 

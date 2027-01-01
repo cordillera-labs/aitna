@@ -391,7 +391,7 @@
     "hang_loop": {
       "slots": [
         {
-          "area": 0.00984497206,
+          "area": 0.00984497194,
           "area_fraction": 1.0,
           "name": "gold_trim",
           "pbr": {
@@ -411,7 +411,7 @@
           }
         }
       ],
-      "total_area": 0.00984497206
+      "total_area": 0.00984497194
     }
   },
   "shape": "nautilus_ornament"

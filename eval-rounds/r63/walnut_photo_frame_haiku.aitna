@@ -1,0 +1,39 @@
+import std "materials" as mat
+
+walnut_photo_frame = shape {
+  let picture_width: Distance = 0.3
+  let picture_height: Distance = 0.2
+  let strip_width: Distance = 0.035
+  let frame_depth: Distance = 0.02
+  let card_gap_from_back: Distance = 0.004
+  let card_thickness: Distance = 0.002
+
+  # Half sizes of the picture opening (inner edge) and of the outside of the frame.
+  let inner_half_width: Distance = picture_width / 2
+  let inner_half_height: Distance = picture_height / 2
+  let outer_half_width: Distance = inner_half_width + strip_width
+  let outer_half_height: Distance = inner_half_height + strip_width
+
+  let card_white: Material = material(base_colour: (0.9, 0.9, 0.9), roughness: 0.9)
+
+  # Each strip is a trapezoid in the XY plane. Its ends are 45-degree mitres.
+  let top_profile: Surface = polygon([(-outer_half_width, outer_half_height), (outer_half_width, outer_half_height), (inner_half_width, inner_half_height), (-inner_half_width, inner_half_height)])
+  let bottom_profile: Surface = polygon([(-outer_half_width, -outer_half_height), (outer_half_width, -outer_half_height), (inner_half_width, -inner_half_height), (-inner_half_width, -inner_half_height)])
+  let left_profile: Surface = polygon([(-outer_half_width, outer_half_height), (-inner_half_width, inner_half_height), (-inner_half_width, -inner_half_height), (-outer_half_width, -outer_half_height)])
+  let right_profile: Surface = polygon([(outer_half_width, outer_half_height), (outer_half_width, -outer_half_height), (inner_half_width, -inner_half_height), (inner_half_width, inner_half_height)])
+
+  # The profiles lie in XY and extrude along +Z. rotx(0.25◌) stands them up: Y goes to Z, and the front goes to -Y.
+  part top_rail = top_profile |> extrude(height: frame_depth) |> rotx(0.25◌)
+  part bottom_rail = bottom_profile |> extrude(height: frame_depth) |> rotx(0.25◌)
+  part left_stile = left_profile |> extrude(height: frame_depth) |> rotx(0.25◌)
+  part right_stile = right_profile |> extrude(height: frame_depth) |> rotx(0.25◌)
+
+  # The card sits inside the opening, 4 mm forward of the back of the frame.
+  part card = box((-inner_half_width, -(card_gap_from_back + card_thickness), -inner_half_height), (inner_half_width, -card_gap_from_back, inner_half_height))
+
+  finish top_rail with: mat.walnut
+  finish bottom_rail with: mat.walnut
+  finish left_stile with: mat.walnut
+  finish right_stile with: mat.walnut
+  finish card with: card_white
+}

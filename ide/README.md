@@ -410,6 +410,24 @@ The key is in memory only. The browser stores it only when the visitor selects
 "remember this key". A key goes only to the provider that it came with. No share
 link and no export holds it.
 
+**The line over the text box says what the agent does now**, with the time of the request and the stop button: it
+waits for the model, it thinks, it writes, or a tool works (`src/agent/status.js`). The answer comes as a stream
+(`src/agent/stream.js`), and that is how the page knows the difference. The button of the chat shows the same state
+when the chat is closed, and it counts the answers that nobody read. A message that comes while one reads further
+up does not move the chat. When a provider is busy, the page tries again two times. Then it says what happened in
+plain words, with a button for a new try (`src/agent/trouble.js`).
+
+**An answer can be too long.** The limit of one answer is 16,000 tokens, and it includes the thinking. When a model
+reaches it, the turn goes on by itself with less thinking, two times. Then the chat says whose limit it was.
+
+**The chats stay in the browser** (`src/agent/chats.js`). A chat belongs to one design, because the
+agent can read and change only the open one. When a design opens, its last chat opens too, and an agent at work on
+another design stops. "new" starts one more chat for the design, and "chats" has the list. A chat opens again with its
+design and with the whole history of the model. A change of the
+model does not end a chat. Another model of the same provider reads the same history. A model of another provider
+gets the chat as text, because the two kinds of history differ. The menu (on a desktop: the settings) writes one
+chat or all of them as a Markdown file. No key is in a chat or in the file.
+
 **A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
 each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
 change starts from. When the text changed since then, the editor writes nothing. The answer holds the
@@ -441,7 +459,7 @@ agents, the variation sheet and the pictures of the history together.
 **The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
 goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
 the address bar, and exchanges the code for a key. It saves the designs before it
-leaves, and opens the same design again. The chat starts again. The form asks for a
+leaves, and opens the same design and the same chat again. The form asks for a
 spending limit on the key, and OpenRouter shows it to the visitor, who can change
 it. **disconnect** erases the key from the browser. The key stays valid at
 OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or
@@ -581,6 +599,20 @@ its channels, its variants, its joints. A model with none of them has no card. T
 The first view of a design holds the whole model in the part of the viewport that no control covers
 (`src/view/free-area.js`). When a panel opens or closes, the view does the same again, until the person moves the
 camera. After that it stays where the person put it, also when another design opens.
+
+## The layout on a phone
+
+Below 700 px the editor is the model with a drawer (`src/phone/phone.css`). The drawer is `#editor-pane`:
+`src/phone/drawer.js` gives it the height closed, half or full, and its tabs are Agent, Parts, Sliders,
+Motion and History. `placeControls` in `main.js` moves `#controls` into the tab Motion and the chat into the
+tab Agent. A dot on the tab Agent says that the agent works.
+
+A tap on a part marks it in the model and opens its properties (`showPart` in `main.js`,
+`src/phone/part-view.js`): the size, the material, the joint that moves it, the part that carries it, and the
+sliders that its declaration names. The tools for move, rotate, scale and paint are there, and not over the
+model. The code opens from the menu or from "Show the code".
+
+Each target for a finger is at least 40 px, and `test/browser/phone-and-export.test.mjs` holds this.
 
 ## The direct viewport
 

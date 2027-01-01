@@ -25,16 +25,22 @@
 
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
+mod advisory;
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
+mod arrange;
 pub mod atlas;
 pub mod ast;
+pub mod bend;
+/// The exact box of a `bend`.
+pub mod bent_extent;
 pub mod bevel;
 pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
+mod clock;
 pub mod compile;
 pub mod csg;
 mod csg_store;
@@ -65,17 +71,18 @@ pub mod exact_real;
 /// The number of the exact value layer (`W-ZFIGHT` Part 2): an exact value
 /// with its lowering, or an INEXACT f64.
 pub mod exactnum;
-/// The finish manifest, resolved onto realized meshes — material slots, their
-/// PBR records, and the slot each triangle carries.
 /// The exact extent of a boolean of solids on one axis.
 pub mod columns;
 /// The exact box of a shape: `bounds(s)`.
 pub mod extent;
+/// The finish manifest, resolved onto realized meshes — material slots, their
+/// PBR records, and the slot each triangle carries.
 pub mod finish;
 pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
 pub mod fn_defaults;
 pub mod fn_memo;
+mod fold;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
@@ -83,6 +90,7 @@ pub mod hash;
 /// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
 /// test of `I-CARRY`.
 pub mod hull;
+mod hull_points;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
@@ -112,7 +120,9 @@ pub mod outlines;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;
+mod normal_field;
 pub mod pathmath;
+mod pick_rows;
 /// A `param` that picks a named thing.
 pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
@@ -130,9 +140,8 @@ pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod raster_budget;
 pub mod realize;
-/// The frames along the rail of a sweep.
-pub mod rail_frames;
 mod param_domain;
+mod param_fault;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
@@ -162,6 +171,9 @@ pub mod solidify;
 mod symmetry;
 pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
+pub mod sweep_law;
+pub mod frame_law;
+pub mod frame_reads;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
@@ -170,13 +182,16 @@ pub mod texbake;
 pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
+pub mod texture_sizes;
 /// Stage timings of the build pipeline: the one definition of each stage that
 /// the CLI `--timings` record and the wasm `timings` envelope field read.
 pub mod timings;
 pub mod token;
+mod tree;
 pub mod types;
 pub mod units;
-pub mod vecnorm;
+mod tube;
+pub use aitna_measure::norm as vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};
