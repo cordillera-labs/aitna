@@ -7503,6 +7503,25 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     }
 }
 
+/// The scope of a shape body, from the imports of its file.
+pub(crate) trait BodyScope {
+    /// The environment of a shape body: its file's bindings and `fn`s, and the file
+    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
+    /// so `alias.member` reads the module's own binding.
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
+}
+
+impl BodyScope for crate::modules::Imports {
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
+        let mut env = Env::from_body_with_params(body, binding);
+        env.add_file_lets(program);
+        for (alias, m) in self.all() {
+            env.add_import(alias, m);
+        }
+        env
+    }
+}
+
 #[cfg(test)]
 mod fold_tests {
     //! `_revolve_or_fold` parity — the fold branch is exercised by NO golden (every

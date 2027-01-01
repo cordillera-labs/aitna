@@ -17,7 +17,7 @@ use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{FromPrimitive, One, Signed, ToPrimitive, Zero};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -1318,6 +1318,19 @@ impl Num {
             None => json!(self.f),
         }
     }
+}
+
+/// The value-layer parameter binding of a compile: each value an exact
+/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
+/// INEXACT; a rational STRING crosses it exact (ruling Q9,
+/// [`param_value`]).
+pub type Params = BTreeMap<String, Num>;
+
+/// [`crate::compile::params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
+    map.iter()
+        .map(|(k, v)| Ok((k.clone(), param_value(v).map_err(|e| format!("{k}: {e}"))?)))
+        .collect()
 }
 
 /// A `param_values` entry as the API receives it (ruling Q9): a rational

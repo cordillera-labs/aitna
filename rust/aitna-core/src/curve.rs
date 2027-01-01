@@ -22,7 +22,7 @@
 //! the fractions change, so [`exact_read`] puts the matrix INTO the pieces first:
 //! every kind is closed under an affine map.
 
-use crate::geo::Piece;
+use crate::geo::{Curve, Geo, Piece};
 use aitna_measure::curve as measure;
 pub(crate) use aitna_measure::curve::gl5;
 use crate::mat4::{DirLaw, Mat4, Vec3};
@@ -676,6 +676,31 @@ pub fn path_linear_range(got: Option<(Vec<Piece>, Mat4)>, n: Vec3) -> Option<(f6
     match (lo, hi) {
         (Some(l), Some(h)) => Some((l, h)),
         _ => None,
+    }
+}
+
+impl Geo {
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
     }
 }
 

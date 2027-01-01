@@ -5,7 +5,7 @@
 
 use crate::detail;
 use crate::mat4::{Mat4, Vec3};
-use crate::shade::NormalField;
+use crate::normal_field::NormalField;
 
 /// A triangle mesh in one space: flat positions plus triangle index triples,
 /// with an optional per-triangle PROVENANCE id.

@@ -9,10 +9,10 @@
 layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
 layer syntax: ast checker depth easing fold level lexer outline parser probe signatures signcall suppress tree units vocab
 layer numbers: exactnum mat4 tape wire6
-layer form: arrange curve detail exact2d frame_law geo geom pathmath rigmath shape_motion
+layer form: arrange curve detail exact2d frame_law geo geom normal_field pathmath rigmath shape_motion
 layer mesh: bevel bridge csg csg_store hull mass mesh region sdf select shade solidify sweep_law
 layer surface: chart edges hull_points loft outline2 relief seat
-layer language: advisory anim clock compile dof_range dof_reach eval fn_defaults fn_memo frame_reads instance_records ir modules param_domain part_motion picks relations seat_tangent seeds sem symmetry texdecode
+layer language: advisory anim clock compile dof_range dof_reach eval fn_defaults fn_memo frame_reads instance_records ir modules param_domain part_motion pick_rows picks relations seat_tangent seeds sem symmetry texdecode
 layer picture: atlas decal finish pieces profile raster_budget realize shader texbake texeval texture_sizes
 layer tools: edit ide link measure review rewrite synthesize
 
@@ -27,14 +27,11 @@ atlas -> texbake           # the kernels of the patterns and the raster type: th
 chart -> loft              # the section of a rounded loft: `chart` reads its corners
 csg -> csg_store           # the store of results keeps the operands, and the boolean asks it
 exactnum -> tape           # an operation on a traced number writes on the tape
-geo -> curve               # `sample_pieces`: a node of the geometry gives its points
-mesh -> shade              # `NormalField`: a mesh carries the rule of its normals
 compile -> anim            # the compile reads the clocks and the clips of a shape
 compile -> dof_range       # the range of a joint formula
 compile -> eval            # the main call: the compile evaluates the body of a shape
 compile -> param_domain    # the domain of a param is checked in the compile
 fn_memo -> eval            # `Val` and `FnDecl`: the memo keeps values, so they need a module of their own
-modules -> picks           # `FilePicks`: the picks of an imported file
-picks -> compile           # `Params` and the value of an option: they belong in `param_domain` or below
+picks -> eval              # the option of a param is an expression, and its value comes from the evaluator
 picks -> fn_defaults       # a pick in the default of a `fn` param
 sem -> param_domain        # the text and the faults of a domain
