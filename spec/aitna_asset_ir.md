@@ -197,8 +197,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     An 8.x reader draws the first as a rectangle, and the others flat.
   - **The order of `(u, v)` on a swept tube and on a ribbon.** `u` goes round or across the profile and `v` along the
     rail (op-sem §3.8). The nodes do not change, and the wire has the placed frames, so a reader has nothing to do. An
-    older SOURCE puts its copies and seats in another place, with no message: exchange the two numbers of `@`, `at:` and
-    `spread:` there, and write `grid(rows: n, cols: 1, …)` for a `linear` along the rail.
+    older SOURCE puts its copies and seats in another place, turned by a quarter, with no message: exchange the two numbers of
+    `@`, `at:` and `spread:` there, exchange the X and the Y of the copy, and write `grid(rows: n, cols: 1, …)` for a `linear` along the rail.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
     that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not

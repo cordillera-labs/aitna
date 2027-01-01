@@ -6877,3 +6877,37 @@ mini = shape {{
         std::fs::remove_dir_all(path).unwrap();
     }
 }
+
+#[cfg(test)]
+mod dropped_finish {
+    #[test]
+    fn the_note_names_the_part_the_reason_and_each_finish_of_it() {
+        let src =
+            "t = shape {\n  part ring = cube(1)\n  part top = cube(1)\n  finish ring with: a\n  \
+                   finish top with: a\n  finish (tubular on ring) with: a\n}\n";
+        let prog = aitna_core::parse(src).expect("the program parses");
+        let Some(aitna_core::ast::StmtKind::Shape { body, .. }) = prog.last().map(|s| &s.kind)
+        else {
+            panic!("one shape")
+        };
+        let note = super::dropped_finish_note(
+            "ring__0",
+            "no reason",
+            body,
+            src,
+            &crate::LineIndex::new(src),
+        );
+        assert_eq!(note["code"], "W-FINISH-DROPPED");
+        assert_eq!(note["parts"], serde_json::json!(["ring__0"]));
+        assert!(note["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("`ring__0`") && m.contains("no reason")));
+        let lines: Vec<_> = note["spans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["line"].as_u64())
+            .collect();
+        assert_eq!(lines, [Some(4), Some(6)]);
+    }
+}

@@ -2916,14 +2916,16 @@ impl<'a> Env<'a> {
             } else {
                 relief::curv_radius(ch, (cavg_u + ox) / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             };
-            // an edge of the section of a tube is no curvature: `off_chord` below measures it
+            // an edge of the section of a tube is no curvature: `off_chord` below measures it. And next
+            // to an edge a flat side is no large curve
             let round = sticker.as_ref().map_or(0.0, |st| st.round());
-            let bent = |st: &chart::Sticker| {
+            let edge = sticker.as_ref().is_some_and(|st| {
                 let pts: Vec<_> = fps2d.iter().flat_map(|f| f.loops.iter().flatten()).copied().collect();
                 st.is_tube() && st.off_chord(&pts, 0.25 * span2d) > 1e-6 * span2d
-            };
-            let radius = radius.or_else(|| sticker.as_ref().is_some_and(|st| bent(st)).then_some(0.0));
-            if let Some(r) = radius.map(|r| r.max(round)) {
+            });
+            let most = sticker.as_ref().filter(|_| edge).map_or(f64::INFINITY, |st| st.most_round());
+            let radius = radius.or(edge.then_some(0.0));
+            if let Some(r) = radius.map(|r| r.max(round).min(most)) {
                 sag = r * (1.0 - sticker.as_ref().map_or_else(relief::facet_cos, |st| relief::sticker_facet_cos(st)));
                 if let Some(l) = sticker.as_ref().and_then(|st| st.size()) {
                     // a side that hardly bends: no facet is longer than the body
@@ -2952,7 +2954,7 @@ impl<'a> Env<'a> {
             }
             if off > (2.0 * sag).max(0.9 * shallow) {
                 return Err(format!(
-                    "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go \
+                    "E-CAP: a relief lies over a sharp edge of this body, and it is not deep enough to go \
                      round it. Make it at least {:.2} mm deep, or move it off the edge (§3.9)",
                     1000.0 * off / 0.9
                 ));

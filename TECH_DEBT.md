@@ -1569,13 +1569,11 @@ one. None is a silent gap.
   over the host's through a Mix Shader on a COPY of the host's node tree. glTF
   core has no shader graph, so the port would have to bake the composite to an
   image. 8 corpus files.
-* **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
-  by distance to the rail centreline. 2 corpus finishes.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
 
-**Exit:** the decal and the tubular selector are ordinary port work. The array
+**Exit:** the decal is ordinary port work. The array
 cycle left this list with AF-143: `Mesh::copies` records the triangles of each copy.
 
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)

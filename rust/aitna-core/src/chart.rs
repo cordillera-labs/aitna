@@ -620,6 +620,11 @@ impl Sticker {
         }
     }
 
+    /// On a tube, 1.5 times the radius of a round section of the same length.
+    pub fn most_round(&self) -> f64 {
+        1.5 * self.reach / std::f64::consts::PI
+    }
+
     /// On a tube, the larger of its length and the way round.
     pub fn size(&self) -> Option<f64> {
         let (s, w) = match &self.on {

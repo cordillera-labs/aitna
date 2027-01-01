@@ -997,7 +997,8 @@ type AtCorner<T> = RefCell<HashMap<(i64, i64), T>>;
 /// Next to an edge of a body, normals square to its two sides would cross below the surface. So there
 /// a corner takes the mean of the normals about it, as long as needed to stay on its own side of the
 /// next one: the floor then goes round the edge in a mitre. The mean is divided by its part square to
-/// the surface, so each flat side has a flat floor at the depth of the mark.
+/// the surface, so each flat side has a flat floor at the depth of the mark. If no width is enough, the
+/// one with the longest step stays.
 pub(crate) struct ReliefNodes<'a> {
     sticker: Sticker,
     edge: Box<dyn Fn(f64) -> f64 + 'a>,
@@ -1021,11 +1022,28 @@ impl<'a> ReliefNodes<'a> {
     ) -> ReliefNodes<'a> {
         let mut nodes =
             ReliefNodes { sticker, edge, wide: 0, face: RefCell::default(), between: RefCell::default(), normal: RefCell::default() };
-        while nodes.sticker.is_tube() && nodes.wide < 32 && nodes.crosses(h, cells) {
-            nodes.wide = (2 * nodes.wide).max(1);
-            nodes.normal.borrow_mut().clear();
+        let mut step = if nodes.sticker.is_tube() { nodes.advance(h, cells) } else { 1.0 };
+        let (mut wide, mut best) = (0, 0);
+        while step < 0.1 && wide < 32 {
+            wide = (2 * wide).max(1);
+            nodes.widen(wide);
+            if wide > 1 && nodes.round_the_body(cells) {
+                break;
+            }
+            let more = nodes.advance(h, cells);
+            if more > step {
+                (step, best) = (more, wide);
+            }
         }
+        nodes.widen(best);
         nodes
+    }
+
+    fn widen(&mut self, wide: i64) {
+        if wide != self.wide {
+            self.wide = wide;
+            self.normal.borrow_mut().clear();
+        }
     }
 
     fn face(&self, i: i64, j: i64) -> ([f64; 3], [f64; 3]) {
@@ -1066,20 +1084,29 @@ impl<'a> ReliefNodes<'a> {
         })
     }
 
-    /// Does a corner go through the floor at a corner near it?
-    fn crosses(&self, h: [f64; 2], [i0, i1, j0, j1]: [i64; 4]) -> bool {
-        let near = |i, j| [(i + 1, j), (i + 2, j), (i + 3, j), (i + 1, j + 1)];
-        let pair = |(i, j), (k, l)| {
-            let (a, b) = (self.face(i, j), self.face(k, l));
-            let (d, dn) = (sub(b.0, a.0), sub(self.normal(k, l), self.normal(i, j)));
-            let slack = 0.05 * dot(d, d).sqrt();
-            [a.1, b.1].iter().any(|&n| {
-                let (off, turn) = (dot(d, n), dot(dn, n));
-                let z = if off * turn > 0.0 { h[0] } else { h[1] };
-                z * turn.abs() > 0.95 * off.abs() + slack
-            })
-        };
-        (j0..=j1 + 1).any(|j| (i0..=i1).any(|i| near(i, j).into_iter().any(|to| pair((i, j), to))))
+    /// Is a mean taken so far round the body that it no longer points out of the surface?
+    fn round_the_body(&self, [i0, i1, j0, j1]: [i64; 4]) -> bool {
+        (j0..=j1 + 1).any(|j| (i0..=i1 + 1).any(|i| dot(self.normal(i, j), self.face(i, j).1) < 0.999))
+    }
+
+    /// The smallest step from a corner of the floor or of the top to the next one, as a part of the step
+    /// on the surface. Each is measured along the surface at the one corner and at the other. It is
+    /// negative where the two corners pass each other.
+    fn advance(&self, h: [f64; 2], [i0, i1, j0, j1]: [i64; 4]) -> f64 {
+        let mut least = 1.0_f64;
+        for (j, i) in (j0..=j1 + 1).flat_map(|j| (i0..=i1).map(move |i| (j, i))) {
+            for to in [j, j + 1] {
+                let d = sub(self.face(i + 1, to).0, self.face(i, j).0);
+                let dn = sub(self.normal(i + 1, to), self.normal(i, j));
+                for n in [self.face(i, j).1, self.face(i + 1, to).1] {
+                    let part = dot(d, n);
+                    let along: [f64; 3] = std::array::from_fn(|z| d[z] - n[z] * part);
+                    let turn = dot(along, dn) / dot(along, d).max(1e-6 * dot(d, d));
+                    least = least.min(1.0 - h[0] * turn).min(1.0 + h[1] * turn);
+                }
+            }
+        }
+        least
     }
 
     pub(crate) fn at(&self, i: i64, j: i64, z: f64) -> [f64; 3] {

@@ -1,6 +1,7 @@
 # Marks on the sides of a body (§3.9): a decal, a raised and a cut mark on one side and over a corner. `@ center` of one
 # side is its middle. A mark over a corner folds there, and the floor of a cut goes round the corner in a mitre.
-# expect: three parts; the letter upright on the front of the tower and of the bar; the steel plates go round a corner.
+# expect: four parts; the letter upright on the front of the tower and of the bar; the steel plates go round a corner. The cut
+# is on a tower of its own: the area of a painted triangle depends on how a kernel divides a face that is cut.
 # tags: tubular, decal, emboss, engrave, loft, extrude
 # camera: (1, -1.6, 0.9)
 tubular_marks = shape {
@@ -14,8 +15,11 @@ tubular_marks = shape {
   surface tower_front = tubular(direction: (0, -1, 0)) on tower
   surface tower_f = letter on tower_front @ center
   finish tower_f with: red
-  surface tower_plate = quad(0.12, 0.05) on (tubular on tower) @ (28.57%, 75%)
-  engrave tower_plate depth: 0.012 with: steel
+
+  part cut_tower = loft([quad(0.4, 0.3), quad(0.25, 0.18) |> move((0, 0, 0.34))]) |> move((-0.5, 0, 0))
+  finish cut_tower with: cream
+  surface cut_plate = quad(0.12, 0.05) on (tubular on cut_tower) @ (28.57%, 75%)
+  engrave cut_plate depth: 0.012 with: steel
 
   part bar = extrude(quad(0.2, 0.2), 0.5) |> rotz(20°) |> move((0.45, 0, 0))
   finish bar with: cream

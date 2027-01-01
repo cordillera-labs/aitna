@@ -6989,10 +6989,15 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             R = min((r for x, y in near[::max(1, len(near) // 16)] for d in ((0.1, 0.0), (0.0, 0.1))
                      if (r := _curv_radius(ch, x, y, (d[0] * span2d, d[1] * span2d)))),
                     default=None)
-            if sticker.face == "tube" and (R or sticker.off_chord(
-                    [p for fp in fps2d for c in fp["loops"] for p in c], 0.25 * span2d) > 1e-6 * span2d):
-                # an edge of the section is no curvature: `off_chord` below measures it
-                R = max(R or 0.0, 0.9 * sticker.reach / math.pi)
+            if sticker.face == "tube":
+                # an edge of the section is no curvature: `off_chord` below measures it. And next to
+                # an edge a flat side is no large curve
+                corner = sticker.off_chord([p for fp in fps2d for c in fp["loops"] for p in c],
+                                           0.25 * span2d) > 1e-6 * span2d
+                if R or corner:
+                    R = max(R or 0.0, 0.9 * sticker.reach / math.pi)
+                if corner:
+                    R = min(R, 1.5 * sticker.reach / math.pi)
         else:
             R = _curv_radius(ch, (cavg_u + ox) / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
@@ -7021,7 +7026,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
             step *= 0.5
         if off > max(2.0 * sag, 0.9 * shallow):
             raise EvalError(
-                "E-CAP: a relief lies over a sharp edge of this tube, and it is not deep enough to go "
+                "E-CAP: a relief lies over a sharp edge of this body, and it is not deep enough to go "
                 f"round it. Make it at least {1000.0 * off / 0.9:.2f} mm deep, or move it off the edge (§3.9)")
     maxdepth = max(abs(f["dz"]) for f in fps2d)
     sink = max(2.0 * sag, off) + max(G.COINCIDENCE_EPS_FRAC * span2d, 0.05 * maxdepth)
@@ -7097,7 +7102,8 @@ def _relief_nodes(sticker, edge, h, box):
     Next to an edge of a body, normals square to its two sides would cross below the surface. So
     there a corner takes the mean of the normals about it, as long as needed to stay on its own side
     of the next one: the floor then goes round the edge in a mitre. The mean is divided by its part
-    square to the surface, so each flat side has a flat floor at the depth of the mark."""
+    square to the surface, so each flat side has a flat floor at the depth of the mark.
+    If no width is enough, the one with the longest step stays."""
     def dot(a, b):
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
@@ -7129,25 +7135,38 @@ def _relief_nodes(sticker, edge, h, box):
             return m[0] / size, m[1] / size, m[2] / size
         return normal
 
-    def crosses(normal):
-        """Does a corner go through the floor at a corner near it?"""
+    def advance(normal):
+        """The smallest step from a corner of the floor or of the top to the next one, as a part of
+        the step on the surface. Each is measured along the surface at the one corner and at the
+        other. It is negative where the two corners pass each other."""
+        least = 1.0
         for j in range(box[2], box[3] + 2):
             for i in range(box[0], box[1] + 1):
-                for to in ((i + 1, j), (i + 2, j), (i + 3, j), (i + 1, j + 1)):
+                for to in ((i + 1, j), (i + 1, j + 1)):
                     d = [b - a for a, b in zip(at(i, j)[0], at(*to)[0])]
                     dn = [b - a for a, b in zip(normal(i, j), normal(*to))]
-                    slack = 0.05 * math.sqrt(dot(d, d))
                     for n in (at(i, j)[1], at(*to)[1]):
-                        off, turn = dot(d, n), dot(dn, n)
-                        z = h[0] if off * turn > 0.0 else h[1]
-                        if z * abs(turn) > 0.95 * abs(off) + slack:
-                            return True
-        return False
+                        part = dot(d, n)
+                        along = [p - q * part for p, q in zip(d, n)]
+                        turn = dot(along, dn) / max(dot(along, d), 1e-6 * dot(d, d))
+                        least = min(least, 1.0 - h[0] * turn, 1.0 + h[1] * turn)
+        return least
+
+    def round_the_body(normal):
+        """Is a mean taken so far round the body that it no longer points out of the surface?"""
+        return any(dot(normal(i, j), at(i, j)[1]) < 0.999
+                   for j in range(box[2], box[3] + 2) for i in range(box[0], box[1] + 2))
 
     wide, normal = 0, normals(0)
-    while sticker.face == "tube" and wide < 32 and crosses(normal):
+    step = advance(normal) if sticker.face == "tube" else 1.0
+    while step < 0.1 and wide < 32:
         wide = max(1, 2 * wide)
-        normal = normals(wide)
+        wider = normals(wide)
+        if wide > 1 and round_the_body(wider):
+            break
+        more = advance(wider)
+        if more > step:
+            step, normal = more, wider
 
     def node(i, j, z):
         o, n = at(i, j)[0], normal(i, j)

@@ -6280,7 +6280,8 @@ op-sem has the law ("A row on a path").
 - **Only `linear`.** `map` binds a value, and `grid` and `ring` need two dimensions. Each of them
   refuses `along` and shows the `linear` form.
 - **One law with `sweep`.** The turn of a copy is that of the ribbon that `sweep` makes, so a row on the
-  path and a row on the ribbon agree. The direction is the exact tangent, as in `path @ t`.
+  path and a row on the ribbon have the same places and the same `Z`. The direction is the exact tangent, as in `path @ t`.
+  Since 2027-01-01 a copy on the ribbon has the path along its Y ("`tubular` names the sides …"), and a copy on the path along its X.
 - **`offset:` is the distance along the path.** Nothing snaps: a row that is longer than its path is an
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
@@ -7606,7 +7607,8 @@ sweep only, and the sides of a loft and of an extrude had no name.
 - **`u` goes round the profile and `v` goes along the length, on each body.** A cylinder, a cone, a `revolve` and a loft had this order already, and it is
   the usual one for a texture on a cylinder. A swept tube and a ribbon had the other one, so the same call gave another place when an author changed
   a `cyl` into a `sweep`. They change. **A program that has `@ (u, v)`, `linear`, `grid` or `at:` on a swept tube or a ribbon changes.** To keep the
-  look, exchange the two numbers. A `linear` along the rail becomes a `grid` with one column.
+  look, exchange the two numbers. A `linear` along the rail becomes a `grid` with one column. Each copy also turns by a quarter, because its Y is
+  along the body now: exchange the width and the height of the part too.
 - **The cost: an older program gets no message.** Both orders are legal numbers, so no check can find the old one. The release notes and the page
   "Put a part on a face" give the repair.
 - **The front of a ribbon does not change.** So the X of a copy on a ribbon points against the X of the profile. The alternative was to turn

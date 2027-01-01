@@ -1453,7 +1453,8 @@ where `L` is the arc length of `P`. A row that is longer than `L` is refused at 
 
 - `X` is the unit tangent of `P` at `uⱼ`, exact from the pieces of `P` (§3.7.1).
 - `Y` is the chord of the ribbon `sweep(segment((−h, 0, 0), (h, 0, 0))) along P` at `uⱼ`, with its part
-  along `X` removed, and `Z = X × Y`. So a row on the path and a row on that ribbon have one law.
+  along `X` removed, and `Z = X × Y`. So a copy on the path and a copy on that ribbon at the same place differ by a
+  quarter turn about `Z`: a path has one direction and gives it to `X`, and the chart of a ribbon has it in `v`, the `Y`.
 - With `up: v`, `Z = v/‖v‖`, `X` is the tangent with its part along `Z` removed, and `Y = Z × X`. Where
   the path runs along `v` there is no `X`, and the build refuses the row.
 - `roll: θ` turns `Y` and `Z` about `X`. `up:` and `roll:` together are `E-ARG`.

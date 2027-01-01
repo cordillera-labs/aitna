@@ -89,7 +89,7 @@ square_post = shape {
 - A body with no corner, such as a round pipe, has one side all round. Write `tubular on pipe` with no `direction:`.
 
 **For a program of version 0.3.0 or older:** on a swept pipe and on a ribbon the two numbers had the other order. Such a program still builds, and its
-parts stand in another place, with no message. Exchange the two numbers, and make a `linear` along the pipe or the ribbon a `grid` with one column.
+parts stand in another place and turned by a quarter, with no message. Exchange the two numbers, exchange the X and the Y of the part, and make a `linear` along the pipe or the ribbon a `grid` with one column.
 
 See also: [Name a face or an edge](faces-and-edges.md), [Rings](rings.md) and [Rows and grids](rows-and-grids.md) for many copies on a face.
 
