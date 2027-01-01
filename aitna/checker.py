@@ -3767,13 +3767,15 @@ class Checker:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
 
     def check_one_motion(self, sd: A.ShapeDef):
-        """E-ANIM for two lines of one clip, or outside the clips, that give one joint two motions.
-        Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        """E-ANIM for two lines of one clip, of one sequence, or outside the clips, that give one joint
+        two motions. Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        sequences = [s.steps for s in sd.body if isinstance(s, A.SequenceStmt)]
         rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
         for i, (st, moved) in enumerate(rows):
             for other, its in rows[:i]:
                 what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
-                if what is None or other.clip != st.clip:
+                if what is None or other.clip != st.clip and not any(
+                        other.clip in s and st.clip in s for s in sequences):
                     continue
                 params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
                 if params[0] != params[1]:

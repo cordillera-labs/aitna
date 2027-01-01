@@ -7,6 +7,14 @@
         "wing"
       ],
       "suppressed": false
+    },
+    {
+      "code": "I-LOOSE",
+      "parts": [
+        "gears__1__bay",
+        "wing"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],
@@ -25,7 +33,7 @@
     "gears__1__wheel",
     "wing"
   ],
-  "pieces": 4,
+  "pieces": 8,
   "rel": "aitna/eval/programs/landing_gear.aitna",
   "shape": "landing_gear",
   "tier": "animation"

@@ -3577,7 +3577,7 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 - **Two params of one joint.** The DOF `-> s = f(a, b)` with `animate a` and `animate b` is ONE motion:
   at the time `τ` it is `f(a(τ), b(τ))`, with every channel of the clip at its value, and not a motion of `a` with
   `b` at rest. The export samples it at each key and looks for its jumps on this path (`anim/together.rs`).
-  A line on the joint AND a line on a param of it in one clip are two motions, `E-ANIM`. So are a `once` line and a
+  A line on the joint AND a line on a param of it in one clip or one sequence are two motions, `E-ANIM`. So are a `once` line and a
   line that repeats outside the clips on two params of one joint: they are two animations of the file.
 - **In an instance.** The `animate` lines of a shape play in each instance of it, at each
   depth. A param that the shape animates runs on the clock of the shape in each instance

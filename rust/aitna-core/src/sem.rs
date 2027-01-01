@@ -4721,8 +4721,8 @@ dom.span,
         }
     }
 
-    /// `check_one_motion`: E-ANIM for two lines of one clip, or outside the clips, that give one
-    /// joint two motions. Two PARAMS of one joint are one motion, when they are in one animation
+    /// `check_one_motion`: E-ANIM for two lines of one clip, of one sequence, or outside the clips,
+    /// that give one joint two motions. Two PARAMS of one joint are one motion, when they are in one animation
     /// of the file.
     fn check_one_motion(&mut self, body: &[Stmt]) {
         struct Row<'a> {
@@ -4733,6 +4733,14 @@ dom.span,
             moved: Vec<(String, String)>,
         }
         let param = |k: &str| k.starts_with("param ");
+        let one_sequence = |a: Option<&str>, b: Option<&str>| {
+            body.iter().any(|s| match &s.kind {
+                StmtKind::Sequence { steps, .. } => {
+                    [a, b].iter().all(|c| steps.iter().any(|s| Some(s.name.as_str()) == *c))
+                }
+                _ => false,
+            })
+        };
         let mut rows: Vec<Row<'_>> = Vec::new();
         for s in body {
             let StmtKind::Animate { name, clip, mode, domain, .. } = &s.kind else { continue };
@@ -4743,7 +4751,8 @@ dom.span,
                 once: self.effective_anim_mode(name, mode.as_deref(), domain.as_ref(), body) == "once",
                 moved: Self::moved_by(body, name),
             };
-            let found = rows.iter().filter(|r| r.clip == row.clip).find_map(|r| {
+            let together = |r: &&Row<'_>| r.clip == row.clip || one_sequence(r.clip, row.clip);
+            let found = rows.iter().filter(together).find_map(|r| {
                 let (_, what) =
                     row.moved.iter().find(|(k, _)| !param(k) && r.moved.iter().any(|i| i.0 == *k))?;
                 let [mine, its] = [&row.moved, &r.moved].map(|m| m.iter().any(|(k, _)| param(k)));
