@@ -7471,16 +7471,7 @@ nearer to Rust after the change. It hid a defect of the port too. A solid boolea
 `bevel.rs::drop_noise_edges` joins such points before the bevel. It is the 3-D twin of
 `csg::drop_noise_vertices` (see "A noise edge in a 2-D boolean clamps the bevel of the whole part").
 
-## The default `up` of a frame with the normal +Z is +X (2026-12-28)
-
-`_make_frame` takes +X as the reference when the normal is near ±Z. The basis is then right = -Y and
-up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` by -90° about +Z
-(AF-138). `pan_tilt_camera` shows the same surprise: its comment says that `mount_pivot.up` is +Y.
-
-The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
-where a joint makes a seat.
-
-### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+## SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
 
 `sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
 greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
@@ -7490,7 +7481,7 @@ bound is the half diagonal PLUS one step: then no neighbour of a skipped point h
 The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
 that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
 
-### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
+## ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
 
 The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
 thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
@@ -7509,7 +7500,7 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
 
 With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
 
-### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+## A root search ends on the surface, and the sign there is rounding (2026-12-29)
 
 A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
 Two defects had this one symptom, and each hid the other:
@@ -7809,6 +7800,20 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## A rule of the geometry must not read the exact curve in memory (2026-12-30)
+
+`Geo::Path.pieces` and `PartNode::curves` hold the exact curve of a rail, and the wire holds only its points. The export
+realizes a part with `realize_part(geo, curves)`. The review, `aitna realize`, the clash sweep and each foreign reader
+use `realize_value(geo)`, which has no curve. A smooth normal can differ between the two. A POSITION must not.
+
+The first form of the frame law read the start direction of a curved rail from the pieces. The first section then stood 3.7°
+apart in the two paths, for the same part. The review measured a solid that nobody exports. `mesh_equiv` found it, because
+the Blender kernel always has the pieces. The direction is on the wire now (`Sweep.start`), and
+`shading_normals.rs::a_reader_of_the_wire_sweeps_the_same_solid` compares the two readers.
+
+The same gate found that the Blender kernel ignored `up:` on a sweep with no `scale:` and no `twist:`. It has two builders of a
+swept solid (`_bm_sweep`, `_bm_law_sweep`). A new field of `Sweep` goes into both.
 
 ## Parts as drawn are square to the axes, so a ray along +Z often runs along an edge (2026-12-30)
 

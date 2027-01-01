@@ -76,7 +76,7 @@ thread_local! {
 /// distribution inside an imported `fn` therefore records spans measured against
 /// the MODULE's text and carries the module's path.
 #[derive(Clone, Debug)]
-pub(crate) struct AuthoringFile {
+pub struct AuthoringFile {
     pub src: std::rc::Rc<str>,
     pub path: Option<std::rc::Rc<str>>,
 }

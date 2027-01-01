@@ -231,7 +231,7 @@ SIGNATURES = {
     "smoothmin": _sig("_ _", "k",
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
-    "sweep": _sig("profile", clauses="along", form="ONE profile: `sweep(p) along r`"),
+    "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
@@ -858,10 +858,10 @@ CODES = {
         N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
         W-ALTERNATE W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
-        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
+        W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
         E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
-        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
         W-ZFIGHT""".split(),
     "animation": """
         I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
@@ -1011,6 +1011,21 @@ def signature_error(head, npos, named=(), clauses=(), blocks=()):
         got = f"{n - 1} after the subject" if "|>" in sig.form else f"{n} operands"
         return f"`{head}` takes {sig.form} (got {got})"
     return None
+
+
+SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `smoothstep(x, lo, hi)`; here "
+                    "the value is a literal and a bound is not (a shader puts the edges first)")
+
+
+SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "
+            "follows it")
+
+
+def rail_fn_error(name):
+    """What `scale:` and `twist:` of a `sweep` take."""
+    gives = "a factor, or a pair for X and Y" if name == "scale" else "an angle"
+    return (f"`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives "
+            f"{gives}: `{name}: {{ s -> … }}`")
 
 
 # the heads that take ONE list or its values one by one

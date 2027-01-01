@@ -165,6 +165,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+    `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
+    roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
+    stand 90° from the picture that an 8.x reader drew.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
     first one.
@@ -281,6 +285,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
+- **`Sweep` has three optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+  turn of the section along the rail. `up` is the direction that the Y of the profile follows at
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
+  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
+  and where `up` is there. A node without them holds a constant
+  section in the frame of the frame law (op-sem §3.7.1).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -550,7 +560,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  to the patterns, 9.0 added the fields of `Sweep`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
   `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
   copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,

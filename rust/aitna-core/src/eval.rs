@@ -31,6 +31,7 @@ use crate::tape::{self, Op};
 use crate::mat4::{DirLaw, Mat4};
 use crate::outline2::{self, Shape};
 use crate::relief::{self, MarkGeom};
+use crate::sweep_law;
 use crate::signatures::{built_count, needs_error, call_parts, fn_args_error, lone_list_error, signature_error, strut_error, two_sizes, UserCall, LONE_LIST,
     word_error, connect_error, minus_error, INSET_SIZE, number_for_vector, rotate_axis_error, MIRROR_AXIS, WITH_STRUT,
 };
@@ -2247,7 +2248,18 @@ impl<'a> Env<'a> {
                             if let Some((p, tan)) =
                                 exact.or_else(|| crate::pathmath::sample_polyline(&pts, t.f()))
                             {
-                                return Ok(make_frame_val(p, tan));
+                                // the law stands in the frame of a posed sweep's own rail
+                                let (body, _) = chart::peel_xf(g);
+                                let swept = matches!(body, Geo::Sweep { .. });
+                                let rail: &Geo = if swept { body } else { g };
+                                let own = chart::geo_path_pts(rail).unwrap_or_default();
+                                if !matches!(body, Geo::Sweep { up: Some(_), .. }) {
+                                    if let Some(t) = rail_direction(rail, &own) {
+                                        let at = crate::token::Span { end: coord.span.end, ..base.span };
+                                        crate::frame_reads::note(crate::frame_reads::Kind::Rail, at, t);
+                                    }
+                                }
+                                return Ok(rail_frame(g, &pts, t.f(), p, tan));
                             }
                         }
                     }
@@ -2852,6 +2864,107 @@ impl<'a> Env<'a> {
         Ok(wraps)
     }
 
+    /// The sweep of a point is a path: the smooth curve through its places on the rail
+    /// (`evaluator.py::_sweep_point`).
+    fn sweep_point(
+        &mut self,
+        named: &[(String, Expr)],
+        p: [f64; 3],
+        rail: &Geo,
+        pts: &[[f64; 3]],
+        up: Option<[f64; 3]>,
+    ) -> Result<Val, String> {
+        let fr = sweep_law::fractions(pts);
+        let mut law = self.sweep_law(named, pts, 4.0 * sweep_law::TURN, true)?;
+        if law.is_empty() {
+            law = vec![[0.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]];
+        }
+        let rows = sweep_law::merge(&law, &fr);
+        let poses = sweep_law::poses(&rows, &fr, &chart::rail_frames(Some(rail), pts, up));
+        let ctrl: Vec<[f64; 3]> = rows
+            .iter()
+            .zip(&poses)
+            .map(|((r, _), f)| sweep_law::ring(r, f, &[[p[0], p[1]]])[0])
+            .collect();
+        Ok(catmull_path(&ctrl))
+    }
+
+    /// The `up:` of a sweep. One along the rail at some point has no answer there
+    /// (`evaluator.py::_sweep_up`).
+    fn sweep_up(
+        &mut self,
+        named: &[(String, Expr)],
+        pts: &[[f64; 3]],
+        span: crate::token::Span,
+    ) -> Result<Option<[f64; 3]>, String> {
+        let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
+        let up = self.eval(up)?.v3()?;
+        if let Some(why) = crate::frame_law::parallel_up(pts, up) {
+            return Err(why);
+        }
+        crate::frame_reads::note_stated(span, pts, up);
+        Ok(Some(up))
+    }
+
+    /// The table of `scale:` and `twist:` (`sweep_law::table`), empty with neither.
+    fn sweep_law(
+        &mut self,
+        named: &[(String, Expr)],
+        pts: &[[f64; 3]],
+        turn: f64,
+        point: bool,
+    ) -> Result<Vec<sweep_law::Row>, String> {
+        let get = |name: &str| named.iter().find(|(k, _)| k == name).map(|(_, v)| v);
+        let (scale, twist) = (get("scale"), get("twist"));
+        if scale.is_none() && twist.is_none() {
+            return Ok(Vec::new());
+        }
+        let (scale, twist) = (self.rail_fn(scale)?, self.rail_fn(twist)?);
+        let mut f = |s: f64| -> Result<[f64; 3], String> {
+            let k = match self.law_value(&scale, s)? {
+                None => [1.0, 1.0],
+                Some(Val::Num(n)) => [n.f(), n.f()],
+                Some(Val::Vec(v)) if v.len() == 2 => [v[0], v[1]],
+                _ => return Err(RAIL_FN_SORT.into()),
+            };
+            match self.law_value(&twist, s)? {
+                None => Ok([k[0], k[1], 0.0]),
+                Some(Val::Num(n)) => Ok([k[0], k[1], n.f()]),
+                _ => Err(RAIL_FN_SORT.into()),
+            }
+        };
+        sweep_law::table(&mut f, &sweep_law::fractions(pts), turn, point)
+    }
+
+    /// The function of the position on the rail that an argument denotes: a closure, an `Ease`, or
+    /// a constant.
+    fn rail_fn<'e>(&mut self, e: Option<&'e Expr>) -> Result<RailFn<'e>, String> {
+        Ok(match e {
+            None => RailFn::None,
+            Some(Expr { kind: ExprKind::Closure { params, body }, .. }) if !params.is_empty() => {
+                RailFn::Closure(&params[0].0, body)
+            }
+            Some(e) => match crate::anim::eval_ease(e, self, 0) {
+                Some(ease) => RailFn::Ease(ease),
+                None => RailFn::Value(self.eval(e)?),
+            },
+        })
+    }
+
+    fn law_value(&mut self, f: &RailFn, s: f64) -> Result<Option<Val>, String> {
+        Ok(match f {
+            RailFn::None => None,
+            RailFn::Value(v) => Some(v.clone()),
+            RailFn::Ease(e) => Some(Val::Num(Num::from(e(s)))),
+            RailFn::Closure(name, body) => {
+                self.push_local(name, Val::Num(Num::from(s)));
+                let v = self.eval_block(body);
+                self.pop_local();
+                Some(v?)
+            }
+        })
+    }
+
     /// The path of an `along` clause (`evaluator.py::_rail`): a `Path`, or `Edges`.
     pub(crate) fn rail_value(&mut self, arg: &Expr, head: &str) -> Result<Geo, String> {
         match self.eval(arg)?.geo()? {
@@ -2909,11 +3022,38 @@ impl<'a> Env<'a> {
         if word == "along" {
             if let ExprKind::Call { head: h, pos, named } = &head.kind {
                 if head_name(h)? == "sweep" {
-                    let profile = self.parg(pos, named, 0, "profile")?.geo()?;
+                    let profile = self.parg(pos, named, 0, "profile")?;
                     let rail = self.rail_value(arg, "sweep")?;
+                    if matches!(rail, Geo::Edges { .. }) && named.iter().any(|(k, _)| k != "profile") {
+                        return Err("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` \
+                                    and no `up:`; sweep along one path"
+                            .into());
+                    }
+                    let on = chart::geo_path_pts(&rail).unwrap_or_default();
+                    let up = self.sweep_up(named, &on, head.span)?;
+                    let round = matches!(&profile, Val::Geo(g) if is_round(g));
+                    if up.is_none() && !round {
+                        if let Some(t) = rail_direction(&rail, &on) {
+                            crate::frame_reads::note_along(crate::frame_reads::Kind::Sweep, head.span, t, &on);
+                        }
+                    }
+                    if let Val::Vec(_) | Val::Frame { .. } = &profile {
+                        return self.sweep_point(named, profile.v3()?, &rail, &on, up);
+                    }
+                    let mut law = self.sweep_law(named, &on, sweep_law::TURN, false)?;
+                    if sweep_law::is_plain(&law) {
+                        law.clear();
+                    }
+                    let start = match up {
+                        None => rail_direction(&rail, &on).and_then(|t| crate::frame_law::curve_start(&on, t)),
+                        Some(_) => None,
+                    };
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
-                        profile: Some(Box::new(profile)),
+                        profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
+                        law,
+                        up,
+                        start,
                     })));
                 }
             }
@@ -4601,8 +4741,15 @@ impl<'a> Env<'a> {
             let m = self.eval(m)?;
             return tex_op("mix", vec![tex_arg(first)?, tex_arg(b)?, tex_arg(m)?]);
         }
-        // a number or a tuple is one value, not a field (FIELD FIRST, DECISIONS
+        // the map of a number is a number. A tuple is one value, not a field (FIELD FIRST, DECISIONS
         // 2026-10-21): the checker's E-SORT, at evaluation (`_tex_fn`)
+        if let (Val::Num(x), [lo, hi]) = (&first, rest) {
+            let (lo, hi) = (self.eval(lo)?.as_num()?, self.eval(hi)?.as_num()?);
+            if h == "smoothstep" && lo.f() == hi.f() {
+                return Err("smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into());
+            }
+            return Ok(Val::Num(x.mapped(h, &lo, &hi)));
+        }
         if matches!(first, Val::Num(_) | Val::Vec(_)) {
             return Err(format!("E-SORT: the field of {h} must be a texture"));
         }
@@ -4909,19 +5056,7 @@ impl<'a> Env<'a> {
                 for it in items {
                     ctrl.push(self.eval(it)?.v3()?);
                 }
-                let pts: Vec<Value> = crate::pathmath::catmull_rom(&ctrl, 10)
-                    .into_iter()
-                    .map(|q| json!([q[0], q[1], q[2]]))
-                    .collect();
-                let pieces = crate::pathmath::catmull_pieces(&ctrl)
-                    .into_iter()
-                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
-                    .collect();
-                Ok(Val::Geo(Box::new(Geo::Path {
-                    pts: json!(pts),
-                    pieces,
-                    seg: None,
-                })))
+                Ok(catmull_path(&ctrl))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
             // `evaluator.py:1540`). Bare: the 3 points verbatim. With `fillet:`:
@@ -5521,6 +5656,10 @@ impl<'a> Env<'a> {
                     Some(e) => Some(self.eval(e)?.v3x()?),
                     None => None,
                 };
+                if up.is_none() {
+                    let t = crate::frame_law::unit([normal[0].f(), normal[1].f(), normal[2].f()]);
+                    crate::frame_reads::note(crate::frame_reads::Kind::Frame, span, t);
+                }
                 make_frame_num(&origin, &normal, up.as_ref())
             }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
@@ -6765,6 +6904,30 @@ fn refuse_list_beside(head: &str, pos: &[Expr]) -> Result<(), String> {
     Ok(())
 }
 
+/// `scale:` or `twist:` of a `sweep` ([`Env::rail_fn`]).
+enum RailFn<'e> {
+    None,
+    Value(Val),
+    Ease(crate::easing::Ease),
+    Closure(&'e str, &'e crate::ast::Block),
+}
+
+const RAIL_FN_SORT: &str = "E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, \
+                            and `twist:` gives one angle";
+
+/// The smooth curve through the points `ctrl`.
+fn catmull_path(ctrl: &[[f64; 3]]) -> Val {
+    let pts: Vec<Value> = crate::pathmath::catmull_rom(ctrl, 10)
+        .into_iter()
+        .map(|q| json!([q[0], q[1], q[2]]))
+        .collect();
+    let pieces = crate::pathmath::catmull_pieces(ctrl)
+        .into_iter()
+        .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
+        .collect();
+    Val::Geo(Box::new(Geo::Path { pts: json!(pts), pieces, seg: None }))
+}
+
 /// Positional argument `i` of a call of `head`, or an error when the call does
 /// not have it.
 fn arg<'e>(pos: &'e [Expr], i: usize, head: &str) -> Result<&'e Expr, String> {
@@ -6892,6 +7055,50 @@ fn make_frame_val(origin: [f64; 3], normal: [f64; 3]) -> Val {
     make_frame_val_up(origin, normal, None).expect("default reference axis is never degenerate")
 }
 
+/// The direction in which a sweep along `rail` starts.
+pub(crate) fn rail_direction(rail: &Geo, pts: &[[f64; 3]]) -> Option<[f64; 3]> {
+    curve::path_sample_at(chart::geo_path_pieces(rail), 0.0)
+        .or_else(|| crate::pathmath::sample_polyline(pts, 0.0))
+        .map(|p| crate::frame_law::rail_start(pts, p.1))
+}
+
+/// Is `profile` a disc or a ring about its origin? A turn of it is the same form.
+fn is_round(profile: &Geo) -> bool {
+    match profile {
+        Geo::Prim { kind, .. } => matches!(kind.as_str(), "disc" | "annulus"),
+        Geo::Path { pieces, .. } => matches!(&pieces[..], [crate::geo::Piece::Arc { center: c, a0, a1, .. }]
+            if c[0] == 0.0 && c[1] == 0.0 && (a1 - a0).abs() >= std::f64::consts::TAU - 1e-9),
+        _ => false,
+    }
+}
+
+/// `rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent as its Z.
+/// A swept solid that was posed carries the frame of its own rail with it
+/// (`evaluator.py::_rail_frame`).
+fn rail_frame(base: &Geo, pts: &[[f64; 3]], s: f64, origin: [f64; 3], normal: [f64; 3]) -> Val {
+    let (body, mat) = chart::peel_xf(base);
+    let swept = matches!(body, Geo::Sweep { .. });
+    let up = if let Geo::Sweep { up, .. } = body { *up } else { None };
+    let own = if swept { chart::geo_path_pts(body) } else { None };
+    let (body, own) = own.as_ref().map_or((base, pts), |own| (body, &own[..]));
+    let tangent = curve::path_sample_at(chart::geo_path_pieces(body), s)
+        .or_else(|| crate::pathmath::sample_polyline(own, s))
+        .map_or(normal, |p| p.1);
+    let (x, y) = if let Some(f) = up.and_then(|up| crate::frame_law::axes_up(tangent, up)) {
+        f
+    } else if own.len() < 3 {
+        crate::frame_law::axes(tangent)
+    } else {
+        let frames = chart::rail_frames(Some(body), own, None);
+        crate::frame_law::frame_at(own, &frames, s, tangent)
+    };
+    if !swept {
+        return Val::Frame { origin, normal, up: y, right: x, x: None };
+    }
+    let right = crate::frame_law::posed(mat.xform_dir(x, crate::mat4::DirLaw::Vector), normal);
+    Val::Frame { origin, normal, up: fcross3(normal, right), right, x: None }
+}
+
 /// `_make_frame` with an EXPLICIT `up:` — the authored rest-roll form. An `up`
 /// parallel to the normal yields a zero in-plane basis, which the reference rejects
 /// loudly rather than silently emitting a degenerate frame.
@@ -6901,13 +7108,12 @@ fn make_frame_val_up(
     up: Option<[f64; 3]>,
 ) -> Result<Val, String> {
     let n = fnorm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = fcross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+    let Some(up) = up else {
+        let (right, up) = crate::frame_law::axes(n);
+        return Ok(Val::Frame { origin, normal: n, up, right, x: None });
+    };
+    let c = fcross3(up, n);
+    if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
         return Err(
             "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate. \
              Pick an `up` transverse to the normal (it sets the port's rest roll)"

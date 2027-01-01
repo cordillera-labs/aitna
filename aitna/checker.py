@@ -1591,7 +1591,6 @@ class Checker:
         self.check_where_rest(sd)
         self.check_dof_units(sd)
         self.check_travel_seg(sd)
-        self.check_seat_turn(sd)
         self.check_style(sd)
         self._dof_only = {}
         self.pop()
@@ -3787,6 +3786,29 @@ class Checker:
                      f"the rig animates them all at once, in each target.",
                      late)
 
+    def _check_rail_fn(self, name, node):
+        """`scale:` or `twist:` of a `sweep`: a function of the position on the rail."""
+        if isinstance(node, A.Closure):
+            if len(node.params) != 1:
+                self.err("E-ARG", vocab.rail_fn_error(name), node)
+                return
+            self._closure_elem_override[id(node)] = T(RATIO)
+            t, body = self.infer(node), node.body
+            while isinstance(body, A.Block):
+                body = body.result
+        else:
+            words = _easing.ease_position_words(node)
+            prev, self._ease_words = self._ease_words, {id(w) for w in words}
+            try:
+                t, body = self.infer(node), node
+            finally:
+                self._ease_words = prev
+        pair = name == "scale" and t.sort == VEC \
+            and not (isinstance(body, A.VecLit) and len(body.items) != 2)
+        if not (pair or t.sort in NUMERIC or t.sort == "Any"
+                or t.sort == EASE and not isinstance(node, A.Closure)):
+            self.err("E-SORT", f"{vocab.rail_fn_error(name)}; got {t.sort}", node)
+
     def _infer_lone_list(self, e, h):
         """Infer the operands of `e`; a list beside another operand is E-ARG (`LONE_LIST`)."""
         sorts = [self.infer(p).sort for p in e.pos]
@@ -4125,40 +4147,6 @@ class Checker:
                      f"and the pieces articulate (belt-cleat idiom). Sharp "
                      f"corners (end rollers) are wrap points and don't count — "
                      f"rigid pieces pivot there legitimately.", st)
-
-    def check_seat_turn(self, sd: A.ShapeDef):
-        """W-SEAT-TURN — a joint seats its part on a `pivot`/`frame` that has no `up:`, and
-        the default turns the part by a quarter turn (AF-138). A bare joint to a Frame is a
-        mount: the part takes the axes of the frame. With the normal +Z the author expects no
-        turn, but the default `up` is +X, so the +X of the part points to -Y. Not fired where
-        no seat is made (`on`, `by:`, `travel`, one axis of a frame) or for another normal,
-        where a turn is the purpose."""
-        fold = self._scalar_folder(sd)
-        lets = {st.name: st.expr
-                for st in sd.body if isinstance(st, (A.LetStmt, A.AnchorStmt))}
-        for st in sd.body:
-            if not isinstance(st, A.JointStmt) or st.jkind == "travel" \
-                    or st.on is not None or st.by is not None:
-                continue
-            f, seen = st.to, set()
-            while isinstance(f, A.Name) and f.id in lets and f.id not in seen:
-                seen.add(f.id)
-                f = lets[f.id]
-            if not isinstance(f, A.Call) or f.head not in ("pivot", "frame") \
-                    or "up" in f.named or f.clause_expr:
-                continue
-            n = f.named.get("about") if f.head == "pivot" else None
-            n = n if n is not None else f.named.get("normal")
-            v = (0.0, 0.0, 1.0) if n is None and f.head == "pivot" \
-                else self._fold_v3(fold, n)
-            if v is None or v[0] != 0.0 or v[1] != 0.0 or v[2] <= 0.0:
-                continue
-            self.err("W-SEAT-TURN",
-                     f"joint '{st.name}' seats its part on a `{f.head}` with no `up:`. The "
-                     "default turns the part by -90° about +Z: its +X points to -Y. To keep the "
-                     "part as it is built, write `frame(origin: …, normal: (0, 0, 1), "
-                     "up: (0, 1, 0))`, or turn about a line, `to: axis(…)`. To keep the turn, "
-                     "write `up: (1, 0, 0)`", st)
 
     def check_where_rest(self, sd: A.ShapeDef):
         """W-WHERE-REST — a `where` constraint that is FALSE at the shape's own
@@ -7700,8 +7688,14 @@ class Checker:
     def _inf_ease_map(self, e: A.Call) -> T:
         """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
         scalar map lifted over time (opsem §9). The caller already inferred
-        `e`. `lo` and `hi` are numbers; `smoothstep` with literal `lo == hi` is
-        E-ARG, as for a texture. The Rust twin is `sem.rs::infer_ease_map`."""
+        `e`. The Rust twin is `sem.rs::infer_ease_map`."""
+        self._inf_scalar_map(e)
+        return T(EASE)
+
+    def _inf_scalar_map(self, e: A.Call):
+        """The bounds of `remap | clamp | smoothstep` of an Ease or of a number. They are
+        numbers; `smoothstep` with literal `lo == hi` is E-ARG, as for a texture. So is the
+        order of a shader, `smoothstep(0, 0.1, x)`: with three numbers no sort shows it."""
         h = e.head
         for v in e.pos[1:3]:
             vt = self.infer(v)
@@ -7719,7 +7713,9 @@ class Checker:
                 and lit(e.pos[1]) == lit(e.pos[2])):
             self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
                      "has no ramp", e)
-        return T(EASE)
+        elif h == "smoothstep" and lit(e.pos[0]) is not None \
+                and any(lit(v) is None for v in e.pos[1:3]):
+            self.err("E-ARG", vocab.SMOOTHSTEP_ORDER, e.pos[0])
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -8552,6 +8548,10 @@ class Checker:
             # lift. An unknown (`Any`) first argument (a `fn` parameter) selects
             # neither, so the result is `Any` too.
             t0 = self.infer(e.pos[0])
+            if t0.sort in NUMERIC and not any(
+                    self._infer_quiet(p).sort == TEXTURE for p in e.pos[1:3]):
+                self._inf_scalar_map(e)
+                return t0 if h == "clamp" else T(SCALAR)
             if t0.sort not in (EASE, "Any"):
                 return self._inf_tex_fn(e, t0)
             if t0.sort == "Any":
@@ -9007,6 +9007,13 @@ class Checker:
             if prof is None and e.pos:
                 prof = e.pos[0]
             pt = self.infer(prof) if prof is not None else ANY
+            for name in ("scale", "twist"):
+                if name in e.named:
+                    self._check_rail_fn(name, e.named[name])
+            if "up" in e.named:
+                t = self.infer(e.named["up"])
+                if t.sort not in (VEC, POINT, "Any"):
+                    self.err("E-SORT", f"{vocab.SWEEP_UP}; got {t.sort}", e.named["up"])
             rail = e.clause_expr.get("along")
             if rail is not None:
                 rt = self.infer(rail)
@@ -9022,19 +9029,18 @@ class Checker:
                              f"{self._sibling_hint(rail, 'Path')}.", e)
             else:
                 self.err("E-SORT", "sweep needs `along <path>` (§9.4)", e)
+            if pt.sort in (POINT, VEC, FRAME):  # the sweep of a point is a curve
+                return T(PATH, FRAMED, SPINE)
             if pt.sort not in (PATH, SURFACE, "Any", EMPTY):
-                self.err("E-SORT", f"sweep needs a Path or a Surface as its profile, got {pt.sort}", e)
+                self.err("E-SORT", f"sweep needs a Path, a Surface or a point as its profile, got {pt.sort}", e)
             # result sort is profile-keyed by SORT, not closedness (sweep raises
             # dimension by one): a Path PROFILE (1-D outline) sweeps to a ruled
             # Surface — an OPEN path → a ribbon/wall, a CLOSED outline (circle) → a
             # tube SHELL; a Surface PROFILE (a filled region, e.g. `disc`) → a Solid
             # tube. Want a solid rod? sweep the filled `disc`, not `circle`.
-            # ORIENTABILITY GUARD: the OneSided tag below is safe ONLY because
-            # sweep has no twist/framing control. A *closed* rail whose frame
-            # twists by an odd multiple of π yields a non-orientable Möbius strip
-            # (no coherent normal). If a twist/frame arg is ever added, this
-            # branch must reject odd-π holonomy on a closed rail (or drop OneSided)
-            # — an open-profile sweep along an open rail is always orientable.
+            # ORIENTABILITY: a closed rail with a half turn gives a Möbius strip,
+            # which has no front. The realizers refuse it (`sweep_law.closing`),
+            # so the OneSided tag below is safe.
             if pt.sort == PATH:
                 return T(SURFACE, ONESIDED, EDGES, SPINE)
             return T(SOLID, SPINE)

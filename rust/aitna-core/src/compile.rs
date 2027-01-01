@@ -1576,6 +1576,7 @@ fn compile_body<'a>(
                     .flatten();
                 let _rec_part =
                     crate::instance_records::part_scope(name, rec_host.as_deref());
+                let _read_part = crate::frame_reads::part(name);
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
@@ -4188,6 +4189,9 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Some(e) => Some(eval_v3x(e, env)?),
                 None => None,
             };
+            if up.is_none() {
+                note_frame(expr.span, &normal);
+            }
             make_frame_x_or_f64(&origin, &normal, up.as_ref())
                 .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
@@ -4207,6 +4211,7 @@ fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XA
                 Some(e) => eval_v3x(e, env)?,
                 None => z_axis3(),
             };
+            note_frame(expr.span, &normal);
             make_frame_x_or_f64(&origin, &normal, None)
                 .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
@@ -4264,6 +4269,11 @@ fn zero3() -> [Num; 3] {
 
 fn z_axis3() -> [Num; 3] {
     [Num::int(0), Num::int(0), Num::int(1)]
+}
+
+fn note_frame(span: crate::token::Span, n: &[Num; 3]) {
+    let t = crate::frame_law::unit([n[0].f(), n[1].f(), n[2].f()]);
+    crate::frame_reads::note(crate::frame_reads::Kind::Frame, span, t);
 }
 
 /// An anchor frame: EXACT when its inputs and every step are (ruling Q15,
@@ -4504,19 +4514,17 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 /// `evaluator.py::_make_frame`: orthonormal basis from origin + normal (+ up).
 fn make_frame(origin: [f64; 3], normal: [f64; 3], up: Option<[f64; 3]>) -> Result<AnchorGeom, String> {
     let n = norm3(normal);
-    let reference = up.unwrap_or(if n[2].abs() < 0.9 {
-        [0.0, 0.0, 1.0]
-    } else {
-        [1.0, 0.0, 0.0]
-    });
-    let c = cross3(reference, n);
-    if up.is_some() && c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
-        return Err(
-            "frame `up:` is parallel to `normal:` — the in-plane basis is degenerate".into(),
-        );
-    }
-    let right = norm3(c);
-    let u = cross3(n, right);
+    let (right, u) = match up {
+        None => crate::frame_law::axes(n),
+        Some(up) => {
+            let c = cross3(up, n);
+            if c[0].abs() + c[1].abs() + c[2].abs() < 1e-9 {
+                return Err("frame `up:` is parallel to `normal:` — the in-plane basis is degenerate".into());
+            }
+            let right = norm3(c);
+            (right, cross3(n, right)) // completes the right-handed basis
+        }
+    };
     Ok(AnchorGeom::Frame {
         origin,
         normal: n,
@@ -9178,6 +9186,12 @@ fn rail_stamps(rail: &Expr, call: &Expr, env: &mut Env) -> Result<Vec<Mat4>, Str
         None => None,
         Some(e) => Some(env.eval(e)?.v3()?),
     };
+    if up.is_none() {
+        let on = crate::chart::geo_path_pts(&rail).unwrap_or_default();
+        if let Some(t) = crate::eval::rail_direction(&rail, &on) {
+            crate::frame_reads::note_along(crate::frame_reads::Kind::Row, call.span, t, &on);
+        }
+    }
     let roll = call_arg(call, usize::MAX, "roll", 0.0, env)?;
     let (c, s) = (libm::cos(roll), libm::sin(roll));
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

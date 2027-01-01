@@ -21,6 +21,8 @@ from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
 from . import sheet as _sheet
+from .. import sweep_law as _law
+from .. import frame_law as _frame_law
 from . import soft as _soft
 from . import hull as _hull_v
 from . import loft as _loft
@@ -558,80 +560,12 @@ def _bm_sector(r, a0, a1, seg=None, _loc=None):
     return bm
 
 
-def _rail_tangents(pts, closed=False):
-    """Unit tangent at each rail point (central difference). On an OPEN rail the ends
-    are one-sided; on a CLOSED rail (unique cycle points, no duplicated seam) the
-    difference wraps, so the seam point bisects its corner exactly like every interior
-    corner — no un-mitred joint where the loop closes."""
-    n = len(pts)
-    ts = []
-    for i in range(n):
-        if closed:
-            t = pts[(i + 1) % n] - pts[(i - 1) % n]
-        elif i == 0:
-            t = pts[1] - pts[0]
-        elif i == n - 1:
-            t = pts[-1] - pts[-2]
-        else:
-            t = pts[i + 1] - pts[i - 1]
-        ts.append(t.normalized() if t.length > 1e-9 else Vector((0, 0, 1)))
-    return ts
-
-
-def _section_frames(pts, closed=False):
-    """Per-rail-point frames `(origin, u, v)` for the swept cross-section, using a
-    PARALLEL-TRANSPORT (rotation-minimizing) frame: the first frame is seeded from a
-    world-up reference, then each subsequent frame is the previous one rotated by the
-    minimal rotation that aligns successive tangents. This keeps the section from
-    twisting — the old per-point world-up reference flipped (z→x) the instant the
-    tangent passed ~63° off horizontal, snapping the section ~90°. For a straight rail
-    every rotation is identity, so straight sweeps are byte-identical to before.
-    On a CLOSED rail the tangents wrap (see _rail_tangents) so the seam point is mitred
-    like any other, AND a global twist-correction pass closes the residual HOLONOMY: the
-    parallel-transport frame carried once around a NON-planar loop comes back rotated
-    (the rotation-minimizing frame's inherent drift); we measure that drift and unwind it
-    linearly by arc-length across the rings, so the per-quad twist is uniform and the
-    section lands back on the seed at the seam — no concentrated twist kink for any closed
-    loop. Planar loops (face rims, circles) have zero holonomy, so the correction is a
-    no-op there; open rails skip it entirely (byte-identical). (This is distinct from the
-    checker's orientability guard, which reserves against a *future* explicit twist arg
-    producing an odd-π Möbius band — sweep still exposes no twist control.)"""
-    tangents = _rail_tangents(pts, closed)
-    t0 = tangents[0]
-    ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
-    u = ref.cross(t0).normalized()           # section chord axis (= profile +X)
-    v = t0.cross(u).normalized()             # section up axis     (= profile +Y)
-    out = [(pts[0], u, v)]
-    for i in range(1, len(pts)):
-        tp, tc = tangents[i - 1], tangents[i]
-        axis = tp.cross(tc)
-        if axis.length > 1e-9:               # rotate the frame to track the bend
-            q = Quaternion(axis.normalized(), tp.angle(tc))
-            u = (q @ u).normalized()
-            v = (q @ v).normalized()
-        out.append((pts[i], u, v))
-    if not closed:
-        return out
-    # Close the loop: transport one more step (last point → seed) and measure the signed
-    # roll drift about the seam tangent, then unwind it proportionally to arc length so
-    # ring[0] is untouched and the wrap step lands exactly on the seed frame.
-    n = len(pts)
-    u_end = out[-1][1]
-    tp, tc = tangents[-1], tangents[0]
-    axis = tp.cross(tc)
-    if axis.length > 1e-9:
-        u_end = (Quaternion(axis.normalized(), tp.angle(tc)) @ u_end).normalized()
-    drift = fmath.atan2(u_end.cross(out[0][1]).dot(t0), u_end.dot(out[0][1]))
-    if abs(drift) < 1e-9:
-        return out
-    seg = [(pts[(i + 1) % n] - pts[i]).length for i in range(n)]   # incl. wrap segment
-    total = sum(seg) or 1.0
-    acc, corrected = 0.0, []
-    for i, (P, ui, vi) in enumerate(out):
-        roll = Quaternion(tangents[i], drift * (acc / total))      # 0 at seed → drift at wrap
-        corrected.append((P, (roll @ ui).normalized(), (roll @ vi).normalized()))
-        acc += seg[i]
-    return corrected
+def _section_frames(pts, closed=False, start=None, up=None):
+    """The frames of the section at each point of a rail (`frame_law.rail_frames`). `pts` holds a
+    closed rail without its repeated point."""
+    ring = [tuple(p) for p in pts]
+    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, start, up)
+    return [(P, Vector(u), Vector(v)) for P, (_, u, v) in zip(pts, out)]
 
 
 def _boundary_loops(bm):
@@ -852,7 +786,7 @@ def _open_meridian(prof_geo):
     return pts[:-1] if closed else pts, sides, closed
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None, start=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -863,7 +797,9 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
     false for an `Edges` rail — an edge trace is decoration, not an operand.
 
-    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents."""
+    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents.
+    `up` is the `up:` of the sweep (`frame_law.axes_up`), and `start` the exact direction of a
+    curved rail at its start."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -878,7 +814,7 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
-    frames = _section_frames(pts, rail_closed)
+    frames = _section_frames(pts, rail_closed, start, up)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
@@ -919,6 +855,80 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
             bm.faces.new([rings[0][vid] for vid in reversed(f)])
             bm.faces.new([rings[-1][vid] for vid in f])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return bm
+
+
+def _bm_law_sweep(g, rail_pts, rail_sides, field):
+    """A sweep whose section changes along the rail (`sweep_law.py`): one ring for each row of
+    `g.law`. A section with the scale 0 at an end is one point, and it has no cap."""
+    closed = len(rail_pts) > 2 and math.dist(rail_pts[0], rail_pts[-1]) < 1e-6
+    fr = _law.fractions(rail_pts)
+    rows = _law.merge(g.law, fr)
+    verts2d, loops, faces, sides = _profile_section(g.profile)
+    count = max(len(verts2d), 1)
+    v_of = {p: p / count for p in range(count)}
+    verts2d, loops, sides, cuts = _law.refine(rows, verts2d, loops, sides)
+    for (p, _), own in cuts.items():
+        v_of.update((c, (p + (i + 1) / (len(own) + 1)) / count) for i, c in enumerate(own))
+
+    def with_cuts(f):
+        out = []
+        for p, q in zip(f, (*f[1:], f[0])):
+            out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
+        return out
+    faces = [with_cuts(f) for f in faces]
+    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, g.start, g.up))
+    rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
+    to = _law.closing(rows, verts2d, loops) if closed else None
+    wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)
+
+    bm = bmesh.new()
+    last = len(rows) - 1
+    bv = []
+    for r, pts in enumerate(rings[:last] if closed else rings):
+        one = [bm.verts.new(pts[0])] if rows[r][1] == 0 else None
+        bv.append(one * len(pts) if one else [bm.verts.new(p) for p in pts])
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    def normal(r, q, end, p, t):
+        x, y = _law.tangent(rows, r + end, r + 1 - end, t)
+        _, u, v = poses[q]
+        d = wall.along(r, end, p)
+        return _shade.cross(_shade.add(_shade.muls(u, x), _shade.muls(v, y)), d)
+
+    for r in range(last):
+        a = bv[r]
+        b = [bv[0][to[p]] for p in range(len(verts2d))] if closed and r + 1 == last else bv[r + 1]
+        for li, (loop, wraps) in enumerate(loops):
+            for k in range(len(loop) if wraps else len(loop) - 1):
+                p, q = loop[k], loop[(k + 1) % len(loop)]
+                corner = [(a[p], r, 0, p), (a[q], r, 0, q), (b[q], r + 1, 1, q), (b[p], r + 1, 1, p)]
+                tp, tq = sides[li][k] if li < len(sides) else (None, None)
+                norms = tp and [_shade.unit(normal(r, i, end, c, t))
+                                for (_, i, end, c), t in zip(corner, (tp, tq, tq, tp))]
+                point = 0 if a[p] is a[q] else 2 if b[p] is b[q] else None
+                if point is not None:                       # a triangle to the tip
+                    other = 1 if point == 0 else 3
+                    if norms:
+                        norms[point] = _shade.add(norms[point], norms[other])
+                        del norms[other]
+                    del corner[other]
+                f = bm.faces.new([c[0] for c in corner])
+                for lp, (_, i, _, c) in zip(f.loops, corner):
+                    lp[uv].uv = (rows[i][0], v_of[c])
+                if norms:
+                    field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
+    if faces:
+        _check_walls(bm, rail_pts, _law.folds(poses, rings, loops))
+    if not closed:
+        for f in faces:
+            if rows[0][1]:
+                bm.faces.new([bv[0][i] for i in reversed(f)])
+            if rows[-1][1]:
+                bm.faces.new([bv[-1][i] for i in f])
+    if all(wraps for _, wraps in loops):      # a ribbon keeps the front of its construction
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     return bm
 
@@ -1015,7 +1025,7 @@ def _min_turn_radius(pts):
     return best
 
 
-def _check_walls(bm, rail_pts=()):
+def _check_walls(bm, rail_pts=(), folded=False):
     """REFUSE a swept tube whose WALL folds through itself, and say why.
 
     When the rail's turn radius drops below the profile's, the inner wall sweeps past the
@@ -1039,7 +1049,7 @@ def _check_walls(bm, rail_pts=()):
     so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
     grid, and on this corpus it returned a mesh that was not even watertight. A form the
     author cannot predict from the program is worse than a refusal the author can fix."""
-    if not _walls_self_cross(bm):
+    if not (folded or _walls_self_cross(bm)):
         return
     turn = _min_turn_radius(list(rail_pts))
     hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "
@@ -3766,13 +3776,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
                 if len(pts) < 2:
                     continue
                 objs.append(_obj_from_bm(
-                    _bm_sweep(g.profile, pts, rail_sides=_shade.edge_sides(pts),
-                              field=_FIELD), "edge_tube"))
+                    _bm_sweep(g.profile, pts, rail_sides=(ends := _shade.edge_sides(pts)),
+                              field=_FIELD, start=ends[0][0]), "edge_tube"))
             return _join([o for o in objs if o is not None])
         rail_pts = _mesh_pts(g.rail) if g.rail else []
         field = _shade.NormalField()
-        bm = _bm_sweep(g.profile, rail_pts, check=True, field=field,
-                       rail_sides=_mesh_sides(g.rail, G.Mat4()) if g.rail else None)
+        sides = _mesh_sides(g.rail, G.Mat4()) if g.rail else None
+        if g.law:
+            bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
+        else:
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up, start=g.start)
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")

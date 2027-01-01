@@ -941,6 +941,10 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// Re-pinned a tenth time, deliberately, for the names of the materials (DECISIONS, "An exported
 /// material has the name that the program gives it"): only the JSON chunk of the two textured
 /// assets moves.
+///
+/// Re-pinned an eleventh time, deliberately, for the frame law (DECISIONS, "The first direction of a
+/// swept profile"): each tube of `hologram_conduit_cube` starts its ring of points at another
+/// corner of the same circle. The surface, its area and the byte length are unchanged.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)

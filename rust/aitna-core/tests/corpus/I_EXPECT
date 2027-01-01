@@ -83,7 +83,6 @@ eval__programs__octopod_strider.aitna I-ARRAY:2,I-DOUBLE-SIDED:1,I-LABEL-NAME:4,
 eval__programs__orbital_dock.aitna I-LET:2
 eval__programs__orbital_ring.aitna I-RATIO:1
 eval__programs__overlap_relief_probe.aitna I-LET:1
-eval__programs__pan_tilt_camera.aitna I-MOUNT:1
 eval__programs__parked_tool_arm.aitna I-LET:1,I-MIRROR:1
 eval__programs__parts_drawer.aitna I-HOLLOW:1,I-LABEL-NAME:7
 eval__programs__parts_drawer_v2.aitna I-LABEL-NAME:7
@@ -93,6 +92,7 @@ eval__programs__planar_cut_probe.aitna I-LET:1
 eval__programs__port_on_moving_part_probe.aitna I-LET:1
 eval__programs__probe.aitna I-DOUBLE-SIDED:1,I-HOLLOW:1,I-LET:2,I-MIRROR:2,I-RATIO:4
 eval__programs__radar_sentry.aitna I-ANIM-OVER:1,I-MOUNT:1
+eval__programs__ram_horn.aitna I-LET:1
 eval__programs__reactor_core.aitna I-MIRROR:1
 eval__programs__region_round_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__revolve_probe.aitna I-LET:1
@@ -115,6 +115,7 @@ eval__programs__spaceship_patrol.aitna I-LET:2
 eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1
 eval__programs__strider_body.aitna I-ANIM-OVER:1
+eval__programs__sweep_law_probe.aitna I-DOUBLE-SIDED:1
 eval__programs__sweep_scanner.aitna I-ANIM-LCM:1,I-LET:1
 eval__programs__sweep_tube_probe.aitna I-LET:1
 eval__programs__telescoping_mast.aitna I-MOUNT:10

@@ -2493,6 +2493,21 @@ def test_sweep_frame_no_twist():
         FAIL.append(f"sweep frame no twist: raised {type(exc).__name__}: {exc}")
 
 
+def test_sweep_up_turns_the_profile():
+    # `up: (1, 0, 0)` on a rail straight up puts the Y of the profile on world X, with and without
+    # a taper. The two forms have two builders, and one of them did not read `up`.
+    import aitna.bpy.render as Rnd
+    for name, extra in (("plain", ""), ("tapered", ", scale: { s -> 1 - 0.1 * s }")):
+        try:
+            o = Rnd.build(parse("t = shape { part b = sweep(quad(0.4, 0.1), up: (1, 0, 0)" + extra
+                                 + ") along segment((0, 0, 0), (0, 0, 1)) }"), {})[0][0]
+            d = [max(c) - min(c) for c in zip(*(v.co for v in o.data.vertices))]
+            ok = abs(d[0] - 0.1) < 1e-5 and abs(d[1] - 0.4) < 1e-5
+            (PASS if ok else FAIL).append(f"sweep `up:`, {name}: the profile follows it {d if not ok else ''}")
+        except Exception as exc:
+            FAIL.append(f"sweep `up:`, {name}: raised {type(exc).__name__}: {exc}")
+
+
 def test_closed_loop_no_seam_twist():
     # A CLOSED non-planar rail carries holonomy: the parallel-transport section frame
     # comes back rotated after one loop (the Möbius drift), which naive closure dumps as
@@ -2501,12 +2516,13 @@ def test_closed_loop_no_seam_twist():
     # no different from any interior quad. Assert the seam is not a concentrated kink.
     import math
     from mathutils import Vector, Quaternion
-    from aitna.bpy.realize import _section_frames, _rail_tangents
+    from aitna.bpy.realize import _section_frames
+    from aitna.frame_law import tangents
     try:
         def per_quad_twist(base):
             pts = [Vector(p) for p in base]; n = len(pts)
             fr = _section_frames(pts, closed=True)
-            tn = _rail_tangents(pts, closed=True)
+            tn = [Vector(t) for t in tangents([tuple(p) for p in pts], True)]
             out = []
             for i in range(n):
                 j = (i + 1) % n
@@ -4969,25 +4985,6 @@ board = shape {
                         "3 per-element materials AND lands at the moved position")
     except Exception as exc:
         FAIL.append(f"cycle survives transform: raised {type(exc).__name__}: {exc}")
-
-
-def test_tube_chart_frames():
-    """The chart of a tube uses the frames of its wall, also round the seam of a
-    closed rail that is not in one plane (AF-177)."""
-    from mathutils import Vector
-    from aitna import pathmath
-    from aitna.bpy import chart as C
-    from aitna.bpy import realize as R
-    net = [(0.6, 0, 0.1), (0.35, 0.5, -0.1), (-0.4, 0.42, 0.2), (-0.55, -0.1, 0),
-           (0.05, -0.5, -0.15)]
-    for name, rail, closed in (("closed", pathmath.catmull_rom(net + net[:1]), True),
-                               ("open", pathmath.catmull_rom(net), False)):
-        wall = R._section_frames([Vector(p) for p in (rail[:-1] if closed else rail)], closed)
-        wall += wall[:1] if closed else []
-        off = max((Vector(c[k]) - w[k]).length for c, w in zip(C._section_frames(rail), wall)
-                  for k in (1, 2))
-        (PASS if off < 1e-5 else FAIL).append(
-            f"tube chart: the frames of the wall on a {name} rail (off by {off:.2g})")
 
 
 def test_periodic_mount_wraps():
@@ -7773,6 +7770,7 @@ def main():
     test_extrude_linear_sweep()
     test_sweep_along_segment()
     test_sweep_frame_no_twist()
+    test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
     test_planar_csg_dispatch()
@@ -7825,7 +7823,6 @@ def main():
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()
-    test_tube_chart_frames()
     test_periodic_mount_wraps()
     test_surf_at_mount()
     test_mount_on_extruded_band()

@@ -231,7 +231,7 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
+            Geo::Sweep { profile, rail, .. } => {
                 profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
@@ -263,7 +263,7 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
+            Geo::Sweep { profile, rail, .. } => {
                 profile.as_deref().into_iter().chain(rail.as_deref()).collect()
             }
             _ => Vec::new(),
@@ -487,6 +487,16 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         #[serde(default)]
         rail: Option<Box<Geo>>,
+        /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        law: Vec<crate::sweep_law::Row>,
+        /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
+        /// The exact direction in which a curved rail starts ([`crate::frame_law::curve_start`]):
+        /// the points of the rail do not hold it, and the first section reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z

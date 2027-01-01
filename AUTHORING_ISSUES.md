@@ -4376,8 +4376,9 @@ apply the matrix to the result. This moves each golden that has such a scale.
 **Kind:** a surprising default, silent · found by the mechanism review of all 25 designs of
 `planetary_gearbox` (2026-12-28) · measured in Rust
 
-**STATUS — REPORTED (2026-12-28).** `W-SEAT-TURN` names the turn and the two ways out. The default `up`
-stays, because it is on the wire of each frame that has no `up:`.
+**STATUS — FIXED (2026-12-29).** The frame law changed (DECISIONS, "The first direction of a swept profile"):
+a frame with the normal +Z and no `up:` is the identity, so `a` keeps its axes. `W-SEAT-TURN`, which
+reported the turn, has no subject any more and is gone.
 
 ```
 d = shape {
@@ -5546,7 +5547,7 @@ these records. Rust was right. The probe now runs in `instance_records.suspended
 
 **Kind:** wrong placement, silent, both kernels · found with AF-173 (2026-12-29)
 
-**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames of a sweep". The
+**STATUS — FIXED, both kernels (2026-12-29).** The law is in op-sem §3.7.1, "The frames along a rail". The
 chart has the closed branch of the realizer, and the tests grade it against the exact surface. The text
 below is the state before the fix. One of 24 pads of `inner_track_ring` moves 14 mm, and five of 16 pods
 of `orbital_ring` move 1 mm to 5 mm.
@@ -7572,6 +7573,50 @@ channel at both levels (`evaluator.assembly_animations`).
 sub-shapes only.
 
 **Proposed fix.** Go down through all levels, as the reference does.
+
+---
+
+## AF-452 — a flat profile on a curved rail that starts straight up can stand edge-on, and nothing says so
+
+**Kind:** a proposal for a diagnostic · found with the frame law of a sweep (2026-12-29)
+
+**STATUS — OPEN, not built.** It waits for a count that is larger than one design.
+
+A profile with no quarter-turn symmetry, for example a ribbon, needs the right side toward the bend. On a rail that starts
+level, "Y is up" tells the author which side that is. On a steep start the author sees the section from above, and the bend
+comes later. The digits of the `speedway` show the cost. One function draws each stroke in the XZ plane. A digit
+that starts sideways was right, and a digit that starts straight up stood edge-on to the reader.
+
+**Proposal.** A `W-` for a sweep with a curved rail, a steep start, a profile that a quarter turn changes,
+and no `twist:`.
+
+**The count over the corpus** (364 files, 9058 sweeps, 6808 of them on a curved rail, 2317 of these with a steep start). Only
+four authored `sweep` calls have such a profile, in three files:
+
+| File | The call | Was it right as written? |
+|---|---|---|
+| `speedway` | the stroke of the painted digits, 330 copies | no: it is now drawn flat and stood up |
+| `neon_loop` | the deck | no: its profile is now drawn along Y |
+| `segment_fields_probe` | the ribbon `fin` | yes |
+
+The other profiles there are a disc, an annulus, a square, or an n-gon that is a thin bar. So the
+warning would find two real defects, both made by the change of the frame and not by an author.
+
+`W-FRAME-JUMP` finds the digits: one line made steep and flat starts. It does not find a single ribbon.
+
+**Work-around.** State the direction with `up:`, or draw the rail in the z = 0 plane and turn the result.
+
+---
+
+## AF-453 — a `sweep` of a solid and a `sweep` along a direction pass both checkers
+
+**Kind:** two checks that are not made · both kernels · found with the page "Sweep along a path" (2026-12-30)
+
+**STATUS — HALF FIXED (2026-12-30).** `sweep(cube(0.05)) along mast` is an `E-SORT` in both checkers now. **OPEN:**
+`sweep(quad(0.05, 0.05)) along (0, 0, 1)` has no diagnostic, and the export stops: "expected geometry, got a vector". An author means
+`segment((0, 0, 0), (0, 0, 1))`.
+
+**Proposed fix.** `E-SORT` in both checkers: a rail is a path or an edge set.
 
 ## AF-413 — `(quad(…) |> rotz(…)) on face` is legal in Rust only, and paints the whole part
 

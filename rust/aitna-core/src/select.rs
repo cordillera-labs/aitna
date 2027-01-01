@@ -143,7 +143,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
             v
         }
         Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => one(profile),
-        Geo::Sweep { profile, rail } => {
+        Geo::Sweep { profile, rail, .. } => {
             let mut v = one(profile);
             v.extend(one(rail));
             v

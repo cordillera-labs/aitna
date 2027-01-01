@@ -4877,6 +4877,11 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   every consumer samples the curve before the wire, so the IR does not change.
   Opsem §9.2 holds the denotation.
 
+**Amended 2026-12-29 (ruled by Alex): the three maps take a number too.** A closure of a position binds
+a number, `scale: { s -> smoothstep(s, 0, 0.12) }`, and the call then does work. `clamp` keeps the
+sort of its value. The danger that this entry names is real, so `smoothstep(0, 0.12, s)` is `E-ARG`: a
+literal value with a bound that is no literal. A colour in first position stays `E-SORT`.
+
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 
 > **Superseded in part the same day** by "A callable binding may not take a
@@ -6350,6 +6355,21 @@ has a `not_run` row for it, with the reason `tier`. Without the row, a report wi
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
 
+## The section of a sweep is a function of the position on the rail (RATIFIED by Alex 2026-12-29)
+
+    sweep(p, scale: { s -> … }, twist: { s -> … }) along rail
+
+- **The spelling is a closure of `s`,** and an `Ease` or a constant is legal in the same place. The three
+  denote one function of `s`. The blind round r63 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
+  only one that says a pair of different laws, or a law with a maximum in the middle, directly.
+- **`s` runs from 0 to 1,** a fraction of the length, as in `rail @ s`. There is no second variable in metres.
+- **`clamp`, `remap` and `smoothstep` take plain numbers,** so a closure can use them. See the amendment of the
+  entry about the three maps.
+- **No `screw` operator.** A `twist:` on a straight rail is the screw.
+
+Op-sem §3.3 has the law, its limits, and the samples that the IR holds.
+
+
 ## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
 
 Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
@@ -6366,6 +6386,23 @@ does jump is given a warning that steers towards the up vector. To resolve it ex
 - **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
   makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
   fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+What the build adds to this record (2026-12-29):
+
+- **The wire.** `Sweep.law`, `Sweep.up`, `Sweep.start` and the frame law are part of IR 9.0. `start` is the exact start
+  direction of a curved rail: the first section reads it, and the points on the wire do not hold it. The migration does not turn a
+  profile.
+- **The formula and the plain sentence** are in op-sem §3.7.1, "The frame of a direction". A `frame(normal: n)` and a `path @ s`
+  with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`
+  holds the two laws that follow: a sweep straight up is an extrude, and a copy at `rail @ s` stands as the section stands there.
+- **The warning is `W-FRAME-JUMP`**, a rule of the review in the Rust kernel at each tier. The contract is the module note of
+  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times: 2 to 18 times for a model
+  with no crossing. `geo_review_equiv.py` lists the code as Rust-only, with that reason. The IDE runs the review in its own
+  worker, and no build waits for it.
+- **`up:` holds at each point of the rail**, and not only at its start, as in `linear(…) along path`. A rail that runs along
+  `up:` somewhere is an error with the place, and a rail that comes close to it gets the same warning.
+- **`W-SEAT-TURN` is gone.** It reported that a `pivot` with no `up:` turns the part by a quarter turn (AF-138). The
+  new frame of +Z is the identity, so the part does not turn.
 
 ## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
 

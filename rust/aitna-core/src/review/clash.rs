@@ -2201,8 +2201,8 @@ mod tests {
         let steps = steps.into_inner();
         let left = |r: &Review| r.not_run.iter().map(|n| n.code.clone()).collect::<Vec<_>>();
         assert_eq!(steps.len(), 2);
-        assert_eq!(left(&steps[0]), ["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP", "W-CLASH"]);
-        assert_eq!(left(&steps[1]), ["W-CLASH"]);
+        assert_eq!(left(&steps[0]), ["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP", "W-FRAME-JUMP", "W-CLASH"]);
+        assert_eq!(left(&steps[1]), ["W-FRAME-JUMP", "W-CLASH"]);
         assert!(steps.iter().flat_map(|r| &r.not_run).all(|n| n.reason == Reason::Unfinished));
         assert!(steps[0].advisories.iter().any(|a| a.code == "W-FLOAT"));
         for pair in [&steps[0], &steps[1], &whole].windows(2) {
