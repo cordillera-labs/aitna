@@ -4659,6 +4659,8 @@ residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
 could separate from real overlap, and it costs about 23 times more over the
 corpus. So the rule is BLOCKED until it is designed to meet the goal of a
 useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
+Since 2027-01-01 `test_geo.py` lists them as known (`KNOWN_DEGENERATE`): the suite runs each day, and it is red
+for a new case and for one of the four that is right again.
 
 ## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
 
@@ -7243,6 +7245,17 @@ compositions, and interactions". So a test has one of two places:
 `models.yml` is red. A test that only a release build runs is red when no job makes that build.
 
 What we pay: a change of the compiler that breaks a mechanism of a showcase appears in the daily run, up to one day later.
+
+### A pull request renders only the assets whose export changed (RULED 2027-01-01)
+
+The render parity compares a Blender render with a render of our GLB, on 25 assets. A pull request renders the assets whose
+GLB differs from the one of `main`, and none when no GLB differs. The daily run renders them all. A push to `main` exports the
+25 GLBs and keeps their hashes in the cache (`tools/ci/parity_exports.py`). With no hashes, each asset renders.
+
+WHY: the three jobs took 27 minutes of machine time for each push, and the GLBs were the same as before in 51 of 59 commits.
+
+What we pay: a change of the reference side alone (`aitna/bpy/`) renders nothing in its pull request, so a fault there appears
+in the daily run, up to one day later. A manual run of `blender.yml` on the branch renders each asset before that.
 
 ### A release needs a green daily run on its tree (RULED 2026-12-31)
 
