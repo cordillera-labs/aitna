@@ -130,6 +130,8 @@ is normative.
   *Also: morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize.*
 - [One knob, many joints](motion/one-param-many-joints.md): Joints that follow one `param` move together and stay in step.
   *Also: driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints.*
+- [Joints that never move together](motion/rangeset.md): `rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.
+  *Also: configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review.*
 - [A drawer or a piston](motion/slide.md): A part moves along a straight line, between two ends.
   *Also: translate, prismatic joint, linear actuator, stroke, rail, sliding door, lift.*
 - [A wheel or a fan](motion/spin.md): A part that turns without an end.

@@ -644,6 +644,36 @@ BOUNDARY = [
      "  clip out = { animate swing once period: 2 }\n"
      "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
+    ("rangeset_of_a_coupled_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [push]\n}\n",
+     "E-NAME"),
+    ("rangeset_of_no_joint",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [nothing]\n}\n",
+     "E-NAME"),
+    ("rangeset_axis_twice",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [swing, a]\n}\n",
+     "E-ARG"),
+    ("rangeset_outside_the_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q over 0..2]\n}\n",
+     "E-ARG"),
+    ("rangeset_of_a_vector",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q = (0, 1)]\n}\n",
+     "E-SORT"),
+    ("rangeset_with_one_name",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
+     "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q]\n  rangeset p = [a]\n}\n",
+     "E-NAME"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)

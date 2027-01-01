@@ -365,6 +365,12 @@ range_length_degenerate.aitna W-RANGE
 range_material_color.aitna W-RANGE
 range_material_unit_chan.aitna W-RANGE
 range_ratio_out_of_band.aitna W-RANGE
+rangeset_axis_twice.aitna E-ARG
+rangeset_of_a_coupled_joint.aitna E-NAME
+rangeset_of_a_vector.aitna E-SORT
+rangeset_of_no_joint.aitna E-NAME
+rangeset_outside_the_range.aitna E-ARG
+rangeset_with_one_name.aitna E-NAME
 rel_ambig_frame_two_hosts.aitna E-REL-AMBIG
 rel_blocked_attach_over_ridden_joint.aitna E-REL-OVERRIDE
 rel_cycle_two_attaches.aitna E-REL-CYCLE

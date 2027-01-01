@@ -1841,6 +1841,16 @@ def test_clash_baseline():
              "clip a = { animate l once period: 2 }\n  animate r once period: 2", "animation", False)):
         check(f"motion clash: {name}", CLASH_ARMS.replace("LINES", lines), tier,
               **{"present" if hits else "absent": ("W-CLASH",)})
+    for name, lines, clash in (
+            ("two sets state that the arms never work together", "rangeset a = [l, r = 0]\n  rangeset b = [r]", False),
+            ("a set of both arms is a promise", "rangeset both = [l, r]", True),
+            ("a held value is a promise", "rangeset a = [l, r = 1]", True),
+            ("a smaller range is all that the set promises", "rangeset both = [l over 0..0.1, r over 0..0.1]", False),
+            ("an arm in no set is tested alone", "rangeset a = [l]", False)):
+        src = CLASH_ARMS.replace("LINES", lines)
+        check(f"rangeset: {name}", src, "mechanism", present=("W-CLASH" if clash else "I-REACH",),
+              absent=("I-REACH" if clash else "W-CLASH",))
+        check(f"rangeset: {name} (the `animation` tier plays clips)", src, "animation", absent=("I-REACH", "W-CLASH"))
     # AF-498: the default value does not decide
     solid = "box((-0.5, -0.5, 0), (0.5, 0.5, 1))"
     bored = solid + " ∖ box((-0.31, -0.31, 0.05), (0.31, 0.31, 1.1))"

@@ -1,0 +1,29 @@
+# The sets of ranges that a model promises (`rangeset`). A workbench arm has a blade that hits the rack when the boom lies
+# flat. The boom stands at 45° while the blade works, so that pose is no fault.
+
+let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 0.8, roughness: 0.35)
+let orange: Material = material(base_colour: (0.85, 0.35, 0.08), roughness: 0.5)
+
+rangeset_probe = shape {
+  param blade_out: ratio in 0..1 = 0
+  param stand: distance in 0..0.1 = 0
+  let work_angle: angle = 45°
+
+  part bench = box((-0.5, -0.2, -0.04), (0.5, 0.2, 0))
+  part post = cyl(0.03, 0.2) |> move((0, 0, 0.1))
+  part boom = box((0, -0.02, 0.21), (0.3, 0.02, 0.25))
+  part blade = box((0.24, -0.006, 0.222), (0.31, 0.006, 0.238))
+  part rack = box((0.36, -0.1, 0), (0.4, 0.1, 0.3 + stand))
+  part vise = box((-0.44, -0.05, 0), (-0.36, 0.05, 0.06))
+
+  joint lift = hinge boom to: (axis(segment((0, 0.05, 0.23), (0, -0.05, 0.23)))) -> l: angle in 0..90° rest: 0
+  joint slide_out = slide blade on lift to: (segment((0, 0, 0), (0.15, 0, 0))) -> s = blade_out
+  joint grip = slide vise to: (segment((0, 0, 0), (0.25, 0, 0))) -> g: ratio in 0..1 rest: 0
+
+  # the blade works while the boom is up, and the rack can be higher then
+  rangeset cut = [blade_out, l over work_angle..90°, stand]
+  rangeset park = [lift, blade_out = 0]
+
+  finish all with: steel
+  finish [boom, vise] with: orange
+}
