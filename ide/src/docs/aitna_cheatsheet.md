@@ -77,6 +77,9 @@ Solid(3)      cube(s) | cube((x, y, z)) · box((xmin,ymin,zmin), (xmax,ymax,zmax
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
                 `let` name of one, a Frame or an axis; any other arg is refused)
 Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
+              A regular polygon stands on a FLAT EDGE: `ngon(n, r)` and `prism(n, r, h)` have an edge along X on the −Y side.
+                So 3 and 5 have a corner at the top (+Y), 4 stands as a `quad`, 6 has corners on ±X, 8 has flats on ±X and ±Y.
+                The flat sides are at `r * cos(pi / n)` from the centre. For another turn write `|> rotz(pi / n)`.
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
 Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)

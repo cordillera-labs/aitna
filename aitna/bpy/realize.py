@@ -5,6 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 import struct
 from .. import fmath
+from .. import pathmath as _pathmath
 from .. import exactnum as _XN
 import contextlib
 import dataclasses
@@ -466,11 +467,26 @@ def _bm_quad(w, h, _loc=None):
 
 
 def _bm_ngon(sides, r, _loc=None):
+    """The face of a regular polygon. The operator gives the topology, and `_polygon_locals`
+    the corners."""
     bm = bmesh.new()
     bmesh.ops.create_circle(bm, cap_ends=True, segments=sides, radius=r)
-    if _loc is not None:
-        _circle_locals(bm, r, sides, _loc)
+    _polygon_locals(bm, sides, r, +1, _loc)
     return bm
+
+
+def _polygon_locals(bm, sides, r, sign, _loc, h=0.0):
+    """Put each ring vertex of an operator on its corner of `pathmath.polygon_corners`, from the
+    top corner (`cone_mesh` and `bm_ngon` in the Rust port)."""
+    corner = _pathmath.polygon_corners(sides, r)
+    out = []
+    for v in bm.verts:
+        x, y = corner[(sides // 2 + 1 + sign * _ring_k(v.co.x, v.co.y, sides, sign)) % sides]
+        out.append((x, y, math.copysign(h / 2, v.co.z)))
+        v.co = out[-1]
+    bm.normal_update()
+    if _loc is not None:
+        _loc.extend(out)
 
 
 def _bm_polygon(pts, _loc=None):
@@ -1027,7 +1043,9 @@ def _bm_prim(p: G.Prim, _loc=None):
     if k == "sphere":
         return _bm_sphere(q["r"], _loc=_loc)
     if k == "prism":
-        return _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]), _loc=_loc)
+        bm = _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]))
+        _polygon_locals(bm, max(3, q["sides"]), q["r"], -1, _loc, q["h"])
+        return bm
     if k == "disc":
         return _bm_disc(q["r"], _loc=_loc)
     if k == "quad":

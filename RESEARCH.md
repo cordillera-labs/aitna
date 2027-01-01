@@ -2401,6 +2401,9 @@ and the sampled surface distances the ε mesh differential gates. A port that
 picks one direction for all of them fails `mesh_equiv` on every `disc`, or on
 every `cyl`, depending on which way it guessed.
 
+`ngon` and `prism` take only the topology from the operators since 2026-12-31. Their corners come
+from `polygon_corners` (`_polygon_locals` in `realize.py`).
+
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
 
@@ -8017,3 +8020,13 @@ more tests had `#[ignore]` and a comment that asks a person to run them. All wer
 - **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
 - **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
 - `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
+
+## Blender opens the hull of `spaceship_patrol` (2026-12-31)
+
+The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
+cone, so 6 sharp edges end at one seam. With a flat edge at the bottom (AF-442) the Blender mesh is open, its volume is 0.3692, and
+two corners stick out by 0.015. The port has a closed solid, volume 0.3675. That is the volume of both kernels before the turn, and the
+turn is a quarter turn of the same solid. So the solid is not the cause.
+
+Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
+does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).

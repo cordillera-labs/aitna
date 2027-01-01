@@ -7262,3 +7262,23 @@ pose. A joint that follows a param refuses a value of its own. A name or a value
 for the defaults (AF-258).
 
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
+
+## A regular polygon stands on a flat edge (RULED 2026-12-31)
+
+This closes AF-442: one rule for a polygon, wherever it stands.
+
+`ngon(n, r)` and `prism(n, r, h)` have an edge that is parallel to X on the −Y side. Op-sem §3.1 has the law. Before, the plain shape and
+`prism` had the first corner at +Y, and `round`, `∂`, a mark and a loft of three sections had it at +X. So `ngon(6, r) |> round(0.01)` was turned
+by 30° from `ngon(6, r)`, and one more section turned a loft.
+
+- **The alternative was a corner at +X,** as angle 0 of a `disc`. An author thinks of a polygon as a thing that stands on its edge, and
+  `ngon(4, r)` then stands as a `quad`.
+- **One function in each kernel gives the corners,** and each reader calls it: the mesh, the outline and the chart.
+  The angle is measured from −Y, so the two ends of the bottom edge have one y to the last bit.
+- **The chart of a flat side lies ON the side.** `planar(normal: (0, -1, 0)) on prism(6, 1, 1)` was at the distance 1, and the side is at 0.87. With
+  a side toward −Y for each polygon, that is the first thing an author mounts on.
+- `radius` stays the distance from the centre to a corner.
+- **An existing file can turn.** A plain polygon and a `prism` with an even number of sides turn by half a step (`pi / n`), and one with an
+  odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
+  3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
+  33 programs of the repo turn, and seven of them visibly. They were looked at before and after.

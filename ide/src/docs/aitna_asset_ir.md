@@ -175,10 +175,13 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
     below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
     formula.
-
   - **A mark that wears** (AF-462). `alpha` of the material of a decal can hold a `TextureDef` or a `TexOp`,
     and a leaf of a decal can have a `frame`: it then reads the texture space of the part at the
     point below, and not the footprint. An 8.x reader paints the mark in full.
+  - **The turn of a regular polygon** (AF-442). `ngon` and `prism` have an edge along X on the −Y side (op-sem
+    §3.1). The node does not change. An 8.x reader puts the first corner at +Y, so its polygons with
+    an even number of sides are turned by half a side. An older SOURCE turns too: `|> rotz(pi / n)` on
+    a polygon with an even number of sides gives its old look.
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
     decal" below). An 8.x reader draws it as a rectangle.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
