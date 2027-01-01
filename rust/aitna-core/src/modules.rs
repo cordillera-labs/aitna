@@ -43,7 +43,7 @@ pub struct ImportFailure {
 pub struct Library(pub &'static [(&'static str, &'static str)]);
 
 /// The directory of the library modules (`modules.STD_ROOT`).
-const STD_ROOT: &str = "/@std";
+pub(crate) const STD_ROOT: &str = "/@std";
 
 impl Default for Library {
     fn default() -> Self {
@@ -141,7 +141,7 @@ pub struct Module {
     /// `alias → child module` for this file's own imports (already resolved).
     pub imports: BTreeMap<String, Rc<Module>>,
     /// The picks of the file, when [`crate::picks`] elaborated it.
-    pub picks: Option<Rc<crate::picks::FilePicks>>,
+    pub picks: Option<Rc<crate::pick_rows::FilePicks>>,
 }
 
 impl Module {

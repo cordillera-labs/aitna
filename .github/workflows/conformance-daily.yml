@@ -157,7 +157,7 @@ jobs:
           cargo nextest run --release --locked --no-fail-fast --run-ignored only -p aitna-core -p aitna-cli -p aitna-wasm \
             -E 'not (binary(models) | test(corpus_dump))'
 
-  # A pull request tests the pages on three small models, unless it changes the pages or the viewer.
+  # A pull request tests the pages on four small models.
   site:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: the demo pages of the real models
@@ -182,8 +182,15 @@ jobs:
       - name: Test the pages
         run: node --test ide/site/pages.test.mjs
 
+  # The suites that need the reference backend, each one whole. A pull request leaves `test_geo` out.
+  blender:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/blender.yml
+    with:
+      all: true
+
   report:
-    needs: [compare, sources, site]
+    needs: [compare, sources, site, blender]
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -210,6 +217,7 @@ jobs:
         env:
           SOURCES: ${{ needs.sources.result }}
           SITE: ${{ needs.site.result }}
+          BLENDER: ${{ needs.blender.result }}
         run: |
           rc=0
           python3 grammar_freeze/daily.py report report.md parts/part-*/verdict.json > /dev/null || rc=1
@@ -218,6 +226,9 @@ jobs:
           fi
           if [ "$SITE" != success ]; then
             printf '\nThe job of the demo pages is %s.\n' "$SITE" >> report.md; rc=1
+          fi
+          if [ "$BLENDER" != success ]; then
+            printf '\nA Blender suite (geometry, rig parity, mechanisms or render parity) is %s.\n' "$BLENDER" >> report.md; rc=1
           fi
           cat report.md; head -c 900000 report.md >> "$GITHUB_STEP_SUMMARY"
           exit $rc

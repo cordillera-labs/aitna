@@ -170,6 +170,24 @@ pub struct Curve {
     pub pieces: Vec<Piece>,
 }
 
+/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
+/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
+/// whether they sample a curve or are the corners of a polyline.
+pub(crate) fn attach_curves(g: &mut Geo, curves: &[Curve]) {
+    if let Geo::Path { pts, pieces, .. } = g {
+        if pieces.is_empty() {
+            let p = points(pts);
+            if let Some(c) = curves.iter().find(|c| c.pts == p) {
+                *pieces = c.pieces.clone();
+            }
+        }
+        return;
+    }
+    for c in g.children_mut() {
+        attach_curves(c, curves);
+    }
+}
+
 /// Read a node from its JSON. It gives the value, and the error, of the derived
 /// `Deserialize`. That one reads the whole subtree into a buffer at EACH node, to find the
 /// tag, so a deep tree costs its depth times its size. This one reads the nodes that make a
@@ -211,6 +229,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Fill { child }
             | Geo::Section { solid: child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
@@ -231,8 +250,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
-                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
         }
@@ -245,6 +264,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Faces { child, .. } => child.as_deref().into_iter().collect(),
             Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
                 items.iter().collect()
@@ -263,8 +283,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
-                profile.as_deref().into_iter().chain(rail.as_deref()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref().into_iter().chain(rail.as_deref()).collect()
             }
             _ => Vec::new(),
         }
@@ -278,29 +298,6 @@ impl Geo {
             Geo::Xf { child: Some(c), .. } => c.copies(),
             _ => 1,
         }
-    }
-
-    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
-    /// pieces are all lines is the polyline its points state, so it is left out.
-    pub fn curves(&mut self) -> Vec<Curve> {
-        let mut out: Vec<Curve> = Vec::new();
-        let mut stack = vec![self];
-        while let Some(g) = stack.pop() {
-            if let Geo::Path { pts, pieces, .. } = g {
-                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
-                    continue;
-                }
-                let sampled = crate::curve::sample_pieces(pieces);
-                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
-                    .is_ok_and(|p| p == sampled);
-                if same && !out.iter().any(|c| c.pts == sampled) {
-                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
-                }
-                continue;
-            }
-            stack.extend(g.children_mut());
-        }
-        out
     }
 }
 
@@ -327,6 +324,9 @@ fn is_false(b: &bool) -> bool {
 /// `axis(line(0.1))` is as exact as `axis(segment(…))`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
+/// One row of the scale and the twist along a rail: `[s, k₁, k₂, φ]` ([`crate::sweep_law`]).
+pub type LawRow = [f64; 4];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
@@ -487,6 +487,29 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         #[serde(default)]
         rail: Option<Box<Geo>>,
+        /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        law: Vec<LawRow>,
+        /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
+        /// The exact direction in which a curved rail starts ([`crate::frame_law::curve_start`]):
+        /// the points of the rail do not hold it, and the first section reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<[f64; 3]>,
+    },
+
+    /// A solid that a path bends ([`crate::bend`], `geo.py::Bend`): its X goes along the path.
+    Bend {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        /// The exact curve, as in [`Geo::LoftN`]: the steps, the length and the fold need it.
+        path: Vec<Piece>,
+        /// The length on the path at which `x = 0` of the child lies.
+        at: f64,
+        /// As in [`Geo::Sweep`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z
@@ -882,6 +905,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::Edges { .. } => "Edges",
         Geo::Fracture { .. } => "Fracture",
         Geo::Shell { .. } => "Shell",
+        Geo::Bend { .. } => "Bend",
         Geo::MeshData { .. } => "MeshData",
         Geo::MaterialDef { .. } => "MaterialDef",
         Geo::TextureDef { .. } => "TextureDef",

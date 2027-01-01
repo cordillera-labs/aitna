@@ -476,10 +476,19 @@ fn cmd_measure(args: &Args) -> ExitCode {
         eprintln!("aitna measure: name one file and no more. See `aitna measure --help`");
         return ExitCode::from(2);
     };
-    let values = match aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")) {
+    let asked = if args.value("--loadout") == Some("all") {
+        Err("--loadout: name one loadout".to_string())
+    } else {
+        loadout_builds(args, Path::new(file))
+    };
+    let asked = asked.and_then(|mut builds| {
+        let text = builds.pop().map_or_else(|| args.value("--params").unwrap_or("").to_string(), |b| b.1);
+        aitna_core::picks::values_from_json(&text).map_err(|e| format!("--params: {e}"))
+    });
+    let values = match asked {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("aitna measure: --params: {e}");
+            eprintln!("aitna measure: {e}");
             return ExitCode::from(2);
         }
     };
@@ -535,6 +544,35 @@ fn measure_file(
     Ok((name.to_string(), aitna_core::measure::measure(&ir, &dofs, only)?))
 }
 
+/// The builds that `--loadout` asks for: the name of each one, and its values with those of `--params` on
+/// top. `default` is the build with no value, and `all` is that one and each loadout.
+fn loadout_builds(args: &Args, path: &Path) -> Result<Vec<(String, String)>, String> {
+    let Some(want) = args.value("--loadout") else { return Ok(Vec::new()) };
+    let own = aitna_core::picks::values_from_json(args.value("--params").unwrap_or("")).map_err(|e| format!("--params: {e}"))?;
+    let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let found = aitna_core::compile::loadouts(&src, &path.to_string_lossy(), None, Some(base_dir), &Default::default())?;
+    let default = ("default".to_string(), Default::default());
+    let all: Vec<_> = std::iter::once(default).chain(found.into_iter().map(|l| (l.name, l.values))).collect();
+    let names: Vec<&str> = all.iter().map(|l| l.0.as_str()).collect();
+    if want != "all" && !names.contains(&want) {
+        let has = match names.len() {
+            1 => "the shape has no loadout".to_string(),
+            _ => format!("its loadouts are {}", names[1..].join(", ")),
+        };
+        return Err(match aitna_core::nearest_name(want, &names) {
+            Some(near) => format!("--loadout: no loadout `{want}`; did you mean `{near}`?"),
+            None => format!("--loadout: no loadout `{want}`; {has}"),
+        });
+    }
+    let json = |mut values: serde_json::Map<String, serde_json::Value>| {
+        values.extend(own.clone());
+        if values.is_empty() { String::new() } else { serde_json::Value::Object(values).to_string() }
+    };
+    let asked = all.into_iter().filter(|l| want == "all" || l.0 == want);
+    Ok(asked.map(|(name, values)| (name, json(values.into_iter().collect()))).collect())
+}
+
 fn cmd_review(args: &Args) -> ExitCode {
     let tier_arg = args.value("--tier").unwrap_or("standard");
     let Some(tier) = aitna_core::review::Tier::parse(tier_arg) else {
@@ -547,7 +585,8 @@ fn cmd_review(args: &Args) -> ExitCode {
         return ExitCode::from(2);
     }
     let mut opts = aitna_core::review::Options::default();
-    // `N` or `N,M`: the samples of the animation, and of the domain box.
+    // `N`, `N,M` or `N,M,W`: the samples of the animation and of the domain box, and the work of
+    // the search for one pair.
     if let Some(v) = args.value("--clash-samples") {
         let ns: Option<Vec<usize>> = v.split(',').map(|n| n.trim().parse().ok()).collect();
         opts.clash_samples = match ns.as_deref() {
@@ -555,10 +594,13 @@ fn cmd_review(args: &Args) -> ExitCode {
                 aitna_core::review::ClashSamples { path: *path, ..opts.clash_samples }
             }
             Some([path, domain]) if *path >= 2 => {
-                aitna_core::review::ClashSamples { path: *path, domain: *domain }
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, ..opts.clash_samples }
+            }
+            Some([path, domain, search]) if *path >= 2 => {
+                aitna_core::review::ClashSamples { path: *path, domain: *domain, search: *search as u64 }
             }
             _ => {
-                eprintln!("aitna: --clash-samples={v:?}: write N or N,M with N of at least 2");
+                eprintln!("aitna: --clash-samples={v:?}: write N or N,M or N,M,W with N of at least 2");
                 return ExitCode::from(2);
             }
         };
@@ -575,9 +617,9 @@ fn cmd_review(args: &Args) -> ExitCode {
     let paths = &args.files;
     // The envelope is the same bytes with and without `--timings`: the record
     // goes to its own sink, never into the envelope.
-    let mut one = |file: &Path, rel: &str| {
+    let mut review = |file: &Path, rel: &str, params: &str, loadout: Option<&str>| {
         let run = || review_file_envelope(file, rel, tier, opts, params);
-        let env = match sink.as_mut() {
+        let mut env = match sink.as_mut() {
             // a recorder sees one thread, so a review uses one core below it
             Some(sink) => {
                 let (env, t) = aitna_core::timings::collect(aitna_core::timings::native_clock, run);
@@ -586,8 +628,20 @@ fn cmd_review(args: &Args) -> ExitCode {
             }
             None => run(),
         };
+        if let Some(name) = loadout {
+            env["loadout"] = name.into();
+        }
         println!("{env}");
         env.get("error").is_none() && env.get("errors").is_none()
+    };
+    let mut one = |file: &Path, rel: &str| match loadout_builds(args, file) {
+        Ok(builds) if builds.is_empty() => review(file, rel, params, None),
+        Ok(builds) => builds.iter().fold(true, |ok, (name, values)| review(file, rel, values, Some(name)) & ok),
+        Err(why) => {
+            eprintln!("aitna review: {rel}: {why}");
+            println!("{}", serde_json::json!({ "aitna_review": 1, "path": rel, "error": why }));
+            false
+        }
     };
     let mut whole = true;
     for path in paths {
@@ -786,8 +840,8 @@ fn review_file_envelope(
     }
     if out.mixed_poses > 0 {
         eprintln!(
-            "aitna review: {rel}: {} mixed poses of the joints. A contact between them can stay unseen; \
-             `--clash-samples=12,256` reads more",
+            "aitna review: {rel}: {} mixed poses of the joints, and a search for each two parts. A thin contact can stay \
+             unseen; `--clash-samples=12,256` reads more",
             out.mixed_poses
         );
     }
@@ -2357,6 +2411,34 @@ fn cmd_export(args: &[String]) -> ExitCode {
     if args.help {
         return print_help("export glb");
     }
+    let Some(source) = args.files.first().filter(|_| args.has("--loadout")) else {
+        return export_glb(&args);
+    };
+    let builds = match loadout_builds(&args, Path::new(source)) {
+        Ok(builds) => builds,
+        Err(why) => {
+            eprintln!("aitna export glb: {why}");
+            return ExitCode::from(2);
+        }
+    };
+    let given = args.value("--output").or(args.files.get(1).map(String::as_str));
+    let stem = Path::new(given.unwrap_or(source)).with_extension("");
+    let mut last = ExitCode::SUCCESS;
+    for (name, values) in &builds {
+        let output = match given {
+            Some(output) if args.value("--loadout") != Some("all") => output.to_string(),
+            _ => format!("{}.{name}.glb", stem.display()),
+        };
+        let code = export_glb(&args.with(vec![("--params", values.clone()), ("--output", output)]));
+        if code != ExitCode::SUCCESS {
+            last = code;
+        }
+    }
+    last
+}
+
+/// Write one GLB: the command with its options read, and no `--loadout`.
+fn export_glb(args: &Args) -> ExitCode {
     let refuse = |why: String| {
         eprintln!("aitna export glb: {why}");
         ExitCode::from(2)

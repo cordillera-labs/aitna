@@ -235,6 +235,7 @@ local swing plane, rotated to its compass position.
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
+        the part of a path is a path: a rail, a profile, a `travel` track. For a part of a tube cut its rail: `sweep(p) along (rail @ 0.2..0.6)`
 ```
 
 A line that starts with `|>` continues the statement above it; a line that
@@ -309,6 +310,29 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
             itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
             or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
+            A SECTION THAT CHANGES along the rail: `scale:` and `twist:` take a function of the position `s`, written as a closure.
+              sweep(disc(0.05), scale: { s -> 1 - 0.7 * s }) along rail              one factor: it gets thinner
+              sweep(quad(0.1, 0.02), scale: { s -> (1 - 0.5 * s, 1) }) along rail    a pair: X and Y each have a factor
+              sweep(quad(0.1, 0.1), twist: { s -> pi * s }) along rail               the angle, in radians: half a turn in all
+            `s` is the position on the rail, 0 at its start and 1 at its end, a fraction of the length (as in `rail @ s`). The scale acts first, in
+            the plane where you draw the profile (X and Y, the rail goes through its origin), and the twist then turns the result about
+            the rail. A scale of 0 at an end closes the solid in a point; inside the rail it is an error.
+            WHERE THE PROFILE STANDS: a rail that starts within 25.8° of vertical keeps the profile as you drew it from above and tilts it
+            with the rail, and a flatter rail has the Y of the profile up. So a sweep straight up is `extrude`. After the start the section
+            turns only as the rail bends. `rail @ s` and `frame(normal: n)` follow the same rule.
+            SAY IT YOURSELF: `sweep(p, up: (0, 1, 0)) along rail` keeps the Y of the profile toward that direction along the WHOLE rail. Write it when one
+            line makes steep AND flat rails (a slider, copies, a `fn` for struts): without it the profile jumps (W-FRAME-JUMP). A rail
+            that runs along `up:` somewhere (a loop, a climb to vertical) is an error; a `frame` takes `up:` too.
+            `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
+            THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
+            `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
+bend      cube((0.98, 0.024, 0.05)) |> bend(along: bow)     a STRAIGHT solid bent along a path: a chair bow, a glulam beam, a bent rod.
+            Make it along X: its X goes along the path, x = 0 lies at the MIDDLE of the path, and the line y = z = 0 lies on it. Its Z has
+            the place that the Y of a `sweep` profile has: up, on a flat path. `up: (0, 0, 1)` states it, as in `sweep`.
+            It does not stretch: `cube((length(bow), 0.024, 0.05))` ends with the path. A longer solid goes on straight, with a note.
+            THE GRAIN FOLLOWS: a wood or another solid pattern bends with the solid. On a `sweep` it goes straight through, as in a
+            piece that is sawn from a plank. Cut holes, tapers and bevels BEFORE the bend, on the straight solid.
+            An error: a path that turns tighter than the solid is thick, a path with a corner, `planar on` the result.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
               let outline: Path = catmull([a, b, c, d, a])
@@ -561,7 +585,7 @@ linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (in free spa
             for `on <face>`. Bare `at:` is the place of COPY 0, a
             3-axis point; the row is not centred on it; bare `spread:` refused — same reason as grid)
           linear(count:12) along path of { rivet }      a row that FOLLOWS a path: +X of a copy along the path,
-            +Y to the left, +Z up. The copies fill the path, both ends included; a closed path has no double copy.
+            +Y to the left, +Z up (on a path within 25.8° of vertical, +Y stays near world +X). The copies fill the path, both ends included; a closed path has no double copy.
             `offset:0.04` = the distance between two copies ALONG the path, about its middle. `up:(0,0,1)` = each
             copy stands upright on a slope (posts, trees); `roll:90°` = a turn about the path. Not `at:`/`gap:`.
             Left and right feet: `linear(count:14) along route of [boot, boot |> scale((1,-1,1))]`
@@ -1091,6 +1115,9 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
+  A decal also goes on a part of an instance or of each copy: `disc(0.1) on (planar(normal:(0,0,1)) on
+  wings.panel) @ (75%, 30%)` paints each wing at the same place of the wing, and a `mirror` mirrors it. Only
+  `finish` takes such a mark; for `emboss`, write the mark in the shape of the wing.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
@@ -1509,6 +1536,15 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sequence  sequence extend = [                  # clips one AFTER the other: one animation with this name
+            { animate door once period: 1 },                    # a step: a block, or the name of a `clip`
+            { animate leg over 90°..0 once period: 2 },
+          ]
+          sequence retract = [{ animate leg once period: 2 }, { animate door over 80°..0 once period: 1 }]
+          A joint stands at the first value of its first step from the start (the leg is folded while the door opens),
+          and after its step it holds the end. Ranges are absolute: start each step where the one before ended, or it
+          is W-ANIM-JUMP (a jump on purpose: `# aitna-ignore: W-ANIM-JUMP` on the line of that step). Each step needs a `once` line (E-ANIM). No sequence in a sequence. Lines that run together stand
+          in ONE step. It plays one time.
 sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
         rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
         For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
@@ -1516,6 +1552,10 @@ sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work
         its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
         W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
         a clash and does not repair it: write `over` only where something real stops the joint.
+inside  animate left.swing over 0..90° once period: 1       # a joint of the shape in `part left = arm()`
+        `PART.JOINT`, in `animate`, in a step and in a `rangeset`; deeper with each part, `cranes.unit.swing`. For an array it is that
+        joint of each copy. Write the JOINT, not its DOF. A joint that follows a param of its shape cannot move from here: give
+        the param in the call, `arm(bend: q)`, and animate `q`.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -1535,6 +1575,11 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
         and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
+preset  loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]   # a model with a name
+        A `loadout` in the body of a shape gives its params values that look good together. A param that it does not name takes its
+        DEFAULT. A value is a constant inside the domain, or the name of an option; it reads no param. Only params of this shape, no
+        joint (a `rangeset` has those), and no param of an instance. Write two or three for a model with many knobs.
+        `--loadout scout` builds, measures or reviews one, and `aitna review` looks at each of them (`options` in its answer).
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1591,9 +1636,8 @@ a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` mo
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
-          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With no `up:`
-          and the normal +Z, `up` is +X, so the part turns by -90° (W-SEAT-TURN). To spin a part
-          where you built it: `to:(axis((0,0,1)))`, or `frame(…, up:(0,1,0))`.
+          ⚠ a Frame SEATS the part: its +X, +Y, +Z go to the frame's right, up, normal. With the
+          normal +Z and no `up:` the part keeps the axes that you built it with.
         joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
@@ -1744,6 +1788,8 @@ shelf = shape {
   `anodized_purple`, or any colour: `mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))`. Painted steel: `mat.powder_coated_steel(colour: …)`.
 - **Woods:** `walnut` `oak` `red_oak` `maple` `cherry` `ash` `white_pine` `teak`. The grain goes along X and through the part, so the ends
   on X show rings. For another direction, give the trunk: `mat.walnut(mat.along_y)`, `mat.oak(trunk: mat.along_z)`.
+  X, Y and Z are those of the finished part, also after `|> rotz(90°)`: a standing leg is `mat.oak(mat.along_z)`. A copy or an instance carries
+  its grain. The review says `W-GRAIN-ACROSS` for a long piece with its lines across.
 - Lengths are metres: a ring of a wood is 6 to 10 mm. More: [the page](../docs/language/materials/library.md).
 - **Brush lines** are slices of constant X of the part: along Y on a top face, along Z on a front face, rings around a bar
   along X. A face that faces X shows no lines. To turn them, turn the PART with `attach` or a joint: a `rotz` in the `part` line
@@ -2475,7 +2521,9 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil`.
+`sin cos tan asin acos atan atan2 sqrt abs min max deg turns mod floor ceil clamp remap smoothstep`.
+`clamp(x, lo, hi)`, `remap(x, lo, hi)` = lo + (hi − lo)·x and `smoothstep(x, lo, hi)` take the value FIRST; a
+shader puts the edges first, and `smoothstep(0, 0.1, x)` is `E-ARG`. They also take a texture or an Ease.
 `min` and `max` take two or more numbers and read them all: `max(a, b, c)`. `atan2` and
 `mod` take two, and the others take one. Another count is `E-ARG`. (`mod(x, n)`
 = x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no

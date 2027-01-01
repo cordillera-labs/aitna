@@ -19,8 +19,12 @@ from . import geo as G
 from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
+from . import bent as _bend_rail
 from . import shade as _shade
 from . import sheet as _sheet
+from .. import sweep_law as _law
+from .. import bend as _bend
+from .. import frame_law as _frame_law
 from . import soft as _soft
 from . import hull as _hull_v
 from . import loft as _loft
@@ -558,80 +562,12 @@ def _bm_sector(r, a0, a1, seg=None, _loc=None):
     return bm
 
 
-def _rail_tangents(pts, closed=False):
-    """Unit tangent at each rail point (central difference). On an OPEN rail the ends
-    are one-sided; on a CLOSED rail (unique cycle points, no duplicated seam) the
-    difference wraps, so the seam point bisects its corner exactly like every interior
-    corner — no un-mitred joint where the loop closes."""
-    n = len(pts)
-    ts = []
-    for i in range(n):
-        if closed:
-            t = pts[(i + 1) % n] - pts[(i - 1) % n]
-        elif i == 0:
-            t = pts[1] - pts[0]
-        elif i == n - 1:
-            t = pts[-1] - pts[-2]
-        else:
-            t = pts[i + 1] - pts[i - 1]
-        ts.append(t.normalized() if t.length > 1e-9 else Vector((0, 0, 1)))
-    return ts
-
-
-def _section_frames(pts, closed=False):
-    """Per-rail-point frames `(origin, u, v)` for the swept cross-section, using a
-    PARALLEL-TRANSPORT (rotation-minimizing) frame: the first frame is seeded from a
-    world-up reference, then each subsequent frame is the previous one rotated by the
-    minimal rotation that aligns successive tangents. This keeps the section from
-    twisting — the old per-point world-up reference flipped (z→x) the instant the
-    tangent passed ~63° off horizontal, snapping the section ~90°. For a straight rail
-    every rotation is identity, so straight sweeps are byte-identical to before.
-    On a CLOSED rail the tangents wrap (see _rail_tangents) so the seam point is mitred
-    like any other, AND a global twist-correction pass closes the residual HOLONOMY: the
-    parallel-transport frame carried once around a NON-planar loop comes back rotated
-    (the rotation-minimizing frame's inherent drift); we measure that drift and unwind it
-    linearly by arc-length across the rings, so the per-quad twist is uniform and the
-    section lands back on the seed at the seam — no concentrated twist kink for any closed
-    loop. Planar loops (face rims, circles) have zero holonomy, so the correction is a
-    no-op there; open rails skip it entirely (byte-identical). (This is distinct from the
-    checker's orientability guard, which reserves against a *future* explicit twist arg
-    producing an odd-π Möbius band — sweep still exposes no twist control.)"""
-    tangents = _rail_tangents(pts, closed)
-    t0 = tangents[0]
-    ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
-    u = ref.cross(t0).normalized()           # section chord axis (= profile +X)
-    v = t0.cross(u).normalized()             # section up axis     (= profile +Y)
-    out = [(pts[0], u, v)]
-    for i in range(1, len(pts)):
-        tp, tc = tangents[i - 1], tangents[i]
-        axis = tp.cross(tc)
-        if axis.length > 1e-9:               # rotate the frame to track the bend
-            q = Quaternion(axis.normalized(), tp.angle(tc))
-            u = (q @ u).normalized()
-            v = (q @ v).normalized()
-        out.append((pts[i], u, v))
-    if not closed:
-        return out
-    # Close the loop: transport one more step (last point → seed) and measure the signed
-    # roll drift about the seam tangent, then unwind it proportionally to arc length so
-    # ring[0] is untouched and the wrap step lands exactly on the seed frame.
-    n = len(pts)
-    u_end = out[-1][1]
-    tp, tc = tangents[-1], tangents[0]
-    axis = tp.cross(tc)
-    if axis.length > 1e-9:
-        u_end = (Quaternion(axis.normalized(), tp.angle(tc)) @ u_end).normalized()
-    drift = fmath.atan2(u_end.cross(out[0][1]).dot(t0), u_end.dot(out[0][1]))
-    if abs(drift) < 1e-9:
-        return out
-    seg = [(pts[(i + 1) % n] - pts[i]).length for i in range(n)]   # incl. wrap segment
-    total = sum(seg) or 1.0
-    acc, corrected = 0.0, []
-    for i, (P, ui, vi) in enumerate(out):
-        roll = Quaternion(tangents[i], drift * (acc / total))      # 0 at seed → drift at wrap
-        corrected.append((P, (roll @ ui).normalized(), (roll @ vi).normalized()))
-        acc += seg[i]
-    return corrected
+def _section_frames(pts, closed=False, start=None, up=None):
+    """The frames of the section at each point of a rail (`frame_law.rail_frames`). `pts` holds a
+    closed rail without its repeated point."""
+    ring = [tuple(p) for p in pts]
+    out = _frame_law.rail_frames(ring + ring[:1] if closed else ring, start, up)
+    return [(P, Vector(u), Vector(v)) for P, (_, u, v) in zip(pts, out)]
 
 
 def _boundary_loops(bm):
@@ -852,7 +788,7 @@ def _open_meridian(prof_geo):
     return pts[:-1] if closed else pts, sides, closed
 
 
-def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
+def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None, up=None, start=None):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
@@ -863,7 +799,9 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
     false for an `Edges` rail — an edge trace is decoration, not an operand.
 
-    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents."""
+    `field` receives the wall's normals. `rail_sides` holds the rail's step tangents.
+    `up` is the `up:` of the sweep (`frame_law.axes_up`), and `start` the exact direction of a
+    curved rail at its start."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -878,7 +816,7 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     verts2d, loops, faces, sides = _profile_section(prof_geo)
 
     bm = bmesh.new()
-    frames = _section_frames(pts, rail_closed)
+    frames = _section_frames(pts, rail_closed, start, up)
     rings = [[bm.verts.new(P + u * x + v * y) for (x, y) in verts2d]
              for (P, u, v) in frames]
     # arc-length U per ring (normalized 0..1 ALONG the rail) — the coordinate a
@@ -923,6 +861,80 @@ def _bm_sweep(prof_geo, rail_pts, check=False, rail_sides=None, field=None):
     return bm
 
 
+def _bm_law_sweep(g, rail_pts, rail_sides, field):
+    """A sweep whose section changes along the rail (`sweep_law.py`): one ring for each row of
+    `g.law`. A section with the scale 0 at an end is one point, and it has no cap."""
+    closed = len(rail_pts) > 2 and math.dist(rail_pts[0], rail_pts[-1]) < 1e-6
+    fr = _law.fractions(rail_pts)
+    rows = _law.merge(g.law, fr)
+    verts2d, loops, faces, sides = _profile_section(g.profile)
+    count = max(len(verts2d), 1)
+    v_of = {p: p / count for p in range(count)}
+    verts2d, loops, sides, cuts = _law.refine(rows, verts2d, loops, sides)
+    for (p, _), own in cuts.items():
+        v_of.update((c, (p + (i + 1) / (len(own) + 1)) / count) for i, c in enumerate(own))
+
+    def with_cuts(f):
+        out = []
+        for p, q in zip(f, (*f[1:], f[0])):
+            out += [p, *cuts.get((p, q), ()), *reversed(cuts.get((q, p), ()))]
+        return out
+    faces = [with_cuts(f) for f in faces]
+    poses = _law.poses(rows, fr, _frame_law.rail_frames(rail_pts, g.start, g.up))
+    rings = [_law.ring(r, f, verts2d) for r, f in zip(rows, poses)]
+    to = _law.closing(rows, verts2d, loops) if closed else None
+    wall = _law.Wall(rows, rings, _law.smooth_rows(rows, rail_sides, _shade.smooth_join, closed), to)
+
+    bm = bmesh.new()
+    last = len(rows) - 1
+    bv = []
+    for r, pts in enumerate(rings[:last] if closed else rings):
+        one = [bm.verts.new(pts[0])] if rows[r][1] == 0 else None
+        bv.append(one * len(pts) if one else [bm.verts.new(p) for p in pts])
+    uv = bm.loops.layers.uv.new("UVMap")
+
+    def normal(r, q, end, p, t):
+        x, y = _law.tangent(rows, r + end, r + 1 - end, t)
+        _, u, v = poses[q]
+        d = wall.along(r, end, p)
+        return _shade.cross(_shade.add(_shade.muls(u, x), _shade.muls(v, y)), d)
+
+    for r in range(last):
+        a = bv[r]
+        b = [bv[0][to[p]] for p in range(len(verts2d))] if closed and r + 1 == last else bv[r + 1]
+        for li, (loop, wraps) in enumerate(loops):
+            for k in range(len(loop) if wraps else len(loop) - 1):
+                p, q = loop[k], loop[(k + 1) % len(loop)]
+                corner = [(a[p], r, 0, p), (a[q], r, 0, q), (b[q], r + 1, 1, q), (b[p], r + 1, 1, p)]
+                tp, tq = sides[li][k] if li < len(sides) else (None, None)
+                norms = tp and [_shade.unit(normal(r, i, end, c, t))
+                                for (_, i, end, c), t in zip(corner, (tp, tq, tq, tp))]
+                point = 0 if a[p] is a[q] else 2 if b[p] is b[q] else None
+                if point is not None:                       # a triangle to the tip
+                    other = 1 if point == 0 else 3
+                    if norms:
+                        norms[point] = _shade.add(norms[point], norms[other])
+                        del norms[other]
+                    del corner[other]
+                f = bm.faces.new([c[0] for c in corner])
+                for lp, (_, i, _, c) in zip(f.loops, corner):
+                    lp[uv].uv = (rows[i][0], v_of[c])
+                if norms:
+                    field.push_poly([rings[i][c] for _, i, _, c in corner], norms)
+    if faces:
+        _check_walls(bm, rail_pts, _law.folds(poses, rings, loops))
+    if not closed:
+        for f in faces:
+            if rows[0][1]:
+                bm.faces.new([bv[0][i] for i in reversed(f)])
+            if rows[-1][1]:
+                bm.faces.new([bv[-1][i] for i in f])
+    if all(wraps for _, wraps in loops):      # a ribbon keeps the front of its construction
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
+    return bm
+
+
 def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
     """Record the wall of a sweep (`realize.rs::bm_sweep` states the rule): the normal at
     a ring is normal to the outline tangent, posed by the ring's frame, and to the
@@ -955,7 +967,7 @@ def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
                     _shade.cross(posed(i1, tq), db or wq), _shade.cross(posed(i1, tp), db or wp)])
 
 
-def _tri_crosses(p, q):
+def _tri_crosses(p, q, deep=0.0):
     """Do two triangles cross PROPERLY — does an edge of one pass strictly through the
     interior of the other? A shared face, a shared edge and a tangent touch all give a
     zero signed volume somewhere and are NOT crossings; only a strict sign change of an
@@ -971,8 +983,9 @@ def _tri_crosses(p, q):
             if not ((da > 0 and db < 0) or (da < 0 and db > 0)):
                 continue                       # no strict crossing of the plane
             x = a + (b - a) * (da / (da - db))
-            if all(n.dot((v - u).cross(x - u)) > 0
-                   for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))):
+            hits = [n.dot((v - u).cross(x - u)) / (v - u).length
+                    for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))]
+            if min(hits) > 0 and min(abs(da), abs(db), *hits) > deep * n.length:
                 return True
         return False
     return edge_through(p, q) or edge_through(q, p)
@@ -1015,7 +1028,56 @@ def _min_turn_radius(pts):
     return best
 
 
-def _check_walls(bm, rail_pts=()):
+def _bent(obj, field, rail, at):
+    """`obj` bent along `rail`, and its field (`realize.rs::bent`). The texture space of each point
+    is that of the straight solid."""
+    from mathutils.bvhtree import BVHTree
+    _ensure_tex(obj)
+    me = obj.data
+    me.calc_loop_triangles()
+    pos = [tuple(v.co) for v in me.vertices]
+    tris = [tuple(t.vertices) for t in me.loop_triangles]
+    face = [t.polygon_index for t in me.loop_triangles]
+    loops = [tuple(t.loops) for t in me.loop_triangles]
+    polys = [[pos[v] for v in t] for t in tris]
+    normals = [n or [_shade.face_normal(p)] * 3 for p, n in zip(polys, _shade.smooth_faces(polys, field))]
+    b = _bend.bend(pos, tris, normals, rail, at)
+
+    new = bpy.data.meshes.new("bend")
+    new.from_pydata(b.pos, [], b.tris)
+    old, tex = _tex_attr(obj), []
+    for i, w in zip(b.source, b.weights):
+        own = [old.data[k].vector for k in loops[i]]
+        for k in w:
+            tex.extend(sum((q * x for q, x in zip(own, k)), Vector()))
+    new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", tex)
+    turned = me.attributes.get(TURNED_ATTR)
+    if turned is not None:
+        flags = [turned.data[face[i]].value for i in b.source]
+        new.attributes.new(TURNED_ATTR, "BOOLEAN", "FACE").data.foreach_set("value", flags)
+    prov = me.attributes.get(PROV_ATTR)
+    if prov is not None:
+        ids = [prov.data[face[i]].value for i in b.source]
+        new.attributes.new(PROV_ATTR, "INT", "FACE").data.foreach_set("value", ids)
+
+    # two parts of the solid that are more than one step apart must not cross
+    tree = BVHTree.FromPolygons(b.pos, b.tris, epsilon=0.0)
+    deep = 1e-6 * _shade.scale_of(b.pos)
+    for i, j in tree.overlap(tree):
+        if i < j and abs(b.step[i] - b.step[j]) > 1 and not set(b.tris[i]) & set(b.tris[j]) \
+                and _tri_crosses(*([Vector(b.pos[v]) for v in b.tris[k]] for k in (i, j)), deep):
+            raise ValueError("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid "
+                             "cross there. Move the path apart, or make the solid thinner")
+    bpy.data.objects.remove(obj, do_unlink=True)
+    out = bpy.data.objects.new("bend", new)
+    bpy.context.scene.collection.objects.link(out)
+    own = _shade.NormalField()
+    for t, n in zip(b.tris, b.normals):
+        own.push(tuple(b.pos[v] for v in t), n)
+    return out, own
+
+
+def _check_walls(bm, rail_pts=(), folded=False):
     """REFUSE a swept tube whose WALL folds through itself, and say why.
 
     When the rail's turn radius drops below the profile's, the inner wall sweeps past the
@@ -1039,7 +1101,7 @@ def _check_walls(bm, rail_pts=()):
     so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
     grid, and on this corpus it returned a mesh that was not even watertight. A form the
     author cannot predict from the program is worse than a refusal the author can fix."""
-    if not _walls_self_cross(bm):
+    if not (folded or _walls_self_cross(bm)):
         return
     turn = _min_turn_radius(list(rail_pts))
     hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "
@@ -1405,6 +1467,31 @@ def _dissolve_flat(bm):
                              delimit=delimit)
 
 
+def _open_edges(bm):
+    return sum(len(e.link_faces) != 2 for e in bm.edges)
+
+
+def _weld_near(bm, dist):
+    """`bm` with its vertices nearer than `dist` made one. A sliver between two flush faces can have two
+    corners that near: the weld drops its face, and the faces beside it do not meet. The three blades of
+    `desk_fan` got a hole. When the weld opens the surface, the short edges collapse, one by one, and when
+    that opens it too, `bm` stays as it is."""
+    def weld(m):
+        bmesh.ops.remove_doubles(m, verts=m.verts[:], dist=dist)
+
+    def collapse(m):
+        bmesh.ops.dissolve_degenerate(m, dist=dist, edges=m.edges[:])
+
+    for step in (weld, collapse):
+        trial = bm.copy()
+        step(trial)
+        if _open_edges(trial) <= _open_edges(bm):
+            bm.free()
+            return trial
+        trial.free()
+    return bm
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -1440,14 +1527,13 @@ def _clean_coincident(o):
     (183 passed, the same 2 pre-existing unrelated failures) before vs after."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
+    bm = _weld_near(bm, 1e-6)
     _dissolve_flat(bm)
     _recalc_preserve_cavities(bm)
 
     before = _valence_anomalies(bm, _COARSE_WELD)
     if before > 0:
-        trial = bm.copy()
-        bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
+        trial = _weld_near(bm.copy(), _COARSE_WELD)
         _dissolve_flat(trial)
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)
@@ -1747,6 +1833,8 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     chosen = {emap[k] for k in asked if k in emap}
     if len(chosen) < len(asked):
         _MISSED.append((len(asked) - len(chosen), len(asked)))
+    # a union can split a flat face with a hole: the line inside that face is no edge (AF-490)
+    chosen = {e for e in chosen if e.calc_face_angle(math.pi) > 1e-5}
     if not chosen:
         bm.free(); return obj, None
     bm.normal_update()
@@ -1787,6 +1875,7 @@ _NARROW = []         # `(width, width that is built, a facet of a curve is the l
 _MISSED = []         # `(edges that the solid does not have, edges that the selector names)`
 NARROW_CUTS = []     # the worst of them for each part, with its name
 MISSED_CUTS = []     # the worst of them for each part, with its name
+UNBUILT = []         # `[name, why]` of each part that the last `realize_parts` did not build
 WIDE_CUTS = []       # the worst of them for each part of the last `realize_parts`, with its name
 
 
@@ -1820,7 +1909,9 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
     `obj`, the cut has no selector, and `sheet.cut` finds its edges itself. Return its `Cut`, or
     None when the plain cut is as good or the new outline does not fit (`bevel.rs::bevel`)."""
     narrow, wide = _limits(bm, chosen, width)
-    if not narrow and not wide:
+    bm.verts.index_update()
+    mixed = segs > 1 and _sheet.mixed(*_mesh_of(obj), {tuple(v.index for v in e.verts) for e in chosen})
+    if not narrow and not wide and not mixed:
         return None
     facet = any(n[2] for n in narrow)
 
@@ -1832,7 +1923,7 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
     bm.edges.index_update()
     # the old cut keeps its result where it has the whole width
     old = None if wide or facet else joined()
-    if old == ([], []):
+    if old == ([], []) and not mixed:
         return None
     me = obj.data
     pairs = {tuple(sorted(v.index for v in e.verts)) for e in chosen}
@@ -1842,9 +1933,12 @@ def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
                               max(1, int(segs)),
                               lambda loops: mathutils.geometry.tessellate_polygon(
                                   [[Vector(p) for p in loop] for loop in loops]),
-                              patches or ())
+                              patches or (), old == ([], []))
     except _sheet.NoFit:
         return None
+    if old == ([], []) and (low is not None and low[0] < 0.98 * width
+                            or not (cut.s.feet or cut.s.towers)):
+        return None                              # no ball runs over a corner
     if low is not None:
         if low[1] is None:                       # the old cut knows where it folds a face
             at = next((w[2] for w in wide if w[2] is not None), None)
@@ -3820,13 +3914,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
                 if len(pts) < 2:
                     continue
                 objs.append(_obj_from_bm(
-                    _bm_sweep(g.profile, pts, rail_sides=_shade.edge_sides(pts),
-                              field=_FIELD), "edge_tube"))
+                    _bm_sweep(g.profile, pts, rail_sides=(ends := _shade.edge_sides(pts)),
+                              field=_FIELD, start=ends[0][0]), "edge_tube"))
             return _join([o for o in objs if o is not None])
         rail_pts = _mesh_pts(g.rail) if g.rail else []
         field = _shade.NormalField()
-        bm = _bm_sweep(g.profile, rail_pts, check=True, field=field,
-                       rail_sides=_mesh_sides(g.rail, G.Mat4()) if g.rail else None)
+        sides = _mesh_sides(g.rail, G.Mat4()) if g.rail else None
+        if g.law:
+            bm = _bm_law_sweep(g, [tuple(p) for p in rail_pts], sides, field)
+        else:
+            bm = _bm_sweep(g.profile, rail_pts, check=True, field=field, rail_sides=sides, up=g.up, start=g.start)
         _posed_field(field, mat)
         _bake(bm, mat)
         return _obj_from_bm(bm, "sweep")
@@ -3843,6 +3940,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         with _own_field() as field:
             obj = realize(g.child, mat)
         return _solidified(field, obj, lambda o: _shell(o, g.thickness))
+
+    if t == "Bend":
+        with _own_field() as field:
+            obj = realize(g.child, G.Mat4())
+        if obj is None:
+            return None
+        obj, field = _bent(obj, field, _bend_rail.rail(g, _scaled), g.at)
+        _xform_mesh(obj, mat)
+        _posed_field(field, mat)
+        return obj
 
     if t == "Offset":
         if abs(g.distance) >= 1e-9 and _is_solid(g.child):
@@ -5599,6 +5706,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
     WIDE_CUTS.clear()
     NARROW_CUTS.clear()
     MISSED_CUTS.clear()
+    UNBUILT.clear()
     for name, g in parts:
         _FIELD.__init__()                 # the smooth surfaces of this part alone
         _WIDE.clear()
@@ -5615,6 +5723,7 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
                 o = realize(g, G.Mat4())
         except Exception as exc:
             print(f"  ! part '{name}' realize failed: {exc}")
+            UNBUILT.append([name, f"{type(exc).__name__}: {exc}"[:200]])
             continue
         if _WIDE:
             WIDE_CUTS.append((name, *min(_WIDE, key=lambda c: c[1])))

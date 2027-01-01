@@ -569,6 +569,21 @@ class Path:
 class Sweep:
     profile: "GeoNode" = None
     rail: "Path" = None             # the path to sweep the profile along
+    # `[(s, k₁, k₂, φ)]`, the scale and the twist along the rail (`sweep_law.table`)
+    law: list = field(default=None, metadata={"wire": "nondefault"})
+    # the direction that the Y of the profile follows along the rail (`frame_law.axes_up`)
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    # the exact direction in which a curved rail starts (`frame_law.curve_start`): the points of the
+    # rail do not hold it, and the first section reads it
+    start: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+
+
+@dataclass
+class Bend:                          # a solid that a path bends (`aitna/bend.py`)
+    child: "GeoNode" = None
+    path: list = field(default_factory=list)   # the exact curve, as in `LoftN`: a list of pieces
+    at: float = 0.0                  # the length on the path at which `x = 0` of the child lies
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})     # as in `Sweep`
 
 
 @dataclass
@@ -934,7 +949,7 @@ class Break(Finish):
 # kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
-             Sweep, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
+             Sweep, Bend, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
              Skin, Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 

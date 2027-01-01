@@ -4,13 +4,7 @@
       "code": "I-LOOSE",
       "parts": [
         "row__0__plate",
-        "row__0__weapon__base"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "row__0__weapon__base",
         "row__1__plate",
         "row__1__weapon__base"
       ],

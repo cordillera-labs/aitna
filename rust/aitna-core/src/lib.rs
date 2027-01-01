@@ -25,16 +25,20 @@
 
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
+mod advisory;
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
+mod arrange;
 pub mod atlas;
 pub mod ast;
+pub mod bend;
 pub mod bevel;
 pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
+mod clock;
 pub mod compile;
 pub mod csg;
 mod csg_store;
@@ -72,6 +76,7 @@ pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
 pub mod fn_defaults;
 pub mod fn_memo;
+mod fold;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
@@ -79,6 +84,7 @@ pub mod hash;
 /// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
 /// test of `I-CARRY`.
 pub mod hull;
+mod hull_points;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
@@ -106,7 +112,9 @@ pub mod outline;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;
+mod normal_field;
 pub mod pathmath;
+mod pick_rows;
 /// A `param` that picks a named thing.
 pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
@@ -125,6 +133,7 @@ pub mod pyjson;
 pub mod raster_budget;
 pub mod realize;
 mod param_domain;
+mod param_fault;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
@@ -154,6 +163,9 @@ pub mod solidify;
 mod symmetry;
 pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
+pub mod sweep_law;
+pub mod frame_law;
+pub mod frame_reads;
 pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
@@ -167,6 +179,7 @@ pub mod texture_sizes;
 /// the CLI `--timings` record and the wasm `timings` envelope field read.
 pub mod timings;
 pub mod token;
+mod tree;
 pub mod types;
 pub mod units;
 pub use aitna_measure::norm as vecnorm;

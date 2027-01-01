@@ -50,6 +50,10 @@ _neg_42.aitna REJECT
 _neg_43.aitna REJECT
 _neg_44.aitna REJECT
 _neg_45.aitna REJECT
+_neg_46.aitna REJECT
+_neg_47.aitna REJECT
+_neg_48.aitna REJECT
+_neg_49.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -67,6 +71,7 @@ assets__lib__u_joint.aitna ACCEPT
 assets__lib__walker_leg.aitna ACCEPT
 eval__programs__access_panel.aitna ACCEPT
 eval__programs__adjustable_rack.aitna ACCEPT
+eval__programs__aircraft_propeller.aitna ACCEPT
 eval__programs__airlock_keypad.aitna ACCEPT
 eval__programs__align_probe.aitna ACCEPT
 eval__programs__alternating_cog_ring.aitna ACCEPT
@@ -87,6 +92,7 @@ eval__programs__beacon_plinth.aitna ACCEPT
 eval__programs__beacon_tower.aitna ACCEPT
 eval__programs__beam_scanner.aitna ACCEPT
 eval__programs__bench_grinder.aitna ACCEPT
+eval__programs__bend_probe.aitna ACCEPT
 eval__programs__bevel_cuts_probe.aitna ACCEPT
 eval__programs__block_and_tackle.aitna ACCEPT
 eval__programs__book_stand.aitna ACCEPT
@@ -104,6 +110,7 @@ eval__programs__buoy_cleats.aitna ACCEPT
 eval__programs__cabinet_lamp_unit.aitna ACCEPT
 eval__programs__camera_dolly.aitna ACCEPT
 eval__programs__camo_supply_crate.aitna ACCEPT
+eval__programs__candy_column.aitna ACCEPT
 eval__programs__cap_probe.aitna ACCEPT
 eval__programs__capstan_bollard.aitna ACCEPT
 eval__programs__cardreader_desk.aitna ACCEPT
@@ -226,6 +233,7 @@ eval__programs__hull_probe.aitna ACCEPT
 eval__programs__hung_from_curve_probe.aitna ACCEPT
 eval__programs__hydrant_cap.aitna ACCEPT
 eval__programs__hydraulic_ram.aitna ACCEPT
+eval__programs__ice_auger.aitna ACCEPT
 eval__programs__idle_beacon.aitna ACCEPT
 eval__programs__ignore_probe.aitna ACCEPT
 eval__programs__indicator_console.aitna ACCEPT
@@ -235,6 +243,7 @@ eval__programs__inner_rib_pipe.aitna ACCEPT
 eval__programs__inner_track_ring.aitna ACCEPT
 eval__programs__inspection_lid.aitna ACCEPT
 eval__programs__inst_finish_probe.aitna ACCEPT
+eval__programs__instance_joints.aitna ACCEPT
 eval__programs__instance_probe.aitna ACCEPT
 eval__programs__instrument_console.aitna ACCEPT
 eval__programs__iris_hatch.aitna ACCEPT
@@ -245,6 +254,7 @@ eval__programs__junction_box_v2.aitna ACCEPT
 eval__programs__keypad_grid_probe.aitna ACCEPT
 eval__programs__kitchen_rail.aitna ACCEPT
 eval__programs__kneeling_walker.aitna ACCEPT
+eval__programs__landing_gear.aitna ACCEPT
 eval__programs__landing_halo.aitna ACCEPT
 eval__programs__lattice_launch_tower.aitna ACCEPT
 eval__programs__length_probe.aitna ACCEPT
@@ -261,6 +271,7 @@ eval__programs__link_plate_set.aitna ACCEPT
 eval__programs__list_on_row_face_probe.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
+eval__programs__loadout_probe.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
 eval__programs__loft_sections_probe.aitna ACCEPT
 eval__programs__loft_sheet_probe.aitna ACCEPT
@@ -268,6 +279,7 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_on_copies_probe.aitna ACCEPT
 eval__programs__mark_place_probe.aitna ACCEPT
 eval__programs__mark_row_probe.aitna ACCEPT
 eval__programs__mark_shapes.aitna ACCEPT
@@ -281,6 +293,7 @@ eval__programs__mining_crawler.aitna ACCEPT
 eval__programs__mirror_geo_probe.aitna ACCEPT
 eval__programs__mirror_probe.aitna ACCEPT
 eval__programs__mirror_scan_rig.aitna ACCEPT
+eval__programs__mixed_corners_probe.aitna ACCEPT
 eval__programs__mount_on_elbow_probe.aitna ACCEPT
 eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
@@ -321,6 +334,7 @@ eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raked_trail_sign.aitna ACCEPT
+eval__programs__ram_horn.aitna ACCEPT
 eval__programs__rangeset_probe.aitna ACCEPT
 eval__programs__rare_forms_probe.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
@@ -402,6 +416,7 @@ eval__programs__strider_body.aitna ACCEPT
 eval__programs__strider_mech.aitna ACCEPT
 eval__programs__strut_walker.aitna ACCEPT
 eval__programs__studded_plate.aitna ACCEPT
+eval__programs__sweep_law_probe.aitna ACCEPT
 eval__programs__sweep_ribbon_probe.aitna ACCEPT
 eval__programs__sweep_scanner.aitna ACCEPT
 eval__programs__sweep_tube_probe.aitna ACCEPT
@@ -443,6 +458,7 @@ eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
 eval__programs__two_arm_sweep.aitna ACCEPT
+eval__programs__two_drivers_probe.aitna ACCEPT
 eval__programs__two_kinds_on_a_ring_probe.aitna ACCEPT
 eval__programs__valve_bank.aitna ACCEPT
 eval__programs__valve_stand.aitna ACCEPT

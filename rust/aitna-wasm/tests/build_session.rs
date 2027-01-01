@@ -702,3 +702,25 @@ fn zz_sliders_with_moving_sizes() {
     }
     eprintln!("{moving} of 48 builds hold a motion node");
 }
+
+/// A session plays the clip that it is asked for. The first clip, and a name that the program does not have,
+/// give the tables of a session that nobody asked.
+#[test]
+fn a_session_plays_the_clip_that_it_is_asked_for() {
+    let name = "eval__programs__clip_probe.aitna";
+    let src = corpus(name);
+    let of = |clip: Option<&str>| -> Value {
+        let mut s = aitna_wasm::BuildSession::new(&src, name, "", "");
+        if let Some(c) = clip {
+            s.show_clip(c.into());
+        }
+        serde_json::from_str(&untimed(&s.channel_tracks(24).unwrap_or_else(|_| panic!("threw")))).unwrap()
+    };
+    let first = of(None);
+    assert_eq!(of(Some("no_such_clip")), first);
+    let clips = ["point", "wave", "back"].map(|c| of(Some(c)));
+    assert!(clips.contains(&first));
+    // each clip has a time of its own
+    let secs = clips.each_ref().map(|t| t["clip"]["duration"].as_f64().unwrap());
+    assert!(secs[0] != secs[2] || secs[1] != secs[2], "{secs:?}");
+}

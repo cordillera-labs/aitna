@@ -38,7 +38,7 @@
     "bottles__9__body",
     "bottles__9__cap"
   ],
-  "pieces": 1,
+  "pieces": 33,
   "rel": "aitna/eval/programs/together_line_that_never_ends.aitna",
   "shape": "bottling_line",
   "tier": "mechanism"

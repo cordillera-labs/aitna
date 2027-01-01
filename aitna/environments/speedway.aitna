@@ -455,7 +455,7 @@ fn car_cockpit(): Group = group([
 # ---- metal: the grille, the exhaust, the braces of the spoiler, the roll cage ----
 fn car_grille_bar(z: Scalar): Surface = loft(car_mouth_row(z + 0.007, -0.050), car_mouth_row(z - 0.007, -0.050))
 fn car_grille_post(p: Scalar): Surface = loft(polyline([car_nose(p - 0.008, 0.525, -0.055), car_nose(p - 0.008, 0.19, -0.055)]), polyline([car_nose(p + 0.008, 0.525, -0.055), car_nose(p + 0.008, 0.19, -0.055)]))
-fn car_tube(a: Point, b: Point): Solid = sweep(ngon(6, 0.021)) along (polyline([a, b]))
+fn car_tube(a: Point, b: Point): Solid = sweep(ngon(6, 0.021), up: (1, -1, 0)) along (polyline([a, b]))
 fn car_brace(y: Scalar): Solid = hull([(-2.12, y, 0.985), (-2.32, y, 0.985), (-2.375, y, 1.09), (-2.12, y + 0.010, 0.985), (-2.32, y + 0.010, 0.985), (-2.375, y + 0.010, 1.09)])
 fn car_metal(): Group = group([
   car_grille_bar(0.238), car_grille_bar(0.286), car_grille_bar(0.334), car_grille_bar(0.382), car_grille_bar(0.430), car_grille_bar(0.478), car_grille_post(-0.24), car_grille_post(-0.12), car_grille_post(0), car_grille_post(0.12), car_grille_post(0.24),
@@ -918,7 +918,7 @@ fn stand_suite_wood(rows: count, ground: distance, flare: ratio): Group = {
   result group([
     map(count: 3) of { i: index -> group([
       box((-0.75, -0.4, 0.98), (0.75, 0.4, 1.04)) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite)),
-      prism(6, 0.05, 1.0) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite + 0.5))]) }])
+      prism(6, 0.05, 1.02) |> move((stand_x((i - 1) * 0.62, deep + 3, flare), -deep - 2.9, suite + 0.49))]) }])
 }
 fn stand_suite_walls(rows: count, ground: distance, flare: ratio): Group = {
   let deep: distance = stand_deep(rows)
@@ -1024,7 +1024,7 @@ fn stand_warm_faces(rows: count, ground: distance, flare: ratio): Group = {
 fn stand_flood_faces(rows: count, ground: distance, flare: ratio): Group = {
   let ahead: distance = stand_roof_front(rows)
   let deep: distance = stand_deep(rows)
-  result map(count: 5) of { i: index -> box((-0.42, -0.02, -0.26), (0.42, 0.02, 0.26)) |> rotx(-40°) |> move((stand_x((i + 0.5) / 2.5 - 1, deep - ahead, flare), ahead - deep + 0.62, stand_roof_z(rows, ahead) - 0.62)) }
+  result map(count: 5) of { i: index -> box((-0.42, -0.03, -0.26), (0.42, 0.02, 0.26)) |> rotx(-40°) |> move((stand_x((i + 0.5) / 2.5 - 1, deep - ahead, flare), ahead - deep + 0.62, stand_roof_z(rows, ahead) - 0.62)) }
 }
 fn stand_flood_boxes(rows: count, ground: distance, flare: ratio): Group = {
   let ahead: distance = stand_roof_front(rows)
@@ -1496,7 +1496,8 @@ fn crowd_far_legs(size: Scalar, stand: Scalar): Solid = hull([
   size * (-0.16, 0.04, 0.13 + 0.3 * stand), size * (0.16, 0.04, 0.13 + 0.3 * stand), size * (-0.17, 0.54 - 0.28 * stand, 0.12), size * (0.17, 0.54 - 0.28 * stand, 0.12),
   size * (-0.15, 0.54 - 0.28 * stand, -0.41), size * (0.15, 0.54 - 0.28 * stand, -0.41), size * (0, 0.02, -0.2 * stand)])
 # both arms are one bent tube from hand to hand, and the shirt hides its middle.
-# `side` is -1 for the left hand and 1 for the right hand
+# `side` is -1 for the left hand and 1 for the right hand. The section turns only as the arm bends. So it can stand 90°
+# differently on two persons, and nobody sees that: hence the ignore on `crowd_of_skin_light`
 fn crowd_hand(side: Scalar, up: Scalar, hold: Scalar, stand: Scalar, lift: Scalar): Vec3 = up * (side * 0.24, 0.08, 0.95) + (1 - up) * (hold * (side * 0.055, 0.3, 0.28 + lift) + (1 - hold) * (side * 0.12, 0.33 - 0.15 * stand, 0.13 - 0.05 * stand))
 fn crowd_elbow(side: Scalar, up: Scalar): Vec3 = up * (side * 0.28, 0.05, 0.68) + (1 - up) * (side * 0.255, 0.05, 0.23)
 fn crowd_arms(sides: count, size: Scalar, stand: Scalar, lean: Scalar, left: Scalar, right: Scalar, hold: Scalar, lift: Scalar): Solid = {
@@ -1672,13 +1673,16 @@ fn pits_b(x: distance, y: distance, z: distance, long: distance, deep: distance,
 fn pits_case(x: distance, y: distance, z: distance, long: distance, deep: distance, high: distance, c: distance): Solid = polygon([(-long / 2 + c, -deep / 2), (long / 2 - c, -deep / 2), (long / 2, -deep / 2 + c), (long / 2, deep / 2 - c), (long / 2 - c, deep / 2), (-long / 2 + c, deep / 2), (-long / 2, deep / 2 - c), (-long / 2, -deep / 2 + c)]) |> extrude(high) |> move((x, y, z))
 # a copy count: 1 when the two whole numbers are equal, else 0
 fn pits_is(a: index, b: index): count = 1 - min(abs(a - b), 1)
-fn pits_tube(path: Path, r: distance): Solid = sweep(ngon(6, r)) along path
-fn pits_rod(path: Path, r: distance): Solid = sweep(quad(2 * r, 2 * r)) along path
+fn pits_tube(path: Path, r: distance): Solid = sweep(ngon(6, r), up: (1, 0, 1)) along path
+# a square rod in a plane of constant y, and one in a plane of constant x
+fn pits_rod(path: Path, r: distance): Solid = sweep(quad(2 * r, 2 * r), up: (0, 1, 0)) along path
+fn pits_rod_y(path: Path, r: distance): Solid = sweep(quad(2 * r, 2 * r), up: (1, 0, 0)) along path
 # a profile in (depth, z) that runs along +x
 fn pits_run(shape_at: Surface, long: distance): Solid = shape_at |> extrude(long) |> rotate(tau / 3, (1, 1, 1))
 
 # ── Digits: one flat mitred stroke, or a stroke and a bar. 1 high, 0.6 wide, looks to -y ──
-fn pits_ink(path: Path): Surface = sweep(polyline([(0, -0.0775, 0), (0, 0.0775, 0)])) along path
+# A path in the z = 0 plane is level, so the stroke lies flat there in each direction. Then it stands up.
+fn pits_ink(path: Path): Surface = sweep(polyline([(0.0775, 0, 0), (-0.0775, 0, 0)])) along (path |> rotx(-pi / 2)) |> rotx(pi / 2)
 fn pits_dash(x: distance, z: distance, long: distance, high: distance): Surface = quad(long, high) |> rotx(pi / 2) |> move((x, 0, z))
 fn pits_digit(n: index): Group = group([
   map(count: pits_is(n, 0)) of { k: index -> pits_ink(polyline([(0.225, 0, 0), (0.225, 0, 0.3), (0.1, 0, 0.42), (-0.1, 0, 0.42), (-0.225, 0, 0.3), (-0.225, 0, -0.3), (-0.1, 0, -0.42), (0.1, 0, -0.42), (0.225, 0, -0.3), (0.225, 0, 0)])) },
@@ -1926,7 +1930,7 @@ fn pits_stall_steel(i: index): Group = group([
   map(count: 5) of { k: index -> pits_b(-0.92 + 0.13 * k, 22.225, 0.26 + 0.287 * k, 0.17, 0.52, 0.03) },
   # the pole of the sign, from the hands of the holder to the board
   pits_tube(polyline([(3.75, 20.78, 1.16), (3.75, 20.5, 1.42), (3.75, 18.0, 3.36)]), 0.022), pits_b(3.75, 17.9, 3.27, 0.09, 0.4, 0.06),
-  map(count: pits_busy(i)) of { k: index -> group([pits_b(-0.45, 14.58, 0.78, 0.34, 0.04, 0.04), pits_rod(polyline([(-0.45, 14.58, 0.8), (-0.45, 15.2, 0.2)]), 0.02)]) },
+  map(count: pits_busy(i)) of { k: index -> group([pits_b(-0.45, 14.58, 0.78, 0.34, 0.04, 0.04), pits_rod_y(polyline([(-0.45, 14.58, 0.8), (-0.45, 15.2, 0.2)]), 0.02)]) },
   pits_tube(polyline([(2.95, 23.0, 3.8), (2.95, 23.0, 5.4)]), 0.015)])
 let pits_can: Solid = pits_smooth(group([pits_hoop(0, 0, 0.15), pits_hoop(0, 0.5, 0.16), pits_hoop(0, 0.57, 0.145), pits_hoop(0, 0.63, 0.11), pits_hoop(0, 0.7, 0.04)]), 0.3)
 let pits_can_spout: Solid = prism(8, 0.032, 0.3) |> move((0, 0, 0.82))
@@ -1992,7 +1996,7 @@ fn pits_garage_roof(bays: count): Group = group([
 fn pits_garage_steel(bays: count): Group = group([
   # the gutter, the pipes, the air units, the roller of each door, the benches
   box((-3 * bays - 0.95, -1.44, 4.5), (3 * bays + 0.95, -1.3, 4.66)),
-  map(count: floor(bays / 2) + 1) of { k: index -> pits_rod(polyline([((2 * k - bays / 2) * 6 + 0.3, -1.36, 4.5), ((2 * k - bays / 2) * 6 + 0.3, -0.12, 4.2), ((2 * k - bays / 2) * 6 + 0.3, -0.12, 0.1)]), 0.045) },
+  map(count: floor(bays / 2) + 1) of { k: index -> pits_rod_y(polyline([((2 * k - bays / 2) * 6 + 0.3, -1.36, 4.5), ((2 * k - bays / 2) * 6 + 0.3, -0.12, 4.2), ((2 * k - bays / 2) * 6 + 0.3, -0.12, 0.1)]), 0.045) },
   map(count: floor(bays / 2)) of { k: index -> group([pits_case(pits_bay_x(2 * k, bays) + 1, 6.6, 4.9, 2.0, 1.5, 1.15, 0.06), prism(10, 0.55, 0.14) |> move((pits_bay_x(2 * k, bays) + 1, 6.6, 6.11)), pits_b(pits_bay_x(2 * k, bays) - 1.1, 6.6, 5.05, 2.3, 0.6, 0.5)]) },
   map(count: bays) of { k: index -> group([prism(8, 0.24, 5.1) |> roty(pi / 2) |> move((pits_bay_x(k, bays), 0.68, 3.52)), pits_b(pits_bay_x(k, bays) - 0.6, 8.2, 0.86, 3.4, 0.7, 0.06)]) }])
 fn pits_garage_doors(bays: count, seed: index): Group = map(count: bays) of { k: index -> map(count: pits_door_leaves(k, seed)) of { j: index -> pits_b(pits_bay_x(k, bays), 0.3, 2.79 - 0.7 * j, 5.1, 0.06, 0.675) } }
@@ -2036,7 +2040,7 @@ fn pits_office_steel(): Group = group([
   # the balcony, and the stair in front of it
   box((-3.6, -1.7, 5.25), (5.0, -1.65, 5.3)), box((-3.6, -1.69, 4.78), (5.0, -1.66, 4.81)), map(count: 8) of { k: index -> pits_b(-3.57 + 1.22 * k, -1.675, 4.3, 0.05, 0.05, 0.96) },
   pits_rod(polyline([(1.6, -1.8, 0.05), (-3.7, -1.8, 4.2)]), 0.07), pits_rod(polyline([(1.6, -2.85, 0.05), (-3.7, -2.85, 4.2)]), 0.07),
-  pits_rod(polyline([(1.6, -2.85, 0), (1.6, -2.85, 1.05), (-3.7, -2.85, 5.25), (-5.1, -2.85, 5.25), (-5.1, -1.7, 5.25)]), 0.028),
+  sweep(quad(0.056, 0.056)) along polyline([(1.6, -2.85, 0), (1.6, -2.85, 1.05), (-3.7, -2.85, 5.25), (-5.1, -2.85, 5.25), (-5.1, -1.7, 5.25)]),
   map(count: 16) of { k: index -> pits_b(1.42 - 0.331 * k, -2.325, 0.2 + 0.259 * k, 0.3, 1.0, 0.04) }, box((-5.2, -2.9, 4.14), (-3.6, -1.7, 4.26)), pits_b(-5.05, -2.75, 0, 0.1, 0.1, 4.15),
   # on the roof: a mast, two dishes and an air unit
   pits_tube(polyline([(3.5, 8, 8.2), (3.5, 8, 13.5)]), 0.06), pits_b(3.5, 8, 11.5, 1.6, 0.04, 0.04), pits_b(3.5, 8, 12.4, 1.1, 0.04, 0.04), pits_case(-1.8, 7.5, 8.2, 2.6, 1.8, 1.1, 0.06),
@@ -2090,9 +2094,9 @@ fn pits_fuel_red(): Group = group([
 fn pits_fuel_steel(): Group = group([
   map(count: 4) of { k: index -> pits_case(-5.4 + 3.6 * k, 0.0, 0.18, 0.3, 0.3, 4.15, 0.04) },
   # the pipes, the ladder and the walkway of the tanks
-  pits_rod(polyline([(-2.7, 7.2, 1.2), (-3.0, 7.2, 1.2), (-3.0, 7.2, 0.35), (-3.0, 5.2, 0.35), (-3.0, 0.6, 0.35)]), 0.05), pits_rod(polyline([(-2.7, 10.1, 1.2), (-3.25, 10.1, 1.2), (-3.25, 10.1, 0.35), (-3.25, 5.2, 0.35)]), 0.05),
-  pits_rod(polyline([(2.0, 7.2, 3.0), (2.0, 7.2, 3.45), (2.0, 10.1, 3.45), (2.0, 10.1, 3.0)]), 0.045),
-  box((-0.4, 6.4, 3.08), (0.4, 10.9, 3.13)), pits_rod(polyline([(-0.4, 6.4, 3.1), (-0.4, 6.4, 4.1), (-0.4, 10.9, 4.1), (-0.4, 10.9, 3.1)]), 0.02), pits_rod(polyline([(0.4, 6.4, 3.1), (0.4, 6.4, 4.1), (0.4, 10.9, 4.1), (0.4, 10.9, 3.1)]), 0.02),
+  sweep(quad(0.1, 0.1)) along polyline([(-2.7, 7.2, 1.2), (-3.0, 7.2, 1.2), (-3.0, 7.2, 0.35), (-3.0, 5.2, 0.35), (-3.0, 0.6, 0.35)]), sweep(quad(0.1, 0.1)) along polyline([(-2.7, 10.1, 1.2), (-3.25, 10.1, 1.2), (-3.25, 10.1, 0.35), (-3.25, 5.2, 0.35)]),
+  pits_rod_y(polyline([(2.0, 7.2, 3.0), (2.0, 7.2, 3.45), (2.0, 10.1, 3.45), (2.0, 10.1, 3.0)]), 0.045),
+  box((-0.4, 6.4, 3.08), (0.4, 10.9, 3.13)), pits_rod_y(polyline([(-0.4, 6.4, 3.1), (-0.4, 6.4, 4.1), (-0.4, 10.9, 4.1), (-0.4, 10.9, 3.1)]), 0.02), pits_rod_y(polyline([(0.4, 6.4, 3.1), (0.4, 6.4, 4.1), (0.4, 10.9, 4.1), (0.4, 10.9, 3.1)]), 0.02),
   box((-0.24, 5.86, 0), (-0.2, 5.9, 4.1)), box((0.2, 5.86, 0), (0.24, 5.9, 4.1)), map(count: 10) of { k: index -> pits_b(0, 5.88, 0.35 + 0.32 * k, 0.4, 0.03, 0.03) }])
 fn pits_fuel_concrete(): Group = group([
   box((-5.9, -1.0, -0.2), (5.9, 1.0, 0.18)), map(count: 4) of { k: index -> pits_b(-1.4 + 2.8 * mod(k, 2), 7.2 + 2.9 * floor(k / 2), 0, 0.4, 1.7, 1.05) },
@@ -2114,7 +2118,7 @@ fn pits_pylon_steel(rows: count): Group = group([
     pits_rod(polyline([(-1.75, -1.78, 0.9), (1.75, -1.78, 3.4)]), 0.05), pits_rod(polyline([(1.75, -1.72, 0.9), (-1.75, -1.72, 3.4)]), 0.05),
     pits_rod(polyline([(-1.75, -1.78, 3.4), (1.75, -1.78, 5.9)]), 0.05), pits_rod(polyline([(1.75, -1.72, 3.4), (-1.75, -1.72, 5.9)]), 0.05), pits_b(0, -1.78, 3.34, 3.4, 0.12, 0.12),
     # the crown: four ribs that meet at the lamp
-    pits_rod(polyline([(1.78, 1.78, pits_pylon_leg + 2 * rows + 4.0), (1.5, 1.5, pits_pylon_leg + 2 * rows + 6.2), (0.1, 0.1, pits_pylon_leg + 2 * rows + 8.4)]), 0.09), pits_b(0, -1.52, pits_pylon_leg + 2 * rows + 6.1, 3.1, 0.1, 0.1)])),
+    sweep(quad(0.18, 0.18), up: (1, -1, 0)) along polyline([(1.78, 1.78, pits_pylon_leg + 2 * rows + 4.0), (1.5, 1.5, pits_pylon_leg + 2 * rows + 6.2), (0.1, 0.1, pits_pylon_leg + 2 * rows + 8.4)]), pits_b(0, -1.52, pits_pylon_leg + 2 * rows + 6.1, 3.1, 0.1, 0.1)])),
   # one plate between two rows shows as a bar on all four sides
   map(count: rows + 1) of { r: index -> pits_b(0, 0, pits_pylon_leg + 2 * r - 0.04, 3.68, 3.68, 0.08) },
   prism(8, 0.09, 4.6) |> move((0, 0, pits_pylon_leg + 2 * rows + 6.3))])
@@ -2130,15 +2134,15 @@ fn pits_pylon_lamp(rows: count): Group = group([prism(10, 0.42, 0.7) |> move((0,
 # The track map goes in the rectangle x = -17.6 .. 1.6, z = 12.4 .. 24.6, at y = -0.1 or less.
 fn pits_screen_black(): Group = group([box((-19, 0, 8.5), (19, 0.9, 25.5)), map(count: 5) of { k: index -> pits_b(-16 + 8 * k, 1.6, 12 + 6 * mod(k, 2), 2.4, 1.2, 1.6) }])
 fn pits_screen_leg(x: distance): Group = group([
-  pits_b(x, 1.4, -1, 0.35, 0.35, 27), pits_b(x, 4.4, -1, 0.35, 0.35, 18.5), pits_rod(polyline([(x, 4.4, 17.4), (x, 1.4, 24.5)]), 0.13),
-  map(count: 5) of { k: index -> pits_rod(polyline([(x, 1.4 + 3 * mod(k, 2), 0.2 + 3.4 * k), (x, 4.4 - 3 * mod(k, 2), 3.6 + 3.4 * k)]), 0.08) }, map(count: 5) of { k: index -> pits_b(x, 2.9, 3.52 + 3.4 * k, 0.16, 2.9, 0.16) }])
+  pits_b(x, 1.4, -1, 0.35, 0.35, 27), pits_b(x, 4.4, -1, 0.35, 0.35, 18.5), pits_rod_y(polyline([(x, 4.4, 17.4), (x, 1.4, 24.5)]), 0.13),
+  map(count: 5) of { k: index -> pits_rod_y(polyline([(x, 1.4 + 3 * mod(k, 2), 0.2 + 3.4 * k), (x, 4.4 - 3 * mod(k, 2), 3.6 + 3.4 * k)]), 0.08) }, map(count: 5) of { k: index -> pits_b(x, 2.9, 3.52 + 3.4 * k, 0.16, 2.9, 0.16) }])
 fn pits_screen_steel(): Group = group([
   map(count: 4) of { k: index -> pits_screen_leg(-15 + 10 * k) },
   map(count: 3) of { k: index -> group([pits_b(0, 1.4, 9.5 + 7 * k, 37, 0.25, 0.25), pits_rod(polyline([(-15 + 10 * k, 4.4, 1), (-5 + 10 * k, 4.4, 8)]), 0.06), pits_rod(polyline([(-5 + 10 * k, 4.4, 1), (-15 + 10 * k, 4.4, 8)]), 0.06)]) },
   # the frame of the screen, and the catwalk under it
   box((-19.3, -0.12, 25.5), (19.3, 1.0, 25.85)), box((-19.3, -0.12, 8.15), (19.3, 1.0, 8.5)), box((-19.3, -0.12, 8.5), (-19, 1.0, 25.5)), box((19, -0.12, 8.5), (19.3, 1.0, 25.5)),
   box((-19.3, -1.5, 7.0), (19.3, 1.2, 7.12)), box((-19.3, -1.5, 8.02), (19.3, -1.45, 8.07)), box((-19.3, -1.5, 7.55), (19.3, -1.46, 7.59)), map(count: 20) of { k: index -> pits_b(-19.25 + 2.026 * k, -1.475, 7.1, 0.05, 0.05, 0.95) }])
-fn pits_glow(x0: distance, x1: distance, z0: distance, z1: distance): Solid = box((x0, -0.09, z0), (x1, -0.04, z1))
+fn pits_glow(x0: distance, x1: distance, z0: distance, z1: distance): Solid = box((x0, -0.09, z0), (x1, 0, z1))
 fn pits_screen_row(r: index): distance = 22.35 - 1.13 * r
 fn pits_screen_white(rows: count): Group = group([
   map(count: rows) of { r: index -> pits_number(pits_car_no(r), 0.78) |> move((7.0, -0.07, pits_screen_row(r))) },
@@ -2442,7 +2446,7 @@ speedway = shape {
   let mast_foot: Group = group([prism(12, 0.85, 1.6) |> move((0, 0, 0.1)), prism(12, 1.3, 0.5) |> move((0, 0, -0.1))])
   # a lamp is a round housing that looks down at the road, with its bright face set in a rim
   fn lamp_shell(p: scalar, r: index): Solid = loft([ngon(10, 0.13) |> move((0, 0, -0.34)), ngon(10, 0.34), ngon(10, 0.36) |> move((0, 0, 0.05))], ruled: true) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
-  fn lamp_face(p: scalar, r: index): Solid = prism(10, 0.31, 0.02) |> move((0, 0, 0.065)) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
+  fn lamp_face(p: scalar, r: index): Solid = prism(10, 0.31, 0.025) |> move((0, 0, 0.0625)) |> rotx(-62° - 6° * r) |> move((p * 0.93, 0.38, mast_h - 3.3 + 1.5 * r))
   let shells: Group = map(count: 27) of { i: index -> lamp_shell(mod(i, 9) - 4, floor(i / 9)) }
   let faces: Group = map(count: 27) of { i: index -> lamp_face(mod(i, 9) - 4, floor(i / 9)) }
   part masts = map(count: mast_count) of { i: index -> mast_pole |> align(mast_at(i)) }
@@ -2564,9 +2568,9 @@ speedway = shape {
     let s: distance = lap / 4 + lap / 2 * floor(i / 6) + (mod(i, 6) - 2.5) * half_turn * 0.36
     result station(s, w + 9.5, ride(s, w) * 0.5 + 2.6)
   }
-  fn chevron(q: distance, wide: distance): Solid = hull([(q, 0.06, 0.9), (q + wide, 0.06, 0.9), (q + 1.5, 0.06, 2.9), (q + 1.5 + wide, 0.06, 2.9), (q, 0.02, 0.9), (q + wide, 0.02, 0.9), (q + 1.5, 0.02, 2.9), (q + 1.5 + wide, 0.02, 2.9)])
+  fn chevron(q: distance, wide: distance): Solid = hull([(q, 0.06, 0.9), (q + wide, 0.06, 0.9), (q + 1.5, 0.06, 2.9), (q + 1.5 + wide, 0.06, 2.9), (q, 0, 0.9), (q + wide, 0, 0.9), (q + 1.5, 0, 2.9), (q + 1.5 + wide, 0, 2.9)])
   part board_faces = map(count: boards) of { i: index -> box((-8, -0.25, 0), (8, 0, 5.4)) |> align(board_at(i)) }
-  part board_marks = map(count: boards) of { i: index -> group([chevron(-6.6, 1.1), chevron(-4.6, 1.1), chevron(-2.6, 1.1), box((0.6, 0.02, 3.5), (6.8, 0.06, 4.4)), box((0.6, 0.02, 2.3), (5.2, 0.06, 2.9)), box((0.6, 0.02, 1.0), (6.0, 0.06, 1.6)), box((-8, 0.01, 0), (8, 0.05, 0.35)), box((-8, 0.01, 5.05), (8, 0.05, 5.4))]) |> align(board_at(i)) }
+  part board_marks = map(count: boards) of { i: index -> group([chevron(-6.6, 1.1), chevron(-4.6, 1.1), chevron(-2.6, 1.1), box((0.6, 0, 3.5), (6.8, 0.06, 4.4)), box((0.6, 0, 2.3), (5.2, 0.06, 2.9)), box((0.6, 0, 1.0), (6.0, 0.06, 1.6)), box((-8, 0, 0), (8, 0.05, 0.35)), box((-8, 0, 5.05), (8, 0.05, 5.4))]) |> align(board_at(i)) }
   part board_legs = map(count: boards) of { i: index -> group([box((-6.2, -0.75, -9), (-5.8, -0.25, 5.2)), box((5.8, -0.75, -9), (6.2, -0.25, 5.2)), box((-0.2, -0.75, -9), (0.2, -0.25, 5.2)), box((-8, 0.0, -0.75), (8, 0.8, -0.68)), box((-6, 0.7, -0.68), (-5.6, 0.9, -0.45)), box((-0.2, 0.7, -0.68), (0.2, 0.9, -0.45)), box((5.6, 0.7, -0.68), (6, 0.9, -0.45))]) |> align(board_at(i)) }
   finish board_faces with:[house, paint_white, paint_black, house_accent]
   finish board_marks with:[paint_white, house, house_accent, paint_white]
@@ -2861,7 +2865,7 @@ speedway = shape {
   finish crowd_of_brown with:crowd_brown
   part crowd_of_pale = group([map(count: third(0)) of { j: index -> crowd_in_pale(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_pale(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_pale(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_pale with:crowd_pale
-  part crowd_of_skin_light = group([map(count: third(0)) of { j: index -> crowd_in_skin_light(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_light(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_light(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
+  part crowd_of_skin_light = group([map(count: third(0)) of { j: index -> crowd_in_skin_light(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_light(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_light(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])  # aitna-ignore: W-FRAME-JUMP
   finish crowd_of_skin_light with:crowd_skin_light
   part crowd_of_skin_medium = group([map(count: third(0)) of { j: index -> crowd_in_skin_medium(3 * j, stand_rows, seats_taken) |> align(section_at(3 * j)) }, map(count: third(1)) of { j: index -> crowd_in_skin_medium(3 * j + 1, stand_rows, seats_taken) |> align(section_at(3 * j + 1)) }, map(count: third(2)) of { j: index -> crowd_in_skin_medium(3 * j + 2, stand_rows, seats_taken) |> align(section_at(3 * j + 2)) }])
   finish crowd_of_skin_medium with:crowd_skin_medium
@@ -2958,7 +2962,7 @@ speedway = shape {
   let map_at: Vec3 = pit_o + (-8, 80 - 0.16, 18.5)
   fn on_screen(flat: Surface): Surface = flat |> scale((map_scale, map_scale, map_scale * 0.001)) |> rotx(pi / 2) |> move(map_at)
   part map_land = on_screen(loft(rail(0, -30, 0, 0), rail(-turn_r * 78%, -30, 0, 0)))
-  part map_middle = hull([disc(turn_r * 23%) |> move((-straight / 2, 0, 0)), disc(turn_r * 23%) |> move((straight / 2, 0, 0))]) |> scale((map_scale, map_scale, 1)) |> rotx(pi / 2) |> move(map_at + (0, 0.004, 0))
+  part map_middle = hull([prism(48, turn_r * 23%, 0.156) |> move((-straight / 2, 0, -0.078)), prism(48, turn_r * 23%, 0.156) |> move((straight / 2, 0, -0.078))]) |> scale((map_scale, map_scale, 1)) |> rotx(pi / 2) |> move(map_at + (0, 0.004, 0))
   part map_road = on_screen(strip(-2, w + 5))
   part map_line = box((-0.09, -0.02, -(turn_r + w + 9) * map_scale), (0.09, 0, -(turn_r - 6) * map_scale)) |> move(map_at + (0, -0.02, 0))
   part map_dot = prism(12, 0.34, 0.05) |> rotx(pi / 2)

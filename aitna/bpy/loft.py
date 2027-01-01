@@ -305,6 +305,11 @@ NO_OUTLINE = ("has no exact outline — a loft through three or more sections ta
               "or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or "
               "with rounded corners. A boolean of regions is not supported")
 
+# why `∂` of a flat region is refused
+NO_RIM = ("E-CAP: `∂` of this region has no exact outline. It takes a `disc`, `quad`, `ngon`, "
+          "`polygon`, `sector` or `fill` of a closed Path, moved, turned, scaled or with rounded corners")
+TWO_RIMS = "E-CAP: `∂` of a region with a hole has two outlines and not one"
+
 # why `round(r)` of a flat region is refused: it has no exact outline
 OVERLAP = ("E-CAP: `round` does not fit this region: two corners need more than the whole "
            "length of the edge between them. Use a smaller radius (§3.4)")
@@ -358,7 +363,7 @@ def _corners(pieces, r, whole=False):
                           _shade.sub(pc.b, _shade.muls(e, ahead[j]))))
     if whole or cuts[0] is None:
         return out
-    return [_sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_sub_piece(out[0], 0.0, 0.5)]
+    return [_curve.sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_curve.sub_piece(out[0], 0.0, 0.5)]
 
 
 def section(geo):
@@ -595,28 +600,6 @@ NO_SURFACE_MSG = ("E-CAP: every `loft` profile collapses to a point, so there is
                   "surface between them")
 
 
-def _sub_piece(pc, t0, t1):
-    """The part of one piece from `t0` to `t1`, as a piece with its own [0, 1]."""
-    if t0 == 0.0 and t1 == 1.0:
-        return pc
-    p, q = _curve.piece_point(pc, t0), _curve.piece_point(pc, t1)
-    if isinstance(pc, G.Line):
-        return G.Line(p, q)
-    if isinstance(pc, G.Arc):
-        d = pc.a1 - pc.a0
-        return G.Arc(pc.center, pc.radius, pc.a0 + d * t0,
-                     pc.a1 if t1 == 1.0 else pc.a0 + d * t1, pc.u, pc.v)
-    if isinstance(pc, G.QuadBez):
-        w0, w1, w2 = (1.0 - t0) * (1.0 - t1), (1.0 - t0) * t1 + t0 * (1.0 - t1), t0 * t1
-        return G.QuadBez(p, tuple(w0 * pc.p0[k] + w1 * pc.p1[k] + w2 * pc.p2[k]
-                                  for k in range(3)), q)
-    h = t1 - t0
-    d = _curve.piece_deriv(pc, t0)
-    return G.Cubic(p, tuple(h * d[k] for k in range(3)),
-                   tuple(h * h * (pc.c2[k] + 3.0 * pc.c3[k] * t0) for k in range(3)),
-                   tuple(h * h * h * pc.c3[k] for k in range(3)), q)
-
-
 def _split(secs):
     """The pieces of each section after each one is split at the arc-length fractions
     of the joints of all the others. Equal piece counts are not split."""
@@ -630,11 +613,11 @@ def _split(secs):
         e = min(m.end[j] for m, (j, _) in zip(ms, at))
         for i, (m, (j, t)) in enumerate(zip(ms, at)):
             if m.end[j] - e <= JOINT_EPS:
-                out[i].append(_sub_piece(m.pieces[j], t, 1.0))
+                out[i].append(_curve.sub_piece(m.pieces[j], t, 1.0))
                 at[i] = (j + 1, 0.0)
             else:
                 t1 = max(t, m.param(j, e))
-                out[i].append(_sub_piece(m.pieces[j], t, t1))
+                out[i].append(_curve.sub_piece(m.pieces[j], t, t1))
                 at[i] = (j, t1)
     return out
 
@@ -705,8 +688,8 @@ def _starts(pieces):
         ring = [G.Arc(a.center, a.radius, z.a0, a.a1, a.u, a.v)] + pieces[1:-1]
         for j in range(1, len(ring)):
             if isinstance(ring[j], G.Arc):
-                yield ([_sub_piece(ring[j], 0.5, 1.0)] + ring[j + 1:] + ring[:j]
-                       + [_sub_piece(ring[j], 0.0, 0.5)])
+                yield ([_curve.sub_piece(ring[j], 0.5, 1.0)] + ring[j + 1:] + ring[:j]
+                       + [_curve.sub_piece(ring[j], 0.0, 0.5)])
         return
     for j in range(len(pieces)):
         yield pieces[j:] + pieces[:j]

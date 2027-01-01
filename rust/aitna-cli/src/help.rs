@@ -101,7 +101,10 @@ usage: aitna review [--tier TIER] [--params JSON] [options] <file.aitna or direc
                            mechanism  also each joint over its full range
                            off        no review
   --params JSON          review a variant, or a pose
-  --clash-samples N[,M]  poses of an animation, and of the range of the joints. The default is 12,64
+  --loadout NAME         review the `loadout` NAME of the file, or `all` for a full review of each one.
+                         Without it, `options` in the answer has what each loadout adds
+  --clash-samples N[,M[,W]]  poses of an animation, and of the range of the joints, and the work of
+                         the search for each two parts (0 is no search). The default is 12,64,10000
   --clash-ceiling V      the most work for a collision, as a count of contact triangles
   --list-reach           the pairs of `I-REACH`, one entry for each two joints
   --timings[=PATH]       the time of each stage, as JSON, on stderr or in PATH
@@ -120,7 +123,7 @@ ran, also with findings. It ends with 1 for a file that `aitna check` refuses.
 
 const MEASURE: &str = r#"Print where each part of a model is: its box in the world, what moves it, and where it sits.
 
-usage: aitna measure [--part NAME]... [--params JSON] [--json] <file.aitna>
+usage: aitna measure [--part NAME]... [--loadout NAME] [--params JSON] [--json] <file.aitna>
 
   --part NAME     only this part. NAME is a part (`flag`), an instance with all its parts (`arm`),
                   or a part of an instance (`arm.tip`). Give it again for more parts.
@@ -153,6 +156,8 @@ usage: aitna export glb [options] <file.aitna> [-o <out.glb>]
 
   -o, --output PATH        the file to write. The default is the source name with `.glb`
   --params JSON            export a variant
+  --loadout NAME           export the `loadout` NAME of the file, or `all` for one file for each loadout
+                           and one with the defaults. The name goes into the file name
   --target PROFILE         the program that will read the file. The default is generic
                            (@PROFILES@)
   --json                   the report of the export as JSON
@@ -181,6 +186,7 @@ problems:
 examples:
   aitna export glb shelf.aitna
   aitna export glb shelf.aitna --params '{"boards": 5}' -o shelf5.glb
+  aitna export glb walker.aitna --loadout all
   aitna export glb crane.aitna --target godot --clip lift=hoist,slew
 
 The export stops, and writes no file, when an image does not load, when a part cannot be written, and

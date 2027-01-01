@@ -366,19 +366,12 @@ _BEVEL_WAVE = {
     # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
-
-# The reference is wrong and the port is right (RESEARCH, "Blender opens the hull of `spaceship_patrol`").
-_BEV_OPEN = ("Blender's bevel leaves the solid open where a corner of the hexagon is on the seam to a cone. "
-             "The port has a closed solid with volume 0.36751, and before the turn of the polygon "
-             "the reference had that volume too")
-KNOWN_DIVERGENCES.update({
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', _m): _BEV_OPEN
-    for _m in ('aabb', 'volume', 'closed', 'euler', 'probe_dist')})
 
 # AF-215: the reference is wrong and the port is exact. Blender moves the corner of a
 # chamfer along an inner edge of a flat face that a boolean returned as triangles.
@@ -500,30 +493,11 @@ for _m in ("volume", "components", "closed", "euler"):
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")
 
-# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run.
-# This is not a port divergence and not a tolerance question: `--bake-check`
-# measured it directly — three bakes of `fuel_depot` in a row gave `tank_left`
-# 1390/1392/1390 triangles and `closed` False/True/False, and `tank_right` and
-# `tank_left` disagree WITHIN one bake although they are the same solid
-# translated. Volume moves by 3e-5 relative across those bakes, which is inside
-# the volume tolerance; `closed` and `euler` are integers, so they flip.
-#
-# The cause is in the source: `tank_capsule = tank_body ∪ tank_cap_pos ∪
-# tank_cap_neg` unions a cylinder with two caps that are EXACTLY tangent at its
-# ends — the near-degenerate boolean class RESEARCH.md already records for
-# Blender's EXACT solver. Volume, AABB and the probe distances stay gated for
-# these parts; only the integers are excused, by name, with this reason.
-#
-# A pin here is EVIDENCE, not an excuse: it is one of the concrete reasons the
-# ratified kernel swap exists (`manifold` guarantees deterministic, watertight
-# boolean output on exactly this input class). When the port lands, re-measure —
-# a pin that the port makes unnecessary should be deleted.
-REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_left"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-    ("aitna/eval/programs/fuel_depot.aitna", "tank_right"):
-        "cylinder ∪ tangent caps — Blender's EXACT boolean is nondeterministic here",
-}
+# Parts whose TOPOLOGY metrics the REFERENCE does not reproduce run to run: (program, part) -> reason.
+# Volume, AABB and the probe distances stay gated on such a part. The table is empty. It held the two
+# tanks of `fuel_depot` until 2027-01-01: their flap came from our own cleanup, `realize.py::_clean_coincident`,
+# which tore a mesh that the solver had closed (RESEARCH, "The Blender bake drifts TOPOLOGY").
+REFERENCE_UNSTABLE: dict[tuple[str, str], str] = {}
 
 
 def excused(rel: str, part: str, metric: str) -> str | None:
@@ -1132,6 +1106,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
+    from aitna.bpy import realize as Rz
 
     with open(list_path) as fh:
         rels = json.load(fh)
@@ -1175,7 +1150,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             rec["blender"] = bpy.app.version_string
             rec.update(ok=True, shape=sd.name, parts=parts,
                        eval_skips=sorted({f"{s}.{p}: {e}"
-                                          for s, p, e in E.EVAL_SKIPS}))
+                                          for s, p, e in E.EVAL_SKIPS}), unbuilt=list(Rz.UNBUILT))
             if dump is not None:
                 dump["shape"] = sd.name
         except _NoShape:
@@ -1406,7 +1381,7 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
           f"(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def prune_orphan_goldens(keep: set[str]) -> None:
@@ -1565,7 +1540,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None, only: str | None =
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def seed_cache() -> int:
@@ -1808,16 +1783,16 @@ def _grade_one_asset(rel: str, g: dict, rparts: dict | None, unavailable: str | 
 
 def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
                             binary: str, verbose: bool,
-                            timing: gate_timing.Table) -> tuple[int, list, list, list, int, set]:
+                            timing: gate_timing.Table) -> tuple[int, list, list, list, int, set, str | None, dict]:
     """`--incremental`'s grading path: realize + grade ONLY the assets whose
     inputs changed since the last recorded run (`grammar_freeze/incremental.py`
     — read its module docstring for the exact input list a cache key covers);
     everything else is read back from
     `grammar_freeze/.incremental_cache/mesh_equiv.json`.
 
-    Returns the SAME 7-tuple shape the full-sweep path in `main()` builds
+    Returns the SAME values that the full-sweep path in `main()` builds
     inline — (passes, skips, fails, no_golden, n_parts, known_hits,
-    unavailable) — so the matrix printing and the baseline ratchet below are
+    unavailable, the parts of each program on the two sides) — so the matrix printing and the baseline ratchet below are
     unaware which path produced them."""
     from grammar_freeze import gate_timing, incremental as INC, rust_bin as RB
     gk = INC.global_key(
@@ -1842,6 +1817,7 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
     n_parts = 0
     known_hits: set[tuple[str, str, str]] = set()
     new_records: dict[str, dict] = {}
+    graded: dict[str, tuple] = {}
     for rel in gradable:
         g = load_golden(rel)
         if g is None:
@@ -1853,8 +1829,10 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
             rparts = r_meshes.get(rel)
             with timing.time_compare(rel):
                 record = _grade_one_asset(rel, g, rparts, unavailable, r_errs, verbose)
+            record["rust_parts"] = sorted(rparts or g["parts"])
             if rel in keys:
                 new_records[rel] = record
+        graded[rel] = (g["parts"], record["rust_parts"])
         passes += record["passes"]
         n_parts += record["n_parts"]
         for part, msg in record["skips"]:
@@ -1874,7 +1852,7 @@ def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
     merged.update({rel: {"key": keys[rel], "record": new_records[rel]}
                    for rel in new_records if rel in keys})
     cache.save(gk, merged)
-    return passes, skips, fails, no_golden, n_parts, known_hits, unavailable
+    return passes, skips, fails, no_golden, n_parts, known_hits, unavailable, graded
 
 
 # ====================================================================== main ==
@@ -1987,8 +1965,8 @@ def main(argv: list[str]) -> int:
         if incremental:
             timing = gate_timing.Table()
             (passes, skips, fails, no_golden, n_parts, known_hits,
-             unavailable) = run_incremental_grading(rels, ref_fail, no_shape,
-                                                     binary, verbose, timing)
+             unavailable, graded) = run_incremental_grading(rels, ref_fail, no_shape,
+                                                             binary, verbose, timing)
             ran_incremental = True
         else:
             with corpus.graded_root(rels) as root:
@@ -2029,6 +2007,12 @@ def main(argv: list[str]) -> int:
             skips += [(f"{rel}::{part}", msg) for part, msg in record["skips"]]
             fails += [(f"{rel}::{part}", msg) for part, msg in record["fails"]]
             known_hits |= {(rel, part, metric) for part, metric in record["known_hits"]}
+
+    if not ran_incremental:
+        graded = {r: (load_golden(r)["parts"], r_meshes[r]) for r in rels if r in r_meshes and r not in ref_fail
+                  and r not in no_shape and r not in no_golden}
+    lost, built_now = corpus.not_in_reference(graded)
+    fails += [] if corpus.daily() else lost
 
     if timing_table:
         timing.print_table("mesh_equiv")
@@ -2108,7 +2092,7 @@ def main(argv: list[str]) -> int:
               "no_shape": len(no_shape), "no_golden": len(no_golden)}
     if corpus.daily():
         old = corpus.old_reference(INDEX_PATH, stamp_hashes(rels))
-        return corpus.daily_verdict("mesh", len(fails), corpus.gaps(skips, ref_fail, partial, no_golden) + old,
+        return corpus.daily_verdict("mesh", len(fails), corpus.gaps(skips + lost, ref_fail, partial, no_golden) + old,
                                     len(stale_pins))
     if update:
         old = load_baseline()
@@ -2155,11 +2139,14 @@ def main(argv: list[str]) -> int:
             print("  unchanged — ratchet holds")
         baseline_bad = bool(regressions or improvements)
 
+    for k in built_now:
+        print(f"\n  STALE: the reference builds {k} now. Take it out of grammar_freeze/reference_gaps.json")
     if stale_pins:
         print("\n  STALE PIN — a KNOWN_DIVERGENCES entry no longer fires; delete it "
               "from grammar_freeze/mesh_equiv.py:")
         for rel, part, metric in stale_pins:
             print(f"    * {rel}::{part} {metric}")
+    stale_pins += built_now
 
     # Two exit contracts, the `ir_equiv` split: report mode reddens only on FAIL,
     # so an exploratory run mid-fix is not gratuitously red; `--gate` reddens on

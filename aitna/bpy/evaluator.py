@@ -15,6 +15,7 @@ import math
 from fractions import Fraction
 from .. import fmath
 import os
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from .. import ast as A
@@ -30,13 +31,17 @@ from .. import relation_resolution
 from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
+from .. import sweep_law as _law
+from .. import frame_law as _frame_law
 from .. import rigmath as _rigmath
+from .. import clips as _clips
 from . import geo as G
 from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
 from . import hull as _hull
 from . import loft as _loft
+from . import bent as _bent
 from . import arrange as _arrange
 from . import outline2 as _outline2
 from .. import exactnum as XN
@@ -891,7 +896,7 @@ class Env:
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
-            return v
+            return self._rim_of_region(v) if _loft.is_region(v) else v
         return self.eval(n.operand)
 
     def _ev_Bin(self, n: A.Bin):
@@ -1090,15 +1095,39 @@ class Env:
                 if isinstance(tv, XN.NUM_TYPES):
                     s = self._path_at(base, pts, float(tv))
                     if s:
-                        return self._make_frame(s[0], s[1])
+                        return self._rail_frame(base, pts, float(tv), *s)
             return base
-        if part is None or base.span is not None:
-            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
-                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
-        lo, hi = map(float, part)
+        lo, hi = map(float, self.eval(n.coord) if part is None else part)
         if not 0.0 <= lo < hi <= 1.0:
-            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
-        return replace(base, span=(lo, hi))
+            raise EvalError(f"E-ARG: `@ {lo:g}..{hi:g}` of a path: the range goes up, inside 0..1")
+        if part is None:
+            return self._part_of_path(base, lo, hi)
+        a, b = base.span or (0.0, 1.0)          # a part of a part
+        return replace(base, span=(a + (b - a) * lo, a + (b - a) * hi))
+
+    def _rim_of_region(self, v):
+        """`∂ region`: the outline of a flat region, a closed Path of its own."""
+        got = self._geo_path_pieces(v) or _loft.section(v)
+        if isinstance(got, str):
+            raise EvalError(_loft.TWO_RIMS if got == _loft.HOLE else _loft.NO_RIM)
+        pieces = _curve.transform_pieces(*got)
+        return G.Path(_curve.sample_pieces(pieces), pieces=pieces)
+
+    def _part_of_path(self, base, lo, hi):
+        """`path @ lo..hi`, a Path of its own (op-sem §3.7.1, "A part of a path")."""
+        inner = base
+        while isinstance(inner, G.Xf):
+            inner = inner.child
+        pieces = None if isinstance(inner, G.Sweep) else self._geo_path_pieces(base)
+        if not pieces:
+            raise EvalError("E-CAP: `@ lo..hi` takes a part of a Path. For a part of a tube cut its rail: "
+                            "`sweep(p) along (rail @ 0.3..0.7)`")
+        if (lo, hi) == (0.0, 1.0):
+            return base
+        cut = _curve.sub_pieces(pieces, lo, hi)
+        if isinstance(base, tuple):             # a part of a segment is a segment
+            return ("segment", cut[0].a, cut[0].b)
+        return G.Path(_curve.sample_pieces(cut), pieces=cut)
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -1198,7 +1227,8 @@ class Env:
         raise EvalError("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`")
 
     def _ev_Closure(self, n: A.Closure):
-        return n  # closures are evaluated where they are consumed (of/with)
+        # a closure is evaluated where it is consumed (of/with); a block with no binder is a value
+        return n if n.params else self.eval(n.body)
 
     def _ev_Call(self, n: A.Call):
         return self.call(n)
@@ -1671,10 +1701,15 @@ class Env:
     def _tex_fn(self, name, field, n: A.Call):
         """`smoothstep | clamp | remap (t, lo, hi)` → `TexOp(name, [t, lo, hi])`
         (plan step 2). `field` is the evaluated `t`; `lo` and `hi` are floats.
-        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. A
-        number or a tuple is one value, not a field, so it is refused (FIELD
+        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. The
+        map of a number is a number. A tuple is one value, not a field (FIELD
         FIRST, DECISIONS 2026-10-21) — the checker's E-SORT, at evaluation."""
-        if isinstance(field, (*XN.NUM_TYPES, tuple, list)):
+        if isinstance(field, XN.NUM_TYPES):
+            lo, hi = self.eval(n.pos[1]), self.eval(n.pos[2])
+            if name == "smoothstep" and lo == hi:
+                raise EvalError("smoothstep needs lo ≠ hi — an edge of zero width has no ramp")
+            return XN.number_map(name, field, lo, hi)
+        if isinstance(field, (tuple, list)):
             raise EvalError(f"E-SORT: the field of {name} must be a texture")
         lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
         if name == "smoothstep" and lo == hi:
@@ -1993,10 +2028,11 @@ class Env:
         origin, normal = XN.lower(origin), XN.lower(normal)
         up = XN.lower(up) if up is not None else None
         n = self._norm3(normal)
-        ref = up if up is not None else (
-            (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
-        c = self._cross3(ref, n)
-        if up is not None and abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
+        if up is None:
+            right, u = _frame_law.axes(n)
+            return ("frame", origin, n, u, right)
+        c = self._cross3(up, n)
+        if abs(c[0]) + abs(c[1]) + abs(c[2]) < 1e-9:
             # up ∥ normal would silently yield a ZERO in-plane basis — and
             # up/right ARE the port's rest-roll authoring under the mate law.
             raise EvalError(
@@ -2006,6 +2042,23 @@ class Env:
         right = self._norm3(c)
         u = self._cross3(n, right)               # completes the right-handed basis
         return ("frame", origin, n, u, right)
+
+    def _rail_frame(self, base, pts, s, point, tangent):
+        """`rail @ s`: the frame that a section swept along the rail has at `s`, with the tangent
+        as its Z. A swept solid that was posed carries the frame of its own rail with it."""
+        body, mat = _chart._peel_xf(base)
+        if not isinstance(body, G.Sweep):
+            body, mat = base, G.Mat4()
+        own = self._geo_path_pts(body)
+        up, t = getattr(body, "up", None), self._path_at(body, own, s)[1]
+        if len(own) < 3 or up is not None:
+            x, y = up and _frame_law.axes_up(t, up) or _frame_law.axes(t)
+        else:
+            x, y = _frame_law.frame_at(own, _chart._rail_frames(self, body, own), s, t)
+        if body is base:
+            return ("frame", point, tangent, y, x)
+        x = _frame_law.posed(mat.xform_dir(x), tangent)
+        return ("frame", point, tangent, self._cross3(tangent, x), x)
 
     def _frame_mat(self, frame):
         _, origin, normal, up, right = frame
@@ -2559,6 +2612,10 @@ class Env:
             # An edge set as the rail has no points before it is built.
             pts = getattr(geo.rail, "pts", None)
             return self._pts_aabb(pts) if pts else None
+        if isinstance(geo, G.Bend):
+            box = self._geo_aabb(geo.child)
+            if box is None: return None
+            return _bent.rail(geo).bounds(*box, geo.at)
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
         if isinstance(geo, G.Fill):
@@ -2938,7 +2995,89 @@ class Env:
         return _pathmath.catmull_rom(P, spp)
 
     def _call_sweep(self, n: A.Call):
-        return G.Sweep(_seg_path(self._parg(n, 0, "profile")), self._rail(n))
+        prof, rail = _seg_path(self._parg(n, 0, "profile")), self._rail(n)
+        if isinstance(rail, G.Edges):
+            if n.named.keys() & {"scale", "twist", "up"}:
+                raise EvalError("E-ARG: `sweep` along an edge set takes no `scale:`, no `twist:` and no "
+                                "`up:`; sweep along one path")
+            return G.Sweep(prof, rail)
+        up = self._sweep_up(n, rail)
+        if isinstance(prof, tuple) and prof and prof[0] != "segment":
+            return self._sweep_point(n, self._v3(prof), rail, up)
+        law = self._sweep_law(n, rail.pts, _law.TURN)
+        start = None if up else _frame_law.curve_start(rail.pts, self._path_at(rail, rail.pts, 0.0)[1])
+        return G.Sweep(prof, rail, None if law is None or _law.is_plain(law) else law, up, start)
+
+    def _call_bend(self, n: A.Call):
+        child = self.eval(n.pos[0])
+        got = self.eval(n.named["along"]) if "along" in n.named else None
+        on = None if got is None or isinstance(got, G.Edges) else self._geo_path_pts(_seg_path(got))
+        if on is None:
+            raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
+        path = _curve.baked_pieces(self._geo_path_pieces(_seg_path(got)), on)
+        if path is None:
+            raise EvalError(f"E-SORT: {_vocab.BEND_NEEDS_PATH}")
+        up = tuple(float(c) for c in self._v3(self.eval(n.named["up"]))) if "up" in n.named else None
+        why = up and _frame_law.parallel_up(on, up, "bend")
+        if why:
+            raise EvalError(why)
+        return G.Bend(child, path, 0.5 * sum(map(_curve.piece_length, path)), up)
+
+    def _sweep_up(self, n, rail):
+        """The `up:` of a sweep, or None. One along the rail at some point has no answer there."""
+        if "up" not in n.named:
+            return None
+        up = tuple(float(c) for c in self._v3(self.eval(n.named["up"])))
+        why = _frame_law.parallel_up(rail.pts, up)
+        if why:
+            raise EvalError(why)
+        return up
+
+    def _sweep_point(self, n, p, rail, up):
+        """The sweep of a point is a path: the smooth curve through its places on the rail."""
+        pts = rail.pts
+        fr = _law.fractions(pts)
+        rows = _law.merge(self._sweep_law(n, pts, 4 * _law.TURN, True) or
+                          [(0.0, 1.0, 1.0, 0.0), (1.0, 1.0, 1.0, 0.0)], fr)
+        frames = _chart._rail_frames(self, rail, pts, up)
+        ctrl = [_law.ring(r, f, [p[:2]])[0] for r, f in zip(rows, _law.poses(rows, fr, frames))]
+        return G.Path(self._catmull_rom(ctrl),
+                      pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])
+
+    def _sweep_law(self, n, pts, turn, point=False):
+        """The table of `scale:` and `twist:` (`sweep_law.table`), or None with neither."""
+        if not n.named.keys() & {"scale", "twist"}:
+            return None
+        k, phi = self._rail_fn(n, "scale", (1.0, 1.0)), self._rail_fn(n, "twist", 0.0)
+
+        def f(s):
+            a, b = k(s), phi(s)
+            a = a if isinstance(a, tuple) else (a, a)
+            if len(a) != 2 or not all(isinstance(c, XN.NUM_TYPES) for c in (*a, b)):
+                raise EvalError("E-SORT: `scale:` of a `sweep` gives one number or a pair for X and Y, "
+                                "and `twist:` gives one angle")
+            return float(a[0]), float(a[1]), float(b)
+        try:
+            return _law.table(f, _law.fractions(pts), turn, point)
+        except ValueError as exc:
+            raise EvalError(f"E-ARG: {exc}")
+
+    def _rail_fn(self, n, name, default):
+        """The function of the position on the rail that the argument `name` denotes: a closure, an
+        `Ease`, or a constant."""
+        node = n.named.get(name)
+        if isinstance(node, A.Closure):
+            binder = node.params[0][0]
+
+            def f(s):
+                self.push({binder: s})
+                try:
+                    return self.eval(node.body)
+                finally:
+                    self.pop()
+            return f
+        v = default if node is None else self.eval_ease(node)
+        return v if callable(v) else lambda s: v
 
     def _rail(self, n: A.Call):
         """The path of an `along` clause: a `Path`, or `Edges`."""
@@ -4415,10 +4554,14 @@ class Env:
         # joint name keys it). A DRIVEN joint is skipped — its parent coupling
         # owns the motion, not the sub-shape's idle.
         for a in shape_animations(sub, program=prog, base_dir=bdir, joints=joints):
-            jn = animated_joint(sub, a["name"])
+            jn = a["name"] if "::" in a["name"] else animated_joint(sub, a["name"])
             for j in joints:
                 if j["name"] == jn and not j.get("drivers"):
-                    j["animate"] = [*j.get("animate", ()), {k: v for k, v in a.items() if k != "name"}]
+                    its = j.get("animate", ())
+                    if "::" in jn and not a.get("clip"):
+                        # `sub` has the last word on a motion outside the clips
+                        its = [b for b in its if b.get("clip")]
+                    j["animate"] = [*its, {k: v for k, v in a.items() if k != "name"}]
         # the sub-shape's OWN finishes ride into the assembly as base-priority defaults
         # (a library part keeps its look; the composition site can override). `all` is
         # expanded to per-part so it namespaces with the copy prefix.
@@ -6849,16 +6992,17 @@ def _joint_target_x(raw, posed, mat, tup_ok=True):
 
 def _set_joint_x(row, pivx, axx, restx):
     """Write the exact record of a joint row and lower its f64 fields from it:
-    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only."""
+    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only. Each number is in its
+    smallest field, as on the wire, so the next pose of a nested layout stays exact."""
     x = {}
     if pivx is not None:
-        x["pivot"] = pivx
+        x["pivot"] = tuple(map(XN.smallest, pivx))
         row["pivot"] = XN.lower(pivx)
     if axx is not None:
-        x["axis"] = axx
+        x["axis"] = tuple(map(XN.smallest, axx))
         row["axis"] = XN.lower(axx)
     if restx is not None:
-        x["rest"] = restx
+        x["rest"] = XN.smallest(restx)
         row["dof_value"] = float(restx)
     row["x"] = x or None
 
@@ -7972,9 +8116,9 @@ _ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "
 
 
 def _first_ref(node):
-    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
-    selector or surface binding ultimately reads faces of), and `body` when the node reads
-    `bank.body`."""
+    """`(name, members)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `["inner", "body"]` when the
+    node reads `bank.inner.body`."""
     found = member = None
     def walk(n):
         nonlocal found, member
@@ -7982,8 +8126,9 @@ def _first_ref(node):
             return
         if isinstance(n, A.Name):
             found = n.id; return
-        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
-            found, member = n.base.id, n.name; return
+        path = refgraph.field_path(n)
+        if path:
+            found, member = path[0], path[1:]; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -8041,15 +8186,36 @@ _NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "rig
 
 def _finish_subpart(node, parts, bindings):
     """`body` for a selector on `bank.body`: the member of the array or the instance that
-    [`_finish_owner`] names (AF-108)."""
+    [`_finish_owner`] names (AF-108). `inner__body` for `bank.inner.body`."""
+    path = []
     for _ in range(16):
-        name, member = _first_ref(node)
+        name, members = _first_ref(node)
+        path = (members or []) + path             # `let t = bank.inner`, then `t.body`
         if name in parts:
-            return member if member not in _NOT_A_SUBPART else None
+            while path and path[-1] in _NOT_A_SUBPART:
+                path.pop()
+            return "__".join(path) or None
         if name not in bindings:
             return None
         node = bindings[name]
     return None
+
+
+def _under(rest: str, sub: Optional[str]) -> Optional[str]:
+    """The copy that `… on bank.<sub>` names in the part `rest` of `bank`: `0__inner__1` for the
+    part `0__inner__1__body` and the member `inner`, and the whole of `rest` when `sub` names the
+    part. None for a part that `sub` does not name. A member needs no copy index on the way.
+    Rust twin: `compile.rs::under`."""
+    have, k = rest.split("__"), 0
+    for want in sub.split("__") if sub else ():
+        while k < len(have) - 1 and have[k].isdigit():
+            k += 1
+        if have[k:k + 1] != [want]:
+            return rest if rest.endswith("__" + sub) else None
+        k += 1
+    if k < len(have) and have[k].isdigit():
+        k += 1
+    return "__".join(have[:k])
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -8491,7 +8657,7 @@ def _each_copy(node, tgt, parts, bindings, env, sd, graph):
         frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
         for name, _geo in g.assembly_parts:           # the export names, `bank__0__body`
             rest = name[len(head):] if name.startswith(array + "__") else ""
-            if not rest or sub is not None and rest != sub and not rest.endswith("__" + sub):
+            if not rest or _under(rest, sub) is None:
                 continue
             if name not in frames:
                 return None
@@ -8511,6 +8677,96 @@ def _each_copy(node, tgt, parts, bindings, env, sd, graph):
     return None if family and not any(turned(d) for d in dirs) else sel(dirs)
 
 
+def _rehost(node, bindings, put, depth=16):
+    """The expression of a mark with another host, `put(<the host>)`. Each name on the way to the
+    host gives its expression. Rust twin: `compile.rs::rehost`."""
+    if depth == 0:
+        return None
+    if isinstance(node, A.Name) and node.id in bindings:
+        return _rehost(bindings[node.id], bindings, put, depth - 1)
+    if isinstance(node, A.At):
+        base = _rehost(node.base, bindings, put, depth - 1)
+        return None if base is None else replace(node, base=base)
+    if isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+        on = _rehost(node.clause_expr["on"], bindings, put, depth - 1)
+        return None if on is None else replace(node, clause_expr={**node.clause_expr, "on": on})
+    return put(node)
+
+
+def _unposed(geo, frame):
+    """The geometry of a part in the frame of its copy, before `frame` places it."""
+    g, mat = geo, G.Mat4()
+    while True:
+        if all(abs(a - b) <= 1e-12 for a, b in zip(mat.m, frame.m)):
+            return g
+        if not isinstance(g, G.Xf):
+            return G.Xf(frame.inverse(), geo)
+        mat, g = mat @ g.mat, g.child
+
+
+def _mark_on_copies(node, parts, bindings, env, graph):
+    """A mark on a face of an instance or of the copies of an array, `disc(r) on (planar(…) on
+    wing.panel)`: `(owner, copy, selector)` for each part that it can paint, or None. It is the mark
+    that the shape of the copy could write, with the pose of the copy (AF-458). On a whole copy,
+    `… on wing`, the host is all its parts together, as for an `attach`.
+    Rust twin: `compile.rs::mark_on_copies`."""
+    call = refgraph.on_call(node, bindings)
+    if call is None or refgraph.mark_subject(call) is None and call.head not in _vocab.LAYOUT_HEADS:
+        return None                               # a selector, and no mark
+    found = []
+
+    def put(host):
+        found.append(host)
+        return A.Name(host.line, host.col, id=_HOST)
+    mark = _rehost(node, bindings, put)
+    if mark is None or env is None:
+        return None
+    host, path = found[0], []
+    for _ in range(16):                           # `let t = rig.left`, then `t.panel`
+        here = [host.id] if isinstance(host, A.Name) else refgraph.field_path(host)
+        if not here:
+            return None
+        path = here + path[1:]
+        if path[0] in parts or path[0] not in bindings:
+            break
+        host = bindings[path[0]]
+    try:
+        value = env.eval(A.Name(node.line, node.col, id=path[0])) if path[0] in parts else None
+    except EvalError:
+        return None
+    if not isinstance(value, G.Group) or value.rig is None or graph() is None:
+        return None
+    g = graph()
+    array, sub = path[0], "__".join(path[1:])
+    frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+    copies: Dict[str, list] = {}
+    for name, geo in g.assembly_parts:            # the export names, `bank__0__body`
+        rest = name[len(array) + 2:] if name.startswith(array + "__") else ""
+        copy = _under(rest, sub) if rest and name in frames else None
+        if copy is not None:
+            copies.setdefault(copy, []).append((rest, geo, frames[name]))
+    out = []
+    for members in copies.values():
+        local = [_unposed(geo, frame) for _, geo, frame in members]
+        env.push({_HOST: local[0] if len(local) == 1 else G.Group(items=local)})
+        try:
+            tgt = _finish_target(mark, parts, bindings, env)
+        finally:
+            env.pop()
+        if tgt[0] != "region" or not tgt[2].get("decal"):
+            return None                           # a layout of seats, and no mark
+        for rest, _, frame in members:            # a part on a carriage has a frame of its own
+            sel = _pose_finish_region(G.Finish(tgt, None), frame).target[2]
+            if len(members) > 1:
+                sel = {**sel, "of": f"{array}__{sub}" if sub else array}
+            first = rest.split("__", 1)[0]
+            out.append((f"{array}::{rest}", int(first) if first.isdigit() else 0, sel))
+    return out or None
+
+
+_HOST = "\0host"        # the name of the host in the expression of `_mark_on_copies`
+
+
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
@@ -8524,7 +8780,7 @@ def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
-        if rest == sub or rest.endswith("__" + sub):
+        if rest and _under(rest, sub) is not None:
             own.append(rest)
     return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
             for r in own] or [f]
@@ -8865,9 +9121,11 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             mine = mats if one else [mats[i % len(mats)]]
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
-                tgt = _finish_target(node, parts, bindings, env, reliefs)
-                each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
-            _check_mark_alpha(look, tgt)
+                each, tgt = _mark_on_copies(node, parts, bindings, env, graph), ("region", None, {})
+                if each is None:
+                    tgt = _finish_target(node, parts, bindings, env, reliefs)
+                    each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
+            _check_mark_alpha(look, ("region", None, each[0][2]) if isinstance(each, list) and each else tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it
@@ -8975,6 +9233,15 @@ def assembly_animations(sd: A.ShapeDef, params: Dict[str, float],
     return out
 
 
+def instance_animations(sd: A.ShapeDef, own: List[dict], program=None, base_dir=None) -> List[dict]:
+    """`assembly_animations` without the lines that `sd` replaces. `own` are the lines of `sd`: its line
+    outside the clips for a joint of an instance takes the place of the line outside the clips that the
+    instance brings."""
+    mine = {a["name"] for a in own if not a.get("clip")}
+    return [a for a in assembly_animations(sd, {}, program, base_dir)
+            if a.get("clip") or a["name"] not in mine]
+
+
 # The CLOCKS that an evaluation meets, `{name: its lines}`, while `assembly_clocks` runs.
 CLOCKS: Optional[Dict[str, List[dict]]] = None
 
@@ -9022,8 +9289,12 @@ def _note_clocks(sub: A.ShapeDef, clock_of: Dict[str, str], program, base_dir) -
 
 def _clip_clocks(sub: A.ShapeDef, clock_of: Dict[str, str]):
     """`(clock, path of the clip)` of the lines in a clip that move a param of `sub`."""
-    return [(clock_of[s.name], (s.clip,)) for s in sub.body
-            if isinstance(s, A.AnimateStmt) and s.clip and s.name in clock_of]
+    lines = [(s.name, s.clip) for s in sub.body if isinstance(s, A.AnimateStmt) and s.clip]
+    found = [(n, c) for n, c in lines if " " not in c]
+    for s in sub.body:
+        if isinstance(s, A.SequenceStmt):
+            found += dict.fromkeys((n, s.name) for step in s.steps for n, c in lines if c == step)
+    return [(clock_of[n], (c,)) for n, c in found if n in clock_of]
 
 
 def assembly_clocks(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
@@ -9182,19 +9453,44 @@ def animated_joint(sd: A.ShapeDef, name: str) -> Optional[str]:
     return named[0].name if len(named) == 1 and named[0].dof_expr is None else None
 
 
+def member_joints(joints: List[dict], path: str) -> List[dict]:
+    """The rows of the joints that the path `left.shoulder` names: the joint `shoulder` of the shape in
+    the part `left`. Where `left` is an array, it is that joint of each copy, as in `finish left.arm`.
+    The twin is `anim.rs::member_joints`."""
+    # `bays::0__unit::swing`: the name of a part, and for an array the number of the copy
+    named = re.compile("(?:::|__)(?:[0-9]+(?:::|__))*".join(map(re.escape, path.split("."))))
+    return [j for j in joints if named.fullmatch(j["name"])]
+
+
+def _free_members(joints: List[dict], path: str) -> List[dict]:
+    """`member_joints`, and each one must be free: a joint that follows a formula of its shape moves
+    with the params of that formula (`compile.rs::free_members`)."""
+    found = member_joints(joints, path)
+    if not found:
+        raise EvalError(f"E-NAME: {_vocab.member_unknown(path, [])}")
+    if any(not j.get("dof") or j.get("drivers") or j.get("clocks") for j in found):
+        raise EvalError(f"E-NAME: {_vocab.member_follows(path)}")
+    return found
+
+
 def _animated_rows(sd: A.ShapeDef, program, base_dir, joints) -> Dict[str, dict]:
-    """{name of an `animate` line: the row of the freed joint that it drives}."""
+    """{name of an `animate` line: the rows of the freed joints that it drives}. A line for a
+    joint of an array of instances drives that joint of each copy."""
     freed = {s.name for s in sd.body if isinstance(s, A.JointStmt) and s.dof_expr is None}
     drives = {s.name: animated_joint(sd, s.name) for s in sd.body if isinstance(s, A.AnimateStmt)}
     drives = {n: j for n, j in drives.items() if j in freed}
-    if not drives:
+    members = any(isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name) for s in sd.body)
+    if not drives and not members:
         return {}
     if joints is None:
         skips = len(EVAL_SKIPS)
-        joints = eval_joints(sd, {}, program, base_dir)
+        # a line for a joint of an instance needs the whole assembly
+        joints = eval_assembly(sd, {}, program, base_dir)[1] if members else eval_joints(sd, {}, program, base_dir)
         del EVAL_SKIPS[skips:]                 # the build reports them
     by = {j["name"]: j for j in joints}
-    return {n: by[j] for n, j in drives.items() if j in by}
+    return {**{n: [by[j]] for n, j in drives.items() if j in by},
+            **{s.name: _free_members(joints, s.name) for s in sd.body
+               if isinstance(s, A.AnimateStmt) and _vocab.is_member(s.name)}}
 
 
 def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
@@ -9222,11 +9518,6 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             if st.clip:
                 entry["clip"] = (st.clip,)
             dom_r = _domain_range(env, st.domain)
-            if dom_r is not None:
-                k = rows[st.name]["dof_scale"] if st.name in rows else 1.0
-                entry["domain"] = _scaled(dom_r, k) if k != 1.0 else dom_r
-            elif rows.get(st.name, {}).get("domain") is not None:
-                entry["domain"] = rows[st.name]["domain"]
             # timebase: period (s/cycle) wins; rate (cycles/s) is its reciprocal.
             if st.period is not None:
                 entry["period"] = float(env.eval(st.period))
@@ -9236,8 +9527,32 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
-            out.append(entry)
-    return out
+            entry["label"] = _ease_label(st.ease) or None
+            for row in rows.get(st.name) or [None]:
+                line, k = dict(entry), row["dof_scale"] if row else 1.0
+                if row and _vocab.is_member(st.name):
+                    line["name"] = row["name"]
+                if dom_r is not None:
+                    line["domain"] = _scaled(dom_r, k) if k != 1.0 else dom_r
+                elif row and row.get("domain") is not None:
+                    line["domain"] = row["domain"]
+                out.append(line)
+    params, sequences = shape_params(sd, program, base_dir), []
+
+    def stated(a):
+        """The line with its range and its mode stated: the defaults that `rigmath.sweep_value` takes."""
+        meta = {} if animated_joint(sd, a["name"]) else params.get(a["name"]) or {}
+        dom = a["domain"] if a.get("domain") is not None else meta.get("domain")
+        dom = tuple(map(float, dom)) if isinstance(dom, tuple) else None
+        mode = a["mode"] or ("loop" if meta.get("kind") == "angle" else "pingpong" if dom else "once")
+        return {**a, "mode": mode, "domain": dom or (0.0, 2 * math.pi)}
+    for st in sd.body:
+        if isinstance(st, A.SequenceStmt):
+            sequences += _clips.lower_sequence(st.name, [
+                (None if " " in step else step, [stated(a) for a in out if a.get("clip") == (step,)])
+                for step in st.steps])
+    # a line of a step with no name (`vocab.step_name`) is only in its sequence
+    return [a for a in out if " " not in a.get("clip", ("",))[0]] + sequences
 
 
 def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
@@ -9255,25 +9570,27 @@ def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
     for st in sets:
         axes = []
         for a in st.axes:
-            row = free.get(animated_joint(sd, a.name))
-            k = row["dof_scale"] if row else 1.0
-            name = row["name"] if row else a.name
-            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
-            if a.value is not None:
-                got = [float(env.eval(a.value)) * k]
-            else:
-                dom = _domain_range(env, a.over)
-                dom = _scaled(dom, k) if dom is not None else own
-                if not isinstance(dom, tuple):
-                    raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
-                got = [float(dom[0]), float(dom[1])]
-            if isinstance(own, tuple):
-                lo, hi = sorted(map(float, own))
-                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
-                for v in got:
-                    if not lo - slack <= v <= hi + slack:
-                        raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
-            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+            # a joint of an instance is one axis for each copy
+            for row in _free_members(joints, a.name) if _vocab.is_member(a.name) \
+                    else [free.get(animated_joint(sd, a.name))]:
+                k = row["dof_scale"] if row else 1.0
+                name = row["name"] if row else a.name
+                own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+                if a.value is not None:
+                    got = [float(env.eval(a.value)) * k]
+                else:
+                    dom = _domain_range(env, a.over)
+                    dom = _scaled(dom, k) if dom is not None else own
+                    if not isinstance(dom, tuple):
+                        raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
+                    got = [float(dom[0]), float(dom[1])]
+                if isinstance(own, tuple):
+                    lo, hi = sorted(map(float, own))
+                    slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                    for v in got:
+                        if not lo - slack <= v <= hi + slack:
+                            raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
+                axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
         out.append({"name": st.name, "axes": axes})
     return out
 
@@ -9282,6 +9599,43 @@ def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
     """Evaluate an Ease expression to its callable [0,1]→ℝ (standalone helper)."""
     return Env(sd, {}, base_dir=base_dir,
                outer=_file_scope(program, base_dir)).eval_ease(node)
+
+
+def shape_loadouts(sd: A.ShapeDef, program, base_dir) -> List[dict]:
+    """The `loadout` of a shape: `[{"name", "values": {param: value}}]`. `values` is what `--params` takes: the
+    name of the option of a pick, else the number. Rust twin: `compile.rs::shape_loadouts`."""
+    sets = [st for st in sd.body if isinstance(st, A.LoadoutStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params, out = shape_params(sd, program, base_dir), []
+    for st in sets:
+        values = {}
+        for e in st.entries:
+            meta = params.get(e.name)
+            if meta is None:
+                raise EvalError(f"E-NAME: {_vocab.loadout_unknown(e.name, list(params), False)}")
+            if e.value is None:
+                raise EvalError(f"E-ARG: {_vocab.loadout_value(e.name)}")
+            if "options" in meta:
+                said = _picks.text_of(e.value)
+                if said not in meta["options"]:
+                    raise EvalError(f"E-ARG: {_vocab.loadout_option(e.name, said or 'this value', meta['options'])}")
+                values[e.name] = said
+                continue
+            v, dom = env.eval(e.value), meta.get("domain")
+            if isinstance(v, bool):
+                v = int(v)
+            if not isinstance(v, (int, float, XN.Exact)):
+                raise EvalError(f"E-SORT: {_vocab.rangeset_sort(e.name, _vocab.RANGESET_VALUE, 'another value')}")
+            if isinstance(dom, tuple):
+                lo, hi = sorted(map(float, dom))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                if not lo - slack <= float(v) <= hi + slack:
+                    raise EvalError(f"E-ARG: {_vocab.loadout_outside(e.name, float(v), lo, hi)}")
+            values[e.name] = XN.param_wire(v)
+        out.append({"name": st.name, "values": values})
+    return out
 
 
 def option_value(sd: A.ShapeDef, node, program=None, base_dir=None):
@@ -9352,19 +9706,17 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     params = params or {}
     _, joints, _ = eval_assembly(sd, params, program, base_dir)
     drivers = assembly_drivers(sd, params, program, base_dir)
-    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for st, a in zip(lines, shape_animations(sd, program, base_dir, joints)):
+    for a in shape_animations(sd, program, base_dir, joints):
         c = {"name": a["name"], "mode": a.get("mode", "")}
         if a.get("domain") is not None:
             c["domain"] = [float(x) for x in a["domain"]]
         if a.get("period") is not None:
             c["period"] = a["period"]
-        lbl = _ease_label(st.ease)
-        if lbl:
-            c["ease"] = lbl
-        if st.clip:
-            c["clip"] = st.clip
+        if a.get("label"):
+            c["ease"] = a["label"]
+        if a.get("clip"):
+            c["clip"] = a["clip"][0]
         channels.append(c)
 
     def _jrow(j):

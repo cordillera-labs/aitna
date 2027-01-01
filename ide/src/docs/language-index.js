@@ -85,6 +85,12 @@ export const LANGUAGE_PAGES = [
   "also": "constraint, validation, assert, rule, relation, inequality, valid range, guard"
  },
  {
+  "name": "controls/loadouts",
+  "title": "Settings that go together",
+  "summary": "A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.",
+  "also": "preset, variant, configuration, config, profile, style set, product variant, skin, saved settings"
+ },
+ {
   "name": "controls/maths",
   "title": "Numbers and angles",
   "summary": "The arithmetic, the functions of a number, and angles in degrees or radians.",
@@ -125,6 +131,12 @@ export const LANGUAGE_PAGES = [
   "title": "Advice: shorter and clearer programs",
   "summary": "The messages that are no errors. They show a shorter way, or a style.",
   "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
+ },
+ {
+  "name": "errors/grain-across",
+  "title": "The grain runs across a board",
+  "summary": "What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.",
+  "also": "wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
  },
  {
   "name": "errors/ignore",
@@ -173,6 +185,12 @@ export const LANGUAGE_PAGES = [
   "title": "The GLB file",
   "summary": "What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.",
   "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
+ },
+ {
+  "name": "export/sequences",
+  "title": "One motion after the other",
+  "summary": "`sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.",
+  "also": "timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage"
  },
  {
   "name": "export/textures",
@@ -337,6 +355,12 @@ export const LANGUAGE_PAGES = [
   "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
+  "name": "motion/instance-joints",
+  "title": "Move a joint of a ready-made part",
+  "summary": "Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.",
+  "also": "instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace"
+ },
+ {
   "name": "motion/joint-on-a-joint",
   "title": "An arm: a joint on a joint",
   "summary": "A joint `on` another one rides it, so a chain of parts moves as one arm.",
@@ -389,6 +413,12 @@ export const LANGUAGE_PAGES = [
   "title": "Along a curve",
   "summary": "A part follows a path and turns with it: a train, a chain, a belt.",
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
+ },
+ {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
  },
  {
   "name": "place/connect",
@@ -451,6 +481,12 @@ export const LANGUAGE_PAGES = [
   "also": "scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement"
  },
  {
+  "name": "shapes/bend",
+  "title": "Bend a solid",
+  "summary": "Bend a straight solid along a path: a chair bow, a glulam beam, a bent rod. The grain of the wood bends with it.",
+  "also": "bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend"
+ },
+ {
   "name": "shapes/cut-with-a-plane",
   "title": "Cut with a plane",
   "summary": "Slice a solid with a half space, or take its flat cross section.",
@@ -507,8 +543,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "shapes/sweep",
   "title": "Sweep",
-  "summary": "Pull a profile along a path: pipes, cables, handles, frames, rails.",
-  "also": "sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut"
+  "summary": "Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.",
+  "also": "sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut"
  },
  {
   "name": "shapes/thickness",

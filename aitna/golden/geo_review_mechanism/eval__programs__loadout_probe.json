@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "foot",
+    "head",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/loadout_probe.aitna",
+  "shape": "loadout_probe",
+  "tier": "mechanism"
+}

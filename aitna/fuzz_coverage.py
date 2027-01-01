@@ -35,8 +35,6 @@ EXCLUDED: dict[str, str] = {
     "skin": "retired, and both checkers refuse it",
     "breakable": "no statement: the parser names `break` for it",
     "bounds": "no kernel builds it, and the checkers accept it",
-    "mirror(by:)": "both checkers refuse each value of it",
-    "planar(facing:)": "a flat face has one side: the reference refuses the word, and Rust ignores it",
     "map … on": "both checkers refuse it: a `map` has no layout on a face",
     "place … on": "both checkers refuse it: its frames have their place already",
 }
@@ -65,6 +63,7 @@ SYNTAX = {
     "Shape in <…>": "Shape in <", "a pick by name": r"\(grip: bar", "port of an instance": r"by: ?foot",
     "a ratio": r"\d%", "finish [a, b]": r"\n  finish \[",
     "finish with: [m, n]": r"with: ?\[", "fn f(x: S = v)": r"fn \w+\(\w+: \w+ = ", "f, for f()": r"= slab ",
+    "a joint of an instance": r"animate \w+\.\w+",
     "a block body": r"\{\n    let|\{\n  let", "a pipe in an ease": r"ease: \([^\n]*\|> ",
 }
 

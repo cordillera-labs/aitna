@@ -17,6 +17,7 @@
 //! each option. The Python twin is `aitna/picks.py`. The two files keep the same rules, the
 //! same messages and the same order.
 
+pub use crate::pick_rows::{FilePicks, Row, ShapePicks};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,9 +26,11 @@ use std::rc::Rc;
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::eval::{BodyScope, Val};
 use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{field_path, finish_entries, finish_lets, peel_transforms, OPERATOR_HEADS};
+use crate::tree::{field_path, finish_entries, finish_lets, peel_transforms};
+use crate::vocab::OPERATOR_HEADS;
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
@@ -323,11 +326,11 @@ pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 None => {}
             }
         }
-        StmtKind::Rangeset { axes, .. } => each(axes.iter_mut().flat_map(crate::ast::RangesetAxis::exprs_mut).map(Some).collect()),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => each(axes.iter_mut().flat_map(crate::ast::RangesetAxis::exprs_mut).map(Some).collect()),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
         }
-        StmtKind::Import { .. } | StmtKind::Shape { .. } => {}
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } | StmtKind::Shape { .. } => {}
     }
 }
 
@@ -364,14 +367,6 @@ fn at(e: &Expr, span: Span) -> Expr {
             _ => return new,
         }
     }
-}
-
-/// A row that this module reports: code, text, place, and the shape it is in.
-#[derive(Clone, Debug)]
-pub struct Row {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
 }
 
 #[derive(Default)]
@@ -489,23 +484,6 @@ struct File {
     variants: Vec<Stmt>,
     /// The picks of the entry shape that have no option ([`leave_open`]).
     open: Rc<Vec<OpenPick>>,
-}
-
-/// What the check of an imported file needs ([`Module::picks`]).
-pub struct FilePicks {
-    pub rows: Vec<Row>,
-    /// The name of each variant → the options that are not the defaults, for a message.
-    pub variants: BTreeMap<String, String>,
-    pub shapes: Rc<Vec<ShapePicks>>,
-}
-
-/// The picks of one shape, as the checker reads them.
-pub struct ShapePicks {
-    pub shape: String,
-    /// `(name, name of the default option, a statement reads it)`.
-    pub picks: Vec<(String, String, bool)>,
-    /// The names that hold a pick: the picks, and each part or `let` that is one.
-    pub units: HashSet<String>,
 }
 
 fn body_of<'a>(nodes: &'a [Stmt], shape: &str) -> Option<&'a [Stmt]> {
@@ -1009,7 +987,7 @@ fn array_of(e: &Expr) -> Option<&Expr> {
 }
 
 /// These make one body of what they read, so the result has no parts.
-const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell"];
+const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell", "bend"];
 
 /// These change each part and keep its name.
 const EACH_PIECE: &[&str] = &["bevel", "round", "offset", "double_sided"];
@@ -1165,29 +1143,27 @@ fn entries(e: &Expr) -> &[Expr] {
     }
 }
 
-/// `planar(…) on p.body` and `faces(p.body, …)`: a `finish` reads `p.body`. Not through a mark:
-/// a mark on `p.body` paints nothing.
+/// `planar(…) on p.body`, `faces(p.body, …)`, and a mark on one of them: a `finish` reads `p.body`.
 fn faced(mut e: &Expr) -> &Expr {
-    fn call(e: &Expr) -> Option<&Vec<Expr>> {
-        match &e.kind {
-            ExprKind::Call { head, pos, .. } => {
-                matches!(&head.kind, ExprKind::Name(h) if FACES.contains(&h.as_str())).then_some(pos)
-            }
-            _ => None,
-        }
-    }
-    loop {
+    for _ in 0..16 {
         e = match &e.kind {
-            ExprKind::Clause { word, head, arg } if word == "on" && call(head).is_some() => arg,
-            _ => match call(e).and_then(|pos| pos.first()) {
-                Some(host) => host,
-                None => return e,
-            },
+            ExprKind::At(base, _) => base, // a mark, `disc(r) on S @ (u, v)`
+            ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+            // `grid(…) on S of { … }`: the `on` is inside of the `of`
+            ExprKind::Clause { word, head, .. } if word == "of" => head,
+            ExprKind::Call { head, pos, .. }
+                if !pos.is_empty()
+                    && matches!(&head.kind, ExprKind::Name(h) if h == "faces" || h == "caps") =>
+            {
+                &pos[0]
+            }
+            // `p.inner.lid` reads `p.inner` first
+            ExprKind::Field(base, _) if matches!(base.kind, ExprKind::Field(..)) => base,
+            _ => break,
         };
     }
+    e
 }
-
-const FACES: [&str; 8] = ["planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps"];
 
 fn listed(names: &[String]) -> String {
     names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
@@ -1275,6 +1251,10 @@ pub(crate) fn missing_ports(
             .filter_map(|(n, e)| {
                 let row = entries(e).iter().map(faced).find_map(|x| match &x.kind {
                     ExprKind::Name(t) => painted.get(t.as_str()),
+                    ExprKind::Field(b, _) => match &b.kind {
+                        ExprKind::Name(t) => painted.get(t.as_str()), // `t.lid`
+                        _ => None,
+                    },
                     _ => None,
                 });
                 Some((*n, row?.clone()))
@@ -1315,6 +1295,8 @@ pub(crate) fn missing_ports(
                 };
                 vec![to.clone(), seat(of, by), driver]
             }
+            // a mark on a part of an instance can be painted, and not raised
+            StmtKind::Relief { subject, .. } => vec![Some(subject.clone())],
             StmtKind::Let { .. } | StmtKind::Named { .. } | StmtKind::Fn { .. } => {
                 go_stmt(&mut w, &mut st.clone(), &none);
                 continue;
@@ -1813,7 +1795,7 @@ impl std::fmt::Display for Refusal {
 pub struct Build {
     pub program: Vec<Stmt>,
     pub resolver: Resolver,
-    pub params: crate::compile::Params,
+    pub params: crate::exactnum::Params,
 }
 
 /// The map `{ name: value }` of the values that a caller sets. An empty text sets none.
@@ -1841,7 +1823,7 @@ fn named_number(
         _ => &[],
     };
     if let Some(e) = options.iter().find(|e| name_text(e).as_deref() == Some(text)) {
-        return crate::compile::option_value(e, program, body, base_dir, resolver)
+        return option_value(e, program, body, base_dir, resolver)
             .map_err(|why| format!("param '{name}': the option `{text}`: {why}"));
     }
     if crate::exact::parse_rat(text).is_ok() {
@@ -1870,7 +1852,7 @@ pub fn open(
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
     let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
-    let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
+    let params = crate::exactnum::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
 }
 
@@ -2126,6 +2108,22 @@ pub fn plan(
         plan.resolver = e.resolver;
     }
     Ok(plan)
+}
+
+/// The number of the option `e` of a param of a shape, as a value of `--params`.
+fn option_value(
+    e: &Expr,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<Value, String> {
+    let imports = crate::modules::Imports::load(program, base_dir, resolver);
+    let mut env = imports.env(body, HashMap::new(), program);
+    match env.eval(e)? {
+        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
+        _ => Err("it is no number".into()),
+    }
 }
 
 #[cfg(test)]

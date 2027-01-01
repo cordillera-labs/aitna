@@ -148,6 +148,10 @@ test("the review rows of the options name the param, and a broken option is an e
     [["W-FLOAT", "handle", ["grip"]], ["E-OPTION", "dorsal", []]]);
   assert.match(rows[1].msg, /`dorsal` = `bad`.*no such port/);
   assert.deepEqual(optionAdvisories(undefined), []);
+  const [fault, row] = optionAdvisories([{ loadout: "scout", error: "no such port", advisories: [{ code: "W-FLOAT", parts: [] }] }]);
+  assert.match(fault.msg, /^with the loadout `scout` the model does not build: no such port/);
+  assert.deepEqual([row.loadout, "param" in row], ["scout", false]);
+  assert.equal(paramLine("a = shape {\n  param scout: count = 1\n  loadout scout = [x = 1]\n}", "scout", "loadout"), 3);
   const source = "a = shape {\n  param handles: count = 1\n  param handle: Solid in <a, b> = a\n}";
   assert.equal(paramLine(source, "handle"), 3);
   assert.equal(paramLine(source, "none"), 0);

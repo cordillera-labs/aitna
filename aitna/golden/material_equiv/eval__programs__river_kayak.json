@@ -31,7 +31,7 @@
     "coaming_lip": {
       "slots": [
         {
-          "area": 0.237114249,
+          "area": 0.237114248,
           "area_fraction": 1.0,
           "name": "black_plastic",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.237114249
+      "total_area": 0.237114248
     },
     "coaming_wall": {
       "slots": [

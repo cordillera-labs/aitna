@@ -413,7 +413,7 @@ test("source and structure panes use the IDE dark scrollbar palette",
     for (const [pane, style] of Object.entries(styles)) {
       assert.equal(style.colorScheme, "dark", `${pane} pane did not request dark controls`);
       assert.equal(style.scrollbarWidth, "thin", `${pane} pane scrollbar is not theme-sized`);
-      assert.match(style.scrollbarColor, /rgb\(38, 50, 66\).*rgb\(11, 14, 19\)/,
+      assert.match(style.scrollbarColor, /rgb\(43, 52, 58\).*rgb\(11, 14, 16\)/,
         `${pane} pane uses ${style.scrollbarColor}`);
     }
   });
@@ -468,7 +468,7 @@ const reviewed = (page, tier) => page.waitForFunction((want) => {
 // The motion check of these three rings takes many seconds. A review that is stopped in it keeps the rows of the model at
 // rest, and the agent does not wait for the end.
 test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, async (t) => {
-  const LEFT = [["W-CLASH", "unfinished"]];
+  const LEFT = [["W-FRAME-JUMP", "unfinished"], ["W-CLASH", "unfinished"]];
   const page = await harness.newPage(t);
   await openModel(page, "crowd", CROWD);
   await page.click("#settings-menu > summary");
@@ -499,7 +499,7 @@ test("a review that is stopped keeps the rows it has", { timeout: 240_000 }, asy
   await page.waitForFunction(() => window.__ideTest.getState().coreReview?.state === "done");
   const stopped = await state();
   assert.deepEqual([stopped.floats, stopped.left, stopped.pill],
-    [[["stray"]], LEFT, "⚠ 1 check incomplete"]);
+    [[["stray"]], LEFT, "⚠ 2 checks incomplete"]);
   assert.match(stopped.says, /stopped by hand/);
 });
 

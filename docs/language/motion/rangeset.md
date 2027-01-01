@@ -41,6 +41,7 @@ rangeset all_that_i_use = [blade_out, lift over 45°..90°]
 - A `rangeset` stands in the body of a `shape`. Its joints take each value of their ranges, in each combination. The others are at rest.
 - An entry is a joint or a `param`: `lift` takes the full range, `lift over 45°..90°` a part of it, and `lift = 45°` holds it. A value can be an
   expression, `lift = 0.5 * open_angle`.
+- **A joint of a shape inside a part** has the name of the part first: `left.swing`. See [Move a joint of a ready-made part](instance-joints.md).
 - **For a joint that follows a `param`, write the `param`**: `blade_out`, not `slide_out`.
 - **A clash in a set is `W-CLASH`**, and the message names the set. Clips are tested too, as before.
 - **A clash that only another combination has is `I-REACH`**: one line with the number of pairs and the largest group. It is no fault, but read it one time. Add
@@ -61,6 +62,6 @@ rangeset bad = [lift over 0..120°]        # E-ARG: `lift` stops at 90°
 rangeset bad = [lift, lift = 45°]         # E-ARG: one range or one value for each joint
 rangeset bad = [arm]                      # E-NAME: no joint has this name
 rangeset cut = [lift]                     # E-NAME: a set with this name exists
-rangeset bad = [left.shoulder]            # E-PARSE: this shape cannot name a joint of the shape in `left`; give that joint a param
+rangeset bad = [left.shoulder]            # E-NAME: no part has the name `left`
 rangeset bad = lift                       # E-PARSE: write a list, `[lift]`
 ```

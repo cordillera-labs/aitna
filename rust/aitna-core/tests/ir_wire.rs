@@ -184,6 +184,12 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
                 "a": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.1}},
                 "b": {"$": "Prim", "kind": "cyl", "params": {"h": 0.04, "r": 0.06}}}"#,
         ),
+        // `bend(s, along: p, up: d)` — the straight solid and the exact curve.
+        (
+            "Bend",
+            r#"{"$": "Bend", "at": 0.5, "child": {"$": "Prim", "kind": "box", "params": {"max": [0.5, 0.1, 0.1], "min": [-0.5, -0.1, -0.1]}},
+                "path": [{"$": "Line", "a": [0.0, 0.0, 0.0], "b": [1.0, 0.0, 0.0]}], "up": [0.0, 0.0, 1.0]}"#,
+        ),
         // `loft([a, b, c])` — the sections, their matched exact curves, `ruled`. An
         // ellipse is an `Arc` whose `u` is not a unit vector.
         (

@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "ledge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "slope"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "tower"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "ledge",
+    "posts",
+    "slope",
+    "tower"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/mixed_corners_probe.aitna",
+  "shape": "mixed_corners_probe",
+  "tier": "standard"
+}

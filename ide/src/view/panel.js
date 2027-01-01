@@ -4,6 +4,7 @@
  * of the source.
  */
 import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../../shared/params.js";
+import { loadoutBar, loadoutsOf } from "../../shared/loadouts.js";
 import { slideTrack } from "../../shared/slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
@@ -47,8 +48,9 @@ let ids = 0;
  * parameter that changed, or null for all of them. `first` names the controls to show at once; a button shows the others.
  * With no names, all show. `labels` gives a parameter another title: `{ name: text }`. `seeds` names the parameters that
  * only choose a variation: such a row has a number and a button that takes another one, because no value is more than another.
+ * `asset` has the loadouts, which get a row of buttons above the controls.
  */
-export function createPanel(container, params, { onChange, first = [], labels = {}, seeds = [], random = Math.random }) {
+export function createPanel(container, params, { onChange, first = [], labels = {}, seeds = [], asset = null, random = Math.random }) {
   const values = {};
   const rows = new Map();
   const set = (name, value) => {
@@ -56,6 +58,7 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     if (value === defaultValue) delete values[name]; else values[name] = value;
     rows.get(name).show(value);
     reset.disabled = !Object.keys(values).length;
+    bar?.show(values);
   };
   const change = (name, value) => { set(name, value); onChange({ ...values }, name); };
 
@@ -95,6 +98,14 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     open(false);
   }
 
+  const known = Object.fromEntries([...rows].map(([name]) => [name, params.find(([n]) => n === name)[1]]));
+  const all = (next) => {
+    for (const [name, { variant }] of rows) set(name, next[name] ?? variant.defaultValue);
+    onChange({ ...values }, null);
+  };
+  const loadouts = loadoutsOf(asset, known);
+  const bar = loadouts.length ? loadoutBar(loadouts, known, ({ values }) => all(values)) : null;
+
   const dice = element("button", { type: "button", textContent: "Random" });
   dice.onclick = () => {
     for (const [name, { variant }] of rows) {
@@ -103,10 +114,8 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     onChange({ ...values }, null);
   };
   const reset = element("button", { type: "button", textContent: "Reset", disabled: true });
-  reset.onclick = () => {
-    for (const [name, { variant }] of rows) set(name, variant.defaultValue);
-    onChange({}, null);
-  };
+  reset.onclick = () => all({});
+  bar?.show(values);
   const status = element("p", { className: "status", role: "status" });
   // The list scrolls when the window is low. Its last row then fades, and is not cut.
   const fade = () => list.classList.toggle("on",
@@ -117,10 +126,16 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     size.observe(list);
     for (const row of list.children) size.observe(row);
   }
-  container.replaceChildren(list, more, element("div", { className: "actions" }, dice, reset), status);
+  container.replaceChildren(...(bar ? [bar.el] : []), list, more, element("div", { className: "actions" }, dice, reset), status);
   dice.disabled = !rows.size;
   return {
     count: rows.size,
+    /** Go to the loadout `name`. The answer is false when there is none. */
+    loadout(name) {
+      const found = loadouts.find((l) => l.name === name);
+      if (found) all(found.values);
+      return !!found;
+    },
     title: (name) => rows.get(name)?.variant.title ?? "",
     /** Mark the row that the compiler works on, or none. */
     busy(name) { for (const [key, { el }] of rows) el.classList.toggle("busy", key === name); },

@@ -3,7 +3,7 @@ declared domain or a `where` of the shape is `E-CONSTR` (opsem section 11). The 
 where the argument is a constant, the evaluator when it builds the instance. The checker
 judges the defaults, so a call that gives no value asks nothing here.
 
-The Rust twin is `rust/aitna-core/src/param_domain.rs`.
+The Rust twins are `param_domain.rs` and `param_fault.rs` in `rust/aitna-core/src/`.
 """
 import decimal
 

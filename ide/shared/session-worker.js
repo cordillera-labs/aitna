@@ -4,7 +4,7 @@
  * `src/view/viewer-worker.js` give it their own wasm bundle. The header of the first lists the
  * messages.
  */
-import { shownChannels } from "./clips.js";
+import { clipNames, shownChannels } from "./clips.js";
 
 // The advisories of a review: the error of each part, and the notes of the realizer.
 function advisoriesOf(review) {
@@ -190,6 +190,7 @@ function sessionOp(mod, msg) {
     const s = new mod.BuildSession(msg.source, msg.path, JSON.stringify(msg.params || {}),
       JSON.stringify(msg.overlays || {}));
     if (msg.background) s.skip_shapes?.();
+    if (msg.clip) s.show_clip?.(msg.clip);
     session = { gen, s };
     return { json: s.ir_wire() };
   }
@@ -300,7 +301,10 @@ export function serve(load, more = () => null) {
         return;
       }
       const shown = withCopies(value);
-      if (shown?.asset?.channels) shown.asset.channels = shownChannels(shown.asset);
+      if (shown?.asset?.channels) {
+        shown.asset.clips = clipNames(shown.asset.channels);
+        shown.asset.channels = shownChannels(shown.asset, msg.clip);
+      }
       self.postMessage({ id, ok: true, value: shown });
     } catch (e) {
       const text = (e && e.message) || String(e);

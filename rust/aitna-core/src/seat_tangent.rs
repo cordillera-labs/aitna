@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::ast::text_of;
-use crate::sem::{defmap, fold_v3, follow, letmap, scalar_fold, static_aabb, FoldVal};
+use crate::fold::{fold_v3, scalar_fold, static_aabb, FoldVal};
+use crate::tree::{defmap, follow, letmap};
 
 /// The transforms that keep the size and the form of a face.
 const RIGID: [&str; 5] = ["move", "rotx", "roty", "rotz", "rot"];
@@ -143,7 +144,7 @@ fn env_of(body: &[Stmt]) -> HashMap<&str, f64> {
     let mut env = HashMap::new();
     for st in body {
         if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
-            if let Some(v) = crate::sem::const_expr(d) {
+            if let Some(v) = crate::fold::const_expr(d) {
                 env.insert(name.as_str(), v);
             }
         }

@@ -22,6 +22,7 @@ from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
 from .. import vocab
+from .. import frame_law as _frame_law
 
 TAU = 2 * math.pi
 
@@ -1092,6 +1093,11 @@ def _sweep_end_cap(ev, sweep, which):
     if ext is None:
         return None
     t, sgn = (0.0, -1.0) if which == "start" else (1.0, 1.0)
+    if sweep.law:                              # the end section has the scale of that end
+        _, kx, ky, _ = sweep.law[0 if which == "start" else -1]
+        if kx == 0:
+            return None
+        ext = (ext[0] * kx, ext[1] * ky)
     o, tan = ev._path_at(sweep.rail, pts, t)   # exact end frame (spec §3.7.1)
     if _dot(tan, tan) < 1e-12:
         return None
@@ -1595,8 +1601,8 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     if tube is not None:
         return tube
     # parallel-transport section frames at each rail point (matches the realizer's
-    # _section_frames: profile +X = ref×t, profile +Y = t×u). chord = +X.
-    frames = _section_frames(pts)
+    # frame law). chord = +X.
+    frames = _rail_frames(ev, sweep.rail, pts, sweep.up)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
     # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
@@ -1685,7 +1691,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
     cy = sum(y for _, y in sec2d) / n
 
-    frames = _section_frames(rail)                  # (P, e_u, e_v) per rail point
+    frames = _rail_frames(ev, sweep.rail, rail, sweep.up)     # (P, e_u, e_v) per rail point
     seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
     total = sum(seglen) or 1.0                      # the WALK totals — `rail_at`
     per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
@@ -1747,6 +1753,10 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
                  metric_reason="a swept tube is doubly-curved — use `spread`")
 
 
+_LAW_NO_CHART = ("the wall of a sweep with `scale:` or `twist:` has no surface coordinates yet: mount on "
+                 "an end cap, or on a frame of the rail (`rail @ s`)")
+
+
 def _tubular_on_sweep(ev, host, facing="outward"):
     """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
     tube chart (the same chart a closed-section sweep Surface gets when mounted on
@@ -1756,6 +1766,8 @@ def _tubular_on_sweep(ev, host, facing="outward"):
     if not (isinstance(base, G.Sweep) and base.rail):
         return _uncharted("`tubular` needs a swept tube (a closed section swept "
                           "along a rail)")
+    if base.law:
+        return _uncharted(_LAW_NO_CHART)
     ch = _sweep_tube_chart(ev, base, facing)
     if ch is None:
         extra = (" `facing:inward` additionally needs a HOLLOW (annulus) section — a solid "
@@ -1765,69 +1777,9 @@ def _tubular_on_sweep(ev, host, facing="outward"):
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
-def _section_frames(pts):
-    """Parallel-transport section frames (origin, chord +X, up +Y) — a pure-Python
-    twin of realize._section_frames so a ribbon chart sits on the realized mesh.
-
-    On a CLOSED rail (the last point repeats the first) the tangents wrap, and the
-    twist that a loop out of one plane collects is spread along the rail by arc
-    length, as the realizer does. The last frame is then the first frame."""
-    closed = _closed_loop(pts)
-    if closed:
-        pts = pts[:-1]
-
-    def tangents(ps):
-        out = []
-        n = len(ps)
-        for i in range(n):
-            if closed:
-                d = _sub(ps[(i + 1) % n], ps[(i - 1) % n])
-            elif i == 0:
-                d = _sub(ps[1], ps[0])
-            elif i == n - 1:
-                d = _sub(ps[-1], ps[-2])
-            else:
-                d = _sub(ps[i + 1], ps[i - 1])
-            out.append(_norm(d))
-        return out
-    tg = tangents(pts)
-    t0 = tg[0]
-    ref = (0.0, 0.0, 1.0) if abs(t0[2]) < 0.9 else (1.0, 0.0, 0.0)
-    u = _norm(_cross(ref, t0))
-    v = _norm(_cross(t0, u))
-    out = [(pts[0], u, v)]
-    for i in range(1, len(pts)):
-        tp, tc = tg[i - 1], tg[i]
-        axis = _cross(tp, tc)
-        if _len(axis) > 1e-9:
-            ang = fmath.atan2(_len(axis), _dot(tp, tc))
-            u = _rotate(u, _norm(axis), ang)
-            v = _rotate(v, _norm(axis), ang)
-        out.append((pts[i], u, v))
-    if not closed:
-        return out
-    n = len(pts)
-    u_end = out[-1][1]
-    axis = _cross(tg[-1], t0)
-    if _len(axis) > 1e-9:
-        u_end = _rotate(u_end, _norm(axis), fmath.atan2(_len(axis), _dot(tg[-1], t0)))
-    drift = fmath.atan2(_dot(_cross(u_end, out[0][1]), t0), _dot(u_end, out[0][1]))
-    if abs(drift) >= 1e-9:
-        seg = [math.dist(pts[(i + 1) % n], pts[i]) for i in range(n)]
-        total = sum(seg) or 1.0
-        acc = 0.0
-        for i, (P, ui, vi) in enumerate(out):
-            roll = drift * (acc / total)
-            out[i] = (P, _rotate(ui, tg[i], roll), _rotate(vi, tg[i], roll))
-            acc += seg[i]
-    return out + [out[0]]
-
-
-def _rotate(vec, axis, ang):
-    """Rodrigues rotation of vec about unit axis by ang."""
-    c, s = fmath.cos(ang), fmath.sin(ang)
-    return _add(_add(_mul(vec, c), _mul(_cross(axis, vec), s)),
-                _mul(axis, _dot(axis, vec) * (1 - c)))
+def _rail_frames(ev, rail, pts, up=None):
+    """The frames of a sweep along `rail`, at each point of `pts`: those of the realizer."""
+    return _frame_law.rail_frames(pts, ev._path_at(rail, pts, 0.0)[1], up)
 
 
 def _revolve_shell(ev, rev, facing="outward"):
@@ -2091,7 +2043,7 @@ def surface_chart(ev, geo, facing="outward"):
             return _flat_chart(ev, geo)
         return _uncharted(f"a {geo.kind} is a solid, not a mountable surface")
     if isinstance(geo, G.Sweep):
-        return _sweep_ribbon(ev, geo, facing)
+        return _uncharted(_LAW_NO_CHART) if geo.law else _sweep_ribbon(ev, geo, facing)
     if isinstance(geo, G.Revolve):
         return _revolve_shell(ev, geo, facing)
     if isinstance(geo, G.Loft):
