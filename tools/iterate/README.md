@@ -46,10 +46,10 @@ environment cubemap, so it is not photometric PBR reference output.
 
 ## Performance and reliability
 
-`--texture-size` limits the procedural material bake resolution in the native
-exporter; `--size` sets the PNG camera-view resolution. They are independent,
+`--texture-size` is the largest side of a baked texture (`aitna export glb
+--max-texture-size`); `--size` sets the PNG camera-view resolution. They are independent,
 and the texture setting is part of the export cache key. This option requires
-a newer Aitna CLI supporting `--texture-size` (PR #7); existing CLI versions
+an Aitna CLI with `--max-texture-size`; older CLI versions
 remain usable when the flag is omitted.
 
 Each GLB is imported **once**, with all requested views rendered in one process.

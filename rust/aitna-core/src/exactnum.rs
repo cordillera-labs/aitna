@@ -17,7 +17,7 @@ use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{FromPrimitive, One, Signed, ToPrimitive, Zero};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -1198,6 +1198,22 @@ impl Num {
         self.f.partial_cmp(&o.f)
     }
 
+    /// `remap | clamp | smoothstep (self, lo, hi)` of a number (`exactnum.py::number_map`).
+    pub fn mapped(&self, name: &str, lo: &Num, hi: &Num) -> Num {
+        // Python's `min` and `max`: the first argument on a tie
+        let hold = |x: &Num, lo: &Num, hi: &Num| {
+            let x = if lo.gt(x) { lo } else { x };
+            if hi.lt(x) { hi.clone() } else { x.clone() }
+        };
+        match name {
+            "remap" => lo.add(&hi.sub(lo).mul(self)),
+            "clamp" => hold(self, lo, hi),
+            _ => {
+                let u = hold(&self.sub(lo).div(&hi.sub(lo)), &Num::int(0), &Num::int(1));
+                u.mul(&u).mul(&Num::int(3).sub(&Num::int(2).mul(&u)))
+            }
+        }
+    }
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn lt(&self, o: &Num) -> bool {
         self.cmp_num(o) == Some(std::cmp::Ordering::Less)
@@ -1302,6 +1318,19 @@ impl Num {
             None => json!(self.f),
         }
     }
+}
+
+/// The value-layer parameter binding of a compile: each value an exact
+/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
+/// INEXACT; a rational STRING crosses it exact (ruling Q9,
+/// [`param_value`]).
+pub type Params = BTreeMap<String, Num>;
+
+/// [`crate::compile::params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
+    map.iter()
+        .map(|(k, v)| Ok((k.clone(), param_value(v).map_err(|e| format!("{k}: {e}"))?)))
+        .collect()
 }
 
 /// A `param_values` entry as the API receives it (ruling Q9): a rational
@@ -1477,6 +1506,31 @@ fn unit3x(v: &[Exact; 3]) -> Option<[Exact; 3]> {
     Some([v[0].div(&l).ok()?, v[1].div(&l).ok()?, v[2].div(&l).ok()?])
 }
 
+/// From this `|t.z|` on, a direction is steep (`frame_law::axes`): 25.8° from vertical, between 22.5° and 30°.
+pub const STEEP: f64 = 0.9;
+
+/// `frame_law::axes` of an exact unit direction, or `None` when a step leaves the first scope.
+/// The test of the steep part reads the lowering.
+fn frame_axes_x(t: &[Exact; 3]) -> Option<([Exact; 3], [Exact; 3])> {
+    let zero = Exact::zero();
+    if t[2].lower().abs() < STEEP {
+        let right = unit3x(&cross3x(&[zero.clone(), zero, Exact::one()], t)?)?;
+        let u = cross3x(t, &right)?;
+        return Some((right, u));
+    }
+    let down = t[2].sign() < 0;
+    let turn = |e: Exact| if down { e.neg() } else { e };
+    let [a, b, _] = t;
+    let steep = || -> Result<_, Inexact> {
+        let k = Exact::one().add(&turn(t[2].clone()))?;
+        let ab = a.mul(b)?.div(&k)?;
+        let x = [Exact::one().sub(&a.mul(a)?.div(&k)?)?, ab.neg(), turn(a.neg())];
+        let y = [turn(ab.neg()), turn(Exact::one().sub(&b.mul(b)?.div(&k)?)?), b.neg()];
+        Ok((x, y))
+    };
+    steep().ok()
+}
+
 /// The EXACT frame of `_make_frame` (`exactnum.py::make_frame_x`, the
 /// normative steps), `Ok(None)` when an input or a step leaves the first
 /// scope, `Err` when `up` is parallel to `normal`.
@@ -1494,19 +1548,15 @@ pub fn make_frame_x(
         None => None,
     };
     let Some(n) = unit3x(&nv) else { return Ok(None) };
-    let reference = match &uv {
-        Some(u) => u.clone(),
-        None if n[2].lower().abs() < 0.9 => [Exact::zero(), Exact::zero(), Exact::one()],
-        None => [Exact::one(), Exact::zero(), Exact::zero()],
+    let Some(up) = uv else {
+        return Ok(frame_axes_x(&n).map(|(right, u)| [o, n, u, right]));
     };
-    let Some(c) = cross3x(&reference, &n) else { return Ok(None) };
-    if uv.is_some() {
-        let a = |e: &Exact| if e.sign() < 0 { e.neg() } else { e.clone() };
-        let s = a(&c[0]).add(&a(&c[1])).and_then(|s| s.add(&a(&c[2])));
-        let Ok(s) = s else { return Ok(None) };
-        if s.lower() < 1e-9 {
-            return Err(FrameParallel);
-        }
+    let Some(c) = cross3x(&up, &n) else { return Ok(None) };
+    let a = |e: &Exact| if e.sign() < 0 { e.neg() } else { e.clone() };
+    let s = a(&c[0]).add(&a(&c[1])).and_then(|s| s.add(&a(&c[2])));
+    let Ok(s) = s else { return Ok(None) };
+    if s.lower() < 1e-9 {
+        return Err(FrameParallel);
     }
     let Some(right) = unit3x(&c) else { return Ok(None) };
     let Some(u) = cross3x(&n, &right) else { return Ok(None) };

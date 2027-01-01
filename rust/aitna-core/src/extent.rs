@@ -15,7 +15,9 @@
 
 use std::f64::consts::{PI, TAU};
 
+use crate::bent_extent;
 use crate::curve;
+use crate::frame_law;
 use crate::geo::{Geo, Piece};
 use crate::exactnum::{nums3, Exact, Num};
 use crate::geom::{self, as_mat4};
@@ -363,7 +365,16 @@ fn reach_of(g: &Geo, d: Vec3, want: Want) -> Answer {
         }
         Geo::Extrude { profile: Some(p), height, .. } => extrude(p, *height, d, want),
         Geo::Revolve { profile: Some(p), angle, .. } => revolve(p, *angle, d),
-        Geo::Sweep { profile: Some(p), rail: Some(r) } => sweep(p, r, d),
+        Geo::Sweep { law, .. } if !law.is_empty() => Err(No::Form("sweep` with a `scale:` or a `twist:")),
+        Geo::Sweep { profile: Some(p), rail: Some(r), up, start, end, .. } => sweep(p, r, (*up, [*start, *end]), d),
+        Geo::Bend { .. } => {
+            let found = bent_extent::farthest(g, d, &|b, p| side(b, p).0, least_scale).map_err(|no| match no {
+                bent_extent::No::Bend => No::Form("bend"),
+                bent_extent::No::Cut => No::Cut,
+                bent_extent::No::Bevel => No::Bevel,
+            })?;
+            Ok(found.map(|(h, at)| Reach { h, at: at.into_iter().map(|p| Touch { p, clear: 0.0 }).collect() }))
+        }
         Geo::Loft { a: Some(a), b: Some(b) } => {
             // straight between two points of the outlines
             let (Ok(a), Ok(b)) = (loft::section(a), loft::section(b)) else { return Err(No::Form("loft")) };
@@ -576,7 +587,7 @@ fn revolve(p: &Geo, angle: f64, d: Vec3) -> Answer {
     best(at, d)
 }
 
-fn sweep(p: &Geo, rail: &Geo, d: Vec3) -> Answer {
+fn sweep(p: &Geo, rail: &Geo, (up, ends): (Option<Vec3>, frame_law::Ends), d: Vec3) -> Answer {
     const NONE: No = No::Form("sweep");
     let (pieces, m) = match rail {
         Geo::Edges { .. } => return Err(NONE),
@@ -588,13 +599,9 @@ fn sweep(p: &Geo, rail: &Geo, d: Vec3) -> Answer {
     let straight = pieces.iter().all(|pc| matches!(pc, Piece::Line { .. }));
     if straight {
         // the rings of the mesh ARE the shape: it is straight between two of them
-        let mut pts: Vec<Vec3> = curve::sample_pieces(&pieces).into_iter().map(|q| m.xform_point(q)).collect();
-        let closed = pts.len() > 2 && len(sub(pts[0], pts[pts.len() - 1])) < 1e-9;
-        if closed {
-            pts.pop();
-        }
+        let pts: Vec<Vec3> = curve::sample_pieces(&pieces).into_iter().map(|q| m.xform_point(q)).collect();
         let mut at = Vec::new();
-        for (o, u, v) in crate::rail_frames::section_frames(&pts, closed) {
+        for (o, u, v) in frame_law::rail_frames(&pts, ends, up) {
             let Some(r) = farthest(p, [dot(u, d), dot(v, d), 0.0])
                 .or_else(|e| if zero(len(cross(cross(u, v), d)), d) { Ok(None) } else { Err(e) })?
             else {
@@ -694,7 +701,12 @@ pub fn side(g: &Geo, p: Vec3) -> (f64, f64) {
             let (lo, hi) = side(f, p);
             (lo.max(slab), hi.max(slab))
         }
-        Geo::Bevel { child: Some(c), .. } if !loft::is_rounded(g) => (side(c, p).0, f64::INFINITY),
+        // an inside edge gets a fill. It is inside the hull, and no point of it is farther from the
+        // walls than the width.
+        Geo::Bevel { width, child: Some(c), .. } if !loft::is_rounded(g) => {
+            let (lo, w) = (side(c, p).0, width.abs());
+            (if no_fill(c, p, w) { lo } else { (lo - w).max(apart(c, p)) }, f64::INFINITY)
+        }
         Geo::Shell { child: Some(c), thickness } => match grow(c, thickness.abs()) {
             Some(g) => (side(&g, p).0, f64::INFINITY),
             None => UNKNOWN,
@@ -726,6 +738,30 @@ pub fn side(g: &Geo, p: Vec3) -> (f64, f64) {
             None => UNKNOWN,
         },
         _ => apart_or(g, p),
+    }
+}
+
+/// Does no fill of the width `w` come near `p`? A fill has two walls, and each one is at most `2w`
+/// from its points.
+fn no_fill(g: &Geo, p: Vec3, w: f64) -> bool {
+    let one = |items: Vec<&Geo>| {
+        let near: Vec<&Geo> = items.into_iter().filter(|i| side(i, p).0 < 2.0 * w).collect();
+        near.len() < 2 && near.iter().all(|i| no_fill(i, p, w))
+    };
+    match g {
+        Geo::Xf { mat, child: Some(c), .. } => {
+            let m = as_mat4(mat);
+            m.linear_det().abs() >= 1e-15 && no_fill(c, m.inverse().xform_point(p), w / least_scale(&m))
+        }
+        Geo::Group { items, .. } | Geo::Weld { items, fillet: 0.0 } => one(items.iter().collect()),
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "union" => one(vec![a, b]),
+        Geo::Extrude { profile: Some(f), .. } => no_fill(f, p, w),
+        // a convex shape has no inside edge
+        Geo::Prim { kind, .. } => {
+            matches!(kind.as_str(), "box" | "cyl" | "cone" | "sphere" | "prism" | "disc" | "quad" | "ngon")
+        }
+        Geo::Hull { .. } => true,
+        _ => false,
     }
 }
 

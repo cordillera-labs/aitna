@@ -27,6 +27,8 @@
  *   pieces    the GLB of the pieces of each `break` of the model, plain or with gzip. The element then
  *             shows a slider that pulls them apart.
  *   apart     how far the pieces are apart at the start, 0 to 1.
+ *   clip      the name of the animation to play first. The reader chooses another one beside the clock.
+ *   loadout   the name of a `loadout` of the program: the model starts with its values, and not with the defaults.
  *   first     "name,name,…": the controls to show at once. A button shows the others. With no
  *             names, all the controls show.
  *   still     do not move before the reader asks. `prefers-reduced-motion` does the same.
@@ -41,6 +43,7 @@
  */
 import { slideTrack } from "../../shared/slide.js";
 import { createBusy } from "../../shared/busy.js";
+import { clipTitle } from "../../shared/clips.js";
 import { CSS } from "./style.js";
 
 const READY_MS = 1200;                     // the page is calm: get the compiler
@@ -54,6 +57,7 @@ template.innerHTML = `
     <div class="clock" part="clock" hidden>
       <button type="button" class="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg></button>
       <input class="scrub" type="range" min="0" max="1" step="0.001" value="0" aria-label="Time">
+      <select class="clips" aria-label="Animation" hidden></select>
       <div class="apart" hidden></div>
     </div>
   </div>
@@ -117,6 +121,14 @@ class AitnaView extends HTMLElement {
       this.#play(false);
       this.#giveBack();
       this.#view?.seek(e.target.value * this.#view.duration * 0.9999);
+    }, { signal });
+    this.$(".clips").addEventListener("change", (e) => {
+      const name = e.target.value;
+      if (!this.#view) return;
+      this.#giveBack();
+      this.#view.clip = name;
+      if (this.#live) this.#live.play(name); else this.#view.play(name);
+      this.#play(true);
     }, { signal });
     calm?.addEventListener("change", () => this.#play(this.#wantsPlay), { signal });
 
@@ -195,10 +207,12 @@ class AitnaView extends HTMLElement {
       if (!this.hasAttribute("passive")) {
         bindInput(canvas, view.orbit, { still: () => calm?.matches, own: this.level === "sliders", signal: this.#abort.signal });
       }
+      view.clip = this.getAttribute("clip") || "";
       const model = await view.show(glb);
       if (mine !== this.#loading) { view.dispose(); return; }
       await this.#pullApart(model.extras.aitna);
       if (mine !== this.#loading) return;
+      this.#clips();
       view.setVisible(this.#seen);
       this.#play(this.#wantsPlay);
       this.dispatchEvent(new CustomEvent("aitna-ready"));
@@ -227,6 +241,15 @@ class AitnaView extends HTMLElement {
     this.$(".clock").hidden = this.hasAttribute("passive") || !this.#view?.moves;
     this.$(".slide").hidden = this.level !== "sliders" || !this.#view?.duration;
     this.#view?.setPlaying(playing);
+  }
+
+  // The list of the animations. A model with one animation has none.
+  #clips() {
+    const list = this.$(".clips"), { clip, model } = this.#view;
+    // the GLB of a page with sliders has the first animation alone, and the compiler makes the others
+    const clips = (this.level === "sliders" && model.extras.aitna?.clips) || this.#view.clips;
+    list.hidden = clips.length < 2;
+    list.replaceChildren(...clips.map((name) => new Option(clipTitle(name), name, false, name === (clip || clips[0]))));
   }
 
   // The clock takes the joints again.
@@ -267,7 +290,7 @@ class AitnaView extends HTMLElement {
     let took = "";                         // the time until the first new picture
     const build = (asset) => {
       this.#panel = createPanel(box, panelParams(asset, source, Object.keys(manual)), {
-        seeds: asset.seeds,
+        seeds: asset.seeds, asset,
         first: words("first"), labels,
         onChange: (values, name) => {
           if (byHand && poses.length && !name && !Object.keys(values).length) this.#byHand = false;      // Reset
@@ -281,12 +304,14 @@ class AitnaView extends HTMLElement {
       });
       // A model with nothing to choose takes the whole width.
       if (!this.#panel.count) { box.hidden = true; this.$(".layout").classList.add("alone"); }
+      const start = this.getAttribute("loadout");
+      if (start && !this.#panel.loadout(start)) console.warn(`aitna-view: no loadout ${start}`);
     };
     const file = this.getAttribute("source").split(/[?#]/)[0].split("/").pop();
     this.#live = new LiveModel({
       // The compiler takes the main shape from the file name, without the hash of the build.
       source, path: `${this.getAttribute("name") || file.replace(/\.aitna$/, "")}.aitna`,
-      asset: prebuilt ?? null, manual, stage: this.#view,
+      asset: prebuilt ?? null, manual, clip: this.#view.clip, stage: this.#view,
       on: {
         busy: (what) => this.#busy(what, changed),
         error: (reason) => this.#status(reason, true),
@@ -333,13 +358,13 @@ class AitnaView extends HTMLElement {
     bar.hidden = this.hasAttribute("passive");
     this.#breaks = asset.breaks.map((parts) => parts.map((id) => id.replaceAll("::", "__")));
     this.#view.breaks({ bar, value: apart,
-      request: async () => {
+      request: async (sent) => {
         const live = this.#live;
         if (url && !Object.keys(live?.values ?? {}).length) return fetchModel(url, this.#abort.signal);
         if (!live) return { error: "the compiler is not here" };
         const start = performance.now();
         this.#busy("pieces");
-        const bytes = await live.pieces();
+        const bytes = await live.pieces(sent);
         if (!live.needs) this.#busy("");
         if (!bytes.error) this.#status(`Broken again in ${((performance.now() - start) / 1000).toFixed(1)} s`);
         return bytes;
@@ -354,8 +379,9 @@ class AitnaView extends HTMLElement {
     if (this.#breaks) this.#view?.pieces?.program(this.#breaks, JSON.stringify([this.#live?.values ?? {}]), this.#live?.instant.painted);
   }
 
-  /** For tests: the pieces on screen, and the names of the instant sliders. */
+  /** For tests: the pieces on screen, the seconds of the animation, and the names of the instant sliders. */
   piecesTest() { return this.#view?.pieces?.state(); }
+  clipTest() { return this.#view?.duration ?? 0; }
   instantTest() { return [...(this.#live?.instant.sliders ?? [])]; }
 
   /** For the build of the posters and for tests. */

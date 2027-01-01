@@ -66,6 +66,16 @@ CHUNK = 20
 REFUSALS: tuple[tuple[str, str], ...] = (
     (r"a `sweep` whose profile is wider than the rail's turn radius folds through itself",
      "the tube folds through itself in the bend"),
+    (r"E-ARG: this `bend` folds the solid at",
+     "the path turns tighter than the solid is thick"),
+    (r"E-ARG: the path of this `bend` has a corner at",
+     "a solid cannot bend over a corner"),
+    (r"E-ARG: the solid of this `bend` is \S+ long and does not fit on its closed path",
+     "the solid is longer than the closed path of its bend"),
+    (r"E-ARG: the path of this `bend` comes back to itself",
+     "two parts of a bent solid cross"),
+    (r"E-ARG: the rail of this `bend` runs along `up:",
+     "the path of a bend runs along its `up:`"),
     (r"boolean operand [ab] is not a closed oriented surface",
      "a boolean needs a solid; the operand is open or passes through itself"),
     (r"boolean operand [ab] self-intersects",
@@ -80,6 +90,10 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the layout is larger than the face, and the kernel says how many frames miss it"),
     (r"a closed rim has no start, so a range has no meaning",
      "a range is a part of ONE open edge, and a rim is closed"),
+    (r"E-CAP: the outlines of (two marks|marks '.*' and '.*') run together",
+     "two marks have one line of their outline in common, so a step wall has no width"),
+    (r"the row is [\d.]+ long and its path is [\d.]+ long",
+     "a row with a stated `offset:` is longer than its path"),
     (r"`edges\(s\)` names no edge: this solid is smooth all round",
      "a solid that is smooth all round has no edge"),
     (r"a GLB cannot show a motion of this program"
@@ -157,8 +171,10 @@ def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
 
 def _skips(who: str, wire: dict) -> list[tuple[str, str]]:
     """The parts that a kernel dropped while it compiled. Each is `shape:part: Err: why`."""
-    return [verdict(who, "skipped a part: " + s.split(": ", 1)[-1])
-            for s in wire.get("skips", [])]
+    whys = [s.split(": ", 1)[-1] for s in wire.get("skips", [])]
+    # an `attach` of a part that is lost is lost too, and the row of the part says why
+    lost = [w for w in whys if not w.endswith("attach must name an already-declared part")]
+    return [verdict(who, "skipped a part: " + w) for w in lost or whys]
 
 
 def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,

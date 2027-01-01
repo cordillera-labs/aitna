@@ -56,15 +56,18 @@ path_samples = shape {
 - `circle`, `rect` and `arc` lie flat in the plane z = 0. To stand one up, turn it: `|> rotx(90°)`.
 - `elbow` is a straight line, a bend and a straight line. `fillet:` is the radius of the bend.
 - `arc` takes a centre, a radius and two angles.
+- **`path @ 0.2..0.6` is a part of a path**, from 20 % to 60 % of its length. It is a path too. `path @ 0.5` is the place in the middle.
+- `∂` of a flat shape is its outline: `sweep(wire) along (∂ quad(0.1, 0.06))`.
 - A path gives no body by itself. Sweep a `disc` along it, or use the filled shape: `disc` for `circle`, `quad` for `rect`.
 - A point can hold any number: `(r * cos(a), r * sin(a), h)`. So a few points make a spiral.
 
-See also: [Sweep](sweep.md), [Revolve](revolve.md), [Loft](loft.md).
+See also: [The length of a path](length-of-a-path.md), [Sweep](sweep.md), [Revolve](revolve.md), [Loft](loft.md).
 
 ## Mistakes
 
 ```aitna wrong
 part bad = circle(0.05)                             # W-PATH-PART: a line has no body; `sweep` along it, or use `disc`
 part bad = sweep(wire) along (polyline((0, 0, 0), (0, 0, 0.1)))   # E-ARG: ONE list, `polyline([a, b])`
+part bad = sweep(wire) along (circle(0.05) @ 0.6..0.2)   # E-ARG: a range goes up, `@ 0.2..0.6`
 part bad = sweep(wire) along (elbow((0, 0, 0), (0, 0, 0.1), (0.1, 0, 0.1)))   # E-ARG: give the points by name
 ```

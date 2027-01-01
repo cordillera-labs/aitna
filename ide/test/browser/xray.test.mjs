@@ -425,6 +425,10 @@ test("the film of the cut goes in and comes back, and a film of the motion turns
     const r = await window.__ideTest.filmTest(k, { edge });
     if (!r.ok) return r;
     const video = Object.assign(document.createElement("video"), { muted: true, src: URL.createObjectURL(r.blob) });
+    // The time of the frame that the player shows. A seek can end before its frame is there.
+    let shown = -1;
+    const note = (_, frame) => { shown = frame.mediaTime; video.requestVideoFrameCallback(note); };
+    video.requestVideoFrameCallback(note);
     await new Promise((go, no) => { video.onloadeddata = go; video.onerror = () => no(new Error(video.error.message)); });
     // at a quarter of the size: the encoder keeps one colour for four pixels
     const pixels = (from) => {
@@ -438,7 +442,13 @@ test("the film of the cut goes in and comes back, and a film of the motion turns
       return c.getImageData(0, 0, w, h).data;
     };
     const at = async (share) => {        // of the film, in the middle of a frame
-      await new Promise((go) => { video.onseeked = go; video.currentTime = share * video.duration + 1 / 60; });
+      const time = share * video.duration + 1 / 60;
+      await new Promise((go) => { video.onseeked = go; video.currentTime = time; });
+      const end = performance.now() + 20_000;
+      while (Math.abs(shown - time) > 1.5 / 30) {      // a frame and a half
+        if (performance.now() > end) throw new Error(`the player shows ${shown} s and not ${time} s`);
+        await new Promise((go) => setTimeout(go, 20));
+      }
       return pixels(video);
     };
     const far = (a, b) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) > 40) n++; return n / (a.length / 4); };

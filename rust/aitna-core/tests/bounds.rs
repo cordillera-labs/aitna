@@ -133,7 +133,7 @@ fn a_proven_box_is_the_box_of_the_mesh() {
             let s = match (next() * 6.0) as usize {
                 0 => format!("cube(({a}, {b}, {c}))"),
                 1 => format!("cyl({a}, {b})"),
-                2 => format!("prism(5, {a}, {b})"),
+                2 => format!("prism({}, {a}, {b})", if a < 0.45 { 5 } else { 6 }),
                 3 => format!("sphere({a})"),
                 4 => format!("extrude(annulus({}, {a}), {b})", a / 2.0),
                 _ => format!("extrude(quad({a}, {b}) ∖ disc({}), {c})", a / 4.0),
@@ -172,4 +172,90 @@ fn a_proven_box_is_the_box_of_the_mesh() {
     }
     eprintln!("{proven} of {all}");
     assert!(all > 180 && proven * 2 > all, "{proven} of {all}");
+}
+
+/// A `round` and a `bevel` fill an inside edge, so a small solid near the edge can be inside the
+/// fill. A proof that reads the sharp walls alone is wrong there.
+#[test]
+fn a_fill_takes_a_solid_near_an_inside_edge() {
+    let mut seed = 11u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let (mut proven, mut all) = (0, 0);
+    for i in 0..120 {
+        let cut = ["round", "bevel"][i % 2];
+        let (w, turn) = (0.02 + next() * 0.06, (next() - 0.5) * 1.2);
+        // the inside edge of the two walls is at x = -0.3, z = 0.1
+        let (x, z) = (next() * 0.3 - 0.31, next() * 0.3 + 0.09);
+        let (a, b) = (0.01 + next() * 0.06, 0.01 + next() * 0.06);
+        let src = format!(
+            "t = shape {{\n  let wall = cube((0.2, 1, 1)) |> roty({turn}) |> move((-0.4, 0, 0.4))\n  let bit = \
+             cube(({a}, 0.1, {b})) |> move(({x}, 0, {z}))\n  part p = bit ∖ ((cube((1, 1, 0.2)) ∪ wall) |> {cut}({w}))\n}}\n"
+        );
+        let ir = build(&src).unwrap();
+        let g: Geo = serde_json::from_value(ir.parts[0].geo.clone()).unwrap();
+        let Ok(mesh) = realize::realize_value(&ir.parts[0].geo) else { continue };
+        all += 1;
+        let Ok(got) = extent::bounds(&g) else { continue };
+        proven += 1;
+        assert_eq!(got.is_some(), mesh.is_some_and(|m| !m.tris.is_empty()), "{src}{got:?}");
+        if let Some((lo, hi)) = got {
+            let m = mesh_box(&ir.parts[0].geo);
+            for k in 0..3 {
+                assert!((lo[k] - m.0[k]).abs() < 1e-3 && (hi[k] - m.1[k]).abs() < 1e-3, "{src}{lo:?} {hi:?}\n{m:?}");
+            }
+        }
+    }
+    eprintln!("{proven} of {all}");
+    assert!(all > 90 && proven * 5 > all, "{proven} of {all}");
+}
+
+/// Random boards and rods that a path bends. The mesh has chords of the path, so its box is a little
+/// smaller on the outside.
+#[test]
+fn the_box_of_a_bent_solid_is_that_of_its_mesh() {
+    let mut seed = 3u64;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let (mut proven, mut all) = (0, 0);
+    for i in 0..120 {
+        let way = match i % 4 {
+            0 => format!("arc((0, 0, 0), {}, {}, {})", 0.8 + next(), next(), 1.5 + 2.0 * next()),
+            1 => format!("catmull([(0, 0, 0), (1, {0}, 0), (2, {1}, 0), (3, 0.3, 0)])", next() - 0.5, next() - 0.5),
+            2 => format!("catmull([(0, 0, 0), (1, 0, {0}), (2, 0, {1}), (3, 0, 0.3)])", next() - 0.5, next() - 0.5),
+            _ => "elbow(from: (0, 0, 0), via: (1, 0, 0), to: (1, 1, 0), fillet: 0.4)".into(),
+        };
+        let (a, b, size) = (0.02 + next() * 0.06, 0.02 + next() * 0.06, 0.5 + next() * 0.9);
+        let solid = match (next() * 5.0) as usize {
+            0 => format!("cube((length(way) * {size}, {a}, {b}))"),
+            1 => format!("cyl({a}, length(way) * {size}) |> roty(pi / 2)"),
+            2 => format!("cube((length(way) * {size}, {a}, {b})) |> round({})", a.min(b) * 0.2),
+            3 => format!("(cube((length(way) * {size}, {a}, {b})) ∖ cyl({}, 1))", a * 0.3),
+            _ => format!("(cube((length(way) * {size}, {a}, {b})) ∪ cube((0.1, 0.02, 0.2)))"),
+        };
+        let (x, y) = (next() * 0.4 - 0.2, next() * 0.1 - 0.05);
+        let up = ["", ", up: (0, 0, 1)", ", up: (0, 1, 0)"][(next() * 3.0) as usize];
+        let src = format!(
+            "t = shape {{\n  let way: Path = {way}\n  part p = {solid} |> move(({x}, {y}, 0)) |> bend(along: way{up}) |> rotx({}) \
+             |> rotz({})\n}}\n",
+            next(),
+            next()
+        );
+        let Ok(ir) = build(&src) else { continue };
+        let g: Geo = serde_json::from_value(ir.parts[0].geo.clone()).unwrap();
+        let Ok(Some(_)) = realize::realize_value(&ir.parts[0].geo) else { continue };
+        all += 1;
+        let Ok(Some((lo, hi))) = extent::bounds(&g) else { continue };
+        proven += 1;
+        let m = mesh_box(&ir.parts[0].geo);
+        for k in 0..3 {
+            assert!((lo[k] - m.0[k]).abs() < 4e-3 && (hi[k] - m.1[k]).abs() < 4e-3, "{src}{lo:?} {hi:?}\n{m:?}");
+        }
+    }
+    eprintln!("{proven} of {all}");
+    assert!(all > 80 && proven * 2 > all, "{proven} of {all}");
 }

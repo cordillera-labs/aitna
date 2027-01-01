@@ -24,7 +24,7 @@ glider = shape {
 ![An orange glider with two equal wings and a tail with two fins](../images/place-mirror.webp)
 
 <!-- signature mirror -->
-`mirror(axis: x) of { … }`. Names: `axis:` `normal:` `at:` `by:`. Give one of `axis:` and `normal:`.
+`mirror(axis: x) of { … }`. Names: `axis:` `normal:` `at:`. Give one of `axis:` and `normal:`.
 <!-- end -->
 
 ## Rules

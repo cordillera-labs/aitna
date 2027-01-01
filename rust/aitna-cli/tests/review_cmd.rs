@@ -119,7 +119,7 @@ fn the_review_says_what_it_read() {
 }";
     let (env, err) = review("read", src, "mechanism");
     assert_eq!((&env["mixed_poses"], &env["not_moved"]), (&68.into(), &serde_json::json!(["width"])));
-    assert!(err.contains("68 mixed poses of the joints. A contact between them can stay unseen"), "{err}");
+    assert!(err.contains("68 mixed poses of the joints, and a search for each two parts. A thin contact can stay"), "{err}");
     assert!(err.contains("not moved: width (no joint follows them"), "{err}");
     let (env, err) = review("read-less", src, "animation");
     assert!(env["mixed_poses"].is_null() && env["not_moved"].is_null() && !err.contains("mixed"), "{err}");
@@ -197,25 +197,126 @@ fn a_part_under_a_thin_roof_is_not_inside_it() {
 /// has. The twin is in `aitna/bpy/test_geo.py`, FINISH_COPIES_SOME and FINISH_COPIES_NONE.
 #[test]
 fn a_finish_on_a_part_of_an_array_has_one_verdict() {
-    let empty = |name: &str, normal: &str| {
+    let empty = |name: &str, normal: &str, on: &str| {
         let src = format!(
             "unit = shape {{\n  part body = cube(0.4)\n  part cap = cyl(0.1, 0.2) |> move((0, 0, 0.4))\n}}\n\
              t = shape {{\n  part bank = map(count: 3) of {{ i: index -> unit() |> rotz(i * 0.35) |> \
-             move((i, 0, 0)) }}\n  finish (planar(normal: {normal}) on bank.body) with: \
+             move((i, 0, 0)) }}\n  finish (planar(normal: {normal}) on {on}) with: \
              material(base_colour: (0, 1, 0))\n}}\n"
         );
         let (env, _) = review(name, &src, "standard");
         let rows = env["advisories"].as_array().unwrap().iter();
         rows.filter(|a| a["code"] == "W-FINISH-EMPTY").cloned().collect::<Vec<_>>()
     };
-    assert_eq!(empty("some", "(1, 0, 0)"), Vec::<serde_json::Value>::new());
-    let none = empty("none", "(1, 0, 1)");
+    assert_eq!(empty("some", "(1, 0, 0)", "bank.body"), Vec::<serde_json::Value>::new());
+    let none = empty("none", "(1, 0, 1)", "bank.body");
     assert_eq!(none.len(), 1, "{none:?}");
     assert_eq!(
         none[0]["parts"],
         serde_json::json!(["bank__0__body", "bank__1__body", "bank__2__body"])
     );
     assert!(none[0]["msg"].as_str().unwrap().contains("region of 'bank__body'"), "{none:?}");
+    // a selector on the whole array is one finish for each part of each copy
+    let all = empty("all", "(1, 0, 1)", "bank");
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0]["parts"].as_array().unwrap().len(), 6, "{all:?}");
+    assert!(all[0]["msg"].as_str().unwrap().contains("region of 'bank'"), "{all:?}");
+}
+
+/// A decal on a tube names the mesh below it, so the review reads its faces as the export does.
+#[test]
+fn a_decal_on_a_tube_is_a_finish_that_the_review_reads() {
+    let src = "t = shape {
+  part pipe = sweep(disc(0.05)) along arc((0, 0, 0), 0.3, 0, 1.6)
+  surface wall = tubular on pipe
+  surface tag = quad(0.04, 0.02) on wall @ (40%, 50%)
+  finish tag with: material(base_colour: (0.8, 0.1, 0.1))
+}
+";
+    let (env, _) = review("tube-decal", src, "standard");
+    assert_eq!(env["finish_errors"], serde_json::json!({}));
+}
+
+/// The facets of a ball lie below the face in two directions. A raised mark reaches below the
+/// lowest one, or a slot stays open between the two. `V − E + F = 2` for a ball with no slot.
+#[test]
+fn a_raised_mark_on_a_ball_leaves_no_slot_below_it() {
+    let src = "t = shape {
+  part ball = sphere(0.2)
+  surface skin = spherical on ball
+  surface isle = quad(0.04) on skin @ (35%, 45%)
+  emboss isle depth: 0.008
+}
+";
+    assert_eq!(euler("ball", src), Ok(2));
+}
+
+/// The cells of a relief are flat. A sharp edge of a tube stands off them, so a cut mark left a
+/// shard or a tunnel at the edge.
+#[test]
+fn a_relief_goes_round_the_edge_of_a_tube() {
+    let bar = "(quad(0.06, 0.04) |> round(0.002))";
+    for (section, op, v) in [
+        (bar, "engrave", 50),
+        (bar, "emboss", 50),
+        (bar, "engrave", 47),
+        ("ngon(8, 0.03)", "engrave", 50),
+        ("quad(0.05)", "engrave", 50),
+    ] {
+        let mark = |depth: &str| {
+            format!(
+                "t = shape {{
+  part bar = sweep({section}) along arc((0, 0, 0), 0.12, 0, 1.6)
+  surface skin = tubular on bar
+  surface m = quad(0.012) on skin @ (40%, {v}%)
+  {op} m depth: {depth}
+}}
+"
+            )
+        };
+        assert_eq!(euler("edge", &mark("0.003")), Ok(2), "{section} {op} {v}");
+        // a round edge takes a mark of any depth, and a sharp one needs some depth
+        let thin = euler("thin", &mark("0.00002"));
+        let refused = thin.as_ref().is_err_and(|e| e.contains("sharp edge of this tube"));
+        assert!(if section == bar { thin == Ok(2) } else { refused }, "{section} {op} {v}: {thin:?}");
+    }
+}
+
+/// `V − E + F` of the first part, whose corners join by position: 2 for one closed solid with
+/// no tunnel. Or the message of the build.
+fn euler(name: &str, src: &str) -> Result<i64, String> {
+    let dir = std::env::temp_dir().join(format!("aitna-euler-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.aitna");
+    std::fs::write(&file, src).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
+        .args(["realize", "--json"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let env: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON envelope");
+    let part = &env["parts"][0];
+    if part["positions"].is_null() {
+        return Err(String::from_utf8_lossy(&out.stdout).into_owned());
+    }
+    let flat = |v: &serde_json::Value| -> Vec<serde_json::Value> {
+        let rows = v.as_array().unwrap();
+        rows.iter().flat_map(|r| r.as_array().cloned().unwrap_or_else(|| vec![r.clone()])).collect()
+    };
+    let pos = flat(&part["positions"]);
+    let point = |i: &serde_json::Value| {
+        let i = 3 * i.as_u64().unwrap() as usize;
+        format!("{:?}", &pos[i..i + 3])
+    };
+    let corners: Vec<String> = flat(&part["triangles"]).iter().map(point).collect();
+    let points: std::collections::BTreeSet<&String> = corners.iter().collect();
+    let edges: std::collections::BTreeSet<_> = corners
+        .chunks(3)
+        .flat_map(|t| [(&t[0], &t[1]), (&t[1], &t[2]), (&t[2], &t[0])])
+        .map(|(a, b)| (a.min(b), a.max(b)))
+        .collect();
+    Ok((points.len() + corners.len() / 3) as i64 - edges.len() as i64)
 }
 
 /// The material on the solid gives the weight, and a coat on its faces gives none.

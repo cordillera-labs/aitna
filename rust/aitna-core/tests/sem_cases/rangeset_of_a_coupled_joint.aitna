@@ -1,0 +1,9 @@
+s = shape {
+  param q: ratio in 0..1 = 0
+  part base = cube(1)
+  part arm = cube(0.2) |> move((2, 0, 0))
+  part tip = cube(0.1) |> move((3, 0, 0))
+  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0
+  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q
+  rangeset p = [push]
+}

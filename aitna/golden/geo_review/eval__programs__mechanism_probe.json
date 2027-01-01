@@ -19,7 +19,7 @@
     "right__thigh",
     "vane"
   ],
-  "pieces": 6,
+  "pieces": 8,
   "rel": "aitna/eval/programs/mechanism_probe.aitna",
   "shape": "mechanism_probe",
   "tier": "standard"

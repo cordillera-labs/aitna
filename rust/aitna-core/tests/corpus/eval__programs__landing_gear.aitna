@@ -1,0 +1,52 @@
+# A sequence plays its steps one after the other. The door opens, and then the leg swings out. In
+# `retract` the leg stands out from the start, because the first step that moves it starts there.
+let steel: Material = material(base_colour: (0.6, 0.62, 0.65), metallic: 0.7, roughness: 0.35)
+let paint: Material = material(base_colour: (0.85, 0.86, 0.88), roughness: 0.4)
+let rubber: Material = material(base_colour: (0.05, 0.05, 0.055), roughness: 0.8)
+
+gear = shape {
+  part bay = box((-0.09, -0.24, 0.02), (0.09, 0.1, 0.04))
+  part door = box((-0.092, -0.24, 0), (-0.09, 0.1, 0.018))
+  part leg = box((-0.012, -0.012, -0.2), (0.012, 0.012, 0.014))
+  part wheel = cyl(0.045, 0.03) |> roty(90°) |> move((0.03, 0, -0.18))
+  joint door_hinge = hinge door to: (axis(segment((-0.09, 0, 0.018), (-0.09, 0.1, 0.018)))) -> d: angle in 0..80° rest: 0
+  joint leg_hinge = hinge leg to: (axis(segment((-0.1, 0, 0), (0.1, 0, 0)))) -> l: angle in 0..90° rest: 0
+  joint turn = spin wheel on leg_hinge to: (axis(segment((0.01, 0, -0.18), (0.05, 0, -0.18)))) -> r: angle in 0..tau rest: 0
+  finish all with: steel
+  finish wheel with: rubber
+  finish door with: paint
+
+  sequence extend = [
+    { animate door_hinge once period: 1 },
+    { animate leg_hinge over 90°..0 once period: 2 ease: sine.inOut },
+  ]
+  sequence retract = [
+    {
+      animate turn loop period: 0.8                    # the wheel turns while the leg goes up
+      animate leg_hinge once period: 2 ease: sine.inOut
+    },
+    door_shut,
+  ]
+  # a named clip is an animation of its own too
+  clip door_shut = { animate door_hinge over 80°..0 once period: 1 }
+}
+
+landing_gear = shape {
+  part wing = box((-0.6, -0.12, 0.04), (0.6, 0.14, 0.07))
+  part flaps = box((-0.5, 0.14, 0.045), (0.5, 0.21, 0.065))
+  part beacon = cyl(0.012, 0.02) |> move((0, 0, 0.081))
+  part gears = linear(count: 2, offset: (0.7, 0, 0)) of { gear() } |> move((-0.35, 0, 0))
+  joint flap = slide flaps to: (segment((0, 0, 0), (0, 0.05, -0.03))) -> f: ratio in 0..1 rest: 0
+  joint sweep = spin beacon to: (axis(segment((0, 0, 0.07), (0, 0, 0.1)))) -> b: angle in 0..tau rest: 0
+  finish wing with: paint
+  finish flaps with: paint
+  finish beacon with: rubber
+  animate sweep loop period: 1.5                       # outside: it runs under each sequence
+
+  sequence test_flaps = [
+    { animate flap once period: 1 ease: sine.out },
+    { animate flap over 1..0.5 once period: 0.5 },
+    { animate flap over 0.5..0.8 once period: 0.4 ease: stops(0, 1, 0) },
+    { animate flap over 0.5..0 once period: 1.1 },
+  ]
+}

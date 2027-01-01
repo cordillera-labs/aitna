@@ -2,7 +2,7 @@
 //!
 //! The Python twin is `aitna/bpy/outlines.py`.
 
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::TAU;
 
 use crate::curve;
 use crate::geo::{Geo, Piece};
@@ -37,9 +37,7 @@ pub(crate) fn vec3(v: &serde_json::Value, k: &str) -> Option<Vec3> {
 
 pub(crate) fn ngon(r: f64, sides: f64) -> Vec<Vec3> {
     let n = (sides as i64).max(3) as usize;
-    // the ring of the mesh starts at +Y
-    let at = |k: usize| PI / 2.0 + TAU * k as f64 / n as f64;
-    (0..n).map(|k| [r * libm::cos(at(k)), r * libm::sin(at(k)), 0.0]).collect()
+    crate::pathmath::polygon_corners(n, r).into_iter().map(|[x, y]| [x, y, 0.0]).collect()
 }
 
 pub(crate) fn circle(radius: f64) -> Vec<Piece> {
@@ -128,7 +126,7 @@ pub(crate) fn facing(g: &Geo) -> Option<Vec3> {
             (len(w) > 0.0).then(|| mul(w, 1.0 / len(w)))
         }
         Geo::Hull { .. } => {
-            let p = crate::hull::flat_points(g)?;
+            let p = crate::hull_points::flat_points(g)?;
             Some(crate::hull::front(crate::hull::span(&p).2, &Mat4::IDENT))
         }
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {

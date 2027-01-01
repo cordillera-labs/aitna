@@ -3,12 +3,13 @@
 //! name of its counterpart there and the same arithmetic in the same order: the loops of a
 //! decal are on the wire.
 
+use crate::arrange::{self, P2};
+pub use crate::arrange::Loops;
 use crate::curve::{canonical_steps, sample_piece};
 use crate::geo::{Geo, Piece};
-use crate::hull;
+use crate::{hull, hull_points};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
-use crate::relief::{self, P2};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 
@@ -24,9 +25,6 @@ const OFF_PLANE: &str = "E-CAP: the shape of a mark lies in the plane z = 0, and
     puts that plane on the face. Turn it with `rotz`, and move it in x and y only (§3.9)";
 const EMPTY: &str =
     "E-CAP: the shape of this mark is empty, so there is nothing to put on the face (§3.9)";
-
-/// Closed polygons. A point is inside when a ray from it crosses them an odd number of times.
-pub type Loops = Vec<Vec<P2>>;
 
 /// The footprint of a mark that is no `disc` and no `quad`.
 #[derive(Debug, PartialEq)]
@@ -94,7 +92,7 @@ fn contours(geo: &Geo, mat: &Mat4, n: usize, out: &mut Loops) -> Result<Tree, &'
             return Ok(Tree::Op("diff", vec![first, contours(&rim("inner"), mat, n, out)?]));
         }
         Geo::Hull { .. } => {
-            let pts = hull::flat_points(geo).ok_or(NO_OUTLINE)?;
+            let pts = hull_points::flat_points(geo).ok_or(NO_OUTLINE)?;
             let (dim, size, up) = hull::span(&pts);
             if dim != 2 {
                 return Err(NO_OUTLINE);
@@ -138,7 +136,7 @@ fn loops(geo: &Geo, n: usize) -> Result<Loops, &'static str> {
     let mut cs = Vec::new();
     let tree = contours(geo, &Mat4::IDENT, n, &mut cs)?;
     if cs.len() == 1 {
-        if relief::shoelace(&cs[0]) < 0.0 {
+        if arrange::shoelace(&cs[0]) < 0.0 {
             cs[0].reverse();
         }
         return Ok(cs);
@@ -146,7 +144,7 @@ fn loops(geo: &Geo, n: usize) -> Result<Loops, &'static str> {
     if cs.is_empty() {
         return Ok(cs);
     }
-    Ok(relief::region_loops(&cs, |inside| holds(&tree, inside)))
+    Ok(arrange::region_loops(&cs, |inside| holds(&tree, inside)))
 }
 
 /// `(dx, dy, turn)` when the matrix `m` moves and turns in the plane only.

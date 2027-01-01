@@ -272,6 +272,10 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             Some(Geo::Path { pts, .. }) => pts_aabb(pts),
             _ => None,
         },
+        Geo::Bend { child, at, .. } => {
+            let (lo, hi) = child.as_ref().and_then(|g| geo_aabb(g))?;
+            crate::bend::Rail::of(geo).ok().map(|r| r.bounds(lo, hi, *at))
+        }
         Geo::Path { pts, .. } => pts_aabb(pts),
         Geo::Fill { child: Some(rim) } => geo_aabb(rim),
         _ => None,
@@ -371,6 +375,12 @@ pub(crate) fn path_pts_to_v3(pts: &Value) -> Vec<Vec3> {
         .unwrap_or_default()
 }
 
+/// The closed rim of a regular polygon, from the left end of its bottom edge.
+fn polygon_ring(sides: usize, r: f64) -> Vec<Vec3> {
+    let c = crate::pathmath::polygon_corners(sides, r);
+    c.iter().chain(&c[..1]).map(|p| [p[0], p[1], 0.0]).collect()
+}
+
 /// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
 /// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
 /// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
@@ -405,14 +415,7 @@ pub(crate) fn prim_rim(kind: &str, params: &Value) -> Option<Vec<Vec3>> {
             let r = pf(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
-            Some(
-                (0..=seg)
-                    .map(|i| {
-                        let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * libm::cos(a), r * libm::sin(a), 0.0]
-                    })
-                    .collect(),
-            )
+            Some(polygon_ring(seg, r))
         }
         "sector" => {
             // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
@@ -475,13 +478,7 @@ pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> 
             let r = pf(params, "r", 0.5);
             let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
             let seg = (sides as i64).max(3) as usize;
-            let ring: Vec<Vec3> = (0..=seg)
-                .map(|i| {
-                    let a = 2.0 * PI * (i as f64) / (seg as f64);
-                    [r * libm::cos(a), r * libm::sin(a), 0.0]
-                })
-                .collect();
-            Some(line_pieces(&ring))
+            Some(line_pieces(&polygon_ring(seg, r)))
         }
         "sector" => {
             let r = pf(params, "r", 0.5);

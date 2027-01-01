@@ -138,7 +138,7 @@
           }
         },
         {
-          "area": 0.098684394,
+          "area": 0.0987119989,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -169,7 +169,7 @@
           }
         }
       ],
-      "total_area": 0.098684394
+      "total_area": 0.0987119989
     },
     "shelves__1__board": {
       "slots": [
@@ -194,7 +194,7 @@
           }
         },
         {
-          "area": 0.098684399,
+          "area": 0.0987120045,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -225,7 +225,7 @@
           }
         }
       ],
-      "total_area": 0.098684399
+      "total_area": 0.0987120045
     },
     "shelves__2__board": {
       "slots": [
@@ -250,7 +250,7 @@
           }
         },
         {
-          "area": 0.098684399,
+          "area": 0.0987120045,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -281,7 +281,7 @@
           }
         }
       ],
-      "total_area": 0.098684399
+      "total_area": 0.0987120045
     }
   },
   "shape": "shelf_unit"

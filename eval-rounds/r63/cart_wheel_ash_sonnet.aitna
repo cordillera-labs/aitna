@@ -1,0 +1,43 @@
+import std "materials" as mat
+
+let rust: Texture = smoothstep(pattern(noise, pitch: 0.035), 0.48, 0.56)
+let old_steel: Material = material(
+  base_colour: mix((0.2, 0.19, 0.18), (0.16, 0.055, 0.02), mask: rust),
+  metallic: mix(0.9, 0.2, mask: rust),
+  roughness: mix(0.4, 0.8, mask: rust),
+  density: 7850)
+
+# One straight spoke along +X. Its two ends are tenons in the hub and in the rim.
+fn spoke_blank(): Solid = box((0.065, -0.017, -0.022), (0.397, 0.017, 0.022)) |> round(0.007)
+
+spoke = shape {
+  part wood = spoke_blank()
+  finish wood with: mat.ash
+}
+
+# One fifth of the rim, with two mortises. The grain runs along its chord.
+felloe = shape {
+  let blank: Solid = (sector(0.438, 54°, 126°) ∖ disc(0.378)) |> extrude(0.06) |> move((0, 0, -0.03))
+  part wood = blank ∖ (spoke_blank() |> rotz(72°)) ∖ (spoke_blank() |> rotz(108°))
+  finish wood with: mat.ash
+}
+
+# The wheel lies flat here, with its axle along Z.
+flat_wheel = shape {
+  let turned: Solid = (polyline([(0.025, 0, -0.1), (0.065, 0, -0.1), (0.085, 0, -0.045), (0.085, 0, 0.045),
+                                 (0.065, 0, 0.1), (0.025, 0, 0.1), (0.025, 0, -0.1)])
+    |> fill |> revolve(tau))
+  let mortises: Solid = weld(place(ring(count: 10, radius: 0)) of { spoke_blank() })
+
+  part hub = turned ∖ mortises
+  part spokes = place(ring(count: 10, radius: 0)) of { spoke() }
+  part rim = place(ring(count: 5, radius: 0)) of { felloe() }
+  part tyre = annulus(0.438, 0.45) |> extrude(0.06) |> move((0, 0, -0.03))
+
+  finish hub with: mat.ash(mat.along_z)
+  finish tyre with: old_steel
+}
+
+cart_wheel_ash = shape {
+  part wheel = flat_wheel() |> rotx(90°) |> move((0, 0, 0.45))
+}

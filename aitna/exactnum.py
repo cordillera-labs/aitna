@@ -47,6 +47,7 @@ from . import exact as X
 from . import exact_field as KF
 from . import exact_real as R
 from . import fmath
+from .frame_law import STEEP as _STEEP
 
 DEGREE_CEILING = X.DEGREE_CEILING
 
@@ -779,6 +780,14 @@ def _mul(a, b):
     return ["mul", a, b]
 
 
+def smallest(e: "Exact") -> "Exact":
+    """`e` with each coefficient in its smallest field. The value is the same, and the next
+    operation has a lower degree, so it stays below `DEGREE_CEILING` more often."""
+    if e.t is None:
+        return e
+    return Exact._terms({k: c if type(c) is Fraction else KF.reduce(c) for k, c in e.t})
+
+
 def to_wire(e: "Exact"):
     if type(e) is int:
         e = Exact.rat(e)
@@ -921,6 +930,16 @@ MATH2 = {"atan2": lambda y, x: fmath.atan2(float(y), float(x)),
 MATHV = {"hash": hash01, "rand": rand}
 
 
+def number_map(name, x, lo, hi):
+    """`remap | clamp | smoothstep (x, lo, hi)` of a number (op-sem §9.2)."""
+    if name == "remap":
+        return lo + (hi - lo) * x
+    if name == "clamp":
+        return min(max(x, lo), hi)
+    u = min(max((x - lo) / (hi - lo), Exact.rat(0)), Exact.rat(1))
+    return u * u * (Exact.rat(3) - Exact.rat(2) * u)
+
+
 def param_value(v):
     """A `param_values` entry as the API receives it (ruling Q9): a rational
     STRING (`"1/10"`, `"3"`) is exact; an int is exact; an f64 is INEXACT."""
@@ -929,6 +948,8 @@ def param_value(v):
         return Exact.rat(q)
     if type(v) is int:
         return Exact.rat(v)
+    if isinstance(v, list):                    # the expression of another exact value, as `param_wire` gives it
+        return from_wire(v)
     return v
 
 
@@ -1053,13 +1074,26 @@ def _unit(v):
     return out if all(type(c) is Exact for c in out) else None
 
 
+def frame_axes_x(t):
+    """`frame_law.axes` of an exact unit direction, or None when a step leaves the first scope."""
+    a, b, c = t
+    if abs(float(c)) < _STEEP:
+        right = _unit(_cross((ZERO, ZERO, ONE), t))
+        up = right and _cross(t, right)
+    else:
+        s = -ONE if float(c) < 0 else ONE
+        k = ONE + s * c
+        ab = a * b / k
+        right, up = (ONE - a * a / k, -ab, -s * a), (-s * ab, s * (ONE - b * b / k), -b)
+    return (right, up) if right and all(type(x) is Exact for x in (*right, *up)) else None
+
+
 def make_frame_x(origin, normal, up=None):
     """The EXACT frame `(origin, normal, up, right)` of `Env._make_frame` (ruling
     Q15), or None when an input or a step leaves the first scope. The steps are
-    the f64 ones: n = normal / |normal|; the reference is `up`, else +Z when
-    |n.z| < 0.9, else +X; right = (ref x n) / |ref x n|; up = n x right. The
-    tests against 0.9 and 1e-9 read the lowering. The Rust twin is
-    `exactnum::make_frame_x`."""
+    the f64 ones: n = normal / |normal|; right = (up x n) / |up x n| and up = n x right,
+    or `frame_law.axes(n)` with no `up`. The tests against `STEEP` and 1e-9 read the lowering.
+    The Rust twin is `exactnum::make_frame_x`."""
     o, nv = _ex3(origin), _ex3(normal)
     uv = _ex3(up) if up is not None else None
     if o is None or nv is None or (up is not None and uv is None):
@@ -1067,14 +1101,13 @@ def make_frame_x(origin, normal, up=None):
     n = _unit(nv)
     if n is None:
         return None
-    if uv is not None:
-        ref = uv
-    else:
-        ref = (ZERO, ZERO, ONE) if abs(float(n[2])) < 0.9 else (ONE, ZERO, ZERO)
-    c = _cross(ref, n)
+    if uv is None:
+        ax = frame_axes_x(n)
+        return ax and (o, n, ax[1], ax[0])
+    c = _cross(uv, n)
     if not all(type(x) is Exact for x in c):
         return None
-    if uv is not None and float(abs(c[0]) + abs(c[1]) + abs(c[2])) < 1e-9:
+    if float(abs(c[0]) + abs(c[1]) + abs(c[2])) < 1e-9:
         raise FrameError("frame `up:` is parallel to `normal:`")
     right = _unit(c)
     if right is None:

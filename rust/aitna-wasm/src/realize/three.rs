@@ -385,7 +385,7 @@ fn materials_of(
     let solid = if rasters == Rasters::None {
         HashMap::new()
     } else {
-        let mut plan = solid_plan(parts, base_dir, size, Default::default());
+        let mut plan = solid_plan(parts, base_dir, &size.into(), Default::default());
         plan.pending.retain(|name, _| !shaders.contains_key(name));
         plan.bake_all();
         plan.out

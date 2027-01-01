@@ -8,9 +8,11 @@ order of the arithmetic is the same.
 import math
 
 from .. import fmath
+from .. import frame_law as _frame_law
 from . import curve as _curve
 from . import geo as G
 from . import loft as _loft
+from . import bent_extent as _bent_extent
 from . import columns as _columns
 from .outlines import (IDENT, TAU, _across, _add, _axis, _box, _cross, _dot, _len, _mul, _ngon, _sub, facing,
                        is_flat, outline)
@@ -280,7 +282,15 @@ def _reach_of(g, d, want):
     if isinstance(g, G.Revolve):
         return _revolve(g.profile, float(g.angle), d)
     if isinstance(g, G.Sweep):
-        return _sweep(g.profile, g.rail, d)
+        if g.law:
+            raise No("sweep` with a `scale:` or a `twist:")
+        return _sweep(g, d)
+    if isinstance(g, G.Bend):
+        try:
+            r = _bent_extent.farthest(g, d, side, _least_scale)
+        except _bent_extent.No as no:
+            raise No(no.why) from None
+        return r and (r[0], [(p, 0.0) for p in r[1]])
     if isinstance(g, G.Loft):
         a, b = _loft.section(g.a), _loft.section(g.b)
         if isinstance(a, str) or isinstance(b, str):
@@ -464,65 +474,8 @@ def _revolve(p, angle, d):
     return _best(at, d)
 
 
-def _unit(v):
-    n = math.hypot(*v)
-    return (v[0] / n, v[1] / n, v[2] / n) if n > 0.0 else v
-
-
-def _rotate_about(v, axis, angle):
-    k = _unit(axis)
-    c, s = fmath.cos(angle), fmath.sin(angle)
-    kv, kd = _cross(k, v), _dot(k, v)
-    return tuple(v[i] * c + kv[i] * s + k[i] * kd * (1.0 - c) for i in range(3))
-
-
-def section_frames(pts, closed):
-    """The frames `(origin, u, v)` that a sweep carries along its rail
-    (`realize.rs::section_frames`), in f64: the mesh code computes them in Blender's f32."""
-    n = len(pts)
-
-    def minus(a, b):
-        return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-    def tangent(i):
-        t = (minus(pts[(i + 1) % n], pts[(i + n - 1) % n]) if closed else
-             minus(pts[min(i + 1, n - 1)], pts[max(i - 1, 0)]))
-        return _unit(t) if math.hypot(*t) > 1e-9 else (0.0, 0.0, 1.0)
-
-    def between(a, b):
-        return fmath.atan2(math.hypot(*_cross(a, b)), _dot(a, b))
-    tan = [tangent(i) for i in range(n)]
-    t0 = tan[0]
-    u = _unit(_cross((0.0, 0.0, 1.0) if abs(t0[2]) < 0.9 else (1.0, 0.0, 0.0), t0))
-    v = _unit(_cross(t0, u))
-    out = [(pts[0], u, v)]
-    for i in range(1, n):
-        axis = _cross(tan[i - 1], tan[i])
-        if math.hypot(*axis) > 1e-9:
-            a = between(tan[i - 1], tan[i])
-            u, v = _unit(_rotate_about(u, axis, a)), _unit(_rotate_about(v, axis, a))
-        out.append((pts[i], u, v))
-    if not closed:
-        return out
-    end, axis = out[-1][1], _cross(tan[-1], tan[0])
-    if math.hypot(*axis) > 1e-9:
-        end = _unit(_rotate_about(end, axis, between(tan[-1], tan[0])))
-    drift = fmath.atan2(_dot(_cross(end, out[0][1]), t0), _dot(end, out[0][1]))
-    if abs(drift) < 1e-9:
-        return out
-    seg = [math.dist(pts[(i + 1) % n], pts[i]) for i in range(n)]
-    total = 0.0
-    for x in seg:
-        total += x
-    acc, fixed = 0.0, []
-    for i, (p, a, b) in enumerate(out):
-        roll = drift * (acc / (total or 1.0))
-        fixed.append((p, _unit(_rotate_about(a, tan[i], roll)), _unit(_rotate_about(b, tan[i], roll))))
-        acc += seg[i]
-    return fixed
-
-
-def _sweep(p, rail, d):
+def _sweep(g, d):
+    p, rail = g.profile, g.rail
     got = None if isinstance(rail, G.Edges) else outline(rail)
     if got is None or _curve.similarity_scale(got[1]) is None:
         raise No("sweep")
@@ -531,10 +484,7 @@ def _sweep(p, rail, d):
     if all(isinstance(pc, G.Line) for pc in pieces):
         # the rings of the mesh ARE the shape: it is straight between two of them
         pts = [m.xform_point(q) for q in _curve.sample_pieces(pieces)]
-        closed = len(pts) > 2 and _len(_sub(pts[0], pts[-1])) < 1e-9
-        if closed:
-            pts.pop()
-        for o, u, v in section_frames(pts, closed):
+        for o, u, v in _frame_law.rail_frames(pts, (g.start, g.end), g.up):
             try:
                 r = farthest(p, (_dot(u, d), _dot(v, d), 0.0))
             except No:
@@ -583,15 +533,39 @@ def _tube(p):
 UNKNOWN = (-INF, INF)
 
 
+# What one proof asks again for each point, by `id` of the node: `bounds` opens it and closes it.
+# An entry holds its node, so that no other node gets the same `id`. Outside a proof it is None.
+_known = None
+
+
+def _once(what, g, make):
+    """`make(g)`, computed one time in a proof."""
+    if _known is None:
+        return make(g)
+    key = (what, id(g))
+    if key not in _known:
+        _known[key] = (g, make(g))
+    return _known[key][1]
+
+
+def _undo(m):
+    """The inverse of `m` and `_least_scale(m)`, or `(None, 0.0)` for a flat matrix. The matrix
+    keeps the answer: a union asks for it once for each point of each item."""
+    if m.undo is None:
+        flat = abs(float(m.linear_det())) < 1e-15
+        m.undo = (None, 0.0) if flat else (m.inverse(), _least_scale(m))
+    return m.undo
+
+
 def side(g, p):
     """`(lo, hi)` for the point `p`. When `lo > 0`, `p` is outside `g` and at least `lo` from it.
     When `hi < 0`, `p` is inside and at least `-hi` from the surface. A flat region stands for the
     endless column on it."""
     if isinstance(g, G.Xf):
-        if abs(float(g.mat.linear_det())) < 1e-15:
+        back, s = _undo(g.mat)
+        if back is None:
             return UNKNOWN
-        lo, hi = side(g.child, g.mat.inverse().xform_point(p))
-        s = _least_scale(g.mat)
+        lo, hi = side(g.child, back.xform_point(p))
         return lo * s, hi * s
     if isinstance(g, G.Group):
         return _either([side(i, p) for i in g.items])
@@ -611,8 +585,7 @@ def side(g, p):
     if isinstance(g, G.Prim):
         return _side_of_prim(g, p)
     if isinstance(g, G.Extrude) and is_flat(g.profile):
-        up = facing(g.profile)
-        w = None if up is None else _hull_reach(g.profile, up)
+        up, w = _once("top", g.profile, _top)
         if w is None:
             return UNKNOWN
         z = _dot(p, up) - w
@@ -620,7 +593,10 @@ def side(g, p):
         lo, hi = side(g.profile, p)
         return max(lo, slab), max(hi, slab)
     if isinstance(g, G.Bevel) and not _loft.is_rounded(g):
-        return side(g.child, p)[0], INF
+        # an inside edge gets a fill. It is inside the hull, and no point of it is farther from the
+        # walls than the width.
+        lo, w = side(g.child, p)[0], abs(g.width)
+        return lo if _no_fill(g.child, p, w) else max(lo - w, _apart(g.child, p)), INF
     if isinstance(g, G.Shell):
         grown = _grow(g.child, abs(g.thickness))
         return UNKNOWN if grown is None else (side(grown, p)[0], INF)
@@ -639,9 +615,35 @@ def side(g, p):
                 return _side_of_outline(*got, q, (0.0, 1.0, 0.0))
         return _apart(g, p), INF
     if is_flat(g):
-        got, n = outline(g), facing(g)
-        return UNKNOWN if got is None or n is None else _side_of_outline(*got, p, n)
+        c = _once("chords", g, _flat_chords)
+        return UNKNOWN if c is None else _side_of_chords(c, p)
     return _apart(g, p), INF
+
+
+def _top(p):
+    """The normal of a flat region and the height of its plane along it."""
+    up = facing(p)
+    return up, None if up is None else _hull_reach(p, up)
+
+
+def _no_fill(g, p, w):
+    """Does no fill of the width `w` come near `p`? A fill has two walls, and each one is at most
+    `2w` from its points."""
+    if isinstance(g, G.Xf):
+        back, s = _undo(g.mat)
+        return back is not None and _no_fill(g.child, back.xform_point(p), w / s)
+    if isinstance(g, G.Group) or (isinstance(g, G.Weld) and g.fillet == 0.0):
+        items = g.items
+    elif isinstance(g, G.Op) and g.op == "union":
+        items = [g.a, g.b]
+    elif isinstance(g, G.Extrude):
+        return _no_fill(g.profile, p, w)
+    else:
+        # a convex shape has no inside edge
+        return isinstance(g, G.Hull) or (isinstance(g, G.Prim) and g.kind in (
+            "box", "cyl", "cone", "sphere", "prism", "disc", "quad", "ngon"))
+    near = [i for i in items if side(i, p)[0] < 2.0 * w]
+    return len(near) < 2 and all(_no_fill(i, p, w) for i in near)
 
 
 def _apart(g, p):
@@ -682,22 +684,36 @@ def _side_of_prim(g, p):
             flat = max(flat, ((p[0] - a[0]) * e[1] - (p[1] - a[1]) * e[0]) / _len(e))
         s = max(flat, abs(p[2]) - h)
     else:
-        got = outline(g)
-        return UNKNOWN if got is None else _side_of_outline(*got, p, (0.0, 0.0, 1.0))
+        c = _once("prim", g, _prim_chords)
+        return UNKNOWN if c is None else _side_of_chords(c, p)
     return s, s
 
 
 def _side_of_outline(pieces, m, p, n):
-    """The side of `p` for the column over a closed outline with the normal `n`. Each piece becomes
-    chords, and the interval grows by the greatest distance of a chord from its curve."""
+    """The side of `p` for the column over a closed outline with the normal `n`."""
+    return _side_of_chords(_chords(pieces, m, n), p)
+
+
+def _prim_chords(g):
+    got = outline(g)
+    return None if got is None else _chords(*got, (0.0, 0.0, 1.0))
+
+
+def _flat_chords(g):
+    got, n = outline(g), facing(g)
+    return None if got is None or n is None else _chords(*got, n)
+
+
+def _chords(pieces, m, n):
+    """The chords of the pieces in the plane square to `n`, as `(start, end, step, |step|²)`, with the two
+    axes of the plane and twice the greatest distance of a chord from its curve."""
     u = _cross(n, _across(n))
     u = _mul(u, 1.0 / _len(u))
     v = _cross(n, u)
 
     def flat(q):
         return _dot(q, u), _dot(q, v)
-    q = flat(p)
-    near, odd, slack = INF, False, 0.0
+    out, slack = [], 0.0
     for pc in pieces:
         steps = 1 if isinstance(pc, G.Line) else 64
         last = flat(m.xform_point(_curve.piece_start(pc)))
@@ -709,14 +725,22 @@ def _side_of_outline(pieces, m, p, n):
                 c = ((last[0] + nxt[0]) / 2.0, (last[1] + nxt[1]) / 2.0)
                 slack = max(slack, 2.0 * _hypot(mid[0] - c[0], mid[1] - c[1]))
             e = (nxt[0] - last[0], nxt[1] - last[1])
-            w = (q[0] - last[0], q[1] - last[1])
-            l2 = e[0] * e[0] + e[1] * e[1]
-            f = min(max((w[0] * e[0] + w[1] * e[1]) / l2, 0.0), 1.0) if l2 > 0.0 else 0.0
-            near = min(near, _hypot(w[0] - f * e[0], w[1] - f * e[1]))
-            if (last[1] > q[1]) != (nxt[1] > q[1]) \
-                    and q[0] < last[0] + e[0] * (q[1] - last[1]) / e[1]:
-                odd = not odd
+            out.append((last, nxt, e, e[0] * e[0] + e[1] * e[1]))
             last = nxt
+    return u, v, out, slack
+
+
+def _side_of_chords(chords, p):
+    """The interval grows by the slack of the chords."""
+    u, v, all_, slack = chords
+    x, y = _dot(p, u), _dot(p, v)
+    near, odd = INF, False
+    for last, nxt, e, l2 in all_:
+        w0, w1 = x - last[0], y - last[1]
+        f = min(max((w0 * e[0] + w1 * e[1]) / l2, 0.0), 1.0) if l2 > 0.0 else 0.0
+        near = min(near, _hypot(w0 - f * e[0], w1 - f * e[1]))
+        if (last[1] > y) != (nxt[1] > y) and x < last[0] + e[0] * (y - last[1]) / e[1]:
+            odd = not odd
     s = -near if odd else near
     return s - slack, s + slack
 
@@ -727,6 +751,15 @@ def _side_of_outline(pieces, m, p, n):
 def bounds(g):
     """The exact box `(lo, hi)` of `g`, or None for an empty shape. A `No` gets `side`, the axis and
     the sign of the first side with no proof."""
+    global _known
+    _known = {}
+    try:
+        return _box_of(g)
+    finally:
+        _known = None
+
+
+def _box_of(g):
     lo, hi = [0.0] * 3, [0.0] * 3
     for i in range(3):
         for s in (1.0, -1.0):

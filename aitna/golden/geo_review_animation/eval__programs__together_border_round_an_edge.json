@@ -14,7 +14,7 @@
         [
           "top",
           "inlay",
-          0.00380003
+          0.00380008
         ]
       ],
       "parts": [
@@ -25,7 +25,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 128,
+  "islands": 127,
   "ok": true,
   "parts": [
     "inlay",

@@ -10,17 +10,7 @@
 //! arc-length parameter `@ t`, and the extremes of a linear functional — all
 //! from the pieces, none from the samples.
 //!
-//! Three closed forms and one quadrature:
-//!
-//!   Line     L = |b − a|                                (`vecnorm::dist3`)
-//!   Arc      L = radius · |a1 − a0| for a circle (u, v orthonormal). An uneven
-//!            scale makes an ellipse of it, whose u and v are not: quadrature
-//!   QuadBez  the log/sqrt closed form below, with two exact degenerate
-//!            branches selected by componentwise-zero predicates (no epsilon)
-//!   Cubic    no closed form — composite Gauss-Legendre, 5 nodes per panel,
-//!            `CUBIC_PANELS` panels, no early exit. The 5-node constants are
-//!            DERIVED from integer literals and `sqrt` (never transcribed), so
-//!            the two front ends cannot drift on a pasted digit.
+//! The arithmetic of ONE piece is in the crate `aitna-measure`. This module reads whole paths.
 //!
 //! Pieces are LOCAL to the value; the transform above them stays a `Mat4`
 //! carried alongside (`chart::geo_path_pieces` returns the pair). This module
@@ -32,7 +22,9 @@
 //! the fractions change, so [`exact_read`] puts the matrix INTO the pieces first:
 //! every kind is closed under an affine map.
 
-use crate::geo::Piece;
+use crate::geo::{Curve, Geo, Piece};
+use aitna_measure::curve as measure;
+pub(crate) use aitna_measure::curve::gl5;
 use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
 use crate::vecnorm::{dist3, vector_norm};
@@ -41,28 +33,6 @@ use crate::vecnorm::{dist3, vector_norm};
 //  Normative constants                                                        //
 // --------------------------------------------------------------------------- //
 
-/// Composite Gauss-Legendre panel count for a Cubic's arc length — spec
-/// §3.7.1, measured 2026-08-02 over the 107 distinct cubic pieces the corpus
-/// evaluates (worst relative error 3.5e-12 at K=24).
-pub const CUBIC_PANELS: usize = 24;
-
-/// The same rule for an `Arc` that is an ellipse, over its whole span. The worst relative
-/// error of a full turn is below 1e-12 up to an aspect of 4, 2.4e-10 at 10 and 1.1e-7 at 30.
-pub const ELLIPSE_PANELS: usize = 48;
-
-/// An `Arc` is a circle when `u` and `v` are orthonormal to this tolerance. It is larger
-/// than `SIMILARITY_REL`, so an arc under a similarity stays a circle.
-pub const CIRCLE_REL: f64 = 1e-8;
-
-/// Where a curve turns back, its speed is zero, and a Newton step from a residual that is only
-/// rounding goes far away. So at a speed and a residual below these parts of the length, the
-/// parameter is the answer.
-pub const TURN_SPEED: f64 = 1e-6;
-pub const TURN_REST: f64 = 1e-15;
-
-/// Safeguarded-Newton steps for the arc-length inversion inside ONE piece.
-pub const NEWTON_STEPS: usize = 8;
-
 /// A matrix counts as a SIMILARITY when its three linear columns are equal in
 /// norm and pairwise orthogonal to this RELATIVE tolerance — normative,
 /// shared with the Python reference.
@@ -70,24 +40,6 @@ pub const SIMILARITY_REL: f64 = 1e-9;
 
 /// The closed-path predicate, shared verbatim with `pathmath::sample_polyline`.
 pub const CLOSED_EPS: f64 = 1e-9;
-
-/// The 5-node Gauss-Legendre rule on `[-1, 1]`, as `(nodes, weights)` in a
-/// FIXED order: `-outer, -inner, 0, +inner, +outer`.
-///
-/// Derived, not transcribed. Every value is a closed form over integer
-/// literals and `sqrt`, and IEEE-754 `sqrt` is correctly rounded, so Python
-/// and Rust compute bit-identical constants from the same expressions.
-pub(crate) fn gl5() -> ([f64; 5], [f64; 5]) {
-    let inner = (5.0_f64 - 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
-    let outer = (5.0_f64 + 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
-    let w_inner = (322.0_f64 + 13.0 * 70.0_f64.sqrt()) / 900.0;
-    let w_outer = (322.0_f64 - 13.0 * 70.0_f64.sqrt()) / 900.0;
-    let w_mid = 128.0_f64 / 225.0;
-    (
-        [-outer, -inner, 0.0, inner, outer],
-        [w_outer, w_inner, w_mid, w_inner, w_outer],
-    )
-}
 
 // --------------------------------------------------------------------------- //
 //  Small vector helpers — the byte-pinned spellings                           //
@@ -112,14 +64,6 @@ fn unit(v: Vec3) -> Vec3 {
     [v[0] / n, v[1] / n, v[2] / n]
 }
 
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -127,6 +71,28 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
 // --------------------------------------------------------------------------- //
 //  Point / derivative on ONE piece                                            //
 // --------------------------------------------------------------------------- //
+
+impl From<&Piece> for measure::Piece {
+    fn from(pc: &Piece) -> measure::Piece {
+        match *pc {
+            Piece::Line { a, b } => measure::Piece::Line { a, b },
+            Piece::Arc { center, radius, a0, a1, u, v } => measure::Piece::Arc { center, radius, a0, a1, u, v },
+            Piece::QuadBez { p0, p1, p2 } => measure::Piece::QuadBez { p0, p1, p2 },
+            Piece::Cubic { c0, c1, c2, c3, end } => measure::Piece::Cubic { c0, c1, c2, c3, end },
+        }
+    }
+}
+
+impl From<measure::Piece> for Piece {
+    fn from(pc: measure::Piece) -> Piece {
+        match pc {
+            measure::Piece::Line { a, b } => Piece::Line { a, b },
+            measure::Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc { center, radius, a0, a1, u, v },
+            measure::Piece::QuadBez { p0, p1, p2 } => Piece::QuadBez { p0, p1, p2 },
+            measure::Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic { c0, c1, c2, c3, end },
+        }
+    }
+}
 
 pub fn piece_start(pc: &Piece) -> Vec3 {
     piece_point(pc, 0.0)
@@ -136,101 +102,14 @@ pub fn piece_end(pc: &Piece) -> Vec3 {
     piece_point(pc, 1.0)
 }
 
-/// `p(t)` on one piece, `t ∈ [0, 1]`. INCLUDES the endpoint pinning: a Line,
-/// QuadBez or Cubic returns its stored endpoint at `t = 0.0` / `1.0` rather
-/// than the rounding of its own polynomial there, so a piece ends ON the
-/// point it interpolates. `Arc` evaluates its formula at every `t`.
+/// [`measure::point`].
 pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
-    match pc {
-        Piece::Line { a, b } => {
-            if t == 0.0 {
-                *a
-            } else if t == 1.0 {
-                *b
-            } else {
-                [
-                    a[0] + (b[0] - a[0]) * t,
-                    a[1] + (b[1] - a[1]) * t,
-                    a[2] + (b[2] - a[2]) * t,
-                ]
-            }
-        }
-        Piece::Arc { center, radius, a0, a1, u, v } => {
-            let th = a0 + (a1 - a0) * t;
-            let (co, si) = (libm::cos(th), libm::sin(th));
-            [
-                center[0] + (radius * co) * u[0] + (radius * si) * v[0],
-                center[1] + (radius * co) * u[1] + (radius * si) * v[1],
-                center[2] + (radius * co) * u[2] + (radius * si) * v[2],
-            ]
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            if t == 0.0 {
-                *p0
-            } else if t == 1.0 {
-                *p2
-            } else {
-                let (om_t, tt) = (1.0 - t, t);
-                [
-                    om_t * om_t * p0[0] + 2.0 * om_t * tt * p1[0] + tt * tt * p2[0],
-                    om_t * om_t * p0[1] + 2.0 * om_t * tt * p1[1] + tt * tt * p2[1],
-                    om_t * om_t * p0[2] + 2.0 * om_t * tt * p1[2] + tt * tt * p2[2],
-                ]
-            }
-        }
-        Piece::Cubic { c0, c1, c2, c3, end } => {
-            if t == 0.0 {
-                *c0
-            } else if t == 1.0 {
-                *end
-            } else {
-                let (t2, t3) = (t * t, t * t * t);
-                [
-                    c0[0] + c1[0] * t + c2[0] * t2 + c3[0] * t3,
-                    c0[1] + c1[1] * t + c2[1] * t2 + c3[1] * t3,
-                    c0[2] + c1[2] * t + c2[2] * t2 + c3[2] * t3,
-                ]
-            }
-        }
-    }
+    measure::point(&pc.into(), t)
 }
 
-/// `dp/dt` on one piece — NOT normalized (its magnitude is the speed the
-/// quadrature and the Newton inversion both read).
+/// [`measure::derivative`].
 pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
-    match pc {
-        Piece::Line { a, b } => sub(*b, *a),
-        Piece::Arc { radius, a0, a1, u, v, .. } => {
-            let dth = a1 - a0;
-            let th = a0 + dth * t;
-            let (co, si) = (libm::cos(th), libm::sin(th));
-            let k = radius * dth;
-            [
-                (k * -si) * u[0] + (k * co) * v[0],
-                (k * -si) * u[1] + (k * co) * v[1],
-                (k * -si) * u[2] + (k * co) * v[2],
-            ]
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            // p′(t) = 2·(A + B·t),  A = p1 − p0,  B = p2 − 2·p1 + p0
-            let a = sub(*p1, *p0);
-            let b = [
-                p2[0] - 2.0 * p1[0] + p0[0],
-                p2[1] - 2.0 * p1[1] + p0[1],
-                p2[2] - 2.0 * p1[2] + p0[2],
-            ];
-            [
-                2.0 * (a[0] + b[0] * t),
-                2.0 * (a[1] + b[1] * t),
-                2.0 * (a[2] + b[2] * t),
-            ]
-        }
-        Piece::Cubic { c1, c2, c3, .. } => [
-            c1[0] + 2.0 * c2[0] * t + 3.0 * c3[0] * t * t,
-            c1[1] + 2.0 * c2[1] * t + 3.0 * c3[1] * t * t,
-            c1[2] + 2.0 * c2[2] * t + 3.0 * c3[2] * t * t,
-        ],
-    }
+    measure::derivative(&pc.into(), t)
 }
 
 /// The direction of a piece where its speed is zero: there the curve turns back, and p″
@@ -374,9 +253,14 @@ pub fn sample_piece(pc: &Piece, n: usize) -> Vec<Vec3> {
 /// Each piece samples INCLUSIVELY at t = i/n, and every piece after the first
 /// DROPS its first sample — the junction belongs to the piece that ends there.
 pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
+    sample_steps(pieces, &pieces.iter().map(canonical_steps).collect::<Vec<_>>())
+}
+
+/// [`sample_pieces`] with `steps[i]` steps for the piece `i`.
+pub fn sample_steps(pieces: &[Piece], steps: &[usize]) -> Vec<Vec3> {
     let mut out: Vec<Vec3> = Vec::new();
-    for (j, pc) in pieces.iter().enumerate() {
-        let s = sample_piece(pc, canonical_steps(pc));
+    for (j, (pc, &n)) in pieces.iter().zip(steps).enumerate() {
+        let s = sample_piece(pc, n);
         out.extend(if j == 0 { &s[..] } else { &s[1..] });
     }
     out
@@ -468,160 +352,19 @@ pub fn baked_pieces(got: Option<(Vec<Piece>, Mat4)>, pts: &[Vec3]) -> Option<Vec
 //  Arc length of ONE piece                                                    //
 // --------------------------------------------------------------------------- //
 
-/// The piece's whole arc length — DEFINED as `piece_partial_length(pc, 1.0)`
-/// so the total and the partial can never disagree at the upper end.
+/// [`measure::length`].
 pub fn piece_length(pc: &Piece) -> f64 {
-    piece_partial_length(pc, 1.0)
+    measure::length(&pc.into())
 }
 
-/// Arc length from the piece's start to parameter `t ∈ [0, 1]`.
+/// [`measure::partial_length`].
 pub fn piece_partial_length(pc: &Piece, t: f64) -> f64 {
-    match pc {
-        Piece::Line { a, b } => dist3(*a, *b) * t,
-        Piece::Arc { .. } if !is_circle(pc) => speed_integral(pc, t, ELLIPSE_PANELS),
-        // the speed is constant
-        Piece::Arc { radius, a0, a1, .. } => radius * (a1 - a0).abs() * t,
-        Piece::QuadBez { .. } => quadbez_partial(pc, t),
-        Piece::Cubic { .. } => speed_integral(pc, t, CUBIC_PANELS),
-    }
+    measure::partial_length(&pc.into(), t)
 }
 
-/// `∫₀ᵗ |p′|` for a quadratic Bézier, in CLOSED form.
-///
-/// With `A = p1 − p0` and `B = p2 − 2·p1 + p0`, `p′(τ) = 2·(A + B·τ)`, so
-///
-/// ```text
-/// S(τ) = |A + B·τ|,  a = B·B,  b = A·B,  Δ = |A × B|² = a·c − b²
-/// ∫ 2·S dτ = (a·τ + b)·S(τ)/a + (Δ/(a·√a))·asinh((a·τ + b)/√Δ)
-/// ```
-///
-/// Two degeneracies get EXACT componentwise-zero predicates, not an epsilon:
-///
-///   B = 0             the control points are equally spaced on a line; the
-///                     speed 2·|A| is constant, so L(t) = 2·|A|·t.
-///   A × B = 0 (B ≠ 0) the controls are collinear: the curve lies ON a line
-///                     and S(τ) = √a·|τ − τ*| with τ* = −b/a. Monotone
-///                     outside (0, 1); a cusp inside it, where the halves add.
-fn quadbez_partial(pc: &Piece, t: f64) -> f64 {
-    let Piece::QuadBez { p0, p1, p2 } = pc else {
-        unreachable!()
-    };
-    let a_v = sub(*p1, *p0);
-    let b_v = [
-        p2[0] - 2.0 * p1[0] + p0[0],
-        p2[1] - 2.0 * p1[1] + p0[1],
-        p2[2] - 2.0 * p1[2] + p0[2],
-    ];
-    if b_v == [0.0, 0.0, 0.0] {
-        return 2.0 * norm3(a_v) * t;
-    }
-    let a = dot(b_v, b_v);
-    let b = dot(a_v, b_v);
-    let x_v = cross(a_v, b_v);
-    if x_v == [0.0, 0.0, 0.0] {
-        let ra = a.sqrt();
-        let ts = -b / a;
-        let (s0, s1) = (ra * (0.0 - ts).abs(), ra * (t - ts).abs());
-        if 0.0 < ts && ts < t {
-            return (s0 * s0 + s1 * s1) / ra;
-        }
-        return (s0 + s1) * t; // |s0² − s1²| / √a, and |s0 − s1| = √a·t
-    }
-    let d = norm3(x_v); // √Δ = |A × B|
-    let ra = a.sqrt();
-    let s = |tau: f64| {
-        norm3([
-            a_v[0] + b_v[0] * tau,
-            a_v[1] + b_v[1] * tau,
-            a_v[2] + b_v[2] * tau,
-        ])
-    };
-    let k = (d * d) / (a * ra);
-    let hi = (a * t + b) * s(t) / a + k * ((a * t + b) / d).asinh();
-    let lo = b * s(0.0) / a + k * (b / d).asinh();
-    hi - lo
-}
-
-/// True for each piece that is not an `Arc` with `u` and `v` that are not orthonormal,
-/// which is an ellipse.
-fn is_circle(pc: &Piece) -> bool {
-    let Piece::Arc { u, v, .. } = pc else { return true };
-    (dot(*u, *u) - 1.0).abs() <= CIRCLE_REL
-        && (dot(*v, *v) - 1.0).abs() <= CIRCLE_REL
-        && dot(*u, *v).abs() <= CIRCLE_REL
-}
-
-/// `∫₀ᵗ |p′|` for a power-basis cubic or an ellipse, by COMPOSITE Gauss-Legendre: 5 nodes
-/// on each of `k` equal panels of `[0, t]`. The `5·k` terms are summed in PANEL-MAJOR,
-/// node order by [`neumaier_sum`].
-fn speed_integral(pc: &Piece, t: f64, k: usize) -> f64 {
-    let (nodes, weights) = gl5();
-    let half = t / (2.0 * k as f64);
-    let mut terms: Vec<f64> = Vec::with_capacity(5 * k);
-    for j in 0..k {
-        let mid = t * (2 * j + 1) as f64 / (2.0 * k as f64);
-        for i in 0..5 {
-            let (xi, w) = (nodes[i], weights[i]);
-            terms.push(half * w * norm3(piece_deriv(pc, mid + half * xi)));
-        }
-    }
-    neumaier_sum(terms.into_iter())
-}
-
-// --------------------------------------------------------------------------- //
-//  Arc-length inversion inside ONE piece                                      //
-// --------------------------------------------------------------------------- //
-
-/// The parameter `t` with `piece_partial_length(pc, t) == s`, for
-/// `s ∈ [0, length]`.
-///
-/// A `Line` and a circle travel at constant speed, so the inversion is the exact
-/// division `s/length`. An ellipse, a `QuadBez` and a `Cubic` use SAFEGUARDED NEWTON: a
-/// bracket `[lo, hi]` that starts at `[0, 1]` and never widens, at most `NEWTON_STEPS`
-/// steps, and a bisection step whenever the Newton
-/// candidate leaves the bracket or the speed is exactly zero.
-///
-/// The bracket test is NON-STRICT (`lo <= nt && nt <= hi`) and that is
-/// load-bearing. Once Newton converges, `f` is exactly 0, so the next
-/// candidate EQUALS the current `t` — which the bracket update has just made
-/// an endpoint. A strict test rejects that candidate, bisects away from the
-/// answer, and the remaining fixed-count steps wander. The non-strict test
-/// makes the converged point a FIXED POINT of the iteration, so running out
-/// the full step count costs nothing. A NaN
-/// candidate still fails the test (Rust float comparisons are false on NaN,
-/// same as Python's `not (lo <= nt <= hi)`) and falls to bisection.
+/// [`measure::at_length`].
 pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
-    if length <= 0.0 {
-        return 0.0;
-    }
-    if matches!(pc, Piece::Line { .. } | Piece::Arc { .. }) && is_circle(pc) {
-        return s / length;
-    }
-    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    let mut t = s / length;
-    for _ in 0..NEWTON_STEPS {
-        let f = piece_partial_length(pc, t) - s;
-        if f > 0.0 {
-            hi = t;
-        } else {
-            lo = t;
-        }
-        let d = norm3(piece_deriv(pc, t));
-        if d <= TURN_SPEED * length && f.abs() <= TURN_REST * length {
-            return t;
-        }
-        let mut nt = if d > 0.0 { t - f / d } else { 0.5 * (lo + hi) };
-        if !(lo <= nt && nt <= hi) {
-            nt = 0.5 * (lo + hi);
-        }
-        // The same bits: the next step reads this `t`, so it finds the same `f` and `d` and sets the
-        // same end of the bracket to the value that it has. Then it gives this `nt` again.
-        if nt.to_bits() == t.to_bits() {
-            return t;
-        }
-        t = nt;
-    }
-    t
+    measure::at_length(&pc.into(), s, length)
 }
 
 // --------------------------------------------------------------------------- //
@@ -757,6 +500,34 @@ impl PathRead {
 /// polyline).
 pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, Vec3)> {
     PathRead::of(got).map(|r| r.at(t))
+}
+
+/// A part of a piece that is shorter than this part of the whole path is no piece: a limit at a
+/// corner is there only to the last bits.
+const SLIVER_REL: f64 = 1e-12;
+
+/// [`measure::part`].
+pub(crate) fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
+    measure::part(&pc.into(), t0, t1).into()
+}
+
+/// The pieces of `path @ lo..hi` in the READ frame, for `0 <= lo < hi <= 1`: the curve between
+/// two arc-length fractions. `None` when the read is refused (`curve.py::sub_pieces`).
+pub fn sub_pieces(got: Option<(Vec<Piece>, Mat4)>, lo: f64, hi: f64) -> Option<Vec<Piece>> {
+    let rd = PathRead::of(got)?;
+    let (a, b, least) = (lo * rd.total, hi * rd.total, SLIVER_REL * rd.total);
+    let (mut out, mut acc) = (Vec::new(), 0.0);
+    for (pc, &li) in rd.pieces.iter().zip(&rd.lens) {
+        let end = acc + li;
+        if b.min(end) - a.max(acc) > least {
+            let at = |x: f64| piece_invert(pc, (x - acc) / rd.s, li / rd.s);
+            let u0 = if a <= acc { 0.0 } else { at(a) };
+            let u1 = if hi == 1.0 || b >= end { 1.0 } else { at(b) };
+            out.push(sub_piece(pc, u0, u1));
+        }
+        acc = end;
+    }
+    Some(transform_pieces(&out, &rd.mat))
 }
 
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {
@@ -917,6 +688,31 @@ pub fn path_linear_range(got: Option<(Vec<Piece>, Mat4)>, n: Vec3) -> Option<(f6
     match (lo, hi) {
         (Some(l), Some(h)) => Some((l, h)),
         _ => None,
+    }
+}
+
+impl Geo {
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
     }
 }
 

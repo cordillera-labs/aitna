@@ -33,6 +33,9 @@ pub struct Budget {
     pub shrinks: bool,
 }
 
+/// The graphics memory for each byte of the rasters in the file, in the budgets below.
+pub const FILE_SHARE: u64 = 8;
+
 /// The [`Budget::loss`] of `--texture-detail low`: twice the one of `standard`.
 pub const LOSS_LOW: f64 = 10.0;
 /// The [`Budget::loss`] of `--texture-detail high`: half the one of `standard`.
@@ -452,12 +455,39 @@ pub struct Spent {
 /// does not fit is refused, and a smaller one can still fit. The caller gives the
 /// materials in a fixed order, which settles a tie.
 pub fn spend(levels: &[Vec<Level>], budget: &Budget) -> Spent {
+    spend_from(levels, &vec![0; levels.len()], budget)
+}
+
+/// [`spend`] where the material `i` starts at the level `start[i]`. When the materials together
+/// need more than the memory of the budget, the step down that costs the least detail for its
+/// memory goes first, until they fit or each one has its smallest size.
+pub fn spend_from(levels: &[Vec<Level>], start: &[usize], budget: &Budget) -> Spent {
+    let at = |f: fn(&Level) -> u64| levels.iter().zip(start).map(|(l, &i)| f(&l[i])).sum();
     let mut out = Spent {
-        level: vec![0; levels.len()],
+        level: start.to_vec(),
         refused: vec![None; levels.len()],
-        memory: levels.iter().map(|l| l[0].memory).sum(),
-        file: levels.iter().map(|l| l[0].file).sum(),
+        memory: at(|l| l.memory),
+        file: at(|l| l.file),
     };
+    while out.memory > budget.memory {
+        let step = |i: usize| {
+            let below = out.level[i].checked_sub(1)?;
+            let (now, less) = (levels[i][out.level[i]], levels[i][below]);
+            let saved = now.memory.saturating_sub(less.memory).max(1);
+            // no loss below the limit counts, as in the steps up
+            let lost = less.loss.max(budget.loss) - now.loss.max(budget.loss);
+            Some((lost / saved as f64, i))
+        };
+        // among steps that cost nothing, the first material goes down first
+        let next = (0..levels.len()).filter_map(step).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = next else {
+            break;
+        };
+        let (now, less) = (levels[i][out.level[i]], levels[i][out.level[i] - 1]);
+        out.memory = out.memory - now.memory + less.memory;
+        out.file = out.file - now.file + less.file;
+        out.level[i] -= 1;
+    }
     loop {
         let mut best: Option<(f64, usize, usize, u64, u64)> = None;
         out.refused = vec![None; levels.len()];
@@ -667,6 +697,30 @@ mod tests {
         // with room, each one gets the smallest size that is good enough
         let wide = Budget { memory: 1000, ..b };
         assert_eq!(spend(&all, &wide).level, [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_small_budget_takes_the_detail_that_costs_the_least() {
+        let b = Budget {
+            shrinks: false,
+            loss: 5.0,
+            memory: 60,
+            file: 100,
+            side: 4096,
+        };
+        let sizes = |a: f64, b: f64, c: f64| vec![level(a, 5, 1), level(b, 20, 4), level(c, 80, 8)];
+        // the first one loses nothing that a viewer sees, and the second one loses more
+        let all = [sizes(4.0, 2.0, 1.0), sizes(30.0, 9.0, 3.0), sizes(20.0, 8.0, 4.0)];
+        let s = spend_from(&all, &[1, 1, 1], &b);
+        assert_eq!((s.level, s.memory), (vec![1, 1, 1], 60));
+        let small = Budget { memory: 45, ..b };
+        let s = spend_from(&all, &[1, 1, 1], &small);
+        assert_eq!((s.level, s.memory, s.file), (vec![0, 1, 1], 45, 9));
+        assert_eq!(s.refused, [None, Some(2), Some(2)]);
+        // no size fits, so each one has its smallest, and the total says that it is over
+        let none = Budget { memory: 10, ..b };
+        let s = spend_from(&all, &[1, 1, 1], &none);
+        assert_eq!((s.level, s.memory), (vec![0, 0, 0], 15));
     }
 
     #[test]

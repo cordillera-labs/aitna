@@ -1,5 +1,5 @@
-# `faces(s, normal:)` takes the flat end of the arm and no facet of the round wall, so the cut runs round one face (AF-311).
+# `planar on s` takes the flat end of the arm alone, so the cut runs round one face. `faces(s, normal:)` also takes the round wall (AF-311).
 flat_faces_only_probe = shape {
   let s: Solid = cyl(0.1, 0.2) ∪ box((0, -0.05, -0.08), (0.15, 0.05, 0.08))
-  part p = s |> bevel(∂ faces(s, normal: (1, 0, 0)), radius: 0.008)
+  part p = s |> bevel(∂ (planar(normal: (1, 0, 0)) on s), radius: 0.008)
 }

@@ -45,7 +45,7 @@ walnut_block = shape {
 ## A leg, a post, a rail: the grain follows the length
 
 **Give each direction its own trunk.** With one trunk for a whole table, the lines go ACROSS the legs, and
-no real leg is cut in that way. The `normal:` of the trunk is the long direction of the part:
+no real leg is cut in that way ([`W-GRAIN-ACROSS`](../errors/grain-across.md)). The `normal:` of the trunk is the long direction of the part:
 
 ```aitna
 let upright: Frame = frame(origin: (0.05, 0, 0), normal: (0.03, 0.02, 1))
