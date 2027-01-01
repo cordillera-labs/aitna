@@ -81,7 +81,7 @@
     "hex": {
       "slots": [
         {
-          "area": 0.103923055,
+          "area": 0.103923053,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.103923055
+      "total_area": 0.103923053
     },
     "hex_tie_down": {
       "slots": [
         {
-          "area": 0.103923055,
+          "area": 0.103923042,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.103923055
+      "total_area": 0.103923042
     },
     "named_gon": {
       "slots": [
@@ -156,7 +156,7 @@
     "oct_tie_up": {
       "slots": [
         {
-          "area": 0.113137091,
+          "area": 0.113137056,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.113137091
+      "total_area": 0.113137056
     },
     "washer": {
       "slots": [

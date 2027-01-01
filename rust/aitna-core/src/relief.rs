@@ -887,7 +887,7 @@ pub fn chart_host(host: &Geo) -> Chart {
 //  (raised, cut) proto-meshes. Pure arithmetic, byte-exact tier.               //
 // --------------------------------------------------------------------------- //
 
-use crate::compile::neumaier_sum;
+use crate::vecnorm::sum as neumaier_sum;
 
 /// `_ROT0` — canonical frame rotation (kills vertical edges + duplicate x-events).
 const ROT0: f64 = 0.2137948;

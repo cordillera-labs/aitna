@@ -700,6 +700,9 @@ def member_text(name, member, has) -> str:
             f"{', '.join(f'`{x}`' for x in has)} (§10)")
 
 
+_FACES = ("planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps")
+
+
 def missing_ports(nodes, imports, sd, picked, roles):
     """`(message, node)` for each `inst.port` in a value of `sd` that `inst` does not have.
     `picked` are the names that hold a pick, and `roles` the sides and the edges that a
@@ -708,7 +711,7 @@ def missing_ports(nodes, imports, sd, picked, roles):
     f.nodes, f.imports = nodes, imports
     held = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.PartStmt))}
     out = []
-    painted = {}        # `let t = p.body`, a name for `finish t`: it has no other use
+    painted = {}        # a name for `finish t`, which has no other use: `let t = p.body`, or a face of it
 
     class Reads(_Walk):
         def leaf(self, n, bound):
@@ -731,22 +734,31 @@ def missing_ports(nodes, imports, sd, picked, roles):
     def entries(e):             # `let t = [p.lid, p.base]`, the list of a `finish`
         return e.items if isinstance(e, A.ListLit) else [e]
 
-    for st in sd.body:
-        for e in entries(st.expr) if isinstance(st, A.LetStmt) else ():
+    def faced(e):               # `planar(…) on p.body` and `faces(p.body, …)`: the finish reads `p.body`
+        while isinstance(e, A.Call) and e.head in _FACES:
+            host = e.clause_expr.get("on") or (e.pos[0] if e.pos else None)
+            if host is None:
+                break
+            e = host
+        return e                # and not a mark: a mark on `p.body` paints nothing
+
+    names = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.SurfaceStmt))}
+    for own, value in names.items():
+        for e in map(faced, entries(value)):
             if not (isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)):
                 continue
             name, member = e.base.id, e.name
             has = _ports(f, sd, held[name]) if name in held and name not in picked else None
             if has is not None and member not in has \
                     and member in (_ports(f, sd, held[name], kind=A.PartStmt) or ()):
-                painted.setdefault(st.name, (port_text(name, member, has), e))
+                painted.setdefault(own, (port_text(name, member, has), e))
     more = True
     while more:                 # `let u = t`, in any order
-        more = {n: painted[x.id] for n, e in held.items() if n not in painted
-                for x in entries(e) if isinstance(x, A.Name) and x.id in painted}
+        more = {n: painted[x.id] for n, e in names.items() if n not in painted
+                for x in map(faced, entries(e)) if isinstance(x, A.Name) and x.id in painted}
         painted.update(more)
     for st in sd.body:
-        if isinstance(st, A.LetStmt) and st.name in painted:
+        if isinstance(st, (A.LetStmt, A.SurfaceStmt)) and st.name in painted:
             continue
         for e in (st.to, seat(st.shape, st.by), st.at, st.roll) if isinstance(st, A.AttachStmt) \
                 else (st.to, seat(st.of, st.by), st.dof_expr) if isinstance(st, A.JointStmt) \

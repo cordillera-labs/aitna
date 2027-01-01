@@ -36,7 +36,8 @@
 //!   be, which is not a value the source program states. One constant, stated
 //!   here, is the single authority (RATIFIED, DECISIONS.md).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use crate::compile::Params;
@@ -187,70 +188,7 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
     eval_ease_at(node, env, depth, true)
 }
 
-/// The Ease operands of the curve algebra, by head: the positional slots that
-/// are Ease positions (`easing.py::EASE_OPERANDS`).
-fn ease_operands(head: &str) -> &'static [usize] {
-    match head {
-        "reverse" | "remap" | "clamp" | "smoothstep" => &[0],
-        "then" => &[0, 1],
-        _ => &[],
-    }
-}
-
-/// The `Name` nodes of `node` (an `ease:` value) that are easing-family words
-/// at an Ease position (RATIFIED by Alex 2026-10-21): the root, and inside it
-/// the base of a `.in`/`.out`/`.inOut` view, the Ease operands of the curve
-/// algebra, and the subject of a pipe into one of the maps. A `let` hop is NOT
-/// an Ease position. Each word names its curve whatever binding has that name.
-/// The checker types each one `Ease` (`sem.rs`); [`eval_ease`] reads each one
-/// as its curve. Port of `easing.py::ease_position_words`.
-pub fn ease_position_words(node: &Expr) -> Vec<&Expr> {
-    fn walk<'e>(n: &'e Expr, out: &mut Vec<&'e Expr>) {
-        match &n.kind {
-            ExprKind::Name(id) if easing::FAMILIES.contains(&id.as_str()) => out.push(n),
-            ExprKind::Field(base, member) if easing::VARIANTS.contains(&member.as_str()) => {
-                walk(base, out)
-            }
-            ExprKind::Call { head, pos, .. } => {
-                if let ExprKind::Name(h) = &head.kind {
-                    for &i in ease_operands(h) {
-                        if let Some(p) = pos.get(i) {
-                            walk(p, out);
-                        }
-                    }
-                }
-            }
-            ExprKind::Pipe(subj, right) => {
-                let head = match &right.kind {
-                    ExprKind::Call { head, .. } => match &head.kind {
-                        ExprKind::Name(h) => Some(h.as_str()),
-                        _ => None,
-                    },
-                    ExprKind::Name(h) => Some(h.as_str()),
-                    _ => None,
-                };
-                if matches!(head, Some("remap" | "clamp" | "smoothstep")) {
-                    walk(subj, out);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut out = Vec::new();
-    walk(node, &mut out);
-    out
-}
-
-/// The W-EASE-WORD message (`easing.py::ease_word_msg` is the reference): an
-/// easing word at an Ease position, with a binding of that name in scope that
-/// the word does not read.
-pub fn ease_word_msg(name: &str, form: &str) -> String {
-    format!(
-        "`{name}` here is the easing curve `{name}`, not the {form} `{name}`: in `ease:` \
-         an easing word always names its curve. Rename the {form} (e.g. `{name}_k`) to \
-         keep the two apart."
-    )
-}
+pub use crate::easing::{ease_position_words, ease_word_msg};
 
 /// [`eval_ease`] with `at_pos`: is `node` at an Ease position? There an easing
 /// word is its curve first. Below a `let` hop it is not: the name scopes as in
@@ -731,7 +669,7 @@ impl Clock {
     /// part of the name, because two files can have a shape of one name
     /// (`evaluator.py::clock_name`).
     pub(crate) fn name(src: &str, source: Option<&str>, shape: &str, param: &str) -> String {
-        let plain = crate::picks::plain(shape);
+        let plain = crate::vocab::plain(shape);
         let own = plain.rsplit('.').next().unwrap_or(&plain);
         match source.filter(|_| !crate::eval::in_entry_file(src)).and_then(|s| Path::new(s).file_stem()?.to_str()) {
             Some(file) => format!("{file}.{own}.{param}"),
@@ -753,11 +691,6 @@ impl Clock {
     /// belongs to its instance, and all instances share a line outside.
     pub(crate) fn holds(&self, name: &str) -> bool {
         self.line.0.clip.as_ref().is_none_or(|path| path.len() == 2 && path[0] == name)
-    }
-
-    /// No name of a param has a dot.
-    pub(crate) fn is_name(name: &str) -> bool {
-        name.contains('.')
     }
 }
 
@@ -1344,7 +1277,7 @@ pub struct Motion {
 pub struct Curves {
     /// The joint of each output of `program`, whose params are channels.
     pub joints: Vec<String>,
-    pub program: crate::link::Program,
+    pub program: crate::tape::Program,
 }
 
 impl Curves {
@@ -1355,7 +1288,7 @@ impl Curves {
     /// the tape loses no param ([`crate::link::trace_all`]): a channel that also shapes a
     /// solid still has a function for each joint.
     fn trace(a: &PhaseArgs<'_>, ir: &AssetIR, memo: &PhaseMemo) -> Curves {
-        use crate::link;
+        use crate::tape;
         // Each channel that drives a joint, at the value of the build. A param that is no
         // channel can drive a joint too, and it stays a constant here.
         let clocks: BTreeSet<&String> =
@@ -1365,7 +1298,7 @@ impl Curves {
                 let own = a.params.get(n).map(|v| v.f());
                 Some((n.clone(), own.or_else(|| ir.params[n]["default"].as_f64())?))
             })
-            .take(link::MAX_PARAMS)
+            .take(tape::MAX_PARAMS)
             .collect();
         if at.is_empty() {
             return Curves::default();
@@ -1380,7 +1313,7 @@ impl Curves {
                 a.shape, a.body, a.src, a.source, &params, a.program, a.base_dir, a.resolver,
             )
         };
-        let (traced, tape) = link::trace_all(&at, compile);
+        let (traced, tape) = tape::trace_all(&at, compile);
         let Ok(traced) = traced else { return Curves::default() };
         let found: Vec<(String, u32)> = (traced.joints.iter())
             .filter_map(|j| Some((j.id.clone(), tape.node_of(j.rest)?)))
@@ -1391,7 +1324,7 @@ impl Curves {
         let mut check = |point: &[f64], want: &dyn Fn(&str) -> Option<f64>| {
             let out = program.eval(point);
             for (i, (joint, _)) in found.iter().enumerate() {
-                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if link::near(o[i], w));
+                good[i] &= matches!((&out, want(joint)), (Some(o), Some(w)) if tape::near(o[i], w));
             }
         };
         // one witness for each value of each table
@@ -1654,7 +1587,7 @@ pub struct PartPlan {
 pub struct LostMotion {
     pub channel: String,
     pub part: String,
-    pub why: &'static str,
+    pub why: Cow<'static, str>,
 }
 
 impl PhaseMemo {
@@ -1750,6 +1683,18 @@ impl PhaseMemo {
             Err(_) => self.slim_parts = Some(None),
         }
         true
+    }
+
+    /// The compile at each of `at`, which [`PhaseMemo::with_parts`] would also give.
+    fn at_each<const N: usize>(&mut self, a: &PhaseArgs<'_>, rest: &AssetIR, at: [Binding; N]) -> [&Snapshot; N] {
+        let keys = at.each_ref().map(parts_key);
+        // a compile of the trial can come first, and it gives none of `at`
+        for (at, key) in at.into_iter().zip(&keys) {
+            while !self.parts.contains_key(key) {
+                self.take_parts(a, rest, at.clone());
+            }
+        }
+        keys.map(|k| &self.parts[&k])
     }
 
     /// Run `f` until it has each compile that it asks for.
@@ -1992,7 +1937,7 @@ fn part_plan(
         .map(|((channel, part), why)| LostMotion {
             channel: channel.to_string(),
             part: part.to_string(),
-            why,
+            why: why.into(),
         })
         .collect();
     Ok(plan)
@@ -2062,7 +2007,7 @@ fn span_errors(
     memo: &PhaseMemo,
     inside: impl Fn(usize, f64) -> Binding,
 ) -> Result<Vec<(f64, f64)>, Missing> {
-    let share = |k: usize| 0.25 + 0.5 * ((k as f64 + 1.0) * 0.618_033_988_749_895).fract();
+    let share = sample_share;
     let mids: Vec<Binding> = (0..at.len().max(1) - 1).map(|k| inside(k, share(k))).collect();
     let (ends, mids) = (memo.all_parts(at)?, memo.all_parts(&mids)?);
     let mut errors = vec![(0f64, 0f64); mids.len()];
@@ -2089,51 +2034,231 @@ fn span_errors(
 enum Between {
     /// More keys.
     Dense,
-    /// Two keys at each of these jumps.
+    /// Two keys at each of these jumps, and one key where the two moments are the same: a
+    /// corner of the motion ([`corner`]).
     Jumps(Vec<(Moment, Moment)>),
 }
 
+/// The length of the stretch that [`corner`] ends with, as a share of the clip. A motion
+/// that crosses its whole way in a tenth of the clip is 1e-4 of it away there, a tenth of a
+/// pixel.
+const CORNER: f64 = 1e-5;
+/// The rounds of [`corner`] at least. A curve shows itself after five of them, and in a long
+/// clip a span is not much longer than [`CORNER`].
+const CORNER_HALVES: f64 = 1024.0;
+
+/// The moment between `a` and `b` where the motion has a CORNER: the speed changes at once
+/// (`min(1, 3 * t)`), and the place does not. `None` where the motion is a curve.
+///
+/// `bend(a, m, b)` is the distance of the middle from the straight way. In a stretch of
+/// length `h` it falls as `h` at a corner, and as `h²` on a curve. The search goes to the
+/// half that bends most. The middle half is a candidate too, because a corner at an end of a
+/// stretch bends nothing. So at least one of the three has the corner in its inner half.
+fn corner(
+    a: Moment,
+    b: Moment,
+    bend: &mut dyn FnMut(Moment, Moment, Moment) -> f64,
+) -> Option<Moment> {
+    let at = |a: Moment, b: Moment, f: f64| Moment::at(a.u + (b.u - a.u) * f);
+    let (mut a, mut b) = (a, b);
+    let mut most: f64 = 0.0;
+    let end = CORNER.min((b.u - a.u) / CORNER_HALVES);
+    while b.u - a.u > end {
+        let [p, m, q] = [0.25, 0.5, 0.75].map(|f| at(a, b, f));
+        let three = [(bend(a, p, m), a, m), (bend(p, m, q), p, q), (bend(m, q, b), m, b)];
+        let (far, x, y) = three.into_iter().fold((-1.0, a, b), |x, y| if y.0 > x.0 { y } else { x });
+        let slope = far / (y.u - x.u);
+        most = most.max(slope);
+        if slope <= most / 32.0 {
+            return None;
+        }
+        (a, b) = (x, y);
+    }
+    Some(at(a, b, 0.5))
+}
+
+/// The spans of `line` that can hold a corner with more than the limit of
+/// [`part_motion::Extent::apart`] there. The sample of [`span_errors`] can miss it, because an
+/// even key can be near the corner.
+///
+/// The compiles that the bake has give the answer. Say that the way is straight on both sides
+/// of the corner. The way into the span misses its end by `l`, and the way out of it misses
+/// its start by `r`. Then the corner is at the share `r / (l + r)`, and it is `l * r / (l + r)`
+/// away from the straight way. The sample must be that far away too, for its place. On a curve
+/// it is at three quarters of that at most, so a curve costs no compile.
+fn bent_spans(
+    frames: &BTreeMap<String, part_motion::Trs>,
+    line: &[Moment],
+    is_jump: &dyn Fn(Moment, Moment) -> bool,
+    bind: &dyn Fn(Moment) -> Binding,
+    memo: &PhaseMemo,
+) -> Result<BTreeSet<usize>, Missing> {
+    let long = |k: usize| line[k + 1].u - line[k].u;
+    let mut at = Vec::new();
+    for k in 0..line.len() - 1 {
+        at.push(bind(line[k]));
+        let inside = Moment::at(line[k].u + long(k) * sample_share(k));
+        at.push(bind(if is_jump(line[k], line[k + 1]) { line[k] } else { inside }));
+    }
+    at.push(bind(line[line.len() - 1]));
+    let snaps = memo.all_parts(&at)?;
+    let mut spans = BTreeSet::new();
+    for (part, frame) in frames {
+        let maps: Vec<Mat4> = snaps.iter().map(|s| s.moved.get(part).cloned().unwrap_or(Mat4::IDENT)).collect();
+        let Ok(t) = part_motion::track(part, *frame, &maps) else { continue };
+        let far = part_motion::Extent::of(&t.poses);
+        let key = |k: usize| &t.poses[2 * k];
+        // The distance of the key `k` from the straight way between its neighbours, and the
+        // share of that way before it.
+        let miss = |k: usize| {
+            let inside = k > 0 && k + 1 < line.len() && !is_jump(line[k - 1], line[k]) && !is_jump(line[k], line[k + 1]);
+            inside.then(|| {
+                let w = long(k - 1) / (long(k - 1) + long(k));
+                (far.apart(&part_motion::mix(key(k - 1), key(k + 1), w), key(k)), w)
+            })
+        };
+        for k in 0..line.len() - 1 {
+            let (l, r) = (miss(k).map(|(d, w)| d / w), miss(k + 1).map(|(d, w)| d / (1.0 - w)));
+            let s = sample_share(k);
+            // the least distance of the sample when a corner of the span is over the limit
+            let least = match (l, r) {
+                (Some(l), Some(r)) if l * r > l + r => {
+                    let (peak, f) = (l * r / (l + r), r / (l + r));
+                    0.85 * peak * f64::min(s / f, (1.0 - s) / (1.0 - f))
+                }
+                // no key on one side: the place is not known
+                (Some(d), None) | (None, Some(d)) if d > 1.0 => s.min(1.0 - s),
+                _ => continue,
+            };
+            if far.apart(&part_motion::mix(key(k), key(k + 1), s), &t.poses[2 * k + 1]) >= least {
+                spans.insert(k);
+            }
+        }
+    }
+    Ok(spans)
+}
+
+/// The share of the span `k` where [`span_errors`] looks. It changes from span to span,
+/// because a whole number of turns can look still at one share.
+fn sample_share(k: usize) -> f64 {
+    0.25 + 0.5 * ((k as f64 + 1.0) * 0.618_033_988_749_895).fract()
+}
+
+/// The two sides of each jump of a clip, for the question whether two keys are one.
+struct JumpSet(HashSet<[(u64, bool); 2]>);
+
+impl JumpSet {
+    fn of(jumps: &[(Moment, Moment)]) -> JumpSet {
+        JumpSet(jumps.iter().map(|(a, b)| JumpSet::key(*a, *b)).collect())
+    }
+    fn key(a: Moment, b: Moment) -> [(u64, bool); 2] {
+        [a, b].map(|m| ((m.u + 0.0).to_bits(), m.before)) // -0 is 0
+    }
+    fn holds(&self, a: Moment, b: Moment) -> bool {
+        self.0.contains(&JumpSet::key(a, b))
+    }
+}
+
 /// Look between the keys `line` of a clip. A step of the geometry (`floor(4 * q)`) stays a
-/// step in a span of any length; a quick motion does not.
+/// step in a span of any length; a quick motion does not. With `corners`, a corner gets a key,
+/// and without them it asks for more keys, as a curve does.
+///
+/// A search for a corner asks for one compile after the other. Each of them goes to the memo
+/// alone, so the work is a pass over the keys and then a fixed number of compiles for each
+/// corner (AF-507).
 fn between_keys(
     frames: &BTreeMap<String, part_motion::Trs>,
     line: &[Moment],
     jumps: &[(Moment, Moment)],
     bind: &dyn Fn(Moment) -> Binding,
-    memo: &PhaseMemo,
-) -> Result<Between, Missing> {
-    let is_jump = |a: Moment, b: Moment| jumps.contains(&(a, b));
+    corners: bool,
+    (args, rest): (&PhaseArgs<'_>, &AssetIR),
+    memo: &mut PhaseMemo,
+) -> Between {
+    let jumps = JumpSet::of(jumps);
+    let is_jump = |a: Moment, b: Moment| jumps.holds(a, b);
     let at: Vec<Binding> = line.iter().map(|m| bind(*m)).collect();
     let inner = |a: Moment, b: Moment, f: f64| Moment::at(a.u + (b.u - a.u) * f);
-    let rough = rough_spans(frames, &at, memo, |k, f| {
-        // nothing is between the two sides of a jump
-        if is_jump(line[k], line[k + 1]) { at[k].clone() } else { bind(inner(line[k], line[k + 1], f)) }
-    })?;
+    let rough: BTreeSet<usize> = memo
+        .with_parts(args, rest, |memo| {
+            rough_spans(frames, &at, memo, |k, f| {
+                // nothing is between the two sides of a jump
+                if is_jump(line[k], line[k + 1]) { at[k].clone() } else { bind(inner(line[k], line[k + 1], f)) }
+            })
+        })
+        .into_iter()
+        .collect();
+    let gap = |memo: &mut PhaseMemo, a: Moment, b: Moment| {
+        let [x, y] = memo.at_each(args, rest, [bind(a), bind(b)]);
+        part_motion::gap(frames.keys(), x, y)
+    };
+    let corner_in = |memo: &mut PhaseMemo, k: usize| {
+        corner(line[k], line[k + 1], &mut |a, m, b| {
+            let [x, y, z] = memo.at_each(args, rest, [a, m, b].map(bind));
+            part_motion::bend(frames.keys(), x, y, z)
+        })
+    };
     let mut found = Vec::new();
-    for k in rough {
+    'spans: for &k in &rough {
         let (mut a, mut b) = (line[k], line[k + 1]);
         if is_jump(a, b) {
             continue;
         }
-        let gap = |a: Moment, b: Moment| -> Result<f64, Missing> {
-            let (x, y) = (memo.parts(bind(a))?, memo.parts(bind(b))?);
-            Ok(part_motion::gap(frames.keys(), x, y))
-        };
-        let whole = {
-            let m = inner(a, b, 0.5);
-            gap(a, m)?.max(gap(m, b)?).max(gap(a, b)?)
-        };
+        let m = inner(a, b, 0.5);
+        let whole = gap(memo, a, m).max(gap(memo, m, b)).max(gap(memo, a, b));
         while b.u - a.u > 1e-9 {
             let m = inner(a, b, 0.5);
-            let (x, y) = (gap(a, m)?, gap(m, b)?);
+            let (x, y) = (gap(memo, a, m), gap(memo, m, b));
             if x.max(y) < 1e-3 * whole {
-                return Ok(Between::Dense);
+                let at = if corners { corner_in(memo, k) } else { None };
+                let Some(at) = at else { return Between::Dense };
+                found.push((at, at));
+                continue 'spans;
             }
             if x > y { b = m } else { a = m }
         }
         found.push((a, b));
     }
-    Ok(Between::Jumps(found))
+    let bent = match corners {
+        true => memo.with_parts(args, rest, |memo| bent_spans(frames, line, &is_jump, bind, memo)),
+        false => BTreeSet::new(),
+    };
+    let bent: Vec<usize> =
+        bent.into_iter().filter(|k| !rough.contains(k) && !is_jump(line[*k], line[*k + 1])).collect();
+    if bent.is_empty() {
+        return Between::Jumps(found);
+    }
+    // the way of each part through the keys; a part that shears has none
+    let ways: Vec<(&String, part_motion::Way)> = memo.with_parts(args, rest, |memo| {
+        let snaps = memo.all_parts(&at)?;
+        let mut ways = Vec::new();
+        for (part, frame) in frames {
+            let maps: Vec<Mat4> = snaps.iter().map(|s| map_of(s, part)).collect();
+            ways.extend(part_motion::Way::of(*frame, &maps).ok().map(|w| (part, w)));
+        }
+        Ok(ways)
+    });
+    for k in bent {
+        let (a, b) = (line[k], line[k + 1]);
+        let Some(m) = corner_in(memo, k) else { continue };
+        let f = (m.u - a.u) / (b.u - a.u);
+        let snaps = memo.at_each(args, rest, [a, m, b].map(bind));
+        // how far the corner is from the straight way, for the part that is farthest
+        let off = |(part, way): &(&String, part_motion::Way)| {
+            let [x, y, z] = snaps.map(|s| map_of(s, part));
+            let ([x, y, z], far) = way.with([&x, &y, &z]).ok()?;
+            Some(far.apart(&part_motion::mix(&x, &z, f), &y))
+        };
+        if ways.iter().filter_map(off).fold(0.0, f64::max) > 1.0 {
+            found.push((m, m));
+        }
+    }
+    Between::Jumps(found)
+}
+
+/// The map of a part in a compile.
+fn map_of(s: &Snapshot, part: &str) -> Mat4 {
+    s.moved.get(part).cloned().unwrap_or(Mat4::IDENT)
 }
 
 /// A frame for each part that moves at one of `at` and has none in `frames`.
@@ -2747,17 +2872,18 @@ impl ClipSpan {
     }
 
     /// The advisory of a clip that is too long for its rate.
-    fn limited(&self, name: &str, rate: KeyRate) -> Option<Advisory> {
+    fn limited(&self, name: &str, rate: KeyRate, channels: &[&Channel]) -> Option<Advisory> {
         let KeyRate::PerSecond(r) = rate else { return None };
         (self.duration * r > MAX_KEYS as f64 + 1e-6).then(|| Advisory {
             code: "W-ANIM-KEYS".into(),
             channel: name.into(),
             message: format!(
                 "clip '{name}' of {} s would get {:.0} keys at {r} per second; it has the \
-                 limit of {MAX_KEYS}, {:.1} per second",
+                 limit of {MAX_KEYS}, {:.1} per second{}",
                 self.duration,
                 self.duration * r,
-                MAX_KEYS as f64 / self.duration
+                MAX_KEYS as f64 / self.duration,
+                clocks_meet(channels, self.duration)
             ),
         })
     }
@@ -3173,7 +3299,7 @@ pub fn bake_clips_shared(
         both.extend(lost.into_iter().map(|p| LostMotion {
             channel: clip.name.clone(),
             part: p.part,
-            why: TWO_CLIPS,
+            why: TWO_CLIPS.into(),
         }));
     }
     clips[0].lost.extend(both);
@@ -3308,7 +3434,7 @@ fn fit_shapes(
         let tracks = match found {
             Ok(tracks) => tracks.unwrap_or_default(),
             Err(why) => {
-                clips[0].lost.push(LostMotion { channel, part: part.clone(), why });
+                clips[0].lost.push(LostMotion { channel, part: part.clone(), why: why.into() });
                 continue;
             }
         };
@@ -3902,6 +4028,62 @@ fn corners(timed: &[&Channel]) -> Vec<f64> {
     out
 }
 
+/// Do the channels that move a part turn back, or start again, at more moments than a clip has
+/// keys? Then no clip of this length shows them, and a search for each moment is lost work
+/// (AF-507).
+fn turns_over_limit(timed: &[&Channel], t: Option<f64>, once: bool) -> bool {
+    let steps = |c: &&&Channel| -> i64 {
+        let twice = if c.meta.mode.as_deref() == Some("pingpong") { 2 } else { 1 };
+        let moves = c.carries && !plays_once(c) && (twice == 2 || rigmath::restarts(&c.meta));
+        if moves { (clip_cycles(c, t, once) * f64::from(twice)).ceil() as i64 } else { 0 }
+    };
+    let counts: Vec<i64> = timed.iter().map(|c| steps(&c)).collect();
+    let most = MAX_KEYS as i64;
+    if counts.iter().any(|n| *n > most) || counts.iter().sum::<i64>() <= most {
+        return counts.iter().any(|n| *n > most);
+    }
+    // two channels can turn at one moment
+    let mut at: Vec<f64> = counts.iter().flat_map(|n| (0..*n).map(|k| k as f64 / *n as f64)).collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    at.len() > MAX_KEYS
+}
+
+/// The cause of a long clip, for a message: the periods that meet again only at its end, and
+/// near ones that meet sooner. Empty where the length is not from two periods.
+fn clocks_meet(timed: &[&Channel], duration: f64) -> String {
+    let mut periods: Vec<(&str, f64)> = Vec::new();
+    for c in timed {
+        let p = c.period.unwrap_or(0.0);
+        if p > 0.0 && !periods.iter().any(|q| q.1 == p) {
+            periods.push((&c.name, p));
+        }
+    }
+    let longest = periods.iter().fold(0.0, |m: f64, p| m.max(p.1));
+    if periods.len() < 2 || duration < 2.0 * longest {
+        return String::new();
+    }
+    let round = |x: f64| (x * 1000.0).round() / 1000.0;
+    let list = |ps: &[f64]| {
+        let ps: Vec<String> = ps.iter().take(4).map(|p| format!("{} s", round(*p))).collect();
+        match &ps[..] {
+            [a, b] => format!("{a} and {b}"),
+            _ => ps.join(", ") + if periods.len() > 4 { ", …" } else { "" },
+        }
+    };
+    let own: Vec<f64> = periods.iter().map(|p| p.1).collect();
+    let mut out = format!(". The periods {} meet again only after {} s", list(&own), round(duration));
+    let near = [0.1, 0.5].into_iter().find_map(|step| {
+        let near: Vec<f64> = own.iter().map(|p| round((p / step).round() * step)).collect();
+        let t = rigmath::loop_timebase(&near)?;
+        (near.iter().all(|p| *p > 0.0) && t <= 0.25 * duration && t <= 30.0 * longest).then_some((near, t))
+    });
+    if let Some((near, t)) = near {
+        out += &format!("; {} meet after {} s", list(&near), round(t));
+    }
+    out
+}
+
 /// The moments of a clip: its `n` even keys, the key that closes the loop, and the two
 /// keys of each jump. The times are in seconds. The key before a jump is one f32 step
 /// before the key after it, because a glTF file holds its times as f32.
@@ -3912,9 +4094,10 @@ fn timeline(n: usize, duration: f64, jumps: &[(Moment, Moment)]) -> (Vec<Moment>
     line.sort_by(|a, b| a.u.total_cmp(&b.u).then(b.before.cmp(&a.before)));
     line.dedup();
     let mut times: Vec<f64> = line.iter().map(|m| m.u * duration).collect();
+    let sides = JumpSet::of(jumps);
     for k in (0..line.len() - 1).rev() {
         let next = times[k + 1] as f32;
-        let last = jumps.iter().any(|(a, b)| *a == line[k] && *b == line[k + 1]);
+        let last = sides.holds(line[k], line[k + 1]);
         if last || times[k] as f32 >= next {
             times[k] = next.next_down() as f64;
         }
@@ -3963,6 +4146,7 @@ fn bake_from_ctx(
     let mut jumps: Vec<(Moment, Moment)>;
     let mut quick = false;
     let corners = corners(&timed);
+    let over = matches!(keys, KeyRate::PerSecond(_)) && turns_over_limit(&timed, t, once);
     loop {
         // the two sides of a corner are one key
         jumps = corners.iter().map(|u| (Moment::at(*u), Moment::at(*u))).collect();
@@ -3979,14 +4163,19 @@ fn bake_from_ctx(
                 }
             }
         }
+        if over {
+            quick = true;
+            break;
+        }
         if timed.iter().any(|c| c.carries) {
             let bind = |m: Moment| part_bindings(&timed, t, once, &[m]).remove(0);
             // A new jump gives new spans, and each can hold another one.
             let mut dense = false;
+            // `--keys` gives the count, and no corner adds to it
+            let corners = !matches!(keys, KeyRate::Count(_));
             for _ in 0..MOST_ROUNDS {
                 let line = timeline(n, duration, &jumps).0;
-                let seen = memo
-                    .with_parts(args, ir, |m| between_keys(frames, &line, &jumps, &bind, m));
+                let seen = between_keys(frames, &line, &jumps, &bind, corners, (args, ir), memo);
                 match seen {
                     Between::Dense => dense = true,
                     Between::Jumps(new) => {
@@ -4005,9 +4194,10 @@ fn bake_from_ctx(
             let line = timeline(n, duration, &jumps).0;
             let at = part_bindings(&timed, t, once, &line);
             let (moved, _) = memo.with_parts(args, ir, |m| part_tracks(frames, &at, m));
+            let sides = JumpSet::of(&jumps);
             for p in &moved {
                 for (k, w) in p.poses.windows(2).enumerate() {
-                    if !jumps.iter().any(|(a, b)| *a == line[k] && *b == line[k + 1]) {
+                    if !sides.holds(line[k], line[k + 1]) {
                         turn = turn.max(part_motion::turn(&w[0], &w[1]));
                     }
                 }
@@ -4038,19 +4228,20 @@ fn bake_from_ctx(
             }
             // The plan reports a part that shears at its keys.
             Err(why) if !lost.iter().any(|l| l.part == part) => {
-                lost.push(LostMotion { channel: channel.clone(), part, why });
+                lost.push(LostMotion { channel: channel.clone(), part, why: why.into() });
             }
             Err(_) => {}
         }
     }
     if quick {
-        lost.push(LostMotion { channel, part: String::new(), why: part_motion::QUICK });
+        let why = format!("{}{}", part_motion::QUICK, clocks_meet(&timed, duration));
+        lost.push(LostMotion { channel, part: String::new(), why: why.into() });
     }
     let (parts, more_lost) = memo.with_parts(args, ir, |m| part_tracks(frames, &at, m));
     for (part, why) in more_lost {
         if !lost.iter().any(|l| l.part == part) {
             let channel = at[0].iter().map(|b| b.0.as_str()).collect::<Vec<_>>().join(", ");
-            lost.push(LostMotion { channel, part, why });
+            lost.push(LostMotion { channel, part, why: why.into() });
         }
     }
 
@@ -4211,7 +4402,7 @@ fn bake_from_ctx(
         material: material.clone(),
         geom: geom.clone(),
         lost,
-        limited: if timed.is_empty() { None } else { span.limited(name, keys) },
+        limited: if timed.is_empty() { None } else { span.limited(name, keys, &timed) },
     })
 }
 
@@ -4293,7 +4484,7 @@ fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
             Some([c(0)?, c(1)?, c(2)?])
         });
         out.insert(
-            crate::finish::mat_identity(m),
+            crate::ir::mat_identity(m),
             MaterialSample { emission, strength: f("emission_strength"), flow: f("flow") },
         );
     };

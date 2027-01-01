@@ -59,7 +59,7 @@ fn advisory(code: &str, lets: &str, part: &str) -> Option<String> {
     let StmtKind::Shape { body, .. } = &prog[0].kind else { panic!("a shape") };
     let ir = compile_static("t", body, &src, None, &BTreeMap::new(), &prog).unwrap();
     let out = review(&ir, body, Tier::Standard, &[], None, Options::default());
-    out.advisories.into_iter().find(|a| a.code == code).map(|a| a.msg)
+    out.advisories.into_iter().find(|a| a.code.starts_with(code)).map(|a| a.msg)
 }
 
 /// `W-CUT-MISS`: two cuts in a chain whose edges meet, and two whose edges do not (AF-219).
@@ -95,7 +95,7 @@ fn a_cut_that_is_built_narrower_speaks() {
         (handle, "bevel(0.01)", None, false), // the cut passes the facet (AF-310)
         (notch, "bevel(0.01)", None, false),
         (pipes, "round(0.01)", None, false), // the outline of a whole wall moves (AF-312)
-        (pipes, "round(0.09)", Some("0.04986"), false), // the small pipe has a radius of 0.05
+        (pipes, "round(0.09)", Some("0.04989"), false), // the small pipe has a radius of 0.05
     ] {
         let msg = advisory("W-CUT-NARROW", &format!("let s = {solid}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), built.is_some(), "{solid} {cut}: {msg:?}");
@@ -107,39 +107,39 @@ fn a_cut_that_is_built_narrower_speaks() {
     }
 }
 
-/// `W-CUT-WIDE` on a face with one outline (AF-312). The corner of the bar is 0.0009 from the
-/// end of a facet of the hub, and that facet goes on above and below the bar. A cut of all the
-/// edges moves the outline of the whole hub. A cut of the edges along Z alone ends at edges that
-/// stay sharp, and there the outline of each facet moves.
+/// A selected cut that ends at an edge that stays sharp has its whole width (AF-482). The corner of
+/// the bar is 0.0009 from the end of a facet of the hub. `W-CUT-WIDE` stays where the new outline
+/// has no answer: there the wall of the ball goes round the end of a face of the block.
 #[test]
 fn a_cut_that_folds_a_face_speaks() {
     let bar = |h: &str, cut: &str| {
-        advisory("W-CUT-WIDE", &format!("let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))"), cut)
+        advisory("W-CUT-", &format!("let s = cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0)))"), cut)
     };
-    let msg = bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.01)").expect("the cut folds the hub");
-    assert!(msg.contains("corner at (0.0968, ") && msg.contains("room for 0.000899"), "{msg}");
-    assert!(bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.00091)").is_some());
+    for w in ["0.01", "0.02", "0.00091"] {
+        assert_eq!(bar("0.12", &format!("s |> round(edges(s, direction: (0, 0, 1)), radius: {w})")), None);
+    }
     assert_eq!(bar("0.12", "s |> round(0.01)"), None);
-    // the two repairs of the message, and a bar that is as high as its hub
-    assert_eq!(bar("0.12", "s |> round(edges(s, direction: (0, 0, 1)), radius: 0.00089)"), None);
     assert_eq!(bar("0.2", "s |> round(0.01)"), None);
-    let each = "(cyl(0.1, 0.2) |> round(0.01)) ∪ (cube((0.3, 0.05, 0.12)) |> round(0.01) |> move((0.15, 0, 0)))";
-    assert_eq!(bar("0.12", each), None);
+    let ball = "let s = cube((0.0742, 0.0722, 0.0513)) ∪ (sphere(0.0732) |> move((0.0125, -0.0572, 0.0299)))";
+    let msg = advisory("W-CUT-WIDE", ball, "s |> bevel(0.0102)").expect("the cut folds a face");
+    assert!(msg.contains("corner at (-0.0371, -0.0361, -0.0192)") && msg.contains("room for 0.0004499"), "{msg}");
 }
 
-/// `W-CUT-WIDE` and the width that it names (AF-216).
+/// A cut that is wider than the wall beside a hole gets the width that fits, with a selector
+/// (AF-216) and without one.
 #[test]
 fn a_cut_that_goes_through_a_hole_speaks() {
     let hole = "cube((0.34, 0.44, 0.34)) ∖ (cube((0.1, 0.1, 3)) |> rotz(pi / 4))";
     for (cut, fits) in [
-        ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.16)", Some("0.1492")),
-        ("round(edges(self, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", Some("0.1492")),
-        ("bevel(edges(self, direction: (1, 0, 0)), radius: 0.149)", None),
-        ("bevel(0.05)", Some("0.0411")), // the hole has a bevel too
+        ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.16)", Some("built 0.1492")),
+        ("round(edges(s, direction: (1, 0, 0)), radius: 0.16) |> rotx(1)", Some("built 0.1492")),
+        ("bevel(edges(s, direction: (1, 0, 0)), radius: 0.149)", None),
+        ("bevel(0.05)", Some("built 0.0411")), // the hole has a bevel too
         ("bevel(0.04)", None),
     ] {
-        let msg = advisory("W-CUT-WIDE", &format!("let s = {hole}"), &format!("s |> {}", cut.replace("self", "s")));
+        let msg = advisory("W-CUT-", &format!("let s = {hole}"), &format!("s |> {cut}"));
         assert_eq!(msg.is_some(), fits.is_some(), "{cut}: {msg:?}");
-        assert!(fits.is_none_or(|f| msg.as_ref().unwrap().contains(f)), "{cut}: {msg:?}");
+        let has = |m: &String| m.contains(fits.unwrap()) && m.contains("has no room for more");
+        assert!(msg.as_ref().is_none_or(has), "{cut}: {msg:?}");
     }
 }

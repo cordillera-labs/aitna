@@ -1756,16 +1756,38 @@ asset = shape {
   part row = linear(count: 5, spread: (0..1, 0.3..0.3)) on pad of { cube(0.02) }
 }
 """)
-# Boundary: a 2-tuple `offset:`/`gap:`/`spread:` on a CHARTED linear IS the
-# range spelling (`lo..hi` evaluates to the same plain 2-tuple) and stays
-# valid, now correctly honoured as an absolute fill (was previously
-# mis-truncated to just `lo` — see test_eval.py for the frame-position pin).
-POS["charted_linear_2tuple_is_a_range"] = """
+# Boundary: a range on a charted linear is a band to fill.
+POS["charted_linear_takes_a_range"] = """
 asset = shape {
   let pad: Surface = disc(0.5)
   part row = linear(count: 3, spread: 0.1..0.9) on pad of { cube(0.02) }
 }
 """
+# AF-499: a vector is no range. Both are a pair of numbers in a build, so the sort refuses it,
+# also through a `let` and through a `fn`.
+_ROW = "asset = shape {\n  let pad: Surface = quad(4, 1)\n%s\n}\n"
+for _n, _code, _body in [
+    ("a row with a vector for its step", "E-ARG", "part r = linear(count: 3, gap: (1, 0)) on pad of { cube(0.02) }"),
+    ("a row with a vector for its band", "E-ARG", "part r = linear(count: 3, spread: (0.1, 0.9)) on pad of { cube(0.02) }"),
+    ("a row with the vector of a let", "E-ARG", "let g = (1, 0)\n  part r = linear(count: 3, offset: g) on pad of { cube(0.02) }"),
+    ("a row with the vector of a fn", "E-ARG",
+     "fn row(g: Vec2) = linear(count: 3, gap: g) on pad of { cube(0.02) }\n  part r = row((1, 0))"),
+    ("a row with two spacings", "E-ARG", "part r = linear(count: 3, gap: 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a step with no name beside a spacing", "E-ARG", "part r = linear(3, 1, spread: 0.2) on pad of { cube(0.02) }"),
+    ("a row with a ratio for its step", "E-SORT", "part r = linear(count: 3, gap: 10%) on pad of { cube(0.02) }"),
+    ("a grid with one band", "E-ARG", "part r = grid(rows: 2, cols: 3, spread: 0.1..0.9) on pad of { cube(0.02) }"),
+    ("a grid with a vector for a band", "E-ARG",
+     "part r = grid(rows: 2, cols: 3, spread: ((0.1, 0.9), 0.2)) on pad of { cube(0.02) }"),
+    ("a band in free space", "E-ARG", "part r = grid(rows: 2, cols: 3, gap: 1..5) of { cube(0.02) }"),
+    ("a step with no name on a cone", "E-CAP", "part r = linear(3, 0.1) on (conical on cone(1, 0.5, 2)) of { cube(0.02) }"),
+]:
+    NEG[f"{_code} {_n}"] = (_code, _ROW % f"  {_body}")
+POS["the_steps_and_the_bands_of_a_row"] = _ROW % """  let band = 1..3
+  part a = linear(count: 3, gap: 1) on pad of { cube(0.02) }
+  part b = linear(count: 3, gap: band) on pad of { cube(0.02) }
+  part c = linear(3, 1) on pad of { cube(0.02) }
+  part d = grid(rows: 2, cols: 3, gap: (1, 0.2)) on pad of { cube(0.02) }
+  part e = grid(rows: 2, cols: 3, gap: (band, 0.2)) on pad of { cube(0.02) }"""
 
 # `inset` frames a 2-D rect (w, h) on the mounted face — same family, `size:`
 # has no third axis either.
@@ -2453,6 +2475,20 @@ thing = shape {
 }
 """)
 
+NEG["E-PARSE a rangeset names no joint of an instance"] = ("E-PARSE", """
+s = shape {
+  part a = cube(1)
+  rangeset q = [a.j]
+}
+""")
+for _w in ("poses", "motion", "mode", "moveset"):
+    NEG[f"E-PARSE `{_w}` in the place of `rangeset`"] = ("E-PARSE", f"""
+s = shape {{
+  part a = cube(1)
+  joint j = slide a to: (segment((0, 0, 0), (1, 0, 0))) -> d: ratio in 0..1 rest: 0
+  {_w} q = [j]
+}}
+""")
 NEG["E-PARSE a clip has an `=`"] = ("E-PARSE", """
 thing = shape {
   part jib = box(0.02, 0.3, 0.02)
@@ -4893,6 +4929,20 @@ t = shape {
 }
 """)
 
+NO_IMPROVE["a rangeset says which joints move together → no I-COUPLE"] = ("I-COUPLE", """
+gripper = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  part fl = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part fr = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rl = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rr = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint jl = slide fl to:rl -> s: ratio in 0..1 rest: 0
+  joint jr = slide fr to:rr -> s: ratio in 0..1 rest: 0
+  rangeset one = [jl]
+  rangeset two = [jr]
+}
+""")
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
   param grip: ratio in 0..1 = 0
@@ -5721,6 +5771,42 @@ s = shape {
   attach b to: t
 }
 """)
+NEG["E-PORT-MISSING a surface on a part of an instance is no place"] = ("E-PORT-MISSING", """
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  part b = cube(0.2)
+  attach b to: (side @ center)
+}
+""")
+NEG["E-PORT-MISSING a mark on a face of a part of an instance"] = ("E-PORT-MISSING", """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  surface spot = disc(0.1) on side @ (0.5, 0.5)
+  finish spot with: red
+}
+""")
+POS["finish of a name for a face of a part of an instance"] = """
+red = material(base_colour: (1, 0, 0))
+unit = shape { part body = cube(1) }
+s = shape {
+  part one = unit()
+  surface side = planar(normal: (0, 1, 0)) on one.body
+  let top = planar(normal: (0, 0, 1)) on one.body
+  let up = top
+  let front = faces(one.body, normal: (1, 0, 0))
+  let whole = one.body
+  surface back = planar(normal: (0, -1, 0)) on whole
+  finish back with: red
+  finish side with: red
+  finish up with: red
+  finish front with: red
+}
+"""
 NEG["E-PORT-MISSING finish of a let that holds nothing"] = ("E-PORT-MISSING", """
 red = material(base_colour: (1, 0, 0))
 unit = shape { part body = cube(1) }
@@ -7151,6 +7237,12 @@ d = shape {
   finish b with: texture(pattern: wave, phase: texture(pattern: noise, colours: [(1, 0, 0), (0, 0, 1)]))
 }
 """)
+NEG["E-ARG annulus with the radii in the wrong order (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
+""")
+NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
+washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
+""")
 NEG["E-ARG frame of an image"] = ("E-ARG", """
 d = shape {
   part b = cube(1)
@@ -8348,10 +8440,10 @@ h = shape {
                          bool(imp) and "E-SHADOW-HEAD" in imp[0].msg,
                          [(x.code, x.msg[:70]) for x in r.diagnostics]))
         rs_src = open(os.path.join(os.path.dirname(__file__), "..", "rust", "aitna-core",
-                                   "src", "sem.rs")).read()
+                                   "src", "vocab.rs")).read()
         blk = rs_src[rs_src.index("pub(crate) const OPERATOR_HEADS"):]
         rs_heads = _re_sh.findall(r'"([^"]+)"', blk[:blk.index("];")])
-        _sh2.append(("sem.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
+        _sh2.append(("vocab.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
                      set(rs_heads) == set(_vocab_sh.OPERATOR_HEADS) and rs_heads == sorted(rs_heads),
                      sorted(set(rs_heads) ^ set(_vocab_sh.OPERATOR_HEADS))))
         anim = ("s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"

@@ -15,7 +15,7 @@ use super::{
     Solid, OVERLAP_EPS_FLOOR, OVERLAP_EPS_REL,
 };
 use crate::ast::Stmt;
-use crate::detail::{Detail, Quality};
+use crate::detail::{Detail, Level};
 use crate::exact2d::PlaneKey;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
@@ -249,6 +249,9 @@ pub struct Plain {
     store: Shapes,
 }
 
+/// How a part looks, with its points and its triangles.
+type Local = (Look, Vec<Vec3>, Vec<[u32; 3]>);
+
 /// Move the mesh of the part `id` to its place in the model at rest.
 type Place<'a> = &'a dyn Fn(&str, Mesh) -> Mesh;
 
@@ -264,8 +267,8 @@ fn with_place<R>(ir: &AssetIR, f: impl FnOnce(Place<'_>) -> R) -> R {
 
 impl Plain {
     /// `None` at `standard`, and for a model with no size.
-    pub fn of(ir: &AssetIR, quality: Quality) -> Option<Plain> {
-        if quality == Quality::Standard {
+    pub fn of(ir: &AssetIR, quality: Level) -> Option<Plain> {
+        if quality == Level::Standard {
             return None;
         }
         let _t = crate::timings::span_labelled(crate::timings::Stage::Realize, || "standard".into());
@@ -284,6 +287,18 @@ impl Plain {
             let mesh = made.ok()??.mesh;
             Some((look(&mesh, cut), mesh.pos, mesh.tris))
         });
+        Plain::placed(ir, quality, looks, store)
+    }
+
+    /// [`Plain::of`] from the parts at `standard` that the caller has, one for each part of `ir`, in
+    /// its own frame.
+    pub fn of_meshes(ir: &AssetIR, quality: Level, made: &[Option<(&Mesh, Cut)>]) -> Option<Plain> {
+        let bare = |(m, cut): (&Mesh, Cut)| (look(m, cut), m.pos.clone(), m.tris.clone());
+        let looks = made.iter().map(|m| m.map(bare)).collect();
+        Plain::placed(ir, quality, looks, Shapes::default())
+    }
+
+    fn placed(ir: &AssetIR, quality: Level, looks: Vec<Option<Local>>, store: Shapes) -> Option<Plain> {
         let parts: Vec<_> = with_place(ir, |place| {
             let mut out = Vec::with_capacity(ir.parts.len());
             for (p, made) in ir.parts.iter().zip(looks) {

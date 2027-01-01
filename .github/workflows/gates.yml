@@ -13,9 +13,13 @@ on:
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'grammar_freeze/**'
       - 'rust/**'
       - 'tools/**'
+      - 'docs/language/together/**'   # their programs are in the fixed set
+      - 'giwri.toml'
       - '.github/workflows/gates.yml'
   workflow_dispatch:
 
@@ -120,8 +124,7 @@ jobs:
           restore-keys: giwri-python-gate-
       - name: The Python gate
         if: always()
-        run: >-
-          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+        run: python3 tools/ci/python_gate.py
 
   core:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -149,8 +152,8 @@ jobs:
         # runs the test files together: `cargo test` runs one after the other, and a few
         # of them are one long test. It has no doc tests.
         run: |
-          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core
-          cargo test --profile ci --locked --doc -p aitna-core
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-core -p aitna-measure
+          cargo test --profile ci --locked --doc -p aitna-core -p aitna-measure
       - name: Clippy
         if: always()
         working-directory: rust

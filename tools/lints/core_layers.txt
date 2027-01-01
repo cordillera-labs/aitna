@@ -1,0 +1,49 @@
+# RULE: a module of `aitna-core` uses only modules of its own layer or of a layer above it in this list, and no modules use
+# each other in a circle. `rust/aitna-core/tests/module_edges.rs` holds it.
+#
+# WHY: a module in no circle can be read, tested and built with the modules that it uses, and no others.
+#
+# To repair an entry, move the item that the path needs into a module that both can use, and delete the line. An entry that
+# is not needed any more is an error. A new entry needs a reason that says what must move.
+
+layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
+layer syntax: ast checker depth easing level lexer outline parser probe signatures signcall suppress units vocab
+layer numbers: exactnum mat4 tape wire6
+layer form: curve detail exact2d geo geom pathmath rigmath shape_motion
+layer mesh: bevel bridge csg csg_store mass mesh region sdf select shade solidify
+layer surface: chart edges hull loft outline2 relief seat
+layer language: anim compile dof_range dof_reach eval fn_defaults fn_memo instance_records ir modules param_domain part_motion picks relations seat_tangent seeds sem symmetry texdecode
+layer picture: atlas decal finish pieces profile raster_budget realize shader texbake texeval texture_sizes
+layer tools: edit ide link measure review rewrite synthesize
+
+# ---- a module uses a layer that builds on it
+anim -> realize            # `realize_part`: the bake of a clip makes the mesh of a part that changes its shape
+anim -> review             # `rail_scale_advisories`: the advisory on a rail belongs to the review, and the bake asks for it
+csg -> hull                # `convex_hull` of points: it belongs in the layer `mesh`
+edges -> realize           # `realize_in`: an edge selector makes the mesh of its operand
+geom -> loft               # the bounds of a rounded section: they belong in the layer `form`
+select -> realize          # `realize_in`: a face selector makes the mesh of its operand
+
+# ---- the modules of one layer that close a circle
+atlas -> texbake           # the kernels of the patterns and the raster type: the atlas samples them for each texel
+chart -> loft              # the section of a rounded loft: `chart` reads its corners
+csg -> csg_store           # the store of results keeps the operands, and the boolean asks it
+exactnum -> tape           # an operation on a traced number writes on the tape
+geo -> curve               # `sample_pieces`: a node of the geometry gives its points
+mesh -> shade              # `NormalField`: a mesh carries the rule of its normals
+outline2 -> relief         # `P2` and the readers of a flat shape: they belong in `exact2d`
+compile -> anim            # the compile reads the clocks and the clips of a shape
+compile -> dof_range       # the range of a joint formula
+compile -> eval            # the main call: the compile evaluates the body of a shape
+compile -> param_domain    # the domain of a param is checked in the compile
+eval -> anim               # `Clock`: the evaluator collects the clocks of the instances
+fn_memo -> eval            # `Val` and `FnDecl`: the memo keeps values, so they need a module of their own
+ir -> anim                 # `Clock` and `RawAnim`: the wire holds them
+modules -> picks           # `FilePicks`: the picks of an imported file
+picks -> compile           # `Params` and the value of an option: they belong in `param_domain` or below
+picks -> fn_defaults       # a pick in the default of a `fn` param
+picks -> sem               # `peel_transforms` and the readers of a finish: tree readers, they belong in `ast`
+sem -> param_domain        # the text and the faults of a domain
+sem -> relations           # the checker calls its own rules; `relations` reads helpers of `sem`
+sem -> seat_tangent        # as `relations`
+sem -> symmetry            # as `relations`

@@ -102,7 +102,7 @@ async function load(compiled) {
   return mod;
 }
 
-function realize(mod, { source, path, params, overlays, target, keys, size, quality, merge }) {
+function realize(mod, { source, path, params, overlays, target, keys, sizes, geometry, textures, merge }) {
   const out = mod.realize_glb_with_overlays(
     source,
     path,
@@ -111,8 +111,9 @@ function realize(mod, { source, path, params, overlays, target, keys, size, qual
     undefined,             // clips_json — the IDE builds the whole-asset loop
     target || "generic",
     keys ? JSON.stringify(keys) : undefined,
-    size || undefined,     // texture_size — none is the automatic size of the target
-    quality,               // the mesh: "low", "standard" or "high"; none is "standard"
+    sizes && JSON.stringify(sizes), // {size, sizes: {walnut: 2048}, max}; none is automatic
+    geometry,              // the detail of the mesh: "low", "standard" or "high"; none is "standard"
+    textures,              // the detail of the textures, in the same words
     merge,                 // the draws: "parts", "all" or "none"; undefined adds no merge to the review
   );
   return realizeReply(out);

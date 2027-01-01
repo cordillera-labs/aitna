@@ -21,10 +21,15 @@
 //! direction can differ, and every corpus consumer sweeps a `disc` profile,
 //! whose tube is invariant under both.
 
+use crate::chart::{as_mat4, geo_path_pieces, geom_param, peel_xf, surface_chart};
+use crate::curve;
+use crate::geo::{Geo, Piece};
 use crate::mat4::{DirLaw, Mat4, Vec3};
-use crate::geo::Geo;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
+use crate::pathmath::neumaier_sum;
 use crate::region::{self, Regions};
+use crate::vecnorm::dist3;
+use serde_json::Value;
 use std::collections::HashMap;
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
@@ -133,6 +138,11 @@ fn outer_face(host: &Geo, nrm: Vec3, r: &Regions, mat: &Mat4) -> Vec<usize> {
 const NO_FACE: &str = "E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each \
      flat face whose normal is within 15° of `n`. A curved wall has no single normal, so \
      `normal:` does not take it";
+
+/// `realize.py::NO_EDGE`.
+const NO_EDGE: &str = "E-ARG: `edges(s)` names no edge: this solid is smooth all round, as a sphere is. The \
+     lines between the facets of its mesh are not edges of the shape. For a wire frame, \
+     sweep along a curve that you write, for example `circle(1)`";
 
 /// `realize.py::_selected_faces` — the regions a `SurfaceSel(planar)` or a
 /// `Faces` selector names, on the solid `m` that `mat` poses. A `Faces` selector takes a
@@ -283,31 +293,39 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
     let Some(m) = crate::realize::realize_in(child, mat)? else {
         return Ok(Vec::new());
     };
+    // a needle on a seam would break the seam into parts
+    let m = if m.field.patches.is_empty() { m } else { crate::bevel::flip_needles(&m).unwrap_or(m) };
     let r = region::merge(&m);
     let all = all_face_edges(&r);
     let mut pass: Vec<bool> =
         all.iter().map(|(k, regs)| edge_passes(&r, k.0, k.1, regs, by, vecv)).collect();
-    if by != "all" {
-        whole_edges(&m, &r, &all, &mut pass);
+    if whole_edges(&m, &r, &all, &mut pass) == 0 && !all.is_empty() {
+        return Err(NO_EDGE.into());
     }
     let kept = all.iter().zip(pass).filter(|(_, p)| *p);
     Ok(kept.map(|((k, _), _)| (r.pos[k.0 as usize], r.pos[k.1 as usize])).collect())
 }
 
+/// Take away each line between two facets of one smooth surface: it is no edge of the shape
+/// (AF-490). Return the number of the edges that are left, before the filter.
+///
 /// A filter takes an edge of the SHAPE whole or not at all (AF-393). A round rim is one edge,
 /// and the mesh holds it as many short segments. A few of them run along any direction in the
 /// plane of the rim, and that says nothing about the rim. So a segment passes when each
-/// segment of its edge passes. The seam between two facets of one smooth surface is no edge
-/// of the shape, and it does not pass.
+/// segment of its edge passes.
 ///
 /// Two segments that meet are one edge when the exact tangent goes on through the point: the
 /// tangent is the cross product of the exact normals of the two faces ([`crate::shade`]). A
 /// solid with no curved surface has no recorded normal, and each of its segments is an edge.
 /// The Python twin is `realize.py::_whole_edges`.
-fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut [bool]) {
+fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut [bool]) -> usize {
     if m.field.patches.is_empty() {
-        return;
+        return all.len();
     }
+    let exact = crate::shade::Reader::new(&m.field, crate::shade::scale_of(&m.pos));
+    let outline: Vec<Vec<Vec3>> =
+        r.regions.iter().map(|g| g.loops.iter().flatten().map(|v| r.pos[*v as usize]).collect()).collect();
+    let mut left = all.len();
     let normals = crate::shade::corner_normals(m);
     // edge -> the normals of its faces at its two ends
     let mut faces: HashMap<(u32, u32), Vec<[Vec3; 2]>> = HashMap::new();
@@ -320,14 +338,21 @@ fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut
     }
     // vertex -> its segments, each with the tangent that points away from the vertex
     let mut at: HashMap<u32, Vec<(usize, Vec3)>> = HashMap::new();
-    for (i, (k, _)) in all.iter().enumerate() {
+    for (i, (k, regs)) in all.iter().enumerate() {
+        if let [a, b] = regs[..] {
+            let face = |g: u32| (r.regions[g as usize].normal, &outline[g as usize][..]);
+            let turn = dot(face(a).0, face(b).0);
+            if turn >= libm::cos(crate::bevel::ANGLE_LIMIT)
+                && exact.one_wall([k.0, k.1].map(|v| r.pos[v as usize]), face(a), face(b))
+            {
+                pass[i] = false;
+                left -= 1;
+                continue;
+            }
+        }
         let chord = unit(sub(r.pos[k.1 as usize], r.pos[k.0 as usize]));
         let [f, g] = faces[k][..] else { continue }; // the rim of an open surface
         let t = [0, 1].map(|e| crate::shade::cross(f[e], g[e]));
-        if t.iter().all(|t| norm(*t) < crate::shade::SMOOTH_SIN) {
-            pass[i] = false; // a seam
-            continue;
-        }
         for (e, v) in [(0, k.0), (1, k.1)] {
             let out = if e == 0 { chord } else { chord.map(|c| -c) };
             let d = if norm(t[e]) < crate::shade::SMOOTH_SIN { out } else { unit(t[e]) };
@@ -360,6 +385,7 @@ fn whole_edges(m: &Mesh, r: &Regions, all: &[((u32, u32), Vec<u32>)], pass: &mut
     for (i, p) in pass.iter_mut().enumerate() {
         *p = whole[root(&mut edge, i)];
     }
+    left
 }
 
 /// Join segments that share an endpoint into maximal polylines and loops — the
@@ -601,6 +627,124 @@ pub fn selector_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, Strin
 /// `Bridge`.
 pub fn face_edge_count(m: &Mesh) -> usize {
     all_face_edges(&region::merge(m)).len()
+}
+
+const LENGTH_NO_EDGE: &str = "E-CAP: `length` found no edge: the two faces do not meet";
+const LENGTH_UNKNOWN: &str =
+    "E-CAP: `length` knows the edges of a box, and the rims of a `cyl` or a `cone`. This edge is another one, so \
+     its length is not known before the solid is built. Bind the path that makes the edge, `let rim: Path = …`, \
+     and use it for the solid and for `length(rim)`";
+
+const LENGTH_RING: &str = "E-SORT: `length` is the arc length of ONE path, and the rim of an `annulus` is two circles. \
+                           Measure one of them: `length(circle(r))`";
+
+fn length_many(n: usize) -> String {
+    format!(
+        "E-SORT: `length` is the arc length of ONE path, and these are {n}. For one edge of a solid, name its two \
+         faces: `length((∂ top) ∩ (∂ front))`"
+    )
+}
+
+/// `length(geo)`: the arc length of a path, or of an edge of a solid whose form is known
+/// exactly (`chart.py::path_or_edge_length`).
+pub(crate) fn path_or_edge_length(geo: &Geo) -> Result<f64, String> {
+    if matches!(geo, Geo::Edges { .. }) {
+        return edge_length(geo);
+    }
+    let (base, mat) = peel_xf(geo);
+    if let Geo::Prim { kind, params, .. } = base {
+        if kind == "annulus" {
+            return Err(LENGTH_RING.into());
+        }
+        if kind == "polygon" {
+            let at = |p: &Value| [p[0].as_f64().unwrap_or(0.0), p[1].as_f64().unwrap_or(0.0), 0.0];
+            let pts: Vec<Vec3> =
+                params["pts"].as_array().into_iter().flatten().map(|p| mat.xform_point(at(p))).collect();
+            return Ok(around(&pts));
+        }
+    }
+    curve::path_length(geo_path_pieces(geo)).ok_or_else(|| LENGTH_UNKNOWN.into())
+}
+
+/// The length of the closed polyline through `pts`.
+fn around(pts: &[Vec3]) -> f64 {
+    neumaier_sum((0..pts.len()).map(|i| dist3(pts[i], pts[(i + 1) % pts.len()])))
+}
+
+enum Rim {
+    Corners([Vec3; 4]),
+    Circle(Piece, Mat4),
+}
+
+fn edge_length(e: &Geo) -> Result<f64, String> {
+    let Geo::Edges { child, by, other, index, span, .. } = e else { return Err(LENGTH_UNKNOWN.into()) };
+    if !matches!(by.as_str(), "boundary" | "shared") || index.is_some() {
+        let n = if index.is_some() { 1 } else { edges_paths(e, &Mat4::IDENT)?.len() };
+        return Err(if n == 1 { LENGTH_UNKNOWN.into() } else { length_many(n) });
+    }
+    let whole = if by == "boundary" {
+        match rim(e, span.is_some()).ok_or(LENGTH_UNKNOWN)? {
+            Rim::Corners(c) => around(&c),
+            Rim::Circle(pc, mat) => curve::path_length(Some((vec![pc], mat))).ok_or(LENGTH_UNKNOWN)?,
+        }
+    } else {
+        let one = |x: &Option<Box<Geo>>| x.as_deref().and_then(|x| rim(x, false));
+        let (Some(Rim::Corners(a)), Some(Rim::Corners(b))) = (one(child), one(other)) else {
+            return Err(LENGTH_UNKNOWN.into());
+        };
+        let near = 1e-9 * a.iter().chain(&b).flatten().fold(0.0f64, |m, c| m.max(c.abs()));
+        let both: Vec<Vec3> = a.into_iter().filter(|p| b.iter().any(|q| dist3(*p, *q) <= near)).collect();
+        match both[..] {
+            [p, q] => dist3(p, q),
+            [] | [_] => return Err(LENGTH_NO_EDGE.into()),
+            _ => return Err(LENGTH_UNKNOWN.into()),
+        }
+    };
+    Ok(span.map_or(whole, |[from, to]| whole * (to - from).abs()))
+}
+
+/// The rim of a flat face of a box, a `cyl` or a `cone`. `None` for each other face, and for a
+/// part of an edge unless `part`.
+fn rim(e: &Geo, part: bool) -> Option<Rim> {
+    let Geo::Edges { child: Some(sel), by, index: None, span, .. } = e else { return None };
+    let Geo::SurfaceSel { kind, host: Some(host), params } = &**sel else { return None };
+    if by != "boundary" || kind != "planar" || (span.is_some() && !part) {
+        return None;
+    }
+    let (mut base, mut mat) = (&**host, Mat4::IDENT);
+    while let Geo::Xf { mat: m, child: Some(c), .. } = base {
+        (base, mat) = (c, mat.matmul(&as_mat4(m)));
+    }
+    let Geo::Prim { kind, params: q, .. } = base else { return None };
+    if kind == "box" {
+        let ch = surface_chart(sel);
+        return ch.charted.then(|| {
+            Rim::Corners([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(u, v)| ch.sample(u, v).0))
+        });
+    }
+    let n = match params.get("normal").filter(|n| !n.is_null()) {
+        Some(n) => unit(std::array::from_fn(|k| n[k].as_f64().unwrap_or(0.0))),
+        None => [0.0, 0.0, 1.0],
+    };
+    let r = match kind.as_str() {
+        "cyl" => "r",
+        "cone" if n[2] > 0.0 => "r1",
+        "cone" => "r0",
+        _ => return None,
+    };
+    if n[0].abs() > 1e-6 || n[1].abs() > 1e-6 {
+        return None;
+    }
+    let z = 0.5 * geom_param(q, "h", 0.0) * if n[2] > 0.0 { 1.0 } else { -1.0 };
+    let circle = Piece::Arc {
+        center: [0.0, 0.0, z],
+        radius: geom_param(q, r, 0.0),
+        a0: 0.0,
+        a1: 2.0 * std::f64::consts::PI,
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    };
+    Some(Rim::Circle(circle, mat))
 }
 
 #[cfg(test)]

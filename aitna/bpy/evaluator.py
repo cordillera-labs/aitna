@@ -505,6 +505,7 @@ class Env:
                 env.clocks_at = clocks
                 scopes += [env.outer, *env.modules.values()]
         self.cache: Dict[str, Any] = {}
+        self._recorded: set = set()     # the `let`s that hold an instance, with a record in them
         self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
         # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
@@ -587,6 +588,8 @@ class Env:
         if name in self.params:
             return self.params[name]
         if name in self.cache:
+            if name in self._recorded:
+                self._record_again(name)
             self._note_dep(name)
             own = self.unit_mids.get(name)
             return _own_materials(self.cache[name], own) if own else self.cache[name]
@@ -670,6 +673,28 @@ class Env:
                 self._seat_hosts = {}
         return self._seat_hosts.get(name)
 
+    def _record_again(self, name: str):
+        """Run a kept `let` one more time for its instance records (AF-485). The value holds
+        instances of a shape, and a kept value runs no call, so the second copy that reads
+        the name had no record. The value itself and each material id stay those of the first run."""
+        c = _irec.active()
+        if c is None or not c.segments or name in self._resolving:
+            return
+        keep = self.cache[name], self.deps.get(name), self.unit_mids.get(name)
+        shared, minted = set(self._shared_mids), len(_MID_LOG)
+        try:
+            self._resolve_def(name)
+        finally:
+            self.cache[name] = keep[0]
+            for table, old in ((self.deps, keep[1]), (self.unit_mids, keep[2])):
+                if old is None:
+                    table.pop(name, None)
+                else:
+                    table[name] = old
+            self._shared_mids.clear()
+            self._shared_mids.update(shared)
+            del _MID_LOG[minted:]
+
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
@@ -687,6 +712,8 @@ class Env:
         # can have the name of something that the definition reads.
         callers, self.locals = self.locals, []
         minted = len(_MID_LOG)
+        c = _irec.active()
+        seen = c.seen if c is not None else 0
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -698,6 +725,8 @@ class Env:
                 if isinstance(val, FnVal):
                     _refuse_callable_head("let", name)
                 self.cache[name] = val
+                if c is not None and c.seen != seen and getattr(val, "rig", None) is not None:
+                    self._recorded.add(name)
                 own = self._unit_mids(val, minted)
                 if own:
                     self.unit_mids[name] = own
@@ -1688,9 +1717,11 @@ class Env:
         else:
             val = self.eval(shape)
         got = self._as_mark_profile(val)
-        if got is None:
+        # ∅ on a face is a mark with no copy, as a layout with `count: 0` is
+        empty = got is None and _loft.is_empty(val)
+        if got is None and not empty:
             return None
-        kind, params, at = got
+        kind, params, at = got or ("disc", {"r": 0.0}, (0.0, 0.0, 0.0))
         on = n.clause_expr["on"]
         host_ast, (u, v) = on, (0.5, 0.5)
         if isinstance(on, A.At):
@@ -1698,7 +1729,8 @@ class Env:
             if uv is not None:
                 host_ast, (u, v) = on.base, uv
         host = self.eval(host_ast)
-        return ChartedMark(kind, params, host, host_ast, u, v, at=at)
+        return ChartedMark(kind, params, host, host_ast, u, v, at=at,
+                           anchors=[] if empty else None)
 
     def _is_value_name(self, name: str) -> bool:
         """Is the bare head `name` a value of the author, and no `fn` and no built-in?"""
@@ -1738,6 +1770,8 @@ class Env:
 
     def _call_annulus(self, n: A.Call):
         a = self._pargs(n, "annulus")
+        if a["inner"] > a["outer"]:          # the face is upside down
+            raise EvalError(f"E-ARG: {_vocab.RING_RADII}")
         return self._prim("annulus", {"inner": self._sx(a["inner"]),
                                       "outer": self._sx(a["outer"])})
 
@@ -1870,6 +1904,11 @@ class Env:
         if xa is not None and xb is not None:
             return XTup.of(("segment", a, b), (xa, xb))
         return ("segment", a, b)
+
+    def _call_length(self, n: A.Call):
+        """`length(<path>)`: the exact arc length (op-sem §3.7.1), an INEXACT number."""
+        v = _seg_path(self.eval(n.pos[0]))
+        return _chart.path_or_edge_length(self, v)
 
     def _call_path(self, n: A.Call):
         """`path(<axis>)` — the EXPLICIT Axis→Path coercion (D7): an axis is a
@@ -2301,7 +2340,7 @@ class Env:
                     f"on every variant (a frame MATES, an axis/point only "
                     f"aligns) — {per}")
 
-        parts, joints, owner, ap, anc = [], [], {}, {}, {}
+        parts, joints, owner, ap, anc, frames = [], [], {}, {}, {}, {}
         fins = list(group.rig.finishes)       # posed per copy, in their own order
         for i in range(n):
             # TRUE inverse: a stamp rebased through a pipeline pose (_apply_mat)
@@ -2317,7 +2356,8 @@ class Env:
                 S_i = S
             Ti = stamps[i] @ S_i @ Minv
             sub = G.Rig(buckets[i]["parts"], buckets[i]["joints"], buckets[i]["owner"],
-                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"])
+                        attach_parent=buckets[i]["ap"], anchors=buckets[i]["anc"],
+                        frames={k: v for k, v in group.rig.frames.items() if cidx(k) == i})
             posed = self._pose_rig(sub, Ti)
             frame = _rig_frames(sub.joints, Ti)
             fins = [_pose_finish_region(f, frame(_region_owner(f, sub.part_owner)))
@@ -2328,10 +2368,11 @@ class Env:
             owner.update(posed.part_owner)
             ap.update(posed.attach_parent)
             anc.update(posed.anchors)
+            frames.update(posed.frames)
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner,
                                  finishes=fins, attach_parent=ap,
-                                 anchors=anc, clip_clocks=group.rig.clip_clocks),
+                                 anchors=anc, frames=frames, clip_clocks=group.rig.clip_clocks),
                        stamps=stamps)
 
     # ---- derived anchors: measure the Geo IR so `@center`/`@axis` TRACK params --
@@ -2390,8 +2431,70 @@ class Env:
             return None                     # disjoint operands — empty result
         return (lo, hi)
 
-    def _geo_aabb(self, geo):
-        """Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
+    def _reach(self, geo, d):
+        """How far `geo` goes along `d`: the largest `d · p` of its points `p`, or None. The
+        answer is exact for a box, a round primitive, a polygon, and for the moves, unions,
+        hulls, extrudes and lofts of these. A boolean that removes the farthest point, and each
+        other node, gives an upper limit. The Rust twin is `geom::reach`."""
+        def dot(p):
+            return d[0] * p[0] + d[1] * p[1] + d[2] * p[2]
+
+        def most(items):
+            return max((r for r in (self._reach(g, d) for g in items) if r is not None),
+                       default=None)
+
+        def box(bb):
+            if bb is None:
+                return None
+            x, y, z = (d[k] * bb[1 if d[k] > 0.0 else 0][k] for k in range(3))
+            return x + y + z
+        flat = math.sqrt(d[0] * d[0] + d[1] * d[1])
+        if isinstance(geo, G.Prim):
+            k, q = geo.kind, geo.params
+            if k == "cyl":
+                return flat * q.get("r", 0.5) + abs(d[2]) * q.get("h", 1.0) / 2.0
+            if k == "cone":
+                up = d[2] * q.get("h", 1.0) / 2.0
+                return max(flat * q.get("r0", 0.5) - up, flat * q.get("r1", 0.0) + up)
+            if k == "sphere":
+                return math.sqrt(dot(d)) * q.get("r", 0.5)
+            if k in ("disc", "annulus"):
+                return flat * q.get("r" if k == "disc" else "outer", 0.5)
+            if k == "polygon" and q.get("pts"):
+                return max(dot((*p, 0.0)[:3]) for p in q["pts"])
+            return box(self._prim_aabb(geo))
+        if isinstance(geo, G.Xf):
+            m = geo.mat.m
+            far = self._reach(geo.child, tuple(
+                d[0] * m[c] + d[1] * m[4 + c] + d[2] * m[8 + c] for c in range(3)))
+            return None if far is None else far + dot((m[3], m[7], m[11]))
+        if isinstance(geo, G.Bevel) and not _loft.is_rounded(geo) or isinstance(geo, G.Fill):
+            return self._reach(geo.child, d)
+        if isinstance(geo, G.Path) and geo.pts:
+            return max(dot((*p, 0.0)[:3]) for p in geo.pts)
+        if isinstance(geo, (G.Group, G.Weld, G.Hull)):
+            return most(geo.items)
+        if isinstance(geo, (G.Smin, G.Loft)) or isinstance(geo, G.Op) and geo.op == "union":
+            return most((geo.a, geo.b))
+        if isinstance(geo, G.Op):
+            a = self._reach(geo.a, d)
+            b = self._reach(geo.b, d) if geo.op == "intersect" else None
+            return a if b is None else b if a is None else min(a, b)
+        if isinstance(geo, G.Extrude):
+            far = self._reach(geo.profile, (d[0], d[1], 0.0))
+            return None if far is None else far + max(d[2] * geo.height, 0.0)
+        if isinstance(geo, G.Revolve) and geo.axis == "z":
+            bb = self._geo_aabb(geo.profile, True)
+            # a meridian in the plane y = 0, on one side of the axis or on both
+            if bb is not None and max(abs(bb[0][1]), abs(bb[1][1])) <= 1e-12:
+                return max(self._reach(geo.profile, (flat, 0.0, d[2])),
+                           self._reach(geo.profile, (-flat, 0.0, d[2])))
+        return box(self._geo_aabb(geo, True))
+
+    def _geo_aabb(self, geo, close=False):
+        """With `close`, the bounds that `planar(normal: N) on <solid>` reads its face from: a
+        turned part gives its own extent and not the extent of its turned box, which is larger
+        (AF-463, `geom::face_aabb`). Axis-aligned bounds of a Geo value (None if unmeasurable). Booleans:
         union = both, diff = the minuend, INTERSECT = the interval intersection
         (the result lies within BOTH operands — the old union over-approx put
         `planar` faces on the larger operand's extent: a `sphere ∩ halfspace`
@@ -2400,34 +2503,45 @@ class Env:
         if isinstance(geo, G.Prim):
             return self._prim_aabb(geo)
         if isinstance(geo, G.Xf):
-            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child))
+            if close and _turned(geo.mat.m):
+                m, lo, hi = geo.mat.m, [], []
+                for k in range(3):
+                    row = m[4 * k:4 * k + 3]
+                    a = self._reach(geo.child, tuple(-float(x) for x in row))
+                    b = self._reach(geo.child, tuple(float(x) for x in row))
+                    if a is None or b is None:
+                        return None
+                    lo.append(m[4 * k + 3] - a)
+                    hi.append(m[4 * k + 3] + b)
+                return (tuple(lo), tuple(hi))
+            return self._aabb_xform(geo.mat, self._geo_aabb(geo.child, close))
         if _loft.is_rounded(geo):
             return _loft.region_bounds(geo)
         if isinstance(geo, G.Bevel):
-            return self._geo_aabb(geo.child)
+            return self._geo_aabb(geo.child, close)
         if isinstance(geo, (G.Group, G.Weld, G.Hull)):   # a hull has the bounds of its points
             bb = None
-            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it))
+            for it in geo.items: bb = self._aabb_union(bb, self._geo_aabb(it, close))
             return bb
         if isinstance(geo, G.Op):
             if geo.op == "diff":
-                return self._geo_aabb(geo.a)
+                return self._geo_aabb(geo.a, close)
             if geo.op == "intersect":
-                return self._aabb_intersect(self._geo_aabb(geo.a),
-                                            self._geo_aabb(geo.b))
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+                return self._aabb_intersect(self._geo_aabb(geo.a, close),
+                                            self._geo_aabb(geo.b, close))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.Smin):
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.Loft):
             # a loft is skinned BETWEEN its two profiles → bounded by their union.
             # (Without this the loft was unmeasurable → no chart, and `@ center`/
             # `at:(u,v)` on a loft face E-CAP'd; the centroid frame then origin'd.)
-            return self._aabb_union(self._geo_aabb(geo.a), self._geo_aabb(geo.b))
+            return self._aabb_union(self._geo_aabb(geo.a, close), self._geo_aabb(geo.b, close))
         if isinstance(geo, G.LoftN):
             # NOT the union of the sections: a smooth surface can bulge past them
             return _loft.bounds(geo.curves, geo.ruled)
         if isinstance(geo, G.Extrude):
-            pb = self._geo_aabb(geo.profile)
+            pb = self._geo_aabb(geo.profile, close)
             if pb is None: return None
             (x0, y0, _), (x1, y1, _) = pb
             h = geo.height
@@ -2435,7 +2549,7 @@ class Env:
         if isinstance(geo, G.Revolve):
             # solid of revolution about Z (the SCREW axis): radial extent = the
             # profile's max distance from Z, Z range = the profile's Z range.
-            pb = self._geo_aabb(geo.profile)
+            pb = self._geo_aabb(geo.profile, close)
             if pb is None: return None
             (x0, y0, z0), (x1, y1, z1) = pb
             r = max(abs(x0), abs(x1), abs(y0), abs(y1))
@@ -2447,11 +2561,13 @@ class Env:
             return self._pts_aabb(pts) if pts else None
         if isinstance(geo, G.Path):
             return self._pts_aabb(geo.pts) if geo.pts else None
+        if isinstance(geo, G.Fill):
+            return self._geo_aabb(geo.child, close)
         if isinstance(geo, G.FrameSet):
             return self._pts_aabb([f.pos for f in geo.frames]) if geo.frames else None
         if isinstance(geo, list):
             bb = None
-            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it))
+            for it in geo: bb = self._aabb_union(bb, self._geo_aabb(it, close))
             return bb
         return None
 
@@ -2646,9 +2762,9 @@ class Env:
             w, h = q["w"] / 2.0, q["h"] / 2.0
             return [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         if k == "ngon":
-            r, seg = q["r"], max(3, int(q["sides"]))
-            return [(r * fmath.cos(2 * math.pi * i / seg),
-                     r * fmath.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+            ring = [(x, y, 0.0)
+                    for x, y in _pathmath.polygon_corners(max(3, int(q["sides"])), q["r"])]
+            return ring + ring[:1]
         if k == "sector":
             # the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to a1,
             # then the two radial edges closing through the centre (a filled pie
@@ -2941,7 +3057,7 @@ class Env:
 
     def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
         """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
-        PLACEMENT (R18): a stamper copy, an `attach` seat or an instance pose.
+        PLACEMENT (R18): a stamper copy, an `attach` seat, an `align` or an instance pose.
         A modelling pipe leaves it False. A rigged Group is always an instance,
         so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
@@ -3122,7 +3238,8 @@ class Env:
                      finishes=[_pose_finish_region(f, frame(_region_owner(f, rig.part_owner)))
                                for f in rig.finishes],
                      attach_parent=dict(rig.attach_parent),
-                     anchors=anchors, mounts=mounts, clip_clocks=rig.clip_clocks)
+                     anchors=anchors, mounts=mounts, clip_clocks=rig.clip_clocks,
+                     frames={k: frame(rig.part_owner.get(k)) @ m for k, m in rig.frames.items()})
 
     def _pose_anchor_value(self, v, mat: G.Mat4):
         """Transport an anchor mount handle under a pose. Frame/axis tuples ride via
@@ -3445,7 +3562,8 @@ class Env:
                             "`part @ center`); for a plain translate use `move`")
         src = self._make_frame((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
         mat = self._frame_mat(tgt) @ self._frame_inv(src)
-        return self._apply_mat(subj, mat)
+        # it puts a finished solid into a frame, so the grain goes along (AF-492)
+        return self._apply_mat(subj, mat, place=True)
 
     def _xf_scale(self, subj, call):
         v = self.eval(call.pos[0])
@@ -4080,6 +4198,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         rig_clocks: dict = {}
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
@@ -4117,6 +4236,7 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, m, True))
@@ -4124,7 +4244,7 @@ class Env:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors,
-                                     clip_clocks=tuple(rig_clocks)),
+                                     frames=rig_frames, clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -4316,6 +4436,7 @@ class Env:
                                  attach_parent=ap, anchors=anchors,
                                  mounts=_carriage_mounts(sub, prog, bdir, joints, owner,
                                                          anchors),
+                                 frames={n: G.Mat4() for n, _ in parts},
                                  clip_clocks=(*_clip_clocks(sub, clock_of), *subg.clip_clocks)))
 
     def _namespace_rig(self, grp: G.Group, idx: int) -> G.Group:
@@ -4342,6 +4463,7 @@ class Env:
         return G.Group(items=[g for _, g in parts],
                        rig=G.Rig(parts, joints, owner, finishes=fins,
                                  attach_parent=aparent, anchors=anchors,
+                                 frames={pfx + k: m for k, m in grp.rig.frames.items()},
                                  clip_clocks=grp.rig.clip_clocks))
 
     def _closure_arg(self, n: A.Call):
@@ -4777,7 +4899,7 @@ class Env:
         if spec is None:                         # bare ⇒ spread 0..1 fill
             return fill(0.0, 1.0)
         if isinstance(spec, tuple):              # range (lo..hi) ⇒ absolute fill
-            return fill(spec[0], spec[1])
+            return fill(spec[0] / E, spec[1] / E) if metric else fill(spec[0], spec[1])
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
@@ -4835,7 +4957,9 @@ class Env:
                 out.append((u, v, phi if h == "ring" else 0.0))
             return out
         # Cartesian: grid / linear
-        metric = "gap" in n.named or (h == "linear" and "offset" in n.named)
+        key, node = next(iter(_vocab.spacing_args(h, n.pos, n.named)), ("spread", None))
+        metric = key != "spread"
+        spec = None if node is None else self.eval(node)
         if metric and not ch.metric:
             raise EvalError("E-CAP: metric `gap` needs a metric-rectangular surface "
                             f"— {ch.metric_reason or 'use `spread`'}")
@@ -4844,54 +4968,25 @@ class Env:
             # spacing arg, in precedence: offset|gap (metric, arc-length) then spread
             # (normalized pitch — the §3.8 "works on ANY charted surface" arg). Mirrors
             # grid so a linear row wraps a tube/torus by normalized pitch (`spread`).
-            ospec, u_metric = None, metric
-            for key in ("offset", "gap", "spread"):
-                if key in n.named:
-                    o = self.eval(n.named[key])
-                    # charted `linear` walks ONE axis (u): `offset:`/`gap:`/
-                    # `spread:` is a scalar pitch, OR a range `lo..hi` — which
-                    # evaluates to the SAME plain 2-tuple as a literal
-                    # `(lo, hi)` (the two spellings are indistinguishable once
-                    # evaluated, and both mean "fill u from lo to hi", exactly
-                    # what `_axis_positions`'s range branch already does).
-                    # Two invalid shapes are refused rather than silently
-                    # mishandled: a 3+-tuple has no axis for the extra
-                    # component(s); a 2-tuple whose element(s) are THEMSELVES
-                    # tuples (`(u_spec, v_spec)`, grid's dual-axis spelling)
-                    # has no meaning either — `linear` has no second axis to
-                    # give `v_spec` to (`at:(u, v)` is the documented way to
-                    # anchor `linear`'s row off-centre on `v`, spec
-                    # aitna_operational_semantics.md "Anchor"). Checker
-                    # refuses the literal; this is the runtime backstop.
-                    # Previously `_split2(o)[0]` kept ONLY the first component
-                    # for ANY tuple shape — a legitimate 2-tuple range
-                    # silently lost its upper bound, AND a mistaken
-                    # `(u_spec, v_spec)` silently discarded `v_spec` instead
-                    # of erroring (TODO decision 2, RESEARCH.md "an arg-arity
-                    # silent-truncation bug hides in TWO places, not one").
-                    if isinstance(o, tuple) and (
-                            len(o) >= 3
-                            or any(isinstance(c, tuple) for c in o)):
-                        raise EvalError(
-                            f"charted `linear` walks one axis (u) — `{key}:` "
-                            f"takes a scalar pitch or a range `lo..hi`, not "
-                            f"`{o}` — to anchor the row off-centre on v use "
-                            f"`at:(u, v)`")
-                    ospec = o
-                    u_metric = key != "spread"
-                    break
-            us = self._axis_positions(ospec, count, ch.E_u, u_metric, au,
+            #
+            # A row walks ONE axis (u): a scalar pitch, or a range `lo..hi`, whose value is a
+            # pair of numbers. The checker refuses a vector, which has the same value, and
+            # reads its sort (`vocab.spacing_error`). A vector of 3 or more, or a nested one,
+            # has no axis for the rest, and this is the backstop for a computed value.
+            if isinstance(spec, tuple) and (
+                    len(spec) >= 3 or any(isinstance(c, tuple) for c in spec)):
+                raise EvalError(
+                    f"charted `linear` walks one axis (u) — `{key}:` "
+                    f"takes a scalar pitch or a range `lo..hi`, not "
+                    f"`{spec}` — to anchor the row off-centre on v use "
+                    f"`at:(u, v)`")
+            us = self._axis_positions(spec, count, ch.E_u, metric, au,
                                       periodic=ch.periodic_u)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
         cols = _count_of("grid", "cols", self._parg(n, 1, "cols", 1))
         self._check_copies(h, rows, cols)
-        spec = None
-        if "gap" in n.named:
-            spec = self.eval(n.named["gap"])
-        elif "spread" in n.named:
-            spec = self.eval(n.named["spread"])
         # a charted `grid` prices the chart's two axes (u,v) only — same
         # UNCONDITIONAL 2-D-domain reasoning as `at:` above (this is the
         # CHARTED sibling of the bare-grid gap arity fix, deliberately left
@@ -5034,27 +5129,39 @@ class Env:
             raise EvalError(
                 "a mark inside a `<layout> on S of {…}` distribution must NOT carry "
                 "its own `on <face>`/`@ (u,v)` — the layout hosts it in S's chart (§3.9)")
-        if self._as_mark_profile(probe) is None:
+        # ∅ has no sort, so the first copy with a shape says what the layout holds
+        late = _loft.is_empty(probe)
+        if not late and self._as_mark_profile(probe) is None:
             return None                       # a Solid/part → rigid seat stamping
         ch = _chart.surface_chart(self, host, self._enum_word(n, "facing", "outward"))
+        if late and not (ch.charted and ch.metric):
+            return None
         if not ch.charted:
             raise EvalError(f"E-CAP: cannot mark this face — {ch.reason}")
         if not ch.metric:
             raise EvalError(_no_mark_here(ch))
-        coords = self._chart_layout(n, ch)
-        self._layout_overflow(n, ch, coords)
-        variants = []
+        coords = laid = self._chart_layout(n, ch)
+        variants, held = [], []
         for idx, (u, v, _th) in enumerate(coords):
             val = probe if idx == 0 else body_at(idx)
             if isinstance(val, ChartedMark):
                 raise EvalError(
                     "a mark inside a `<layout> on S of {…}` distribution must NOT "
                     "carry its own `on <face>`/`@ (u,v)` — the layout hosts it (§3.9)")
+            if _loft.is_empty(val):
+                continue
             prof = self._as_mark_profile(val)
+            if prof is None and late and not variants:
+                return None                   # the first copy with a shape is a Solid
             if prof is None:
                 raise EvalError(f"a distributed-mark body must be a flat shape "
                                 f"at every index — index {idx} is not (§3.9)")
             variants.append(prof)
+            held.append(coords[idx])
+        if late and not variants:
+            return None                       # no copy has a shape: the value is ∅
+        self._layout_overflow(n, ch, laid)
+        coords = held
         anchors = [(u, v) for (u, v, _t) in coords]
         thetas = [t for (_u, _v, t) in coords]
         if not coords:                        # `count: 0`: a mark with no copy
@@ -5188,6 +5295,7 @@ class Env:
         rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
         rig_attach: dict = {}
         rig_anchors: dict = {}
+        rig_frames: dict = {}
         rig_clocks: dict = {}
         stamp_mats: list = []
         rigged = False
@@ -5239,6 +5347,7 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             else:
                 items.append(self._apply_mat(val, mat, True))
@@ -5247,7 +5356,7 @@ class Env:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
                                      attach_parent=rig_attach, anchors=rig_anchors,
-                                     clip_clocks=tuple(rig_clocks)),
+                                     frames=rig_frames, clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         return G.Group(items)
 
@@ -5311,6 +5420,7 @@ class Env:
             rig_parts, rig_joints, rig_owner, rig_fins = [], [], {}, []
             rig_attach: dict = {}
             rig_anchors: dict = {}
+            rig_frames: dict = {}
             rig_clocks: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
             for idx, mat in enumerate(stamp_mats):
@@ -5324,11 +5434,13 @@ class Env:
                 rig_fins += posed.rig.finishes
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
+                rig_frames.update(posed.rig.frames)
                 rig_clocks.update(dict.fromkeys(posed.rig.clip_clocks))
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner,
                                      finishes=rig_fins, attach_parent=rig_attach,
-                                     anchors=rig_anchors, clip_clocks=tuple(rig_clocks)),
+                                     anchors=rig_anchors, frames=rig_frames,
+                                     clip_clocks=tuple(rig_clocks)),
                            stamps=stamp_mats)
         mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
@@ -5436,7 +5548,7 @@ class Env:
                   "union": "union", "intersect": "intersect",
                   "difference": "diff"}.get(op, op)
         # the laws of ∅: the identity of ∪, and `x ∩ ∅ = ∅`
-        none = [isinstance(g, G.Group) and g.rig is None and not g.items for g in (a, b)]
+        none = [_loft.is_empty(g) for g in (a, b)]
         if any(none):
             if opname == "union":
                 return b if none[0] else a
@@ -5728,6 +5840,8 @@ class _AssemblyGraph:
     seat_declines: List[dict] = field(default_factory=list)
     # member -> the joint inside an instance that carries its mount (`_port_carriers`)
     port_carriers: Dict[str, str] = field(default_factory=dict)
+    # the part of an instance or a copy -> the pose of the copy at that part (`Rig.frames`)
+    copy_frames: Dict[str, G.Mat4] = field(default_factory=dict)
     # `Rig.clip_clocks` of the instances, with the name of the instance in each path
     clip_clocks: Tuple[Tuple[str, Tuple[str, ...]], ...] = ()
 
@@ -6374,6 +6488,8 @@ def _resolve_relief(sd, env, st: A.ReliefStmt, raw_parts, part_ix):
     `finish <mark>` still paints every copy — the region law composes them."""
     name = st.target.id if isinstance(st.target, A.Name) else "?"
     mark = env.eval(st.target)
+    if _loft.is_empty(mark):                  # a layout of ∅
+        return []
     if not isinstance(mark, ChartedMark):
         raise EvalError(f"{st.kind} target must be a charted mark "
                         f"(`surface {name} = disc(r) on <face> @ (u%,v%)`)")
@@ -7392,6 +7508,7 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
+            graph.copy_frames.update((ns(k), m) for k, m in val.rig.frames.items())
             # `_pose_rig` posed the regions with the parts, the attach seat included
             for f in val.rig.finishes:
                 finishes.append(_ns_finish(f, ns, st_name))
@@ -8011,6 +8128,15 @@ def _wall_axis(geo):
     return None
 
 
+def _turned(m):
+    """Does the matrix `m` turn a box so that its sides leave the axes?"""
+    for k in range(3):
+        row = [abs(x) for x in m[4 * k:4 * k + 3]]
+        if sum(x > 1e-9 * max(row) for x in row) > 1:
+            return True
+    return False
+
+
 def _wall_axis_of(env, on):
     """`_wall_axis` of the value of the host `on`, or +Z."""
     try:
@@ -8119,6 +8245,8 @@ def _pose_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
             sel["rail"] = [mat.xform_point(p) for p in sel["rail"]]
     elif sel.get("normal") is not None:           # a family, or a narrowed provenance
         sel["normal"] = mat.xform_dir(sel["normal"], law="covector")
+        if sel.get("copies"):
+            sel["copies"] = [mat.xform_dir(n, law="covector") for n in sel["copies"]]
     if sel.get("decal"):
         axis = sel["decal"].get("axis")
         sel["decal"] = {"marks": [_pose_footprint(m, mat) for m in sel["decal"]["marks"]],
@@ -8170,6 +8298,11 @@ NO_DECAL_FACE = ("E-CAP: a decal needs a flat face or the round wall of a part, 
                  "selector: `planar(…) on p`, `cap(…) on p` or `cylindrical on p` (§3.9)")
 
 
+NO_MARK_LAYOUT = ("E-SORT: this layout puts solids on a face, and a `finish` of a layout on a "
+                  "face paints flat shapes, as `linear(…) on f of { disc(r) }` does. Make the "
+                  "solids a `part`, and finish that part (§3.9)")
+
+
 def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
     """An UN-raised charted mark finished with a material = a flush painted DECAL
     (§3.9, design A): the mark's ANALYTIC footprint alpha-masked onto the host
@@ -8185,6 +8318,10 @@ def _mark_decal_region(node, mexpr, parts, bindings, env, reliefs):
         return ("region", None, {"kind": "provenance", "geo": None})
     host_tgt = _finish_target(mexpr.clause_expr["on"], parts, bindings, env, reliefs)
     mark = env.eval(node)
+    if _loft.is_empty(mark):                  # a layout of ∅
+        if host_tgt[0] != "region":
+            raise EvalError(NO_DECAL_FACE)
+        return (*host_tgt[:2], {**host_tgt[2], "decal": {"marks": [], "axis": None}})
     if not isinstance(mark, ChartedMark):
         raise EvalError("a `finish` of a mark needs a flat shape before `on <face>` (§3.9)")
     ch = _chart.surface_chart(env, mark.host)
@@ -8243,6 +8380,126 @@ def _finish_host(node, bindings):
     return node
 
 
+def _aimed_at(node, bindings):
+    """`(direction, family, host)` of a face selector: its `normal:`, whether it names a family
+    of faces (`faces`) or one face (`planar`), and the value that it reads the faces of. None
+    for another selector. Rust twin: `compile.rs::aimed`."""
+    for _ in range(16):
+        if isinstance(node, A.Name) and node.id in bindings:
+            node = bindings[node.id]
+            continue
+        host = None
+        if isinstance(node, A.Pipe):
+            host, node = node.left, node.right
+        if not isinstance(node, A.Call):
+            return None
+        if host is None:
+            host = node.clause_expr.get("on") or (node.pos[0] if node.pos else None)
+        way = node.named.get("normal")
+        if node.head == "faces" and "made" not in node.named and "from" not in node.clause_expr:
+            way, family = way if way is not None else node.named.get("axis"), True
+        elif node.head == "planar":
+            family = False
+        else:
+            return None
+        return (way, family, host) if way is not None and host is not None else None
+    return None
+
+
+def _peel(g):
+    """A value without the transforms on its outside, and the product of them."""
+    mat = G.Mat4()
+    while isinstance(g, G.Xf):
+        mat, g = mat @ g.mat, g.child
+    return g, mat
+
+
+def _is_assembled(sd, name) -> bool:
+    """Does the part `name` hold `group([…])`, or a solid with a `panel` on it? The members are
+    the pieces of one part, and no copies."""
+    exprs = {s.name: s.expr for s in sd.body if isinstance(s, (A.PartStmt, A.LetStmt))}
+    pieces = lambda e: isinstance(e, A.Call) and e.head in ("group", "panel")   # noqa: E731
+    node = exprs.get(name)
+    for _ in range(16):
+        if isinstance(node, A.Pipe):
+            if pieces(node.right):
+                return True
+            node = node.left
+        elif isinstance(node, A.Name):
+            node = exprs.get(node.id)
+        else:
+            break
+    return pieces(node)
+
+
+def _each_copy(node, tgt, parts, bindings, env, sd, graph):
+    """A face selector on an array or an instance, `… on bank` or `… on bank.body`. Its
+    direction is that of each copy before the array places the copy, and `planar` names the
+    outermost face of EACH part of each copy (AF-235). The answer is a list of `(owner, copy,
+    selector)` when each part of a copy is a part of the assembly, one selector when the copies
+    are the items of one part, and None for a selector that reads another value: the target of
+    `_finish_target` holds. `graph` gives the assembly. Rust twin: `compile.rs::each_copy`."""
+    if tgt[0] != "region" or not tgt[1] or not isinstance(tgt[2], dict) or tgt[2].get("decal") \
+            or tgt[2].get("kind") not in ("planarplane", "normal"):
+        return None
+    aimed = _aimed_at(node, bindings)
+    if aimed is None:
+        return None
+    way, family, host = aimed
+    for _ in range(16):
+        if not (isinstance(host, A.Name) and host.id in bindings):
+            break
+        host = bindings[host.id]
+    array, sub = tgt[1], None
+    if isinstance(host, A.FieldAcc):
+        sub = _finish_subpart(host, parts, bindings)
+        if sub is None:
+            return None
+    elif not (isinstance(host, A.Name) and host.id == array):
+        return None
+    n = _sel_vec(env, way)
+    if not any(n):                                # no direction, so no face
+        return None
+    of = f"{array}__{sub}" if sub else array
+
+    def sel(dirs):
+        return {"kind": "normal", "normal": dirs[0], "family": family, "copies": dirs, "of": of}
+
+    def turned(d):
+        a, b = math.hypot(*d), math.hypot(*n)
+        return any(abs(x / a - y / b) > 1e-12 for x, y in zip(d, n))
+    try:
+        value = env.eval(host if sub is None else A.Name(host.line, host.col, id=array))
+    except EvalError:
+        return None
+    if isinstance(value, G.Group) and value.rig is not None:
+        g = graph()
+        if g is None:
+            return None
+        head, own = array + "::", []
+        frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+        for name, _geo in g.assembly_parts:           # the export names, `bank__0__body`
+            rest = name[len(head):] if name.startswith(array + "__") else ""
+            if not rest or sub is not None and rest != sub and not rest.endswith("__" + sub):
+                continue
+            if name not in frames:
+                return None
+            first = rest.split("__", 1)[0]
+            own.append((head + rest, int(first) if first.isdigit() else 0,
+                        frames[name].xform_dir(n, law="covector")))
+        # a family in copies that no turn moves is the family of the array
+        if not own or family and not any(turned(d) for _, _, d in own):
+            return None
+        return [(name, k, sel([d])) for name, k, d in own]
+    if sub is not None or _is_assembled(sd, array):
+        return None
+    group, base = _peel(value)
+    if not isinstance(group, G.Group) or not group.items:
+        return None
+    dirs = [(base @ _peel(it)[1]).xform_dir(n, law="covector") for it in group.items]
+    return None if family and not any(turned(d) for d in dirs) else sel(dirs)
+
+
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
@@ -8267,7 +8524,8 @@ def _mark_expr(node, bindings, env):
     is a mark when `badge` is a flat shape."""
     def lays_marks(_call):
         try:
-            return env is not None and isinstance(env.eval(node), ChartedMark)
+            val = None if env is None else env.eval(node)
+            return isinstance(val, ChartedMark) or _loft.is_empty(val)   # ∅: no copy
         except EvalError:
             return False
     return refgraph.mark_call(node, bindings, lays_marks)
@@ -8332,6 +8590,9 @@ def _finish_target(node, parts: set, bindings: dict, env=None, reliefs=None) -> 
         if env is not None and h not in bindings and h not in parts:
             env._check_signature(h, len(node.pos), node)
         on = node.clause_expr.get("on")
+        # the owner of the face is no answer: that painted the whole part (AF-474)
+        if on is not None and ("of" in node.blocks or "of" in node.clause_expr):
+            raise EvalError(NO_MARK_LAYOUT)
         owner = _finish_owner(on, parts, bindings) if on is not None else None
         if h == "faces" and "made" in node.named and "from" not in node.clause_expr:
             # `faces from s(made: …)` on the part that holds `s`. The operand of a
@@ -8464,7 +8725,8 @@ def _ns_finish(f: "G.Finish", ns, copy=None) -> "G.Finish":
         # the normal of a narrowed `faces from X` is that of ONE copy or instance (`copy`),
         # so the search for the faces stays in it
         narrowed = isinstance(t[2], dict) and t[2].get("normal") is not None
-        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), t[2])
+        sel = {**t[2], "of": ns(t[2]["of"])} if isinstance(t[2], dict) and "of" in t[2] else t[2]
+        nt = ("region", ns(t[1]) if t[1] else (copy if narrowed else None), sel)
     else:
         nt = t
     return G.Finish(nt, f.material, f.uv, f.specificity, f.cycle, f.covers)
@@ -8527,6 +8789,19 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     # RE-APPEND their skip rows to the global `EVAL_SKIPS` sink (it is an internal
     # re-run purely to recover `world_attach_mats`), so every skip would land on
     # the wire twice. Snapshot the sink and truncate the re-run's additions.
+    assembly: List[Optional[_AssemblyGraph]] = []
+
+    def graph():
+        """The assembly of the shape, built one time and only for a finish that reads it."""
+        if not assembly:
+            _skip_mark = len(EVAL_SKIPS)
+            try:
+                assembly.append(_full_assembly_graph(sd, params, program, base_dir,
+                                                     seed_own_finishes=False))
+            except EvalError:
+                assembly.append(None)
+            del EVAL_SKIPS[_skip_mark:]
+        return assembly[0]
     seat_mats: Dict[str, G.Mat4] = {}
     names: List[str] = []
     # `… on bank.body` takes one finish for each copy, so it needs the parts of the assembly
@@ -8534,19 +8809,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     subs = {id(t): _finish_subpart(_finish_host(t, bindings), parts, bindings)
             for s in sd.body if isinstance(s, A.FinishStmt)
             for t, _m in refgraph.finish_entries(s.target, s.material, lets)}
-    if any(subs.values()) or any(
+    if (any(subs.values()) or any(
             isinstance(s, A.AttachStmt)
             or (isinstance(s, A.JointStmt) and s.by is not None)
-            for s in sd.body):
-        _skip_mark = len(EVAL_SKIPS)
-        try:
-            graph = _full_assembly_graph(sd, params, program, base_dir,
-                                         seed_own_finishes=False)
-            seat_mats = graph.world_attach_mats
-            names = [n for n, _ in graph.assembly_parts]
-        except EvalError:
-            seat_mats = {}
-        del EVAL_SKIPS[_skip_mark:]
+            for s in sd.body)) and graph() is not None:
+        seat_mats = graph().world_attach_mats
+        names = [n for n, _ in graph().assembly_parts]
+
     def _entries(node):
         """The materials of a `with:` or `inside:`: one, or one for each copy of an array."""
         got = [env.eval_material(it)
@@ -8586,6 +8855,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
                 tgt = _finish_target(node, parts, bindings, env, reliefs)
+                each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
             _check_mark_alpha(look, tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
@@ -8593,6 +8863,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
                 many = body if cycles or one and isinstance(st.inside, A.ListLit) else []
                 out.append(G.Finish(target=tgt, material=body[0 if one else i % len(body)], uv="",
                                     specificity=SPEC.get(tgt[0], 0), cycle=many))
+            if isinstance(each, list):          # the assembly has the seat in it already
+                out += [G.Finish(target=("region", own, sel),
+                                 material=look[k % len(look)], uv=st.uv,
+                                 specificity=SPEC["region"], cycle=[]) for own, k, sel in each]
+                continue
+            if each is not None:
+                tgt = (tgt[0], tgt[1], each)
             # The region is in the part's OWN frame; an attached part moved onto its host.
             f = _pose_finish_region(
                 G.Finish(target=tgt, material=look[0], uv=st.uv, covers=bool(body),
@@ -8949,6 +9226,44 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None,
             if st.ease is not None:
                 entry["ease"] = env.eval_ease(st.ease)
             out.append(entry)
+    return out
+
+
+def shape_rangesets(sd: A.ShapeDef, program, base_dir, joints) -> List[dict]:
+    """The `rangeset` of a shape: `[{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]`. An
+    axis is the joint or the param that an `animate` of the same name drives, and a joint has its range
+    in the unit of its row (`shape_animations`). `joints` are the rows of the build. Rust twin:
+    `compile.rs::shape_rangesets`."""
+    sets = [st for st in sd.body if isinstance(st, A.RangesetStmt)]
+    if not sets:
+        return []
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    params = shape_params(sd, program, base_dir)
+    free = {j["name"]: j for j in joints if not j.get("drivers")}
+    out = []
+    for st in sets:
+        axes = []
+        for a in st.axes:
+            row = free.get(animated_joint(sd, a.name))
+            k = row["dof_scale"] if row else 1.0
+            name = row["name"] if row else a.name
+            own = row.get("domain") if row else (params.get(a.name) or {}).get("domain")
+            if a.value is not None:
+                got = [float(env.eval(a.value)) * k]
+            else:
+                dom = _domain_range(env, a.over)
+                dom = _scaled(dom, k) if dom is not None else own
+                if not isinstance(dom, tuple):
+                    raise EvalError(f"E-ARG: {_vocab.rangeset_no_range(a.name)}")
+                got = [float(dom[0]), float(dom[1])]
+            if isinstance(own, tuple):
+                lo, hi = sorted(map(float, own))
+                slack = 1e-9 * max(abs(lo), abs(hi), 1.0)
+                for v in got:
+                    if not lo - slack <= v <= hi + slack:
+                        raise EvalError(f"E-ARG: {_vocab.rangeset_outside(a.name, v / k, lo / k, hi / k)}")
+            axes.append({"name": name, "at": got[0]} if len(got) == 1 else {"name": name, "range": got})
+        out.append({"name": st.name, "axes": axes})
     return out
 
 

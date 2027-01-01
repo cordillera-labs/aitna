@@ -77,6 +77,9 @@ Solid(3)      cube(s) | cube((x, y, z)) · box((xmin,ymin,zmin), (xmax,ymax,zmax
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`, a
                 `let` name of one, a Frame or an axis; any other arg is refused)
 Surface(2)    disc(radius) · quad(width, height) (square: quad(s)) · ngon(sides, radius: center to CORNER) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
+              A regular polygon stands on a FLAT EDGE: `ngon(n, r)` and `prism(n, r, h)` have an edge along X on the −Y side.
+                So 3 and 5 have a corner at the top (+Y), 4 stands as a `quad`, 6 has corners on ±X, 8 has flats on ±X and ±Y.
+                The flat sides are at `r * cos(pi / n)` from the centre. For another turn write `|> rotz(pi / n)`.
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
 Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
@@ -101,6 +104,10 @@ Path(1)       circle(radius) · rect(width, height) · polyline([(x,y,z),…]) �
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point. A closed
               `catmull` is smooth there too, so it does not matter which point you start with.)
+              length(path)   the ARC LENGTH of a path, a number: the distance along it, not between its ends. For each
+              path, also a wiggly `catmull` and a scaled one, and exact (no mesh). A board that fits an arc:
+              `cube((length(bow), 0.02, 0.05))`. ONE path: a group, a list or a solid is E-SORT. For one edge of a box
+              write `length((∂ top) ∩ (∂ front))`; the rim of a `cyl`/`cone` works too, another edge is E-CAP.
               segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
               `axis(…)` reads a segment, inline or by name (`let ln: Path = segment(a, b)` … `axis(ln)`), or a
               direction `(x, y, z)` through the origin. A solid, a curve or a number is E-SORT.
@@ -430,6 +437,11 @@ group([e1, e2 @ 0.1..0.9])        several edges, whole or in part, as ONE select
                                   Different sizes need two cuts in a chain: `s |> bevel(…) |> round(…)`,
                                   each with a selector on `s`. Their edges must not meet at a corner: the
                                   first cut makes the other edge shorter, and the review gives `W-CUT-MISS`.
+edges(s)                          the edges of the SHAPE: a cylinder has two, its rims. The lines between the
+                                  facets of a round wall are no edges, so a wire frame of it has no upright
+                                  lines. A solid that is smooth all round has no edge (E-ARG). A real edge can
+                                  be flat: `s |> round(edges(s), radius: 0.01)` also cuts a seam that is under
+                                  40° over its whole length, and `s |> round(0.01)` does not
 edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path). A smooth edge is
                                   taken whole or not at all, so `direction:` never takes a round rim. The
                                   rim of a rounded slot is one smooth edge too: `normal:` takes it whole
@@ -452,9 +464,8 @@ s |> round(SEL, radius:r)         round just SEL; round(r) alone = the same edge
                                   (∂ (planar(normal:(0,-1,0)) on post))`, cuts the top front edge of
                                   `post`, and then turns the post. Each `normal:` is in the own frame of
                                   the solid, never in the frame after the turn. A cut that is wider than
-                                  the wall beside a hole folds the face: the review gives `W-CUT-WIDE`
-                                  with the largest width that fits. A cut that is too wide for a
-                                  thin face is built narrower: `cube((1, 1, 0.06)) |> bevel(0.05)`
+                                  the wall beside a hole, or too wide for a thin face, is built with the
+                                  largest width that fits: `cube((1, 1, 0.06)) |> bevel(0.05)`
                                   gives 0.03, and the review gives `W-CUT-NARROW` with that width.
 s |> bevel(r, segments:n)         n FLAT faces with sharp edges across the edge (alias `cuts:`), as on
                                   a gem: 1 = the 45° chamfer (the default). Never shaded smooth, and no
@@ -842,6 +853,7 @@ unit fixed by the keyword, pinned-gap vs filled-extent by scalar-vs-range):
 gap:(δu,δv)     metric pitch — arc-length BETWEEN adjacent frames   (flat face / cylinder / ribbon only)
 spread:(σu,σv)  normalized pitch — the gap BETWEEN adjacent frames as a fraction of the extent (ANY surface)
 spread:(a..b,…) RATIO range → FILL that normalized band edge-to-edge (a range per axis; ANY surface)
+gap:(a..b,…)    LENGTH range → FILL the band from a to b, measured from the edge u = 0 (v = 0)
 at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = fill 0..1
 ```
 **A SCALAR `spread`/`gap` is the per-element PITCH, not a fill fraction.** `spread:(0.8,0.8)`
@@ -849,7 +861,9 @@ puts adjacent frames 0.8 of the extent apart — a 5-wide grid then runs 4×0.8 
 across and most frames fall off the face (`W-LAYOUT`). To lay N items evenly ACROSS a face
 (or a sub-patch), give a RATIO RANGE — `spread:(0.1..0.9, 0.1..0.9)` fills that band — or drop
 the keyword entirely (a bare `grid(rows:R, cols:C, …) on S` fills the whole `0..1` chart).
-`linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
+A `linear` walks one axis, so it takes ONE step or ONE range: `gap: 0.2`, `gap: 0.1..0.9` (`offset:` is the
+same word on a face). `gap: (0.2, 0)` is a vector and is `E-ARG`; `at: (u, v)` moves the row off the middle.
+A call has one spacing: `gap:` beside `spread:` is `E-ARG`. `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
 (non-fatal, the part still builds); frames that merely wrap a PERIODIC axis do NOT — the
@@ -1225,6 +1239,12 @@ for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for
 only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
 to land it on another part's face.
 
+**Where did it land? Ask, do not calculate.** `aitna measure FILE` prints the box of each part in the
+world (min, max, size, in metres), the joint that moves it, the part that it sits on, and the point and
+the normal of each seat. `--part arm.tip` selects, `--params '{"lift": 0.2}'` measures at a pose, and
+`--json` is for a program. A param and the free value of a joint (`t`, or `arm.t` in an instance) both
+work in `--params`. The boxes come from the mesh.
+
 **`by:` a Frame port = a MATE (bolt two parts face-to-face).** Author BOTH ports
 outward — a foot's normal points down out of the sole, the deck's up out of the deck —
 and the mate presses them together: the part sits ON the target, right-side-up, no
@@ -1488,6 +1508,13 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
+        rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
+        For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
+        for a crane. A robot with two arms that never work together needs one set for each way of use. An entry is a joint,
+        its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
+        W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
+        a clash and does not repair it: write `over` only where something real stops the joint.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -2007,8 +2034,10 @@ asset = shape {
   target: `part knob = button(…)`, then `finish knob.cap with:red`, and `finish desk.lamp.lid with:red` for a part of a part. A part that is not there is E-NAME. Materials ride the
   objects, so animation (a slide-depress on the cap) composes for free.
   - A face of every copy, in one line: `finish (planar(normal:(0,0,1)) on bank) with:glass`
-    paints that face of EACH part of each copy, in the copy's own frame. `… on bank.cap` paints
-    the other parts too (AF-108).
+    paints that face of EACH part of each copy, in the copy's own frame. So on a ring,
+    `normal:(1,0,0)` is the SAME side of each copy (the outward side with `radial`), and on a stair
+    each step gets its top. `… on bank.cap` paints the `cap` of each copy only. `planar` is ONE face
+    of each part; for all the faces that look that way, `finish (faces(bank, normal:(0,0,1)))`.
   - **Scope:** the materials a sub-shape's `finish` names must be in ITS scope — define
     them **inside the sub-shape**, or as **file-level `let`s** (top-level, outside any
     `shape {}` — those are visible to every shape). A *composing* shape's internal `let`s
@@ -2054,6 +2083,7 @@ asset = shape {
   (build-tier) — the usual causes are an OFF-AXIS `normal:` (e.g. `(1,1,0)` on a box —
   give a real face's outward normal) or a `faces from <operand>` whose operand contributes
   no face on that solid (fully carved away, or not part of it). Don't ignore it silently.
+  A flat MARK that lies beside its face gives the same warning, and `aitna export` prints it.
 - **`faces from <operand>` needs a NAMED operand** — a `let`/`part` binding (`let peg:
   Solid = …` then `faces from peg`), NOT an inline sub-expression. Provenance is
   tracked per-operand across the WHOLE boolean tree, so `faces from pipe` still
@@ -2483,10 +2513,11 @@ The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel. A `seed:` is a whole number of 0 or more, as a count is: `param k: index in 0..9 = 0`
 and `seed: 2 * k + 1`. A `ratio` or `0.5` is E-ARG.
 
-**Mesh quality is a flag of the output, not source.** `aitna export glb FILE --quality
+**The detail is a flag of the output, not source.** `aitna export glb FILE --geometry-detail
 low|standard|high` says how near the triangles of the file are to the exact curves: `low` allows
 0.02 % of the size of the model, `high` 0.005 %, and `standard`, the default, has fixed counts.
-Blender takes the same names, `blender -P render.py -- FILE OUT --quality low|standard|high
+`--texture-detail low|standard|high` says how much of a solid pattern the baked textures may lose.
+Each one changes nothing of the other. Blender takes the same names for the mesh, `blender -P render.py -- FILE OUT --quality low|standard|high
 [--tess-scale F]` (and `transpile.py`), as a factor of the fixed counts: 0.5, 1 and 2. It cannot
 change geometry: a Path value means its exact pieces (line/arc/cubic), and the flag only says how
 many points of them the mesh gets. Placement, extents, `@ t`, and the wire read the pieces

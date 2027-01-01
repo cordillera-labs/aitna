@@ -186,7 +186,7 @@ test("an edit cancels a full bake between two materials", { timeout: 240_000 },
 test("a checker error keeps the last good render and marks it stale", { timeout: 240_000 },
   async (t) => {
     const page = await harness.newPage(t);
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
     await page.evaluate(() => {
       const view = window.__ideEditor;
       view.dispatch({ changes: { from: view.state.doc.length, insert: "\nshape {" } });

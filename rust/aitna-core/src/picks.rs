@@ -46,28 +46,7 @@ type Chosen = Vec<Option<usize>>;
 /// In a [`Chosen`], `OPEN + k` is the pick `k` of [`Open::picks`]: it has no option.
 const OPEN: usize = 1_000_000;
 
-/// `text` with the name of each variant changed back to the name of its shape.
-pub fn plain(text: &str) -> String {
-    if !text.contains('‹') {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(i) = rest.find('‹') {
-        let (before, mark) = rest.split_at(i);
-        out.push_str(before);
-        let inner = &mark['‹'.len_utf8()..];
-        match inner.find(|c: char| !c.is_ascii_digit() && c != ',') {
-            Some(j) if inner[j..].starts_with('›') => rest = &inner[j + '›'.len_utf8()..],
-            _ => {
-                out.push('‹');
-                rest = inner;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
+pub use crate::vocab::plain;
 
 /// `Material`, `Vec3`, `Solid` or `Shape` when `kind` is the kind of a param that picks.
 pub fn pick_kind(kind: Option<&str>) -> Option<&'static str> {
@@ -90,38 +69,7 @@ pub fn kind_of(st: &Stmt) -> Option<&'static str> {
 
 // ------------------------------------------------------------ the name of an option
 
-fn is_unit(op: &str) -> bool {
-    matches!(op, "°" | "◌")
-}
-
-/// The name of an option: its text. `None` when the expression has no short text.
-pub fn text_of(e: &Expr) -> Option<String> {
-    let wrapped = |x: &Expr| {
-        let t = text_of(x)?;
-        Some(if matches!(x.kind, ExprKind::Bin(..)) { format!("({t})") } else { t })
-    };
-    let list = |xs: &[Expr]| Some(xs.iter().map(text_of).collect::<Option<Vec<_>>>()?.join(", "));
-    Some(match &e.kind {
-        ExprKind::Name(n) => n.clone(),
-        ExprKind::Num(n) => n.clone(),
-        ExprKind::Str(s) => format!("\"{s}\""),
-        ExprKind::Field(b, m) => format!("{}.{m}", text_of(b)?),
-        ExprKind::Unary(op, x) if is_unit(op) => format!("{}{op}", wrapped(x)?),
-        ExprKind::Unary(op, x) if op == "neg" => format!("-{}", wrapped(x)?),
-        ExprKind::Unary(op, x) => format!("{op}{}", wrapped(x)?),
-        ExprKind::Bin(op, a, b) => format!("{} {op} {}", wrapped(a)?, wrapped(b)?),
-        ExprKind::Vec(xs) => format!("({})", list(xs)?),
-        ExprKind::List(xs) => format!("[{}]", list(xs)?),
-        ExprKind::Call { head, pos, named } => {
-            let mut xs = pos.iter().map(text_of).collect::<Option<Vec<_>>>()?;
-            for (k, v) in named {
-                xs.push(format!("{k}: {}", text_of(v)?));
-            }
-            format!("{}({})", text_of(head)?, xs.join(", "))
-        }
-        _ => return None,
-    })
-}
+pub use crate::ast::text_of;
 
 /// A name, a member or a call has a name of its own; a literal has none.
 fn name_text(e: &Expr) -> Option<String> {
@@ -375,6 +323,7 @@ pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 None => {}
             }
         }
+        StmtKind::Rangeset { axes, .. } => each(axes.iter_mut().flat_map(crate::ast::RangesetAxis::exprs_mut).map(Some).collect()),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
         }
@@ -1216,6 +1165,30 @@ fn entries(e: &Expr) -> &[Expr] {
     }
 }
 
+/// `planar(…) on p.body` and `faces(p.body, …)`: a `finish` reads `p.body`. Not through a mark:
+/// a mark on `p.body` paints nothing.
+fn faced(mut e: &Expr) -> &Expr {
+    fn call(e: &Expr) -> Option<&Vec<Expr>> {
+        match &e.kind {
+            ExprKind::Call { head, pos, .. } => {
+                matches!(&head.kind, ExprKind::Name(h) if FACES.contains(&h.as_str())).then_some(pos)
+            }
+            _ => None,
+        }
+    }
+    loop {
+        e = match &e.kind {
+            ExprKind::Clause { word, head, arg } if word == "on" && call(head).is_some() => arg,
+            _ => match call(e).and_then(|pos| pos.first()) {
+                Some(host) => host,
+                None => return e,
+            },
+        };
+    }
+}
+
+const FACES: [&str; 8] = ["planar", "cylindrical", "conical", "spherical", "tubular", "faces", "cap", "caps"];
+
 fn listed(names: &[String]) -> String {
     names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
 }
@@ -1247,7 +1220,7 @@ pub(crate) fn missing_ports(
         held: HashMap<&'a str, &'a Expr>,
         picked: &'a dyn Fn(&str) -> bool,
         role: &'a dyn Fn(&str) -> bool,
-        /// `let t = p.body`, a name for `finish t`: it has no other use.
+        /// A name for `finish t`, which has no other use: `let t = p.body`, or a face of it.
         painted: HashMap<&'a str, (String, Span)>,
         out: Vec<(String, Span)>,
     }
@@ -1275,26 +1248,32 @@ pub(crate) fn missing_ports(
     let src = Source::Root(program, modules);
     let held = held(body);
     let mut painted = HashMap::new();
-    for st in body {
-        let StmtKind::Let { name: own, value, .. } = &st.kind else { continue };
-        for e in entries(value) {
+    let names: HashMap<&str, &Expr> = (body.iter())
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect();
+    for (own, value) in &names {
+        for e in entries(value).iter().map(faced) {
             let ExprKind::Field(b, member) = &e.kind else { continue };
             let ExprKind::Name(name) = &b.kind else { continue };
             let Some(value) = held.get(name.as_str()).filter(|_| !picked(name)) else { continue };
             let of = |tag| members(src, &Scope::Body(body), value, 0, tag, &[]);
             let Some(has) = of(NamedTag::Anchor).filter(|h| !h.contains(member)) else { continue };
             if of(NamedTag::Part).is_some_and(|p| p.contains(member)) {
-                painted.entry(own.as_str()).or_insert((port_text(name, member, &has), e.span));
+                painted.entry(*own).or_insert((port_text(name, member, &has), e.span));
             }
         }
     }
     // `let u = t`, in any order
     loop {
-        let more: Vec<_> = held
+        let more: Vec<_> = names
             .iter()
             .filter(|(n, _)| !painted.contains_key(*n))
             .filter_map(|(n, e)| {
-                let row = entries(e).iter().find_map(|x| match &x.kind {
+                let row = entries(e).iter().map(faced).find_map(|x| match &x.kind {
                     ExprKind::Name(t) => painted.get(t.as_str()),
                     _ => None,
                 });
@@ -1309,7 +1288,9 @@ pub(crate) fn missing_ports(
     let mut w = Reads { src, body, held, picked, role, painted, out: Vec::new() };
     let none = Names::new();
     for st in body {
-        if matches!(&st.kind, StmtKind::Let { name, .. } if w.painted.contains_key(name.as_str())) {
+        if matches!(&st.kind, StmtKind::Let { name, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, .. } if w.painted.contains_key(name.as_str()))
+        {
             continue;
         }
         let seat = |subject: &Expr, by: &Option<Expr>| {
@@ -1742,11 +1723,6 @@ fn open_name(k: usize) -> String {
     format!("‹{k}›")
 }
 
-/// The `k` of an [`open_name`].
-pub(crate) fn open_index(name: &str) -> Option<usize> {
-    name.strip_prefix('‹')?.strip_suffix('›')?.parse().ok()
-}
-
 /// The program of the build of `shape` with `values`, with each `Vec3` pick left open that
 /// can be: no option of it reads another pick, and each instance that takes it knows all its
 /// options, and `skip` does not name it. `None` when there is no such pick.
@@ -1879,7 +1855,7 @@ fn named_number(
 }
 
 /// Read one source for a build: parse it, find its entry shape
-/// ([`crate::ide::pick_shape`]), and put the picks and the numbers of `values` in place. A
+/// ([`crate::ast::pick_shape`]), and put the picks and the numbers of `values` in place. A
 /// pick takes the NAME of an option (`"handle": "lever"`). Each caller that builds a model
 /// comes through here.
 pub fn open(
@@ -1892,7 +1868,7 @@ pub fn open(
 ) -> Result<Build, Refusal> {
     let values = values_from_json(values).map_err(Refusal::Params)?;
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
-    let entry = crate::ide::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
+    let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
     let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
@@ -1914,7 +1890,7 @@ pub fn other_options(
     values: &Map<String, Value>,
 ) -> Vec<(String, String)> {
     let Ok(program) = crate::parser::parse(src) else { return Vec::new() };
-    let Ok((_, body)) = crate::ide::pick_shape(&program, path, want) else { return Vec::new() };
+    let Ok((_, body)) = crate::ast::pick_shape(&program, path, want) else { return Vec::new() };
     let mut out = Vec::new();
     for p in picks_of(body) {
         let now = values.get(&p.name).and_then(|v| p.value(v).ok()).or(p.default);
@@ -1939,7 +1915,7 @@ pub fn written_value(st: &Stmt, v: &Value) -> Option<Result<String, String>> {
 /// `fn`s, and its one part is the option. A material or a colour paints a ball.
 pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, String> {
     let program = crate::parser::parse(src).map_err(|e| e.message())?;
-    let (_, body) = crate::ide::pick_shape(&program, path, None)?;
+    let (_, body) = crate::ast::pick_shape(&program, path, None)?;
     let p = picks_of(body).into_iter().find(|p| p.name == param);
     let p = p.ok_or_else(|| format!("the shape has no pick '{param}'"))?;
     p.value(&json!(option))?;

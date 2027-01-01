@@ -7,6 +7,12 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `aitna measure` lists the seats of the outer shape only
+
+An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The
+compiler writes a seat (`AssetIR::seats`) for the statements of the shape that it compiles, and the harvest of an instance does not pose
+those of the inner shape. **Exit:** pose them with the parts of the instance, as `pose_finishes` does with the region of a finish.
+
 ## Two instances of a shape cannot each have a clip that moves a `param` of it
 
 `left = gripper()` and `right = gripper()`, where `clip grab = { animate close … }` moves a param: `E-ANIM`. A clock is a value that a
@@ -2992,7 +2998,7 @@ texel length, if the Python side gets an export that a user runs.
 `fn_memo_corpus` compile each gallery file three times in a debug build, and nobody has tried that with this asset.
 
 So nothing compares its Blender mesh, materials, clips and review tiers with the port. Its own test
-measures the wheels on the road, and a second test compares the wires of a small form. The nightly workflow runs both.
+measures the wheels on the road, and a second test compares the wires of a small form. The daily workflow runs both.
 
 **Exit:** a group that repeats becomes one definition on the wire (AF-113, AF-262). Then the wire is
 small, the asset moves to `aitna/gallery`, and it gets goldens as each other asset has.
@@ -3086,7 +3092,7 @@ that rule removes the limit too.
 
 ## The mean of a pattern under a `smoothstep` depends on the pitch (2026-12-29)
 
-A pattern that a pixel cannot resolve fades to its mean. `shader.rs::mean_of` takes the mean of a `smoothstep` or a
+A pattern that a pixel cannot resolve fades to its mean. `patterns.rs::mean_of` takes the mean of a `smoothstep` or a
 `clamp` from 256 points in a box of 64 cells of the SLOWEST leaf. The box is in metres. So when one pitch of
 a tree with several pitches changes, the points move against the pattern, and the mean moves by noise. For
 `livery_scale` of `night_runner` it was 0.186 at one value and 0.208 at another, with one distribution of
@@ -3170,9 +3176,9 @@ a clip or an edge that is absent.
 
 **Exit:** profile the tracks of that asset in the service, or take a smaller asset with the same joints.
 
-## Marks, decals and the pieces of a `break` have one detail at each `--quality` (2026-12-31)
+## Marks, decals and the pieces of a `break` have one detail at each `--geometry-detail` (2026-12-31)
 
-`aitna export glb --quality low` or `high` gives the curves of a part other points. Three things keep the fixed counts:
+`aitna export glb --geometry-detail low` or `high` gives the curves of a part other points. Three things keep the fixed counts:
 
 - a mark of `emboss` or `engrave`, and a decal: the compile makes their points (`relief.rs`, `eval.rs`, 48 on a circle), and the IR
   holds them as a mesh. The export gets no curve to sample;
@@ -3181,10 +3187,10 @@ a clip or an edge that is absent.
 **Exit:** the IR holds the outline of a mark and its host, and the realizer makes the mesh. That is a change of the wire. For the
 pieces, `pieces.rs` takes the detail of each part from `review::export::ExportDetail`.
 
-## Blender's `--quality` is a factor, and the export's is an error (2026-12-31)
+## Blender's `--quality` is a factor, and the export's `--geometry-detail` is an error (2026-12-31)
 
 `low` and `high` have the same names in `render.py` and in `aitna export glb`. In Blender they multiply each fixed count by 0.5 and 2
 (`realize.py::PROFILES`). The export reads the radius of each curve (`detail.rs`). So the two kernels agree at `standard` only,
 and the mesh gate runs there.
 
-**Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each quality.
+**Exit:** `realize.py` takes `detail.rs`'s functions, and the gate gets one run for each detail.

@@ -1,15 +1,33 @@
-{
-  "box": [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]],
-  "cases": [
-    {"name": "a leg that stands", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.05, 0.05, 0.7], 0, [0, 0, 0]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.700 long along Z, 14.0 times its width. Write `finish leg with: mat.walnut(mat.along_z)`."},
-    {"name": "a plank along the trunk", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.7, 0.05, 0.05], 0, [0, 0, 0]]], "says": null},
-    {"name": "four times is long, with a trunk along Y", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.1, 0.4, 0.1], 0, [0, 0, 0]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.400 long along Y, 4.0 times its width. Write `finish leg with: mat.walnut(mat.along_y)`."},
-    {"name": "less than four times is not", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.1, 0.39, 0.1], 0, [0, 0, 0]]], "says": null},
-    {"name": "a flat plank between two axes", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.8, 0.1, 0.02], 60, [0, 0, 0]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.800 long along (0.50, 0.87, 0.00), 8.0 times its width. Write `finish leg with: mat.walnut(frame(origin: (0.03, 0, -0.09), normal: (0.5, 0.866, 0)))`."},
-    {"name": "a plank at 40 degrees is along", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.8, 0.1, 0.02], 40, [0, 0, 0]]], "says": null},
-    {"name": "two planks in two directions", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.8, 0.1, 0.02], 0, [0, 0, 0]], [[0.8, 0.1, 0.02], 90, [0, 0, 0.05]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.800 long along Y, 8.0 times its width. Its pieces lie in two directions, and one trunk cannot follow both. Make the piece a `shape` with this `finish`, and place that: the grain turns with each copy."},
-    {"name": "another name of the library, and a copy", "part": "base__0__leg", "label": "oak", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as m2", "boxes": [[[0.05, 0.05, 0.7], 0, [0, 0, 0]]], "says": "the lines of the wood run across the long side of part 'base__leg': the trunk points along X, and the part is 0.700 long along Z, 14.0 times its width. Write `finish leg with: m2.oak(m2.along_z)`."},
-    {"name": "a wood of the author", "part": "leg", "label": "walnut", "origin": [0, 0.02, -0.03], "trunk": [0.9990014975043671, 0.039960059900174684, 0.019980029950087342], "src": "import std \"materials\" as mat", "boxes": [[[0.05, 0.05, 0.7], 0, [0, 0, 0]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.700 long along Z, 14.0 times its width. Give this part a second material of the same wood, with the trunk `frame(origin: (0.03, -0.09, 0), normal: (0.02, 0.035, 1))`. One function with the trunk as a param can make both."},
-    {"name": "the longest piece speaks", "part": "leg", "label": "walnut", "origin": [0, 0.03, -0.09], "trunk": [0.9991884888953365, 0.03497159711133678, 0.01998376977790673], "src": "import std \"materials\" as mat", "boxes": [[[0.05, 0.05, 0.3], 0, [0, 0, 0]], [[0.05, 0.05, 0.7], 0, [0.3, 0, 0]]], "says": "the lines of the wood run across the long side of part 'leg': the trunk points along X, and the part is 0.700 long along Z, 14.0 times its width. Write `finish leg with: mat.walnut(mat.along_z)`."}
-  ]
-}
+[
+  {"name": "a board", "solid": "plank()"},
+  {"name": "ring", "solid": "ring(count: 5, radius: 0.5) of { plank() }"},
+  {"name": "place of a ring", "solid": "place(ring(count: 5, radius: 0.5)) of { plank() }"},
+  {"name": "a ring with another axis", "solid": "place(ring(count: 5, radius: 0.5, at: (0, 0, 1))) of { plank() }"},
+  {"name": "a named layout", "let": "seats: FrameSet = ring(count: 5, radius: 0.5)", "solid": "place(seats) of { plank() }"},
+  {"name": "radial", "solid": "radial(count: 5, radius: 0.5) of { plank() }"},
+  {"name": "linear", "solid": "linear(count: 4, offset: (0, 0.1, 0)) of { plank() }"},
+  {"name": "grid", "solid": "grid(rows: 2, cols: 2, gap: (0.5, 0.1)) of { plank() }"},
+  {"name": "linear along a path", "solid": "linear(count: 6) along arc((0, 0, 0), 1, 0°, 90°) of { plank() }"},
+  {"name": "on a wall", "solid": "radial(count: 5, radius: 0.3) on (planar(normal: (0, 1, 0)) on cube((2, 2, 2))) of { plank() }"},
+  {"name": "on a cylinder", "solid": "grid(rows: 1, cols: 4) on (cylindrical on cyl(1, 1)) of { plank() }"},
+  {"name": "on a slope", "solid": "linear(count: 3, gap: 0.5) on ((planar(normal: (0, 0, 1)) on cube((2, 2, 2))) |> rotx(30°)) of { plank() }"},
+  {"name": "scatter with a free turn", "solid": "scatter(count: 6, seed: 3, yaw: free) on (planar(normal: (0, 0, 1)) on cube((2, 2, 2))) of { plank() }"},
+  {"name": "a ring in a ring", "solid": "place(ring(count: 3, radius: 0.8)) of { place(ring(count: 4, radius: 0.3)) of { plank() } }"},
+  {"name": "mirror", "solid": "mirror(axis: x, at: (0.3, 0, 0)) of { plank() }"},
+  {"name": "a ring under a mirror", "solid": "mirror(normal: (1, 1, 0)) of { place(ring(count: 3, radius: 0.5)) of { plank() } }"},
+  {"name": "a ring in a mirror", "solid": "mirror(axis: y, at: (0, 0.5, 0)) of { radial(count: 3, radius: 0.4) of { plank() } }"},
+  {"name": "a turned copy in a union", "solid": "plank() ∪ weld(place(ring(count: 1, radius: 0, start: 90°, at: (0, 0, 0.015))) of { plank() })"},
+  {"name": "a flush copy in a union", "solid": "plank() ∪ weld(place(ring(count: 1, radius: 0, start: 90°)) of { plank() })"},
+  {"name": "two mirrored halves", "solid": "weld(mirror(normal: (1, 0.6, 0)) of { plank() |> rotz(0°) })"},
+  {"name": "three flush boards", "solid": "weld(place(ring(count: 3, radius: 0)) of { plank() })"},
+  {"name": "four flush boards", "solid": "weld(place(ring(count: 4, radius: 0.1)) of { plank() })"},
+  {"name": "align", "solid": "plank() |> align(segment((0, 0, 0), (0.3, 0.5, 0.2)) @ 0.5)"},
+  {"name": "align in place", "solid": "place(ring(count: 3, radius: 0.5)) of { f: Frame -> plank() |> align(f) }"},
+  {"name": "align in map", "solid": "map(count: 3) of { i: index -> plank() |> align(frame(origin: (0, 0.3 * i, 0), normal: (0, 1, 1), up: (1, 0, 0))) }"},
+  {"name": "a plain turn", "solid": "plank() |> rotz(90°)", "open": "the law today: a plain turn leaves the grain alone"},
+  {"name": "a list with a plain turn", "solid": "linear(count: 4, offset: (0, 0, 0.03)) of [plank(), plank() |> rotz(90°)]", "open": "the law today: a plain turn leaves the grain alone"},
+  {"name": "a ring of a shape", "solid": "place(ring(count: 4, radius: 0.5)) of { board() }", "shapes": true},
+  {"name": "a mirror of a shape", "solid": "mirror(axis: y) of { board() |> move((0, 0.2, 0)) }", "shapes": true},
+  {"name": "a turned shape", "solid": "board() |> rotz(90°)", "shapes": true},
+  {"name": "a list with a turned shape", "solid": "linear(count: 4, offset: (0, 0, 0.03)) of [board(), board() |> rotz(90°)]", "shapes": true}
+]

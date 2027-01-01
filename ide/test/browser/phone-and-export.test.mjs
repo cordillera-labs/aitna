@@ -1,7 +1,7 @@
 // The editor on a phone, and the options of the export.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openExample, openModel, siteModel, startBrowserHarness } from "./harness.mjs";
 
 let harness;
 
@@ -113,7 +113,7 @@ test("mobile Variants controls remain usable when parameters are declared",
 test("a finger scrolls past the sliders of the IDE, and a sideways drag moves one",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
-    await openExample(page, "night_runner.aitna", "night_runner");
+    await openModel(page, "cabinet", siteModel("cabinet"));
     await page.click("#mode-variants");
     const cdp = await page.context().newCDPSession(page);
     const range = page.locator('#variants-view input[type="range"]');
@@ -157,7 +157,7 @@ test("phone touch tools and Structure tree suppress native selection without blo
     const page = await harness.newPage(t, {
       viewport: { width: 345, height: 760 }, hasTouch: true,
     });
-    await openExample(page, "hexapod.aitna", "hexapod");
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
 
     // A genuine touchscreen tap must still activate a modeling tool.
     await page.locator('#vtoolbar button[data-mode="translate"]').tap();
@@ -391,20 +391,36 @@ test("a game-engine target bakes smaller textures, and the visitor's size wins",
   assert.equal(most(await sides()), 4096, "no engine: the full detail");
   await page.locator("#target-select").selectOption("godot");
   assert.equal(most(await sides()), 2048, "a game engine: a lower limit");
-  await page.locator("#texture-size-select").selectOption("512");
-  assert.equal(most(await sides()), 512);
+  await page.locator("#texture-options summary").click();
+  await page.locator("#texture-max").selectOption("512");
+  assert.equal(most(await sides()), 512, "a limit");
+  await page.locator("#texture-max").selectOption("");
+  await page.locator("#texture-memory").selectOption("16MB");
+  const small = await sides();
+  // four bytes a pixel, and a third more for the smaller copies
+  assert.ok(small.reduce((k, side) => k + side ** 2 * 16 / 3, 0) <= 2 ** 24, `${small}`);
+  // one size for each picture: the detail and the limits have nothing to choose
+  await page.locator("#texture-size").selectOption("256");
+  assert.deepEqual([...new Set(await sides())], [256]);
+  assert.ok(await page.locator("#textures-select").isDisabled() && await page.locator("#texture-memory").isDisabled());
+  // a size of one material goes first, and a name that is not there is an error with the names
+  await page.locator("#texture-own").fill("nobody=512");
+  await assert.rejects(sides(), /no material `nobody`/);
+  await page.locator("#texture-own").fill("nobody=500");
+  assert.match(await page.locator("#texture-said").textContent(), /write NAME=SIZE/);
+  await page.locator("#texture-own").fill("");
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("texture-size-select").value === "512"
-    && document.getElementById("mobile-texture-size-select").value === "512");
+  await page.waitForFunction(() => document.getElementById("texture-size").value === "256"
+    && document.getElementById("mobile-texture-size").value === "256");
 });
 
-test("the quality of an export changes its triangles, and names a part that keeps standard", { timeout: 240_000 }, async (t) => {
+test("the geometry detail of an export changes its triangles, and names a part that keeps standard", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t);
   // at `low` the bar gets the 12 sides of the nut, in the same planes, and the two would flicker
   const src = `nuts = shape {
   part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))
   part post = cyl(0.01, 0.1) |> move((0.2, 0, 0.1))
-  part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))
+  part nut = prism(12, 0.005, 0.02) |> rotz(pi / 12) |> move((0, 0, 0.1))
   part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))
 }
 `;
@@ -413,8 +429,8 @@ test("the quality of an export changes its triangles, and names a part that keep
   await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("nuts.aitna")
     && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
   // the triangles of the exported file, and what the page says after the export
-  const exported = async (quality) => {
-    await page.locator("#quality-select").selectOption(quality);
+  const exported = async (detail) => {
+    await page.locator("#geometry-select").selectOption(detail);
     const triangles = await page.evaluate(async () => {
       const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
       if (!r.ok) throw new Error(r.reason);
@@ -428,15 +444,56 @@ test("the quality of an export changes its triangles, and names a part that keep
     return { triangles, said: await page.locator("#pill-build").textContent() };
   };
   await page.locator("details:has(#export-glb-btn) > summary").click();
-  assert.equal(await page.locator("#quality-select").inputValue(), "standard");
+  assert.equal(await page.locator("#geometry-select").inputValue(), "standard");
   const standard = await exported("standard");
-  assert.ok(!standard.said.includes("quality"), standard.said);
+  assert.ok(!standard.said.includes("detail"), standard.said);
   const low = await exported("low");
   assert.ok(low.triangles < standard.triangles, `${low.triangles} and ${standard.triangles}`);
-  assert.match(low.said, /low quality.*; at standard quality: .*bar \(it and `nut` flicker/);
+  assert.match(low.said, /low geometry detail.*; at standard geometry: .*bar \(it and `nut` flicker/);
   await page.reload();
-  await page.waitForFunction(() => document.getElementById("quality-select").value === "low"
-    && document.getElementById("mobile-quality-select").value === "low");
+  await page.waitForFunction(() => document.getElementById("geometry-select").value === "low"
+    && document.getElementById("mobile-geometry-select").value === "low");
+});
+
+// -------------------------------------------- the detail of the textures ---
+test("the texture detail of an export changes its textures alone", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  const src = `plate = shape {
+  part p = cube((1, 1, 0.1)) |> bevel(0.01)
+  part rod = cyl(0.05, 0.4) |> move((0, 0, 0.3))
+  finish p with: material(base_colour: 0.5 * pattern(checker, pitch: 0.2))
+}
+`;
+  await page.evaluate((text) => window.__ideTest.importDesign("plate.aitna", text), src);
+  await page.evaluate(() => window.__ideTest.openFile("plate.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().path?.endsWith("plate.aitna")
+    && window.__ideTest.getState().asset && !window.__ideTest.isBuilding());
+  // the columns of the largest picture, and the triangles
+  const exported = async (detail) => {
+    await page.locator("#textures-select").selectOption(detail);
+    return page.evaluate(async () => {
+      const r = await window.__ideTest.exportGlbBytesTest({ bytes: true });
+      if (!r.ok) throw new Error(r.reason);
+      const view = new DataView(new Uint8Array(r.bytes).buffer);
+      const n = view.getUint32(12, true);
+      const doc = JSON.parse(new TextDecoder().decode(new Uint8Array(view.buffer, 20, n)));
+      const px = doc.images.map((im) => view.getUint32(28 + n + (doc.bufferViews[im.bufferView].byteOffset || 0) + 16));
+      const triangles = doc.meshes.flatMap((m) => m.primitives).reduce((k, p) => k + doc.accessors[p.indices].count / 3, 0);
+      return { px: Math.max(...px), triangles };
+    });
+  };
+  await page.locator("details:has(#export-glb-btn) > summary").click();
+  assert.equal(await page.locator("#textures-select").inputValue(), "standard");
+  const standard = await exported("standard");
+  const low = await exported("low");
+  assert.ok(low.px < standard.px, `${low.px} and ${standard.px}`);
+  assert.equal(low.triangles, standard.triangles);
+  await Promise.all([page.waitForEvent("download"), page.locator("#export-glb-btn").click()]);
+  await page.waitForFunction(() => document.getElementById("pill-build").textContent.startsWith("exported plate.glb"));
+  assert.match(await page.locator("#pill-build").textContent(), /, low texture detail/);
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById("textures-select").value === "low"
+    && document.getElementById("mobile-textures-select").value === "low");
 });
 
 // ---------------------------------------------------- the draws of a file --

@@ -1,5 +1,5 @@
 //! `W-GRAIN-ACROSS`: a long piece of wood whose lines run across it. The twin is `aitna/grain.py`,
-//! and `tests/grain_cases.json` holds both to one table.
+//! and `tests/grain_across_cases.json` holds both to one table.
 //!
 //! A wood is a material with a `rings` pattern, and the normal of the frame of that pattern is its
 //! trunk. The rule reads each separate piece of a part in the space of the pattern, so a copy and an
@@ -360,7 +360,7 @@ mod tests {
     /// Each case is a list of boxes of ONE part, each turned about Z and then moved.
     #[test]
     fn the_table_of_both_kernels() {
-        let table: Value = serde_json::from_str(include_str!("../../tests/grain_cases.json")).unwrap();
+        let table: Value = serde_json::from_str(include_str!("../../tests/grain_across_cases.json")).unwrap();
         let v3 = |v: &Value| [0, 1, 2].map(|k| v[k].as_f64().unwrap());
         for case in table["cases"].as_array().unwrap() {
             let (mut pos, mut tris) = (Vec::new(), Vec::new());

@@ -9,27 +9,7 @@
 use crate::mat4::Vec3;
 use crate::vecnorm::dist3;
 
-/// Sum floats the way CPython's built-in `sum()` does since 3.12 — NEUMAIER
-/// compensated summation. The reference's `total = sum(seglen)` uses it, so the
-/// polyline's total arc length (and hence the `target` a fraction maps to) must
-/// match bit-for-bit; a naive running total diverges by ~1 ULP over many
-/// segments and shifts the sampled point.
-///
-/// This is the crate's ONE compensated-sum kernel (`compile` re-exports it).
-pub(crate) fn neumaier_sum(vals: impl Iterator<Item = f64>) -> f64 {
-    let mut sum = 0.0_f64;
-    let mut c = 0.0_f64;
-    for x in vals {
-        let t = sum + x;
-        if sum.abs() >= x.abs() {
-            c += (sum - t) + x;
-        } else {
-            c += (x - t) + sum;
-        }
-        sum = t;
-    }
-    sum + c
-}
+pub(crate) use crate::vecnorm::sum as neumaier_sum;
 
 /// `pathmath.py::_unit` — `math.sqrt(sum(c * c for c in v)) or 1.0`. CPython's
 /// builtin `sum()` is Neumaier-compensated (3.12+), so the norm MUST go through
@@ -176,6 +156,30 @@ pub fn catmull_pieces(p: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3, Vec3, Vec3)> {
 /// sampling survey found was the lint sampling at n=48 while the value used
 /// steps=24, two different curves for one `arc`.
 pub const ARC_STEPS: usize = 24;
+
+/// The corners `(x, y)` of a regular polygon with `n` sides, the centre at the origin and the
+/// distance `r` from the centre to each corner (`pathmath.polygon_corners`). ONE law for each
+/// use of `ngon` and `prism` (DECISIONS, "A regular polygon stands on a flat edge").
+///
+/// An edge is parallel to X on the -Y side. The first corner is the left end of that edge, as
+/// the first corner of a `quad`, and the order is counter-clockwise. The angle of a corner is
+/// measured from -Y, so the two halves are mirrors of each other to the last bit, and each edge
+/// that is parallel to X has ONE y.
+pub fn polygon_corners(n: usize, r: f64) -> Vec<[f64; 2]> {
+    (0..n as i64)
+        .map(|k| {
+            let n = n as i64;
+            // the angle from -Y, in half sides
+            let m = 2 * k - 1;
+            let m = if m > n { m - 2 * n } else { m };
+            if m == n {
+                return [0.0, r]; // the top corner of an odd polygon
+            }
+            let a = core::f64::consts::PI * m as f64 / n as f64;
+            [r * libm::sin(a), -(r * libm::cos(a))]
+        })
+        .collect()
+}
 
 /// `pathmath.arc_points` (`pathmath.py`) — sample an `arc` (circle segment in
 /// the XY plane at `center[2]`) into an `n + 1`-point polyline.

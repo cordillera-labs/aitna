@@ -39,7 +39,7 @@ jobs:
             build: cargo build --locked --release -p aitna-cli
           - key: core-tests         # `aitna-core tests and clippy`
             toolchain: 1.98.0
-            build: cargo test --profile ci --locked --no-run -p aitna-core && cargo clippy --locked --workspace --all-targets
+            build: cargo test --profile ci --locked --no-run -p aitna-core -p aitna-measure && cargo clippy --locked --workspace --all-targets
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -71,8 +71,7 @@ jobs:
         run: python3 tools/ci/check_inputs.py
       - run: bash tools/ci/install-giwri.sh
       - name: The Python gate
-        run: >-
-          giwri invoke tools/ci/python-gate.toml --unlinked --entry kernel --entry rest --max-in-flight 4
+        run: python3 tools/ci/python_gate.py
       - uses: actions/cache/save@v4
         with:
           path: .giwri

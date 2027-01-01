@@ -179,10 +179,10 @@ let status_lamp: Material = material(base_colour: (0.05, 0.9, 0.55), emission: (
 let work_light: Material = material(base_colour: (1, 0.86, 0.62), emission: (1, 0.76, 0.42), emission_strength: 9)
 
 # ── Shared shapes ───────────────────────────────────────────────────────────
-# An octagon turned by `oct` shows a flat to each axis and a corner between.
+# An `ngon(8, r)` shows a flat to each axis, and the corners are at `oct` beside them.
 let oct: angle = tau / 16
 
-fn octagon(r: distance): Surface = ngon(8, r) |> rotz(oct)
+fn octagon(r: distance): Surface = ngon(8, r)
 
 # A round bar between two points of the XZ plane.
 fn bar(r: distance, x0: distance, z0: distance, x1: distance, z1: distance): Solid =

@@ -1,5 +1,5 @@
 """W-GRAIN-ACROSS: a long piece of wood whose lines run across it. The twin is
-`rust/aitna-core/src/review/grain.rs`, and `rust/aitna-core/tests/grain_cases.json` holds both to
+`rust/aitna-core/src/review/grain.rs`, and `rust/aitna-core/tests/grain_across_cases.json` holds both to
 one table.
 
 A wood is a material with a `rings` pattern, and the normal of the frame of that pattern is its

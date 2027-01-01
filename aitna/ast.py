@@ -167,6 +167,19 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
 
 
 @dataclass
+class RangesetAxis(Node):              # one entry of a `rangeset`: NAME | NAME over lo..hi | NAME = value
+    name: str = ""                 # a joint, a param or a DOF, as in `animate`
+    over: Node = None              # the range; None takes the full one
+    value: Node = None             # the axis is held here
+
+
+@dataclass
+class RangesetStmt(Node):             # rangeset NAME = [axis, …]
+    name: str = ""
+    axes: List[RangesetAxis] = field(default_factory=list)
+
+
+@dataclass
 class PartStmt(Node):
     name: str = ""
     expr: Node = None
