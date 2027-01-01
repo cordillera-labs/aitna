@@ -294,6 +294,24 @@ def measured(r):
 
 
 @form
+def swept(r):
+    """A section that grows, turns or keeps a direction along its rail, and the sweep of a point."""
+    k, a = S.lit(r, 0.2, 0.7), S.angle(r, 20, 300)
+    law = turn(r, ["up: (0.2, 0.1, 1)", f"twist: {{ s -> {a} * s }}", f"scale: {{ s -> 1 - {k} * s }}",
+                   f"scale: {{ s -> (1 - {k} * s, 1 + s) }}, twist: {a}", "scale: stops([1, 0.4, 1])",
+                   f"up: (0.2, 1, 0.1), scale: {{ s -> 1 - {k} * s }}, twist: {{ s -> {a} * s }}"])
+    flat = r.choice(["quad(0.1, 0.06)", "ngon(5, 0.06)", "disc(0.05)", "(quad(0.1, 0.06) |> round(0.02))",
+                     "annulus(0.03, 0.05)", "polyline([(-0.1, 0, 0), (0.1, 0, 0)])"])
+    rail = r.choice([f"segment((0, 0, 0), (0.1, {S.lit(r, -0.3, 0.3)}, 1))", "arc((0, 0, 0), 0.6, 0, 1.5)", "circle(0.6)",
+                     "catmull([(0, 0, 0), (0.5, 0.1, 0.1), (1, -0.1, 0), (1.5, 0.1, 0.1)])"])
+    if rail.startswith("circle"):      # a closed rail: the last section must be the first
+        flat, law = "quad(0.12, 0.12)", r.choice(["twist: { s -> tau / 4 * s }", "scale: stops([1, 0.4, 1])"])
+    coil = f"sweep(point({S.lit(r, 0.1, 0.3)}, 0, 0), twist: {{ s -> {r.randint(1, 2)} * tau * s }}) along segment((0, 0, 0), (0, 0, 1))"
+    return [], [f"part swp_a = sweep({flat}, {law}) along {rail} |> {_far(r)}", f"let swp_c: Path = {coil}",
+                f"part swp_b = sweep(disc(0.02)) along swp_c |> {_far(r)}"]
+
+
+@form
 def pieces(r):
     """A solid in pieces, as geometry and as a `break`."""
     cells = turn(r, [f"dist: grid, nx: {r.randint(1, 3)}, ny: 2, nz: {r.randint(1, 2)}", f"nx: 2, ny: {r.randint(1, 3)}",
