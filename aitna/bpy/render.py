@@ -1840,18 +1840,20 @@ def _mesh_center(obj):
     return (lo + hi) * 0.5
 
 
-def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
-    """The WALL of a swept tube: every face NOT on an end cap. A cap face's normal is
+def _polys_tubular(obj, sel, tol_deg=30.0):
+    """The WALL of a body that an outline makes along a way: every face NOT on an end cap, and of
+    those the named wall or side where the region has `walls` (`_polys_near`). A cap face's normal is
     ~parallel to the rail end-tangent AND its centre lies ~in that end plane; a closed
     rail (torus) has no caps, so the whole skin is the wall. `caps` = [(point, normal)].
 
     A HOLLOW (annulus-section) pipe has an OUTER wall and an inner BORE wall; the two are
     NOT distinguishable by normal direction (the mesh gives both outward normals), but they
     ARE cleanly separated by DISTANCE from the rail centreline — each wall face's distance
-    to its nearest rail point IS its section radius (bore = inner r, outer = outer r), a clean
+    to the rail IS its section radius (bore = inner r, outer = outer r), a clean
     bimodal split. `facing:inward` keeps the near (bore) cluster, `facing:outward` the far
     (outer) one; a SOLID disc-section tube is unimodal → outward is the whole skin, inward
     keeps nothing. Needs the rail centreline (`rail`); without it, the whole wall."""
+    caps, facing, rail = sel.get("caps") or [], sel.get("facing", "outward"), sel.get("rail")
     cap_c = math.cos(math.radians(tol_deg))
     dtol = max(1e-3, 0.02 * max(obj.dimensions))
     wall = set()
@@ -1865,10 +1867,17 @@ def _polys_tubular(obj, caps, facing="outward", rail=None, tol_deg=30.0):
                               for (pt, nr) in caps)
         if not on_cap:
             wall.add(p.index)
+    if sel.get("walls"):
+        return _polys_near(obj, sel, wall)
     if not rail or len(rail) < 2:
         return wall
-    rpts = [Vector(q) for q in rail]
-    dist = {idx: min((obj.data.polygons[idx].center - q).length for q in rpts) for idx in wall}
+    at = np.array([tuple(obj.data.polygons[idx].center) for idx in wall]).reshape(-1, 3)
+    near = np.full(len(at), np.inf)
+    for a, b in zip(np.asarray(rail, dtype=float), np.asarray(rail, dtype=float)[1:]):
+        d = b - a
+        t = np.clip((at - a) @ d / max(float(d @ d), 1e-300), 0.0, 1.0)
+        near = np.minimum(near, ((at - a - t[:, None] * d) ** 2).sum(1))
+    dist = dict(zip(wall, np.sqrt(near).tolist()))
     if not dist:
         return wall
     lo, hi = min(dist.values()), max(dist.values())
@@ -2047,30 +2056,32 @@ def _authored_runs(finishes):
             for run in runs for j in range(len(run))]
 
 
-def _polys_on_wall(obj, sel, caps):
-    """The polygons of the wall of a loft: all that are not on the planes of its two ends. With a
-    `side`, those whose middle is nearest to a facet of that side. Rust twin: `finish.rs::on_wall`."""
-    polys = [p for p in obj.data.polygons if p.index not in caps]
-    if "side" not in sel:
-        return {p.index for p in polys}
-    n, at = sel["cols"], np.asarray(sel["at"], dtype=float).reshape(-1, sel["cols"] + 1, 3)
-    k0, k1 = sel["side"]
-    a, b, c, d = at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]
-    tris = np.stack([np.stack([a, b, c], 2), np.stack([a, c, d], 2)], 2).reshape(-1, 3, 3)
-    column = np.repeat(np.tile(np.arange(n), len(at) - 1), 2)
+def _polys_near(obj, sel, wall):
+    """Of the polygons `wall`, those whose middle is nearest to a facet of `sel["walls"][0]`, and
+    with a `side`, to a facet in the columns of that side. Rust twin: `finish.rs::near_wall`."""
+    tris, column = [], []
+    for w, grid in enumerate(sel["walls"]):
+        n = grid["cols"]
+        at = np.asarray(grid["at"], dtype=float).reshape(-1, n + 1, 3)
+        a, b, c, d = at[:-1, :-1], at[:-1, 1:], at[1:, 1:], at[1:, :-1]
+        tris.append(np.stack([np.stack([a, b, c], 2), np.stack([a, c, d], 2)], 2).reshape(-1, 3, 3))
+        column.append(np.repeat(np.tile(np.arange(n), len(at) - 1), 2) if w == 0
+                      else np.full(len(tris[-1]), -1))
+    tris, column, n = np.concatenate(tris), np.concatenate(column), sel["walls"][0]["cols"]
+    k0, k1 = sel.get("side") or (0, n)
     o, e, f = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
     ee, ef, ff = (e * e).sum(1), (e * f).sum(1), (f * f).sum(1)
     den = np.maximum(ee * ff - ef * ef, 1e-300)
     out = set()
-    for p in polys:
-        q = np.array(p.center) - o
+    for idx in wall:
+        q = np.array(obj.data.polygons[idx].center) - o
         qe, qf = (q * e).sum(1), (q * f).sum(1)
         u = np.clip((ff * qe - ef * qf) / den, 0.0, 1.0)
         v = np.clip((ee * qf - ef * qe) / den, 0.0, 1.0 - u)
         far = ((q - e * u[:, None] - f * v[:, None]) ** 2).sum(1)
         k = int(column[int(far.argmin())])
-        if k0 <= k < k1 or k0 <= k - n < k1 or k0 <= k + n < k1:
-            out.add(p.index)
+        if k >= 0 and any(k0 <= k + t < k1 for t in (-n, 0, n)):
+            out.add(idx)
     return out
 
 
@@ -2085,8 +2096,7 @@ def _select_polys(obj, sel, bdir=None, part=None):
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
     if kind == "tubular":
-        return _polys_tubular(obj, sel.get("caps") or [],
-                              sel.get("facing", "outward"), sel.get("rail"))
+        return _polys_tubular(obj, sel)
     if kind == "provenance":
         polys = _polys_from_geo(obj, sel.get("geo"), bdir, sel.get("made"), part)
         if sel.get("normal") is not None:           # `faces from X normal:N` — narrow
@@ -2094,11 +2104,11 @@ def _select_polys(obj, sel, bdir=None, part=None):
         return polys
     if kind == "planarplane":                       # `planar on X normal:N` — ONE charted face
         return _polys_on_plane(obj, sel["point"], sel["normal"])
-    if kind in ("capplanes", "wall"):               # `cap on X at:…` / `caps X` — end cap(s)
+    if kind == "capplanes":                         # `cap on X at:…` / `caps X` — end cap(s)
         out = set()
         for pl in sel.get("planes") or []:
             out |= _polys_on_plane(obj, pl["point"], pl["normal"])
-        return out if kind == "capplanes" else _polys_on_wall(obj, sel, out)
+        return out
     return {p.index for p in obj.data.polygons}     # "whole" / unknown → whole part
 
 
@@ -2158,7 +2168,7 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         if not idxs:
             return False
         subk = sel.get("kind") if isinstance(sel, dict) else None
-        if subk in ("tubular", "wall"):             # a tube needs rail arc-length — defer
+        if subk == "tubular":                       # a tube needs rail arc-length — defer
             return False
         face_loops = [(i, list(polys[i].loop_indices)) for i in idxs]
         allco = [verts[loops[li].vertex_index].co for _, lis in face_loops for li in lis]

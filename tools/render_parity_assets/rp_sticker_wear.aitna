@@ -14,7 +14,7 @@ rp_sticker_wear = shape {
   surface a = disc(0.1) on (spherical on ball) @ (62%, 60%)
   surface b = linear(count: 6, spread: 0%..83.3%) on (spherical on beads) of { quad(0.08, 0.06) }
   surface c = quad(0.16, 0.14) on (conical on horn) @ (62%, 45%)
-  surface d = quad(0.2, 0.14) on (tubular on pipe) @ (50%, 62%)
+  surface d = quad(0.2, 0.14) on (tubular on pipe) @ (62%, 50%)
   finish all with: painted
   finish a with: worn
   finish b with: worn

@@ -27,7 +27,7 @@ halo_ring = shape {
   # Whole-part base coat first (lower specificity — ambient glow on the whole ring).
   finish torus_body with:gold_ambient
   # Charge band on the tubular wall (higher specificity — wins on the wall, leaves end topology alone).
-  # `tubular on` selects the wall of a solid swept tube, with U = rail arc-length (periodic).
+  # `tubular on` selects the wall of a solid swept tube.
   finish (tubular on torus_body) with:charge_mat
   # Drive the charge around the ring continuously.
   # `loop` wraps 0→1→0→… ; the closed rail's periodic U ensures no stutter at the seam.

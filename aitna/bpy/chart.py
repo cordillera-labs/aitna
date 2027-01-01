@@ -1590,29 +1590,45 @@ def _profile_width(prof):
 
 
 def rail_chart(ev, rail):
-    """The chart of a path as a ribbon: `sample(u, 0.5)` is `(point, up, along, left)`."""
-    return _sweep_ribbon(ev, G.Sweep(None, rail))
+    """The chart of a path: `sample(u, 0.5)` is `(point, up, along, left)`, at `u` of its arc
+    length."""
+    pts = getattr(rail, "pts", None) or []
+    return _ribbon(ev, rail, pts, None, 0.0)[0] if len(pts) >= 2 else \
+        _uncharted("sweep ribbon has a degenerate rail")
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
     pts = getattr(sweep.rail, "pts", None) or []
     if len(pts) < 2:
         return _uncharted("sweep ribbon has a degenerate rail")
-    # a CLOSED section (circle/rect) sweeps to a TUBE — chart v around the section loop
-    # (radial normal, periodic v), so a `circle`-swept shell Surface is mountable
-    # directly and identically to `tubular on` a solid tube. An OPEN profile falls
-    # through to the flat ruled-ribbon chart below.
-    tube = _sweep_tube_chart(ev, sweep, facing) if sweep.profile is not None else None
+    # A CLOSED section (a circle, a rect) sweeps to a TUBE: a `circle`-swept shell Surface has the
+    # chart of `tubular on` a solid tube. An OPEN profile sweeps to the flat ribbon below, with the
+    # same order: `u` across the profile, `v` along the rail.
+    tube = _sweep_tube(ev, sweep, facing)
+    if isinstance(tube, str):
+        return _uncharted(tube)
     if tube is not None:
-        return tube
+        return tube.chart()
+    W = _profile_width(sweep.profile)
+    _, at, length = _ribbon(ev, sweep.rail, pts, sweep.up, W)
+
+    def smp(u, v):
+        o, n, t, _chord = at(v, u)
+        return (o, n, _norm(_cross(t, n)), t)       # the front keeps its side, so `t̂_u` turns
+    return Chart(smp, W, length, metric=True, simply=True,
+                 domain_v=DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED)
+
+
+def _ribbon(ev, rail, pts, up, W):
+    """A strip of the width `W` along `rail`: its chart with `u` along the rail, its sample, and the
+    length of the rail."""
     # parallel-transport section frames at each rail point (matches the realizer's
     # frame law). chord = +X.
-    frames = _rail_frames(ev, sweep.rail, pts, sweep.up)
+    frames = _rail_frames(ev, rail, pts, up)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
     total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
     # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
-    E_u = exact_or_sampled_length(ev, sweep.rail, pts) or total
-    W = _profile_width(sweep.profile)
+    E_u = exact_or_sampled_length(ev, rail, pts) or total
 
     def at_u(u):
         # arc-length position + its parallel-transported chord/up frame. Bounds-
@@ -1636,138 +1652,176 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
         o = _add(P, _mul(chord, (v - 0.5) * W))
         n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
         return (o, n, t, chord)
-    # a closed rail (first≈last) makes u periodic — a row wrapping the seam
-    # re-enters. (v stays bounded: charting a closed *section* as a tube v-loop
-    # is structural composition, a separate tier — see the charting ADR.)
+    # a closed rail (first≈last) makes u periodic — a row wrapping the seam re-enters
     du = DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED
-    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du)
+    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du), smp, E_u
 
 
 def _lerp_dir(a, b, f):
     return (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f)
 
 
-def _sweep_tube_chart(ev, sweep, facing="outward"):
-    """Chart the WALL of a CLOSED-section sweep (a tube / shell): u along the rail
-    (periodic if the rail closes → a torus), v AROUND the section loop (periodic),
-    radial-outward normal. The section rides the same parallel-transport frames the
-    realizer uses (`P + e_u·x + e_v·y`), so the chart sits on the realized mesh.
-    Returns None when the section is NOT a closed loop — an OPEN profile sweeps to a
-    flat ribbon, so the caller uses `_sweep_ribbon`'s ribbon chart instead. `facing:inward`
-    charts a HOLLOW (annulus) section's INNER wall (returns None for a solid disc section).
+class Tube:
+    """One side wall of a body that a closed outline makes along a rail: a sweep, an `extrude`, a
+    `prism`. `walls[0]` is the outline that the wall follows, and the others are the rest of the
+    outlines of the section (the bore of square tubing, or its outer wall)."""
 
-    v-SEAM CONVENTION (a torus, circle rail): v=0 (the seam) is the INNER equator — the side
-    facing the rail's centre of curvature (ring axis) — and v increases inner→top→outer→
-    bottom, so v=0.5 is the OUTER equator, v=0.25 the top, v=0.75 the bottom. To band the
-    inward-facing side of a SOLID torus, sub-range `v` around 0 (`@ (0..1, 0.9..1.0)` or a
-    row `at:(_, 0)`); the outward side is around v=0.5. (`facing:` picks a distinct WALL of a
-    HOLLOW section; this v-seam is how you reach a region of one skin.)"""
+    def __init__(self, walls, flip, frames, rail, length):
+        self.walls, self.flip = walls, flip         # lists of pieces; −1.0 for the wall of a bore
+        self.frames, self.rail = frames, rail       # `(P, e_u, e_v)` at each point of the rail
+        self.length = length                        # the exact length of the rail
+
+    def outline(self):
+        """The outline of the first section, in the frame of the body, and its sample counts."""
+        P, eu, ev_ = self.frames[0]
+        t = _cross(eu, ev_)
+        mat = G.Mat4([eu[0], ev_[0], t[0], P[0], eu[1], ev_[1], t[1], P[1],
+                      eu[2], ev_[2], t[2], P[2], 0.0, 0.0, 0.0, 1.0])
+        flat = G.Mat4([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+        return (_curve.transform_pieces(_curve.transform_pieces(self.walls[0], flat), mat),
+                [_curve.canonical_steps(pc) for pc in self.walls[0]])
+
+    def grid(self, k):
+        """The facets of the wall `k`: `{"cols": n, "at": [...]}`, as `_loft_grid`."""
+        sec = _curve.sample_pieces(self.walls[k])
+        return {"cols": len(sec) - 1,
+                "at": [_add(P, _add(_mul(eu, p[0]), _mul(ev_, p[1])))
+                       for P, eu, ev_ in self.frames for p in sec]}
+
+    def chart(self):
+        """`u` ROUND the outline (periodic, by arc length from its start), `v` ALONG the rail
+        (periodic when the rail closes: a torus), and the normal away from the material. The
+        section rides the frames of the realizer, so the chart is on the realized mesh.
+
+        The seam of a torus with a circle rail: `u = 0` is the INNER equator, on the side of the
+        centre of the rail, `u = 0.25` the top, `u = 0.5` the OUTER equator, `u = 0.75` the bottom."""
+        row, frames, rail, flip = self.walls[0], self.frames, self.rail, self.flip
+        steps = [_curve.canonical_steps(pc) for pc in row]
+        sec2d = [(p[0], p[1]) for p in _curve.sample_pieces(row)[:-1]]
+        n = len(sec2d)
+        where = [(pc, m, c) for pc, c in zip(row, steps) for m in range(c)]
+        area = sum(sec2d[i - 1][0] * sec2d[i][1] - sec2d[i][0] * sec2d[i - 1][1] for i in range(n))
+        out = flip if area >= 0.0 else -flip            # the outside of the outline
+        seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
+        total = sum(seglen) or 1.0                      # the WALK totals, of the samples
+        per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
+        perim = sum(per) or 1.0
+        # the EXTENTS are the exact curve's (spec §3.7.1)
+        E_u = _curve.path_length((row, G.Mat4())) or perim
+        E_v = self.length or total
+
+        def rail_at(v):
+            target = max(0.0, min(1.0, v)) * total
+            acc = 0.0
+            for i, d in enumerate(seglen):
+                if acc + d >= target or i == len(seglen) - 1:
+                    f = (target - acc) / d if d > 1e-12 else 0.0
+                    P = _lerp_dir(rail[i], rail[i + 1], f)
+                    eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
+                    ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
+                    return P, eu, ev_, _norm(_sub(rail[i + 1], rail[i]))
+                acc += d
+
+        def sec_at(u):
+            """The point of the outline at `u`, and the exact direction of its piece there."""
+            target = max(0.0, min(1.0, u)) * perim
+            acc = 0.0
+            for i in range(n):
+                d = per[i]
+                if acc + d >= target or i == n - 1:
+                    f = (target - acc) / d if d > 1e-12 else 0.0
+                    a, b = sec2d[i], sec2d[(i + 1) % n]
+                    pc, m, c = where[i]
+                    way = _curve.piece_deriv(pc, (m + f) / c)
+                    return ((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f),
+                            _norm((way[0], way[1], 0.0)))
+                acc += d
+
+        def smp(u, v):
+            P, eu, ev_, t = rail_at(v)
+            (x, y), (dx, dy, _) = sec_at(u)
+            o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+            nrm = _norm(_add(_mul(eu, dy * out), _mul(ev_, -dx * out)))
+            # `t` is a chord of the samples of the rail. It leans by up to half a step, and a frame
+            # that leans shears the part on it.
+            t_v = _norm(_sub(t, _mul(nrm, _dot(t, nrm))))
+            return (o, nrm, _norm(_cross(t_v, nrm)), t_v)
+        closed = _closed_loop(rail)
+        ch = Chart(smp, E_u, E_v, metric=False, domain_u=DOMAIN_PERIODIC,
+                   domain_v=DOMAIN_PERIODIC if closed else DOMAIN_BOUNDED,
+                   metric_reason="a swept tube is doubly-curved — use `spread`")
+        ch.bends = Bends(frames, seglen, sec2d, per, E_v, E_u, closed)
+        return ch
+
+
+def _walls(region, facing, what):
+    """The outlines of the section `region`, with the one that `facing:` asks for in front, and the
+    side of the material. A sentence says why there is none."""
+    got = _loft.outlines(region)
+    if isinstance(got, str):
+        return f"the section of this {what} {got}, so its sides have no coordinates"
+    outer, holes = got
+    if facing != "inward":
+        return [outer] + holes, 1.0
+    if not holes:
+        return (f"`facing: inward` needs a HOLLOW section, and the section of this {what} has no hole: "
+                "it has only an outer wall")
+    if len(holes) > 1:
+        return f"the section of this {what} has {len(holes)} holes, so `facing: inward` names no one wall"
+    return [holes[0], outer], -1.0
+
+
+def _sweep_tube(ev, sweep, facing="outward"):
+    """The `Tube` of a sweep with a CLOSED section. None for an OPEN profile, which sweeps to a
+    ribbon; a sentence where the wall has no coordinates."""
     rail = list(getattr(sweep.rail, "pts", None) or [])
-    if len(rail) < 2:
+    base = _peel_xf(sweep.profile)[0]
+    if len(rail) < 2 or isinstance(base, tuple) or \
+            isinstance(base, G.Path) and not _closed_loop(ev._geo_path_pts(sweep.profile) or []):
         return None
-    prof_base, prof_mat = _peel_xf(sweep.profile)
-    is_annulus = isinstance(prof_base, G.Prim) and prof_base.kind == "annulus"
-    facing_flip = 1.0
-    if facing == "inward" and not is_annulus:
-        return None                                     # no inner wall on a solid (disc) tube
-    if is_annulus:
-        # A hollow (annulus) section sweeps to a hollow pipe / torus with a real OUTER and a
-        # real INNER wall. Chart the one asked for — a disc of that radius (`_prim_rim` has no
-        # annulus loop), with the inner wall's normal flipped to face the section's hole. The
-        # swept sibling of `annulus |> extrude`'s inner/outer wall selection. Keep the profile's
-        # own transform so a moved/scaled section still lands on the mesh.
-        ro = prof_base.params.get("outer", 0.5)
-        ri = prof_base.params.get("inner", ro * 0.5)
-        radius = ri if facing == "inward" else ro
-        facing_flip = -1.0 if facing == "inward" else 1.0
-        sec_geo = G.Prim("disc", {"r": radius})
-        local = ev._geo_path_pts(sec_geo) or []
-        sec = ([prof_mat.xform_point(p) for p in local]
-               if not mat_is_identity(prof_mat) else local)
-        if not mat_is_identity(prof_mat):
-            sec_geo = G.Xf(prof_mat, sec_geo)
+    got = _walls(sweep.profile, facing, "sweep")
+    if isinstance(got, str):
+        return got
+    return Tube(got[0], got[1], _rail_frames(ev, sweep.rail, rail, sweep.up), rail,
+                exact_or_sampled_length(ev, sweep.rail, rail))
+
+
+def _straight_tube(ev, base, facing):
+    """The `Tube` of an `extrude` or a `prism`: its section along a straight rail."""
+    if isinstance(base, G.Prim):
+        region, h = G.Prim("ngon", {"sides": base.params["sides"], "r": base.params["r"]}), base.params["h"]
+        P, n = (0.0, 0.0, ev._geo_centroid(base)[2] - h / 2), (0.0, 0.0, 1.0)
+        what = "prism"
     else:
-        sec_geo = sweep.profile
-        sec = ev._geo_path_pts(sweep.profile) or []
-    if not _closed_loop(sec):
-        return None
-    sec2d = [(p[0], p[1]) for p in sec[:-1]]        # drop the repeated closing point
-    n = len(sec2d)
-    cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
-    cy = sum(y for _, y in sec2d) / n
-
-    frames = _rail_frames(ev, sweep.rail, rail, sweep.up)     # (P, e_u, e_v) per rail point
-    seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
-    total = sum(seglen) or 1.0                      # the WALK totals — `rail_at`
-    per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
-    perim = sum(per) or 1.0                         # and `sec_at` step these
-    # …while the EXTENTS are the exact curve's (spec §3.7.1). E_v on a circular
-    # section was the inscribed 48-gon's perimeter, 0.0714 % short of 2πr; every
-    # mounted seat's v divided by it.
-    E_u = exact_or_sampled_length(ev, sweep.rail, rail) or total
-    E_v = exact_or_sampled_length(ev, sec_geo, sec) or perim
-
-    def rail_at(u):
-        # bounds-clamp only — non-finite u is refused upstream (`_require_finite_uv`,
-        # evaluator.py), so this no longer needs to be NaN-safe.
-        target = max(0.0, min(1.0, u)) * total
-        acc = 0.0
-        for i, d in enumerate(seglen):
-            if acc + d >= target or i == len(seglen) - 1:
-                f = (target - acc) / d if d > 1e-12 else 0.0
-                P = _lerp_dir(rail[i], rail[i + 1], f)
-                eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
-                ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
-                t = _norm(_sub(rail[i + 1], rail[i]))
-                return P, eu, ev_, t
-            acc += d
-        return rail[-1], frames[-1][1], frames[-1][2], _norm(_sub(rail[-1], rail[-2]))
-
-    def sec_at(v):
-        """(x, y) around the section loop + the loop tangent (dx, dy) at param v."""
-        # bounds-clamp only — non-finite v is refused upstream (`_require_finite_uv`,
-        # evaluator.py), so this no longer needs to be NaN-safe.
-        target = max(0.0, min(1.0, v)) * perim
-        acc = 0.0
-        for i in range(n):
-            d = per[i]
-            if acc + d >= target or i == n - 1:
-                f = (target - acc) / d if d > 1e-12 else 0.0
-                a, b = sec2d[i], sec2d[(i + 1) % n]
-                p = (a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
-                tang = _norm((b[0] - a[0], b[1] - a[1], 0.0))
-                return p, tang
-            acc += d
-        return sec2d[0], (1.0, 0.0, 0.0)
-
-    def smp(u, v):
-        P, eu, ev_, t = rail_at(u)
-        (x, y), (dx, dy, _) = sec_at(v)
-        o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
-        rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
-        nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
-        around = _add(_mul(eu, dx), _mul(ev_, dy))      # around the tube
-        # The normal is that of the tube, and `t` and `around` are chords of its samples.
-        # They lean by up to half a step, and a frame that leans shears the part on it.
-        t_u = _norm(_sub(t, _mul(nrm, _dot(t, nrm))))
-        t_v = _norm(_cross(nrm, t_u))
-        return (o, nrm, t_u, t_v if _dot(t_v, around) > 0.0 else _mul(t_v, -1.0))
-    du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
-    ch = Chart(smp, E_u, E_v, metric=False,
-               domain_u=du, domain_v=DOMAIN_PERIODIC,
-               metric_reason="a swept tube is doubly-curved — use `spread`")
-    ch.bends = Bends(frames, seglen, sec2d, per, E_u, E_v, _closed_loop(rail))
-    return ch
+        region, h, what = base.profile, base.height, "extrude"
+        end = _extrude_end_cap(ev, base, "end")
+        if end is None:
+            return "the section of this extrude has no measured extent, so its sides have no coordinates"
+        n = end.sample(0.5, 0.5)[1]
+        P = None
+    got = _walls(region, facing, what)
+    if isinstance(got, str):
+        return got
+    walls, flip = got
+    x = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    eu = _norm(_sub(x, _mul(n, _dot(x, n))))
+    ev_ = _cross(n, eu)
+    if P is None:
+        P = _mul(n, _dot(n, _curve.sample_pieces(walls[0])[0]))
+        into = G.Mat4([*eu, 0.0, *ev_, 0.0, *n, 0.0, 0.0, 0.0, 0.0, 1.0])
+        walls = [_curve.transform_pieces(w, into) for w in walls]
+    rail = [P, _add(P, _mul(n, h))]
+    return Tube(walls, flip, [(p, eu, ev_) for p in rail], rail, h)
 
 
 class Bends:
     """How a tube bends: `f(s, w)` is the length on the wall for one metre of the rail, at `s`
-    metres of the rail and `w` metres round the section. `f = 1 − κ(s)·p(w)`: `κ` is the
+    metres of the rail and `w` metres round the section, and `E_s` and `E_w` are the whole lengths. `f = 1 − κ(s)·p(w)`: `κ` is the
     curvature of the rail in the frame of the section, and `p` the point of the section."""
 
-    def __init__(self, frames, seglen, sec, per, E_u, E_v, closed):
-        ku, kv = E_u / (sum(seglen) or 1.0), E_v / (sum(per) or 1.0)
-        self.E_u, self.E_v, self.closed = E_u, E_v, closed
+    def __init__(self, frames, seglen, sec, per, E_s, E_w, closed):
+        ku, kv = E_s / (sum(seglen) or 1.0), E_w / (sum(per) or 1.0)
+        self.E_s, self.E_w, self.closed = E_s, E_w, closed
         self.sec, self.ws, acc = sec, [0.0], 0.0
         self.ss = [0.0]
         for d in per:
@@ -1798,7 +1852,7 @@ class Bends:
     def scaled(self, k):
         """The same tube at `k` times the size."""
         out = object.__new__(Bends)
-        out.E_u, out.E_v, out.closed = self.E_u * k, self.E_v * k, self.closed
+        out.E_s, out.E_w, out.closed = self.E_s * k, self.E_w * k, self.closed
         out.sec = [(x * k, y * k) for x, y in self.sec]
         out.ws, out.ss = [w * k for w in self.ws], [s * k for s in self.ss]
         out.corners = [c * k for c in self.corners]
@@ -1807,7 +1861,7 @@ class Bends:
 
     def section(self, w):
         """The point of the section at `w`, and its direction there."""
-        w = w - self.E_v * math.floor(w / self.E_v)
+        w = w - self.E_w * math.floor(w / self.E_w)
         lo, hi = 0, len(self.sec)
         while hi - lo > 1:
             mid = (lo + hi) // 2
@@ -1825,10 +1879,10 @@ class Bends:
     def curve(self, s):
         """`κ` at `s` metres of the rail."""
         if self.closed:
-            s = s - self.E_u * math.floor(s / self.E_u)
+            s = s - self.E_s * math.floor(s / self.E_s)
         x = y = 0.0
         for lo, hi, (a, b) in self.bends:
-            if lo <= s < hi or self.closed and (lo <= s - self.E_u or s + self.E_u < hi):
+            if lo <= s < hi or self.closed and (lo <= s - self.E_s or s + self.E_s < hi):
                 x, y = a, b
                 break
         return x, y
@@ -1846,24 +1900,91 @@ _LAW_NO_CHART = ("the wall of a sweep with `scale:` or `twist:` has no surface c
                  "an end cap, or on a frame of the rail (`rail @ s`)")
 
 
-def _tubular_on_sweep(ev, host, facing="outward"):
-    """`tubular on <sweep>` — the WALL of a swept tube. Thin wrapper over the shared
-    tube chart (the same chart a closed-section sweep Surface gets when mounted on
-    directly); an OPEN section has no tube wall → E-CAP. `facing:inward` charts the INNER
-    wall of a HOLLOW (annulus-section) pipe; a solid (disc-section) tube has no inner wall."""
+_OTHER_SIDE = {"sphere": "`spherical on` it", "box": "`planar(normal: …) on` it, which names one flat side"}
+_ONE_SIDE = ("this body has no corner round it, so it has ONE side all round. Leave out `direction:`")
+
+
+def side_wall(ev, host, facing="outward", way=None):
+    """`tubular on s`: the sides of a body that an outline makes along a way, with no end cap. It is
+    `(mat, kind, what)`: `kind` is `"tube"` with its `Tube`, `"loft"` with its base, or `"chart"`
+    with the chart of a round primitive. A sentence says why there is none (op-sem §3.8)."""
     base, mat = _peel_xf(host)
-    if not (isinstance(base, G.Sweep) and base.rail):
-        return _uncharted("`tubular` needs a swept tube (a closed section swept "
-                          "along a rail)")
-    if base.law:
-        return _uncharted(_LAW_NO_CHART)
-    ch = _sweep_tube_chart(ev, base, facing)
-    if ch is None:
-        extra = (" `facing:inward` additionally needs a HOLLOW (annulus) section — a solid "
-                 "(disc) tube has no inner wall." if facing == "inward" else "")
-        return _uncharted("`tubular` needs a CLOSED section (a tube); an OPEN section "
-                          "sweeps to a ribbon — mount on that ribbon directly." + extra)
-    return ch.transformed(mat) if not mat_is_identity(mat) else ch
+    if isinstance(base, G.Sweep) and base.rail:
+        if base.law:
+            return _LAW_NO_CHART
+        tube = _sweep_tube(ev, base, facing)
+        if tube is None:
+            return ("`tubular` needs a CLOSED section. An OPEN section sweeps to a ribbon: mount on "
+                    "that ribbon directly")
+        return tube if isinstance(tube, str) else (mat, "tube", tube)
+    if isinstance(base, (G.Loft, G.LoftN)):
+        sections = base.sections if isinstance(base, G.LoftN) else [base.a, base.b]
+        if not _loft.capped(sections):
+            return ("this `loft` joins outlines, so it is a surface already: mount on the loft "
+                    "itself, without `tubular`")
+        if facing == "inward":
+            return "`facing: inward` needs a HOLLOW section, and a loft has only an outer wall"
+        return mat, "loft", base
+    round_ = _round_wall(ev, host, base, facing)
+    if round_ is not None:
+        if not round_[1].charted:
+            return round_[1].reason
+        return _ONE_SIDE if way is not None else (G.Mat4(), "chart", round_)
+    if isinstance(base, G.Extrude) and _loft.is_region(base.profile) \
+            or isinstance(base, G.Prim) and base.kind == "prism":
+        tube = _straight_tube(ev, base, facing)
+        return tube if isinstance(tube, str) else (mat, "tube", tube)
+    say = _OTHER_SIDE.get(base.kind) if isinstance(base, G.Prim) else None
+    return ("`tubular` needs a body that ONE outline makes along a way: a `sweep`, a `loft`, an "
+            "`extrude`, a `cyl`, a `cone` or a `prism`" + (f"; for this body write {say}" if say else ""))
+
+
+def _round_wall(ev, host, base, facing):
+    """`(shape, chart)` of the wall of a `cyl` or a `cone`, also as the `extrude` of a round
+    section or under a `shell`, or None."""
+    under = _peel_xf(base.child)[0] if isinstance(base, G.Shell) else base
+    if isinstance(under, G.Prim) and under.kind == "cone":
+        return "conical", _conical_on_solid(ev, host, facing)
+    if isinstance(under, G.Prim) and under.kind == "cyl" \
+            or isinstance(under, G.Extrude) and isinstance(under.profile, G.Prim) \
+            and under.profile.kind in ("disc", "annulus"):
+        return "cylindrical", _cylindrical_on_solid(ev, host, facing)
+    return None
+
+
+def tubular_on_solid(ev, host, facing="outward", way=None):
+    """The chart of `tubular on s`. With `direction:`, of the one side that a ray from the middle of
+    the first section meets; `u` and `v` then run over that side alone."""
+    got = side_wall(ev, host, facing, way)
+    if isinstance(got, str):
+        return _uncharted(got)
+    mat, kind, what = got
+    if kind == "chart":
+        return what[1]
+    ch = what.chart() if kind == "tube" else surface_chart(ev, what)
+    if ch.charted and way is not None:
+        side = _loft.side_toward(*(what.outline() if kind == "tube" else _loft_outline(what)), way)
+        if isinstance(side, str):
+            return _uncharted(side)
+        ch = _subrange(ch, G.SubSurf(None, side[0], side[1], 0.0, 1.0))
+    return ch.transformed(mat) if ch.charted and not mat_is_identity(mat) else ch
+
+
+def tubular_region(ev, host, facing="outward", way=None):
+    """What a finish of `tubular on s` reads beside the planes of the end caps: `{"walls": […]}`, the
+    facets of each wall with the named one first, and `"side": [k0, k1]`, the columns of the side
+    toward `way`. Empty where the named wall is all of the body between its caps."""
+    _mat, kind, what = side_wall(ev, host, facing, way)
+    if kind == "chart":
+        return {}
+    grids = [what.grid(k) for k in range(len(what.walls))] if kind == "tube" else [_loft_grid(ev, what)]
+    if way is None and len(grids) == 1:
+        return {}
+    out = {"walls": [{"cols": g["cols"], "at": [_mat.xform_point(p) for p in g["at"]]} for g in grids]}
+    if way is not None:
+        row = what.outline() if kind == "tube" else _loft_outline(what)
+        out["side"] = list(_loft.side_toward(*row, way)[2:])
+    return out
 
 
 def _rail_frames(ev, rail, pts, up=None):
@@ -2028,57 +2149,24 @@ def _loft_ribbon(ev, loft):
                  metric_reason="a loft is generally warped — use `spread`")
 
 
-_OTHER_WALL = {"cyl": "`cylindrical on` it", "cone": "`conical on` it", "sphere": "`spherical on` it",
-               "prism": "`planar(normal: …) on` it, which names one flat side"}
-
-
-def _wall_on_loft(ev, host, way=None):
-    """`wall on <loft>`: the side of a solid loft, all round between its two end caps. `u` is the
-    fraction of the arc length of the first section, and `v` runs from the first section to the
-    last one. With `direction:`, the one side that a ray from the middle of the first section
-    meets; `u` and `v` then run over that side alone (op-sem §3.8)."""
-    base, mat = _peel_xf(host)
-    if not isinstance(base, (G.Loft, G.LoftN)):
-        say = ("`tubular on` it" if isinstance(base, G.Sweep) else
-               _OTHER_WALL.get(base.kind) if isinstance(base, G.Prim) else None)
-        return _uncharted("`wall` needs the solid of one `loft`" +
-                          (f"; for this body write {say}" if say else ""))
-    sections = base.sections if isinstance(base, G.LoftN) else [base.a, base.b]
-    if not _loft.capped(sections):
-        return _uncharted("this `loft` joins outlines, so it is a surface already: mount on the "
-                          "loft itself, without `wall`")
-    ch = surface_chart(ev, base)
-    if ch.charted and way is not None:
-        got = _loft.side_toward(*_wall_outline(base), way)
-        if isinstance(got, str):
-            return _uncharted(got)
-        ch = _subrange(ch, G.SubSurf(None, got[0], got[1], 0.0, 1.0))
-    return ch.transformed(mat) if ch.charted and not mat_is_identity(mat) else ch
-
-
-def wall_side(ev, host, way):
-    """The facets of the wall of a loft, and the columns of them on the side toward `way`:
-    `{"cols": n, "at": [...], "side": [k0, k1]}`. Node `i * (n + 1) + k` is sample `k` of row `i`.
-    None where `wall(direction: way) on host` has no chart."""
-    if not surface_chart(ev, G.SurfaceSel("wall", host, {"direction": way})).charted:
-        return None
-    base, mat = _peel_xf(host)
-    row, steps = _wall_outline(base)
-    _u0, _u1, k0, k1 = _loft.side_toward(row, steps, way)
-    ch, pts = surface_chart(ev, base), _curve.sample_pieces(row, steps)
+def _loft_grid(ev, loft):
+    """The facets of the wall of a solid loft: `{"cols": n, "at": [...]}`. Node `i * (n + 1) + k` is
+    sample `k` of row `i`."""
+    row, steps = _loft_outline(loft)
+    ch, pts = surface_chart(ev, loft), _curve.sample_pieces(row, steps)
     lens = [math.dist(p, q) for p, q in zip(pts, pts[1:])]
     total, us, acc = sum(lens), [0.0], 0.0
     for d in lens:
         acc += d
         us.append(acc / total)
-    rows = 1 if isinstance(base, G.Loft) else \
-        (len(base.curves) - 1) * (1 if base.ruled else _loft.STEPS)
-    return {"cols": len(lens), "side": [k0, k1],
-            "at": [mat.xform_point(ch.sample(u if k < len(lens) else 0.0, i / rows)[0])
+    rows = 1 if isinstance(loft, G.Loft) else \
+        (len(loft.curves) - 1) * (1 if loft.ruled else _loft.STEPS)
+    return {"cols": len(lens),
+            "at": [ch.sample(u if k < len(lens) else 0.0, i / rows)[0]
                    for i in range(rows + 1) for k, u in enumerate(us)]}
 
 
-def _wall_outline(loft):
+def _loft_outline(loft):
     """The pieces of the first section of `loft` that is not a point, and the sample count of each."""
     if isinstance(loft, G.LoftN):
         rows = _loft.section_samples(loft.curves)
@@ -2189,9 +2277,7 @@ def surface_chart(ev, geo, facing="outward"):
         if geo.kind == "spherical":
             return _spherical_on_solid(ev, geo.host, fc)
         if geo.kind == "tubular":
-            return _tubular_on_sweep(ev, geo.host, fc)
-        if geo.kind == "wall":
-            return _wall_on_loft(ev, geo.host, geo.params.get("direction"))
+            return tubular_on_solid(ev, geo.host, fc, geo.params.get("direction"))
         return _uncharted(f"unknown surface selector {geo.kind}")
     if isinstance(geo, G.Prim):
         if geo.kind in vocab.SURFACE_PRIM_KINDS:
@@ -2386,11 +2472,11 @@ def sticker_chart(ch, u, v):
 
 
 def _tube_sticker(ch, u, v):
-    """`sticker_chart` of a swept tube. On the wall, `s` metres along the rail and `y` metres
-    round the section are square to each other, and a length is `dℓ² = f² ds² + dy²` with `f` of
-    `Bends`. A geodesic with the angle `φ` to the rail then obeys
+    """`sticker_chart` of a tube. On the wall, `w` metres round the section and `s` metres along the
+    rail are square to each other, and a length is `dℓ² = dw² + f² ds²` with `f` of `Bends`. `x` of
+    the sticker runs round and `y` along. A geodesic with the angle `φ` to the section then obeys
 
-        ds/dℓ = cos φ / f      dy/dℓ = sin φ      dφ/dℓ = (∂f/∂y / f)·cos φ
+        dw/dℓ = cos φ      ds/dℓ = sin φ / f      dφ/dℓ = −(∂f/∂w / f)·sin φ
 
     and four steps of Runge and Kutta for each radius of the tube follow it."""
     B = ch.bends
@@ -2398,23 +2484,25 @@ def _tube_sticker(ch, u, v):
         u = u - math.floor(u)
     if ch.domain_v == DOMAIN_PERIODIC:
         v = v - math.floor(v)
-    o, n, x_, _tv = ch.sample(u, v)
+    _o, n, x_, _tv = ch.sample(u, v)
     y_ = _cross(n, x_)
-    # does `y` run with `w`, or against it? `t̂_v` of a chart that was moved is `n̂ × t̂_u`, so the
-    # points say it
+    # does `x` run with `w`, and `y` with `s`, or against it? The frame of a bore or of a mirrored
+    # body turns, so the points say it
+    way = _sub(ch.sample(u + 1e-3, v)[0], ch.sample(u - 1e-3, v)[0])
+    sx = 1.0 if _dot(x_, way) >= 0.0 else -1.0
     way = _sub(ch.sample(u, v + 1e-3)[0], ch.sample(u, v - 1e-3)[0])
-    side = 1.0 if _dot(y_, way) >= 0.0 else -1.0
-    s0, w0 = u * B.E_u, v * B.E_v
-    hop = B.E_v / (8.0 * math.pi)
+    sy = 1.0 if _dot(y_, way) >= 0.0 else -1.0
+    s0, w0 = v * B.E_s, u * B.E_w
+    hop = B.E_w / (8.0 * math.pi)
 
     def rate(s, w, phi):
         f, fw = B.f(s, w)
-        c = fmath.cos(phi)
-        return c / f, side * fmath.sin(phi), side * fw / f * c
+        c = fmath.sin(phi)
+        return sy * c / f, sx * fmath.cos(phi), -sx * fw / f * c
 
     def walk(x, y):
         """`(s, w, turn)` at the end of the geodesic: the place, not folded at a seam, and how
-        far the direction turned from the rail."""
+        far the direction turned from the section."""
         d = math.sqrt(x * x + y * y)
         if d < 1e-15:
             return s0, w0, 0.0
@@ -2434,7 +2522,7 @@ def _tube_sticker(ch, u, v):
 
     def smp(x, y):
         s, w, turn = walk(x, y)
-        p, n2, t, _tv = ch.sample(s / B.E_u, w / B.E_v)
+        p, n2, t, _tv = ch.sample(w / B.E_w, s / B.E_s)
         t = _norm(_sub(t, _mul(n2, _dot(t, n2))))
         q = _cross(n2, t)
         cs, sn = fmath.cos(turn), fmath.sin(turn)
@@ -2444,36 +2532,36 @@ def _tube_sticker(ch, u, v):
     def find(place, fold=True):
         """The `(x, y)` of the place `(s, w)`, the near way round a closed axis."""
         s, w = place
-        if fold and ch.domain_u == DOMAIN_PERIODIC:
-            s -= B.E_u * math.floor((s - s0) / B.E_u + 0.5)
         if fold and ch.domain_v == DOMAIN_PERIODIC:
-            w -= B.E_v * math.floor((w - w0) / B.E_v + 0.5)
-        x, y = (s - s0) * B.f(s0, w0)[0], side * (w - w0)
+            s -= B.E_s * math.floor((s - s0) / B.E_s + 0.5)
+        if fold:
+            w -= B.E_w * math.floor((w - w0) / B.E_w + 0.5)
+        x, y = sx * (w - w0), sy * (s - s0) * B.f(s0, w0)[0]
         for _ in range(30):
             a, b, turn = walk(x, y)
-            ds, dy = (s - a) * B.f(a, b)[0], side * (w - b)
+            dx, dy = sx * (w - b), sy * (s - a) * B.f(a, b)[0]
             cs, sn = fmath.cos(turn), fmath.sin(turn)
-            i, j = ds * cs + dy * sn, dy * cs - ds * sn
+            i, j = dx * cs + dy * sn, dy * cs - dx * sn
             x, y = x + i, y + j
-            if i * i + j * j < (1e-12 * B.E_v) ** 2:
+            if i * i + j * j < (1e-12 * B.E_w) ** 2:
                 break
         return (x, y)
     out = Chart(smp, 1.0, 1.0, metric=True, contains=lambda _x, _y: True)
     out.anchor, out.face, out.wire = (u, v), "tube", None
     out.place, out.find = (lambda x, y: walk(x, y)[:2]), find
-    out.reach = 0.5 * B.E_v
+    out.reach = 0.5 * B.E_w
 
     def fits(x, y, _part=1.0):
         """Is the end of the line within half a turn of each closed axis, with no corner of the
         rail on the way?"""
         s, w, _turn = walk(x, y)
         lo, hi = min(s, s0), max(s, s0)
-        return (abs(w - w0) < 0.499 * B.E_v
-                and (ch.domain_u != DOMAIN_PERIODIC or hi - lo < 0.499 * B.E_u)
-                and not any(lo < c + k * B.E_u < hi for c in B.corners for k in (-1, 0, 1)))
+        return (abs(w - w0) < 0.499 * B.E_w
+                and (ch.domain_v != DOMAIN_PERIODIC or hi - lo < 0.499 * B.E_s)
+                and not any(lo < c + k * B.E_s < hi for c in B.corners for k in (-1, 0, 1)))
     out.fits = fits
-    out.holds = lambda x, y: (lambda s: ch.domain_u == DOMAIN_PERIODIC
-                              or -1e-9 <= s <= B.E_u + 1e-9)(walk(x, y)[0])
+    out.holds = lambda x, y: (lambda s: ch.domain_v == DOMAIN_PERIODIC
+                              or -1e-9 <= s <= B.E_s + 1e-9)(walk(x, y)[0])
 
     def off_chord(pts, length):
         """How far the section stands off a chord of `length`, along the line from its centre, at
@@ -2483,7 +2571,7 @@ def _tube_sticker(ch, u, v):
         cx, cy = sum(p[0] for p in B.sec) / len(B.sec), sum(p[1] for p in B.sec) / len(B.sec)
         far = 0.0
         for w, c in zip(B.ws, B.sec):
-            if w + B.E_v * math.floor((hi - w) / B.E_v) < lo:
+            if w + B.E_w * math.floor((hi - w) / B.E_w) < lo:
                 continue
             qx, qy = c[0] - cx, c[1] - cy
             for j in range(1, 8):
@@ -2520,11 +2608,11 @@ def _tube_sticker(ch, u, v):
             s, w, _turn = walk(x0 + x * cs - y * sn, y0 + x * sn + y * cs)
             ss.append(s)
             ws.append(w)
-        ring = B.E_u if ch.domain_u == DOMAIN_PERIODIC else 0.0
-        ls, lw = lines(B.ss, ring, min(ss), max(ss)), lines(B.ws, B.E_v, min(ws), max(ws))
+        ring = B.E_s if ch.domain_v == DOMAIN_PERIODIC else 0.0
+        ls, lw = lines(B.ss, ring, min(ss), max(ss)), lines(B.ws, B.E_w, min(ws), max(ws))
         return {"s": ls, "w": lw,
-                "at": [ch.sample(s / B.E_u, w / B.E_v)[0] for s in ls for w in lw],
+                "at": [ch.sample(w / B.E_w, s / B.E_s)[0] for s in ls for w in lw],
                 "xy": [find((s, w), False) for s in ls for w in lw],
-                "turn": [ring, B.E_v], "box": [min(ss), max(ss), min(ws), max(ws)]}
+                "turn": [ring, B.E_w], "box": [min(ss), max(ss), min(ws), max(ws)]}
     out.cells = cells
     return out

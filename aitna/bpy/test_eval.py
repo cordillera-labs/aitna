@@ -890,7 +890,7 @@ def test_chart_coord_nonfinite():
         "  let rail: Path = polyline([(0,0,0),(1,0,0),(1,1,0)])\n"
         "  let cross_section: Path = polyline([(-0.1,0,0),(0.1,0,0.05)])\n"
         "  let ribbon: Surface = sweep(cross_section) along rail\n"
-        f"  part marker = cube(0.05) |> move(ribbon @ ({HUGE}, 0.5))\n"
+        f"  part marker = cube(0.05) |> move(ribbon @ (0.5, {HUGE}))\n"
         "}")
     ok("chart coord: surf @ (u,v) refuses +inf (A: _surface_at)",
        any(msg.endswith(E.ERR_CHART_COORD_NONFINITE) for msg in tail), str(tail))
@@ -5086,7 +5086,7 @@ t = shape {
        len(w_layouts(cyl_v)) == 1, str(w_layouts(cyl_v)))
 
     # `tubular on <swept tube>` charts the wall as a DOUBLY periodic surface — a
-    # column wrapping the tube (v) AND a row wrapping the rail (u) both re-enter.
+    # row wrapping the tube (u) AND a column wrapping the rail (v) both re-enter.
     tube = """
 t = shape {
   let wall: Surface = tubular on (sweep(disc(0.2)) along circle(0.6))
@@ -5098,8 +5098,8 @@ t = shape {
 
 
 def test_tubular_chart():
-    # the wall of a swept tube (closed section along a rail) charts as a tube: u along
-    # the rail (periodic if closed → torus), v AROUND the closed section (periodic).
+    # the wall of a swept tube (closed section along a rail) charts as a tube: u AROUND
+    # the closed section (periodic), v along the rail (periodic if closed → torus).
     import aitna.bpy.chart as _C
     src = """
 t = shape {
@@ -5112,11 +5112,11 @@ t = shape {
                          if isinstance(s, A.LetStmt) and s.name == "wall"))
     ch = _C.surface_chart(env, wall)
     ok("tubular: charts a swept-tube wall", ch.charted, ch.reason)
-    ok("tubular: doubly periodic (rail u, section v)",
+    ok("tubular: doubly periodic (section u, rail v)",
        ch.domain_u == "periodic" and ch.domain_v == "periodic",
        f"{ch.domain_u},{ch.domain_v}")
-    ok("tubular: E_u≈rail circumference, E_v≈section perimeter",
-       abs(ch.E_u - math.tau * 0.6) < 0.05 and abs(ch.E_v - math.tau * 0.2) < 0.05,
+    ok("tubular: E_u≈section perimeter, E_v≈rail circumference",
+       abs(ch.E_u - math.tau * 0.2) < 0.05 and abs(ch.E_v - math.tau * 0.6) < 0.05,
        f"E_u={ch.E_u:.3f} E_v={ch.E_v:.3f}")
     # every sampled point lies on the tube surface: distance to the rail ring (R=0.6)
     # centreline ≈ the tube radius 0.2
@@ -5140,10 +5140,63 @@ t = shape {
        not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
 
 
+def test_tubular_sides():
+    """`tubular on s` takes each body that an outline makes along a way, and `direction:` picks one of
+    its sides (§3.8). `u` runs round and `v` along on all of them, and the frame is right-handed."""
+    def chart(expr, pick=""):
+        sd = _shape(f"t = shape {{ let s: Solid = {expr}\n surface w = tubular{pick} on s }}")
+        ev = E.Env(sd, {})
+        return CH.surface_chart(ev, ev.eval(sd.body[1].expr))
+
+    far = lambda p, q: max(abs(a - b) for a, b in zip(p, q))                          # noqa: E731
+    bar, hollow = "sweep(quad(0.4, 0.2)) along segment((0, 0, 0), (0, 0, 2))", \
+        "(quad(0.4, 0.2) ∖ quad(0.3, 0.1)) |> extrude(1)"
+    up, out = "(direction: (0, 1, 0))", "(direction: (1, 0, 0))"
+    for name, expr, pick, mid, n in (
+            ("bar", bar, out, (0.2, 0, 1), (1, 0, 0)),
+            ("extrude", "quad(0.4, 0.2) |> extrude(1)", up, (0, 0.1, 0.5), (0, 1, 0)),
+            ("round corners", "quad(0.4, 0.2) |> round(0.05) |> extrude(1)", up, (0, 0.1, 0.5), (0, 1, 0)),
+            ("hollow", hollow, up, (0, 0.1, 0.5), (0, 1, 0)),
+            ("bore", hollow, "(direction: (0, 1, 0), facing: inward)", (0, 0.05, 0.5), (0, -1, 0)),
+            ("swept hollow", "sweep(quad(0.4, 0.2) ∖ quad(0.3, 0.1)) along segment((0, 0, 0), (0, 0, 2))",
+             "(direction: (1, 0, 0), facing: inward)", (0.15, 0, 1), (-1, 0, 0)),
+            ("prism", "prism(4, 0.2 * sqrt(2), 1)", "(direction: (0, -1, 0))", (0, -0.2, 0), (0, -1, 0)),
+            ("polygon", "polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5)", "(direction: (1, 1, 0))",
+             (0.5, 0.5, 0.25), (0.5 ** 0.5, 0.5 ** 0.5, 0)),
+            # a direction is in the frame of the body, as the `normal:` of `planar`
+            ("mirrored", bar + " |> scale((-1, 1, 1))", out, (-0.2, 0, 1), (-1, 0, 0)),
+            ("loft", "loft(quad(0.4, 0.2), quad(0.4, 0.2) |> move((0, 0, 1)))", out, (0.2, 0, 0.5), (1, 0, 0)),
+            ("cylinder", "cyl(0.3, 1)", "", (0.3, 0, 0), (1, 0, 0)),
+            ("pipe", "sweep(annulus(0.1, 0.2)) along segment((0, 0, 0), (0, 0, 2))", "(facing: inward)",
+             (-0.1, 0, 1), (1, 0, 0))):
+        ch = chart(expr, pick)
+        if not ch.charted:
+            ok(f"tubular sides: {name}", False, ch.reason)
+            continue
+        o, got, tu, tv = ch.sample(0.5, 0.5)
+        ok(f"tubular sides: the middle of a side of the {name}", far(o, mid) < 1e-9 and far(got, n) < 1e-9,
+           f"{o} {got}")
+        ok(f"tubular sides: the frame of the {name} is right-handed",
+           far(CH._cross(tu, tv), got) < 1e-9 and abs(abs(tv[2]) - 1.0) < 1e-9, f"{tu} {tv}")
+    whole = chart(bar)
+    ok("tubular sides: `@` on all the sides goes by length round the outline",
+       far(whole.sample(0.2 / 1.2, 0.25)[0], (0, -0.1, 0.5)) < 1e-9 and abs(whole.E_u - 1.2) < 1e-12
+       and whole.E_v == 2.0, str(whole.sample(0.2 / 1.2, 0.25)[0]))
+    for expr, pick, say in (
+            (bar, "(facing: inward)", "HOLLOW"), (bar, "(direction: (0, 0, 1))", "runs along this body"),
+            (bar, "(direction: (2, 1, 0))", "corner between two sides"), ("cyl(1, 1)", up, "ONE side"),
+            ("sweep(disc(0.1)) along segment((0, 0, 0), (0, 0, 1))", up, "ONE side"),
+            ("(quad(1, 1) ∖ ((quad(0.1, 0.1) |> move((0.3, 0, 0))) ∪ quad(0.1, 0.1))) |> extrude(1)",
+             "(facing: inward)", "2 holes"),
+            ("sphere(1)", "", "spherical on"), ("cube(1)", "", "planar("), ("cube(1) ∖ sphere(0.6)", "", "ONE outline")):
+        ch = chart(expr, pick)
+        ok(f"tubular sides: {expr} {pick} says why not", not ch.charted and say in ch.reason, ch.reason)
+
+
 def test_sweep_shell_charts_as_tube():
     # A closed-section sweep SURFACE (a `circle`-swept shell) charts DIRECTLY as a tube
-    # — v around the section loop (periodic), radial normal — the same chart `tubular`
-    # gives a solid tube. An OPEN profile still charts as a flat ribbon (bounded v).
+    # — u around the section loop (periodic), radial normal — the same chart `tubular`
+    # gives a solid tube. An OPEN profile still charts as a flat ribbon (bounded u).
     import aitna.bpy.chart as _C
 
     def ch(expr):
@@ -5161,9 +5214,9 @@ def test_sweep_shell_charts_as_tube():
        max(devs) < 5e-3, f"max dev {max(devs):.4f}")
     rib = ch("sweep(segment((-0.1,0,0), (0.1,0,0))) along "
              "(arc((0,0,0), radius:0.6, a0:0, a1:3.0))")
-    ok("sweep open profile: still a flat ribbon (bounded v, real width)",
-       rib.domain_v == "bounded" and abs(rib.E_v - 0.2) < 1e-6,
-       f"{rib.domain_v} E_v={rib.E_v}")
+    ok("sweep open profile: still a flat ribbon (bounded u, real width)",
+       rib.domain_u == "bounded" and abs(rib.E_u - 0.2) < 1e-6,
+       f"{rib.domain_u} E_u={rib.E_u}")
 
 
 def test_selector_single_source():
@@ -6216,8 +6269,8 @@ def test_exact_curve():
        abs(ry[1] - 1.0) < 1e-15 and abs(ry[0]) < 1e-15, repr(ry))
 
     # --- the CONSUMER: a swept tube's extents are the exact curve's ------------
-    # This is the byte that moves corpus-wide. E_v was the inscribed 48-gon's
-    # perimeter, 0.0714 % short of 2πr, and every mounted seat's v divided by it.
+    # This is the byte that moves corpus-wide. E_u was the inscribed 48-gon's
+    # perimeter, 0.0714 % short of 2πr, and every mounted seat's u divided by it.
     src = """t = shape {
       part tube = sweep(circle(0.05)) along (segment((0,0,0), (0,0,1.0)))
     }"""
@@ -6226,10 +6279,10 @@ def test_exact_curve():
     env = E.Env(sd, {})
     tube = env.eval(sd.body[0].expr)
     ch = _C.surface_chart(env, tube)
-    ok("exact: a swept tube's E_v IS the section's 2πr, not its 48-gon perimeter",
-       abs(ch.E_v - 2 * math.pi * 0.05) < 1e-15, f"{ch.E_v!r} vs {2 * math.pi * 0.05!r}")
-    ok("exact: a swept tube's E_u IS the rail's own length",
-       abs(ch.E_u - 1.0) < 1e-15, repr(ch.E_u))
+    ok("exact: a swept tube's E_u IS the section's 2πr, not its 48-gon perimeter",
+       abs(ch.E_u - 2 * math.pi * 0.05) < 1e-15, f"{ch.E_u!r} vs {2 * math.pi * 0.05!r}")
+    ok("exact: a swept tube's E_v IS the rail's own length",
+       abs(ch.E_v - 1.0) < 1e-15, repr(ch.E_v))
 
     # --- the CONSUMER: a travel joint on a circle rail lands on the ANALYTIC
     # point and tangent, bit-for-bit. Hand-computed, not regolded from output.
@@ -6290,7 +6343,7 @@ def test_closed_tube_mounts():
     def wall(rail):
         sd = _shape("t = shape { let s: Solid = sweep(quad(0.12, 0.12)) along (" + rail + ") }")
         ev = E.Env(sd, {})
-        return CH._sweep_tube_chart(ev, ev.eval(sd.body[0].expr))
+        return CH._sweep_tube(ev, ev.eval(sd.body[0].expr)).chart()
 
     def off(got, want):
         return math.degrees(math.acos(max(-1.0, min(1.0, CH._dot(got, want)))))
@@ -6302,7 +6355,7 @@ def test_closed_tube_mounts():
         radial = (math.cos(a), math.sin(a), 0.0)
         for v, n in ((0.125, (0, 0, -1)), (0.375, CH._mul(radial, -1)),
                      (0.625, (0, 0, 1)), (0.875, radial)):
-            o, got = ring.sample(u, v)[:2]
+            o, got = ring.sample(v, u)[:2]
             on = CH._add(radial, CH._mul(n, 0.06))
             worst = max(worst, off(got, n), 1000 * math.dist(o, on))
     ok("closed tube: a mount on a ring is on the exact wall, at the seam too",
@@ -6315,13 +6368,13 @@ def test_closed_tube_mounts():
         for u in (0.99, 0.998, 0.0, 0.002, 0.01, 0.25, 0.5, 0.75):
             p, x, y = exact(u)
             for v, n in ((0.125, CH._mul(y, -1)), (0.375, x), (0.625, y), (0.875, CH._mul(x, -1))):
-                o, got = ch.sample(u, v)[:2]
+                o, got = ch.sample(v, u)[:2]
                 deg = off(got, n)
                 mm = 1000 * abs(CH._dot(CH._sub(o, p), n) - 0.06)
                 if deg > 4.0 or mm > 1.5:
                     ok(f"closed tube: {name} loop, u={u} v={v}", False, f"{deg} deg, {mm} mm")
         ok(f"closed tube: a mount on a {name} loop is on the exact wall", True)
-    seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
+    seam = max(off(ch.sample(v, 0.0)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
                                                          (0.375, exact(0)[1])))
     ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
 
@@ -7567,7 +7620,7 @@ def test_seat_approx_lint():
         "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
         "  let ribbon: Surface = sweep(segment((-0.1,0,0),(0.1,0,0))) "
         "along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))\n"
-        "  attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
+        "  attach pad to:ribbon at:(0.5, 0.3) by:(planar(normal:(0,0,-1)) on pad)\n"
         "}")
     ok("I-SEAT-APPROX: an untiered host names the generic decline",
        len(got) == 1 and got[0]["part"] == "pad"
@@ -8535,6 +8588,7 @@ CASES = (
     test_charted_combinator_arg_shape_arity,
     test_layout_overflow_lint,
     test_tubular_chart,
+    test_tubular_sides,
     test_sweep_shell_charts_as_tube,
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,

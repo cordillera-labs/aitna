@@ -619,14 +619,14 @@ fin = shape {
 POS["mount_tubular_on_swept_torus"] = """
 donut = shape {
   # the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
-  part studs = grid(rows: 3, cols: 12, spread: (0.2, 0.1)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { cube(0.03) }
+  part studs = grid(rows: 12, cols: 3, spread: (0.1, 0.2)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { cube(0.03) }
 }
 """
 
 POS["mount_ribbon_and_side"] = """
 console = shape {
   let rail: Path = catmull([(-1, 0, 0.5), (0, 0.4, 0.6), (1, 0, 0.5)])
-  part lights = linear(count: 5) on (sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along rail) of { sphere(0.04) }
+  part lights = grid(rows: 5, cols: 1) on (sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along rail) of { sphere(0.04) }
   let face = quad(1, 0.6) |> double_sided(front: a, back: c)
   part btns = grid(rows: 2, cols: 3, spread: (0.25, 0.25)) on face.front of { sphere(0.03) }
 }
@@ -9153,7 +9153,7 @@ bad = shape {
     # ribbon (sweep) — copies ride the rail (z rises toward the mid control point)
     g_rib = _leaves("""d = shape {
       let rail: Path = catmull([(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)])
-      part p = linear(count:5)
+      part p = grid(rows:5, cols:1)
         on (sweep(segment((-0.1,0,0), (0.1,0,0))) along rail) of { sphere(0.04) } }""")
     geo_want("ribbon count", len(g_rib) == 5, str(len(g_rib)))
     geo_want("ribbon rides rail (mid highest)",

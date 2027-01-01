@@ -325,8 +325,8 @@ def side_toward(row, steps, way):
     up = dot(way, N)
     way = (way[0] - up * N[0], way[1] - up * N[1], way[2] - up * N[2])
     if dot(way, way) < 1e-12:
-        return ("`direction:` runs along this loft, and the sides of its wall stand round it. Give a "
-                "direction that points out to one side; `cap(at: end) on` the loft is its end")
+        return ("`direction:` runs along this body, and its sides stand round it. Give a direction "
+                "that points out to one side; `cap(at: end) on` the body is its end")
     way = _shade.unit(way)
     left = cross(N, way)
     lens = [math.dist(pts[k], pts[k + 1]) for k in range(n)]
@@ -343,10 +343,10 @@ def side_toward(row, steps, way):
         acc += lens[k]
     if best is None:
         return ("the middle of this section lies outside its outline, and no side lies along "
-                "`direction:`. Use a place on the whole wall, `wall on s @ (u, v)`")
+                "`direction:`. Use a place on all of the sides, `tubular on s @ (u, v)`")
     breaks = _sides(row, steps)
     if not breaks:
-        return ("the wall of this loft has no corner, so it is ONE side all round. Leave out "
+        return ("this body has no corner round it, so it has ONE side all round. Leave out "
                 "`direction:`")
     at, acc = [0.0], 0.0
     for d in lens:
@@ -569,19 +569,74 @@ def _round_parts(geo, r, wrap):
     return out, [(_ring(wrap(geo)), _ring(out))], []
 
 
+def outlines(geo):
+    """`(outer, holes)`: the exact outline of a flat region, and the outline of each of its holes,
+    each a list of pieces. A sentence says why there is none."""
+    try:
+        outer, holes = _contours(geo, lambda g: g)
+    except ValueError as exc:
+        return str(exc)
+    if len(outer) != 1:
+        return "is not one outline with holes in it"
+    if holes:
+        # `_apart` reads a ring before and after a `round`, and here the two are one
+        twice = []
+        for c in outer + holes:
+            r = _pieces_ring(c)
+            if r is None:
+                return "has a hole beside a curve that is no arc"
+            twice.append((r, r))
+        if not _apart(twice[0], twice[1:]):
+            return "has a hole that touches its outline or another hole"
+    return outer[0], holes
+
+
+def _contours(geo, wrap):
+    """The outer outlines and the holes of a region, as `_round_parts` walks it."""
+    if isinstance(geo, G.Xf):
+        return _contours(geo.child, lambda g: wrap(replace(geo, child=g)))
+    if isinstance(geo, G.Op) and geo.op == "diff":
+        outer, holes = _contours(geo.a, wrap)
+        more, inner = _contours(geo.b, wrap)
+        if inner:
+            raise ValueError("is not one outline with holes in it")
+        return outer, holes + more
+    union = isinstance(geo, G.Op) and geo.op == "union"
+    if union or isinstance(geo, G.Group) or isinstance(geo, G.Weld) and geo.fillet == 0:
+        got = [_contours(g, wrap) for g in ((geo.a, geo.b) if union else geo.items)]
+        if len(got) != 1 and any(g[1] for g in got):
+            raise ValueError("is not one outline with holes in it")
+        return [c for g in got for c in g[0]], [c for g in got for c in g[1]]
+    if isinstance(geo, G.Prim) and geo.kind == "annulus":
+        ro = geo.params.get("outer", 0.5)
+        outer, _ = _contours(G.Prim("disc", {"r": ro}), wrap)
+        inner, _ = _contours(G.Prim("disc", {"r": geo.params.get("inner", ro * 0.5)}), wrap)
+        return outer, inner
+    got = rounded(wrap(geo)) or section(wrap(geo))
+    if isinstance(got, str):
+        raise ValueError("has no exact outline")
+    return [[pc for pc in _curve.transform_pieces(*got) if _curve.piece_length(pc) > JOINT_EPS]], []
+
+
 def _ring(geo):
     """`(points, how far the outline can be from them)` of a region of lines and arcs."""
     got = section(geo)
-    if isinstance(got, str):
+    out = None if isinstance(got, str) else _pieces_ring(_curve.transform_pieces(*got))
+    if out is None:
         raise ValueError(BOOLEAN)
-    pieces, off = _curve.transform_pieces(*got), 0.0
+    return out
+
+
+def _pieces_ring(pieces):
+    """`_ring` of an outline, or None where a piece is no line and no arc."""
+    off = 0.0
     for pc in pieces:
         if isinstance(pc, G.Arc):
             half = 0.5 * abs(pc.a1 - pc.a0) / _curve.canonical_steps(pc)
             off = max(off, pc.radius * (1.0 - fmath.cos(half))
                       * (_shade.length(pc.u) + _shade.length(pc.v)))
         elif not isinstance(pc, G.Line):
-            raise ValueError(BOOLEAN)
+            return None
     return _curve.sample_pieces(pieces), off
 
 

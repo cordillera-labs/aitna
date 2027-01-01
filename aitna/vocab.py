@@ -215,8 +215,8 @@ SIGNATURES = {
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
-    "tubular": _sig("", "facing", "on", form="`tubular on s`"),
-    "wall": _sig("", "direction", "on", form="`wall on s` or `wall(direction: (0, 1, 0)) on s`"),
+    "tubular": _sig("", "facing direction", "on",
+                    form="`tubular on s` or `tubular(direction: (0, 1, 0)) on s`"),
     "cap": _sig("_?", "at", "on", form="`cap(at: end) on s`"),
     "caps": _sig("_?", "", "on", form="`caps on s`"),
     "faces": _sig("_", "normal axis made", "from", form="ONE solid: `faces(s)` or `faces from s`", either="normal|axis"),
@@ -318,7 +318,7 @@ SIGNATURES = {
 KEEPS_THE_MESH = frozenset(
     {"move", "scale", "rotx", "roty", "rotz", "rotate", "align", "mirror",
      "point", "frame", "pivot", "axis", "path", "segment",
-     "planar", "cylindrical", "conical", "spherical", "tubular", "wall", "cap", "caps", "faces", "edges",
+     "planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps", "faces", "edges",
      "boundary", "group", "bounds", "double_sided",
      "ring", "radial", "linear", "grid", "map", "place", "chain", "scatter", "connect",
      "material", "texture", "pattern", "mix", "smoothstep", "clamp", "remap",
@@ -512,7 +512,7 @@ SLOT_SORTS = {
     "point": "0:v", "segment": "0:v 1:v", "arc": "0:v center:v",
     "elbow": "from:v via:v to:v fillet:n", "frame": "0:v origin:v normal:v up:v",
     "pivot": "0:v origin:v about:v normal:v", "plane": "normal:v at:v", "halfspace": "normal:v at:v",
-    **{h: _AXES for h in ("planar", "cylindrical", "conical", "spherical", "tubular", "wall", "cap", "caps",
+    **{h: _AXES for h in ("planar", "cylindrical", "conical", "spherical", "tubular", "cap", "caps",
                           "faces", "edges")},
     "linear": f"0:n count:n 1:v offset:v gap:w roll:n up:v {_COPIES}",
     **{h: f"0:n count:n 1:n radius:n 2:n start:n {_COPIES}" for h in ("ring", "radial")},
@@ -1614,7 +1614,7 @@ RETIRED = {
 # render._select_polys). Single source of the NAME set + per-selector shape so the two
 # consumers can't drift — the exact gap that let `tubular` mount but silently fall back
 # to a whole-part finish. Fields:
-#   param   — the named arg it reads (`normal:` flat, `axis:` curved, None = tubular)
+#   param   — the named arg it reads (`normal:` flat, `axis:` curved, `direction:` tubular)
 #   region  — the material face-selection descriptor kind (render._select_polys)
 #   metric  — is a metric `gap` legal? (False ⇒ spread-only, `gap` → E-CAP)
 #   planar  — a flat face (PLANAR facet + needs Faces) vs a curved skin
@@ -1623,8 +1623,7 @@ SURFACE_SELECTORS = {
     "cylindrical": {"param": "axis",   "region": "lateral", "metric": True,  "planar": False},
     "conical":     {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
     "spherical":   {"param": "axis",   "region": "lateral", "metric": False, "planar": False},
-    "tubular":     {"param": None,     "region": "tubular", "metric": False, "planar": False},
-    "wall":        {"param": "direction", "region": "wall", "metric": False, "planar": False},
+    "tubular":     {"param": "direction", "region": "tubular", "metric": False, "planar": False},
 }
 
 
@@ -1659,7 +1658,7 @@ GEOM_PRIM_HEADS = {
 OPERATOR_HEADS = frozenset(
     GEOM_PRIM_HEADS
     | {"ring", "radial", "linear", "grid"}
-    | (set(SURFACE_SELECTORS) - {"wall"})                          # `wall` is a common name: an author's `fn wall` wins
+    | set(SURFACE_SELECTORS)
     | {
         "cap", "caps",                                              # end-cap selector
         "union", "intersect", "difference", "weld", "smoothmin",   # booleans
