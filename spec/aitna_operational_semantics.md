@@ -389,8 +389,8 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
                   p Point | Vec            → Path{Framed}  (a curve beside the rail)
                   `scale:` and `twist:` change the section along the rail (below)
-                  a TUBE whose skin folds through itself is REFUSED at realize
-                  (the self-crossing side-condition below this block)
+                  a TUBE that runs into itself is ONE solid, and a tube that is wider
+                  than its bend is REFUSED at realize ("A tube that passes through itself" below)
 bend s along: r : s Solid, r Path{Framed} → Solid     (a map of space, "The bend" below)
                   each other sort for s ⇒ E-SORT; no `along:`, or one that is no Path ⇒ E-SORT
                   `up:` as in `sweep`: the Z of the solid follows it
@@ -458,27 +458,29 @@ takes twice as many steps, again and again. The fold test reads the exact curvat
 depend on the steps. Between two planes `B` is the mix of the two sections. The axes at a step are
 normal to the EXACT tangent there, also at the two ends.
 
-**`sweep` self-crossing is a build-time side-condition.** A swept tube whose
-profile is wider than the rail's turn radius folds through itself: the inner wall
-sweeps past the centreline and the lofted skin self-intersects. Such a skin is not
-a `Solid` — it bounds no well-defined volume, and the CSG kernel refuses it as an
-operand. The realizer therefore REFUSES the sweep itself, at the construct that
-caused it, and names the profile and the rail's tightest turn radius. The decision
-uses the kernel's exact proper-crossing predicate (a strict sign change of an
-edge's endpoints against the other triangle's plane, with a strictly interior hit),
-so a tube that only touches itself still builds. Each position is rounded, so a touch
-can read as a crossing. A crossing that is not deeper than `2⁻²²` times the largest
-coordinate of the wall, two steps of an f32, is therefore a touch and not a fold. The mesh stays watertight. The
-operand gate of the kernel has the same limit, because it rounds each position to an f32. The test
-runs on the tube's WALL faces, before the end caps join them: a cap is coplanar
-with its own boundary ring only up to rounding, and an exact predicate reads that
-rounding as a crossing. The refusal does not apply to an OPEN ribbon — it bounds no
-volume — nor to an `Edges` rail, where the sweep is a decorative edge TRACE rather
-than an operand. Like
-non-coplanar CSG above, coordinates decide this, so it is build-time by design and
-not a static refinement. Rationale and the measured cost of the earlier voxel
-"heal" it replaces: `DECISIONS.md`, "A `sweep` that folds through itself is
-REFUSED, not healed".
+**A tube that passes through itself.** A `sweep` of a region denotes the set of points that the
+region covers on its way along the rail. An overlap is a part of that set, and it counts one time.
+The realizer builds the skin between the sections, and then it looks for two triangles of the WALL
+that cross:
+
+- **No triangles cross.** The skin with its caps is the solid.
+- **Two parts of the tube that are not neighbours on the rail cross:** a coil with a small pitch,
+  or a knot. The result is the union of the parts. It is ONE solid, and its mesh is watertight.
+- **Two neighbour steps cross:** the profile is wider than the turn radius of the rail. The inner
+  wall goes past the centre of the turn, the skin is inside out there, and no boolean can read it.
+  The realizer REFUSES the sweep, and names the profile and the tightest turn radius.
+
+The test is the exact proper-crossing predicate of the kernel: an edge goes strictly through the
+interior of the other triangle. So a tube that only touches itself is the first case. Each position
+is rounded, so a touch can read as a crossing. A crossing that is not deeper than `2⁻²²` times the
+largest coordinate of the wall, two steps of an f32, is therefore a touch. The operand gate of the
+kernel has the same limit. The end caps are not in the test, because a cap lies in the plane of its
+own ring only up to rounding.
+
+The rule does not apply to an OPEN ribbon, which bounds no volume, or to an `Edges` rail, where the
+sweep is a decorative edge TRACE and no operand. Coordinates decide the case, so it is a build-time
+condition and no static refinement. Rationale: `DECISIONS.md`, "A `sweep` denotes the region that
+its profile covers".
 
 Semantic selectors (§10) — name a feature by meaning, parameter-robust (the
 checker types/sorts them; whether the named feature exists is the backend's job,
@@ -1315,13 +1317,20 @@ surface's own construction, so two backends agree. There are **two chart sources
 
 - **Ruled surfaces** (`sweep`/`loft`/`revolve` open-profile) carry §3.4's ordered pair
   `(p₁, p₂)` directly: `u` along the first generator (arc-length-fractional), `v` along the
-  ruling/profile. Revolved shell = (angle, meridian). Reused, not re-invented.
+  ruling/profile, `n̂ = ∂p₁ × ∂p₂`. Revolved shell = (angle, meridian). Reused, not re-invented.
 - **One order for each body with a profile and a length** (RULED 2027-01-01): `u` goes ROUND or ACROSS the
   profile, and `v` goes ALONG the body. It holds for a cylinder, a cone, a tube, a torus, a loft and a ribbon.
   `n̂` is the outside of a tube, and on a ribbon the front of §3.4, `∂rail × ∂profile`. The wall of a tube has an
   orthogonal basis: `t̂_v` is the direction along the body less its part along `n̂`, and `t̂_u = t̂_v × n̂`. On a
-  ribbon the same rule puts `t̂_u`, the X of a copy, against the X of the profile. The place still goes with it: a larger
-  `u` is a larger X of the profile.
+  ribbon the same rule puts `t̂_u`, the X of a copy, against the direction of the profile. The place still goes with it: a
+  larger `u` is farther along the profile.
+- **The place on a ribbon** is `χ(u, v) = P(v) + x·X(v) + y·Y(v)`, where `(x, y)` is the point of the profile at `u` of its
+  length, `P(v)` the point of the rail at `v` of its length, and `(X, Y)` the frame that the `sweep` gives the section there.
+  On a smooth rail the frame between two samples is that of the exact surface. A straight run that ends at a corner goes
+  from ring to ring by straight lines, and so does `χ`. So a mount is on the surface also where the profile is beside the
+  rail, upright or curved. A profile that is drawn backwards has its front on the other side. The `sweep` drops the z of an
+  open profile, so its length is that of its `(x, y)`. Where that is 0, the ribbon has no normal, and a seat on it is an
+  `E-CAP`.
 - **Planar surfaces** (flat primitives, `planar on solid`, planar CSG) take `n̂` from the
   plane + boundary winding and pin `u` from the **same winding**: `t̂_u` = the first
   boundary-edge tangent (`quad`/`ngon`/`polygon`/`fill` — the winding *is* the ordered
@@ -1348,6 +1357,14 @@ surface's own construction, so two backends agree. There are **two chart sources
   non-coplanar CSG (§3.3): the realizer measures the developed extent and raises `E-CAP`
   on `gap:` when it is non-constant. So metric-`gap` is verified — statically for the cone,
   at realize for the rest — never silently mis-spaced.
+  The extents are those of the finished surface: a `scale` with a different factor on each axis multiplies `E_u` and `E_v` each by the
+  stretch of its own direction. Where that stretch is not the same all over the surface (a cylinder that became an ellipse), the surface is
+  `spread`-only and a metric spacing is `E-CAP` at realize.
+  On a ribbon a length along `v` is the arc length of the line `v ↦ χ(u, v)` at the `u` of the copies, and not of the rail.
+  So a row has its written step on each line of a ribbon that bends in its own plane. The columns of a `grid` share their `v`,
+  so with more than one row and more than one column the lines of the columns must have the same lengths, or the
+  metric `gap:` is `E-CAP` at realize. They do on a ribbon that bends only out of its plane (an arch), and on an upright wall. A `ring` or a
+  `radial` has the same rule: on lines of different lengths, its `radius:` is `E-CAP` at realize, because the circle is no circle.
 - **Simply-connected** — no hole falls under the chart. A holed / multiply-connected face
   (`annulus`, `quad ∖ disc`) has its **bbox-center in the void**, so the chart would lie:
   mounting on it is **`E-CAP`** ("no single chart over a hole — use a world-space `ring`,

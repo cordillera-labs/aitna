@@ -2527,6 +2527,40 @@ def test_sweep_open_profile_ribbon():
         FAIL.append(f"sweep open profile ribbon: raised {type(exc).__name__}: {exc}")
 
 
+def test_a_ribbon_chart_is_on_the_ribbon():
+    """Each `ribbon @ (u, v)` is on the mesh of the sweep, wherever the profile is drawn (AF-500)."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from aitna.bpy import chart as C, evaluator as E
+    from aitna.parser_postfreeze import parse as _parse
+    worst = {}
+    bend, corner = "arc((0, 0, 0), 3, 0°, 90°)", "polyline([(0, 0, 0), (4, 0, 0), (4, 4, 0)])"
+    for name, profile, rail in [("beside the rail", "segment((0.5, 0, 0), (1.5, 0.4, 0))", bend),
+                                ("beside a corner", "segment((0.5, 0, 0), (1.5, 0, 0))", corner),
+                                ("upright", "segment((0, -0.3, 0), (0, 0.3, 0))", bend),
+                                ("curved", "catmull([(-1, 0, 0), (0, 0.6, 0), (1, 0, 0)])", bend),
+                                ("folded", "polyline([(1, 0, 0), (1, 0.5, 0), (-1, 0.5, 0)])", bend),
+                                # the wall of a tube (AF-505)
+                                ("tube beside a corner", "disc(0.5)", corner),
+                                ("square tube beside a corner", "quad(1, 1)", corner),
+                                ("tube on a bend", "disc(0.5)", bend)]:
+        prog = _parse(f"t = shape {{\n  part b = sweep({profile}) along {rail}\n}}")
+        Rnd.clear_scene()
+        ob = Rnd.build(prog, {})[0][0]
+        me = ob.data
+        tree = BVHTree.FromPolygons([ob.matrix_world @ v.co for v in me.vertices], [p.vertices for p in me.polygons])
+        env = E.Env(prog[0], {})
+        swept = env.eval(prog[0].body[0].expr)
+        ch = C.tubular_on_solid(env, swept) if "tube" in name else C.surface_chart(env, swept)
+        at = [ch.sample(u / 7, v / 9)[0] for u in range(8) for v in range(10)]
+        worst[name] = max(tree.find_nearest(Vector(p))[3] for p in at)
+    bad = {k: round(d, 5) for k, d in worst.items() if d > 2e-3}
+    if bad:
+        FAIL.append(f"ribbon chart: off the mesh of the sweep: {bad}")
+    else:
+        PASS.append(f"ribbon chart: on the mesh of the sweep (worst {max(worst.values()):.1e})")
+
+
 def test_extrude_linear_sweep():
     # extrude is a LINEAR sweep and raises dimension by SORT, not closedness: a Path
     # (outline) → a Surface WALL — a closed outline (circle) is a tube SHELL (open, no
@@ -2690,6 +2724,32 @@ def test_sharp_closed_rail_is_no_fold():
         ok = bool(bm.faces) and all(e.is_contiguous for e in bm.edges)
         bm.free()
         (PASS if ok else FAIL).append(f"sweep: a thin tube around a closed rail is watertight ({pts})")
+
+
+def test_sweep_covers_its_region():
+    """A coil that runs into itself is one watertight solid, with the overlap counted one time, and a
+    hollow pipe around a closed rail keeps its hole (`_covered`, `_turn_holes`)."""
+    import bmesh
+    from aitna import sweep_law
+    coil = "sweep(point(0.3, 0, 0), twist: { s -> 3 * tau * s }) along segment((0, 0, 0), (0, 0, %s))"
+    ring = math.pi * 0.0016 * math.tau * 0.3
+    for name, src, low, high, walls in (
+            ("a tight coil", f"sweep(disc(0.05)) along ({coil % 0.21})", 0.030, 0.0443, 1),
+            ("a wide coil", f"sweep(disc(0.05)) along ({coil % 0.6})", 0.0440, 0.0452, 1),
+            ("a closed pipe", "sweep(annulus(0.03, 0.05)) along circle(0.3)", 0.99 * ring, ring, 2)):
+        Rnd.clear_scene()
+        objs = Rnd.build(parse(f"t = shape {{ part h = {src} }}"), {})[0]
+        bm = bmesh.new()
+        if objs:
+            bm.from_mesh(objs[0].data)
+        ok = bool(bm.faces) and all(len(e.link_faces) == 2 and e.is_contiguous for e in bm.edges)
+        ok = ok and len(Rz._face_islands(bm)) == walls
+        volume = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if ok and low < volume < high else FAIL).append(
+            f"sweep: {name} is the region that its profile covers (closed {ok}, volume {volume:.5f})")
+    runs = sweep_law.runs({(i, i + 4) for i in range(6)}, 10), sweep_law.runs({(2, 7)}, 10)
+    (PASS if runs == ([(0, 4), (4, 8), (8, 10)], [(0, 7), (7, 10)]) else FAIL).append(f"sweep: the runs of a rail ({runs})")
 
 
 def test_sweep_no_self_intersection():
@@ -8178,11 +8238,13 @@ def main():
     test_chain_circulates()
     test_sweep_arbitrary_profile()
     test_sweep_open_profile_ribbon()
+    test_a_ribbon_chart_is_on_the_ribbon()
     test_extrude_linear_sweep()
     test_sweep_along_segment()
     test_sweep_frame_no_twist()
     test_sweep_up_turns_the_profile()
     test_closed_loop_no_seam_twist()
+    test_sweep_covers_its_region()
     test_sweep_no_self_intersection()
     test_sharp_closed_rail_is_no_fold()
     test_planar_csg_dispatch()

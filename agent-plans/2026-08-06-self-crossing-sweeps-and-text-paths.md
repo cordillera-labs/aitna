@@ -2,7 +2,9 @@
 
 **Date:** 2026-08-06
 **Status:** SURVEYED; §10 (the covered-region architecture) is the DIRECTION
-shaped with Alex 2026-08-06 evening and supersedes §7. Spellings and lint
+shaped with Alex 2026-08-06 evening and supersedes §7. Its row "global
+overlap" (§10.4) is BUILT (2027-01-01, `DECISIONS.md` "A `sweep` denotes the
+region that its profile covers"), without a lint. Spellings and lint
 codes are unratified. Nothing else here is a decision. The survey answers
 one question — does the sweep refusal (`DECISIONS.md`, "A `sweep` that folds
 through itself is REFUSED, not healed", 2026-08-06) block the text feature the

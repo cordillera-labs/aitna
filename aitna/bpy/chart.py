@@ -22,6 +22,7 @@ from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
 from . import net as _net
+from . import shade as _shade
 from .. import vocab
 from .. import frame_law as _frame_law
 
@@ -112,8 +113,10 @@ class Chart:
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
                  domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED,
-                 flat=False, seat=None, seat_reason=""):
+                 flat=False, seat=None, seat_reason="", rail=None):
         self._sample = sample
+        # `rail` — of a ribbon: (the v of each rail point, exact length / walked length)
+        self.rail = rail
         self.E_u = E_u
         self.E_v = E_v
         # `flat` — the chart's image is a plane. A seating face must be flat for
@@ -163,6 +166,32 @@ class Chart:
             v = v - math.floor(v)
         return self._sample(u, v)
 
+    def _stretch(self, mat, s):
+        """`(su, sv, even)`: how much `mat`, which is no similarity, lengthens the steps along u
+        and along v (AF-503). Not `even`: the factor is not the same all over the surface, so a
+        length has no one step there. A ribbon measures its own lines, so its v is exempt."""
+        if not self.metric:
+            return s, s, True
+        at = [self._sample((i + 0.5) / 13, (j + 0.5) / 5) for i in range(13) for j in range(5)]
+        us, vs = [[_len(_xform_dir(mat, f[k])) for f in at] for k in (2, 3)]
+        even = all(max(fs) - min(fs) <= 1e-9 * max(fs)
+                   for fs in ([us] if self.rail is not None else [us, vs]))
+        return us[0] or 1.0, vs[0] or 1.0, even
+
+    def line_at(self, u):
+        """The line `v -> sample(u, v)` of a ribbon, where its lengths are not those of `E_v`:
+        a ribbon that bends in its own plane is longer on the outside of the bend. Else None."""
+        if self.rail is None:
+            return None
+        knots, exact = self.rail
+        pts = [self._sample(u, v)[0] for v in knots]
+        acc = [0.0]
+        for a, b in zip(pts, pts[1:]):
+            acc.append(acc[-1] + math.dist(a, b) * exact)
+        if all(abs(s - v * self.E_v) <= 1e-9 * self.E_v for v, s in zip(knots, acc)):
+            return None
+        return Line(knots, acc)
+
     def contains(self, u, v):
         if self._contains is not None:
             return self._contains(u, v)
@@ -177,21 +206,22 @@ class Chart:
         (n × t_u, the construction invariant a few lines below) so the basis
         stays right-handed and orthogonal even when `mat` reflects — a
         transported t_v would hand mounting a left-handed frame."""
-        s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0   # ~uniform scale factor
+        s = _len(_xform_dir(mat, (1.0, 0.0, 0.0))) or 1.0
         inner = self._sample
+        su, sv, even = (s, s, True) if _is_similarity(mat) else self._stretch(mat, s)
 
         def smp(u, v):
             o, n, tu, tv = inner(u, v)
             n2 = _norm(mat.xform_dir(n, "covector"))
             tu2 = _norm(mat.xform_dir(tu, "vector"))
             return (mat.xform_point(o), n2, tu2, _norm(_cross(n2, tu2)))
-        out = Chart(smp, self.E_u * s, self.E_v * s, charted=self.charted,
-                     reason=self.reason, metric=self.metric,
-                     metric_reason=self.metric_reason, simply=self.simply,
+        out = Chart(smp, self.E_u * su, self.E_v * sv, charted=self.charted,
+                     reason=self.reason, metric=self.metric and even,
+                     metric_reason=self.metric_reason if even else STRETCHED, simply=self.simply,
                      contains=self._contains,
                      domain_u=self.domain_u, domain_v=self.domain_v,
-                     flat=self.flat, seat=seat_scaled(self.seat, s),
-                     seat_reason=self.seat_reason)
+                     flat=self.flat, seat=seat_scaled(self.seat, su),
+                     seat_reason=self.seat_reason, rail=self.rail)
         out.bends = self.bends and self.bends.transformed(mat, s)
         out.window = self.window and (self.window[0].transformed(mat), *self.window[1:])
         return out
@@ -847,6 +877,46 @@ def _roots(pc, a, b, x, PX, PZ, dX, dZ):
         return _residual(pc, t, x, PX, PZ, dX, dZ)
 
     return _poly_roots(_residual_poly(pr, pz, x, PX, PZ, dX, dZ), a, b, _raw)
+
+
+STRETCHED = ("this surface is scaled by a different factor on each axis, and its lengths are uneven — "
+             "give the shape its real sizes, or use `spread`")
+
+
+def _is_similarity(mat):
+    """Does `mat` scale each direction by one factor?"""
+    a, b, c = (_xform_dir(mat, e) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+    aa = _dot(a, a)
+    return all(abs(x) <= 1e-9 * aa for x in (_dot(b, b) - aa, _dot(c, c) - aa,
+                                              _dot(a, b), _dot(b, c), _dot(a, c)))
+
+
+class Line:
+    """A line of a ribbon: the length from `v = 0` to each knot."""
+    def __init__(self, knots, acc):
+        self.knots, self.acc, self.length = knots, acc, acc[-1]
+
+    @staticmethod
+    def _read(xs, ys, x):
+        """The value at `x` of the chain `xs -> ys`. Past an end it goes on by whole spans."""
+        turns = math.floor(x / xs[-1])
+        if x == xs[-1]:
+            turns = 0
+        x -= turns * xs[-1]
+        for i in range(1, len(xs)):
+            if x <= xs[i] or i == len(xs) - 1:
+                d = xs[i] - xs[i - 1]
+                f = (x - xs[i - 1]) / d if d > 1e-12 else 0.0
+                return turns * ys[-1] + ys[i - 1] + (ys[i] - ys[i - 1]) * f
+
+    def length_at(self, v):
+        return self._read(self.knots, self.acc, v)
+
+    def v_at(self, length):
+        return self._read(self.acc, self.knots, length)
+
+    def same(self, other):
+        return all(abs(a - b) <= 1e-9 * self.length for a, b in zip(self.acc, other.acc))
 
 
 def _uncharted(reason):
@@ -1582,22 +1652,58 @@ def _revolve_seat(ev, prof, sigma):
     return ("revolve", pieces, sigma, 0.0, 1.0), ""
 
 
-def _profile_width(prof):
-    if isinstance(prof, tuple) and prof and prof[0] == "segment":
-        return _len(_sub(prof[2], prof[1]))
-    if isinstance(prof, G.Path) and len(prof.pts) >= 2:
-        return _len(_sub(prof.pts[-1], prof.pts[0]))
-    if isinstance(prof, G.Prim) and prof.kind == "quad":
-        return prof.params.get("w", 1.0)
-    return 1.0
+NO_WIDTH = ("the profile of this ribbon has no width across the rail — a sweep reads the x and the y "
+            "of a profile, so draw it there: `segment((-0.5, 0, 0), (0.5, 0, 0))`")
+
+
+def _open_section(ev, prof):
+    """The open profile of a ribbon in the frame of the section: its points `(x, y)`, its exact
+    length, and `at(v)` with its exact tangent, or None. With no profile: the unit chord round
+    the rail, for `rail_chart`. The sweep drops the z of a profile, so the length does too, and
+    it is 0 for a profile that runs along the rail."""
+    pts = (ev._geo_path_pts(prof) if prof is not None else None) or []
+    if len(pts) < 2:
+        return [(-0.5, 0.0), (0.5, 0.0)], 1.0, None
+    sec = [(p[0], p[1]) for p in pts]
+    if any(p[2] for p in pts):
+        return sec, sum(math.dist(a, b) for a, b in zip(sec, sec[1:])), None
+    read = _curve.PathRead.of(ev._geo_path_pieces(prof))
+    return sec, exact_or_sampled_length(ev, prof, pts), None if read is None else read.at
 
 
 def rail_chart(ev, rail):
     """The chart of a path: `sample(u, 0.5)` is `(point, up, along, left)`, at `u` of its arc
     length."""
     pts = getattr(rail, "pts", None) or []
-    return _ribbon(ev, rail, pts, None, 0.0)[0] if len(pts) >= 2 else \
-        _uncharted("sweep ribbon has a degenerate rail")
+    if len(pts) < 2:
+        return _uncharted("sweep ribbon has a degenerate rail")
+    at, length, width, _, _ = _ribbon(ev, rail, pts, None, None)
+    return Chart(at, length, width, metric=True, simply=True,
+                 domain_u=DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED)
+
+
+def _mitred(rail):
+    """Of each step of a rail: does it run to a real corner? The ring at a corner is part of the
+    surface, and the wall goes from it to the next ring by straight lines. On a smooth rail the
+    rings are samples alone, and the section keeps its size between them."""
+    pts = rail.pts
+    sides = _shade.path_sides(getattr(rail, "pieces", None) or [], pts)
+    n, closed = len(sides), _closed_loop(pts)
+
+    def corner(i, j):
+        return (closed or 0 <= i and j < n) and not _shade.smooth_join(sides[i][1], sides[j % n][0])
+    return [_shade.smooth_join(*s) and _dot(*s) > 1.0 - 1e-12 and (corner(k - 1, k) or corner(k, k + 1))
+            for k, s in enumerate(sides)]
+
+
+def _between(a, b, f, mitred):
+    """An axis of the section between two rings (`_mitred`)."""
+    return _lerp_dir(a, b, f) if mitred else _norm(_lerp_dir(a, b, f))
+
+
+def _unit(d):
+    """`_norm` of an axis that `_between` gives. One that is unit stays as it is, bit for bit."""
+    return d if abs(_dot(d, d) - 1.0) < 1e-12 else _norm(d)
 
 
 def _sweep_ribbon(ev, sweep, facing="outward"):
@@ -1612,52 +1718,77 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
         return _uncharted(tube)
     if tube is not None:
         return tube.chart()
-    W = _profile_width(sweep.profile)
-    _, at, length = _ribbon(ev, sweep.rail, pts, sweep.up, W)
+    got = _ribbon(ev, sweep.rail, pts, sweep.up, sweep.profile)
+    if isinstance(got, str):
+        return _uncharted(got)
+    at, length, W, knots, exact = got
 
     def smp(u, v):
-        o, n, t, _chord = at(v, u)
+        o, n, t, _across = at(v, u)
         return (o, n, _norm(_cross(t, n)), t)       # the front keeps its side, so `t̂_u` turns
-    return Chart(smp, W, length, metric=True, simply=True,
+    return Chart(smp, W, length, metric=True, simply=True, rail=(knots, exact),
                  domain_v=DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED)
 
 
-def _ribbon(ev, rail, pts, up, W):
-    """A strip of the width `W` along `rail`: its chart with `u` along the rail, its sample, and the
-    length of the rail."""
+def _ribbon(ev, rail, pts, up, profile):
+    """The strip that the open `profile` makes along `rail`: its sample `at(s, w)` at `s` of the rail
+    and `w` of the profile, both by length, `(point, normal, along, across)`; the two lengths; and
+    `Chart.rail`. A sentence says why there is none."""
     # parallel-transport section frames at each rail point (matches the realizer's
-    # frame law). chord = +X.
+    # frame law): profile +X = ref×t, profile +Y = t×u.
     frames = _rail_frames(ev, rail, pts, up)
+    mitred = _mitred(rail)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-    total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
-    # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
-    E_u = exact_or_sampled_length(ev, rail, pts) or total
+    total = sum(seglen) or 1.0            # the WALK total (`rail_at` steps this)
+    # the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
+    length = exact_or_sampled_length(ev, rail, pts) or total
+    sec, W, exact = _open_section(ev, profile)
+    if W < 1e-9:
+        return NO_WIDTH
+    per = [math.dist(a, b) for a, b in zip(sec, sec[1:])]
+    perim = sum(per) or 1.0               # the WALK total of the profile
 
-    def at_u(u):
-        # arc-length position + its parallel-transported chord/up frame. Bounds-
-        # clamp only — the evaluator's `_require_finite_uv` mint-point guard
-        # (evaluator.py) refuses a non-finite u before `Chart.sample` ever calls
-        # this closure, so this clamp no longer needs to be NaN-safe (RESEARCH.md).
-        target = max(0.0, min(1.0, u)) * total
+    def sec_at(w):
+        """The point (x, y) of the profile at `w` of its length, and its direction there. The
+        point is on the samples, as the wall is. The direction is the exact one."""
+        target = max(0.0, min(1.0, w)) * perim
         acc = 0.0
-        for i, d in enumerate(seglen):
-            if acc + d >= target or i == len(seglen) - 1:
+        for i, d in enumerate(per):
+            if acc + d >= target or i == len(per) - 1:
                 f = (target - acc) / d if d > 1e-12 else 0.0
-                P = tuple(pts[i][k] + (pts[i + 1][k] - pts[i][k]) * f for k in range(3))
-                chord = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
-                t = _norm(_sub(pts[i + 1], pts[i]))
-                return P, chord, t
+                a, b = sec[i], sec[i + 1]
+                d = _sub((*b, 0.0), (*a, 0.0)) if exact is None else exact(max(0.0, min(1.0, w)))[1]
+                return ((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f),
+                        _norm((d[0], d[1], 0.0)))
             acc += d
-        return pts[-1], frames[-1][1], _norm(_sub(pts[-1], pts[-2]))
 
-    def smp(u, v):
-        P, chord, t = at_u(u)
-        o = _add(P, _mul(chord, (v - 0.5) * W))
-        n = _norm(_cross(t, chord))     # ribbon normal = tangent × chord
-        return (o, n, t, chord)
-    # a closed rail (first≈last) makes u periodic — a row wrapping the seam re-enters
-    du = DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED
-    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du), smp, E_u
+    def at(s, w):
+        # `eu` and `ev_` are not unit beside a corner of the rail (`_mitred`)
+        P, eu, ev_, t = _rail_at(pts, frames, seglen, total, mitred, s)
+        (x, y), (dx, dy, _) = sec_at(w)
+        o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+        across = _add(_mul(_unit(eu), dx), _mul(_unit(ev_), dy))
+        return (o, _norm(_cross(t, across)), t, across)     # normal = rail × profile
+    knots = [0.0]
+    for d in seglen:
+        knots.append(knots[-1] + d / total)
+    knots[-1] = 1.0
+    return at, length, W, knots, length / total
+
+
+def _rail_at(rail, frames, seglen, total, mitred, s):
+    """`(point, e_u, e_v, tangent)` at `s` of the walk of a rail. On a step of `mitred`, `e_u` and
+    `e_v` are the means of the two frames, and not unit."""
+    # Bounds-clamp only — the evaluator's `_require_finite_uv` mint-point guard (evaluator.py)
+    # refuses a non-finite coordinate before `Chart.sample` calls this (RESEARCH.md).
+    target = max(0.0, min(1.0, s)) * total
+    acc = 0.0
+    for i, d in enumerate(seglen):
+        if acc + d >= target or i == len(seglen) - 1:
+            f = (target - acc) / d if d > 1e-12 else 0.0
+            return (_lerp_dir(rail[i], rail[i + 1], f), _between(frames[i][1], frames[i + 1][1], f, mitred[i]),
+                    _between(frames[i][2], frames[i + 1][2], f, mitred[i]), _norm(_sub(rail[i + 1], rail[i])))
+        acc += d
 
 
 def _lerp_dir(a, b, f):
@@ -1669,10 +1800,11 @@ class Tube:
     `prism`. `walls[0]` is the outline that the wall follows, and the others are the rest of the
     outlines of the section (the bore of square tubing, or its outer wall)."""
 
-    def __init__(self, walls, flip, frames, rail, length):
+    def __init__(self, walls, flip, frames, rail, length, mitred):
         self.walls, self.flip = walls, flip         # lists of pieces; −1.0 for the wall of a bore
         self.frames, self.rail = frames, rail       # `(P, e_u, e_v)` at each point of the rail
         self.length = length                        # the exact length of the rail
+        self.mitred = mitred                        # `_mitred` of the rail
 
     def outline(self):
         """The outline of the first section, in the frame of the body, and its sample counts."""
@@ -1713,18 +1845,6 @@ class Tube:
         E_u = _curve.path_length((row, G.Mat4())) or perim
         E_v = self.length or total
 
-        def rail_at(v):
-            target = max(0.0, min(1.0, v)) * total
-            acc = 0.0
-            for i, d in enumerate(seglen):
-                if acc + d >= target or i == len(seglen) - 1:
-                    f = (target - acc) / d if d > 1e-12 else 0.0
-                    P = _lerp_dir(rail[i], rail[i + 1], f)
-                    eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
-                    ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
-                    return P, eu, ev_, _norm(_sub(rail[i + 1], rail[i]))
-                acc += d
-
         def sec_at(u):
             """The point of the outline at `u`, and the exact direction of its piece there."""
             target = max(0.0, min(1.0, u)) * perim
@@ -1741,9 +1861,11 @@ class Tube:
                 acc += d
 
         def smp(u, v):
-            P, eu, ev_, t = rail_at(v)
+            # `eu` and `ev_` are not unit beside a corner of the rail (`_mitred`)
+            P, eu, ev_, t = _rail_at(rail, frames, seglen, total, self.mitred, v)
             (x, y), (dx, dy, _) = sec_at(u)
             o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+            eu, ev_ = _unit(eu), _unit(ev_)
             nrm = _norm(_add(_mul(eu, dy * out), _mul(ev_, -dx * out)))
             # `t` is a chord of the samples of the rail. It leans by up to half a step, and a frame
             # that leans shears the part on it.
@@ -1786,7 +1908,7 @@ def _sweep_tube(ev, sweep, facing="outward"):
     if isinstance(got, str):
         return got
     return Tube(got[0], got[1], _rail_frames(ev, sweep.rail, rail, sweep.up), rail,
-                exact_or_sampled_length(ev, sweep.rail, rail))
+                exact_or_sampled_length(ev, sweep.rail, rail), _mitred(sweep.rail))
 
 
 def _straight_tube(ev, base, facing):
@@ -1814,7 +1936,7 @@ def _straight_tube(ev, base, facing):
         into = G.Mat4([*eu, 0.0, *ev_, 0.0, *n, 0.0, 0.0, 0.0, 0.0, 1.0])
         walls = [_curve.transform_pieces(w, into) for w in walls]
     rail = [P, _add(P, _mul(n, h))]
-    return Tube(walls, flip, [(p, eu, ev_) for p in rail], rail, h)
+    return Tube(walls, flip, [(p, eu, ev_) for p in rail], rail, h, [False])
 
 
 class Bends:
@@ -2386,7 +2508,8 @@ def _subrange(parent, sub):
                 simply=True,
                 domain_u=_restrict(parent.domain_u, u0, u1),
                 domain_v=_restrict(parent.domain_v, v0, v1),
-                flat=parent.flat, seat=seat, seat_reason=parent.seat_reason)
+                flat=parent.flat, seat=seat, seat_reason=parent.seat_reason,
+                rail=_map_rail(parent.rail, v0, v1))
     if parent.bends is not None:
         out.window = (parent, u0, u1, v0, v1)
     elif parent.window is not None:
@@ -2394,6 +2517,14 @@ def _subrange(parent, sub):
         out.window = (whole, a0 + (a1 - a0) * u0, a0 + (a1 - a0) * u1,
                       b0 + (b1 - b0) * v0, b0 + (b1 - b0) * v1)
     return out
+
+
+def _map_rail(rail, v0, v1):
+    """`Chart.rail` on the window `v0..v1` of the rail."""
+    if rail is None or v0 == v1:
+        return None
+    inside = sorted((k - v0) / (v1 - v0) for k in rail[0])
+    return [0.0, *(k for k in inside if 1e-12 < k < 1.0 - 1e-12), 1.0], rail[1]
 
 
 def _side(parent, side):
@@ -2416,7 +2547,8 @@ def _side(parent, side):
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
                  metric_reason=parent.metric_reason, simply=parent.simply,
                  domain_u=parent.domain_u, domain_v=parent.domain_v,
-                 flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason)
+                 flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason,
+                 rail=parent.rail)
 
 
 # --- stickers: a mark on a face with no flat development (op-sem §3.9) ----------------

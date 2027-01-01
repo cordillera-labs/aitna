@@ -775,6 +775,19 @@ def spacing_error(head, on, given):
     return None
 
 
+# E-CAP: the metric spacing of a layout on a ribbon that bends in its own plane.
+BENT_GRID = ("E-CAP: this ribbon bends in its own plane, so its lines have different lengths, and "
+             "the columns of a `grid` cannot all have the step of one `gap:`. Write a grid for each "
+             "line, `grid(rows: 5, cols: 1, gap: (0, 0.2), at: (0.25, 0.5)) on …`, or write fractions, "
+             "`spread: (0.1..0.9, 0.2..0.8)` (§3.8)")
+BENT_RING = ("E-CAP: this ribbon bends in its own plane, so its lines have different lengths, and "
+             "a circle of one `radius:` is no circle on it. Write the copies in free space, "
+             "`radial(count: 6, radius: 0.2) of { … }`, and move them, or put a row on the ribbon, "
+             "`grid(rows: 6, cols: 1, gap: (0, 0.2)) on …` (§3.8)")
+NO_LINE = ("E-CAP: the row lies at the centre of the bend of its ribbon, where the line has no "
+           "length, so it has no step. Move it with `at: (u, v)` (§3.8)")
+
+
 ALONG_OFFSET = ("the `offset:` of a row on a path is ONE distance along the path: "
                 "`linear(count: 9, offset: 0.05) along path of { … }`")
 

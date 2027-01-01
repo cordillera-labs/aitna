@@ -144,3 +144,32 @@ fn a_detail_that_does_not_exist_is_refused() {
     let both = refused(&["--texel-size", "1mm", "--texture-detail", "low"]);
     assert!(both.contains("Give one of the two"), "{both}");
 }
+
+/// The detail samples the exact surface, and a seat is on the exact surface. So the place of a copy on a
+/// curved ribbon or tube does not change with the detail (AF-500, AF-505).
+#[test]
+fn a_seat_has_the_same_place_at_each_geometry_detail() {
+    let rails = [
+        ("bend", "arc((0, 0, 0), 2, 0°, 150°)"),
+        ("ring", "circle(2)"),
+        ("wave", "catmull([(0, 0, 0), (2, 1, 0.5), (4, 0, 0)])"),
+        ("corner", "polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])"),
+    ];
+    for (name, rail) in rails {
+        let src = format!(
+            "seats = shape {{\n  let rail: Path = {rail}\n  let tube: Solid = sweep(disc(0.3)) along rail\n  \
+             let ribbon: Surface = sweep(segment((0.4, 0, 0), (0.8, 0.2, 0))) along rail\n  \
+             part on_tube = grid(rows: 5, cols: 1, spread: (0, 0.1..0.9), at: (0.6, 0.5)) on (tubular on tube) of {{ cube(0.05) }}\n  \
+             part on_ribbon = grid(rows: 5, cols: 1, gap: (0, 0.3), at: (0.8, 0.4)) on ribbon of {{ cube(0.05) }}\n  \
+             part host = HOST\n}}\n"
+        );
+        let seats = src.replace("  part host = HOST\n", "");
+        let [low, standard, high] = ["low", "standard", "high"].map(|q| export(name, Some(&seats), Some(q)).file);
+        assert!(low == standard && standard == high, "{name}: a seat moved");
+        if name != "corner" {
+            let host = src.replace("HOST", "tube");
+            let [low, high] = ["low", "high"].map(|q| export(name, Some(&host), Some(q)).triangles);
+            assert!(low < high, "{name}: the detail reaches the host");
+        }
+    }
+}

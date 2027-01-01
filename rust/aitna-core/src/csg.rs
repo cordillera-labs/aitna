@@ -244,7 +244,7 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// triangle count.
 fn self_intersects(m: &Mesh) -> bool {
     let mut hit = false;
-    each_crossing(m, &|_, _| true, &mut |_, _| {
+    each_crossing(m, &|_, _| true, &mut |_, _, _| {
         hit = true;
         true
     });
@@ -254,11 +254,25 @@ fn self_intersects(m: &Mesh) -> bool {
 /// Do two triangles that `test` names cross by more than `depth`?
 pub(crate) fn parts_cross(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, depth: f64) -> bool {
     let mut hit = false;
-    each_crossing(m, test, &mut |d, _| {
+    each_crossing(m, test, &mut |_, d, _| {
         hit |= d > depth;
         hit
     });
     hit
+}
+
+/// The pairs of parts that cross, as [`self_crosses`] counts a crossing. `part` holds the part of each
+/// triangle.
+pub(crate) fn crossing_parts(m: &Mesh, part: &[usize]) -> std::collections::BTreeSet<(usize, usize)> {
+    let size = m.pos.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
+    let mut out = std::collections::BTreeSet::new();
+    each_crossing(m, &|_, _| true, &mut |[i, j], d, _| {
+        if d > TOUCH_REL * size {
+            out.insert((part[i].min(part[j]), part[i].max(part[j])));
+        }
+        false
+    });
+    out
 }
 
 /// What the proper crossings of one mesh amount to.
@@ -281,7 +295,7 @@ pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
     // `each_crossing` follows its tree. The sorted terms have one sum.
     let mut depth = 0.0f64;
     let mut terms: Vec<f64> = Vec::new();
-    each_crossing(m, &|_, _| true, &mut |d, area| {
+    each_crossing(m, &|_, _| true, &mut |_, d, area| {
         depth = depth.max(d);
         terms.push(d * area);
         false
@@ -347,7 +361,7 @@ pub(crate) fn take_admitted_crossing() -> Option<Crossing> {
 /// Call `visit` with the depth of each proper crossing of two non-adjacent
 /// triangles, and the area of the smaller triangle, until `visit` returns true.
 /// `test` names the pairs to look at.
-fn each_crossing(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, visit: &mut dyn FnMut(f64, f64) -> bool) {
+fn each_crossing(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, visit: &mut dyn FnMut([usize; 2], f64, f64) -> bool) {
     let n = m.tris.len();
     if n < 4 {
         return;
@@ -364,9 +378,9 @@ fn each_crossing(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, visit: &mut dyn 
         let c = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
         0.5 * dot3(c, c).sqrt()
     };
-    let crosses = |(i, j): (usize, usize), visit: &mut dyn FnMut(f64, f64) -> bool| {
+    let crosses = |(i, j): (usize, usize), visit: &mut dyn FnMut([usize; 2], f64, f64) -> bool| {
         let (p, q) = (tri(i), tri(j));
-        tris_cross(p, q).is_some_and(|d| visit(d, area(p).min(area(q))))
+        tris_cross(p, q).is_some_and(|d| visit([i, j], d, area(p).min(area(q))))
     };
     let bounds = |i: usize| {
         let [a, b, c] = tri(i);
@@ -1298,6 +1312,108 @@ pub fn fold_union(parts: &[Mesh]) -> Result<Option<Mesh>, String> {
         };
     }
     Ok(acc)
+}
+
+/// `m` without its FINS: two triangles at one place that face opposite ways. The kernel makes fins
+/// where edges of both operands meet in one plane, such as the turns of a coil, whose sections lie in
+/// the same planes. The pair bounds nothing, so the surface stays closed without it, and with it each
+/// of its edges has four faces.
+fn without_fins(m: &Mesh) -> Mesh {
+    // each triangle from its least vertex on, which keeps its side
+    let turned = |t: &[u32; 3]| {
+        let least = (0..3).min_by_key(|&k| t[k]).unwrap_or(0);
+        [t[least], t[(least + 1) % 3], t[(least + 2) % 3]]
+    };
+    let mut open: HashMap<[u32; 3], Vec<usize>, Quick> = HashMap::default();
+    let mut fin = vec![false; m.tris.len()];
+    for (i, t) in m.tris.iter().enumerate() {
+        let [a, b, c] = turned(t);
+        if let Some(j) = open.get_mut(&[a, c, b]).and_then(Vec::pop) {
+            (fin[i], fin[j]) = (true, true);
+        } else {
+            open.entry([a, b, c]).or_default().push(i);
+        }
+    }
+    only(m, |i| !fin[i])
+}
+
+/// `m` without its SCRAPS: the closed surfaces that are thinner than the rounding of a position
+/// (`realize.py::_drop_scraps`). Where two sections lie almost in one plane, the union leaves such a
+/// sheet inside the solid. The mean thickness of a closed surface is `2·|volume| / area`.
+fn without_scraps(m: &Mesh) -> Mesh {
+    let mut root: Vec<usize> = (0..m.tris.len()).collect();
+    let find = |root: &mut Vec<usize>, mut i: usize| {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    };
+    let mut at: HashMap<[u32; 2], usize, Quick> = HashMap::default();
+    for (i, t) in m.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let j = *at.entry([a.min(b), a.max(b)]).or_insert(i);
+            let (i, j) = (find(&mut root, i), find(&mut root, j));
+            root[i.max(j)] = i.min(j);
+        }
+    }
+    // the volume and the area of each surface, from its first corner, so that a far place adds no noise
+    let mut sums = vec![[0.0f64; 2]; m.tris.len()];
+    for (i, t) in m.tris.iter().enumerate() {
+        let r = find(&mut root, i);
+        let o = m.pos[m.tris[r][0] as usize];
+        let [a, b, c] = t.map(|v| sub3(m.pos[v as usize], o));
+        let n = cross3(sub3(b, a), sub3(c, a));
+        sums[r][0] += dot3(a, n) / 6.0;
+        sums[r][1] += dot3(n, n).sqrt() / 2.0;
+    }
+    let size = m.pos.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
+    only(m, |i| {
+        let [volume, area] = sums[find(&mut root, i)];
+        2.0 * volume.abs() > TOUCH_REL * size * area
+    })
+}
+
+/// The triangles of `m` that `keep` names, with the vertices that they use.
+fn only(m: &Mesh, mut keep: impl FnMut(usize) -> bool) -> Mesh {
+    let mut out = Mesh::new();
+    let mut id = vec![None; m.pos.len()];
+    for (i, t) in m.tris.iter().enumerate() {
+        if keep(i) {
+            let t = t.map(|v| *id[v as usize].get_or_insert_with(|| out.vert(m.pos[v as usize])));
+            out.tris.push(t);
+        }
+    }
+    out
+}
+
+/// The union of the closed solids `parts`, with the positions alone. The fold of [`fold_union`] rounds
+/// the sum to f32 after each step, and an edge that is shorter than that step tears the sum. Here the
+/// sum stays in the f64 of the kernel, and it rounds one time.
+pub(crate) fn union_in_kernel(parts: &[Mesh]) -> Result<Mesh, String> {
+    let mut sum: Option<Manifold> = None;
+    for p in parts {
+        let man = &to_kernel(p, "a")?.man;
+        let next = sum.map_or_else(|| man.clone(), |s| s.boolean(man, OpType::Add));
+        match next.status() {
+            Error::NoError => sum = Some(next),
+            e => return Err(format!("kernel boolean failed: {}", e.to_str())),
+        }
+    }
+    let g = sum.ok_or("a union of no solid")?.get_mesh_gl(-1);
+    let mut out = Mesh::new();
+    for p in g.vert_properties.chunks(g.num_prop as usize) {
+        out.vert([p[0], p[1], p[2]].map(f64::from));
+    }
+    out.tris = g.tri_verts.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
+    // one vertex at each place, unless two sheets touch at one (see [`gated`])
+    let one = without_fins(&weld(&out));
+    let (mut out, closed) = if closed_and_oriented(&one).is_ok() { (one, Ok(())) } else { gated(&out) };
+    check_closed(&out, closed, "of a union")?;
+    out = without_scraps(&out);
+    out.mark_kernel_output();
+    Ok(out)
 }
 
 // --------------------------------------------------------------------------- //

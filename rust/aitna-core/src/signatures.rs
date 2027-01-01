@@ -875,6 +875,22 @@ pub(crate) fn spacing_error(head: &str, on: bool, given: &[(&str, Spacing)]) -> 
     })
 }
 
+/// `vocab.BENT_GRID`.
+pub(crate) const BENT_GRID: &str = "E-CAP: this ribbon bends in its own plane, so its lines have \
+    different lengths, and the columns of a `grid` cannot all have the step of one `gap:`. Write a grid \
+    for each line, `grid(rows: 5, cols: 1, gap: (0, 0.2), at: (0.25, 0.5)) on …`, or write fractions, \
+    `spread: (0.1..0.9, 0.2..0.8)` (§3.8)";
+
+/// `vocab.BENT_RING`.
+pub(crate) const BENT_RING: &str = "E-CAP: this ribbon bends in its own plane, so its lines have \
+    different lengths, and a circle of one `radius:` is no circle on it. Write the copies in free \
+    space, `radial(count: 6, radius: 0.2) of { … }`, and move them, or put a row on the ribbon, \
+    `grid(rows: 6, cols: 1, gap: (0, 0.2)) on …` (§3.8)";
+
+/// `vocab.NO_LINE`.
+pub(crate) const NO_LINE: &str = "E-CAP: the row lies at the centre of the bend of its ribbon, \
+    where the line has no length, so it has no step. Move it with `at: (u, v)` (§3.8)";
+
 /// `vocab.ALONG_OFFSET`.
 pub(crate) const ALONG_OFFSET: &str = "the `offset:` of a row on a path is ONE distance along the \
     path: `linear(count: 9, offset: 0.05) along path of { … }`";
