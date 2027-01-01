@@ -7524,6 +7524,9 @@ file author to give a bunch of like presets that you can flip between in the vie
 - **The list is that of `rangeset`, and the parsers have one rule for both.** A `rangeset` says what can move together, and a `loadout` says what the
   model is. An author who mixes them gets an error that names the other word. `preset`, `variant`, `config` and `configuration` name `loadout`.
 - **The IR holds what `--params` takes.** So a tool needs no new path: a loadout is the values of a build, and values from the caller go on top.
+- **The review looks at each loadout without a question.** They are few, and each one is a model that somebody ships. Its rows stand with those of the
+  other options of a pick, and name the loadout. A review with values of its own (`--params`) leaves them out.
+- **`--loadout all` has the defaults too, and the name is in the file name** (`walker.scout.glb`), so no build writes over another.
 - **A value reads no param.** A value that reads one gives another model when that slider moves, and then the name says nothing.
 - **No loadout takes the values of another**, and an instance cannot ask for one yet (the plan, sections 2 and 4).
 - It moves no geometry, so no golden moved.
