@@ -73,6 +73,32 @@ fn a_round_goes_on_over_the_corner_of_two_posts() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The last ball touches a line between two facets here, and the outline goes back on that line. Its two edges
+/// crossed or not by a rounding, so the radius was whole at one place and not at the other.
+#[test]
+fn the_place_of_the_solid_does_not_change_its_cut() {
+    let solid = "(cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move((0.135, 0, -0.3))))";
+    for at in ["", " |> move((0.47, 0.48, 0.12))"] {
+        let (m, said) = build(&format!("({solid}{at}) |> round(0.0335)"));
+        assert!(said.is_empty() && (m.signed_volume() - 1.38574).abs() < 1e-5, "{at}: {said:?}, {}", m.signed_volume());
+    }
+}
+
+/// A `bevel` of one step has its whole width at the corner, and no edge of the band turns by more than
+/// the 45° of a chamfer. It was 0.18 mm wide.
+#[test]
+fn a_bevel_keeps_its_width_at_the_corner_of_two_posts() {
+    for (solid, width, want) in
+        [(POSTS, 0.012, 0.01107805), (POSTS, 0.006, 0.01115093), (&POSTS.replace("-0.06", "0"), 0.012, 0.0110807)]
+    {
+        let (m, said) = build(&format!("{solid} |> bevel({width})"));
+        let (got, turn) = (m.signed_volume(), largest_turn(&m));
+        assert!(said.is_empty(), "{said:?}");
+        assert!((got - want).abs() < 1e-5 * want, "bevel({width}) of {solid}: {got}, want {want}");
+        assert!(turn < 46.0, "an edge of {turn} degrees");
+    }
+}
+
 /// Where the low top is too narrow for the ball, the message gives the radius that was asked and the
 /// one that is built.
 #[test]

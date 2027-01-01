@@ -7383,7 +7383,7 @@ def test_wall_cuts():
             ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.08)) |> move((0.1, 0, 0))))",
              (0.00598792, 0.00603152)),
             ("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, 0.3)) |> move((0.1, 0, 0))))",
-             (0.00567862, 0.00572847)),
+             (0.00567862, 0.00573038)),
             ("(sphere(0.1) ∪ (cube((0.3, 0.05, 0.05)) |> move((0.15, 0, 0))))",
              (0.00457723, 0.00460342))):
         for op, want in zip(("bevel", "round"), volumes):
@@ -7523,6 +7523,21 @@ def test_post_corner():
         (PASS if ok and abs(got - want) < 1e-4 * want else FAIL).append(
             f"round({radius}) of {solid}: {opened} open edges, {len(narrow) + wide} messages, "
             f"an edge of {turn:.1f} deg, volume {got}, want {want}")
+    # the last ball touches a line between two facets, at one place or at another (it was a rounding)
+    for at in ("", " |> move((0.47, 0.48, 0.12))"):
+        bm, narrow, wide = built(f"((cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move((0.135, 0, -0.3)))){at}) |> round(0.0335)")
+        got = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if not (narrow or wide) and abs(got - 1.38574) < 1e-5 else FAIL).append(
+            f"round of two posts at '{at}': {narrow}, {wide}, volume {got}")
+    # a `bevel` of one step: the band goes over the rim with its whole width (it was 0.18 mm before)
+    for solid, width, want in ((posts, 0.012, 0.01107805), (posts, 0.006, 0.01115093),
+                               (posts.replace("-0.06", "0"), 0.012, 0.0110807)):
+        bm, narrow, wide = built(f"{solid} |> bevel({width})")
+        got, opened = bm.calc_volume(signed=True), sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+        bm.free()
+        (PASS if not (opened or narrow or wide) and abs(got - want) < 1e-5 * want else FAIL).append(
+            f"bevel({width}) of {solid}: {opened} open edges, {narrow}, {wide}, volume {got}, want {want}")
     bm, narrow, _ = built("(cyl(0.1118, 0.3) ∪ (cyl(0.0643, 0.1553) |> move((-0.0432, 0.0391, -0.0137))))"
                           " |> round(0.0047)")
     bm.free()
@@ -7538,6 +7553,36 @@ def test_post_corner():
             bm.free()
         ok = len(narrow) == 1 and all(b < a + 1e-6 for a, b in zip(*boxes))
         (PASS if ok else FAIL).append(f"round({radius}) of {solid} stays in its box: {ok}")
+
+
+def test_mixed_corners():
+    """A round fills the inside edges first where they meet outside ones on flat faces (DECISIONS).
+    `rust/aitna-core/tests/mixed_corners.rs` holds the same table."""
+    import bmesh
+    step = "(box((-0.1, -0.1, -0.1), (0.1, 0, 0)) ∪ box((-0.1, -0.1, -0.01), (0, 0, 0.1)))"
+    tower = "(box((-0.1, -0.1, -0.1), (0.1, 0.1, 0)) ∪ box((-0.1, -0.1, -0.01), (0, 0, 0.1)))"
+    wedge = ("(box((-0.1, -0.1, -0.1), (0.1, 0.1, 0)) ∪ (polygon([(0, 0), (-0.08, 0), (-0.08, -0.05), "
+             "(-0.02, -0.07)]) |> extrude(0.1)))")
+    slope = ("(polygon([(-0.1, -0.1), (0.1, -0.1), (0.1, 0), (0.01, 0), (-0.04, 0.09), (-0.1, 0.09)])"
+             " |> extrude(0.12))")
+    for solid, radius, want, most in ((step, 0.012, 0.00293585, 23.0), (slope, 0.012, 0.00325465, 30.0),
+                                      (tower, 0.012, 0.00492299, 29.0),
+                                      (wedge, 0.006, 0.00441044, 38.0)):
+        for cut in (f"round({radius})", f"round(edges({solid}), radius: {radius})"):
+            Rnd.clear_scene()
+            objs, _ = Rnd.build(_parse_src(f"t = shape {{\n  part p = {solid} |> {cut}\n}}"), {})
+            bm = bmesh.new()
+            bm.from_mesh(objs[0].data)
+            got = bm.calc_volume(signed=True)
+            opened = sum(not (e.is_manifold and e.is_contiguous) for e in bm.edges)
+            bmesh.ops.triangulate(bm, faces=bm.faces, quad_method="FIXED")
+            high = {f: f.calc_area() * 2.0 > 2e-5 * max(e.calc_length() for e in f.edges) for f in bm.faces}
+            turn = max(math.degrees(e.calc_face_angle(0.0)) for e in bm.edges
+                       if all(high[f] for f in e.link_faces))
+            bm.free()
+            ok = not opened and not Rz.NARROW_CUTS and not Rz.WIDE_CUTS and turn < most
+            (PASS if ok and abs(got - want) < 5e-5 * want else FAIL).append(
+                f"{cut[:12]} of {solid}: {opened} open edges, an edge of {turn:.1f} deg, volume {got}, want {want}")
 
 
 def test_doubled_faces():
@@ -8048,6 +8093,7 @@ def main():
     test_wall_cuts()
     test_whole_seams()
     test_post_corner()
+    test_mixed_corners()
     test_doubled_faces()
     test_real_edges()
     test_paint_by_direction()

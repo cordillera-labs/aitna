@@ -26,7 +26,7 @@ use crate::region::{FaceEdge, Regions};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod pivot;
-pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows};
+pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows, Tower};
 
 type P2 = [f64; 2];
 type Edge = (u32, u32);
@@ -130,7 +130,7 @@ pub(super) struct Sheets {
 }
 
 /// Join the regions of `r` over each smooth edge that is not cut.
-pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> Option<Sheets> {
+pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>, by_facet: bool) -> Option<Sheets> {
     let mut of: Vec<u32> = (0..r.regions.len() as u32).collect();
     fn root(of: &mut [u32], mut i: u32) -> u32 {
         while of[i as usize] != i {
@@ -140,7 +140,12 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
         i
     }
     let mut inner: HashSet<Edge> = HashSet::new();
+    let mut corners = Corners { by_facet, ..Corners::default() };
     for e in edges.iter().filter(|e| e.angle <= ANGLE_LIMIT && !cut.contains_key(&(e.a, e.b))) {
+        corners.curved.extend([e.r0, e.r1]);
+        if by_facet {
+            continue;
+        }
         let (a, b) = (root(&mut of, e.r0), root(&mut of, e.r1));
         of[a.max(b) as usize] = a.min(b);
         inner.insert((e.a, e.b));
@@ -175,7 +180,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
     let mut seen: HashSet<Edge> = HashSet::new();
     let mut starts: Vec<Edge> = side.keys().copied().filter(|e| !is_inner(e.0, e.1)).collect();
     starts.sort_unstable();
-    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new(), corners: Corners::default() };
+    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new(), corners };
     let mut rim: HashSet<u32> = HashSet::new();
     for &e0 in &starts {
         if seen.contains(&e0) {
@@ -853,6 +858,7 @@ fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
                 loops.push(lp);
             }
         }
+        let spikes: Vec<[u32; 3]> = loops.iter_mut().filter_map(|lp| spike(&pos, lp, 1e-7 * size)).collect();
         let n = s.facets[f as usize].n;
         let bounds: Vec<Vec<Vec3>> =
             loops.iter().map(|lp| lp.iter().map(|&i| pos[i as usize]).collect()).collect();
@@ -863,7 +869,9 @@ fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
         if area <= 0.0 || !super::boundary_is_simple(&bounds, n) {
             return None;
         }
-        out.faces.push((f, triangulate_face(&pos, &loops, n)?));
+        let mut tris = triangulate_face(&pos, &loops, n)?;
+        tris.extend(spikes);
+        out.faces.push((f, tris));
     }
     out.drop_unused();
     Some(Some(Fit::Whole(Box::new(out))))
@@ -902,6 +910,8 @@ impl Sheets {
                 }
             } else if let Some(rows) = work.rows.feet.get(&v).filter(|_| self.corners.feet[&v].base == here) {
                 points = rows.iter().map(|q| (q[0], sides[j].facet)).collect();
+            } else if let Some(rows) = work.rows.towers.get(&v).filter(|_| self.corners.towers[&v].base == here) {
+                points = rows.last()?.iter().map(|q| (q.0, sides[j].facet)).collect();
             }
             if !points.is_empty() {
                 chains.insert(j, pivot::chain(work, &mut sides, i, j, &points)?);
@@ -1174,4 +1184,19 @@ impl Sheets {
         }
         best
     }
+}
+
+/// Take one spike out of an outline, and return its triangle: a corner from which the outline goes back on
+/// its own line, nearer than `near`. A ball that ends on a line between two facets makes one there. Its
+/// two edges cross or not by a rounding, so the rest of the outline must not hold them.
+fn spike(pos: &[Vec3], lp: &mut Vec<u32>, near: f64) -> Option<[u32; 3]> {
+    let l = lp.len();
+    let k = (0..l).filter(|_| l > 3).find(|&k| {
+        let at = |i: usize| pos[lp[(k + i) % l] as usize];
+        let (a, b) = (sub(at(l - 1), at(0)), sub(at(1), at(0)));
+        dot(a, b) > 0.0 && super::norm(cross(a, b)) < near * super::norm(a).max(super::norm(b))
+    })?;
+    let out = [lp[(k + l - 1) % l], lp[k], lp[(k + 1) % l]];
+    lp.remove(k);
+    Some(out)
 }

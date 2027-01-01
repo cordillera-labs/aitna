@@ -1,7 +1,7 @@
 //! The faces of the corners where a ball runs over a rim (`sheet/pivot.rs` finds the places of the
 //! ball). `aitna/bpy/sheet.py::_pivot` and `_foot` are the twins.
 
-use super::sheet::{Foot, Offset, Pivot, Row, Sheets};
+use super::sheet::{Foot, Offset, Pivot, Row, Sheets, Tower};
 use super::{add, arc_point, cross, dot, emit_band, muls, norm, sub, unit};
 use crate::mat4::Vec3;
 use crate::mesh::Mesh;
@@ -33,9 +33,13 @@ struct Arcs {
 impl Work<'_> {
     /// Emit the faces of the corner `v`, and return their normals. `None` when its rings do not meet.
     pub fn fill(&self, out: &mut Mesh, v: u32) -> Option<Known> {
-        match self.s.corners.pivots.get(&v) {
-            Some(p) => self.pivot(out, p, &self.off.rows.pivots[&v]),
-            None => self.foot(out, &self.s.corners.feet[&v], &self.off.rows.feet[&v]),
+        let (all, rows) = (&self.s.corners, &self.off.rows);
+        if let Some(p) = all.pivots.get(&v) {
+            self.pivot(out, p, &rows.pivots[&v])
+        } else if let Some(p) = all.towers.get(&v) {
+            self.tower(out, v, p, &rows.towers[&v])
+        } else {
+            self.foot(out, &all.feet[&v], &rows.feet[&v])
         }
     }
 
@@ -79,6 +83,47 @@ impl Work<'_> {
         let at = |i: u32| out.pos[i as usize];
         let p = if self.segs > 1 { at(x) } else { muls(add(at(arc[0]), at(arc[1])), 0.5) };
         muls(unit(sub(p, o)), side)
+    }
+
+    /// A grid between the two creases of a tower, its edge and the arc on its base.
+    fn tower(&self, out: &mut Mesh, v: u32, p: &Tower, rows: &[Vec<(Vec3, Vec3)>]) -> Option<Known> {
+        let segs = self.segs;
+        let ring = |out: &Mesh, q: u32, x: Vec3| {
+            let mut got = self.rings.get(&((v.min(q), v.max(q)), v))?.clone();
+            let far = |i: u32| norm(sub(out.pos[i as usize], x));
+            if far(got[segs]) < far(got[0]) {
+                got.reverse();
+            }
+            Some(got)
+        };
+        let base = self.nodes(p.base, p.base[0]);
+        let (one, two) = (ring(out, p.base[0], rows[0][0].0)?, ring(out, p.base[2], rows[0][segs].0)?);
+        let mut grid = vec![ring(out, p.edge, rows[0][0].0)?];
+        for k in 1..segs {
+            let mut row = vec![one[k]];
+            for q in &rows[k][1..segs] {
+                out.pos.push(q.0);
+                row.push((out.pos.len() - 1) as u32);
+            }
+            row.push(two[k]);
+            grid.push(row);
+        }
+        grid.push(base);
+        if grid.iter().any(|row| row.len() != segs + 1) {
+            return None;
+        }
+        let mut known = Known::new();
+        for (k, x) in (0..segs).flat_map(|k| (0..segs).map(move |x| (k, x))) {
+            let at = [(k, x), (k, x + 1), (k + 1, x + 1), (k + 1, x)];
+            let ids = at.map(|(i, j)| grid[i][j]);
+            let from = out.tris.len();
+            super::emit_poly(out, &ids);
+            for (i, t) in out.tris.iter().enumerate().skip(from) {
+                let way = |v: u32| ids.iter().position(|q| *q == v).map_or([0.0; 3], |c| rows[at[c].0][at[c].1].1);
+                known.insert(i, t.map(way));
+            }
+        }
+        Some(known)
     }
 
     fn foot(&self, out: &mut Mesh, foot: &Foot, rows: &[[Vec3; 3]]) -> Option<Known> {
