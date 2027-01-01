@@ -2284,6 +2284,23 @@ thing = shape {{
   part a = {_layout} of {{ cube(0.1) }}
 }}
 """)
+for _why, _law in [("two binders", "scale: { s, t -> s }"), ("a triple", "scale: { s -> (s, s, 1) }"),
+                   ("a pair as the angle", "twist: { s -> (s, s) }"), ("a solid", "twist: cube(1)")]:
+    NEG[f"a sweep law that is no function to a scale or an angle: {_why}"] = (
+        "E-ARG" if "binders" in _why else "E-SORT", f"""
+thing = shape {{
+  part a = sweep(disc(0.2), {_law}) along segment((0, 0, 0), (0, 0, 1))
+}}
+""")
+POS["a sweep law as a closure, a pair, an Ease and a constant, and the sweep of a point"] = """
+thing = shape {
+  let mast: Path = segment((0, 0, 0), (0, 0, 1))
+  part a = sweep(disc(0.2), scale: { s -> (1 - 0.5 * s, 1) }, twist: { s -> pi * s }) along mast
+  part b = sweep(disc(0.2), scale: remap(sine.out, 1, 0.3), twist: 30°) along mast |> move((1, 0, 0))
+  let coil: Path = sweep(point(0.2, 0, 0), twist: { s -> tau * s }) along mast
+  part c = sweep(disc(0.02)) along coil |> move((2, 0, 0))
+}
+"""
 for _why, _defs in [
     ("fn", "fn f(n: Scalar): Scalar = f(n: n - 1) + 1"),
     ("two fns", "fn f(n: Scalar): Scalar = g(n)\nfn g(n: Scalar): Scalar = 2 * f(n)"),
@@ -2828,6 +2845,15 @@ thing = shape {
   let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
   part p = weld(plates, fillet: 0.1)
   part q = weld([sphere(1) |> scale((1, 1, 2)), cube(1)], fillet: 0.05)
+}
+"""
+
+POS["edges from a solid, as the selector of a cut"] = """
+thing = shape {
+  let s = cube(1)
+  part p = s |> bevel((edges(normal: (0, 0, 1)) from s), radius: 0.05)
+  let two: Solid = fuse([s, sphere(0.6)], fillet: 0.05)       # `fuse` is `weld`, also in its sort
+  part q = two |> move((2, 0, 0))
 }
 """
 
@@ -3560,19 +3586,6 @@ console = shape {
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
-LINT["the default up of a pivot turns the part"] = ("W-SEAT-TURN", """
-g = shape {
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  joint j = hinge a to:pivot((0, 0, 0.2)) -> q: angle in 0..1 rest: 0
-}
-""")
-LINT["a named frame with no up turns the part"] = ("W-SEAT-TURN", """
-g = shape {
-  let root: Frame = frame(origin: (0, 0, 0.2), normal: (0, 0, 1))
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  joint j = hinge a to:root -> q: angle in 0..1 rest: 0
-}
-""")
 LINT["bevel of a flat region has no effect"] = ("W-BEVEL-FLAT", """
 g = shape {
   part p = quad(1) |> bevel(0.1) |> extrude(0.1)
@@ -5146,22 +5159,6 @@ hatch = shape {
   anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
   joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
   animate a loop
-}
-""")
-NO_LINT["an up, an axis, one axis of a frame, a stacked joint and a tilted normal are no silent turn"] = (
-    "W-SEAT-TURN", """
-g = shape {
-  let root: Frame = pivot((0, 0, 0.2))
-  part a = box((0, -0.05, 0), (1, 0.05, 0.1))
-  part b = box((0, 1, 0), (1, 1.1, 0.1))
-  part c = box((0, 2, 0), (1, 2.1, 0.1))
-  part d = box((0, 3, 0), (1, 3.1, 0.1))
-  part e = box((0, 4, 0), (1, 4.1, 0.1))
-  joint ja = hinge a to:frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0)) -> qa: angle in 0..1 rest: 0
-  joint jb = hinge b to:axis((0, 0, 1)) -> qb: angle in 0..1 rest: 0
-  joint jc = hinge c to:root.normal -> qc: angle in 0..1 rest: 0
-  joint jd = hinge d on ja to:root -> qd: angle in 0..1 rest: 0
-  joint je = hinge e to:pivot((0, 0, 0), about: (0, 1, 0)) -> qe: angle in 0..1 rest: 0
 }
 """)
 NO_LINT["bevel after extrude cuts the solid"] = ("W-BEVEL-FLAT", """
@@ -7165,23 +7162,25 @@ plate = shape {
   part body = box((0, 0, 0), (1, 1, 1))
 }
 """)
-# FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value, not a field
-NEG["E-SORT remap of a number"] = ("E-SORT", """
+# The map of a number is a number (DECISIONS 2026-12-29); a colour is one value, not a field
+POS["remap, clamp and smoothstep of a number"] = """
 plate = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
+  param w: ratio in 0..1 = 0.5
+  let edge: Scalar = smoothstep(w, 0.4, 0.6)
+  part body = cube((1, 0.5 + (w |> clamp(0.1, 0.9)), 1 + edge))
   finish body with:material(roughness: remap(0.5, 0.2, 0.8))
+}
+"""
+NEG["E-ARG smoothstep of numbers in the order of a shader"] = ("E-ARG", """
+plate = shape {
+  param w: ratio in 0..1 = 0.5
+  part body = cube(1 + smoothstep(0.4, 0.6, w))
 }
 """)
 NEG["E-SORT clamp of a colour"] = ("E-SORT", """
 plate = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))
-}
-""")
-NEG["E-SORT smoothstep of a number"] = ("E-SORT", """
-plate = shape {
-  part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(roughness: smoothstep(0.5, 0.4, 0.6))
 }
 """)
 NEG["a fn named smoothstep is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
@@ -7282,6 +7281,19 @@ rig = shape {
   }
 }
 """)
+NEG["E-ANIM a param and its joint, in two steps of one sequence (AF-496)"] = ("E-ANIM", """
+two = shape {
+  param a: ratio in 0..1 = 0
+  part base = cube(0.2)
+  part tip = cube(0.2) |> move((0.6, 0, 0))
+  joint reach = slide tip to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = a
+  sequence run = [
+    { animate a once period: 1 },
+    { animate reach once period: 1 },
+  ]
+}
+""")
+
 NEG["E-ANIM one joint in `loop` and in `once` (AF-496)"] = ("E-ANIM", """
 rig = shape {
   param q: ratio in 0..1 = 0

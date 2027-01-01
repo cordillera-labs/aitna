@@ -454,8 +454,8 @@
         0.0366353644,
         0.0288432727
       ],
-      "ref_tris": 28,
-      "ref_verts": 16,
+      "ref_tris": 32,
+      "ref_verts": 18,
       "volume": 0.00144000116
     },
     "wheel_front_left": {

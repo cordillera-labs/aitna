@@ -436,35 +436,15 @@ try {
     const view = rect("view-pane");
     const editor = rect("editor-pane");
     const sideRail = document.getElementById("side-rail");
-    const controls = document.getElementById("controls");
-    const controlsToggle = [...document.querySelectorAll("#vtoolbar button")]
-      .find((button) => button.title === "show / hide controls");
-    const controlsClosed = getComputedStyle(controls).display === "none";
-    controlsToggle?.click();
-    const controlsOpen = document.body.classList.contains("controls-open")
-      && getComputedStyle(controls).display !== "none";
-    controlsToggle?.click();
     return {
-      columns: getComputedStyle(document.getElementById("layout")).gridTemplateColumns,
       stacked: view.top < editor.top && view.width === editor.width,
       appBarFits: document.getElementById("topbar").scrollWidth
         <= document.getElementById("topbar").clientWidth,
       railHidden: getComputedStyle(sideRail).display === "none",
-      splitActive: !document.getElementById("layout").classList.contains("mobile-model")
-        && !document.getElementById("layout").classList.contains("mobile-code"),
-      splitLeftBorder: getComputedStyle(document.getElementById("mobile-view-split")).borderLeftWidth === "1px",
-      labelledTools: [...document.querySelectorAll("#vtoolbar button[data-mode]")]
-        .every((button) => {
-          const label = button.querySelector(".tool-label");
-          return button.getBoundingClientRect().height >= 44
-            && label && getComputedStyle(label).display !== "none";
-        }),
-      controlsClosed,
-      controlsOpen,
+      drawerClosed: document.getElementById("layout").dataset.drawer === "closed",
     };
   });
-  if (!mobile.columns || !mobile.stacked || !mobile.appBarFits || !mobile.railHidden
-      || !mobile.splitActive || !mobile.splitLeftBorder || !mobile.labelledTools || !mobile.controlsClosed || !mobile.controlsOpen) {
+  if (!Object.values(mobile).every(Boolean)) {
     fail(`mobile layout is not usable: ${JSON.stringify(mobile)}`);
   }
   await page.locator("#mobile-menu-btn").click();
@@ -472,15 +452,19 @@ try {
   const mobileActions = await page.locator("#mobile-menu button:visible, #mobile-target-select:visible").count();
   if (mobileActions < 6) fail(`mobile action sheet exposes only ${mobileActions} controls`);
   await page.locator("#mobile-menu-btn").click();
-  await page.locator("#mobile-view-model").click();
-  await page.waitForFunction(() => document.getElementById("layout").classList.contains("mobile-model"));
-  await page.locator("#mobile-code-toggle").click();
-  await page.waitForFunction(() => document.getElementById("layout").classList.contains("mobile-code"));
-  await page.locator("#mobile-view-split").click();
-  await page.waitForFunction(() => {
-    const layout = document.getElementById("layout");
-    return !layout.classList.contains("mobile-model") && !layout.classList.contains("mobile-code");
-  });
+  const drawerIs = (state) => page.waitForFunction((s) => document.getElementById("layout").dataset.drawer === s, state);
+  // A step above leaves the docs open. On a phone they cover the page.
+  if (await page.evaluate(() => document.getElementById("layout").classList.contains("side-open")))
+    await page.locator("#side-collapse-btn").click();
+  await page.locator("#mode-tree").click();
+  await drawerIs("half");
+  await page.locator("#mode-tree").click();
+  await drawerIs("closed");
+  await page.locator("#mobile-menu-btn").click();
+  await page.locator("#mobile-code-btn").click();
+  await drawerIs("full");
+  await page.locator("#drawer-grip").click();
+  await drawerIs("closed");
   await page.locator("#mobile-menu-btn").click();
   await page.locator("#mobile-docs-btn").click();
   await page.waitForFunction(() => document.getElementById("layout").classList.contains("side-open"));
@@ -491,26 +475,19 @@ try {
   await page.waitForSelector("#share-modal-bg:not([hidden])");
   await page.locator("#share-modal-bg .pp-modal-cancel").click();
   await page.waitForFunction(() => document.getElementById("share-modal-bg")?.hidden);
-  await page.locator('#vtoolbar button[title="show / hide controls"]').click();
-  await page.waitForSelector("body.controls-open #controls .controls-mobile-head");
-  const bottomSheet = await page.evaluate(() => {
-    const controls = document.getElementById("controls").getBoundingClientRect();
-    const model = document.getElementById("view-pane").getBoundingClientRect();
-    return controls.top > 48 && controls.height < innerHeight * 0.6
-      && getComputedStyle(document.getElementById("view-pane")).display !== "none"
-      && model.height > 150;
-  });
-  if (!bottomSheet) fail("mobile controls did not preserve a visible model above the bottom sheet");
-  await page.locator("#controls details summary").first().click();
+  await page.locator("#mode-motion").click();
+  await page.locator("#motion-view #controls details summary").first().click();
   const expanded = await page.locator("#controls details").first().evaluate((el) => el.open);
   if (!expanded) fail("a mobile controls disclosure did not open");
-  await page.locator("#controls .controls-mobile-head button").click();
-  await page.waitForFunction(() => !document.body.classList.contains("controls-open"));
+  const model = await page.locator("#view-pane").boundingBox();
+  if (model.height < 150) fail("the drawer hides the model");
+  await page.locator("#mode-motion").click();
+  await drawerIs("closed");
   await page.evaluate(() => window.__ideTest.openNameModalTest());
   await page.waitForSelector("#pp-modal-bg:not([hidden])");
   await page.locator("#pp-modal-bg .pp-modal-cancel").click();
   await page.waitForFunction(() => document.getElementById("pp-modal-bg")?.hidden);
-  ok("mobile Model/Split/Code, action sheet, docs drawer, modal, and bottom-sheet controls operate");
+  ok("the mobile drawer, menu, docs, modals and motion tab operate");
 
   // ---- nested indexed rig composition stays seated and animated -----------
   // Solar Concentrator expands one two-axis heliostat through map(row) ×

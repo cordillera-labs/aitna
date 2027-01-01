@@ -784,7 +784,7 @@ ASSETS = [
     # `attach_probe`: the SMOKE gate — two direct parts, one seat, `to:<anchor-
     # name>`. No `by:`, so `_frame_inv(source)` is a literal identity and the
     # whole seat is `_frame_mat(target)`: a readable-by-hand Mat4 that pins
-    # `_make_frame`'s STRICT `abs(n[2]) < 0.9` transverse pick (right=(0,-1,0),
+    # the basis of the anchor, a +Z normal with `up: (1, 0, 0)` (right=(0,-1,0),
     # up=(1,0,-0.0)) AND the fact that the product is really formed — up's `-0.0`
     # washes to `+0.0` in the matmul, which short-cutting to `_frame_mat` misses.
     # The unseated `base` must reach the wire un-wrapped (no `Xf`).
@@ -940,6 +940,12 @@ ASSETS = [
         "aitna/eval/programs/rangeset_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
         "rangeset_probe",
+    ),
+    # The key `steps` of a channel: the line that a `sequence` makes for one joint.
+    (
+        "aitna/eval/programs/landing_gear.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__landing_gear.aitna",
+        "landing_gear",
     ),
     # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
     (
@@ -1193,10 +1199,10 @@ def check_version_gate() -> int:
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
     and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
     parts on its carriage, which an 8.0 reader rolls wrong, and gave a finish region the direction
-    of each copy, which an 8.0 reader ignores. The major gate turns each into a refusal."""
+    of each copy and a `Sweep` its `law`, `up` and `start`, which an 8.0 reader ignores. The major gate turns each into a refusal."""
     fails = 0
     if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 9.0 (the rail and the faces of a copy), "
+        print(f"  FAIL  version: the shipped wire is 9.0 (the rail and the faces of a copy, the fields of `Sweep`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

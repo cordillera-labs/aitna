@@ -106,7 +106,7 @@
     "lower_tie",
     "ram"
   ],
-  "pieces": 5,
+  "pieces": 4,
   "rel": "aitna/eval/programs/stamp_press.aitna",
   "shape": "stamp_press",
   "tier": "animation"

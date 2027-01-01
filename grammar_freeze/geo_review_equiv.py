@@ -176,6 +176,9 @@ TIERS = ("standard", "animation", "mechanism")
 # The samples of the DOF box in BOTH kernels here. The counts are parameters of the contract, so
 # the agreement at 16 is the agreement at the default of 64, and Blender reads each pose slowly.
 BOX_SAMPLES = 16
+# The port also SEARCHES for a contact of each pair (`clash/seek.rs`). The reference does not, so the
+# comparison is on the poses that both have.
+NO_SEARCH = 0
 os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
@@ -205,6 +208,8 @@ for _tier in _UNGRADED_AT.values():
     for _code in ("W-SELF-CROSS", "I-SELF-CROSS"):
         _tier[_code] = ("a fact of the Rust kernel: its own boolean output crosses "
                         "itself; the reference has no twin of the rule")
+    _tier["W-FRAME-JUMP"] = ("the rule compiles the program up to some hundred times, so "
+                             "only the Rust kernel has it; `review/jump.rs` holds its tests")
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
@@ -354,11 +359,15 @@ DIVERGENCE_REASONS = {
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
         "features, so one feature decides the verdict. Measured: "
         "`carousel_lamp`'s bulb vertex sits 8.33e-09 from the housing's "
-        "surface and `I-HIDDEN` asks whether EVERY vertex is inside; "
-        "`cargo_crane`'s `boom` and `trolley` are a running fit at zero "
-        "clearance and `I-LOOSE` asks whether they touch at all. Neither "
+        "surface and `I-HIDDEN` asks whether EVERY vertex is inside. Neither "
         "answer is wrong at its own precision, and no tolerance separates "
-        "them: the clearance the author wrote IS zero.",
+        "them.",
+    "mesh-resolution":
+        "two parts have a true gap that is as wide as the two meshes lose "
+        "there. The contact counts what a triangle loses to its curved wall, "
+        "and the kernels cut one wall into other triangles, so one says touch "
+        "and the other says apart. Measured on `inlaid_table`: a gap of 0.050 "
+        "mm, against 0.053 mm in the reference and 0.035 mm in the port.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -375,7 +384,7 @@ DIVERGENCE_REASONS = {
         "construction paths that denote one plane can land one f64 ULP apart; "
         "Blender's f32 mesh (24-bit mantissa) rounds both paths to the SAME "
         "bits, so the reference sees an exact match the port does not "
-        "(measured on `align_probe`: side facets agree to 1e-17 in direction, "
+        "(measured on `align_probe` before the frame law: side facets agree to 1e-17 in direction, "
         "D offsets one ULP apart; ref intersects 48/50 keys, port 0/50) — or, "
         "once, f32 rounds one plane to two ADJACENT values that are exactly "
         "equal in f64, so the port fires and the reference is silent "
@@ -485,10 +494,6 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # Blender's bevel leaves this hull open, and the reference then says that the cut is too wide
-    # (RESEARCH, "Blender opens the hull of `spaceship_patrol`"). The port has a closed solid.
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'W-CUT-WIDE', ('hull_body',)):
-        'reference-artifact',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
@@ -528,11 +533,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
         'near-tie',
     ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__3__bulb',)):
         'near-tie',
-    # `cargo_crane`: the reference's `part_touch` does not join `boom` and
-    # `trolley` at all and the port's contact graph does — a zero-clearance
-    # running fit either side of the contact tolerance.
-    ('aitna/eval/programs/cargo_crane.aitna', 'I-LOOSE', ('boom', 'trolley')):
-        'near-tie',
     # `spaceship_patrol` `gun::traverse`: `_wraps_footprint`'s exact
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
@@ -545,6 +545,13 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
         'twisted-panel',
 }
+
+# `inlaid_table`: the wood and the line of two apron halves. A row names a host with all its parts, so one
+# pair of parts changes four rows.
+for _k in range(4):
+    _w0, _w1, _l0, _l1 = (f"apron__{_k}__halves__{h}__{p}" for p in ("wood", "line") for h in (0, 1))
+    for _row in ((_l0, _w0), (_l0, _w0, _l1, _w1), (_l0, _w0, _l1), (_l1, _w1)):
+        _KNOWN_ANIMATION_ONLY[('aitna/gallery/inlaid_table.aitna', 'I-LOOSE', _row)] = 'mesh-resolution'
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
 # different question, not a superset of verdicts: `W-FLOAT` reads the intensive
@@ -1112,7 +1119,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         print("no goldens baked — run --bake-goldens (needs Blender)", file=sys.stderr)
         return {"no_golden": len(rels)}, []
 
-    envs, unavailable = rust_reviews(rels, [f"--clash-samples={os.environ['AITNA_CLASH_SAMPLES']}"])
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={os.environ['AITNA_CLASH_SAMPLES']},{NO_SEARCH}"])
     counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
               "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
               "stale_known": 0, "finish_excused": 0, "component_diff": 0,
@@ -1273,7 +1280,7 @@ def live_clash(samples: int, only: str | None) -> int:
     rels = [r for r in target_files() if only is None or only in r]
     os.environ["AITNA_CLASH_SAMPLES"] = f"{samples},{BOX_SAMPLES}"
     recs = run_bake(rels)
-    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples},{BOX_SAMPLES}"])
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples},{BOX_SAMPLES},{NO_SEARCH}"])
     if unavailable:
         print(unavailable, file=sys.stderr)
         return 2

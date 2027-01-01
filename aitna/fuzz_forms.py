@@ -99,7 +99,8 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, a line that runs under both, and two sets of its joints."""
+    """Two clips of one mechanism, a line that runs under both, two sets of its
+    joints, and a sequence."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
@@ -111,7 +112,8 @@ def clips(r):
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
         f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
-        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]",
+        f"sequence clp_all = [clp_open, clp_shut, {{ animate clp_k over 1..0 once period: {turn(r, [1, 2])} }}]"]
 
 
 @form
@@ -229,7 +231,8 @@ def walls(r):
         ("sweep(annulus(0.06, 0.1)) along circle(0.6)", "tubular"),
         ("cone(0.5, 0.8, 0.2) |> shell(0.05)", "conical"), ("sphere(0.5) |> shell(0.05)", "spherical")])
     # the mount of the bore of a cone or a sphere is a refusal, and a finish of it is legal
-    pole = r.choice(["", "axis: (0, 0, 1), "]) if wall != "tubular" else ""
+    # each wall comes with an axis in one lap of the five, and with none in the next
+    pole = "axis: (0, 0, 1), " if r.lap // 5 % 2 and wall != "tubular" else ""
     out = [f"part wll_h = ({host}) |> move((0, 0, 4))",
            f"finish ({wall}({pole}facing: {side}) on wll_h) with: {S.paint(r)}",
            f"part wll_v = {lay} on (revolve(polyline([(0.5, 0, 0), (0.7, 0, 0.4), (0.6, 0, 0.8)]), tau))"
@@ -291,6 +294,24 @@ def measured(r):
     return [], ["let msr_h: Solid = box((0, 0, 0), (0.5, 0.7, 0.2))",
                 "surface msr_top = planar(normal: (0, 0, 1)) on msr_h", "surface msr_side = planar(normal: (0, 1, 0)) on msr_h",
                 f"part msr_a = cube(({r.choice(['', '0.5 * '])}length({line}), 0.05, 0.05)) |> {_far(r)}"]
+
+
+@form
+def swept(r):
+    """A section that grows, turns or keeps a direction along its rail, and the sweep of a point."""
+    k, a = S.lit(r, 0.2, 0.7), S.angle(r, 20, 300)
+    law = turn(r, ["up: (0.2, 0.1, 1)", f"twist: {{ s -> {a} * s }}", f"scale: {{ s -> 1 - {k} * s }}",
+                   f"scale: {{ s -> (1 - {k} * s, 1 + s) }}, twist: {a}", "scale: stops([1, 0.4, 1])",
+                   f"up: (0.2, 1, 0.1), scale: {{ s -> 1 - {k} * s }}, twist: {{ s -> {a} * s }}"])
+    flat = r.choice(["quad(0.1, 0.06)", "ngon(5, 0.06)", "disc(0.05)", "(quad(0.1, 0.06) |> round(0.02))",
+                     "annulus(0.03, 0.05)", "polyline([(-0.1, 0, 0), (0.1, 0, 0)])"])
+    rail = r.choice([f"segment((0, 0, 0), (0.1, {S.lit(r, -0.3, 0.3)}, 1))", "arc((0, 0, 0), 0.6, 0, 1.5)", "circle(0.6)",
+                     "catmull([(0, 0, 0), (0.5, 0.1, 0.1), (1, -0.1, 0), (1.5, 0.1, 0.1)])"])
+    if rail.startswith("circle"):      # a closed rail: the last section must be the first
+        flat, law = "quad(0.12, 0.12)", r.choice(["twist: { s -> tau / 4 * s }", "scale: stops([1, 0.4, 1])"])
+    coil = f"sweep(point({S.lit(r, 0.1, 0.3)}, 0, 0), twist: {{ s -> {r.randint(1, 2)} * tau * s }}) along segment((0, 0, 0), (0, 0, 1))"
+    return [], [f"part swp_a = sweep({flat}, {law}) along {rail} |> {_far(r)}", f"let swp_c: Path = {coil}",
+                f"part swp_b = sweep(disc(0.02)) along swp_c |> {_far(r)}"]
 
 
 @form

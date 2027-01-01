@@ -102,6 +102,8 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
 #   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
 #   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
+# - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+#   it stands in the frame law (`frame_law.py`). An 8.x reader draws a straight section with another roll.
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 #   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 #   each copy by the direction of the first one.
@@ -112,7 +114,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
 #   reader puts the follower at a wrong place of the curve.
 IR_MAJOR = 9
-IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, the finish targets and a decal of any flat shape, above.
+IR_MINOR = 0   # 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
 # 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 #              8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 #              7.0: BREAKING — the node `LoftN` above.
@@ -411,6 +413,8 @@ class ChannelRec:
     ease: Optional[str] = None           # ease LABEL (wire form; callables don't wire)
     # the `clip` that holds the line; the key is absent for a line outside each clip
     clip: Optional[str] = None
+    # the steps of a channel of a `sequence`; the key is absent for each other line
+    steps: List[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -1578,20 +1582,22 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             drivers.setdefault(d, []).append(j.id)
 
     refused = clips.one_clip_for_each_name(
-        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip]
+        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip and " " not in st.clip]
+        + [(st.name,) for st in sd.body if isinstance(st, A.SequenceStmt)]
         + [a["clip"] for j in graph.assembly_joints for a in j.get("animate", ()) if a.get("clip")]
         + [path for _, path in graph.clip_clocks]) or clips.one_home_for_each_clock(graph.clip_clocks)
     if refused:
         raise E.EvalError(refused)
-    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for st, a in zip(lines, E.shape_animations(sd, program, base_dir, graph.assembly_joints)):
+    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
-            period=a.get("period"), ease=E._ease_label(st.ease) or None,
-            clip=st.clip or None,
+            period=a.get("period"), ease=a.get("label"), clip=a["clip"][0] if a.get("clip") else None,
+            steps=[{"start": s["start"], "secs": s["secs"], **({"clip": s["clip"]} if s["clip"] else {}),
+                    "mode": s["mode"], "domain": list(s["domain"]), "period": s["period"], "ease": s["label"]}
+                   for s in a.get("steps", ())],
         ))
 
     part_ids = {flat_name(p.id): p.id for p in parts}
@@ -1751,7 +1757,7 @@ def migrate_wire(data: dict) -> dict:
     (AF-431). The `domain` of a joint that a formula drives stays null, because the wire has no
     formula (AF-433). A 4.x to 8.x wire gets the new header and no other change: 5.0 only added `TexOp` operations, a 5.x wire is valid
     6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only
-    added the node `LoftN`, 8.0 only added to the patterns, an 8.x wire poses under the
+    added the node `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the
     9.0 law as it did before, and its finish regions keep their form. A 3.x wire takes the
     4.0 changes first:
 
@@ -1822,7 +1828,7 @@ def asset_to_json(ir: AssetIR) -> dict:
         d = {}
         for f in dataclasses.fields(x):
             if (f.name in ("rail_turn", "rail_uneven")
-                    or f.name == "clip" and isinstance(x, ChannelRec)) and not getattr(x, f.name):
+                    or f.name in ("clip", "steps") and isinstance(x, ChannelRec)) and not getattr(x, f.name):
                 continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is

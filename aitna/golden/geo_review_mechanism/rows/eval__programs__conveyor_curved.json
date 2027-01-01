@@ -1,8 +1,8 @@
 {
-  "baked": "f502a06ccdda829d:9b2cb9c394e71b4fab31f8e87fa142eb14508c176c88973b7e42569feea51ebb",
+  "baked": "0b48f2ac0cee0f82:9b2cb9c394e71b4fab31f8e87fa142eb14508c176c88973b7e42569feea51ebb",
   "in": [
     "assets"
   ],
-  "input_hash": "f502a06ccdda829d:9b2cb9c394e71b4fab31f8e87fa142eb14508c176c88973b7e42569feea51ebb",
+  "input_hash": "9b2cb9c394e71b4fab31f8e87fa142eb14508c176c88973b7e42569feea51ebb",
   "rel": "aitna/eval/programs/conveyor_curved.aitna"
 }

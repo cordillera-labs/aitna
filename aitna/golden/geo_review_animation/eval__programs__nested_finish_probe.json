@@ -84,14 +84,7 @@
       "code": "I-LOOSE",
       "parts": [
         "deck",
-        "wings__0__stud__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "deck",
+        "wings__0__stud__shaft",
         "wings__1__stud__shaft"
       ],
       "suppressed": false
@@ -100,21 +93,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wings__0__plate",
-        "wings__0__rib"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wings__0__plate",
-        "wings__0__stud__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "wings__0__rib",
         "wings__1__plate",
         "wings__1__rib"
       ],
@@ -123,6 +102,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
+        "wings__0__plate",
+        "wings__0__stud__shaft",
         "wings__1__plate",
         "wings__1__stud__shaft"
       ],

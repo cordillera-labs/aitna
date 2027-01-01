@@ -165,6 +165,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+    `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
+    roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
+    stand 90° from the picture that an 8.x reader drew.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
     first one.
@@ -196,6 +200,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
     line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
     gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+  - **Sequences.** A `sequence` gives one row of `channels` for each joint or param that it moves. `clip` is its name, `mode` is `once`,
+    `period` is its whole length, and `domain` holds the least and the greatest end of a range in it. The row has the key `steps`, a list of
+    `{"start", "secs", "clip"?, "mode", "domain", "period", "ease"}` with the times in seconds. The value at `t` is that of the
+    last step with `start <= t`, held after its `secs`, and before the first step, the value with which it starts (operational semantics
+    §9.3.3). A line of a step with no name has no row of its own, and its step has no `clip`.
   - **`align` is a placement** (AF-492). The `Xf` of `solid |> align(frame)` carries `"place": true`, so the grain goes along with the
     solid. An 8.x wire had no mark there. A migration leaves it, because the wire does not say which `Xf` came from `align`.
 - **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
@@ -281,6 +290,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
+- **`Sweep` has three optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+  turn of the section along the rail. `up` is the direction that the Y of the profile follows at
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
+  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
+  and where `up` is there. A node without them holds a constant
+  section in the frame of the frame law (op-sem §3.7.1).
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -550,7 +565,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  to the patterns, 9.0 added the fields of `Sweep`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
   `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
   copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,
@@ -676,7 +691,7 @@ datum lives, and the field-by-field table are in
   A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
   order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
   and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
-  mark `aitna_playback`. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  mark `aitna_playback`, and `I-ANIM-ONCE` says if its last pose is its first one. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
   So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
   animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,

@@ -12,13 +12,7 @@
       "code": "I-LOOSE",
       "parts": [
         "row__0__cup",
-        "row__0__light__bulb"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "row__0__light__bulb",
         "row__1__cup",
         "row__1__light__bulb"
       ],

@@ -175,6 +175,12 @@ export const LANGUAGE_PAGES = [
   "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
  },
  {
+  "name": "export/sequences",
+  "title": "One motion after the other",
+  "summary": "`sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.",
+  "also": "timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage"
+ },
+ {
   "name": "export/textures",
   "title": "Textures in the file",
   "summary": "How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.",
@@ -391,6 +397,12 @@ export const LANGUAGE_PAGES = [
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
  },
  {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
+ },
+ {
   "name": "place/connect",
   "title": "Struts between places",
   "summary": "Join two rings or rows of places with bars: trusses, towers, cages.",
@@ -507,8 +519,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "shapes/sweep",
   "title": "Sweep",
-  "summary": "Pull a profile along a path: pipes, cables, handles, frames, rails.",
-  "also": "sweep, pipe, tube, hose, cable, wire, torus, handle, moulding, follow path, extrude along curve, donut"
+  "summary": "Pull a flat profile along a path: pipes, cables, handles, frames, a horn that gets thin, a twisted bar, a spring.",
+  "also": "sweep, follow path, bevel object, curve to mesh, pipe, tube, taper, twist, helix, coil, spring, rail, extrude along path, linear_extrude twist, multisection, sweep2rail, hose, cable, wire, torus, handle, moulding, extrude along curve, donut"
  },
  {
   "name": "shapes/thickness",

@@ -41,12 +41,14 @@ mod together;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::rc::Rc;
 
+use crate::clock::{Clock, RawAnim, StepLine};
 use crate::compile::Params;
 use crate::curve::PathRead;
-use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::ast::{Domain, Expr, Stmt, StmtKind};
 use crate::dof_reach::{part_reach, PartReach, Slim};
-use crate::easing::{self, Ease};
+use crate::easing::Ease;
 use crate::eval::Env;
 use crate::ir::{AssetIR, JointNode};
 use crate::mat4::Mat4;
@@ -100,6 +102,8 @@ pub struct Channel {
     pub ease: Option<Ease>,
     /// The clip of the program that holds the line.
     pub clip: Option<ClipOf>,
+    /// The steps of a line that a `sequence` makes. Else empty.
+    pub(crate) steps: Rc<[StepLine]>,
     /// It moves the node of a part that no joint moves ([`part_plan`]).
     pub carries: bool,
 }
@@ -168,147 +172,8 @@ pub struct Advisory {
     pub message: String,
 }
 
-// --------------------------------------------------------------------------- //
-//  ease expressions                                                            //
-// --------------------------------------------------------------------------- //
-
-/// Evaluate an `ease:` EXPRESSION to its curve, or `None` when the expression
-/// does not denote one.
-///
-/// An `Ease` is not an [`crate::eval::Val`] — no corpus construct passes a curve
-/// around as a value — so this walks the syntax rather than calling
-/// [`Env::eval`], and uses `Env` only for the NUMERIC arguments
-/// (`bezier(0.05, 0, 0.15, 1)`) and for the name hops
-/// ([`Env::def_expr`] / [`Env::module_def_expr`]).
-///
-/// The forms, mirroring `evaluator.py`'s `_ev_Name` / `_ev_FieldAcc` / `call`:
-/// a family name (`sine`, bare = its `.inOut` view), a family variant
-/// (`sine.inOut`), a constructor call (`bezier` / `steps` / `stops`), an algebra
-/// call (`reverse` / `remap` / `clamp` / `smoothstep` / `then`, and the
-/// pipe form of the three maps), a `let`-bound name (`punch_ease`), and
-/// an imported module member (`fx.breathe`).
-pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
-    eval_ease_at(node, env, depth, true)
-}
-
 pub use crate::easing::{ease_position_words, ease_word_msg};
-
-/// [`eval_ease`] with `at_pos`: is `node` at an Ease position? There an easing
-/// word is its curve first. Below a `let` hop it is not: the name scopes as in
-/// the reference evaluator (a binding first, the family second), so
-/// `ease: tame` over `let tame: Ease = quad` reads a `let quad` when one exists.
-fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Option<Ease> {
-    if depth > 16 {
-        return None; // a self-referential `let` — refuse rather than recurse
-    }
-    match &node.kind {
-        ExprKind::Name(id) => {
-            let family = easing::FAMILIES.contains(&id.as_str());
-            if family && at_pos {
-                return easing::family(id, "inOut");
-            }
-            match env.at_def(id, |env, def| eval_ease_at(def, env, depth + 1, false)) {
-                Some(curve) => curve,
-                None if family => easing::family(id, "inOut"),
-                None => None,
-            }
-        }
-        ExprKind::Field(base, member) => {
-            // `sine.inOut` — a variant view off a family. Below a `let` hop a
-            // binding of the family's name wins, and a variant view off it is
-            // no curve (the reference reads `.out` off the binding's value).
-            if let ExprKind::Name(fam) = &base.kind {
-                if easing::FAMILIES.contains(&fam.as_str())
-                    && easing::VARIANTS.contains(&member.as_str())
-                    && (at_pos || env.def_expr(fam).is_none())
-                {
-                    return easing::family(fam, member);
-                }
-                // `fx.breathe` — an imported module's own `let breathe: Ease`.
-                // Its own names resolve in the scope of that module.
-                let curve = |env: &mut Env, def: &Expr| eval_ease_at(def, env, depth + 1, false);
-                if let Some(curve) = env.at_module_def(fam, member, curve) {
-                    return curve;
-                }
-            }
-            None
-        }
-        ExprKind::Call { head, pos, .. } => {
-            let ExprKind::Name(h) = &head.kind else { return None };
-            let num = |env: &mut Env, e: &Expr| -> Option<f64> {
-                match env.eval(e).ok()? {
-                    crate::eval::Val::Num(n) => Some(n.f()),
-                    _ => None,
-                }
-            };
-            match h.as_str() {
-                "bezier" => {
-                    if pos.len() < 4 {
-                        return None;
-                    }
-                    let a = num(env, &pos[0])?;
-                    let b = num(env, &pos[1])?;
-                    let c = num(env, &pos[2])?;
-                    let d = num(env, &pos[3])?;
-                    Some(easing::bezier(a, b, c, d))
-                }
-                "steps" => Some(easing::steps(crate::signatures::built_count("steps", "", num(env, pos.first()?)?).ok()?)),
-                "stops" => {
-                    // one list/tuple argument, or the values spread positionally.
-                    let items: Vec<Expr> = match pos.first().map(|e| &e.kind) {
-                        Some(ExprKind::List(xs)) | Some(ExprKind::Vec(xs)) if pos.len() == 1 => {
-                            xs.clone()
-                        }
-                        _ => pos.clone(),
-                    };
-                    let mut vs = Vec::with_capacity(items.len());
-                    for it in &items {
-                        vs.push(num(env, it)?);
-                    }
-                    Some(easing::stops(&vs))
-                }
-                "reverse" => Some(easing::reverse(eval_ease_at(pos.first()?, env, depth + 1, at_pos)?)),
-                // the scalar maps lifted over time (opsem §9, DECISIONS
-                // 2026-10-21): the Ease is first, then `lo` and `hi`.
-                "remap" | "clamp" | "smoothstep" => {
-                    let e = eval_ease_at(pos.first()?, env, depth + 1, at_pos)?;
-                    let lo = num(env, pos.get(1)?)?;
-                    let hi = num(env, pos.get(2)?)?;
-                    match h.as_str() {
-                        "remap" => Some(easing::remap(e, lo, hi)),
-                        "clamp" => Some(easing::clamp(e, lo, hi)),
-                        // an edge of zero width has no ramp: the reference raises
-                        _ if lo == hi => None,
-                        _ => Some(easing::smoothstep(e, lo, hi)),
-                    }
-                }
-                "then" => {
-                    let a = eval_ease_at(pos.first()?, env, depth + 1, at_pos)?;
-                    let b = eval_ease_at(pos.get(1)?, env, depth + 1, at_pos)?;
-                    Some(easing::then(a, b))
-                }
-                _ => None,
-            }
-        }
-        // `e |> clamp(0, 1)`: the pipe is the call with the subject inserted
-        // first (`evaluator.py` `_ev_Pipe`, the texture-head branch). Only the
-        // three maps take a piped subject, as in the reference.
-        ExprKind::Pipe(subj, right) => {
-            let ExprKind::Call { head, pos, named } = &right.kind else { return None };
-            let ExprKind::Name(h) = &head.kind else { return None };
-            if !matches!(h.as_str(), "remap" | "clamp" | "smoothstep") {
-                return None;
-            }
-            let mut p2 = Vec::with_capacity(pos.len() + 1);
-            p2.push((**subj).clone());
-            p2.extend(pos.iter().cloned());
-            let call = ExprKind::Call { head: head.clone(), pos: p2, named: named.clone() }
-                .spanned(node.span);
-            eval_ease_at(&call, env, depth + 1, at_pos)
-        }
-        _ => None,
-    }
-}
+pub use crate::eval::ease::eval_ease;
 
 // --------------------------------------------------------------------------- //
 //  timebase + sweep                                                            //
@@ -462,19 +327,114 @@ pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
 //  the bake                                                                    //
 // --------------------------------------------------------------------------- //
 
-/// A channel's declaration as the `animate` line states it — `domain` keeps the
-/// PRESENT/ABSENT distinction the merge with the param's own meta needs (an
-/// absent range lets the param's declared domain survive; a present one wins). It is
-/// the `over` range as the author writes it; a joint gives its own ([`JointNode::sweep`]).
-#[derive(Clone)]
-pub(crate) struct RawAnim {
-    pub(crate) name: String,
-    pub(crate) mode: String,
-    pub(crate) domain: Option<(f64, f64)>,
-    pub(crate) period: Option<f64>,
-    pub(crate) ease: Option<Ease>,
-    /// The path of the clip that holds the line: the instances from the root, and its name.
-    pub(crate) clip: Option<Vec<String>>,
+impl StepLine {
+    fn period(&self) -> f64 {
+        self.line.period.unwrap_or(DEFAULT_PERIOD)
+    }
+
+    fn meta(&self) -> ChannelMeta {
+        ChannelMeta { kind: None, domain: self.line.domain, mode: Some(self.line.mode.clone()) }
+    }
+
+    /// The step on the wire. `scale` gives a range in the unit of the channel.
+    pub(crate) fn wire(&self, scale: &dyn Fn((f64, f64)) -> (f64, f64)) -> crate::ir::StepRec {
+        let (lo, hi) = scale(self.line.domain.unwrap_or((0.0, 0.0)));
+        crate::ir::StepRec {
+            start: self.start,
+            secs: self.secs,
+            clip: self.clip.clone(),
+            mode: self.line.mode.clone(),
+            domain: [lo, hi],
+            period: self.period(),
+            ease: self.label.clone().filter(|s| !s.is_empty()),
+        }
+    }
+
+    /// The value at the second `s` of the step. From its end on, the value there: a line that
+    /// repeats and has just run a whole cycle holds the end of that cycle.
+    fn at(&self, s: f64) -> f64 {
+        let ease = self.line.ease.as_ref().map(|e| {
+            let f: &dyn Fn(f64) -> f64 = &**e;
+            f
+        });
+        let meta = self.meta();
+        let phase = s.clamp(0.0, self.secs) / self.period();
+        let whole = (phase - phase.round()).abs() < 1e-9;
+        let phase = if whole { phase.round() } else { phase };
+        if rigmath::restarts(&meta) {
+            if whole && s >= self.secs - 1e-9 {
+                return rigmath::sweep_end(&meta, ease);
+            }
+            crate::branch::note(|| phase.floor());
+        }
+        rigmath::sweep_value(&meta, phase, ease)
+    }
+
+    /// The seconds of the sequence where the line has a corner: its start, its end, where a `once`
+    /// line stops, and where a `pingpong` turns.
+    fn corners(&self) -> impl Iterator<Item = f64> + '_ {
+        let step = match self.line.mode.as_str() {
+            "once" => self.period(),
+            "pingpong" => self.period() / 2.0,
+            _ => f64::INFINITY,
+        };
+        let most = if self.line.mode == "once" { 1 } else { MAX_KEYS };
+        let turns = (1..=most).map(move |k| k as f64 * step).take_while(|s| *s < self.secs - 1e-9);
+        turns.chain([0.0, self.secs]).map(|s| self.start + s)
+    }
+}
+
+/// The value of a sequence at the second `t`: that of the last step that has started, and before
+/// the first one, the value with which it starts (the rule of the starting value).
+fn sequence_at(steps: &[StepLine], t: f64) -> f64 {
+    let k = steps.iter().rposition(|s| s.start <= t + 1e-9).unwrap_or(0);
+    crate::branch::note(|| k as f64);
+    steps[k].at(t - steps[k].start)
+}
+
+/// One step: the name of its clip, and each line with the name that the source gives it.
+type Step = (Option<String>, Vec<(RawAnim, Option<String>)>);
+
+/// The lines of the `sequence` `name`, one for each joint or param that its clips move
+/// (operational semantics §9.3.3). Each is an ordinary `once` line, whose `ease:` runs the steps. So the
+/// export, the review, the tables, an instance and a part that moves read it as any other line.
+///
+/// `lines` are the lines of the clips, with their ranges stated ([`stated`]).
+fn lower_sequence(name: &str, steps: &[Step]) -> Vec<RawAnim> {
+    let mut rows: Vec<(String, Vec<StepLine>)> = Vec::new();
+    let mut start = 0.0;
+    for (clip, lines) in steps {
+        let once = lines.iter().filter(|l| l.0.mode == "once").map(|l| l.0.period.unwrap_or(DEFAULT_PERIOD));
+        let Some(secs) = once.reduce(f64::max) else { continue }; // the checker refuses it
+        for (line, label) in lines {
+            let step = StepLine { start, secs, clip: clip.clone(), line: line.clone(), label: label.clone() };
+            match rows.iter_mut().find(|r| r.0 == line.name) {
+                Some(row) => row.1.push(step),
+                None => rows.push((line.name.clone(), vec![step])),
+            }
+        }
+        start += secs;
+    }
+    let total = start;
+    let row = |(channel, steps): (String, Vec<StepLine>)| {
+        let ends = steps.iter().filter_map(|s| s.line.domain).flat_map(|(a, b)| [a, b]);
+        let (lo, hi) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let steps: Rc<[StepLine]> = steps.into();
+        let run = steps.clone();
+        let ease: Ease = Rc::new(move |u| {
+            if hi > lo { (sequence_at(&run, u * total) - lo) / (hi - lo) } else { 0.0 }
+        });
+        RawAnim {
+            name: channel,
+            mode: "once".into(),
+            domain: Some((lo, hi)),
+            period: Some(total),
+            ease: Some(ease),
+            clip: Some(vec![name.to_string()]),
+            steps,
+        }
+    };
+    rows.into_iter().map(row).collect()
 }
 
 /// The joint that `animate name` drives directly, or `None`: a joint comes first, then a
@@ -506,9 +466,11 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
     }
 }
 
-/// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
+/// The declared `animate` lines, evaluated, and then the lines of each `sequence` —
+/// `evaluator.py::shape_animations`. A line of a step with no name is only in its sequence.
 pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
     let mut out = Vec::new();
+    let mut labels = Vec::new();
     for st in body {
         let StmtKind::Animate { name, domain, mode, period, rate, ease, clip } = &st.kind else {
             continue;
@@ -537,9 +499,52 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             period: period_v,
             ease: ease_v,
             clip: clip.as_ref().map(|c| vec![c.name.clone()]),
+            steps: Rc::new([]),
         });
+        labels.push(ease.as_ref().and_then(crate::compile::ease_label));
     }
+    let in_clip = |l: &RawAnim, clip: &str| l.clip.as_ref().is_some_and(|c| c[0] == clip);
+    let mut sequences = Vec::new();
+    for st in body {
+        let StmtKind::Sequence { name, steps } = &st.kind else { continue };
+        let steps: Vec<_> = (steps.iter())
+            .map(|s| {
+                let own = out.iter().zip(&labels).filter(|(l, _)| in_clip(l, &s.name));
+                let own: Vec<_> = own.map(|(l, label)| (stated(l.clone(), body, env), label.clone())).collect();
+                ((!s.name.contains(' ')).then(|| s.name.clone()), own)
+            })
+            .collect();
+        sequences.extend(lower_sequence(name, &steps));
+    }
+    out.retain(|l| l.clip.as_ref().is_none_or(|c| !c[0].contains(' ')));
+    out.extend(sequences);
     out
+}
+
+/// `line` with its range and its mode stated: the defaults that a channel takes later
+/// ([`resolve_channels`], [`plays_once`]). The range of a joint is that of its DOF, in its own unit.
+fn stated(mut line: RawAnim, body: &[Stmt], env: &mut Env) -> RawAnim {
+    let (kind, own) = match animated_joint(body, &line.name) {
+        Some(j) => {
+            let dof = body.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(crate::ast::Dof::Param { domain, .. }), .. } if *name == j => Some(domain),
+                _ => None,
+            });
+            (None, dof.and_then(|d| crate::compile::domain_range(d, env)))
+        }
+        None => param_metas(body, env).remove(&line.name).unwrap_or((None, None)),
+    };
+    let own = line.domain.or(own);
+    if line.mode.is_empty() {
+        let mode = match (kind.as_deref(), own) {
+            (Some("angle"), _) => "loop",
+            (_, Some(_)) => "pingpong",
+            _ => "once",
+        };
+        line.mode = mode.into();
+    }
+    line.domain = own.or(Some((0.0, 2.0 * std::f64::consts::PI)));
+    line
 }
 
 /// A declared param's animation-relevant meta: its `kind` word and its RANGE
@@ -622,7 +627,8 @@ fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
 /// (`clips.py::one_clip_for_each_name`, `one_home_for_each_clock`).
 pub(crate) fn check_clip_paths(body: &[Stmt], joints: &[JointNode], clocks: &[Clock]) -> Result<(), String> {
     let own = body.iter().filter_map(|s| match &s.kind {
-        StmtKind::Animate { clip: Some(c), .. } => Some(vec![c.name.clone()]),
+        StmtKind::Animate { clip: Some(c), .. } if !c.name.contains(' ') => Some(vec![c.name.clone()]),
+        StmtKind::Sequence { name, .. } => Some(vec![name.clone()]),
         _ => None,
     });
     let stamps = joints.iter().flat_map(|j| &j.animate).filter_map(|s| s.0.clip.clone());
@@ -646,27 +652,6 @@ pub(crate) fn check_clip_paths(body: &[Stmt], joints: &[JointNode], clocks: &[Cl
     Ok(())
 }
 
-/// A param that the shape of an instance animates, where the call gives it no value.
-///
-/// The `animate` line belongs to the shape, so all copies that leave the param out show one
-/// motion: a clock is ONE channel of the assembly, at each depth. A compile gives it a
-/// value by its name, as it does for a param of the outermost shape. The joint of a copy
-/// has its line on the joint ([`JointNode::animate`]) and needs no clock.
-///
-/// A param that has a line in each of two clips is two clocks with one name.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Clock {
-    /// `gun.flex`, or `arms.gun.flex` for the shape `gun` of an imported file `arms.aitna`.
-    pub(crate) name: String,
-    line: crate::ir::Stamp,
-    kind: Option<String>,
-    domain: Option<(f64, f64)>,
-    paints: bool,
-    reach: PartReach,
-    /// The meta of the param, as the wire has it for a param of the outermost shape.
-    param: serde_json::Value,
-}
-
 impl Clock {
     /// `src` and `source` are the text and the path of the file of the shape. The file is a
     /// part of the name, because two files can have a shape of one name
@@ -678,22 +663,6 @@ impl Clock {
             Some(file) => format!("{file}.{own}.{param}"),
             None => format!("{own}.{param}"),
         }
-    }
-
-    /// What tells two clocks apart.
-    pub(crate) fn key(&self) -> (&str, Option<&[String]>) {
-        (&self.name, self.line.0.clip.as_deref())
-    }
-
-    /// The clock in the host of the instance `name`.
-    pub(crate) fn of_instance(self, name: &str) -> Clock {
-        Clock { line: self.line.of_instance(name), ..self }
-    }
-
-    /// Does the instance `name` of this shape add nothing to this clock? A line in a clip
-    /// belongs to its instance, and all instances share a line outside.
-    pub(crate) fn holds(&self, name: &str) -> bool {
-        self.line.0.clip.as_ref().is_none_or(|path| path.len() == 2 && path[0] == name)
     }
 }
 
@@ -746,16 +715,20 @@ pub(crate) fn clocks_of(
 /// `channels` and of `params` that the wire has for the outermost shape alone. `None` when no
 /// copy moves by itself.
 pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
-    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>| {
+    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>, joint: Option<&JointNode>| {
         let mut row = serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period });
         if let Some(path) = &a.clip {
             row["clip"] = path.join("__").into();
         }
+        if !a.steps.is_empty() {
+            let scale = |d| joint.and_then(|j| j.sweep(Some(d))).unwrap_or(d);
+            row["steps"] = a.steps.iter().map(|s| serde_json::json!(s.wire(&scale))).collect();
+        }
         row
     };
     let joints = ir.joints.iter().filter(|j| j.id.contains("::"));
-    let joints = joints.flat_map(|j| j.animate.iter().map(|s| row(&j.id, &s.0, j.sweep(s.0.domain))));
-    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain));
+    let joints = joints.flat_map(|j| j.animate.iter().map(|s| row(&j.id, &s.0, j.sweep(s.0.domain), Some(j))));
+    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain, None));
     let channels: Vec<_> = joints.chain(clocks).collect();
     let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
     (!channels.is_empty()).then(|| serde_json::json!({ "channels": channels, "params": params }))
@@ -782,6 +755,7 @@ fn clock_channels(ir: &AssetIR) -> Vec<Channel> {
             period: line.period,
             ease: line.ease.clone(),
             clip: line.clip.as_ref().map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
+            steps: line.steps.clone(),
             carries: false,
         };
         let paint = (bucket == Bucket::Coupled && k.paints)
@@ -878,6 +852,7 @@ fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> 
             meta,
             period: a.period,
             ease: a.ease,
+            steps: a.steps,
             clip: a.clip.map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
             carries: false,
         };
@@ -3060,6 +3035,14 @@ pub(crate) struct Show<'c> {
     pub(crate) lines: Vec<Line<'c>>,
 }
 
+impl Show<'_> {
+    /// The steps that move something: 1 for a clip.
+    pub(crate) fn steps(&self) -> usize {
+        let starts = self.lines.iter().flat_map(|l| l.channel.steps.iter()).map(|s| s.start.to_bits());
+        starts.collect::<BTreeSet<u64>>().len().max(1)
+    }
+}
+
 /// The shows of an asset: each clip, one after the other, with the `loop` lines outside the
 /// clips under it. A program with no clip has one show, and all its channels are in it
 /// (`aitna/clips.py::shows` is the Python twin).
@@ -3192,6 +3175,32 @@ impl GltfClip {
     /// geometry ones, which still carries advisories.
     pub fn animates(&self) -> bool {
         !self.tracks.is_empty() || !self.parts.is_empty() || !self.shapes.is_empty()
+    }
+
+    /// The joints and the parts whose last pose is not their first one: a player that repeats the
+    /// clip shows a jump there. The poses count, and not the values of the channels.
+    pub fn open_ends(&self) -> Vec<&str> {
+        fn apart<const N: usize>(a: &[f64; N], b: &[f64; N]) -> bool {
+            a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6 * x.abs().max(y.abs()).max(1.0))
+        }
+        // `q` and `-q` are one turn
+        let turned = |a: &rigmath::Quat, b: &rigmath::Quat| apart(a, b) && apart(a, &b.map(|x| -x));
+        fn ends<T>(v: &[T]) -> Option<(&T, &T)> {
+            v.first().zip(v.last())
+        }
+        let joints = self.tracks.iter().filter(|t| {
+            t.translation.as_deref().and_then(ends).is_some_and(|(a, b)| apart(a, b))
+                || t.rotation.as_deref().and_then(ends).is_some_and(|(a, b)| turned(a, b))
+        });
+        let parts = (self.parts.iter())
+            .filter(|p| ends(&p.poses).is_some_and(|(a, b)| apart(&a.t, &b.t) || turned(&a.q, &b.q) || apart(&a.s, &b.s)));
+        let shapes = self.shapes.iter().filter(|s| {
+            ends(&s.weights).is_some_and(|(a, b)| a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6))
+        });
+        let mut out: Vec<&str> = joints.map(|t| t.joint.as_str()).collect();
+        out.extend(parts.map(|p| p.part.as_str()));
+        out.extend(shapes.map(|s| s.morph.part.as_str()));
+        out
     }
 }
 
@@ -3631,8 +3640,10 @@ pub fn bake_named_clips(
     let mut memo = PhaseMemo::for_file(morphs);
     memo.learn(&args, ir);
     let mut ctx = part_ctx(&args, ir, keys, &mut memo);
-    // One list of clips is in force, and `--clip` makes this one. So a joint has one line.
-    let lines = std::mem::take(&mut ctx.channels);
+    // One list of clips is in force, and `--clip` makes this one. So a joint has one line. A
+    // sequence is made of the lines of clips, and it is none of them.
+    let mut lines = std::mem::take(&mut ctx.channels);
+    lines.retain(|c| c.steps.is_empty());
     ctx.channels = lines.iter().map(|c| Channel { clip: None, ..c.clone() }).collect();
     let mut frames = ctx.frames.clone();
     let rig_channels: BTreeSet<String> = ctx
@@ -3844,7 +3855,7 @@ fn clip_ctx<'i>(
         channels,
         material,
         geom,
-        rails: crate::review::rail_scale_advisories(ir)
+        rails: crate::advisory::rail_scale_advisories(ir)
             .into_iter()
             .map(|a| Advisory { code: a.code, channel: String::new(), message: a.msg })
             .collect(),
@@ -4145,6 +4156,9 @@ fn corners(timed: &[&Channel]) -> Vec<f64> {
         return Vec::new();
     };
     let of = |c: &&Channel| -> Vec<f64> {
+        if !c.steps.is_empty() {
+            return c.steps.iter().flat_map(StepLine::corners).map(|s| s / t).filter(|u| 1e-9 < *u && *u < 1.0 - 1e-9).collect();
+        }
         let p = c.period.unwrap_or(DEFAULT_PERIOD);
         let (step, most) = match plays_once(c) {
             true => (p, 1),
@@ -4719,6 +4733,7 @@ mod tests {
             period: None,
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
@@ -4764,6 +4779,7 @@ mod tests {
             period: Some(3.0),
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         }
     }

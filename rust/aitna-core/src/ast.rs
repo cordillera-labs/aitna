@@ -225,6 +225,10 @@ impl PartialEq for Clip {
     }
 }
 
+/// One step of a `sequence`: the clip that it plays. The lines of a step with no name stand in the
+/// body before the statement, and their clip is `vocab::step_name`.
+pub type Step = Clip;
+
 /// One entry of a `rangeset`: `NAME`, `NAME over lo..hi` or `NAME = value`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct RangesetAxis {
@@ -344,6 +348,11 @@ pub enum StmtKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clip: Option<Clip>,
     },
+    /// `sequence NAME = [clip, { animate … }]`: clips that play one after the other.
+    Sequence {
+        name: String,
+        steps: Vec<Step>,
+    },
     /// `rangeset NAME = [axis, …]`: the axes take each value of their ranges in each combination.
     Rangeset {
         name: String,
@@ -410,6 +419,7 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
                 crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
             }}
         }
+        StmtKind::Sequence { .. } => {}
         StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },

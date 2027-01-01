@@ -16,6 +16,8 @@ STRAIGHT = 1e-3
 # The cosine of the turn at a tip where the new corner is 10 widths away from the old one. The outline
 # goes round a sharper tip with a spike, and the spike goes far over the walls.
 TIP = -0.98
+UNEVEN = 1.5                                     # the ratio of the tangents of an arc that is no circle
+DOUBLE = -0.9995                                 # the cosine of 178.2 deg: two faces that lie double
 AXIS_COS = 1.0 - 1.0e-12
 
 
@@ -1532,6 +1534,14 @@ def arc_point(p0, p1, n0, n1, t):
     ax = muls(axis, 1.0 / la)
     slide = dot(sub(p1, p0), ax)
     q1 = sub(p1, muls(ax, slide))
+    # where the two tangents differ much no circle touches both ends: a conic with the same tangents
+    a, b = dot(sub(q1, p0), n1) / la, -dot(sub(q1, p0), n0) / la
+    if a * b > 0.0 and max(abs(a), abs(b)) > UNEVEN * min(abs(a), abs(b)):
+        q, turn = sub(q1, p0), math.atan2(la, dot(n0, n1))
+        s, e = math.sin(0.5 * turn * t), math.sin(0.5 * turn * (1.0 - t))
+        at, end = 2.0 * s * e * math.cos(0.5 * turn), s * s
+        p = muls(add(muls(cross(ax, n0), a * at), muls(q, end)), 1.0 / (e * e + at + end))
+        return add(add(p0, p), muls(ax, slide * dot(p, q) / dot(q, q)))
     rho = dot(sub(q1, p0), dn) / den
     c = muls(add(sub(p0, muls(n0, rho)), sub(q1, muls(n1, rho))), 0.5)
     chord = sub(q1, p0)
@@ -1736,7 +1746,8 @@ def _middle_weight(n):
 
 class Cut:
     """The result. `made[i]` says what the face `i` is: `("face", polygon)`, `("edge", edge)` or
-    `("corner", old point)`. `bands` holds the strips for `shade.bevel_field`."""
+    `("corner", old point)`. `bands` holds the strips for `shade.bevel_field`, and `known` the
+    normals of the faces of a ball."""
 
     def __init__(self, s, off, segs):
         self.s, self.off, self.segs = s, off, segs
@@ -1744,7 +1755,7 @@ class Cut:
         first = {}
         self.same = [first.setdefault(p, i) if s.uncut else i for i, (p, _) in enumerate(off.nodes)]
         self.co, self.idx = [p for p, _ in off.nodes], []
-        self.made, self.bands = [], []
+        self.made, self.bands, self.known = [], [], {}
 
     def name(self, i):
         return self.same[i] if i < len(self.same) else i
@@ -1848,29 +1859,81 @@ def cut(co, idx, chosen, width, segs, tessellate, patches=()):
             s = Sheets(co, idx, chosen | soft)
             find_corners(s, soft)
             out = _build(s, width, segs, tessellate)
-            if not _folded(out[0]):
+            if _folded(out[0], -0.1) is None:
                 return out
         except NoFit:
             pass
-    return _build(Sheets(co, idx, chosen), width, segs, tessellate)
+    s = Sheets(co, idx, chosen)
+    out, low = _build(s, width, segs, tessellate)
+    at = _faulty(out)
+    return (out, low) if at is None else _widest_flat(s, width, low[0] if low else width, at, segs, tessellate)
 
 
-def _folded(out):
-    """Does a face of a corner or a strip lie back on the next one?"""
+def _faulty(out):
+    """The place where the cut folds over itself, or a point of it outside the box of the solid, or
+    None. A cut takes the corners of a solid away or fills them, so it never leaves that box
+    (`ball.rs::outside`)."""
+    lo, hi, near = [min(c) for c in zip(*out.s.co)], [max(c) for c in zip(*out.s.co)], 1e-6 * out.s.size
+    return _folded(out, DOUBLE) or next(
+        (p for p in out.co if any(x < a - near or x > b + near for x, a, b in zip(p, lo, hi))), None)
+
+
+def _widest_flat(s, asked, wide, at, segs, tessellate):
+    """The widest cut below `wide` with no fault, and its limit. `at` is the place of the
+    fold at the width `wide`, and `asked` is the width of the source (`bevel.rs::widest_flat`)."""
+    lo, hi, best = wide, wide, None
+    for _ in range(44):
+        if best is None:
+            x = 0.8 * hi
+            if x < 1e-3 * asked:
+                raise NoFit
+        elif hi - lo < 2e-2 * hi:
+            break
+        else:
+            x = 0.5 * (lo + hi)
+        try:
+            out, low = _build(s, x, segs, tessellate)
+            fold = _faulty(out)
+        except NoFit:
+            hi = x
+            continue
+        if fold is None:
+            lo, best = low[0] if low else x, out
+        else:
+            hi, at = x, fold
+    if best is None:
+        raise NoFit
+    return best, (lo, at, 0.0)
+
+
+def _folded(out, limit):
+    """The place where a face of a corner or a strip lies back on the next one, or None: the cosine
+    between the two normals is below `limit`. All edges beside a ball have a cut. Each other cut can
+    end at a sharp edge of the solid, and that edge is no fold."""
     def normal(p):
         n, ps = _newell([out.co[v] for v in p]), [out.co[v] for v in p]
         long = max(length(sub(a, b)) for a, b in zip(ps, ps[1:] + ps[:1]))
         # a face with no height has a normal of noise, and it gets none
         return unit(n) if length(n) > 1e-6 * out.s.size * long else None
-    n = [normal(p) for p in out.idx]
-    side = {e: i for i, p in enumerate(out.idx) for e in zip(p, p[1:] + p[:1])}
+    faces = []                                   # a bent quad is two triangles (`Mesh::face`)
+    for p, (kind, _) in zip(out.idx, out.made):
+        if kind == "face" or len(p) != 4:
+            faces.append((list(p), kind == "face"))
+            continue
+        a, b, c, d = (out.co[v] for v in p)
+        m = sub(c, a)
+        k = dot(cross(sub(b, a), m), cross(sub(d, a), m)) > 0.0
+        p = [*p[k:], *p[:k]]
+        faces += [(p[:3], False), ([p[0], p[2], p[3]], False)]
+    n = [normal(p) for p, _ in faces]
+    side = {e: i for i, (p, _) in enumerate(faces) for e in zip(p, p[1:] + p[:1])}
     for (a, b), i in side.items():
         j = side.get((b, a))
-        if j is None or i > j or out.made[i][0] == out.made[j][0] == "face":
+        if j is None or i > j or faces[i][1] and faces[j][1]:
             continue
-        if n[i] and n[j] and dot(n[i], n[j]) < -0.1:
-            return True
-    return False
+        if n[i] and n[j] and dot(n[i], n[j]) < limit:
+            return out.co[a]
+    return None
 
 
 def _build(s, w, segs, tessellate):
@@ -1926,14 +1989,17 @@ def _dress(out, w):
         if len(cyc) != len(steps):
             raise NoFit                          # two corners of the solid at one point
         cycles[v] = cyc
-    fills, pairs, used = [], {}, {}
-    for v, cyc in cycles.items():                # where steps of a curve vanish, some share a ring
+    # where steps of a curve vanish, some points share a ring: else a piece lies double there
+    fills, pairs, used, points = [], {}, {}, {}
+    for v, cyc in cycles.items():
         for nodes, _ in cyc:
             for i in nodes:
                 used.setdefault(i, set()).add(v)
-        for (nodes, _), (after, _) in zip(cyc, cyc[1:] + cyc[:1]):
+        for (nodes, q), (after, _) in zip(cyc, cyc[1:] + cyc[:1]):
             pair = frozenset((nodes[-1], after[0]))
             pairs[pair] = pairs.get(pair, 0) + 1
+            if _key(v, q) in s.cuts:
+                points.setdefault(pair, set()).add(v)
 
     def shared(i, j):
         """The one ring between the nodes `i` and `j`, for all the points of the solid that have it."""
@@ -1964,7 +2030,7 @@ def _dress(out, w):
                 ring[v, q] = shared(i, j)
             continue
         q0, q1 = cyc[g][1], cyc[h][1]
-        if s.soft and max(len(used[i]), len(used[j])) > 1:
+        if len(points[frozenset((i, j))]) > 1 or s.soft and max(len(used[i]), len(used[j])) > 1:
             ring[v, q0] = shared(i, j)
             ring[v, q1] = ring[v, q0][::-1]
             continue
@@ -2028,6 +2094,26 @@ def _dress(out, w):
             _cap(out, v, loop, tips, w)
 
 
+def _normals(out, start, arcs, side):
+    """Put down the normals of the faces from `start` on, which lie between two arcs with their centres.
+    `side` is 1 where the ball is in the solid and -1 where it is outside. A `bevel` has the chord of
+    the arc, and the way out is the same along it (`ball.rs::normals`)."""
+    arcs = [([out.name(i) for i in arc], o) for arc, o in arcs]
+
+    def way(arc, x, o):
+        p = out.co[x] if out.segs > 1 else muls(add(out.co[arc[0]], out.co[arc[1]]), 0.5)
+        return muls(unit(sub(p, o)), side)
+
+    def at(v):
+        on = next((a for a in arcs if v in a[0]), None)
+        if on is not None:
+            return way(on[0], v, on[1])
+        # a point of the outline between the two arcs takes the mean
+        return unit(add(*(way(arc, v if out.segs > 1 else arc[0], o) for arc, o in arcs)))
+    for i in range(start, len(out.idx)):
+        out.known[i] = [at(v) for v in out.idx[i]]
+
+
 def _foot(out, v, ring, cyc):
     """The surface of a `Foot`: an arc from the base to the fill for each step of the ring of the
     crease."""
@@ -2048,9 +2134,11 @@ def _foot(out, v, ring, cyc):
             now = [base[k]] + [out.point(arc_point(p, q, foot.n, unit(sub(z, m)), x / segs))
                                for x in range(1, segs)] + [got[k]]
         if last is not None:
+            start, (old, o) = len(out.idx), last
             for x in range(segs):
-                out.face([last[x], last[x + 1], now[x + 1], now[x]], ("corner", v))
-        last = now
+                out.face([old[x], old[x + 1], now[x + 1], now[x]], ("corner", v))
+            _normals(out, start, ((old, o), (now, m)), 1.0)
+        last = now, m
 
 
 def _pivot(out, v, ring, cyc):
@@ -2122,10 +2210,14 @@ def _pivot(out, v, ring, cyc):
             for t in max(((i, j, k), (i, k, l)), ((i, j, l), (j, k, l)), key=looks):
                 out.face(t, what)
     for (a, b, f, g, c, d), (a1, b1, f1, g1, c1, d1) in zip(rows, rows[1:]):
-        c, d = muls(add(c, c1), 0.5), muls(add(d, d1), 0.5)
+        ends = c, d
+        c, d, start = muls(add(c, c1), 0.5), muls(add(d, d1), 0.5), len(out.idx)
         strip(f, f1, {0: [out.name(i) for i in up[a + 1:a1]]}, lambda t: lambda x: unit(sub(c, x)))
+        _normals(out, start, ((f, ends[0]), (f1, c1)), -1.0)
+        start = len(out.idx)
         strip(g, g1, {~(segs - 1): [out.name(i) for i in rim[b + 1:b1]]},
               lambda t: lambda x: unit(sub(x, d)))
+        _normals(out, start, ((g, ends[1]), (g1, d1)), 1.0)
 
 
 def _ball(out, pts, tips, w):

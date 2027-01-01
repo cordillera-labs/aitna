@@ -217,6 +217,14 @@ impl NormalField {
         self.patches.push(Patch { p, n, piece });
     }
 
+    /// [`NormalField::record`] for a facet whose normals are known, with their side. A facet with
+    /// almost no height keeps them, because its own normal is a rounding.
+    fn record_known(&mut self, p: [Vec3; 3], n: [Vec3; 3]) {
+        if face_normal(p) != [0.0; 3] {
+            self.patches.push(Patch { p, n: n.map(unit), piece: Piece::Fill });
+        }
+    }
+
     /// Record one outline segment. A straight one records nothing.
     pub fn push_rim(&mut self, a: Vec3, b: Vec3, t: (Vec3, Vec3)) {
         let c = unit(sub(b, a));
@@ -817,8 +825,22 @@ pub struct Strip {
 ///   between the two face normals there. For one cut that is the bisector, because
 ///   the two offsets are equal. Cut `k` of `n` is at `(k + ½)/n` of the angle. The
 ///   corner faces of a chamfer are flat.
-pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip], flat: bool) {
+/// * `known` holds new triangles whose normals the kernel computed: the faces of a ball that runs
+///   over a rim (`bevel/ball.rs`).
+pub fn bevel_field(
+    src: &Mesh,
+    out: &mut Mesh,
+    first_new: usize,
+    strips: &[Strip],
+    flat: bool,
+    known: &HashMap<usize, [Vec3; 3]>,
+) {
     let mut field = NormalField { patches: src.field.patches.clone(), rims: Vec::new() };
+    let mut ids: Vec<usize> = known.keys().copied().collect();
+    ids.sort_unstable();
+    for i in ids {
+        field.record_known(out.tris[i].map(|v| out.pos[v as usize]), known[&i]);
+    }
     if flat && src.field.patches.is_empty() {
         out.field = field;
         return;
@@ -898,7 +920,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
     }
     // per vertex: the weighted facets around it, with the strip of each
     let mut fan: HashMap<u32, Vec<(Option<Vec3>, Vec3)>> = HashMap::new();
-    for i in first_new..out.tris.len() {
+    for i in (first_new..out.tris.len()).filter(|i| !known.contains_key(i)) {
         if no_width(out.tris[i].map(|v| out.pos[v as usize]), thin) {
             continue; // its normal is a rounding
         }
@@ -922,7 +944,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
         patch.entry(v).or_insert(v);
         v
     }
-    let fills: Vec<usize> = (first_new..out.tris.len()).filter(|&i| dir[i].is_none()).collect();
+    let fills: Vec<usize> = (first_new..out.tris.len()).filter(|i| dir[*i].is_none() && !known.contains_key(i)).collect();
     for &i in &fills {
         let r = out.tris[i].map(|v| root(&mut patch, v));
         let low = r[0].min(r[1]).min(r[2]);
@@ -943,7 +965,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
     }
     let balls: HashMap<u32, (Vec3, f64)> =
         rim.iter().filter_map(|(&r, pn)| Some((r, corner_ball(pn)?))).collect();
-    for i in first_new..out.tris.len() {
+    for i in (first_new..out.tris.len()).filter(|i| !known.contains_key(i)) {
         let t = out.tris[i];
         let ball = match dir[i] {
             None => balls.get(&root(&mut patch, t[0])),

@@ -4882,6 +4882,11 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   every consumer samples the curve before the wire, so the IR does not change.
   Opsem §9.2 holds the denotation.
 
+**Amended 2026-12-29 (ruled by Alex): the three maps take a number too.** A closure of a position binds
+a number, `scale: { s -> smoothstep(s, 0, 0.12) }`, and the call then does work. `clamp` keeps the
+sort of its value. The danger that this entry names is real, so `smoothstep(0, 0.12, s)` is `E-ARG`: a
+literal value with a bound that is no literal. A colour in first position stays `E-SORT`.
+
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 
 > **Superseded in part the same day** by "A callable binding may not take a
@@ -6261,7 +6266,7 @@ op-sem has the law ("A row on a path").
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
   the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
-  edge selection. `path @ a..b` as the path waits for AF-225.
+  edge selection. (`path @ a..b` as the path builds since 2026-12-31, AF-225.)
 
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
@@ -6355,6 +6360,21 @@ has a `not_run` row for it, with the reason `tier`. Without the row, a report wi
 as "no part goes through another part". The row is on about 3 of 10 corpus models, and the IDE then
 shows "1 check incomplete" at its default tier. Alex accepts that.
 
+## The section of a sweep is a function of the position on the rail (RATIFIED by Alex 2026-12-29)
+
+    sweep(p, scale: { s -> … }, twist: { s -> … }) along rail
+
+- **The spelling is a closure of `s`,** and an `Ease` or a constant is legal in the same place. The three
+  denote one function of `s`. The blind round r63 compared three spellings (`aitna/eval/FINDINGS.md`). A closure is the
+  only one that says a pair of different laws, or a law with a maximum in the middle, directly.
+- **`s` runs from 0 to 1,** a fraction of the length, as in `rail @ s`. There is no second variable in metres.
+- **`clamp`, `remap` and `smoothstep` take plain numbers,** so a closure can use them. See the amendment of the
+  entry about the three maps.
+- **No `screw` operator.** A `twist:` on a straight rail is the screw.
+
+Op-sem §3.3 has the law, its limits, and the samples that the IR holds.
+
+
 ## The first direction of a swept profile: as drawn on a steep rail, Y up on a flatter one (RATIFIED by Alex 2026-12-29)
 
 Alex: "For the direction rule, I guess the jump rule is acceptable as long as any situation where it
@@ -6371,6 +6391,23 @@ does jump is given a warning that steers towards the up vector. To resolve it ex
 - **Why a jump and not a smooth rule.** Round the compass, the angle between "Y up" and "as drawn"
   makes one full turn at each steepness. So no continuous rule gives both. The gradual rule has the
   fewest bad directions, but it gives each rail between 25° and 50° a roll that nobody wrote.
+
+What the build adds to this record (2026-12-29):
+
+- **The wire.** `Sweep.law`, `Sweep.up`, `Sweep.start` and the frame law are part of IR 9.0. `start` is the exact start
+  direction of a curved rail: the first section reads it, and the points on the wire do not hold it. The migration does not turn a
+  profile.
+- **The formula and the plain sentence** are in op-sem §3.7.1, "The frame of a direction". A `frame(normal: n)` and a `path @ s`
+  with no `up:` read the same function as a sweep, one time at the start of a rail. `generative_mesh_laws.SAME_FORM`
+  holds the two laws that follow: a sweep straight up is an extrude, and a copy at `rail @ s` stands as the section stands there.
+- **The warning is `W-FRAME-JUMP`**, a rule of the review in the Rust kernel at each tier. The contract is the module note of
+  `review/jump.rs`. The Python reference has no twin, because the rule compiles the program many times: 2 to 18 times for a model
+  with no crossing. `geo_review_equiv.py` lists the code as Rust-only, with that reason. The IDE runs the review in its own
+  worker, and no build waits for it.
+- **`up:` holds at each point of the rail**, and not only at its start, as in `linear(…) along path`. A rail that runs along
+  `up:` somewhere is an error with the place, and a rail that comes close to it gets the same warning.
+- **`W-SEAT-TURN` is gone.** It reported that a `pivot` with no `up:` turns the part by a quarter turn (AF-138). The
+  new frame of +Z is the identity, so the part does not turn.
 
 ## Game-engine targets start with smaller textures, and the author can set the size (RATIFIED by Alex 2026-12-29)
 
@@ -6520,6 +6557,9 @@ The question was: switch to the "really touching" rule and fix the two models it
 - Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
   0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
 - The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+- The copies of one part that one joint moves give one row of `W-FLOAT`, with their count, one example and
+  all their names (relayed by the coordinating session, 2027-01-01). WHY: `inlaid_table` with its inlay
+  raised has 166 parts in the air for one reason, and 166 rows hide each other warning.
 
 ## `field(s)` retires (RATIFIED by Alex 2026-12-29)
 
@@ -6961,6 +7001,33 @@ accepted them, and only the export stopped.
   (`anim.rs::Clock`), so `left__grab` would close the right gripper too. The build refuses two such instances, and names the repair:
   give each its own param. A motion that nobody asked for is worse than an error, and an error can become a rule later.
 
+## An error is for what must not render, and a tier says which poses are checked (RULED by the user, 2026-12-31)
+
+The user, on a jump between two steps of a `sequence`: "Definitely not an error because it's renderable, errors are things which we don't,
+can't, or shouldn't render because they are mathematically incoherent." And: "yes, keep the tiers and mark intended snaps per line with an ignore."
+
+- **An error** is for a program that the kernels do not, cannot or must not render, because it is mathematically incoherent. A program that
+  renders gets a warning at most. This is the rule for a new code. Nobody went through the old codes yet.
+- **A tier says WHICH poses the review checks**: the poses of the clips (`animation`), or the whole range of each joint (`mechanism`). It does
+  not say how strict the review is.
+- **`W-ANIM-JUMP` is one warning, and no tier changes it.** `check` gives it, and `check` has no tiers.
+- **A snap on purpose is marked on its own line**, with `# aitna-ignore: W-ANIM-JUMP` on the line of the step that jumps. A model can be exact
+  inside and snap in a game. The comment hides that one jump, and the text of the warning names it.
+
+## A `sequence` plays clips one after the other, and each joint starts at its first value (RULED by the user, 2026-12-31)
+
+`sequence extend = [{ animate door once period: 1 }, { animate leg over 90°..0 once period: 2 }]`. Operational semantics §9.3.3 has the rules.
+
+- **Why the word.** `clip grab = [close, lift]` was read as "at once" by one of two cold readers, and nobody read `sequence` so (round r62).
+- **The rule of the starting value.** A landing gear that extends has its leg folded while the door opens. With the rest value before the first
+  move, the leg stands out and then jumps in. Three of four authors with a list stopped at this question.
+- **A step with no name.** Two free authors wrote `then` between lines, and a block in the list is nearest to that. It makes no animation of its
+  own, so a file does not fill with halves of a motion. A NAMED clip is always one.
+- **The lowering makes one ordinary line for each joint.** Its `ease:` runs the steps. So no reader of the lines, about twelve in each kernel, has a
+  case for a sequence, and an instance, a clock and a part that moves worked with no change. The `domain` is the hull of the ranges, because the
+  tables of a view and the test for a dead line read it.
+- **A jump is a warning.** A cut can be wanted, and it renders: see the ruling on errors above.
+
 ## A `rangeset` states which joints move together (RULED by the user, 2026-12-31)
 
 `rangeset cut = [blade_out, lift over 45°..90°]`. Operational semantics §9.3.2 has the rules.
@@ -6975,6 +7042,8 @@ accepted them, and only the export stopped.
   one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
   two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
   slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **The review searches each pair, and the samples are its starts** (2027-01-01). RESEARCH, "A search down the distance of two parts", has the
+  numbers. What it finds in a set is `W-CLASH`, and outside the sets `I-REACH`. It only ADDS poses, and each pose takes the same test as a sample.
 - **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
   with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
 - **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
@@ -7411,3 +7480,26 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## On a phone the editor is the model with a drawer, and the code has no tab (2027-01-01)
+
+A phone shows one row at the top, the model, and a drawer at the bottom with the tabs Agent, Parts,
+Sliders, Motion and History. The agent is the main way to make a model, so it has the first tab and is not in
+the menu. The drawer is closed, half or full. The three buttons for model, split and code are
+gone. The code does not work well on a phone, so it is in the menu and behind "Show the code" of a part.
+
+A tap on a part, in the list or on the model, SELECTS it: the part is marked in the model, and the drawer
+shows its properties and its tools. It does not go to the line of the code. A desktop has the code beside
+the model, so there a tap still goes to the line.
+
+The editor has the look of the site and of the demo pages: the tokens of `ide/site/brand`, and one hot
+colour for what is selected or is the main action.
+
+## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
+
+Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
+numbers of the copies are one row. It names the first pair, the number of pairs and the two kinds of part.
+
+- `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
+- **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
+- `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.

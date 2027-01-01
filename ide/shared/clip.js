@@ -10,7 +10,7 @@
  *
  * This module is PURE: no DOM and no Three.js.
  */
-import { loopTimebase, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
+import { channelMeta, loopTimebase, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "./pose.mjs";
 import { followed } from "./slider-link.mjs";
 
 const PERIOD = 1.6;                        // seconds, as in the main viewport
@@ -25,7 +25,7 @@ export function rigOf(asset, tracks) {
   const joints = new Map(asset.joints.flatMap((j) => (j.dof ? [[j.dof, j.id], [j.id, j.id]] : [[j.id, j.id]])));
   const channels = asset.channels.map((ch) => {
     const param = asset.params[ch.name];
-    const meta = { kind: param?.kind, domain: ch.domain || param?.domain || null, mode: ch.mode || "" };
+    const meta = channelMeta(asset, ch);
     const joint = joints.get(ch.name) || null;
     const rest = joint ? asset.joints.find((j) => j.id === joint).rest ?? 0 : Number(param?.default ?? 0);
     return { name: ch.name, meta, joint, period: ch.period || PERIOD, start: phaseOfValue(meta, rest),
@@ -48,10 +48,7 @@ export function rigOf(asset, tracks) {
  */
 export function clocksAt(asset, time, only = null) {
   return Object.fromEntries((asset?.channels ?? []).filter(({ name }) => asset.params[name] && (!only || only.has(name)))
-    .map(({ name, domain, mode, period }) => {
-      const { kind, domain: own } = asset.params[name];
-      return [name, sweepValue({ kind, domain: domain || own || null, mode: mode || "" }, (time / (period || PERIOD)) % 1)];
-    }));
+    .map((ch) => [ch.name, sweepValue(channelMeta(asset, ch), (time / (ch.period || PERIOD)) % 1)]));
 }
 
 const valuesAt = ({ channels }, time) => channels.map((ch) => sweepValue(ch.meta, (ch.start + time / ch.period) % 1));

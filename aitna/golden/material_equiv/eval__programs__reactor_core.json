@@ -6,7 +6,7 @@
     "cage_band": {
       "slots": [
         {
-          "area": 0.661582106,
+          "area": 0.661582077,
           "area_fraction": 1.0,
           "name": "cage_metal",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.661582106
+      "total_area": 0.661582077
     },
     "cage_struts": {
       "slots": [
         {
-          "area": 1.67752382,
+          "area": 1.67752383,
           "area_fraction": 1.0,
           "name": "cage_metal",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.67752382
+      "total_area": 1.67752383
     },
     "orb": {
       "slots": [

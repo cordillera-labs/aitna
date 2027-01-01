@@ -249,7 +249,7 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
+            Geo::Sweep { profile, rail, .. } => {
                 profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
@@ -281,7 +281,7 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
+            Geo::Sweep { profile, rail, .. } => {
                 profile.as_deref().into_iter().chain(rail.as_deref()).collect()
             }
             _ => Vec::new(),
@@ -345,6 +345,9 @@ fn is_false(b: &bool) -> bool {
 /// `axis(line(0.1))` is as exact as `axis(segment(…))`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
+/// One row of the scale and the twist along a rail: `[s, k₁, k₂, φ]` ([`crate::sweep_law`]).
+pub type LawRow = [f64; 4];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
@@ -505,6 +508,16 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         #[serde(default)]
         rail: Option<Box<Geo>>,
+        /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        law: Vec<LawRow>,
+        /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
+        /// The exact direction in which a curved rail starts ([`crate::frame_law::curve_start`]):
+        /// the points of the rail do not hold it, and the first section reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z

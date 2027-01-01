@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:38c7d5e3267dec687cbb40ba7225fe65e3c80fe8cd77641047a06dd31599342e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "38c7d5e3267dec687cbb40ba7225fe65e3c80fe8cd77641047a06dd31599342e",
+  "rel": "aitna/eval/programs/ice_auger.aitna"
+}

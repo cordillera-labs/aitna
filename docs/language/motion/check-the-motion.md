@@ -40,7 +40,8 @@ part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
   It looks at the rest pose first, also with no `animate`: a `rest:` value that turns one part into another is reported.
   A wheel that turns in place, slightly inset in the ground, is not.
 - **`aitna review --tier=mechanism FILE` moves the joints over their full ranges, also with no `animate`.** It tests each joint at its ends, each
-  two joints at their ends together, and 64 poses between them. Two parts that meet in a small corner of the ranges can have no message.
+  two joints at their ends together, and 64 poses between them. Then it looks for a contact of each two parts: it moves the joints to where
+  the two parts come nearer. Two parts that meet in a very small corner of the ranges can still have no message.
   `--clash-samples=12,256` tests 256 poses.
   Two arms that never move together need a [`rangeset`](rangeset.md).
 - **A part that starts inside a solid and comes out is `W-CLASH`:** a lens in a cap, a piston in a block. Cut the opening with `∖`. A pin that always stands in
