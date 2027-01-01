@@ -244,7 +244,7 @@ const JOINT_X: &[(&str, &str)] = &[
     ("pair::1__flex", r#"{"axis": [["rat", "0"], ["rat", "-1/5"], ["rat", "0"]], "pivot": [["rat", "-1/10"], ["rat", "1/10"], ["rat", "3/10"]], "rest": ["rat", "3/10"]}"#),
 ];
 
-const ANCHOR_X: &str = r#"{"axis": [["rat", "0"], ["rat", "0"], ["rat", "1"]], "origin": [["rat", "1/5"], ["rat", "1/10"], ["rat", "7/10"]], "right": [["rat", "0"], ["rat", "-1"], ["rat", "0"]], "up": [["rat", "1"], ["rat", "0"], ["rat", "0"]]}"#;
+const ANCHOR_X: &str = r#"{"axis": [["rat", "0"], ["rat", "0"], ["rat", "1"]], "origin": [["rat", "1/5"], ["rat", "1/10"], ["rat", "7/10"]], "right": [["rat", "1"], ["rat", "0"], ["rat", "0"]], "up": [["rat", "0"], ["rat", "1"], ["rat", "0"]]}"#;
 
 /// A JSON value as CPython's `json.dumps(v, sort_keys=True)` writes it.
 fn py_dumps(v: &Value) -> String {

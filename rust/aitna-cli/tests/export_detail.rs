@@ -12,7 +12,7 @@ struct Export {
 
 /// Export the program `src`, or a file of the repository, at a geometry detail.
 fn export(name: &str, src: Option<&str>, detail: Option<&str>) -> Export {
-    export_with(name, src, detail, &["--texture-size", "256"])
+    export_with(name, src, detail, &["--max-texture-size", "256"])
 }
 
 fn export_with(name: &str, src: Option<&str>, detail: Option<&str>, more: &[&str]) -> Export {
@@ -73,7 +73,7 @@ fn a_part_that_a_detail_would_change_keeps_standard_and_the_report_says_why() {
     assert!(round.said.contains("block has the mesh of `standard`: an edge cut of it is"), "{}", round.said);
     // at `low` the circle of the bar gets the 12 sides of the nut, in the same planes
     let nuts = "nuts = shape {\n  part base = box((-0.4, -0.4, -0.1), (0.4, 0.4, 0))\n  \
-                part nut = prism(12, 0.005, 0.02) |> move((0, 0, 0.1))\n  \
+                part nut = prism(12, 0.005, 0.02) |> rotz(pi / 12) |> move((0, 0, 0.1))\n  \
                 part bar = cyl(0.005, 0.02) |> move((0, 0, 0.11))\n}\n";
     let [low, high] = ["low", "high"].map(|q| export("nuts", Some(nuts), Some(q)).said);
     assert!(low.contains("bar has the mesh of `standard`: it and `nut` flicker against each other there"), "{low}");
@@ -118,11 +118,11 @@ fn the_texture_detail_changes_the_textures_alone() {
     assert!(low.triangles == standard.triangles && standard.triangles == high.triangles);
     let texels = |e: &Export| pictures(&e.file).iter().map(|(w, h)| w * h).sum::<u32>();
     assert!(texels(&low) < texels(&standard) && texels(&standard) < texels(&high));
-    // a size that the author gives is the largest one, also at `high`
-    let capped = ["--texture-detail", "high", "--texture-size", "1024"];
+    // a limit of the author holds, also at `high`
+    let capped = ["--texture-detail", "high", "--max-texture-size", "1024"];
     let capped = export_with("ball", Some(ball), None, &capped);
     assert!(pictures(&capped.file).iter().all(|(w, h)| *w <= 1024 && *h <= 1024));
-    assert!(capped.said.contains("--texture-size 1024 holds back `squares`"), "{}", capped.said);
+    assert!(capped.said.contains("--max-texture-size 1024 holds back `squares`"), "{}", capped.said);
 }
 
 /// The refusal of a command line, with nothing written.

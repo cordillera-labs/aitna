@@ -392,6 +392,20 @@ pub(crate) fn signature_error(
     Some(format!("`{head}` takes {} (got {got})", sig.form))
 }
 
+/// The E-ARG text for the argument order of a shader (`vocab.SMOOTHSTEP_ORDER`).
+pub(crate) const SMOOTHSTEP_ORDER: &str = "smoothstep takes the value FIRST and then two numbers — \
+    `smoothstep(x, lo, hi)`; here the value is a literal and a bound is not (a shader puts the edges \
+    first)";
+
+/// What `scale:` and `twist:` of a `sweep` take (`vocab.rail_fn_error`).
+pub(crate) fn rail_fn_error(name: &str) -> String {
+    let gives = if name == "scale" { "a factor, or a pair for X and Y" } else { "an angle" };
+    format!(
+        "`{name}:` of `sweep` is a function of the position on the rail, from 0 to 1, that gives \
+         {gives}: `{name}: {{ s -> … }}`"
+    )
+}
+
 /// The E-ARG text for a call without a thing that `NEEDS` lists, or `None`. `words` holds its
 /// clauses and its blocks (`vocab.needs_error`).
 pub(crate) fn needs_error(
@@ -427,6 +441,28 @@ pub(crate) fn vector_args<'a>(
 }
 
 /// A value of `sort` in a message (`vocab.sort_noun`).
+/// The E-SORT text for `length` of a value that is no path (`vocab.length_error`).
+pub(crate) fn length_error(sort: &str, is_list: bool) -> String {
+    if is_list {
+        return "`length` is the arc length of ONE path, and it does not count the items of a list".into();
+    }
+    match sort {
+        "Group" => "`length` is the arc length of ONE path, and this is a group. For one edge of a solid, name \
+                    its two faces: `length((∂ top) ∩ (∂ front))`"
+            .into(),
+        "Solid" | "Surface" => {
+            let rim = if sort == "Surface" { " its rim, `length(∂ s)`, or" } else { "" };
+            format!(
+                "`length` is the arc length of a path, and this is {}. Measure{rim} one edge of a solid: \
+                 `length((∂ top) ∩ (∂ front))`",
+                sort_noun(sort)
+            )
+        }
+        "Axis" => "`length` is the arc length of a path, and an axis has no ends. Write `length(path(a))`".into(),
+        _ => format!("`length` is the arc length of a path, and this is {}", sort_noun(sort)),
+    }
+}
+
 pub(crate) fn sort_noun(sort: &str) -> String {
     if crate::types::is_numeric(sort) { "a number".into() } else { format!("a {sort}") }
 }

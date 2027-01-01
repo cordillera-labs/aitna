@@ -28,6 +28,14 @@
       "alt": "A green crate, pulled apart into pieces.",
       "view": [1.6, 2.4, 1.2],
       "apart": 0.35
+    },
+    {
+      "name": "lamp",
+      "source": "ide/site/small/lamp.aitna",
+      "title": "Lamp",
+      "text": "A lamp with two animations.",
+      "alt": "A small desk lamp.",
+      "view": [1.1, -2.2, 1.2]
     }
   ]
 }

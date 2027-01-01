@@ -1,0 +1,14 @@
+arm = shape {
+  param reach: distance in 0.1..0.3 = 0.2
+  param drop: ratio in 0..1 = 0
+  part post = cyl(0.03, 0.2) |> move((0, 0, 0.1))
+  part beam = box((-0.02, -0.02, 0.2), (0.02, reach, 0.23))
+  part tool = box((-0.015, 0.1, 0.12), (0.015, 0.13, 0.2))
+  joint swing = hinge beam to: (axis(segment((0, 0, 0.23), (0, 0, 0.2)))) -> a: angle in -90°..90° rest: 0
+  joint dip = slide tool on swing to: (segment((0, 0, 0), (0, 0, -0.05))) -> d = drop
+}
+machine = shape {
+  part left = arm() |> move((-0.4, 0, 0))
+  part right = arm() |> move((0.4, 0, 0))
+  rangeset q = [left.swing, left.swing = 0]
+}

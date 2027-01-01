@@ -7,4 +7,4 @@ we do not want gets a lint that names it, and a list of the present exceptions.
 
 | List | Entries | Rule | At zero |
 |---|---|---|---|
-| [`core_layers.txt`](tools/lints/core_layers.txt) | 28 | A module of `aitna-core` uses its own layer and those below, and no circle | each layer can be a crate, so a change builds less |
+| [`core_layers.txt`](tools/lints/core_layers.txt) | 16 | A module of `aitna-core` uses its own layer and those below, and no circle | each layer can be a crate, so a change builds less |

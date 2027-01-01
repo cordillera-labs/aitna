@@ -438,6 +438,9 @@ class Rig:
     # (`evaluator._rig_frames`). `sub.anchor` reads it, because the guest rides the
     # carriage. A stamped group has none: no expression names an anchor of one copy.
     mounts: dict = field(default_factory=dict)
+    # part name -> the pose of its copy, as the pose moves the finish regions of that part. A
+    # face selector on the array reads its direction in the frame of each copy (AF-235).
+    frames: dict = field(default_factory=dict, metadata={"wire": False})
     # `(clock, path of the clip)` for each line in a clip that moves a param of an instance
     # (`evaluator.clock_name`). A path is the instances from here and the clip.
     clip_clocks: tuple = ()
@@ -566,6 +569,22 @@ class Path:
 class Sweep:
     profile: "GeoNode" = None
     rail: "Path" = None             # the path to sweep the profile along
+    # `[(s, k₁, k₂, φ)]`, the scale and the twist along the rail (`sweep_law.table`)
+    law: list = field(default=None, metadata={"wire": "nondefault"})
+    # the direction that the Y of the profile follows along the rail (`frame_law.axes_up`)
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    # the exact directions in which a curved rail starts and ends (`frame_law.curve_ends`): the
+    # points of the rail do not hold them, and the two end sections are normal to them
+    start: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+    end: "Vec" = field(default=None, metadata={"wire": "nondefault"})
+
+
+@dataclass
+class Bend:                          # a solid that a path bends (`aitna/bend.py`)
+    child: "GeoNode" = None
+    path: list = field(default_factory=list)   # the exact curve, as in `LoftN`: a list of pieces
+    at: float = 0.0                  # the length on the path at which `x = 0` of the child lies
+    up: "Vec" = field(default=None, metadata={"wire": "nondefault"})     # as in `Sweep`
 
 
 @dataclass
@@ -931,7 +950,7 @@ class Break(Finish):
 # kinds (Frame/SurfaceSel/…) are tagged too — harmless; realize only stamps the
 # ones that actually produce faces.
 GEO_TYPES = (Prim, Xf, Bevel, Op, Rig, Group, Weld, Smin, Extrude, Revolve, Path,
-             Sweep, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
+             Sweep, Bend, Shell, Offset, Hull, Loft, LoftN, Bridge, Fracture, Edges, Fill,
              Skin, Faces, Section, SurfaceSel, SubSurf, SideRef, Frame, FrameSet, MeshData)
 
 

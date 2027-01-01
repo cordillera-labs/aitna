@@ -203,7 +203,7 @@ def machines(cli, work, only=MACHINES):
     for name in only:
         m = MACHINES[name]
         glb = work / f"{name}.glb"
-        export(cli, ROOT / m["source"], glb, "--texture-size", "1024")
+        export(cli, ROOT / m["source"], glb, "--max-texture-size", "1024")
         blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
                   "samples": 24, "from": i, "step": 2, **m["shot"]} for i in range(2)], work, name)
         save_loop(work, name, m["shot"]["frames"], m["seconds"], **m["file"])
@@ -215,7 +215,7 @@ def stills(cli, work):
 
     def shot(source, size, **extra):
         name = Path(source).stem
-        export(cli, ROOT / source, work / f"{name}.glb", "--texture-size", "1024")
+        export(cli, ROOT / source, work / f"{name}.glb", "--max-texture-size", "1024")
         jobs.append({**STILL, "glb": str(work / f"{name}.glb"), "out": str(work / f"{name}.png"),
                      "size": size, **extra})
         return work / f"{name}.png"
@@ -236,7 +236,7 @@ def stills(cli, work):
 
 def crate(cli, work, godot):
     """The film of the crate that falls and breaks, and a close view of its pieces on the floor."""
-    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--texture-size", "2048")
+    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--max-texture-size", "2048")
     game = work / "drop"
     shutil.copytree(HERE / "drop", game, dirs_exist_ok=True)
     shutil.copy(work / "crate.pieces.glb", game / "pieces.glb")
@@ -273,7 +273,7 @@ def examples(cli, work):
 
     def shot(name, out, base, *flags, **extra):
         glb = work / f"{out.replace('{}', 'loop')}.glb"
-        export(cli, work / f"{name}.aitna", glb, "--texture-size", "2048", *flags)
+        export(cli, work / f"{name}.aitna", glb, "--max-texture-size", "2048", *flags)
         jobs.append({**base, "glb": str(glb), "out": str(work / f"{out}.png"), **extra})
 
     for n in WHEELS:

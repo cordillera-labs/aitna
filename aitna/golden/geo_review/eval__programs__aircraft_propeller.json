@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "propeller"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/aircraft_propeller.aitna",
+  "shape": "aircraft_propeller",
+  "tier": "standard"
+}

@@ -1,0 +1,39 @@
+# Frame-and-panel cupboard door in solid cherry: 0.5 wide, 0.9 tall, 0.02 thick.
+# It stands on z = 0 and faces -Y.
+import std "materials" as mat
+
+# grain up for the stiles and panels, grain along X for the rails
+let upright_cherry: Material = mat.cherry(mat.along_z)
+let level_cherry: Material = mat.cherry(mat.along_x)
+
+cupboard_door = shape {
+  # the panels, 8 mm into a groove on each side; the same solids cut the grooves
+  let lower_field: Solid = box((-0.193, -0.006, 0.072), (0.193, 0.006, 0.4255))
+  let upper_field: Solid = box((-0.193, -0.006, 0.4745), (0.193, 0.006, 0.843))
+
+  # seen from -Y, +X is on the viewer's right
+  let left_blank: Solid = box((-0.25, -0.01, 0), (-0.185, 0.01, 0.9)) |> bevel(0.0015)
+  let right_blank: Solid = box((0.185, -0.01, 0), (0.25, 0.01, 0.9)) |> bevel(0.0015)
+  let bottom_blank: Solid = box((-0.185, -0.01, 0), (0.185, 0.01, 0.08)) |> bevel(0.0015)
+  let middle_blank: Solid = box((-0.185, -0.01, 0.4175), (0.185, 0.01, 0.4825)) |> bevel(0.0015)
+  let top_blank: Solid = box((-0.185, -0.01, 0.835), (0.185, 0.01, 0.9)) |> bevel(0.0015)
+
+  part left_stile = left_blank ∖ lower_field ∖ upper_field
+  part right_stile = right_blank ∖ lower_field ∖ upper_field
+  part bottom_rail = bottom_blank ∖ lower_field
+  part middle_rail = middle_blank ∖ lower_field ∖ upper_field
+  part top_rail = top_blank ∖ upper_field
+
+  part lower_panel = lower_field
+  part upper_panel = upper_field
+
+  # a turned knob, built up from z = 0 and then seated on the right stile
+  let knob_outline: Path = polyline([(0, 0, 0), (0.009, 0, 0), (0.006, 0, 0.004), (0.006, 0, 0.012),
+    (0.014, 0, 0.017), (0.016, 0, 0.022), (0.013, 0, 0.027), (0, 0, 0.029), (0, 0, 0)])
+  part knob = knob_outline |> fill |> revolve(tau)
+  attach knob to: ((planar(normal: (0, -1, 0)) on right_stile) @ center)
+
+  finish [left_stile, right_stile, lower_panel, upper_panel] with: upright_cherry
+  finish [bottom_rail, middle_rail, top_rail] with: level_cherry
+  finish knob with: mat.steel
+}

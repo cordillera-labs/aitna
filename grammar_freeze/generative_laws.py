@@ -61,7 +61,6 @@ EPS = 1e-7
 
 # case -> why one kernel does not hold the law yet. An entry that holds again is red, so
 # the list may only shrink. `python` / `rust` / `check` (both checkers refuse).
-_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel, and both refuse it"
 _PATCH_GEOMETRY = "AF-228, a patch is a place to mount on, and no kernel builds it as a region"
 KNOWN: dict[tuple[str, str], str] = {}          # filled below `PIECES`
 
@@ -228,6 +227,8 @@ _PATHS = {
     "arc": "arc((0, 0, 0), {a}, 0, 1.5)",
     "circle": "circle({a})",
     "catmull": "catmull([(0, 0, 0), ({a}, 0, {b}), (1, 1, 0)])",
+    "elbow": "elbow(from: (0, 0, 0), via: ({a}, 0, 0.1), to: (1, {b}, 0.4), fillet: 0.1)",
+    "ellipse": "(circle({a}) |> scale((1, 2, 1)))",
 }
 _FACES = {
     "quad": "quad({a}, {b})",
@@ -344,6 +345,8 @@ def _pieces():
             seat = "part p = sphere(0.1) |> move({X})"
             yield Pieces(f"({k} @ a..b) @ t", seat.replace("{X}", f"({x} @ 0.45)"),
                          seat.replace("{X}", f"(({x} @ 0.2..0.7) @ 0.5)"))
+        yield Pieces(f"({k} @ a..b) @ c..d", _READ_PATH["sweep rail"].replace("{X}", f"({x} @ 0.3..0.4)"),
+                     _READ_PATH["sweep rail"].replace("{X}", f"(({x} @ 0.2..0.7) @ 0.2..0.4)"))
     for k, x in _EDGES.items():
         ease = "part p = cube({a}) |> bevel({X}, radius: 0.02)"
         yield Pieces(f"edge set {k} @ a..b: bevel", ease.replace("{X}", x),
@@ -458,6 +461,18 @@ TWO_WAYS = {
     "a `fn` with a block body": (
         f"fn f(k: scale): Solid = {{{{\n  let c = {_EL}\n  result c |> scale(k)\n}}}}\npart p = f({{a}})",
         f"part p = {_EL} |> scale({{a}})"),
+    "a move and a turn keep the length of a path": (
+        f"part p = cyl(0.1, length({_RAIL}))", f"part p = cyl(0.1, length({_RAIL} |> rotate({{b}}, (1, 1, 0)) |> move({_AT})))"),
+    "the length of an arc": ("part p = cyl(0.1, length(arc((0, 0, 0), {a}, 0, 2)))", "part p = cyl(0.1, 2 * {a})"),
+    "the length of the edge of a box": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))))",
+        "part p = cyl(0.1, {b})"),
+    "the lengths of two parts of an edge": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0..0.3) + length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0.3..1))",
+        "part p = cyl(0.1, {b})"),
+    **{f"the lengths of two parts of a path, {k}": (
+        f"part p = cyl(0.1, length({x} @ 0..0.3) + length({x} @ 0.3..1))", f"part p = cyl(0.1, length({x}))")
+       for k, x in _PATHS.items()},
     "`emit` of each part": ("part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))\nemit [p, q]",
                             "part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))"),
 }
@@ -469,8 +484,6 @@ for _p in PIECES:
     if "@ (" in _p.name:
         if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
             KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
-    elif not _p.name.startswith("edge set"):            # a part of an edge of a solid is built
-        KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
 KNOWN["CUT, `scale:`", "python"] = KNOWN["CUT, `scale:`", "rust"] = \

@@ -54,6 +54,7 @@ fan = shape {
 ```
 
 - **`E-ANIM`**: the motion moves one piece of a `∖`, and a GLB clip cannot show that. A clip moves, turns or scales whole parts, or it changes [a size](../motion/moving-size.md).
+- **`E-ANIM` for two lines that move one joint**: animate its params, as many as you like, or the joint itself, and not both. Outside a `clip`, the lines need one mode: all `once`, or none.
 - **`E-ANIM-TARGET`**: the export measured the clip, and it is too far from the exact form. The message gives the part and the distance.
 
 ```aitna wrong E-ANIM
@@ -100,7 +101,7 @@ walker = shape {
 ## The clip is too long
 
 - **`I-ANIM-LCM`**: the periods meet again only after a long time: 1.1 and 3.4 seconds need 37.4. Take 1.2 and 3.6.
-- **`W-ANIM-KEYS`**: a long clip gets fewer keys in each second. Make the periods divide each other.
+- **`W-ANIM-KEYS`**: a long clip gets fewer keys in each second. Two periods such as 2.38 and 1.51 meet again only after 359 s. Take 2.4 and 1.5, which meet after 12 s, or make the periods divide each other.
 - **`W-ANIM-CLIP`**: `--clip` names a joint that does not exist, or a joint is in no `--clip` and so not in the file. See
   [Clips](../export/clips.md).
 

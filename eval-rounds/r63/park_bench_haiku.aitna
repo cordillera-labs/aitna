@@ -1,0 +1,25 @@
+import std "materials" as mat
+
+# Units: metres. Z is up. The bench runs along X, and its base sits on z = 0.
+
+side_frame = shape {
+  part front_leg = cube((0.05, 0.05, 0.66)) |> move((0, -0.2, 0.33))
+  part rear_leg  = cube((0.05, 0.05, 0.95)) |> move((0, 0.2, 0.475))
+  part arm_rest  = cube((0.06, 0.48, 0.03)) |> move((0, 0, 0.675))
+
+  finish front_leg with: mat.teak
+  finish rear_leg with: mat.teak
+  finish arm_rest with: mat.teak
+}
+
+park_bench = shape {
+  let seat_slat: Solid = cube((1.5, 0.07, 0.03))
+  let back_slat: Solid = cube((1.5, 0.03, 0.07))
+
+  part side_frames = mirror(axis:x) of { side_frame |> move((0.7, 0, 0)) }
+  part seat_slats = linear(count:5, offset:(0, 0.1, 0), at:(0, -0.2, 0.45)) of { seat_slat }
+  part back_slats = linear(count:4, offset:(0, 0, 0.1), at:(0, 0.15, 0.56)) of { back_slat }
+
+  finish seat_slats with: mat.teak
+  finish back_slats with: mat.teak
+}

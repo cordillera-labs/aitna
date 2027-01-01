@@ -70,10 +70,30 @@ def lit(r, lo, hi):
     return round(r.uniform(lo, hi), 2)
 
 
+def own(text) -> random.Random:
+    """A generator that reads `text` and not the draws of the program. So a program with no `bend`
+    and no `length` in it has the bytes that it had before the two words came."""
+    return random.Random(f"own {text}")
+
+
+def measured(x: float) -> str:
+    """The number `x` as the length of a path."""
+    q = own(x)
+    a = round(q.uniform(0.5, 3), 1)
+    return "length({})".format(q.choice([
+        f"segment((0, 0, 0), (0, {x}, 0))",
+        f"polyline([(0, 0, 0), ({x / 4:g}, 0, 0), ({x / 4:g}, {x * 3 / 4:g}, 0)])",
+        f"arc((0, 0, 0), {x} / {a}, 0, {a}) |> rotx(1) |> move((1, 2, 3))",
+        f"catmull([(0, 0, 0), ({x / 3:.3g}, {x / 9:.2g}, 0), ({x * 2 / 3:.3g}, 0, {x / 9:.2g}), ({x:.3g}, 0, 0)])",
+        f"circle({x} / 4) |> scale((1 / {q.randint(1, 3)}, 0.5, 1))",
+        f"(∂ (planar(normal: (0, 0, 1)) on cube({x}))) ∩ (∂ (planar(normal: (1, 0, 0)) on cube({x})))"]))
+
+
 def num(r, lo, hi) -> str:
     k = r.random()
     if k < 0.70:
-        return str(lit(r, lo, hi))
+        x = lit(r, lo, hi)
+        return measured(x) if x > 0 and own(f"{lo} {hi} {x}").random() < 0.05 else str(x)
     if k < 0.94:
         return f"{lit(r, lo, hi)} * ({r.choice(_ONES)})"
     if k < 0.97:
@@ -210,7 +230,35 @@ def boolean(a: str, op: str, b: str) -> str:
     return f"{op}({a}, {b})" if op.isascii() else f"({a} {op} {b})"
 
 
+def bend_path(q) -> str:
+    """A path for a bend: mostly one that a solid of this module fits, and each other one."""
+    big = round(q.uniform(0.9, 3), 2)
+    side = lambda: round(q.uniform(-0.4, 0.4), 2)
+    return q.choice([
+        lambda: f"arc((0, 0, 0), {big}, 0, {angle(q, 20, 300)})",
+        lambda: f"(arc((0, 0, 0), {big}, 0, {angle(q, 20, 300)}) |> rotx({angle(q)}))",
+        lambda: f"circle({big})",
+        lambda: f"catmull([(0, 0, 0), (1, {side()}, {side()}), (2, {side()}, 0), (3, 0, {side()})])",
+        lambda: f"(catmull([(0, 0, 0), (1, 0, {side()}), (2, {side()}, 0)]) |> scale((1, 2, 1)))",
+        lambda: f"segment((0, 0, 0), {vec(q, 1)})",
+        lambda: path(q),
+    ])()
+
+
+def bent(expr: str, p=0.12) -> str:
+    """`expr`, a solid, now and then after one bend or two."""
+    q = own(expr)
+    while q.random() < p:
+        up = q.choice(["", "", ", up: (0, 0, 1)", ", up: (0.2, 1, 0.3)"])
+        expr, p = f"({expr} |> bend(along: {bend_path(q)}{up}))", 0.25
+    return expr
+
+
 def solid(r, d=2) -> str:
+    return bent(straight_solid(r, d))
+
+
+def straight_solid(r, d) -> str:
     if d <= 0:
         return prim(r)
     return r.choice([

@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | rangeset_stmt | loadout_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -530,7 +530,8 @@ ambiguous, and it changes (§3.4).
 ### 3.2 Animation
 
 ```
-animate_stmt   ::= 'animate' IDENT anim_item*
+animate_stmt   ::= 'animate' axis_name anim_item*
+axis_name      ::= IDENT ( '.' IDENT )*      # `lift`, or `left.swing`: a joint of the shape in the part `left`
 anim_item      ::= anim_mode
                  | 'over' range
                  | bare_range                       (* start-set restricted, below *)
@@ -570,6 +571,31 @@ body, before an IDENT. `part clip = …` stays legal. The block holds `animate` 
 least one. In the AST the body of a shape stays FLAT: each line of the block is an `animate_stmt` of the
 body that also has the name of its clip. `clip NAME {`, an empty block and any other statement in the
 block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
+
+```
+sequence_stmt  ::= 'sequence' IDENT '=' '[' step (',' step)* ','? ']'
+step           ::= IDENT | '{' NEWLINE* animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`sequence` is not a reserved word** either: it starts a statement at the start of a line of a shape body,
+before an IDENT. In the AST the lines of a step with no name stand in the body before the statement, and their
+clip has the name `step K of NAME`, which no source can write. Meaning: operational semantics §9.3.3.
+
+```
+rangeset_stmt  ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis  ::= axis_name ( 'over' range | '=' expr )?
+```
+
+**`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
+an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
+semantics §9.3.2.
+
+```
+loadout_stmt   ::= 'loadout' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+```
+
+**`loadout` is not a reserved word** either. Its list has the form of a `rangeset`, so that the parsers have one rule. An entry with
+no value, or with `over`, parses, and the checker refuses it (`E-ARG`). Meaning: operational semantics §4.4.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a
