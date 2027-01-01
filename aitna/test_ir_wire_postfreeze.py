@@ -221,7 +221,7 @@ ASSETS = [
     # metric=false, PERIODIC-v), reached BOTH directly (`sweep(...)` Surface) and via
     # the `tubular on` selector. Ports CPython `vector_norm` for every `math.dist`
     # (`seglen`/`per`/`_closed_loop`) + `neumaier_sum` for the `sum()` reductions;
-    # naive `_len` (sqrt·dot) stays on `_section_frames`/`_profile_width`.
+    # naive `_len` (sqrt·dot) stays on `_section_frames`.
     (
         "aitna/eval/programs/sweep_ribbon_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__sweep_ribbon_probe.aitna",

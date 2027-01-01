@@ -9315,7 +9315,7 @@ ray for each point. The first one is a small change and answers this case. It al
 
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
-**STATUS — parts 1 to 4 FIXED on `fix/gap-on-a-ribbon`; parts 5 and 6 are OPEN and need a ruling.**
+**STATUS — FIXED, both kernels and both checkers (2026-12-31).**
 
 ```aitna
 rows = shape {
@@ -9344,18 +9344,13 @@ with a pair meant a step (RESEARCH, "A `Range` and a flat 2-tuple").
 have the numbers of their authors now, `gap: 0.09`. No program of the gallery and no example of the editor has such a row.
 The probe is `row_step_probe`.
 
-**Part 5, OPEN — a ribbon that bends in its own plane.** The step is measured along the RAIL. A row that lies off the rail has another
-distance: on an arc of radius 10 with a ribbon 4 wide, `gap: 1` gives 1.2 at `v = 0` and 0.8 at `v = 1`. At a corner of 90° the
-steps of one row differ too, 2.37 and 2.30 for `gap: 2`. A cylinder wall and an arch have one length for each `v`, so they are exact.
+**Part 5 — a ribbon that bends in its own plane, FIXED.** The step was measured along the RAIL. A row that lies off the rail had another
+distance: on an arc of radius 10 with a ribbon 4 wide, `gap: 1` gave 1.2 at `v = 0` and 0.8 at `v = 1`. At a corner of 90° the
+steps of one row differed too. Now the step is the arc length of the line that the copies stand on. A `grid` of more than one row cannot
+have that in each row and keep its columns straight, so it is `E-CAP`, with the repair (op-sem §3.8). An arch and an upright wall have
+lines of one length, so they stay legal. No program of the corpus changes.
 
-*Proposal.* The distance is the arc length of the line that the copies stand on, `u ↦ χ(u, v)` at the `v` of the row. A `linear` and a `grid` of
-one row then have the written step at each `v`. A `grid` of more rows cannot have it in each row and keep its columns straight, so it is
-`E-CAP`, which §3.8 says already for a ribbon that is no rectangle. The repair is `spread:`, or a `linear` for each line. At `v = 1/2` with
-a profile that has its middle on the rail, nothing changes, so no program of the corpus changes.
-
-**Part 6, OPEN — the copies can stand beside the ribbon.** The chart takes the WIDTH of the profile alone, and puts its middle on the rail. With the
-profile `segment((2, 0, 0), (3, 0, 0))` the ribbon lies 2 to 3 beside the rail, and the copies stand on the rail, in the air. A profile that is
-curved has its copies on the chord. This is no matter of `gap:`: `ribbon @ (u, v)` is wrong too.
+**Part 6 is AF-500.**
 
 *Proposal.* `χ(u, v)` puts the point `v` of the profile, by its arc length, in the frame of the section at `u`, as the sweep itself does. It needs a
 number of its own and goes before part 5, because part 5 measures the same line.
@@ -9412,6 +9407,68 @@ mount with the mesh of the host, and warn when no triangle lies in it.
 `(cube(1) ∩ far) ∖ cube(0.5)`. Blender gives nothing for both, as the laws `∅ ∩ x = ∅` and `∅ ∖ x = ∅` say. AF-224 fixed the laws for an
 `∅` that the evaluator can see. An `∅` that a boolean leaves exists only in the mesh, and `realize` returned the operand that had one.
 `empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.
+
+## AF-500 — a copy on a ribbon stands beside it when the profile is not centred on the rail
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2026-12-31).** The law is in op-sem §3.8.
+
+```aitna
+beside = shape {
+  let ribbon: Surface = sweep(segment((2, 0, 0), (3, 0, 0))) along segment((0, 20, 0), (15.7, 20, 0))
+  part strip = ribbon |> thicken(0.01)                                     # y = 22 to 23
+  part post = cube(0.1) |> move(ribbon @ (0.5, 0.5))                       # was y = 20, in the air
+}
+```
+
+The chart of a ribbon read the WIDTH of the profile alone, from its first point to its last, and laid it flat across the rail with its middle on
+the rail. So `ribbon @ (u, v)`, a row, a grid, a mark and an `attach` were wrong for a profile beside the rail, for an upright one, and for a
+curved one (the copies stood on its chord). A profile that is centred on the rail along +X was right, and nearly each program draws that.
+The chart now reads the profile in the frame of the section, as the sweep and the chart of a tube do. Two things follow:
+
+- `v` runs along the profile, by its length, and not across the rail.
+- The front is rail × profile, as the spec said already. A profile that is drawn backwards has its front on the other side.
+- The sweep drops the z of an open profile, so the width does too. A profile along z alone, `segment((0, 0, -0.4), (0, 0, 0.4))`, gives a strip of no
+  width: a seat on it is now an E-CAP, and it was a seat on a surface that is not there. One fixed ribbon of the random programs (`fuzz_sorts.py`)
+  was such a strip, and it is now an upright one.
+
+**Programs that move:** `sweep_ribbon_probe` alone, whose profile is upright. The IR of the other 411 programs is the same, and so is the GLB, byte for
+byte, of each other program with a `sweep`. The new probe is `ribbon_profile_probe`.
+
+## AF-503 — a length on a surface that is stretched unevenly is another length
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2027-01-01).** `grid(rows: 3, cols: 1, gap: 1)` on `quad(4, 4) |> scale((1, 2, 1))` put its copies 2 apart. The chart scaled both of its
+extents by the factor of the X axis (`Chart.transformed`). Each extent has the stretch of its own direction now, for a flat face, the
+face of a stretched solid, a ribbon, and a cylinder that is stretched along its axis. A cylinder that became an ellipse has no one stretch along `u`, so a
+metric spacing is `E-CAP` there, with the repair. An even scale and a mirror give the same numbers as before, bit for bit. No program of the corpus changes.
+
+## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
+
+**Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2026-12-31).** `radial(count: 4, radius: 1, at: (0.5, 0))` on a ribbon 4 wide on an arc of radius 10 put its copies 1.51 and
+1.20 apart, and not 1.41. The lines of that ribbon have different lengths, so no circle of one radius lies on it. A `ring` and a `radial` are
+`E-CAP` there now, with the repair. A straight ribbon, an arch and an upright wall stay legal, and a wall beside its rail has its true radius
+now. No program of the corpus gets the error, and none changes.
+
+## AF-505 — a copy on a tube beside a corner of its rail stands off the tube
+
+**Kind:** wrong placement, silent · both kernels · found with AF-500 (2026-12-31)
+
+**STATUS — FIXED, both kernels (2027-01-01).** At a corner of the rail, the sweep puts a ring on the mitre, and a straight run goes from there to the next ring by
+straight lines. The chart of the wall kept the full radius on that run. On a tube of radius 1 with a run of 8 before the corner, the seats were off the surface
+by 0.002 at a corner of 15°, 0.02 at 45°, 0.07 at 90° and 0.15 at 135°, and by 0.30 at 135° for a section that lies beside its rail. Now they are on it.
+
+On a smooth rail the rings are samples alone, and the seat stays on the exact tube, as before. The place of a seat does not depend on the
+detail of an export.
+
+A raised or cut mark beside such a corner is right now too, because it reads the same chart. On a tube of radius 0.1 with a corner of 90°, an `emboss` of
+4 mm stood up to 9.8 mm off the wall, and an `engrave` of 4 mm was as little as 0.5 mm deep. A `finish` was right before.
+
+**Programs that move:** none. `export_detail.rs` holds that a seat has one place at each detail.
 
 ## AF-496 — two animated params of one joint: only one of them moves it
 
@@ -9689,3 +9746,21 @@ stays inside the corner.
 
 **STATUS — FIXED (2027-01-01).** `fuse([sphere(0.5), cube(1)]) ∪ cube(1)` was E-SORT, "mixes a Surface and a Solid". Both kernels build `fuse` as
 `weld`, so the two words have one rule in the checkers now.
+
+## AF-523 — a sweep gets thinner at a sharp corner of its rail
+
+**STATUS — OPEN, it waits for a ruling.** A bar of 0.16 × 0.16 around a corner of 90°:
+
+```aitna
+t = shape {
+  part p = sweep(quad(0.16, 0.16), up: (0, 0, 1)) along polyline([(0, 0, 0), (0.6, 0, 0), (0.6, 0.6, 0)])
+}
+```
+
+The section at the corner lies in the plane between the two directions, but it keeps the size of the profile. In that plane a mitre is longer
+by `1 / cos(θ/2)`, with `θ` the angle of the turn. So at 90° the bar narrows to 71 % of its width, and its volume is 0.0262 and not 0.0307.
+Both kernels do this (`bm_sweep`, `law_sweep`, `_bm_sweep`, `_bm_law_sweep`). The plan of 2026-08-06 (§10.2) reads the behaviour as a mitre,
+and "a `sweep` denotes the region that its profile covers" asks for one.
+
+**Proposed fix.** Stretch the section at a corner by `1 / cos(θ/2)` in the direction of the turn. The factor is 1 on a straight rail, and on a
+sampled curve it differs from 1 by less than the error of the sampling. It changes the look of each sweep along a `polyline` with a sharp corner.

@@ -90,6 +90,24 @@ def the_parts_of_the_daily_run_hold_each_program_one_time() -> None:
     assert fixed and not any(r.startswith(corpus.GALLERY) for r in fixed)
 
 
+def a_slow_model_leaves_the_two_reviews_of_a_motion_alone() -> None:
+    rels, slow = corpus.every_program(), set(corpus.NO_MOTION_REVIEW)
+    with mock.patch.dict(os.environ, {"AITNA_CORPUS": "daily"}):
+        os.environ.pop("AITNA_SHARD", None)
+        for tree in (None, *corpus.TREES):
+            left = set(rels) - set(corpus.select(rels, tree))
+            assert left == (slow if tree in corpus.MOTION_TREES else set()), tree
+        for rel in slow:        # our own kernel reviews the motion of each one
+            with open(os.path.join(corpus.REPO, "rust/aitna-cli/tests/models", f"{os.path.basename(rel)[:-6]}.rs")) as fh:
+                assert "--tier=mechanism" in fh.read(), rel
+        for tree in corpus.MOTION_TREES:        # the parts together hold all the others
+            got = []
+            for k in range(1, 5):
+                with mock.patch.dict(os.environ, {"AITNA_SHARD": f"{k}/4"}):
+                    got += corpus.select(rels, tree)
+            assert sorted(got) == sorted(set(rels) - slow), tree
+
+
 def a_part_that_the_reference_did_not_build_is_a_fault() -> None:
     """The reference built one part of three, and each row of its golden was green."""
     built = {"x.aitna": ({"a": 1}, {"a": 1, "b": 2, "c": "no mesh"}), "y.aitna": (["a", "b"], ["a"])}
@@ -113,6 +131,7 @@ def main() -> int:
     bad = corpus.check()
     assert not bad, "\n".join(bad)
     the_parts_of_the_daily_run_hold_each_program_one_time()
+    a_slow_model_leaves_the_two_reviews_of_a_motion_alone()
     a_trusted_golden_has_a_mark_and_the_daily_run_bakes_it()
     a_stopped_bake_keeps_the_golden()
     bad = each_index_names_its_goldens(os.path.join(os.path.dirname(__file__), "..", "aitna", "golden"))

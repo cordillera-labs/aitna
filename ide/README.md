@@ -18,21 +18,25 @@ page with no Blender dependency.
 
 ## Build
 
-**Two steps, in this order.**
-
 ```bash
-rust/aitna-wasm/build-wasm.sh               # → ide/src/wasm (FIRST)
-cd ide && npm ci && npm run build           # → ide/dist
+cd ide && npm ci && npm run build           # → ide/src/wasm, then ide/dist
 ```
 
-`ide/src/wasm/` is generated and gitignored, so a fresh checkout has no copy
-until you build one. A STALE copy used to fail silently: the JS glue drops any
+`npm run build`, `npm run dev` and `npm test` first run `npm run wasm`, which calls
+`rust/aitna-wasm/build-wasm.sh`. Cargo finds each change of the Rust source, so the
+page never gets an old core. With no change, the step takes a few seconds. It needs
+the Rust toolchain, the target `wasm32-unknown-unknown` and the `wasm-bindgen` CLI.
+`npx vite build` makes the page from the core that is there, without Rust.
+`npm run test:unit`, `test:browser` and the smoke scripts do not build: run
+`npm run build` before them.
+
+`ide/src/wasm/` is generated and gitignored. A STALE copy used to fail silently: the JS glue drops any
 argument the older `.wasm` does not declare, so a parameter added on the Rust
 side simply did nothing in the page. That is how the export target selector went
 inert — the local glue took four arguments where the Rust took six, and every
 browser-built GLB was `generic` whatever the user picked.
 
-Two checks now make that impossible to miss:
+Two checks also report a stale copy:
 
 - `npm run wasm-smoke` asserts `version()` and
   `realize_glb_with_overlays.length === 6` BEFORE any other check.
@@ -124,7 +128,7 @@ in bundled examples and against drift from their corpus originals.
 ## Tests
 
 ```bash
-npm test              # unit checks + build + isolated browser regressions
+npm test              # build + unit checks + isolated browser regressions
 npm run test:unit     # pose-engine conformance + the share-link round trip
 npm run test:regression # build, then run the production browser suite
 npm run test:browser  # browser suite only, against the existing dist/

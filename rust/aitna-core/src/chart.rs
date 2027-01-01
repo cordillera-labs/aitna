@@ -121,8 +121,56 @@ pub struct Chart {
     /// cone is `metric = false` and still tier 1, because `g` casts a ray and
     /// never divides a length by `e_u`.
     pub seat: Option<crate::seat::SeatHost>,
+    /// Of a ribbon: the u of each rail point, and the exact length of the rail over the length
+    /// of the walk. For [`Chart::line_at`].
+    rail: Option<(Vec<f64>, f64)>,
     /// How a swept tube bends, for the sticker of a mark on it.
     pub(crate) bends: Option<std::rc::Rc<crate::tube::Bends>>,
+}
+
+/// A line `u -> sample(u, v)` of a ribbon (`chart.py::Line`): the length from `u = 0` to each knot.
+pub(crate) struct Line {
+    knots: Vec<f64>,
+    acc: Vec<f64>,
+}
+
+impl Line {
+    pub(crate) fn length(&self) -> f64 {
+        self.acc[self.acc.len() - 1]
+    }
+
+    /// The value at `x` of the chain `xs -> ys`. Past an end it goes on by whole spans.
+    fn read(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+        let last = xs.len() - 1;
+        let turns = if x == xs[last] { 0.0 } else { (x / xs[last]).floor() };
+        let x = x - turns * xs[last];
+        let i = (1..last).find(|&i| x <= xs[i]).unwrap_or(last);
+        let d = xs[i] - xs[i - 1];
+        let f = if d > 1e-12 { (x - xs[i - 1]) / d } else { 0.0 };
+        turns * ys[last] + ys[i - 1] + (ys[i] - ys[i - 1]) * f
+    }
+
+    pub(crate) fn length_at(&self, u: f64) -> f64 {
+        Line::read(&self.knots, &self.acc, u)
+    }
+
+    pub(crate) fn u_at(&self, length: f64) -> f64 {
+        Line::read(&self.acc, &self.knots, length)
+    }
+
+    pub(crate) fn same(&self, other: &Line) -> bool {
+        let near = |(a, b): (&f64, &f64)| (a - b).abs() <= 1e-9 * self.length();
+        self.acc.iter().zip(&other.acc).all(near)
+    }
+}
+
+/// [`Chart::rail`] on the window `u0..u1` of the rail (`_map_rail`).
+fn map_rail(rail: &Option<(Vec<f64>, f64)>, u0: f64, u1: f64) -> Option<(Vec<f64>, f64)> {
+    let (knots, exact) = rail.as_ref().filter(|_| u0 != u1)?;
+    let mut inside: Vec<f64> = knots.iter().map(|k| (k - u0) / (u1 - u0)).collect();
+    inside.retain(|k| 1e-12 < *k && *k < 1.0 - 1e-12);
+    inside.sort_by(f64::total_cmp);
+    Some(([vec![0.0], inside, vec![1.0]].concat(), *exact))
 }
 
 impl Chart {
@@ -140,7 +188,9 @@ impl Chart {
             domain_u: Domain::Bounded,
             domain_v: Domain::Bounded,
             flat: false,
-            seat: None,            bends: None,
+            seat: None,
+            rail: None,
+            bends: None,
         }
     }
 
@@ -160,6 +210,58 @@ impl Chart {
             v
         };
         (self.sample_fn)(u, v)
+    }
+
+    /// `(su, sv, even)`: how much `mat`, which is no similarity, lengthens the steps along u and
+    /// along v (`Chart._stretch`, AF-503). Not `even`: the factor is not the same all over the
+    /// surface, so a length has no one step there. A ribbon measures its own lines, so its u is
+    /// exempt.
+    fn stretch(&self, mat: &Mat4, s: f64) -> (f64, f64, bool) {
+        if !self.metric {
+            return (s, s, true);
+        }
+        let (mut us, mut vs) = (Vec::new(), Vec::new());
+        for i in 0..13 {
+            for j in 0..5 {
+                let f = (self.sample_fn)((i as f64 + 0.5) / 13.0, (j as f64 + 0.5) / 5.0);
+                us.push(length(xform_dir_delta(mat, f.2)));
+                vs.push(length(xform_dir_delta(mat, f.3)));
+            }
+        }
+        let even = |fs: &[f64]| {
+            let hi = fs.iter().copied().fold(f64::MIN, f64::max);
+            hi - fs.iter().copied().fold(f64::MAX, f64::min) <= 1e-9 * hi
+        };
+        let one = |f: f64| if f == 0.0 { 1.0 } else { f };
+        (one(us[0]), one(vs[0]), even(&vs) && (self.rail.is_some() || even(&us)))
+    }
+
+    /// The line `u -> sample(u, v)` of a ribbon, where its lengths are not those of `e_u`
+    /// (`Chart.line_at`): a ribbon that bends in its own plane is longer on the outside of the
+    /// bend. Else `None`.
+    pub(crate) fn line_at(&self, v: f64) -> Option<Line> {
+        let (knots, exact) = self.rail.as_ref()?;
+        let pts: Vec<V3> = knots.iter().map(|&u| (self.sample_fn)(u, v).0).collect();
+        let mut acc = vec![0.0];
+        for w in pts.windows(2) {
+            acc.push(acc[acc.len() - 1] + dist3(w[0], w[1]) * exact);
+        }
+        let on_the_rail = |(u, s): (&f64, &f64)| (s - u * self.e_u).abs() <= 1e-9 * self.e_u;
+        if knots.iter().zip(&acc).all(on_the_rail) {
+            return None;
+        }
+        Some(Line { knots: knots.clone(), acc })
+    }
+
+    /// Do the lines of a ribbon at each of `vs` have the same lengths (`_one_line`)?
+    pub(crate) fn one_line(&self, vs: &[f64]) -> bool {
+        let Some((v0, rest)) = vs.split_first().filter(|_| self.rail.is_some()) else { return true };
+        let first = self.line_at(*v0);
+        rest.iter().all(|v| match (self.line_at(*v), &first) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same(b),
+            _ => false,
+        })
     }
 
     /// `Chart.contains` — inside the [0,1]² patch (or a per-kind footprint for a
@@ -183,6 +285,7 @@ impl Chart {
                 l
             }
         };
+        let (su, sv, even) = if is_similarity(&mat) { (s, s, true) } else { self.stretch(&mat, s) };
         let inner = self.sample_fn;
         let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
             let (o, n, tu, _tv) = inner(u, v);
@@ -192,23 +295,35 @@ impl Chart {
         });
         Chart {
             sample_fn,
-            e_u: self.e_u * s,
-            e_v: self.e_v * s,
+            e_u: self.e_u * su,
+            e_v: self.e_v * sv,
             charted: self.charted,
             reason: self.reason,
-            metric: self.metric,
-            metric_reason: self.metric_reason,
+            metric: self.metric && even,
+            metric_reason: if even { self.metric_reason } else { STRETCHED.into() },
             simply: self.simply,
             contains_fn: self.contains_fn,
             domain_u: self.domain_u,
             domain_v: self.domain_v,
             flat: self.flat,
             // `g` is homogeneous of degree 1 in the host lengths and the face
-            // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
-            seat: self.seat.map(|h| h.scaled(s)),
+            // offsets, so the descriptor scales by the SAME `su` as `e_u`.
+            seat: self.seat.map(|h| h.scaled(su)),
+            rail: self.rail,
             bends: self.bends.map(|b| b.scaled(s).into()),
         }
     }
+}
+
+/// `chart.STRETCHED`.
+const STRETCHED: &str = "this surface is scaled by a different factor on each axis, and its lengths \
+    are uneven — give the shape its real sizes, or use `spread`";
+
+/// Does `mat` scale each direction by one factor (`_is_similarity`)?
+fn is_similarity(mat: &Mat4) -> bool {
+    let [a, b, c] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|e| xform_dir_delta(mat, e));
+    let aa = dot(a, a);
+    [dot(b, b) - aa, dot(c, c) - aa, dot(a, b), dot(b, c), dot(a, c)].iter().all(|x| x.abs() <= 1e-9 * aa)
 }
 
 /// A sphere as a rectangle, for a raster that holds many marks: the angle about the axis `a` as
@@ -600,7 +715,9 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         domain_u: Domain::Bounded,
         domain_v: Domain::Bounded,
         flat: false,
-        seat: None,        bends: None,
+        seat: None,
+        rail: None,
+        bends: None,
     }
 }
 
@@ -1056,6 +1173,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let domain_v = restrict(parent.domain_v, v0, v1);
     let flat = parent.flat;
     let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
+    let rail = map_rail(&parent.rail, u0, u1);
     let inner = parent;
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -1078,6 +1196,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         // `g` is invariant under that map.
         flat,
         seat,
+        rail,
         bends: None,
     }
 }
@@ -1101,6 +1220,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
         _ => None,
     };
+    let rail = map_rail(&parent.rail, 1.0, 0.0);
     let inner = parent;
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
         let (o, n, tu, tv) = inner.sample(1.0 - u, v);
@@ -1120,6 +1240,7 @@ fn side(parent: Chart, which: &str) -> Chart {
         domain_v,
         flat,
         seat,
+        rail,
         bends: None,
     }
 }
@@ -1459,21 +1580,55 @@ fn revolve_seat(prof: Option<&Geo>, sigma: f64) -> Option<crate::seat::SeatHost>
     })
 }
 
-/// `_profile_width` (`chart.py:633`): the chord width of a sweep profile — the
-/// naive `_len` (sqrt) of the end-to-end span for a `Path`, a `quad`'s `w`, else 1.
-fn profile_width(prof: &Geo) -> f64 {
+/// `chart.NO_WIDTH`.
+const NO_WIDTH: &str = "the profile of this ribbon has no width across the rail — a sweep reads the x \
+    and the y of a profile, so draw it there: `segment((-0.5, 0, 0), (0.5, 0, 0))`";
+
+/// The open profile of a ribbon in the frame of the section (`_open_section`): its points
+/// `(x, y)`, its exact length, and the read of its exact tangent. With no profile: the unit
+/// chord round the rail, for [`rail_chart`]. The sweep drops the z of a profile, so the length
+/// does too, and it is 0 for a profile that runs along the rail.
+fn open_section(prof: Option<&Geo>) -> (Vec<[f64; 2]>, f64, Option<curve::PathRead>) {
+    let pts = prof.and_then(geo_path_pts).unwrap_or_default();
     match prof {
-        Geo::Path { pts, .. } => {
-            let p = path_pts_to_v3(pts);
-            if p.len() >= 2 {
-                length(sub(p[p.len() - 1], p[0]))
-            } else {
-                1.0
+        Some(g) if pts.len() >= 2 => {
+            let sec: Vec<[f64; 2]> = pts.iter().map(|p| [p[0], p[1]]).collect();
+            if pts.iter().any(|p| p[2] != 0.0) {
+                let l = neumaier_sum(sec.windows(2).map(|s| dist2(s[0], s[1])));
+                return (sec, l, None);
             }
+            (sec, exact_or_sampled_length(g, &pts), curve::PathRead::of(geo_path_pieces(g)))
         }
-        Geo::Prim { kind, params, .. } if kind == "quad" => geom_param(params, "w", 1.0),
-        _ => 1.0,
+        _ => (vec![[-0.5, 0.0], [0.5, 0.0]], 1.0, None),
     }
+}
+
+/// The point `(x, y)` of an open profile at `v` of its length, and its direction there. The
+/// point is on the samples, as the wall is. The direction is the exact one.
+fn open_section_at(
+    sec: &[[f64; 2]],
+    per: &[f64],
+    perim: f64,
+    exact: Option<&curve::PathRead>,
+    v: f64,
+) -> ([f64; 2], V3) {
+    let target = v.clamp(0.0, 1.0) * perim;
+    let mut acc = 0.0;
+    let last = per.len() - 1;
+    for (i, &d) in per.iter().enumerate() {
+        if acc + d >= target || i == last {
+            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
+            let (a, b) = (sec[i], sec[i + 1]);
+            let p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+            let d = match exact {
+                Some(read) => read.at(v.clamp(0.0, 1.0)).1,
+                None => [b[0] - a[0], b[1] - a[1], 0.0],
+            };
+            return (p, norm([d[0], d[1], 0.0]));
+        }
+        acc += d;
+    }
+    unreachable!("a profile has two points")
 }
 
 /// `_lerp_dir` (`chart.py:687`).
@@ -1497,33 +1652,6 @@ pub(crate) fn rail_ends(rail: Option<&Geo>, pts: &[V3]) -> crate::frame_law::End
         (Some(a), Some(b)) => crate::frame_law::curve_ends(pts, a, b),
         _ => [None; 2],
     }
-}
-
-/// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).
-fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3) {
-    // Bounds-clamp only: a non-finite u is refused upstream, at the evaluator's
-    // chart-coordinate mint points (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_
-    // NONFINITE`) — `Chart::sample` never dispatches to this closure with a NaN/
-    // inf u, so a plain `clamp` is honest here (see chart.py's matching note).
-    let target = u.clamp(0.0, 1.0) * total;
-    let mut acc = 0.0;
-    let m = seglen.len();
-    for (i, &d) in seglen.iter().enumerate() {
-        if acc + d >= target || i == m - 1 {
-            let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
-            let p = [
-                pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f,
-                pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f,
-                pts[i][2] + (pts[i + 1][2] - pts[i][2]) * f,
-            ];
-            let chord = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
-            let t = norm(sub(pts[i + 1], pts[i]));
-            return (p, chord, t);
-        }
-        acc += d;
-    }
-    let last = pts.len() - 1;
-    (pts[last], frames[last].1, norm(sub(pts[last], pts[last - 1])))
 }
 
 /// `_sweep_ribbon` (`chart.py:643`): an OPEN-profile ruled ribbon. Tries the tube
@@ -1562,21 +1690,39 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, facin
             l
         }
     };
-    let w = profile.map(profile_width).unwrap_or(1.0);
+    let (sec, w, exact) = open_section(profile);
+    if w < 1e-9 {
+        return uncharted(NO_WIDTH);
+    }
+    let per: Vec<f64> = sec.windows(2).map(|s| dist2(s[0], s[1])).collect();
+    let perim = match neumaier_sum(per.iter().copied()) {
+        0.0 => 1.0,
+        s => s,
+    };
     let du = if closed_loop3(&pts) {
         Domain::Periodic
     } else {
         Domain::Bounded
     };
+    let mitre = mitred(rail.unwrap(), &pts);
+    let mut knots = vec![0.0];
+    for d in &seglen {
+        knots.push(knots[knots.len() - 1] + d / total);
+    }
+    let last = knots.len() - 1;
+    knots[last] = 1.0;
     let (pts_c, frames_c, seglen_c) = (pts.clone(), frames, seglen);
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
-        let (p, chord, t) = at_u_ribbon(&pts_c, &frames_c, &seglen_c, total, u);
-        let o = add(p, mul(chord, (v - 0.5) * w)); // ribbon normal = tangent × chord
-        let n = norm(cross(t, chord));
-        (o, n, t, chord)
+        // `eu` and `ev` are not unit beside a corner of the rail (`mitred`)
+        let (p, eu, ev, t) = rail_at(&pts_c, &frames_c, &seglen_c, total, &mitre, u);
+        let ([x, y], [dx, dy, _]) = open_section_at(&sec, &per, perim, exact.as_ref(), v);
+        let o = add(p, add(mul(eu, x), mul(ev, y)));
+        let across = add(mul(unit_axis(eu), dx), mul(unit_axis(ev), dy));
+        (o, norm(cross(t, across)), t, across) // normal = rail × profile
     });
     let mut ch = Chart::new(sample_fn, e_u, w);
     ch.domain_u = du;
+    ch.rail = Some((knots, e_u / total));
     ch
 }
 
@@ -1593,9 +1739,44 @@ pub(crate) fn rail_chart(rail: &Geo) -> Chart {
     sweep_ribbon(None, Some(rail), None, "outward")
 }
 
-/// Arc-length walk of a tube rail: `rail_at` (`chart.py:742`) → (point, e_u, e_v, tangent).
-fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
-    // Bounds-clamp only — non-finite u is refused upstream, see `at_u_ribbon`.
+/// [`norm`] of an axis that [`rail_at`] gives (`_unit`). One that is unit stays as it is, bit
+/// for bit.
+fn unit_axis(d: V3) -> V3 {
+    if (dot(d, d) - 1.0).abs() < 1e-12 { d } else { norm(d) }
+}
+
+/// Of each step of a rail (`_mitred`): does it run to a real corner? The ring at a corner is part
+/// of the surface, and the wall goes from it to the next ring by straight lines. On a smooth rail
+/// the rings are samples alone, and the section keeps its size between them.
+fn mitred(rail: &Geo, pts: &[V3]) -> Vec<bool> {
+    let pieces: &[Piece] = match rail {
+        Geo::Path { pieces, .. } => pieces,
+        _ => &[],
+    };
+    let sides = crate::shade::path_sides(pieces, pts);
+    let (n, closed) = (sides.len(), closed_loop3(pts));
+    // the corner at the start of step `k`, and `k = n` is the end
+    let corner = |k: usize| {
+        (closed || (0 < k && k < n)) && !crate::shade::smooth_join(sides[(k + n - 1) % n].1, sides[k % n].0)
+    };
+    let straight = |s: &(V3, V3)| dot(s.0, s.1) > 1.0 - 1e-12;
+    sides.iter().enumerate().map(|(k, s)| straight(s) && (corner(k) || corner(k + 1))).collect()
+}
+
+/// Arc-length walk of a rail → (point, e_u, e_v, tangent). On a step of `mitred`, `e_u` and
+/// `e_v` are the means of the two frames, and not unit.
+fn rail_at(
+    rail: &[V3],
+    frames: &[(V3, V3, V3)],
+    seglen: &[f64],
+    total: f64,
+    mitred: &[bool],
+    u: f64,
+) -> (V3, V3, V3, V3) {
+    // Bounds-clamp only: a non-finite u is refused upstream, at the evaluator's
+    // chart-coordinate mint points (`eval.rs`/`compile.rs`, `ERR_CHART_COORD_
+    // NONFINITE`) — `Chart::sample` never dispatches to this closure with a NaN/
+    // inf u, so a plain `clamp` is honest here (see chart.py's matching note).
     let target = u.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seglen.len();
@@ -1603,8 +1784,9 @@ fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64
         if acc + d >= target || i == m - 1 {
             let f = if d > 1e-12 { (target - acc) / d } else { 0.0 };
             let p = lerp_dir(rail[i], rail[i + 1], f);
-            let eu = norm(lerp_dir(frames[i].1, frames[i + 1].1, f));
-            let evv = norm(lerp_dir(frames[i].2, frames[i + 1].2, f));
+            let unit = |d: V3| if mitred[i] { d } else { norm(d) };
+            let eu = unit(lerp_dir(frames[i].1, frames[i + 1].1, f));
+            let evv = unit(lerp_dir(frames[i].2, frames[i + 1].2, f));
             let t = norm(sub(rail[i + 1], rail[i]));
             return (p, eu, evv, t);
         }
@@ -1621,7 +1803,7 @@ fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64
 
 /// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
 fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
-    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at`.
     let target = v.clamp(0.0, 1.0) * perim;
     let mut acc = 0.0;
     for i in 0..n {
@@ -1745,6 +1927,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, f
         Domain::Bounded
     };
 
+    let mitre = mitred(rail.unwrap(), &rail_pts);
     let bends = crate::tube::Bends::new(
         &frames,
         &seglen,
@@ -1757,11 +1940,13 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, up: Option<V3>, f
     let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
     let (sec2d_c, per_c) = (sec2d, per);
     let sample_fn: SampleFn = std::rc::Rc::new(move |u, v| {
-        let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
+        let (pp, eu, evv, t) = rail_at(&rail_c, &frames_c, &seglen_c, total, &mitre, u);
         let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
         let (x, y) = (xy[0], xy[1]);
         let (dx, dy) = (tang[0], tang[1]);
+        // `eu` and `evv` are not unit beside a corner of the rail (`mitred`)
         let o = add(pp, add(mul(eu, x), mul(evv, y)));
+        let (eu, evv) = (unit_axis(eu), unit_axis(evv));
         let rx = (x - cx) * facing_flip; // inner wall faces the hole
         let ry = (y - cy) * facing_flip;
         let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
@@ -1884,9 +2069,9 @@ fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
 
 /// The revolve meridian arc-length walk (`mer_at`, `chart.py:854`) →
 /// `(r, z, dr, dz)` at v. Its own inline table (NOT `sample_polyline`), with the
-/// `or i == last` clamp — same shape as `at_u_ribbon`.
+/// `or i == last` clamp — same shape as `rail_at`.
 fn mer_at(mer: &[[f64; 2]], seg: &[f64], total: f64, v: f64) -> (f64, f64, f64, f64) {
-    // Bounds-clamp only — non-finite v is refused upstream, see `at_u_ribbon`.
+    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at`.
     let target = v.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seg.len();
