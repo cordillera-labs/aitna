@@ -133,11 +133,11 @@
       ],
       "total_area": 0.361219733
     },
-    "tower": {
+    "cut_tower": {
       "slots": [
         {
-          "area": 0.165000003,
-          "area_fraction": 0.29508587,
+          "area": 0.550538324,
+          "area_fraction": 0.984581736,
           "name": "cream",
           "pbr": {
             "alpha": 1.0,
@@ -156,28 +156,8 @@
           }
         },
         {
-          "area": 0.385538338,
-          "area_fraction": 0.689496445,
-          "name": "red",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.899999976,
-              0.860000014,
-              0.74000001,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.45000005,
-            "metallic": 0.0,
-            "roughness": 0.600000024,
-            "transmission": 0.0
-          }
-        },
-        {
-          "area": 0.00862094171,
-          "area_fraction": 0.015417685,
+          "area": 0.00862127032,
+          "area_fraction": 0.0154182641,
           "name": "steel",
           "pbr": {
             "alpha": 1.0,
@@ -196,7 +176,52 @@
           }
         }
       ],
-      "total_area": 0.559159283
+      "total_area": 0.559159595
+    },
+    "tower": {
+      "slots": [
+        {
+          "area": 0.165000003,
+          "area_fraction": 0.296475591,
+          "name": "cream",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.391538236,
+          "area_fraction": 0.703524409,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.860000014,
+              0.74000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.55653824
     }
   },
   "shape": "tubular_marks"

@@ -91,8 +91,8 @@
     "bar": {
       "slots": [
         {
-          "area": 0.1832115,
-          "area_fraction": 0.985656186,
+          "area": 0.18321221,
+          "area_fraction": 0.984705063,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -111,8 +111,8 @@
           }
         },
         {
-          "area": 0.00115277521,
-          "area_fraction": 0.00620179419,
+          "area": 0.00128620629,
+          "area_fraction": 0.00691293362,
           "name": "red",
           "pbr": {
             "alpha": 1.0,
@@ -131,8 +131,8 @@
           }
         },
         {
-          "area": 0.0015134198,
-          "area_fraction": 0.0081420194,
+          "area": 0.00155953846,
+          "area_fraction": 0.00838200369,
           "name": "steel",
           "pbr": {
             "alpha": 1.0,
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.185877695
+      "total_area": 0.186057955
     },
     "funnel": {
       "slots": [
