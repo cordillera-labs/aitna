@@ -3194,3 +3194,20 @@ across the wood there. A cut BEFORE the bend is right at each size.
 
 **Exit:** step 2 of `agent-plans/2026-12-31-grain-that-follows-a-bend.md` §15: an entry of `Mesh::tex_maps` is a list of steps,
 and the walls are cut along the steps of the path.
+
+## A relief on a tube with an edge in its section can fail (2026-12-30)
+
+2 of 3600 random reliefs on tubes with an edge in the section end with "boolean operand b self-intersects". The export stops
+with that error, so nothing is wrong in silence. The normal of the tube chart points away from the CENTRE of the section and
+not square to its side. So a relief on a flat side of a tube leans, and more so near an edge.
+
+**Exit:** the chart gives the normal of the section, and the lines that divide the cells of a relief include the edges of
+the section.
+
+## A shallow engraving on a ball does not open on each facet (2026-12-30)
+
+`sphere(r)` has flat facets, and the middle of a facet lies up to 0.96 % of `r` below the ball. An `engrave` measures its depth
+from the ball. With a `depth` less than that, the floor is above the middle of a facet, so the mark has gaps there. On
+`sphere(0.2)` the limit is 1.9 mm. A wall of a cylinder has the same limit at 0.21 % of `r`. A raised mark has no such limit.
+
+**Exit:** a finer mesh of the host below a mark.

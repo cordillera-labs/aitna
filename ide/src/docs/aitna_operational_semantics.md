@@ -2009,8 +2009,8 @@ Its consumers are:
     bump. Where the mask is 0 the base shows through unchanged. `alpha: a` of the material
     multiplies the mask by `a`, so `alpha: 0` paints nothing. `a` can be a Texture, whose value
     is its luminance, held to 0…1. On any other target a Texture there is `E-SORT`. The host is a flat
-    face, a flat cap or the wall of a cylinder. Another host is `E-CAP`, as it is
-    for a relief. `finish` and a relief are thus **orthogonal
+    face, a flat cap, or the wall of a cylinder, a cone, a sphere or a swept tube. Another host is
+    `E-CAP`, as it is for a relief. `finish` and a relief are thus **orthogonal
     consumers of one element** — raised wins, so a decal is strictly the
     un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
     the review and in an export. A mark of `∅`, and a layout with no copy, paint nothing with
@@ -2021,6 +2021,37 @@ Its consumers are:
     go through more than one level, and an array on the path stands for each of its copies. On the whole of an
     instance, `… on wing`, the face is that of all its parts together, as for an `attach`. The wire holds one
     finish for each part. A relief needs a part of the shape itself: `emboss` of such a mark is `E-PORT-MISSING`.
+
+**A mark on a cone, a sphere or a swept tube is a sticker.** Such a face has no one plane for all marks, so each
+anchor `p` has its own. Let `n̂` be the outward normal at `p`, `x̂` the tangent `t̂_u` of the chart and
+`ŷ = n̂ × x̂`. A point `(x, y)` of the shape, in metres, goes to
+
+    E(x, y) = the end of the geodesic from p in the direction x·x̂ + y·ŷ, of length √(x² + y²)
+
+(`chart.sticker_chart`, `chart::Sticker`). So each length from the anchor is exact, and the shape is
+never mirrored. On a flat face and on a cylinder wall the development is this same map.
+
+- *A cone* unrolls to a wedge, so a mark there keeps each length and each angle. With `k = |dr| / l` the
+  sine of the half angle and `ρ₀ = r / k` the way from `p` to the tip, the point at the way `ρ` from the tip and
+  the angle `ψ` in the wedge is at the angle `ψ / k` about the axis.
+- *A sphere* of radius `R`: the angle at the centre is `d / R`, `d = √(x² + y²)`. A length ACROSS the geodesic
+  shrinks by `sin(d/R) / (d/R)`, which is 0.96 for a mark of radius `R / 2`.
+- *A swept tube* (`tubular on`): `t̂_u` runs along the rail. With `s` metres along the rail and `y` metres round the
+  section, a length on the wall is `dℓ² = f² ds² + dy²`, where `f = 1 − κ(s)·p` is the length of the wall for one metre of the
+  rail, `κ` the curvature of the rail and `p` the point of the section. The geodesic at the angle `φ` to the rail obeys
+  `ds/dℓ = cos φ / f`, `dy/dℓ = sin φ`, `dφ/dℓ = (∂f/∂y / f)·cos φ`, and both kernels follow it with the same steps of
+  Runge and Kutta (`chart._tube_sticker`, `tube.rs`). A straight tube is a cylinder wall. A relief over an edge of
+  the section goes round it. A relief that is too shallow to clear a sharp edge is `E-CAP`, and the message
+  gives the depth that is enough.
+- *A mark that meets itself* is `E-CAP`: one that reaches `π·R` on a sphere, the ray opposite the anchor
+  on a cone, or half of the way round a tube. So is a mark on a tube over a corner of the rail (a turn of more than
+  0.35 rad at one point). The message gives the reach that fits.
+- *The edge of the face.* A decal stops there. A relief that goes past it is `E-CAP`, because there is no
+  surface to raise. The seam of the chart has no effect.
+- *Marks that overlap* add as on a flat face, in the plane of the mark in the middle. A row whose marks overlap
+  in a chain further than half the reach of that plane is `E-CAP`.
+- *A layout* gives the anchors with its own rule for a face that is not metric (§3.8), so `gap:` is `E-CAP` and
+  `spread:` is the word.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the
@@ -2034,7 +2065,7 @@ Its consumers are:
   per anchor — `emboss`/`engrave` emit one relief per anchor (all sharing the
   statement span, so `finish <mark>` paints every copy and the REGION law
   composes them), and a flush `finish` paints one decal per anchor. Each consumer
-  distributes on any metric host: a flat face, a cap and the wall of a cylinder.
+  distributes on each host: a flat face, a cap and the wall of a cylinder, a cone, a sphere or a swept tube.
   Where two marks of one layout overlap, the later one gives the footprint
   coordinate.
 - *ADDITIVE HEIGHT — the REGION law (fully declarative, order-independent)*:
@@ -2071,11 +2102,10 @@ Its consumers are:
   MOST SPECIFIC contributing mark (smallest footprint area; walls stamp to the
   outline that made them) — `finish <mark>` paints the raised button, not the
   pedestal it stands on.
-- *Metric tier*: v1 hosts are the `metric=True` charts that are also
-  finitely isometric — any flat face/cap and the cylinder wall. A charted but
-  non-metric host (sphere/cone/warped loft) is refused at build (`E-CAP`, the
-  metric gate) — no silently sheared marks. (Cone joins after the analytic
-  sector-development; doubly-curved via the log map — plan §11.)
+- *Host tier*: a host is a `metric=True` chart that is also finitely
+  isometric (any flat face/cap and the cylinder wall), or a cone, a sphere or a
+  swept tube, with the map above. A charted host with no such map (a
+  warped loft) is refused at build (`E-CAP`) — no silently sheared marks.
 - *Transversality (ε-sink)*: the realized host is a CHORDAL mesh lying up to a
   sagitta below the analytic surface — the relief base sinks by
   (2·sagitta + ε) and an engrave cutter protrudes the same, so every boolean

@@ -5963,8 +5963,8 @@ build, each with its reason:
 - *The shape carries its own turn.* An outer `move` or `rotz` places the shape, so a picture or a
   pattern in it turns with it.
 - *A host without a flat development is an error of the build,* `E-CAP`, for a decal as for a
-  relief. It was a row of the review, and the export painted nothing. The curved hosts wait for a
-  ruling. `W-DECAL-DIST-CYL` retired with this, because its case builds.
+  relief. It was a row of the review, and the export painted nothing. `W-DECAL-DIST-CYL` retired with
+  this, because its case builds. On a cone and a sphere a mark is a sticker (below).
 - *A decal covers each channel of its host* in the GLB too: metal, roughness, light and bump, and not
   only the colour. A channel that is one value on both writes no texture, so the file grows only
   where the materials differ.
@@ -6668,6 +6668,11 @@ what the language does now, so no model changes. No new syntax. A projection in 
 its own later; that is not ruled.
 
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
+
+**BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
+and in a layout. The wall of a solid loft has no name in the language, so no mark
+can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+ruled (DEFERRED).
 
 ## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
 

@@ -770,7 +770,6 @@ class Checker:
         elif ht.has(CLOSED):
             self.err("E-CAP", "a closed shell (`∂ solid`) has no single chart — "
                      "select one face to mark (§3.9)", e)
-        self._check_mark_host(host, e)
         extra = sorted(set(e.clause_expr) - {"on"} | set(e.blocks))
         if extra:
             self.err("E-ARG", f"a charted mark takes only `on <face>` (+ `@ (u%,v%)` "
@@ -778,15 +777,6 @@ class Checker:
         return T(SURFACE, ONESIDED, CHARTED)
 
     # -- distributed charted marks (§4): `<layout> on S of { <profile> }` --------
-    def _check_mark_host(self, host, e):
-        """A mark lies in a flat development of its host. The word of a selector shows that a
-        face has none; the build refuses the other hosts (a loft, a bent sweep)."""
-        head = self._mount_curved_head(host)
-        sel = vocab.surface_selector(head)
-        if sel is not None and not sel["metric"]:
-            self.err("E-CAP", "a mark lies on a flat face, a flat cap or the wall of a cylinder, "
-                     f"and a `{head}` face has no flat development (§3.9)", e)
-
     def _distributed_mark_type(self, e: A.Call) -> Optional[Type]:
         """A `grid/linear/ring/radial … on S of { <shape> }` whose body is a flat shape is a
         DISTRIBUTED charted mark (§3.9, §4), typed exactly like a single mark. Returns the
@@ -806,7 +796,6 @@ class Checker:
                              f"one here is a {t.sort} (§3.9)", e)
         self._block_elem(e)                # type/validate the shapes
         self._check_mount(e)               # host must be a chartable Surface (shared gate)
-        self._check_mark_host(e.clause_expr["on"], e)
         return T(SURFACE, ONESIDED, CHARTED)
 
     def _lays_marks(self, e: A.Call, opaque: bool = False) -> bool:

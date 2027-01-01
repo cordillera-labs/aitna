@@ -737,6 +737,12 @@ ASSETS = [
         "aitna/eval/programs/mark_shapes.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__mark_shapes.aitna",
     ),
+    # A mark on a cone and on a sphere (§3.9, the sticker): the geodesic map is on the wire as
+    # the vertices of a relief and as the `sticker` of a decal, so both kernels must agree on it.
+    (
+        "aitna/eval/programs/sticker_marks.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__sticker_marks.aitna",
+    ),
     # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
     # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
     (

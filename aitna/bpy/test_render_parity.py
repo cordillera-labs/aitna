@@ -30,7 +30,8 @@ the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tal
 flat face), `rp_decal` (each channel of a decal), `rp_decal_on_pattern` (a decal on a face with a
 pattern), `mark_on_copies_probe` (decals on the parts of instances and copies, AF-458),
 `rp_decal_values` (`alpha:`, a composed colour and a layout of 0 marks), `rp_decal_wear` (a mark
-that wears with the paint below it) and `rp_picture_sides` (a letter on each side of a box).
+that wears with the paint below it), `rp_picture_sides` (a letter on each side of a box),
+`rp_stickers` (marks on a ball, a cone and a tube with a pattern) and `rp_sticker_wear` (the same, worn).
 """
 import os
 import sys

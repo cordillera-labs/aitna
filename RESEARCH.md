@@ -6480,6 +6480,11 @@ cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keep
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
 
+**The empty texels of that atlas do not take the mean.** The mean holds the colour of the label, and a small
+mip mixes it into the edge of each chart: a faint yellow frame stood round a letter on a tube, at a distance only.
+An atlas with decals fills its empty texels from the nearest charts (`atlas::spread`). An atlas
+with no decal keeps the mean, so its bytes do not change.
+
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
 `aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
@@ -8149,3 +8154,21 @@ and both gates were green. Only the review gate compares the SETS of the parts, 
 
 Now each part that Rust builds must be in the golden (`corpus.not_in_reference`), and a bake with a part that did not build ends with
 an error that names it. `grammar_freeze/reference_gaps.json` lists the known ones with their cause. It is empty.
+
+## A boolean gives edges that are shorter than an f32 step (2026-12-30)
+
+The boolean kernel takes f32 positions, and it gives a mesh that closes by its INDICES. When two ends of an edge
+round to one position, `csg::quantized` drops the two triangles on that edge, and their other edges then form a slit. The
+old fallback, a weld by position, closes the slit and also joins each other pair of vertices at one place, so a pinch
+becomes an edge with four faces. The next boolean then says "a directed edge is used twice". `csg::contracted` joins
+only the ends of the short edge. The last form keeps the triangles that lost their area, because their indices
+still close. Each form is tried only when the one before it does not close, so no mesh that passed before changes.
+
+Three more facts came from 600 random reliefs on cones and spheres, which all build now:
+
+- **A raised wall and a cut wall on one line must have ONE triangulation.** The lift onto a curved face twists a wall. Two
+  triangulations of a twisted quad cross, and the boolean leaves slivers (`region_meshes`, `twin`).
+- **The lines that divide the cells cross each other.** `_split_segments` skips a pair with one owner, and all lines had the
+  owner −1. That was correct for the strips of a wall, which are parallel.
+- **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
+  of its length alone puts a mark on the other side of the ball at the distance 0.

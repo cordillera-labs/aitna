@@ -4027,7 +4027,7 @@ impl SolidPlan {
         let (mut base, mut emission, mut mr, mut normal) = (None, None, None, None);
         if !ask.keys.is_empty() {
             let chosen = self.chosen.as_mut().and_then(|c| c.layouts.remove(&name));
-            let layout = match (chosen, acc.size) {
+            let mut layout = match (chosen, acc.size) {
                 (Some(lay), _) => lay.fill(),
                 (None, texbake::TexRes::Texel(d)) => atlas::Atlas::layout_texel(
                     &acc.tris,
@@ -4054,6 +4054,7 @@ impl SolidPlan {
                     lay
                 }
             };
+            layout.spread = acc.sheet.is_some();
             // the texel that the raster holds: the cap can make it longer
             let held = match acc.size {
                 texbake::TexRes::Texel(d) => Some(d / layout.scale.min(1.0)),
