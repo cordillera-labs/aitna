@@ -7196,7 +7196,9 @@ bevels" (AF-482).
 - **With no room, the kernel builds the largest width that fits,** and the message names the place. Before, it built the width at which the
   first facet vanishes, and that was often under 1 % of the width.
 - **A clean cut goes before a wide one.** Where the old cut was wider but folded a face, the new one is narrower and has no fold.
-  This holds for each cut with no selector, also beside a hole or at the edge of a flat face, where the message was `W-CUT-WIDE`.
+  This holds for each cut, with a selector and without one, also beside a hole or at the edge of a flat face, where the message was
+  `W-CUT-WIDE`.
+- **A cut that ends at an edge that stays sharp stops with a flat face.** The line of that edge goes on, and the cut ends on it.
 - **The narrow width is a stopgap and not the meaning.** The user on the corner of two posts: "the fillet radius should remain the same.
   First of all, that is unquestionable because that's actually authorial intent." The radius that is written is the goal. A ball of the
   full radius has an answer where a face has no room too: it pivots over the edge of that face. Until the kernel builds that, a clean
