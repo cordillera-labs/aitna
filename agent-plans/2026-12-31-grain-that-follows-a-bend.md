@@ -2,7 +2,7 @@
 
 **Status:** RULED by the user, 2026-12-31: "go straight to bend". The answers to the three questions are in §14.
 `length(path)`, `solid |> bend(along: path)` and the cut after the bend are BUILT (steps 1 to 3 of §15). A Frame through
-the bend (step 4, §18) is PARKED, and the showcase (step 5) is not built. The spellings A and B of §6 are not taken.
+the bend (step 4, §18) is PARKED, and the showcase (step 5) is BUILT: `aitna/gallery/two_bows.aitna` and `glulam_arch.aitna`. The spellings A and B of §6 are not taken.
 
 Part 1 (§1 to §9) is the study that led to the ruling. Its prototype had an option `proto_rail:` on a pattern, and it
 did not land. Part 2 (§10 to §15) is the design of `bend`. §16 and §17 say where the build differs from it.

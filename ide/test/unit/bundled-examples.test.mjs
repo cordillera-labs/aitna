@@ -20,6 +20,8 @@ const examples = new Map([
   ["strike_craft.aitna", "aitna/gallery/strike_craft.aitna"],
   ["bombe_chest.aitna", "aitna/gallery/bombe_chest.aitna"],
   ["inlaid_table.aitna", "aitna/gallery/inlaid_table.aitna"],
+  ["two_bows.aitna", "aitna/gallery/two_bows.aitna"],
+  ["glulam_arch.aitna", "aitna/gallery/glulam_arch.aitna"],
   ["hexapod.aitna", "aitna/eval/programs/hexapod.aitna"],
   ["octopod_strider.aitna", "aitna/eval/programs/octopod_strider.aitna"],
   ["solar_concentrator.aitna", "aitna/eval/programs/solar_concentrator.aitna"],

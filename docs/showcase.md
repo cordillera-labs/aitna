@@ -96,6 +96,26 @@ The file draws half of one cell, mirrors it, and repeats the pair round the circ
 the border: the flowers keep their shape, and the number of cells follows. The inlay can be one of five woods.
 [Try it live](https://cordillera-labs.github.io/aitna/inlaid_table/).
 
+## Bent and sawn wood
+
+![Two low-back chairs with walnut seats. The lines in the bow of the left chair go round with it, and those of the right chair run out at the arms](images/two-bows.webp)
+
+[`two_bows.aitna`](../aitna/gallery/two_bows.aitna), 69 lines. It is one chair, two times. The left bow is a straight
+stick that is bent, so its grain goes round with it. The right bow is sawn from a plank. One line makes the difference:
+
+```aitna
+cube((length(bow_line), 0.026, 0.075)) |> bend(along: bow_line)     # the left bow
+sweep(quad(0.026, 0.075)) along bow_line                            # the right bow
+```
+
+![A timber arch of many thin layers on two black steel shoes](images/glulam-arch.webp)
+
+![A close view of a flat cut in the arch. It goes through the outer layers, and each one shows its own grain between dark lines of glue](images/glulam-arch-cut.webp)
+
+[`glulam_arch.aitna`](../aitna/gallery/glulam_arch.aitna), 65 lines. Eleven layers of boards make the arch. Each board has its
+own grain, its ends have finger joints, and each one is bent. The flat seats are cut after the bend, so they show the bent
+grain of each layer that the saw went through.
+
 ## Racetrack
 
 ![Three race cars and a silver pace car on the start line at dusk, beside a full grandstand](images/speedway.webp)

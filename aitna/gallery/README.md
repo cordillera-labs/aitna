@@ -92,6 +92,17 @@ geometry's arc-length U.
   - **Whole cells only.** `band` scales the motif, `floor(… + 0.5)` gives the number of cells, and the
     rest of the circle goes into the seams. The maple line is not scaled.
   - `inlay` picks one of five woods by its name. `lift` takes the pieces out of their pockets.
+- **two_bows** — one low-back chair, two times, in 70 lines.
+  - **The left bow is bent, and the right one is sawn from a plank.** `bend(along: …)` carries the grain round with the stick.
+    A `sweep` goes through the wood as a saw does, so its lines run out at the arms.
+  - **Both are planed after they have their curve**, high at the back and low at the arms. The new face shows the grain of its bow.
+
+## Building
+
+- **glulam_arch** — a timber arch on two steel shoes, 8 m wide, in 60 lines.
+  - **Each board is bent by itself.** Eleven layers of boards meet in finger joints, and each board has a trunk and a colour of its own.
+  - **The fingers are cut before the bend**, on the straight board, and the seats for the rafters after it, through the outer layers.
+    A cut shows the grain of each layer that it goes through, and the lines of glue.
 
 ## Working machine
 

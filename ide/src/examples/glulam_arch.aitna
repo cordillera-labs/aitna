@@ -1,0 +1,65 @@
+# A curved glulam arch. Each layer is made of boards that meet in finger joints, each board has a trunk of its
+# own, and all are bent. Then a saw cuts both feet level, and a flat seat on each side through the outer layers.
+import std "materials" as mat
+
+let rm: length = 6           # the radius of the middle of the arch
+let t: length = 0.035        # one layer
+let w: length = 0.16
+let half: angle = 42°        # half the angle that the arch covers
+let layers: count = 11
+let kerf: length = 0.0006    # a line of glue
+let long: Scalar = 2 * half * rm
+fn mid(i: Scalar): Scalar = rm + (i - (layers - 1) / 2) * t
+fn rail(r: Scalar): Path = arc((0, 0, 0), r, 85° - half, 95° + half)
+
+# the finger joint at `x`: six fingers of 22 mm
+fn tip(x: Scalar, k: Scalar): Vec3 = (x + 0.011 * (1 - 2 * mod(k, 2)), (k / 6 - 0.5) * (t - kerf), 0)
+# a board or a line of glue from `x0` to `x1`, before the bend
+fn strip(x0: Scalar, x1: Scalar): Solid = polygon([tip(x0, 6), tip(x0, 5), tip(x0, 4), tip(x0, 3), tip(x0, 2), tip(x0, 1), tip(x0, 0),
+  tip(x1, 0), tip(x1, 1), tip(x1, 2), tip(x1, 3), tip(x1, 4), tip(x1, 5), tip(x1, 6)]) |> extrude(w) |> move((0, 0, -w / 2))
+# the place of joint `m` of layer `i`: no two layers beside each other have a joint at one place
+fn joint_at(i: Scalar, m: Scalar): Scalar = long * ((mod(i * 0.382, 1) * 0.6 + 0.2 + m) / 3 - 0.5)
+
+# All that the saw takes away after the press: the ends below the floor, the holes for the bolts, and a flat seat for a rafter on each
+# side, which cuts through the outer layers.
+let rim: Scalar = rm + layers * t / 2
+fn rafter(a: Scalar): Solid = cube((4, 1, 1)) |> move((0, rim * cos(10.5°) + 0.5, 0)) |> rotz(a, about: origin)
+let floor_y: Scalar = rm * cos(half) + 0.05
+# a bolt goes through the middle of layer 7, clear of the glue
+fn bolt(i: Scalar): Solid = cyl(0.014, w + 0.06) |> move((0, mid(7), 0)) |> rotz(1.46° * i - 40.46°, about: origin)
+let hole: Solid = bolt(0) ∪ bolt(1)
+let waste: Solid = (cube((20, 20, 1)) |> move((0, floor_y - 10, 0))) ∪ rafter(-23°) ∪ rafter(23°) ∪ hole ∪ (hole |> scale((-1, 1, 1)))
+
+board = shape {
+  param layer: index in 0..20 = 0
+  param m: index in 0..3 = 1
+  let no: Scalar = 4 * layer + m + 1
+  part wood = (strip(max(joint_at(layer, m - 1) + kerf / 2, -0.535 * long), min(joint_at(layer, m) - kerf / 2, 0.535 * long)) |> bend(along: rail(mid(layer)))) ∖ waste
+  let side: Scalar = 1 - 2 * mod(no, 2)
+  let light: Scalar = rand(0.86, 1.08, no, 5)
+  let warm: Scalar = rand(0.94, 1.05, no, 6)
+  finish wood with: mat.wood(frame(origin: (0, side * rand(0.03, 0.12, no, 1), rand(-0.05, 0.05, no, 2)), normal: (1, rand(-0.012, 0.012, no, 3), rand(-0.01, 0.01, no, 4))),
+    early: (0.72 * light, 0.47 * light * warm, 0.24 * light * warm), late: (0.45 * light, 0.22 * light * warm, 0.08 * light),
+    year: 0.0045, contrast: 0.85, summer: 0.55, uneven: 0.4, pores: 0, banded: 0, rays: 0, streaks: 0, density: 450)
+}
+beam = shape {
+  part boards = map(count: layers) of { i: index -> map(count: 4) of { m: index -> board(layer: i, m: m) } }
+  part glue = map(count: layers - 1) of { i: index -> (cube((1.07 * long, kerf, w - 0.0004)) |> bend(along: rail(mid(i) + t / 2))) ∖ waste }
+  part finger_glue = map(count: layers) of { i: index ->
+    weld(map(count: 3) of { m: index -> strip(joint_at(i, m) - kerf / 2, joint_at(i, m) + kerf / 2) |> bend(along: rail(mid(i))) }) ∖ waste }
+  finish [glue, finger_glue] with: material(base_colour: (0.055, 0.018, 0.007), roughness: 0.45)
+}
+# a steel shoe for a foot: a plate, two cheeks and two bolts
+shoe = shape {
+  let plate: Solid = box((3.58, floor_y - 0.02, -0.16), (4.34, floor_y, 0.16)) |> bevel(0.003)
+  let cheek: Solid = polygon([(3.68, floor_y, 0), (4.24, floor_y, 0), (4.0, floor_y + 0.34, 0), (3.6, floor_y + 0.34, 0)]) |> extrude(0.01) |> bevel(0.002)
+  part steel = plate ∪ ((cheek |> move((0, 0, w / 2))) ∪ (cheek |> move((0, 0, -w / 2 - 0.01))) ∖ hole)
+  part bolts = map(count: 2) of { i: index -> bolt(i) }
+  finish steel with: mat.powder_coated_steel((0.03, 0.032, 0.036))
+  finish bolts with: mat.stainless_steel
+}
+glulam_arch = shape {
+  let foot: Vec3 = (0, 0, 0.02 - floor_y)
+  part arch = beam() |> rotx(90°) |> move(foot)
+  part shoes = mirror(axis: x) of { shoe() |> rotx(90°) |> move(foot) }
+}

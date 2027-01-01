@@ -81,6 +81,7 @@ STILL = {"theme": "light", "exposure": -0.6, "samples": 64, "fit": True,
          "camera": {"at": [-6.2, -9.4, 4.2], "look": [0, 0, 0], "lens": 60}}
 STILLS = {name: f"aitna/eval/programs/{name}.aitna"
           for name in ("maintenance_gantry", "work_lamp", "chipped_fire_extinguisher")}
+HIGH = ("--geometry-detail", "high")
 CLOSE = {  # a close view at given params: the source, the params, the studio job
     "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
         "fit": False, "scale": 2.0, "size": [960, 645],
@@ -94,6 +95,15 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "inlaid-table-lifted": ("aitna/gallery/inlaid_table.aitna", {"lift": 0.022}, {
         "fit": False, "scale": 2.0, "size": [960, 645], "exposure": -1.2,
         "camera": {"at": [-0.24, -1.24, 1.72], "look": [-0.1, -0.5, 1.04], "lens": 80}}),
+    "two-bows": ("aitna/gallery/two_bows.aitna", {}, {
+        "fit": False, "scale": 2.0, "size": [960, 645], "exposure": -1.2,
+        "camera": {"at": [0, -4.6, 3.3], "look": [0, 0.02, 0.9], "lens": 64}}),
+    "glulam-arch": ("aitna/gallery/glulam_arch.aitna", {}, {
+        "fit": False, "scale": 0.4, "size": [960, 380], "exposure": -1.6, "flags": HIGH,
+        "camera": {"at": [-2.6, -7.2, 3.0], "look": [0, 0, 0.28], "lens": 82}}),
+    "glulam-arch-cut": ("aitna/gallery/glulam_arch.aitna", {}, {
+        "fit": False, "scale": 1.0, "size": [960, 560], "exposure": -1.6, "flags": HIGH,
+        "camera": {"at": [-1.25, -1.25, 2.45], "look": [-1.72, 0, 1.33], "lens": 46}}),
 }
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (
@@ -225,7 +235,7 @@ def stills(cli, work):
               for name, (columns, theme, sources) in GROUPS.items()}
     for name, (source, params, job) in CLOSE.items():
         glb, single[name] = work / f"{name}.glb", work / f"{name}.png"
-        export(cli, ROOT / source, glb, "--params", json.dumps(params))
+        export(cli, ROOT / source, glb, "--params", json.dumps(params), *job.get("flags", ()))
         jobs.append({**STILL, "glb": str(glb), "out": str(single[name]), **job})
     blender(jobs, work, "stills")
     for name, path in single.items():
