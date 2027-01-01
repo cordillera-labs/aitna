@@ -2208,13 +2208,7 @@ impl<'a> Env<'a> {
                         }
                     }
                     // the exact centroid of exact bounds (ruling Q15)
-                    let c = match crate::geom::geo_centroid_x(g) {
-                        Some(c) => crate::exactnum::nums3(&c),
-                        None => {
-                            let c = crate::geom::geo_centroid(g);
-                            [Num::from(c[0]), Num::from(c[1]), Num::from(c[2])]
-                        }
-                    };
+                    let c = crate::extent::centre(g);
                     return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
@@ -3611,7 +3605,7 @@ impl<'a> Env<'a> {
             }
             total += geo.copies();
             vocab::check_nested_copies("chain", total)?;
-            let (lo, hi) = crate::geom::geo_aabb(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
+            let (lo, hi) = crate::extent::place_box(&geo).map_or((0.0, 0.0), |(a, b)| (a[2], b[2]));
             let m = Mat4::translate([0.0, 0.0, top - lo]);
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             items.push(apply_mat_place(Val::Geo(Box::new(geo)), m, true).geo()?);
@@ -4159,7 +4153,7 @@ impl<'a> Env<'a> {
             )));
         };
         let host_geo = self.eval(host)?.geo()?;
-        let Some((bmin, bmax)) = crate::geom::geo_aabb(&host_geo) else {
+        let Some((bmin, bmax)) = crate::extent::place_box(&host_geo) else {
             return Ok(Value::Null);
         };
         let n_out = if intersect { [-n[0], -n[1], -n[2]] } else { n };
@@ -4307,7 +4301,7 @@ impl<'a> Env<'a> {
     /// The pivot point p a rotation's `about:` names, or None (no `about:`) —
     /// `_about_pivot` (evaluator.py). `origin` → (0,0,0); `center`/`centre` →
     /// the subject's OWN centroid at application time (the SAME AABB-centre
-    /// `subj @ center` measures, `geom::geo_centroid`); anything else evaluates
+    /// `subj @ center` measures, `extent::centre`); anything else evaluates
     /// as a point expression (`v3`, so a Frame yields its origin). Ratified
     /// DECISIONS.md 2026-08-15.
     fn about_pivot(
@@ -4324,10 +4318,7 @@ impl<'a> Env<'a> {
                 "origin" => return Ok(Some(f3([0.0, 0.0, 0.0]))),
                 "center" | "centre" => {
                     return match subj {
-                        Val::Geo(g) => Ok(Some(match crate::geom::geo_centroid_x(g) {
-                            Some(c) => crate::exactnum::nums3(&c),
-                            None => f3(crate::geom::geo_centroid(g)),
-                        })),
+                        Val::Geo(g) => Ok(Some(crate::extent::centre(g))),
                         _ => Err("`about: center` measures the piped subject's own \
                                   centroid — this subject carries no geometry to \
                                   measure; give an explicit point instead"
@@ -6239,7 +6230,7 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
 type FaceRect = (usize, f64, f64, (usize, usize), [f64; 3], [f64; 3]);
 
 fn face_rect(geo: &Geo, normal: [f64; 3]) -> Option<FaceRect> {
-    let (lo, hi) = crate::geom::geo_aabb(geo)?;
+    let (lo, hi) = crate::extent::place_box(geo)?;
     let mut axis = 0usize;
     for i in 1..3 {
         if normal[i].abs() > normal[axis].abs() {

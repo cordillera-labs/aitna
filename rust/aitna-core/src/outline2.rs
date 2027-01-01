@@ -70,7 +70,7 @@ fn contours(geo: &Geo, mat: &Mat4, n: usize, out: &mut Loops) -> Result<Tree, &'
     };
     let pts: Vec<Vec3> = match geo {
         Geo::Xf { mat: m, child: Some(c), .. } => {
-            return contours(c, &mat.matmul(&crate::chart::as_mat4(m)), n, out)
+            return contours(c, &mat.matmul(&crate::geom::as_mat4(m)), n, out)
         }
         Geo::Op { op, a: Some(a), b: Some(b) } => {
             let op = match op.as_str() {
@@ -170,7 +170,7 @@ pub fn profile(geo: &Geo) -> Result<Option<(Shape, [f64; 3])>, &'static str> {
     }
     let (mut base, mut mat) = (geo, Mat4::IDENT);
     while let Geo::Xf { mat: m, child: Some(c), .. } = base {
-        mat = mat.matmul(&crate::chart::as_mat4(m));
+        mat = mat.matmul(&crate::geom::as_mat4(m));
         base = c;
     }
     let at = match rigid(&mat.m) {

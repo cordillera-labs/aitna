@@ -9088,15 +9088,16 @@ error there. A ring that a param closes (`inner = outer`) is an empty shape, and
 
 **Kind:** a part that floats with no message · both kernels · what is left of AF-463 (2026-12-31)
 
-**STATUS — OPEN.** The bounds of `a ∩ b` are what the bounds of `a` and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut
-removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
+**STATUS — OPEN for a cut with no proof (2027-01-01).** A face reads the box of `bounds(s)` now, so it is on the shape wherever that box has a
+proof: a post whose top a wider cylinder cuts off has its face at the cut. Without a proof, the bounds of `a ∩ b` are what the bounds of `a`
+and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
 
 ```aitna
 part p = (sphere(0.4) |> scale((1, 2, 1)) |> rotz(0.5)) ∩ (polygon([(0, 0), (1, 0), (0.4, 1)]) |> extrude(0.7) |> rotx(1))
 part q = disc(0.02) |> move(planar(normal: (0, 1, 0)) on p @ center)
 ```
 
-A turned `prism` or `ngon` has the bounds of its circle, so it is a little too wide. A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
+A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
 mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`

@@ -891,6 +891,14 @@ always gives the full-turn box about Z. Port the arm as written; a partial
 revolve gets the full-turn box in both implementations. When you add a Geo
 variant, add its `_geo_aabb` arm in the same change.
 
+### A whole circle leaves its seam two times (2027-01-01)
+
+`columns.rs` asks for the directions in which the borders leave a point, and probes the sectors between them. A circle is ONE piece, and it
+starts and ends at its seam. The search for the nearest parameter gave one of the two ends, so the seam had one direction and one sector, and
+the probe was on the tangent, outside. For a cut along Z each candidate is a seam, so the whole slab was lost, and `bounds` called a shape
+with a true inside empty. Random solids on PARALLEL axes did not find it, because their circles cross and a crossing is no seam. Solids on
+ONE axis do. When a test draws random places, give it the special places too.
+
 ### The SCREW on-axis merge: a meridian edge on the axis has NO face
 
 The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
@@ -6057,7 +6065,7 @@ met three traps. Each one was a kernel divergence or a lost diagnostic.
   the exact centroid of `about: center`. `Env._geo_centroid` also feeds
   `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
   made the Python chart exact and the kernels diverged. The exact bounds are a
-  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  SEPARATE function (`_geo_aabb_x`, `_centre`; `geom::geo_aabb_x`),
   called only from the consumers of the first scope.
 - **A post-walk check in `sem.rs` must point at its statement.** The Rust
   `check_where_rest` called `self.err`, which takes the current span. That

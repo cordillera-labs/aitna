@@ -31,8 +31,9 @@
 use serde_json::{json, Value};
 
 use crate::curve;
-use crate::geo::{line_pieces, Geo, Piece};
-use crate::geom;
+use crate::geo::{Geo, Piece};
+use crate::extent;
+use crate::geom::{self, as_mat4, path_pts_to_v3, prim_rim, prim_rim_pieces};
 use crate::loft;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
@@ -264,17 +265,6 @@ pub(crate) fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
     (cur, mat)
 }
 
-pub(crate) fn as_mat4(node: &Geo) -> Mat4 {
-    if let Geo::Mat4 { m, .. } = node {
-        if m.len() == 16 {
-            let mut arr = [0.0f64; 16];
-            arr.copy_from_slice(&m[..16]);
-            return Mat4::of(arr);
-        }
-    }
-    Mat4::IDENT
-}
-
 // --------------------------------------------------------------------------- //
 //  Per-kind charts (FLAT tier)                                                //
 // --------------------------------------------------------------------------- //
@@ -371,18 +361,9 @@ fn geom_param(params: &Value, key: &str, default: f64) -> f64 {
     params.get(key).and_then(Value::as_f64).unwrap_or(default)
 }
 
-/// `ev._geo_centroid` (`evaluator.py:1403`): the AABB midpoint of a geo value —
-/// pure arithmetic (`(lo+hi)/2` per axis; NO `dist`/summation), so it stays
-/// byte-exact. `(0,0,0)` for an unmeasurable geo, matching the reference.
+/// The middle of the box of `geo` as floats: a chart samples in floats.
 fn geo_centroid(geo: &Geo) -> V3 {
-    match geom::geo_aabb(geo) {
-        Some((lo, hi)) => [
-            (lo[0] + hi[0]) / 2.0,
-            (lo[1] + hi[1]) / 2.0,
-            (lo[2] + hi[2]) / 2.0,
-        ],
-        None => [0.0, 0.0, 0.0],
-    }
+    extent::place_box(geo).map_or([0.0; 3], |(lo, hi)| [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
 }
 
 /// `geo.params.get("facing", facing)` (`chart.py:963`) — the selector's own `facing:`
@@ -417,7 +398,7 @@ fn axis_basis(n: V3) -> (V3, V3) {
 /// `chart.py:436`).
 fn planar_on_solid(host: &Geo, n: V3) -> Chart {
     let (base, mat) = peel_xf(host);
-    let Some((bmin, bmax)) = geom::face_aabb(base) else {
+    let Some((bmin, bmax)) = extent::place_box(base) else {
         return uncharted("planar host has no measurable extent");
     };
     let (x0, y0, z0) = (bmin[0], bmin[1], bmin[2]);
@@ -740,156 +721,6 @@ fn side(parent: Chart, which: &str) -> Chart {
 /// axis is periodic). Uses `math.dist` (`vector_norm`).
 fn closed_loop3(pts: &[V3]) -> bool {
     pts.len() >= 3 && dist3(pts[0], pts[pts.len() - 1]) < 1e-6
-}
-
-/// Path pts `Value` (a JSON array of `[x,y,z]`) → world-space vec3 list.
-pub(crate) fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
-    pts.as_array()
-        .map(|arr| {
-            arr.iter()
-                .map(|p| {
-                    let a = p.as_array();
-                    let g = |i: usize| a.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.0);
-                    [g(0), g(1), g(2)]
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
-/// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
-/// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
-/// exact order.
-fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
-    use std::f64::consts::PI;
-    match kind {
-        "disc" => {
-            let r = geom_param(params, "r", 0.5);
-            let seg = 48usize;
-            Some(
-                (0..=seg)
-                    .map(|i| {
-                        let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * libm::cos(a), r * libm::sin(a), 0.0]
-                    })
-                    .collect(),
-            )
-        }
-        "quad" => {
-            let w = geom_param(params, "w", 1.0) / 2.0;
-            let h = geom_param(params, "h", 1.0) / 2.0;
-            Some(vec![
-                [-w, -h, 0.0],
-                [w, -h, 0.0],
-                [w, h, 0.0],
-                [-w, h, 0.0],
-                [-w, -h, 0.0],
-            ])
-        }
-        "ngon" => {
-            let r = geom_param(params, "r", 0.5);
-            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
-            let seg = (sides as i64).max(3) as usize;
-            Some(
-                (0..=seg)
-                    .map(|i| {
-                        let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * libm::cos(a), r * libm::sin(a), 0.0]
-                    })
-                    .collect(),
-            )
-        }
-        "sector" => {
-            // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
-            // a1, then the two radial edges closing through the centre — a
-            // sector is not full-circle in general, so the boundary is NOT the
-            // arc alone. u=0 lands at the arc's own start (rim at a0), the
-            // sector's counterpart of disc's u=0 at angle 0 (disc has no a0 of
-            // its own to start from). The arc portion samples at
-            // `pathmath::ARC_STEPS` — the VALUE-layer `arc` convention, not the
-            // mesher's adaptive `_bm_sector` segment count.
-            let r = geom_param(params, "r", 0.5);
-            let a0 = geom_param(params, "a0", 0.0);
-            let a1 = geom_param(params, "a1", 2.0 * PI);
-            let steps = crate::pathmath::ARC_STEPS;
-            let mut pts: Vec<V3> = (0..=steps)
-                .map(|i| {
-                    let a = a0 + (a1 - a0) * (i as f64) / (steps as f64);
-                    [r * libm::cos(a), r * libm::sin(a), 0.0]
-                })
-                .collect();
-            let start = pts[0];
-            pts.push([0.0, 0.0, 0.0]);
-            pts.push(start);
-            Some(pts)
-        }
-        _ => None,
-    }
-}
-
-/// `_prim_rim_pieces` (`evaluator.py`): the EXACT rim of a planar Prim — the
-/// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
-/// `prim_rim` is `None`. Same rim convention: a disc/ngon starts at angle 0, a
-/// sector at `a0` and closes through the centre.
-pub(crate) fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
-    use std::f64::consts::PI;
-    let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-    match kind {
-        "disc" => Some(vec![Piece::Arc {
-            center: [0.0, 0.0, 0.0],
-            radius: geom_param(params, "r", 0.5),
-            a0: 0.0,
-            a1: 2.0 * PI,
-            u: ux,
-            v: vy,
-        }]),
-        "quad" => {
-            let w = geom_param(params, "w", 1.0) / 2.0;
-            let h = geom_param(params, "h", 1.0) / 2.0;
-            Some(line_pieces(&[
-                [-w, -h, 0.0],
-                [w, -h, 0.0],
-                [w, h, 0.0],
-                [-w, h, 0.0],
-                [-w, -h, 0.0],
-            ]))
-        }
-        "ngon" => {
-            // a regular polygon is EXACTLY its own edges — the vertices sit on
-            // the circumcircle, so the rim is a line piece per side, not an arc.
-            let r = geom_param(params, "r", 0.5);
-            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
-            let seg = (sides as i64).max(3) as usize;
-            let ring: Vec<V3> = (0..=seg)
-                .map(|i| {
-                    let a = 2.0 * PI * (i as f64) / (seg as f64);
-                    [r * libm::cos(a), r * libm::sin(a), 0.0]
-                })
-                .collect();
-            Some(line_pieces(&ring))
-        }
-        "sector" => {
-            let r = geom_param(params, "r", 0.5);
-            let a0 = geom_param(params, "a0", 0.0);
-            let a1 = geom_param(params, "a1", 2.0 * PI);
-            let o = [0.0, 0.0, 0.0];
-            let rim = |a: f64| [r * libm::cos(a), r * libm::sin(a), 0.0];
-            Some(vec![
-                Piece::Arc {
-                    center: o,
-                    radius: r,
-                    a0,
-                    a1,
-                    u: ux,
-                    v: vy,
-                },
-                Piece::Line { a: rim(a1), b: o },
-                Piece::Line { a: o, b: rim(a0) },
-            ])
-        }
-        _ => None,
-    }
 }
 
 /// `_geo_path_pieces` (`evaluator.py`): the EXACT curve of a path-like value —
@@ -1521,7 +1352,7 @@ fn meridian_outline(prof: &Geo) -> Vec<[f64; 2]> {
 /// outline, such as a region with a hole. The profile lies in a half-plane of the Z axis,
 /// so the least and the largest |x| and |y| belong to the least and the largest radius.
 fn meridian_box(prof: &Geo) -> Vec<[f64; 2]> {
-    let Some((lo, hi)) = geom::geo_aabb(prof) else { return Vec::new() };
+    let Some((lo, hi)) = extent::place_box(prof) else { return Vec::new() };
     let near = |i: usize| if lo[i] <= 0.0 && hi[i] >= 0.0 { 0.0 } else { lo[i].abs().min(hi[i].abs()) };
     let far = |i: usize| lo[i].abs().max(hi[i].abs());
     vec![[hypot2(near(0), near(1)), lo[2]], [hypot2(far(0), far(1)), hi[2]]]
@@ -1536,7 +1367,7 @@ fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
     if !pts.is_empty() {
         return pts;
     }
-    if let Some((lo, hi)) = geom::geo_aabb(prof) {
+    if let Some((lo, hi)) = extent::place_box(prof) {
         let r = lo[0].abs().max(hi[0].abs());
         return vec![[r, lo[2]], [r, hi[2]]];
     }
@@ -1782,7 +1613,7 @@ fn profile_extent(prof: &Geo) -> Option<(f64, f64)> {
     if pch.charted && (pch.e_u != 0.0 || pch.e_v != 0.0) {
         return Some((pch.e_u, pch.e_v));
     }
-    let (lo, hi) = geom::geo_aabb(prof)?;
+    let (lo, hi) = extent::place_box(prof)?;
     let mut spans = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
     // sorted(..., reverse=True): the two broad axes (the profile is ~flat in the 3rd)
     spans.sort_by(|a, b| b.partial_cmp(a).unwrap());

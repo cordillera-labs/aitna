@@ -102,8 +102,8 @@
 //!
 //! Every module of `aitna-core` is `pub`, and `tests/hull_diff_harness.rs` reads it.
 
-use crate::chart;
 use crate::geo::Geo;
+use crate::geom;
 use crate::mat4::Vec3;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -614,14 +614,15 @@ pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
         Geo::Prim { kind, params, .. } if kind == "polygon" => {
             Some(crate::geo::points(params.get("pts")?))
         }
-        Geo::Prim { kind, params, x } if kind == "annulus" => {
+        Geo::Prim { kind, params, .. } if kind == "annulus" => {
             let r = params.get("outer").cloned().unwrap_or_else(|| 0.5.into());
             let disc = serde_json::json!({ "r": r });
-            chart::geo_path_pts(&Geo::Prim { kind: "disc".into(), params: disc, x: x.clone() })
+            geom::prim_rim("disc", &disc)
         }
-        Geo::Prim { .. } | Geo::Path { .. } => chart::geo_path_pts(g),
+        Geo::Prim { kind, params, .. } => geom::prim_rim(kind, params),
+        Geo::Path { pts, .. } => Some(geom::path_pts_to_v3(pts)),
         Geo::Xf { mat, child: Some(c), .. } => {
-            let m = crate::geom::as_mat4(mat);
+            let m = geom::as_mat4(mat);
             Some(flat_points(c)?.into_iter().map(|p| m.xform_point(p)).collect())
         }
         Geo::Bevel { child: Some(c), .. }

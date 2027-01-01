@@ -26,7 +26,6 @@ select -> realize          # `realize_in`: a face selector makes the mesh of its
 
 # ---- the modules of one layer that close a circle
 atlas -> texbake           # the kernels of the patterns and the raster type: the atlas samples them for each texel
-chart -> loft              # the section of a rounded loft: `chart` reads its corners
 csg -> csg_store           # the store of results keeps the operands, and the boolean asks it
 exactnum -> tape           # an operation on a traced number writes on the tape
 geo -> curve               # `sample_pieces`: a node of the geometry gives its points

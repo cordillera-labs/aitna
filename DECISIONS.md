@@ -7246,8 +7246,8 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
   same choice in another spelling.
 - **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
-- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
-  limit below a boolean, and AF-495 has the rest.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. They are the box of
+  `bounds(s)` where it has a proof, and a limit that can be too wide where it has none (AF-495).
 
 ## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
 
@@ -7274,5 +7274,6 @@ of those points leaves the size.
 **An instance is as its shape builds it (derived).** `bounds(a)` reads the value that `a @ center`, `planar(…) on a` and `weld(a)` read, and
 that value is before a joint moves it, also when the joint has a `rest:` that is not 0. Two readings of one name would be worse than one.
 
-**`@ center` and the charts still read the old estimate** (`geo_aabb`), which turns a box and not a shape. They move to this function in
-a change of their own, because it moves parts in programs that exist.
+**A place reads the same box (derived 2027-01-01).** `@ center`, `about: center`, a face, a layout on a face and the next copy of a `chain`
+read the proven box. For a shape with no proof they read limits that can be too wide (`extent::place_box`), because these words had an
+answer for each shape before, and an error would refuse programs that are right. No model of the corpus moved by more than the last bits.

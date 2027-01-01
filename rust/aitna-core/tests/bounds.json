@@ -34,5 +34,9 @@
   {"shape": "group([quad(1, 1), cube(0.5)])", "min": [-0.5, -0.5, -0.25], "max": [0.5, 0.5, 0.25]},
   {"shape": "fuse([cube(1), sphere(0.3)]) ∪ cube(1)", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
   {"shape": "cyl(0.5, 1) ∖ (cyl(0.6, 0.4) |> move((0, 0, 0.5)))", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.3]},
-  {"shape": "cyl(0.5, 1) ∩ (cyl(0.6, 0.4) |> move((0, 0, 0.5)))", "min": [-0.5, -0.5, 0.3], "max": [0.5, 0.5, 0.5]}
+  {"shape": "cyl(0.5, 1) ∩ (cyl(0.6, 0.4) |> move((0, 0, 0.5)))", "min": [-0.5, -0.5, 0.3], "max": [0.5, 0.5, 0.5]},
+  {"shape": "`@ center` of a cone that is turned by 45°: the tip is at √½, and the far rim is at -√2", "source": "t = shape {\n  let body = cone(radius_base: 1, height: 2, radius_top: 0) |> roty(45°)\n  part p = bounds(cube(0.1) |> move(body @ center))\n}\n", "min": [-0.4035533905932738, -0.05, -0.4035533905932738], "max": [-0.3035533905932738, 0.05, -0.3035533905932738]},
+  {"shape": "`about: center`: a half turn about the middle of its box keeps the box", "source": "t = shape {\n  let body = cone(radius_base: 1, height: 2, radius_top: 0) |> roty(45°)\n  part p = bounds(body |> rotz(180°, about: center))\n}\n", "min": [-1.4142135623730951, -1, -1.4142135623730951], "max": [0.7071067811865476, 1, 0.7071067811865476]},
+  {"shape": "a place on the face that a cut left: the top of the post is at 0.5 - 0.2", "source": "t = shape {\n  let body = cyl(0.5, 1) ∖ (cyl(0.6, 0.4) |> move((0, 0, 0.5)))\n  part p = bounds(cube(0.1) |> move(planar(normal: (0, 0, 1)) on body @ center))\n}\n", "min": [-0.05, -0.05, 0.25], "max": [0.05, 0.05, 0.35]},
+  {"shape": "the next copy of a chain starts at the true end of the one before", "source": "t = shape {\n  let body = cone(radius_base: 1, height: 2, radius_top: 0) |> roty(45°)\n  part p = bounds(chain(count: 2) of { body })\n}\n", "min": [-1.4142135623730951, -1, 0], "max": [0.7071067811865476, 1, 4.242640687119286]}
 ]
