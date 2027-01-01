@@ -83,6 +83,17 @@ impl From<&Piece> for measure::Piece {
     }
 }
 
+impl From<measure::Piece> for Piece {
+    fn from(pc: measure::Piece) -> Piece {
+        match pc {
+            measure::Piece::Line { a, b } => Piece::Line { a, b },
+            measure::Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc { center, radius, a0, a1, u, v },
+            measure::Piece::QuadBez { p0, p1, p2 } => Piece::QuadBez { p0, p1, p2 },
+            measure::Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic { c0, c1, c2, c3, end },
+        }
+    }
+}
+
 pub fn piece_start(pc: &Piece) -> Vec3 {
     piece_point(pc, 0.0)
 }
@@ -484,6 +495,34 @@ impl PathRead {
 /// polyline).
 pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, Vec3)> {
     PathRead::of(got).map(|r| r.at(t))
+}
+
+/// A part of a piece that is shorter than this part of the whole path is no piece: a limit at a
+/// corner is there only to the last bits.
+const SLIVER_REL: f64 = 1e-12;
+
+/// [`measure::part`].
+pub(crate) fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
+    measure::part(&pc.into(), t0, t1).into()
+}
+
+/// The pieces of `path @ lo..hi` in the READ frame, for `0 <= lo < hi <= 1`: the curve between
+/// two arc-length fractions. `None` when the read is refused (`curve.py::sub_pieces`).
+pub fn sub_pieces(got: Option<(Vec<Piece>, Mat4)>, lo: f64, hi: f64) -> Option<Vec<Piece>> {
+    let rd = PathRead::of(got)?;
+    let (a, b, least) = (lo * rd.total, hi * rd.total, SLIVER_REL * rd.total);
+    let (mut out, mut acc) = (Vec::new(), 0.0);
+    for (pc, &li) in rd.pieces.iter().zip(&rd.lens) {
+        let end = acc + li;
+        if b.min(end) - a.max(acc) > least {
+            let at = |x: f64| piece_invert(pc, (x - acc) / rd.s, li / rd.s);
+            let u0 = if a <= acc { 0.0 } else { at(a) };
+            let u1 = if hi == 1.0 || b >= end { 1.0 } else { at(b) };
+            out.push(sub_piece(pc, u0, u1));
+        }
+        acc = end;
+    }
+    Some(transform_pieces(&out, &rd.mat))
 }
 
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {

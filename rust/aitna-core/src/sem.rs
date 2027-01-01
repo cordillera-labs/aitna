@@ -11400,8 +11400,12 @@ m.span,
                 }
             }
             "edges" => {
-                let subj = self.parg(pos, 0);
-                self.infer_named_and_clauses(named, clauses, &[]);
+                // `edges(normal: n) from s`
+                let subj = match Self::clause(clauses, "from").filter(|_| pos.is_empty()) {
+                    Some(src) => self.infer(&src.clone()),
+                    None => self.parg(pos, 0),
+                };
+                self.infer_named_and_clauses(named, &[], &[]);
                 if matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE) && !subj.has(EDGES) {
                     self.err("E-CAP", "edges needs Edges".into());
                 }
@@ -11464,7 +11468,7 @@ m.span,
                     None => t(SOLID, &[FACES, EDGES]),
                 }
             }
-            "weld" => {
+            "weld" | "fuse" => {
                 self.infer_named_and_clauses(named, clauses, &[]);
                 let rounded = named.iter().any(|(k, _)| k == "fillet");
                 let ops = self.weld_operand_types(pos);
@@ -11478,18 +11482,18 @@ m.span,
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}. A `weld` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!("{h} needs a UNIFORM group — got a mix of {}. A `{h}` is one solid: make a solid of each surface first (`extrude`, `thicken`)", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
                     );
                     t(SOLID, &[FACES, EDGES])
                 } else {
                     let s = sorts.iter().next().unwrap().clone();
                     if s == SURFACE {
                         if ops.iter().any(|o| o.sort == SURFACE && !o.has(PLANAR)) {
-                            self.err("E-CAP", "weld of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`".into());
+                            self.err("E-CAP", format!("{h} of surfaces folds coplanar PLANAR surfaces — a curved surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`"));
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
-                        self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
+                        self.err("E-SORT", format!("{h} ∪-folds solids or coplanar planar surfaces, not {s}"));
                         t(SOLID, &[FACES, EDGES])
                     } else if rounded {
                         t(SOLID, &[])
@@ -11516,12 +11520,6 @@ m.span,
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
                 t(SOLID, &[])
-            }
-            "fuse" => {
-                for p in pos {
-                    self.infer(p);
-                }
-                t(SURFACE, &[PLANAR, ONESIDED, EDGES])
             }
             "cap" | "caps" => {
                 let host = Self::clause(clauses, "on").cloned().or_else(|| pos.first().cloned());

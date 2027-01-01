@@ -6261,7 +6261,7 @@ op-sem has the law ("A row on a path").
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
   the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
-  edge selection. `path @ a..b` as the path waits for AF-225.
+  edge selection. (`path @ a..b` as the path builds since 2026-12-31, AF-225.)
 
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
@@ -7429,3 +7429,12 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
+
+Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
+numbers of the copies are one row. It names the first pair, the number of pairs and the two kinds of part.
+
+- `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
+- **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
+- `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.

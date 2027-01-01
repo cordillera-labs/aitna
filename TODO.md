@@ -177,7 +177,7 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
-OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+OPEN: a patch or a selected face as
 geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
 or edge selection (AF-221). The language has no `if`, so no program has one.
 

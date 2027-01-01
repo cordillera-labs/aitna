@@ -2070,6 +2070,9 @@ fn explicit_hosts(ir: &AssetIR, body: &[Stmt]) -> HashSet<String> {
 /// half). They read as one piece and are not bound; the overlap counterpart of
 /// `I-SEAM`'s gap.
 ///
+/// One row tells all pairs of two FAMILIES of copies ([`family_of`]), so that 1551 contacts
+/// of a marquetry give 44 rows. Its `parts` are the first pair, and then the other parts.
+///
 /// The contact graph is the one `W-FLOAT` already builds, and the components
 /// are `logical_relations`'s union-find over the attach edges. An articulated
 /// part is exempt on either side — the rig owns it.
@@ -2079,26 +2082,22 @@ const LOOSE_ROWS: usize = 100;
 /// The rows of a landscape: every tree, wall and car touches the grass. Take the part with
 /// the most pairs, give one row for it and the parts that touch it, and go on with the
 /// pairs that are left. Equal counts go by name.
-fn loose_by_host(rows: Vec<Advisory>) -> Vec<Advisory> {
-    if rows.len() <= LOOSE_ROWS {
-        return rows;
-    }
-    let mut left: BTreeSet<(String, String)> =
-        rows.into_iter().map(|a| (a.parts[0].clone(), a.parts[1].clone())).collect();
+fn loose_by_host(pairs: BTreeSet<[String; 2]>) -> Vec<Advisory> {
+    let mut left = pairs;
     let mut out = Vec::new();
     while !left.is_empty() {
         let mut count: BTreeMap<&String, usize> = BTreeMap::new();
-        for (a, b) in &left {
+        for [a, b] in &left {
             *count.entry(a).or_default() += 1;
             *count.entry(b).or_default() += 1;
         }
         let most = *count.values().max().expect("a pair has two parts");
         let host = (*count.iter().find(|(_, &n)| n == most).expect("the maximum").0).clone();
         let (mine, rest): (BTreeSet<_>, BTreeSet<_>) =
-            left.into_iter().partition(|(a, b)| *a == host || *b == host);
+            left.into_iter().partition(|pair| pair.contains(&host));
         left = rest;
         let on: Vec<String> =
-            mine.into_iter().map(|(a, b)| if a == host { b } else { a }).collect::<BTreeSet<_>>().into_iter().collect();
+            mine.into_iter().map(|[a, b]| if a == host { b } else { a }).collect::<BTreeSet<_>>().into_iter().collect();
         let named = on.iter().take(6).map(|p| format!("'{p}'")).collect::<Vec<_>>().join(", ");
         out.push(Advisory {
             code: "I-LOOSE".into(),
@@ -2123,40 +2122,58 @@ fn loose_advisories(
     if parts.len() < 2 {
         return Vec::new();
     }
-    let mut seen: HashSet<[String; 2]> = HashSet::new();
-    let mut out = Vec::new();
+    // the pairs of two families of copies, by the names of the families
+    let mut groups: BTreeMap<[String; 2], BTreeSet<[String; 2]>> = BTreeMap::new();
     for (p, _) in parts {
         let Some(others) = touch.get(p) else { continue };
         if artic.contains(p) {
             continue;
         }
-        let mut others: Vec<&String> = others.iter().collect();
-        others.sort();
         for q in others {
             if artic.contains(q) {
                 continue;
             }
             let mut key = [p.clone(), q.clone()];
             key.sort();
-            if !seen.insert(key.clone()) {
-                continue;
-            }
             if let (Some(a), Some(b)) = (comp.get(p), comp.get(q)) {
                 if a == b {
                     continue;
                 }
             }
-            out.push(Advisory {
-                code: "I-LOOSE".into(),
-                parts: key.to_vec(),
-                msg: format!(
-                    "'{p}' and '{q}' touch but share no attach/joint — they read as one \
-                     piece yet aren't bound; `attach` one to the other if it should ride it"
-                ),
-            });
+            let mut family = [family_of(p), family_of(q)];
+            family.sort();
+            groups.entry(family).or_default().insert(key);
         }
     }
-    out
+    let row = |(family, pairs): ([String; 2], BTreeSet<[String; 2]>)| {
+        let first = pairs.first().expect("a group has a pair").clone();
+        let [p, q] = &first;
+        let rest: BTreeSet<&String> = pairs.iter().flatten().filter(|n| *n != p && *n != q).collect();
+        let more = match pairs.len() {
+            1 => String::new(),
+            n => format!(" ({n} pairs of the copies of '{}' and '{}', and this is the first)", family[0], family[1]),
+        };
+        Advisory {
+            code: "I-LOOSE".into(),
+            msg: format!(
+                "'{p}' and '{q}' touch but share no attach/joint{more} — they read as one \
+                 piece yet aren't bound; `attach` one to the other if it should ride it"
+            ),
+            parts: [p, q].into_iter().chain(rest).cloned().collect(),
+        }
+    };
+    if groups.len() > LOOSE_ROWS {
+        return loose_by_host(groups.into_values().flatten().collect());
+    }
+    groups.into_iter().map(row).collect()
+}
+
+/// The name of a part without the numbers of its copies: `field__3__1__strip` is one of the family
+/// `field__strip`. The twin is `render.py::_family_of`.
+fn family_of(part: &str) -> String {
+    let named: Vec<&str> =
+        part.split("__").filter(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit())).collect();
+    named.join("__")
 }
 
 // ----------------------------------------------------------------- I-SEAM --
@@ -3276,7 +3293,7 @@ pub fn review_with(
     };
     if tier >= Tier::Animation {
         tell(&out, &advisories, &["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP"]);
-        advisories.extend(loose_by_host(loose_advisories(&parts, &touch, &artic, &comp)));
+        advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
         advisories.extend(hidden_advisories(&parts, &solids, &boxes));
         // `I-SEAM`'s relation set is the ATTACH edges only, not the widened
         // `related` above — `render.py::geo_review` builds it from
@@ -5164,6 +5181,28 @@ t = shape {{
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "I-LOOSE");
         assert_eq!(out[0].parts, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn the_copies_of_one_pair_are_one_loose_row() {
+        let at = |n: &str, x: f64| (n.to_string(), moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [x, 0.0, 0.0]));
+        let parts = vec![at("row__0__a", 0.0), at("row__0__b", 1.0), at("row__1__a", 5.0), at("row__1__b", 6.0)];
+        let touch = contact_of(&parts).touch;
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].parts, ["row__0__a", "row__0__b", "row__1__a", "row__1__b"]);
+        assert!(out[0].msg.contains("(2 pairs of the copies of 'row__a' and 'row__b', and this is the first)"));
+    }
+
+    #[test]
+    fn above_the_limit_the_loose_rows_go_by_host() {
+        let mut parts = vec![("grass".to_string(), bm_box([0.0; 3], [1.0; 3]))];
+        let named: HashSet<String> = (0..=LOOSE_ROWS).map(|i| format!("s{i}")).collect();
+        parts.extend(named.iter().map(|n| (n.clone(), bm_box([0.0; 3], [1.0; 3]))));
+        let touch = HashMap::from([("grass".to_string(), named)]);
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].parts[0].as_str(), out[0].parts.len()), ("grass", LOOSE_ROWS + 2));
     }
 
     #[test]
