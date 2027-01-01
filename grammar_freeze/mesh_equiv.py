@@ -349,7 +349,6 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'euler'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'genus'): _BEV_R3,
     ('aitna/eval/programs/hologram_conduit_cube.aitna', 'conduit', 'probe_dist'): _BEV_R3,
-    ('aitna/eval/programs/instrument_console.aitna', 'cabinet', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/lib/turret.aitna', 'body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/nautilus_ornament.aitna', 'chamber_0', 'probe_dist'): _BEV_R1,

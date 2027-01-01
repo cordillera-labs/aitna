@@ -1425,7 +1425,7 @@ a 48-gon lathe, an L-notch's concave edge, and a selective bevel of four
 edges. On a solid that came out of the CSG kernel it drifts by 1e-4 to 1e-3
 relative in volume — about 15 corpus parts, listed by name in the plan.
 
-A bisection on 2026-08-03 named the mechanism and removed two parts from the
+A bisection on 2026-08-03 named the mechanism and removed one part from the
 class:
 
 * **`scan_pylon_cluster::dish` is NOT a bevel defect.** Its PRE-bevel union
@@ -1434,14 +1434,6 @@ class:
   `shell(0.018)` of a cone — a two-component hollow skin — and the union with
   the spine and the trunnion leaves the inner skin standing. That belongs to
   the `shell`/boolean stack, not here.
-* **`instrument_console::cabinet` has no "end cap" to shrink.** Its two loft
-  profiles are COPLANAR (`quad … |> move((0, ∓d/2, 0))`, both at `z = 0`), so
-  the part is a zero-volume, self-overlapping FLAT PLATE: the golden records
-  `volume 0.0`, `closed true`, and an AABB with `z` from 0 to 0. The reference
-  bevels only the two `y`-end knife edges of that plate (20 verts, 36 tris,
-  `x` unchanged at ±0.5, `y` inset by the full width); the port insets all four
-  sides and keeps the outline as well (16 verts). This is a degenerate-input
-  match, not a rule.
 * **The rest is a TERMINATION difference at the boolean's seam.** The clearest
   witness is `lib/turret::body` (an 8-gon prism unioned with a box, chamfer
   0.008): 80 reference vertices against 85, and the two meshes agree on EVERY
@@ -2948,22 +2940,18 @@ The asset bevels the plate first and cuts the window after it.
 is bad. Without the `dissolve_limit` of `_clean_coincident` the fold stays at most tilts, so
 that step is not the only cause. Compare the area in the mesh gate.
 
-## Two smoke scripts of the IDE fail, and CI does not run them (2026-12-29)
+## Two smoke scripts of the IDE are in no CI workflow, and one fails (2026-12-29)
 
-Both fail with the `-Oz` and with the `-O1` bundle on `6dbadc68`.
+`ide/test/static-smoke.mjs` stopped at the phone layout until the drawer of 2027-01-01, so nobody
+saw the checks after it.
 
-- `ide/test/static-smoke.mjs`, "mobile layout is not usable": `labelledTools` is false. The
-  script expects a visible `.tool-label` in each tool button at 390 px. #50 hides these
-  labels in the mobile rule of `ide/src/style.css`. The script stops there, so the checks
-  after it do not run.
 - `ide/test/wasm-smoke.mjs`, "counts + positions within f32 cast" on five assets: the script
   compares vertex `i` of the GLB with vertex `i` of `aitna realize --json`. Since the
   shading normals (#65) the GLB writes a vertex again at a sharp edge, so the two lists have
   different lengths. The script also needs `rust/target/release/aitna`, and without it the
   error is only `ENOENT`.
 
-**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, rule whether a mobile
-tool button has a label, and then run both scripts in `ide-ci.yml`. A script that nobody runs
+**Exit:** compare the corners through the indices in `wasm-smoke.mjs`, and then run both scripts in `ide-ci.yml`. A script that nobody runs
 does not hold a contract.
 
 ## `uv:chart` in the metre tile: three gaps (2026-12-29)

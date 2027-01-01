@@ -5880,11 +5880,11 @@ impl<'a> Env<'a> {
             items.push(Geo::Path { pts: json!(loose), pieces: Vec::new(), seg: None });
         }
         let geo = Geo::Hull { items };
-        match crate::hull::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
-            Some(0 | 1) => return Err(crate::hull::NO_AREA.into()),
-            Some(2) if !flat => return Err(crate::hull::FLAT_SOLID.into()),
-            Some(3) if flat => return Err(crate::hull::NOT_FLAT.into()),
-            None if flat => return Err(crate::hull::NOT_SEEN.into()),
+        match crate::hull_points::flat_points(&geo).map(|pts| crate::hull::span(&pts).0) {
+            Some(0 | 1) => return Err(crate::hull_points::NO_AREA.into()),
+            Some(2) if !flat => return Err(crate::hull_points::FLAT_SOLID.into()),
+            Some(3) if flat => return Err(crate::hull_points::NOT_FLAT.into()),
+            None if flat => return Err(crate::hull_points::NOT_SEEN.into()),
             _ => {}
         }
         Ok(Val::Geo(Box::new(geo)))
@@ -5918,7 +5918,7 @@ impl<'a> Env<'a> {
             Val::Geo(g) => {
                 let from = items.len();
                 Self::flatten_geo(*g, items);
-                if items[from..].iter().any(|g| !crate::hull::has_points(g)) {
+                if items[from..].iter().any(|g| !crate::hull_points::has_points(g)) {
                     return Err(HULL_OPERAND.into());
                 }
             }
