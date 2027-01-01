@@ -466,6 +466,13 @@ def _nested_instance():
         _INSTANCES[0] -= 1
 
 
+def _one_line(ch, vs):
+    """Do the lines of a ribbon at each of `vs` have the same lengths (`Chart.line_at`)?"""
+    lines = [ch.line_at(v) for v in vs]
+    return all((ln is None) == (lines[0] is None) and (ln is None or ln.same(lines[0]))
+               for ln in lines[1:])
+
+
 class Env:
     """A shape's evaluation environment: top-level defs + a stack of local scopes
     (fn-call frames, closure bodies, block locals)."""
@@ -5094,6 +5101,19 @@ class Env:
         sigma = (spec / E) if metric else spec   # scalar: metric gap vs normalized pitch
         return [anchor + (j - (count - 1) / 2) * sigma for j in range(count)]
 
+    def _u_positions(self, spec, count, metric, au, v, ch):
+        """`_axis_positions` along u, for the copies at one `v`. A length is measured along the
+        line that they stand on (§3.8), which a bent ribbon makes longer or shorter than its
+        rail."""
+        line = ch.line_at(v) if metric else None
+        if line is None:
+            return self._axis_positions(spec, count, ch.E_u, metric, au, periodic=ch.periodic_u)
+        if line.length <= 1e-12:
+            raise EvalError(_vocab.NO_LINE)
+        at = self._axis_positions(spec, count, line.length, True,
+                                  line.length_at(XN.lower(au)) / line.length, periodic=ch.periodic_u)
+        return [line.u_at(s * line.length) for s in at]
+
     def _chart_layout(self, n: A.Call, ch):
         """List of (u, v, θ) chart coordinates for the mounted combinator — a MINT
         point (§3.8's `at:`/`radius:`/`gap:`/`spread:` arithmetic can overflow a
@@ -5140,13 +5160,17 @@ class Env:
             count = self._count(n)
             radius = float(self.named(n, "radius", self._parg(n, 1, "radius", 0.0)))
             start = float(self.named(n, "start", 0.0))
-            out = []
-            for k in range(count):
-                phi = TAU * k / max(1, count) + start
-                u = au + (radius * fmath.cos(phi)) / (ch.E_u or 1.0)
-                v = av + (radius * fmath.sin(phi)) / (ch.E_v or 1.0)
-                out.append((u, v, phi if h == "ring" else 0.0))
-            return out
+            phis = [TAU * k / max(1, count) + start for k in range(count)]
+            vs = [av + (radius * fmath.sin(phi)) / (ch.E_v or 1.0) for phi in phis]
+            if not _one_line(ch, [av, *vs]):
+                raise EvalError(_vocab.BENT_RING)
+            line = ch.line_at(av)
+            if line is None:
+                us = [au + (radius * fmath.cos(phi)) / (ch.E_u or 1.0) for phi in phis]
+            else:
+                mid = line.length_at(XN.lower(au))
+                us = [line.u_at(mid + radius * fmath.cos(phi)) for phi in phis]
+            return [(u, v, phi if h == "ring" else 0.0) for u, v, phi in zip(us, vs, phis)]
         # Cartesian: grid / linear
         key, node = next(iter(_vocab.spacing_args(h, n.pos, n.named)), ("spread", None))
         metric = key != "spread"
@@ -5171,8 +5195,7 @@ class Env:
                     f"takes a scalar pitch or a range `lo..hi`, not "
                     f"`{spec}` — to anchor the row off-centre on v use "
                     f"`at:(u, v)`")
-            us = self._axis_positions(spec, count, ch.E_u, metric, au,
-                                      periodic=ch.periodic_u)
+            us = self._u_positions(spec, count, metric, au, av, ch)
             return [(u, av, 0.0) for u in us]
         # grid
         rows = _count_of("grid", "rows", self._parg(n, 0, "rows", 1))
@@ -5193,8 +5216,10 @@ class Env:
                 "axes (u,v) only — a chart is a 2-D domain, no third axis to "
                 "price; give `gap:(du, dv)`")
         su, sv = self._split2(spec)
-        ucs = self._axis_positions(su, cols, ch.E_u, metric, au, periodic=ch.periodic_u)
         vrs = self._axis_positions(sv, rows, ch.E_v, metric, av, periodic=ch.periodic_v)
+        if metric and cols > 1 and not _one_line(ch, vrs):
+            raise EvalError(_vocab.BENT_GRID)
+        ucs = self._u_positions(su, cols, metric, au, vrs[0] if vrs else av, ch)
         out = []
         for v in vrs:
             for u in ucs:
