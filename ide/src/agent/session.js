@@ -20,7 +20,7 @@
  */
 import { buildModel } from "../build-model.js";
 import { editMessage, rewriteMessage } from "../core-edit.js";
-import { partWorlds, phaseOfValue, sweepValue } from "../../shared/pose.mjs";
+import { channelMeta, partWorlds, phaseOfValue, sweepValue } from "../../shared/pose.mjs";
 import { reviewWithin } from "../review-rows.js";
 import { refuseHeld, refuseValues } from "../sheet/sampler.js";
 import { describeVariant, variantParamsOf } from "../variants.js";
@@ -91,10 +91,8 @@ export function createSession({ start, deps, controller = new AbortController() 
   }
 
   // The joints and the channels as the agent set them.
-  const metaOf = (asset, ch) => ({ kind: asset.params[ch.name]?.kind,
-    domain: ch.domain || asset.params[ch.name]?.domain || null, mode: ch.mode || "" });
   const channelValues = (asset) => Object.fromEntries(asset.channels.filter((ch) => phases.has(ch.name))
-    .map((ch) => [ch.name, sweepValue(metaOf(asset, ch), phases.get(ch.name))]));
+    .map((ch) => [ch.name, sweepValue(channelMeta(asset, ch), phases.get(ch.name))]));
   function poseOf(asset) {
     const set = Object.fromEntries(Object.entries(dofs).filter(([id]) => asset.joints.some((j) => j.id === id)));
     if (!Object.keys(set).length) return [];
@@ -202,7 +200,7 @@ export function createSession({ start, deps, controller = new AbortController() 
       const { asset } = await compile();
       return {
         channels: (asset?.channels || []).map((ch) => ({ name: ch.name, playing: false, period: ch.period || 1.6,
-          phase: phases.get(ch.name) ?? phaseOfValue(metaOf(asset, ch), asset.params[ch.name]?.default ?? 0) })),
+          phase: phases.get(ch.name) ?? phaseOfValue(channelMeta(asset, ch), asset.params[ch.name]?.default ?? 0) })),
         joints: (asset?.joints || []).map((j) => ({ id: j.id, kind: j.kind, dof: dofs[j.id] ?? j.rest ?? 0 })),
       };
     },

@@ -45,6 +45,8 @@ animate raise once
 
 - **`period: 2` is the time of one round in seconds.** `rate: 2` is two rounds in one second. Give one of them.
 - With no time, a round takes 1.6 seconds, and the checker reminds you with `W-ANIM-PERIOD`.
+- **A `loop` starts again at its first value**, so a slide jumps back in each cycle. Write `pingpong`, or let the pattern repeat: a belt that moves by one pitch looks
+  endless.
 - **The name of the movement works too**: `animate a loop period: 2` plays `turn`, because its movement is named `a`.
   If a `param` or another joint has that name, that one plays, and `I-ANIM-NAME` says so:
 

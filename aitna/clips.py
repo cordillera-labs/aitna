@@ -41,6 +41,45 @@ def key(chan):
     return chan[0], chan[1].get("clip")
 
 
+def _step_at(line, s):
+    """The value of a line of a step at its second `s`. From its end on, the value there: a line
+    that repeats and has just run a whole cycle holds the end of that cycle."""
+    phase = min(max(s, 0.0), line["secs"]) / line["period"]
+    whole = abs(phase - round(phase)) < 1e-9
+    if line["mode"] == "loop" and whole and s >= line["secs"] - 1e-9:
+        return rigmath.sweep_value({**line, "mode": "once"}, 1.0)
+    return rigmath.sweep_value(line, float(round(phase)) if whole else phase)
+
+
+def lower_sequence(name, steps):
+    """The lines of the `sequence` `name`, one for each joint or param that its clips move
+    (operational semantics §9.3.3). Each is an ordinary `once` line, whose `ease` runs the steps, so each
+    reader of a line reads it as any other one. `steps` is `[(clip or None, lines)]`, and a line is an entry
+    of `evaluator.shape_animations` with its range and its mode stated. Rust twin: `anim.rs::lower_sequence`."""
+    rows, total = {}, 0.0
+    for clip, lines in steps:
+        once = [m.get("period") or rigmath.DEFAULT_PERIOD for m in lines if m["mode"] == "once"]
+        if not once:
+            continue                            # the checker refuses it
+        secs = max(once)
+        for m in lines:
+            rows.setdefault(m["name"], []).append(
+                {**m, "start": total, "secs": secs, "clip": clip, "period": m.get("period") or rigmath.DEFAULT_PERIOD})
+        total += secs
+
+    def row(channel, own):
+        ends = [v for m in own for v in m["domain"]]
+        lo, hi = min(ends), max(ends)
+
+        def ease(u):
+            t = u * total
+            m = next((m for m in reversed(own) if m["start"] <= t + 1e-9), own[0])
+            return (_step_at(m, t - m["start"]) - lo) / (hi - lo) if hi > lo else 0.0
+        return {"name": channel, "mode": "once", "domain": (lo, hi), "period": total, "ease": ease,
+                "clip": (name,), "steps": own}
+    return [row(c, own) for c, own in rows.items()]
+
+
 def _periods(metas):
     return rigmath.loop_timebase([m["period"] for m in metas if m.get("period")])
 
@@ -92,6 +131,11 @@ def cycles(meta, t, once):
     if not (t and p):
         return 1
     return t / p if once else max(1, round(t / p))
+
+
+def steps_of(lines):
+    """The steps of a show that move something: 1 for a clip. `lines` are those of `shows`."""
+    return max(1, len({s["start"] for line in lines for s in line[1].get("steps", ())}))
 
 
 def shows(chans):

@@ -22,6 +22,7 @@ from . import texdecode as _texdecode
 from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
+from . import rigmath as _rigmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -207,6 +208,9 @@ def _ran(places, ran) -> bool:
     return bool(places) and all(p in ran for p in places)
 
 
+_NEAR = 20      # lines between a comment and the row that it can mean; `suppress.rs::NEAR` is the twin
+
+
 def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
     """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
     holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
@@ -234,7 +238,11 @@ def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
                 continue
             else:
                 where = "in this file" if d.target is None else f"on line {d.target}"
-                why = f"there is no `{code}` {where}. Remove the code from the comment"
+                near = min((ln for c, ln in rows if c == code and d.target and ln and not sup.covers(code, ln)
+                            and abs(ln - d.target) <= _NEAR), key=lambda ln: (abs(ln - d.target), -ln), default=None)
+                fix = (f"The nearest one is on line {near}: put the comment there" if near
+                       else "Remove the code from the comment")
+                why = f"there is no `{code}` {where}. {fix}"
             out.append((d, f"this ignore matches nothing: {why}" if why else
                         f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
     return out
@@ -3268,6 +3276,8 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.SequenceStmt):
+            pass                                     # `check_clips`
         elif isinstance(st, A.RangesetStmt):
             self.check_rangeset(st)
         elif isinstance(st, A.JointStmt):
@@ -3731,14 +3741,25 @@ class Checker:
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
-            if not st.clip:
+            if not st.clip or " " in st.clip:       # a step with no name (`vocab.step_name`)
                 continue
             at = A.Name(*st.clip_at, id=st.clip)
             if st.clip in vocab.CLIP_NAMES:
                 self.err("E-NAME", vocab.clip_name_error(st.clip), at)
             if first.setdefault(st.clip, st.clip_at) != st.clip_at:
                 self.err("E-NAME", vocab.clip_again(st.clip), at)
-        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        sequences = [s for s in sd.body if isinstance(s, A.SequenceStmt)]
+        taken = set(first)
+        for s in sequences:
+            if s.name in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(s.name), s)
+            if s.name in taken:
+                self.err("E-NAME", vocab.sequence_again(s.name), s)
+            taken.add(s.name)
+        for s in sequences:
+            self._check_steps(sd, s, lines, {q.name for q in sequences})
+        inside = first or sequences
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if inside else []
         for st in lines:
             moved = self._moved_by(sd, st.name) if st.clip and outside else {}
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
@@ -3746,13 +3767,15 @@ class Checker:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
 
     def check_one_motion(self, sd: A.ShapeDef):
-        """E-ANIM for two lines of one clip, or outside the clips, that give one joint two motions.
-        Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        """E-ANIM for two lines of one clip, of one sequence, or outside the clips, that give one joint
+        two motions. Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        sequences = [s.steps for s in sd.body if isinstance(s, A.SequenceStmt)]
         rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
         for i, (st, moved) in enumerate(rows):
             for other, its in rows[:i]:
                 what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
-                if what is None or other.clip != st.clip:
+                if what is None or other.clip != st.clip and not any(
+                        other.clip in s and st.clip in s for s in sequences):
                     continue
                 params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
                 if params[0] != params[1]:
@@ -3762,6 +3785,61 @@ class Checker:
                 if all(params) and not st.clip and once[0] != once[1]:
                     self.err("E-ANIM", vocab.once_and_loop(st.name, other.name, what), st)
                     break
+
+    def _check_steps(self, sd: A.ShapeDef, seq: A.SequenceStmt, lines, sequences):
+        """Each step of a sequence is a clip that ends, and no joint jumps from one step to the next
+        one that moves it (W-ANIM-JUMP)."""
+        params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        held = {}                       # the channel: its value now, and the step that gave it
+        for k, (step, pos) in enumerate(zip(seq.steps, seq.steps_at), 1):
+            at = A.Name(*pos, id=step)
+            own = [s for s in lines if s.clip == step]
+            if not own:
+                clips = list(dict.fromkeys(s.clip for s in lines if s.clip and " " not in s.clip))
+                nested = step in sequences
+                self.err("E-ANIM" if nested else "E-NAME", vocab.sequence_in_sequence(step) if nested
+                         else vocab.no_clip(step, clips), at)
+                continue
+            if all(self._effective_anim_mode(sd, s) != "once" for s in own):
+                self.err("E-ANIM", vocab.step_without_end(step), at)
+                continue
+            times = [s for s in own if self._effective_anim_mode(sd, s) == "once"]
+            ends = [self._cycle_of(s) for s in times]
+            last = None if None in ends else max(ends)
+            for s in own:
+                name = self._channel(sd, s.name, params, joints)
+                start, end = self._line_ends(sd, s, last)
+                now = held.get(name)
+                if now is not None and None not in (now[0], start) and abs(now[0] - start) > 1e-6:
+                    self.err("W-ANIM-JUMP", vocab.sequence_jump(seq.name, name, now[1], now[0], k, start), at)
+                held[name] = (end, k)
+
+    def _cycle_of(self, st: A.AnimateStmt):
+        """The seconds of one cycle of a line in a clip that plays one time, or None: not constant."""
+        if st.period is not None:
+            return self._const(st.period)
+        if st.rate is not None:
+            r = self._const(st.rate)
+            return 1.0 / r if r else None
+        return _rigmath.DEFAULT_PERIOD
+
+    def _line_ends(self, sd: A.ShapeDef, st: A.AnimateStmt, last):
+        """`(first, last)` value of a line in a clip of `last` seconds. A value that is not constant is
+        None, and so are both for an `ease:` that can start or end between the two."""
+        e = st.ease
+        if not (e is None or isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)
+                and e.name in ("in", "out", "inOut")):
+            return None, None
+        dom = self._range_bounds(st.domain) if st.domain is not None else self._channel_domain(st.name)
+        lo, hi = dom if dom is not None else (None, None)
+        mode, cycle = self._effective_anim_mode(sd, st), self._cycle_of(st)
+        if mode == "once":
+            return lo, hi
+        laps = last / cycle if last and cycle else None
+        if laps is None or abs(laps - round(laps)) > 1e-9:
+            return lo, None
+        return lo, lo if mode == "pingpong" else hi
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
@@ -5184,6 +5262,9 @@ class Checker:
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:       # 90°, 0.25◌
+            x = self._const(n.operand)
+            return None if x is None else x * (_math.pi / 180 if n.op == "°" else 2 * _math.pi)
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             a, b = self._const(n.left), self._const(n.right)
             if a is None or b is None:

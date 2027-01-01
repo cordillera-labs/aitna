@@ -8900,6 +8900,29 @@ parts that move. One compile could give those poses at all keys too, because eac
 - **The place of a part with no joint.** The bake took the corner for a curve and multiplied the keys of each track: `hexapod` with one
   such part had 385 keys and not 97. Now a corner gets one key of its own. See DECISIONS, "A corner of a part is one key".
 
+## AF-489 — the roller cages of `planetary_gearbox` do not close the loop
+
+**Kind:** a small jump in a showcase model · found with the count of loops that end in another pose (2026-12-31)
+
+**STATUS — FIXED on `fix/gearbox-rollers`, approved by the user (2026-12-31).** The planet takes `ring_teeth`, and the pace of the rollers is the
+nearest whole number of places. All 25 choices of the counts close exactly in both kernels. The speed is at most 1.8 % away from a roller that does
+not slip (3 planets with 25 teeth), and the review finds no new contact.
+
+The clip of 24 s repeats. The gears land on whole teeth, and nobody sees the repeat. The 17 rollers of each planet land 0.08 of a roller pitch
+away from their first place: **2.3 mm** at the default counts. `joint cage` turns by `-turn * 5 / 12`.
+
+**What closes it.** Against the carrier, the cage turns by `turn * (1 - r)`, and a planet makes `T = ring_teeth / teeth` turns in one loop
+(2.714 at the default). The loop closes where `17 * T * (1 - r)` is a whole number.
+
+| `r` | gap at the default | |
+|---|---|---|
+| `5 / 12` = 0.41667 | 2.3 mm | today |
+| `0.415` | 0.17 mm | the ratio of a roller that does not slip: the radius of the pin is `0.83 * race` and that of the bore is `1.17 * race`, so `r = 0.83 / 2` |
+| `1 - 27 * 21 / (17 * 57)` = 0.41486 | 0 | it is exact for 4 planets with 21 teeth alone |
+
+At the other counts that the model offers, each fixed ratio leaves a gap of up to 18 mm. For all of them, round the number of roller pitches:
+`1 - r = floor(0.585 * 17 * T + 0.5) / (17 * T)`. The `planet` then needs `T` as a param.
+
 ## AF-483 — the paint on the round wall of a turned part goes to the caps
 
 **Kind:** wrong output with no message · both kernels · found with the probe of a worn mark (2026-12-31)

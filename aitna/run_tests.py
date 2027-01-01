@@ -7282,6 +7282,19 @@ rig = shape {
   }
 }
 """)
+NEG["E-ANIM a param and its joint, in two steps of one sequence (AF-496)"] = ("E-ANIM", """
+two = shape {
+  param a: ratio in 0..1 = 0
+  part base = cube(0.2)
+  part tip = cube(0.2) |> move((0.6, 0, 0))
+  joint reach = slide tip to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = a
+  sequence run = [
+    { animate a once period: 1 },
+    { animate reach once period: 1 },
+  ]
+}
+""")
+
 NEG["E-ANIM one joint in `loop` and in `once` (AF-496)"] = ("E-ANIM", """
 rig = shape {
   param q: ratio in 0..1 = 0
