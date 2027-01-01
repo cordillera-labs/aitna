@@ -493,12 +493,6 @@ for _m in ("closed", "euler"):
         "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
         "open at this angle, and euler 3. With the triangle turned by 7° its mesh is closed. The "
         "port's mesh is closed, and volume, aabb and probe_dist agree")
-# desk_fan (2027-01-01): see TECH_DEBT, "Blender leaves the blades of `desk_fan` open".
-for _m in ("closed", "volume"):
-    KNOWN_DIVERGENCES[('aitna/eval/programs/desk_fan.aitna', 'head__blades', _m)] = (
-        "golden wrong by construction: three blades overlap at one axis, and since AF-491 the reference "
-        "keeps the seams between their flat faces, so its clean-up leaves the mesh open. The port's mesh is "
-        "closed, with the volume 3.6246e-05 that the reference had before")
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
 _SLIVER = {
