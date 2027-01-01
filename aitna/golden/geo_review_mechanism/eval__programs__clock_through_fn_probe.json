@@ -1,0 +1,21 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "field__0__mirror_plate",
+    "field__0__post",
+    "field__0__yoke",
+    "field__1__mirror_plate",
+    "field__1__post",
+    "field__1__yoke",
+    "field__2__mirror_plate",
+    "field__2__post",
+    "field__2__yoke"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/clock_through_fn_probe.aitna",
+  "shape": "clock_through_fn_probe",
+  "tier": "mechanism"
+}

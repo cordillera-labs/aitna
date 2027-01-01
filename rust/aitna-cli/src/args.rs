@@ -23,6 +23,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
     match command {
         "parse" | "module-info" | "materials" | "anim" | "dump" => &[JSON],
         "compile" | "realize" => &[JSON, ("--params", Value)],
+        "measure" => &[JSON, ("--part", Value), ("--params", Value)],
         "check" => &[JSON, ("--styles", MaybeValue)],
         "ir" => &[("--check", Nothing)],
         "textures" => &[JSON, ("--tree", Value)],

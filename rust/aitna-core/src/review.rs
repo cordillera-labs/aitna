@@ -82,7 +82,7 @@ use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::geo::Piece;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
-use crate::realize::{rest_part_worlds, Mesh};
+use crate::realize::Mesh;
 use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
@@ -390,31 +390,7 @@ fn obj_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
-/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
-pub(crate) fn rest_worlds(ir: &AssetIR) -> HashMap<String, crate::mat4::Mat4> {
-    use crate::rigmath::{Joint, JointKind};
-
-    let joints: Vec<Joint> = ir
-        .joints
-        .iter()
-        .map(|j| Joint {
-            id: j.id.clone(),
-            kind: JointKind::from(j.kind.as_str()),
-            pivot: vec3_or_zero(&j.pivot),
-            axis: vec3_or_zero(&j.axis),
-            path_pieces: j.path_pieces.clone(),
-            rail_turn: j.rail_turn,
-            parent: j.parent.clone(),
-            rest: j.rest,
-        })
-        .collect();
-    let owner: HashMap<String, String> = ir
-        .parts
-        .iter()
-        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
-        .collect();
-    rest_part_worlds(&joints, &owner)
-}
+pub(crate) use crate::realize::{rest_worlds, vec3_or_zero};
 
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
@@ -551,14 +527,6 @@ fn has_no_object(geo: &serde_json::Value) -> bool {
         Some("Op" | "Smin" | "Bridge") => has_no_object(&geo["a"]) && has_no_object(&geo["b"]),
         _ => false,
     }
-}
-
-fn vec3_or_zero(v: &[f64]) -> Vec3 {
-    [
-        v.first().copied().unwrap_or(0.0),
-        v.get(1).copied().unwrap_or(0.0),
-        v.get(2).copied().unwrap_or(0.0),
-    ]
 }
 
 // ------------------------------------------------------------- SELF-CROSS --

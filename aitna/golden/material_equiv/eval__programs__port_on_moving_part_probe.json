@@ -1,0 +1,208 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/port_on_moving_part_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "cap": {
+      "slots": [
+        {
+          "area": 0.0188024907,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0188024907
+    },
+    "floor_plate": {
+      "slots": [
+        {
+          "area": 0.772000013,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.772000013
+    },
+    "more_rams__0__piston": {
+      "slots": [
+        {
+          "area": 0.0355741842,
+          "area_fraction": 1.0,
+          "name": "RodAmber.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.550000012,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0355741842
+    },
+    "more_rams__0__sleeve": {
+      "slots": [
+        {
+          "area": 0.0685047921,
+          "area_fraction": 1.0,
+          "name": "RamSteel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.629999995,
+              0.680000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0685047921
+    },
+    "more_rams__1__piston": {
+      "slots": [
+        {
+          "area": 0.0355741871,
+          "area_fraction": 1.0,
+          "name": "RodAmber.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.550000012,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0355741871
+    },
+    "more_rams__1__sleeve": {
+      "slots": [
+        {
+          "area": 0.068504792,
+          "area_fraction": 1.0,
+          "name": "RamSteel.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.629999995,
+              0.680000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.068504792
+    },
+    "ram__piston": {
+      "slots": [
+        {
+          "area": 0.0355741856,
+          "area_fraction": 1.0,
+          "name": "RodAmber",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.550000012,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0355741856
+    },
+    "ram__sleeve": {
+      "slots": [
+        {
+          "area": 0.0685047921,
+          "area_fraction": 1.0,
+          "name": "RamSteel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.629999995,
+              0.680000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0685047921
+    }
+  },
+  "shape": "port_on_moving_part_probe"
+}

@@ -1457,6 +1457,24 @@ fn a_texel_length_sets_the_raster_from_the_size_of_the_part() {
     );
     assert!(atlas(&plain)["loss"].as_f64() <= budget(&plain)["loss_limit"].as_f64());
     assert!(!err.contains("W-TEX-DENSITY"), "{err}");
+    // Two equal materials share one raster. Each one has the loss of it, and no warning.
+    let two = text.replace("let steel:", "let iron: Material = STEEL\n let steel:");
+    let steel = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("let steel: Material = "));
+    let two = two.replace("STEEL", steel.unwrap()).replacen(
+        "finish body with: steel",
+        "part copy = cube((0.4, 0.3, 0.01)) |> move((1, 0, 0))
+           finish body with: steel
+           finish copy with: iron",
+        1,
+    );
+    std::fs::write(&source, two).unwrap();
+    let (ok, copies, err) = export(&[]);
+    assert!(ok && !err.contains("W-TEX-DENSITY"), "{err}");
+    let rows = copies["texture_bake"]["atlases"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{copies}");
+    assert!(rows.iter().all(|r| r["loss"].is_number()), "{copies}");
     // A noise with contrast on 12 plates: no raster holds it, and the export says it.
     let plates: String = (0..12)
         .map(|i| {
