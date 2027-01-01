@@ -1,0 +1,33 @@
+let rust_tone: Texture = mix((0.24, 0.07, 0.02), (0.07, 0.025, 0.012), mask: pattern(noise, pitch: 0.08))
+let rust_patch: Texture = smoothstep(pattern(noise, pitch: 0.5), 0.5, 0.56)
+let rusty_steel: Material = material(
+  base_colour: mix((0.56, 0.57, 0.58), rust_tone, mask: rust_patch),
+  metallic: 1 - rust_patch,
+  roughness: 0.3 + 0.5 * rust_patch,
+  density: 7850)
+
+barge_hull = shape {
+  let hull_depth: Distance = 0.8
+  let beam: Distance = 1.8
+  let middle_half: Distance = 1.8
+  let bow_length: Distance = 1.2
+  let stern_length: Distance = 1.2
+  let wall: Distance = 0.06
+
+  let middle_box: Solid = cube((2 * middle_half, beam, hull_depth)) |> move((0, 0, hull_depth / 2))
+  let bow_solid: Solid = loft([
+    quad(hull_depth, beam),
+    quad(0.7, 1.7) |> move((0, 0, 0.6)),
+    quad(0.3, 0.3) |> move((0, 0, bow_length))
+  ]) |> roty(0.25◌) |> move((middle_half, 0, hull_depth / 2))
+  let stern_solid: Solid = loft([
+    quad(hull_depth, beam),
+    quad(0.75, 1.7) |> move((0, 0, 0.6)),
+    quad(hull_depth, 1.5) |> move((0, 0, stern_length))
+  ]) |> roty(-0.25◌) |> move((-middle_half, 0, hull_depth / 2))
+  let hull_outer: Solid = weld(group([middle_box, bow_solid, stern_solid]))
+  let hollow: Solid = hull_outer |> shell(wall)
+
+  part hull = hollow ∖ box((-4, -2, hull_depth - wall), (4, 2, 2))
+  finish hull with: rusty_steel
+}

@@ -46,6 +46,7 @@
 //!
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
+use crate::bend;
 use crate::detail;
 use crate::geo::{attach_curves, geo_kind, points, Curve, Geo, Piece};
 use crate::loft;
@@ -662,7 +663,7 @@ fn bm_sweep(
     prof: Option<&Geo>,
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
-    (up, start): (Option<Vec3>, Option<Vec3>),
+    (up, ends): (Option<Vec3>, frame_law::Ends),
     check: bool,
 ) -> Result<Mesh, String> {
     if rail.len() < 2 {
@@ -676,7 +677,7 @@ fn bm_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let mut m = Mesh::new();
     // a closed rail repeats its first frame, which no ring needs
-    let frames = &frame_law::rail_frames(rail, start, up)[..pts.len()];
+    let frames = &frame_law::rail_frames(rail, ends, up)[..pts.len()];
     let rings: Vec<Vec<u32>> = frames
         .iter()
         .map(|(p, u, v)| {
@@ -761,7 +762,7 @@ fn law_sweep(
     rail: &[Vec3],
     rail_sides: &[(Vec3, Vec3)],
     law: &[sweep_law::Row],
-    (up, start): (Option<Vec3>, Option<Vec3>),
+    (up, ends): (Option<Vec3>, frame_law::Ends),
 ) -> Result<Mesh, String> {
     let closed = closed_loop(rail);
     let fr = sweep_law::fractions(rail);
@@ -769,7 +770,7 @@ fn law_sweep(
     let (verts2d, loops, caps, sides) = profile_section(prof)?;
     let ((verts2d, loops, sides), cuts) = sweep_law::refine(&rows, (verts2d, loops, sides));
     let caps = sweep_law::cut_caps(caps, &cuts);
-    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, start, up));
+    let poses = sweep_law::poses(&rows, &fr, &frame_law::rail_frames(rail, ends, up));
     let rings: Vec<Vec<Vec3>> =
         rows.iter().zip(&poses).map(|((r, _), f)| sweep_law::ring(r, f, &verts2d)).collect();
     let to = closed.then(|| sweep_law::closing(&rows, &verts2d, &loops)).transpose()?;
@@ -848,6 +849,42 @@ fn law_sweep(
         m.recalc_normals(); // a ribbon keeps the front of its construction
     }
     Ok(m)
+}
+
+/// Do two parts of a bent solid that are more than one step apart cross?
+pub(crate) fn bend_crosses(b: &bend::Bent) -> bool {
+    let m = Mesh { pos: b.pos.clone(), tris: b.tris.clone(), ..Mesh::new() };
+    let deep = 1e-6 * shade::scale_of(&m.pos);
+    crate::csg::parts_cross(&m, &|i, j| b.step[i].abs_diff(b.step[j]) > 1, deep)
+}
+
+/// The mesh `m` bent along `rail` (`realize.py::_bent`).
+fn bent(m: &Mesh, rail: &bend::Rail, at: f64) -> Result<Mesh, String> {
+    let b = bend::bend(&m.pos, &m.tris, &shade::corner_normals(m), rail, at)?;
+    if bend_crosses(&b) {
+        return Err("E-ARG: the path of this `bend` comes back to itself, and two parts of the solid cross \
+                    there. Move the path apart, or make the solid thinner"
+            .into());
+    }
+    let mut out = Mesh { pos: b.pos, tris: b.tris, ..Mesh::new() };
+    if !m.prov.is_empty() {
+        out.prov = b.from.iter().map(|&i| m.prov_of(i as usize)).collect();
+    }
+    // the texture space is that of the straight solid
+    let maps: Vec<Mat4> = out
+        .tris
+        .iter()
+        .zip(&b.from)
+        .map(|(t, &i)| {
+            let back = bend::affine(t.map(|v| out.pos[v as usize]), t.map(|v| b.straight[v as usize]));
+            m.tex_of(i as usize).matmul(&back)
+        })
+        .collect();
+    out.set_tex_maps(&maps);
+    for (t, n) in out.tris.iter().zip(&b.normals) {
+        out.field.push(t.map(|v| out.pos[v as usize]), *n);
+    }
+    Ok(out)
 }
 
 /// Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps
@@ -2607,7 +2644,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Sweep { profile, rail, law, up, start } => {
+        Geo::Sweep { profile, rail, law, up, start, end } => {
             // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
             // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
             // `edges_paths` already bakes `mat` into world coordinates, so the
@@ -2620,8 +2657,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     if pts.len() < 2 {
                         continue;
                     }
-                    let ends = edge_sides(&pts);
-                    let piece = bm_sweep(profile.as_deref(), &pts, &ends, (None, ends.first().map(|s| s.0)), false)?;
+                    let piece = bm_sweep(profile.as_deref(), &pts, &edge_sides(&pts), (None, [None; 2]), false)?;
                     acc.extend(&piece);
                 }
                 return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
@@ -2643,9 +2679,9 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 None => Default::default(),
             };
             let mut m = if law.is_empty() {
-                bm_sweep(profile.as_deref(), &rail_pts, &sides, (*up, *start), true)?
+                bm_sweep(profile.as_deref(), &rail_pts, &sides, (*up, [*start, *end]), true)?
             } else {
-                law_sweep(profile.as_deref(), &rail_pts, &sides, law, (*up, *start))?
+                law_sweep(profile.as_deref(), &rail_pts, &sides, law, (*up, [*start, *end]))?
             };
             m.transform(mat);
             Ok(Some(m))
@@ -2808,6 +2844,14 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             };
             // `_shell` takes `abs(t)`: a wall has no direction to be negative in.
             Ok(c.map(|m| solidify(&m, thickness.abs(), true)))
+        }
+
+        Geo::Bend { child, at, .. } => {
+            let Some(child) = child.as_deref() else { return Ok(None) };
+            let Some(m) = detail::aside(|| realize_in(child, &Mat4::IDENT))? else { return Ok(None) };
+            let mut out = bent(&m, &bend::Rail::of(g)?, *at)?;
+            out.transform(mat);
+            Ok(Some(out))
         }
 
         Geo::Offset { child, distance } => {
@@ -3880,7 +3924,7 @@ mod tests {
 
     /// `bm_sweep` along the polyline `rail`.
     fn swept(prof: Option<&Geo>, rail: &[Vec3], check: bool) -> Result<Mesh, String> {
-        bm_sweep(prof, rail, &shade::path_sides(&[], rail), (None, None), check)
+        bm_sweep(prof, rail, &shade::path_sides(&[], rail), (None, [None; 2]), check)
     }
 
     /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in
@@ -3910,6 +3954,52 @@ mod tests {
 
         // An `Edges` rail takes the same tight bend and is EXEMPT by construction.
         assert!(swept(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
+    }
+
+    /// The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-513). The
+    /// tolerance for it stands only while the mesh is watertight, which the operand gate proves:
+    /// rounded to f32, each edge has its opposite.
+    #[test]
+    fn a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight() {
+        let rails: [&[[f64; 2]]; 5] = [
+            &[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.5]],
+            &[[0.0, 0.0], [0.71, 0.0], [0.33, 0.47]],
+            &[[0.0, 0.0], [0.9, 0.0], [0.9, 0.4], [0.0, 0.4]],
+            &[[0.0, 0.0], [0.37, 0.0], [0.0, 0.94]],
+        ];
+        for rail in rails {
+            each_closed_rail(rail, |pts| {
+                for r in [0.0001, 0.002] {
+                    let tube = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_or_else(|e| panic!("{pts:?}, {r}: {e}"));
+                    assert!(crate::csg::operand_passes_gate(&tube), "{pts:?}, {r}: the tube is open");
+                }
+            });
+        }
+    }
+
+    /// The tolerance does not let a real fold through. At the inward corner of this rail the walls
+    /// cross to 3 % of the radius, at each radius, and the sweep refuses them.
+    #[test]
+    fn a_thin_tube_that_crosses_itself_at_an_inward_corner_is_refused() {
+        each_closed_rail(&[[0.0, 0.0], [0.83, 0.0], [0.83, 0.56], [0.4, 0.3]], |pts| {
+            for r in [0.0001, 0.002, 0.01] {
+                let err = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_err();
+                assert!(err.contains("folds through itself"), "{pts:?}, {r}: {err}");
+            }
+        });
+    }
+
+    /// Call `f` with the closed rail through `corners`, in four planes and from each start corner.
+    fn each_closed_rail(corners: &[[f64; 2]], f: impl Fn(&[Vec3])) {
+        let planes: [fn([f64; 2]) -> Vec3; 4] =
+            [|p| [p[0], p[1], 0.0], |p| [0.0, p[0], p[1]], |p| [p[0], 0.0, p[1]], |p| [p[0], p[1], 0.5 * p[0]]];
+        for plane in planes {
+            for start in 0..corners.len() {
+                let pts: Vec<Vec3> = (0..=corners.len()).map(|i| plane(corners[(start + i) % corners.len()])).collect();
+                f(&pts);
+            }
+        }
     }
 
     #[test]
@@ -4399,6 +4489,26 @@ mod tests {
     /// `M·P·N·Q·q` with `P` and `Q` marked: every vertex reads
     /// `p_tex = M·N·q`. The modelling matrices stay, inside and outside the
     /// placements, and both placements drop out.
+    #[test]
+    fn a_copy_of_a_mesh_with_a_map_for_each_triangle_keeps_each_map() {
+        let n = 3 * crate::mesh::TEX_SHORT;
+        let mut one = Mesh { pos: vec![[0.0; 3]; 3], tris: vec![[0, 1, 2]; n], ..Mesh::default() };
+        let maps: Vec<Mat4> = (1..=n).map(|i| Mat4::translate([i as f64, 0.0, 0.0])).collect();
+        one.set_tex_maps(&maps);
+        let mut all = Mesh::default();
+        for _ in 0..3 {
+            all.extend(&one);
+        }
+        assert!((0..3 * n).all(|i| all.tex_of(i) == maps[i % n]));
+        assert!(all.tex_maps.len() == n + 1, "no map stands in the table two times");
+        // a placement moves each map, and the next copy is found at its new place
+        all.compose_tex(&maps[0]);
+        let before = all.tex_maps.len();
+        let moved = all.clone();
+        all.extend(&moved);
+        assert!(all.tex_maps.len() == before && (0..6 * n).all(|i| all.tex_of(i) == moved.tex_of(i % (3 * n))));
+    }
+
     #[test]
     fn nested_placements_drop_out_of_the_texture_space() {
         let m = Mat4::rot('z', 0.3).matmul(&Mat4::scale([2.0, 1.0, 1.0]));

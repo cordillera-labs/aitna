@@ -85,6 +85,12 @@ export const LANGUAGE_PAGES = [
   "also": "constraint, validation, assert, rule, relation, inequality, valid range, guard"
  },
  {
+  "name": "controls/loadouts",
+  "title": "Settings that go together",
+  "summary": "A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.",
+  "also": "preset, variant, configuration, config, profile, style set, product variant, skin, saved settings"
+ },
+ {
   "name": "controls/maths",
   "title": "Numbers and angles",
   "summary": "The arithmetic, the functions of a number, and angles in degrees or radians.",
@@ -125,6 +131,12 @@ export const LANGUAGE_PAGES = [
   "title": "Advice: shorter and clearer programs",
   "summary": "The messages that are no errors. They show a shorter way, or a style.",
   "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
+ },
+ {
+  "name": "errors/grain-across",
+  "title": "The grain runs across a board",
+  "summary": "What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.",
+  "also": "wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
  },
  {
   "name": "errors/ignore",
@@ -343,6 +355,12 @@ export const LANGUAGE_PAGES = [
   "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
+  "name": "motion/instance-joints",
+  "title": "Move a joint of a ready-made part",
+  "summary": "Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.",
+  "also": "instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace"
+ },
+ {
   "name": "motion/joint-on-a-joint",
   "title": "An arm: a joint on a joint",
   "summary": "A joint `on` another one rides it, so a chain of parts moves as one arm.",
@@ -461,6 +479,12 @@ export const LANGUAGE_PAGES = [
   "title": "Scatter",
   "summary": "Spread parts over a face at random, the same way each time.",
   "also": "scatter, random, greeble, particles, instances on faces, distribute points, foliage, grass, rocks, debris, noise placement"
+ },
+ {
+  "name": "shapes/bend",
+  "title": "Bend a solid",
+  "summary": "Bend a straight solid along a path: a chair bow, a glulam beam, a bent rod. The grain of the wood bends with it.",
+  "also": "bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend"
  },
  {
   "name": "shapes/cut-with-a-plane",

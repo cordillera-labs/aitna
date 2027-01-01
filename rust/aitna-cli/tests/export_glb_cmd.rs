@@ -2252,3 +2252,54 @@ fn a_motion_that_a_glb_cannot_show_stops_the_export() {
         "weights"
     );
 }
+
+/// `--loadout all` writes one file for each loadout and one with the defaults, and the file names its loadout.
+#[test]
+fn a_loadout_has_a_file_of_its_own() {
+    let dir = std::env::temp_dir().join(format!("aitna-cli-{}-loadouts", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("post.aitna");
+    std::fs::copy(asset("loadout_probe.aitna"), &source).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_aitna"))
+            .args(["export", "glb"])
+            .arg(&source)
+            .args(args)
+            .output()
+            .expect("launch aitna");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    let named = |name: &str| -> serde_json::Value {
+        let glb = std::fs::read(dir.join(name)).unwrap();
+        let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+        doc["asset"]["extras"]["aitna_loadout"].clone()
+    };
+    assert_eq!(run(&["--loadout", "all"]).0, Some(0));
+    for name in ["garden", "street", "stub"] {
+        assert_eq!(named(&format!("post.{name}.glb")), name);
+    }
+    assert!(named("post.default.glb").is_null());
+    // `--params` goes on top, and the model is then no loadout
+    let given = dir.join("own.glb");
+    let own = [
+        "--loadout",
+        "stub",
+        "--params",
+        r#"{"steps": 3}"#,
+        "-o",
+        given.to_str().unwrap(),
+    ];
+    assert_eq!(run(&own).0, Some(0));
+    assert!(named("own.glb").is_null());
+    let (code, why) = run(&["--loadout", "gardn"]);
+    assert_eq!(code, Some(2));
+    assert!(
+        why.contains("no loadout `gardn`; did you mean `garden`?"),
+        "{why}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

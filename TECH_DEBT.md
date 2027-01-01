@@ -2109,7 +2109,7 @@ not map onto itself: the copies have no identical faces, but their caps share
 one exact plane and overlap. The cross-part half also misses a flush decal in
 the reference, because the reference applies each transform in float32
 arithmetic, which puts two denotations of one plane one ulp apart (RESEARCH,
-"`W-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
+"`W-ZFIGHT` reads a MESH…", item 5). The decal is repaired (#13), and `test_geo.py` lists the four radial seeds as known. The diagnosis and the design
 are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
 
 Until then, treat a `W-ZFIGHT` that appears or disappears under a realizer
@@ -3184,6 +3184,16 @@ has a volume at the pose of each new clash, and the search loses no pair. A revi
 
 `seek` keeps such a param at rest, because each value is a new mesh. The 64 samples move it, over 16 values. A program with more drivers than
 `tape::MAX_PARAMS`, or with a DOF that the tape cannot follow, has no search. **Exit:** a search at each of the 16 models.
+
+## The grain on a LARGE wall of a cut after a `bend` is straight (2026-12-31)
+
+`(board |> bend(along: bow)) ∖ notch` has the right form. Each flat face of its walls takes ONE texture map of the bent
+board (AF-487), and a bent board has one map for each triangle. So the face reads the grain of one place. The error across
+the grain is 4 mm on a notch of 60 mm at a radius of 200 mm, and 386 mm on a bow with its top planed off: the lines run
+across the wood there. A cut BEFORE the bend is right at each size.
+
+**Exit:** step 2 of `agent-plans/2026-12-31-grain-that-follows-a-bend.md` §15: an entry of `Mesh::tex_maps` is a list of steps,
+and the walls are cut along the steps of the path.
 
 ## A relief over a corner of a body has cells that do not end at the corner (2026-12-30, changed 2027-01-01)
 

@@ -35,6 +35,7 @@ from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import ast as A                           # noqa: E402
 from aitna.checker import unsuppressed, unused_rows               # noqa: E402
 from aitna import clips as CL                           # noqa: E402
+from aitna import grain as GR                           # noqa: E402
 from aitna import picks as PK                           # noqa: E402
 from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
@@ -3105,10 +3106,8 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None, every_clip=F
     # desugared auto-loop) rides in stamped on its assembly joint row — an
     # instanced clock hand keeps sweeping when its host shape is the build
     # target. Coupled joints never carry a stamp (the parent driver owns them).
-    seen = {n for n, _ in chans}
     chans += [(a["name"], {**a, "declared": True})
-              for a in E.assembly_animations(sd, {}, nodes, base_dir)
-              if a["name"] not in seen]
+              for a in E.instance_animations(sd, anims, nodes, base_dir)]
     # a param that the shape of an instance animates (`E.assembly_clocks`)
     clocks = E.clock_channels(sd, nodes, base_dir)
     chans += list({CL.key(c): (c[0], c[1]) for b in clocks for c in b}.values())
@@ -3546,7 +3545,7 @@ def main():
     if GEO_TIERS.get(o["geo"], 1) >= 2:    # it rebuilds the scene, so it runs first
         for a in unsuppressed(detach_advisories(sd, nodes), src):
             print(f"{a['code']}: {a['msg']}")
-    if GEO_TIERS.get(o["geo"], 1) and PK.has_picks([sd]):    # it rebuilds the scene too
+    if GEO_TIERS.get(o["geo"], 1) and (PK.has_picks([sd]) or any(isinstance(s, A.LoadoutStmt) for s in sd.body)):    # it rebuilds the scene too
         clear_scene()
         objs, _ = build(nodes, {})
         for a in option_advisories(src, o["geo"], sd.name, geo_review(sd, src, objs, o["geo"])):
@@ -3712,19 +3711,22 @@ def option_advisories(src, mode, name, base):
     `name` (`param handle: Solid in <knob, lever> = knob`), one pick at a time: the count of
     the builds is the sum of the options and not their product. A row of `base`, the review of
     the build itself, is not repeated. An option that changes materials alone adds nothing,
-    so it is not built (`_form`). The Rust twin is `review/options.rs`.
+    so it is not built (`_form`). It reviews each `loadout` too. The Rust twin is `review/options.rs`.
 
     IT CLEARS THE SCENE AND BUILDS THE MODEL FOR EACH OPTION."""
     global PROGRAM
     kept, raw, out = PROGRAM, parse(src), []
     told = {(a["code"], tuple(a["parts"]), a["msg"]) for a in base}
     try:
-        others = PK.other_options(raw, name)
+        others = [(f"`{p}` = `{o}`", {p: o}) for p, o in PK.other_options(raw, name)]
+        nodes = PK.prepare(raw, BASE_DIR, name, {})[0]
+        entry = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == name)
+        others += [(f"the loadout `{w['name']}`", w["values"]) for w in E.shape_loadouts(entry, nodes, BASE_DIR)]
         form = _form(raw, name, {}) if others else None
-        for param, option in others:
-            if form is not None and _form(raw, name, {param: option}) == form:
+        for said, values in others:
+            if form is not None and _form(raw, name, values) == form:
                 continue
-            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, {param: option})
+            PROGRAM, numbers = PK.prepare(raw, BASE_DIR, name, values)
             sd = next(n for n in PROGRAM if isinstance(n, A.ShapeDef) and n.name == name)
             clear_scene()
             objs, _ = build(PROGRAM, numbers)
@@ -3732,10 +3734,31 @@ def option_advisories(src, mode, name, base):
                     for _s, p, e in dict.fromkeys(E.EVAL_SKIPS)]
             for a in rows + geo_review(sd, src, objs, mode):
                 if (a["code"], tuple(a["parts"]), a["msg"]) not in told:
-                    out.append({**a, "msg": f"with `{param}` = `{option}`: {a['msg']}"})
+                    out.append({**a, "msg": f"with {said}: {a['msg']}"})
     finally:
         PROGRAM = kept
     return out
+
+
+def grain_advisories(objs, graph, src):
+    """W-GRAIN-ACROSS — the lines of a wood run across a long piece (`aitna/grain.py`). It reads the
+    texture space `aitna_tex` of each mesh, before a joint poses it. The pieces of a `fracture` come from
+    one block, so the lines go through all of them."""
+    broken = {n.replace("::", "__") for n, geo in graph.assembly_parts
+              if any(isinstance(g, G.Fracture) for g in G.walk(geo))}
+    wood = GR.woods(graph.assembly_finishes, [o.name for o in objs if o.name not in broken])
+    found = []
+    for o in objs:
+        if o.name not in wood or not getattr(o.data, "polygons", None):
+            continue
+        me = o.data
+        me.calc_loop_triangles()
+        tris = [tuple(t.vertices) for t in me.loop_triangles]
+        pos = [tuple(v.co) for v in me.vertices]
+        a = me.attributes.get(R.TEX_ATTR)
+        at = [tuple(d.vector) for d in a.data] if a is not None else pos
+        found.append((o.name, GR.measure(pos, tris, [tuple(at[i] for i in t) for t in tris], wood[o.name][1])))
+    return GR.advisories(found, wood, src)
 
 
 def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
@@ -3747,7 +3770,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                    W-LOFT-CROSS (a loft that passes through itself) +
                    W-CUT-WIDE (a bevel that goes through a hole) +
                    W-CUT-NARROW (a cut that is built narrower than written) +
-                   W-CUT-MISS (an edge that a selective cut did not find).
+                   W-CUT-MISS (an edge that a selective cut did not find) +
+                   W-GRAIN-ACROSS (a long wood with its lines across).
        animation — "a plausible animated model" (legacy alias: intensive):
                    I-CARRY on EVERY joint + W-ZFIGHT + I-HIDDEN + W-OVERLAP
                    (volume interpenetration at rest, pairs named) + I-SEAM
@@ -3804,6 +3828,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.cut_wide_advisories())                     # all tiers — W-CUT-WIDE
     keep(R.cut_narrow_advisories())                   # all tiers — W-CUT-NARROW
     keep(R.cut_miss_advisories())                     # all tiers — W-CUT-MISS
+    keep(grain_advisories(objs, graph, src))  # all tiers — W-GRAIN-ACROSS
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # W-FLOAT (+I-LOOSE)
                              analysis=analysis))
     if tier == 1:
@@ -5081,12 +5106,9 @@ def _declared_channels(sd):
     """Every `animate` channel of the assembly, `(name, meta)`: the entry shape's
     own lines, then the lines of instanced sub-shapes. No type heuristic."""
     params = E.shape_params(sd, PROGRAM, BASE_DIR)
-    out = [(a["name"], {**params.get(a["name"], {}), **a})
-           for a in E.shape_animations(sd, PROGRAM, BASE_DIR)]
-    seen = {n for n, _ in out}
-    out += [(a["name"], a)
-            for a in E.assembly_animations(sd, {}, PROGRAM, BASE_DIR)
-            if a["name"] not in seen]
+    own = E.shape_animations(sd, PROGRAM, BASE_DIR)
+    out = [(a["name"], {**params.get(a["name"], {}), **a}) for a in own]
+    out += [(a["name"], a) for a in E.instance_animations(sd, own, PROGRAM, BASE_DIR)]
     return out + [(c["name"], c) for c in E.assembly_clocks(sd, PROGRAM, BASE_DIR)]
 
 

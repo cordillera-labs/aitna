@@ -244,9 +244,19 @@ fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
 /// triangle count.
 fn self_intersects(m: &Mesh) -> bool {
     let mut hit = false;
-    each_crossing(m, &mut |_, _| {
+    each_crossing(m, &|_, _| true, &mut |_, _| {
         hit = true;
         true
+    });
+    hit
+}
+
+/// Do two triangles that `test` names cross by more than `depth`?
+pub(crate) fn parts_cross(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, depth: f64) -> bool {
+    let mut hit = false;
+    each_crossing(m, test, &mut |d, _| {
+        hit |= d > depth;
+        hit
     });
     hit
 }
@@ -271,7 +281,7 @@ pub(crate) fn crossing(m: &Mesh) -> Option<Crossing> {
     // `each_crossing` follows its tree. The sorted terms have one sum.
     let mut depth = 0.0f64;
     let mut terms: Vec<f64> = Vec::new();
-    each_crossing(m, &mut |d, area| {
+    each_crossing(m, &|_, _| true, &mut |d, area| {
         depth = depth.max(d);
         terms.push(d * area);
         false
@@ -336,7 +346,8 @@ pub(crate) fn take_admitted_crossing() -> Option<Crossing> {
 
 /// Call `visit` with the depth of each proper crossing of two non-adjacent
 /// triangles, and the area of the smaller triangle, until `visit` returns true.
-fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
+/// `test` names the pairs to look at.
+fn each_crossing(m: &Mesh, test: &dyn Fn(usize, usize) -> bool, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let n = m.tris.len();
     if n < 4 {
         return;
@@ -366,7 +377,7 @@ fn each_crossing(m: &Mesh, visit: &mut dyn FnMut(f64, f64) -> bool) {
     let boxes: Vec<(Vec3, Vec3)> = (0..n).map(bounds).collect();
     let tree = crate::shade::Tree::new(&(0..n).map(tri).collect::<Vec<_>>());
     tree.touching_pairs(&boxes, &mut |i, j| {
-        !share_vertex(m.tris[i], m.tris[j]) && crosses((i.min(j), i.max(j)), &mut *visit)
+        test(i, j) && !share_vertex(m.tris[i], m.tris[j]) && crosses((i.min(j), i.max(j)), &mut *visit)
     });
 }
 
@@ -473,13 +484,21 @@ fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     ]
 }
 
-/// Does `m` cross itself? The exact proper-crossing predicate of
-/// [`self_intersects`], published for the realizer's sweep refusal — a swept
+/// Does `m` cross itself? The proper-crossing predicate of [`self_intersects`] without
+/// the crossings of a touch, published for the realizer's sweep refusal — a swept
 /// skin that folds through itself is refused at the SWEEP, with the same
 /// predicate the kernel would later apply to it as an operand.
+///
+/// A crossing that is not deeper than the rounding of an f32 position is no fold. A tube
+/// around a closed rail with a sharp corner has walls that touch along a line, and each
+/// position rounds, so the touch reads as a crossing of 3e-17 m (AF-513).
 pub(crate) fn self_crosses(m: &Mesh) -> bool {
-    self_intersects(m)
+    let size = m.pos.iter().flatten().fold(0.0f64, |s, x| s.max(x.abs()));
+    parts_cross(m, &|_, _| true, TOUCH_REL * size)
 }
+
+/// Two steps of an f32, relative to the largest coordinate (`realize.py::_TOUCH_REL`).
+const TOUCH_REL: f64 = f32::EPSILON as f64 * 2.0;
 
 /// [`self_crosses`] with the vertices at one f32 position taken as ONE vertex, so that the
 /// two sides of a seam are neighbours. A loft whose last section is its first one again
@@ -517,10 +536,11 @@ pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
 }
 
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
-/// non-degenerate in volume, and free of self-crossings.
+/// non-degenerate in volume, and free of self-crossings. The gate itself rounds each
+/// position to an f32, so it takes the tolerance of [`self_crosses`].
 fn check_operand(m: &Mesh, closed: Result<(), String>, which: &str) -> Result<(), String> {
     check_closed(m, closed, which)?;
-    if self_intersects(m) {
+    if self_crosses(m) {
         return Err(format!("boolean operand {which} self-intersects"));
     }
     Ok(())

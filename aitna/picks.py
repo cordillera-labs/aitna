@@ -640,7 +640,7 @@ def _ports(f: _File, sd, e, depth=0, kind=A.AnchorStmt, path=()) -> Optional[Lis
 
 
 # these make one body of what they read, so the result has no parts
-_ONE_PIECE = ("extrude", "thicken", "revolve", "shell")
+_ONE_PIECE = ("extrude", "thicken", "revolve", "shell", "bend")
 # these change each part and keep its name
 _EACH_PIECE = ("bevel", "round", "offset", "double_sided")
 _ARRAYS = ("grid", "linear", "ring", "radial", "place", "map", "mirror", "scatter")

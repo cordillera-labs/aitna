@@ -61,8 +61,57 @@ def _postfreeze(src: str) -> str:
     return emit_program(_parse_pre(src))
 
 
+_own = _sorts.own
+
+
+def _length_of(q, x):
+    """A path with the length `x`."""
+    a = round(q.uniform(0.5, 3), 1)
+    return q.choice([
+        f"segment (0,0,0) (0,0,{x})", f"polyline [(0,0,0), ({x / 4:g},0,0), ({x / 4:g},{x * 3 / 4:g},0)]",
+        f"arc (0,0,0) ({x} / {a}) 0 {a}", f"(segment (0,0,0) ({x / 2:g},0,0)) |> scale 2",
+        f"(∂ (planar on (cube {x / 4:g})))"])
+
+
+def _bend_path(q):
+    """A path for a bend: mostly one that a solid of the generator fits, and each other one."""
+    r = round(q.uniform(1, 3), 2)
+    return q.choice([
+        lambda: f"arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}",
+        lambda: f"(arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}) |> rotx {_n_(q, 0, 3)}",
+        lambda: f"circle {r}",
+        lambda: f"catmull [(0,0,0), (1,{_n_(q, -0.4, 0.4)},{_n_(q, -0.4, 0.4)}), (2,{_n_(q, -0.4, 0.4)},0), (3,0,0)]",
+        lambda: f"segment (0,0,0) {_vec(q, 0.2, 1)}",
+        lambda: _rail(q),
+        lambda: _closed_path(q),
+    ])()
+
+
+def _n_(q, lo, hi):
+    return round(q.uniform(lo, hi), 2)
+
+
+def _bent(expr, p=0.08):
+    """`expr`, a solid, now and then after one bend or two."""
+    q = _own(expr)
+    while q.random() < p:
+        up = q.choice(["", "", " up:(0,0,1)", " up:(0.2,1,0.3)"])
+        expr, p = f"({expr}) |> bend along:({_bend_path(q)}){up}", 0.25
+    return expr
+
+
+class _Measured(float):
+    """A number that the program writes as the length of a path."""
+
+    def __format__(self, _spec):
+        return f"(length ({_length_of(_own(float(self)), float(self))}))"
+
+    __str__ = __repr__ = lambda self: format(self)
+
+
 def _f(r, lo, hi, nd=2):
-    return round(r.uniform(lo, hi), nd)
+    x = round(r.uniform(lo, hi), nd)
+    return _Measured(x) if x > 0 and _own(f"{lo} {hi} {x}").random() < 0.03 else x
 
 
 def _vec(r, lo=-0.4, hi=0.4):
@@ -101,7 +150,7 @@ def _body_solid(r, p=0.4):
     mirror stamp / structured-part `sep`) would mis-scope `a ∩ b |> move` to `a ∩ (b |>
     move)`, moving one operand out of overlap → an empty/wrong build. Wrapping makes the
     body a single unit at every seam (a prim in parens is harmless)."""
-    body = _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+    body = _solid(r, r.randint(1, 2)) if r.random() < p else _bent(_solid_prim(r))
     return f"({body})"
 
 
@@ -475,6 +524,10 @@ def _xf(r, inner):
 
 
 def _solid(r, depth):
+    return _bent(_straight_solid(r, depth))
+
+
+def _straight_solid(r, depth):
     if depth <= 0:
         return _solid_prim(r)
     k = r.random()

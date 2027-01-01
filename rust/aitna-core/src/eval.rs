@@ -3103,15 +3103,15 @@ impl<'a> Env<'a> {
     fn sweep_up(
         &mut self,
         named: &[(String, Expr)],
-        pts: &[[f64; 3]],
+        (pts, ends): (&[[f64; 3]], crate::frame_law::Ends),
         span: crate::token::Span,
     ) -> Result<Option<[f64; 3]>, String> {
         let Some((_, up)) = named.iter().find(|(k, _)| k == "up") else { return Ok(None) };
         let up = self.eval(up)?.v3()?;
-        if let Some(why) = crate::frame_law::parallel_up(pts, up) {
+        if let Some(why) = crate::frame_law::parallel_up(pts, up, "sweep", ends) {
             return Err(why);
         }
-        crate::frame_reads::note_stated(span, pts, up);
+        crate::frame_reads::note_stated("sweep", span, pts, up);
         Ok(Some(up))
     }
 
@@ -3239,7 +3239,8 @@ impl<'a> Env<'a> {
                             .into());
                     }
                     let on = chart::geo_path_pts(&rail).unwrap_or_default();
-                    let up = self.sweep_up(named, &on, head.span)?;
+                    let [start, end] = chart::rail_ends(Some(&rail), &on);
+                    let up = self.sweep_up(named, (&on, [start, end]), head.span)?;
                     let round = matches!(&profile, Val::Geo(g) if is_round(g));
                     if up.is_none() && !round {
                         if let Some(t) = rail_direction(&rail, &on) {
@@ -3253,16 +3254,13 @@ impl<'a> Env<'a> {
                     if sweep_law::is_plain(&law) {
                         law.clear();
                     }
-                    let start = match up {
-                        None => rail_direction(&rail, &on).and_then(|t| crate::frame_law::curve_start(&on, t)),
-                        Some(_) => None,
-                    };
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
                         profile: Some(Box::new(profile.geo()?)),
                         rail: Some(Box::new(rail)),
                         law,
                         up,
                         start,
+                        end,
                     })));
                 }
             }
@@ -5471,6 +5469,36 @@ impl<'a> Env<'a> {
                     thickness: t,
                 })))
             }
+            // `bend(x, along: path, up: v?)` (`evaluator.py::_call_bend`)
+            "bend" => {
+                let child = self.eval(arg(pos, 0, "bend")?)?.geo()?;
+                let (_, along) =
+                    named.iter().find(|(k, _)| k == "along").ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let rail = self.eval(along)?.geo()?;
+                let on = match &rail {
+                    Geo::Edges { .. } => None,
+                    rail => chart::geo_path_pts(rail),
+                }
+                .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let path = curve::baked_pieces(chart::geo_path_pieces(&rail), &on)
+                    .ok_or(crate::vocab::BEND_NEEDS_PATH)?;
+                let up = match named.iter().find(|(k, _)| k == "up") {
+                    Some((_, up)) => Some(self.eval(up)?.v3()?),
+                    None => None,
+                };
+                if let Some(why) = up.and_then(|up| crate::frame_law::parallel_up(&on, up, "bend", chart::rail_ends(Some(&rail), &on))) {
+                    return Err(why);
+                }
+                match (up, rail_direction(&rail, &on)) {
+                    (Some(up), _) => crate::frame_reads::note_stated("bend", span, &on, up),
+                    (None, Some(t)) => {
+                        crate::frame_reads::note_along(crate::frame_reads::Kind::Bend, span, t, &on);
+                    }
+                    (None, None) => {}
+                }
+                let at = 0.5 * crate::bend::length(&path);
+                Ok(Val::Geo(Box::new(Geo::Bend { child: Some(Box::new(child)), path, at, up })))
+            }
             // `bridge(a, b)` (`_call_bridge`, evaluator.py:2206) — a zero-DOF
             // auto-face loft between two built SOLIDS: no profiles, no args beyond
             // the two solids. The face pick + skin live in the realizer.
@@ -7677,6 +7705,25 @@ fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
         },
         // `apply_transform` refuses a number and a vector before it gets here
         other => other,
+    }
+}
+
+/// The scope of a shape body, from the imports of its file.
+pub(crate) trait BodyScope {
+    /// The environment of a shape body: its file's bindings and `fn`s, and the file
+    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
+    /// so `alias.member` reads the module's own binding.
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
+}
+
+impl BodyScope for crate::modules::Imports {
+    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
+        let mut env = Env::from_body_with_params(body, binding);
+        env.add_file_lets(program);
+        for (alias, m) in self.all() {
+            env.add_import(alias, m);
+        }
+        env
     }
 }
 

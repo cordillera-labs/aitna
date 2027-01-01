@@ -166,6 +166,11 @@
    "attach_parent": null,
    "geo": {
     "$": "Sweep",
+    "end": [
+     1.0,
+     -6.123233995736766e-17,
+     0.0
+    ],
     "profile": {
      "$": "Prim",
      "kind": "disc",

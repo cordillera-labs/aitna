@@ -292,7 +292,7 @@ pub fn dof_only(body: &[Stmt], program: &[Stmt], params: &[&str]) -> Result<Reac
             StmtKind::Param { .. } => Blocker::ParamMeta,
             StmtKind::Where(_) => Blocker::Where,
             StmtKind::Finish { .. } | StmtKind::Break { .. } => Blocker::Finish,
-            StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => Blocker::Animate,
+            StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => Blocker::Animate,
             StmtKind::Emit(_) | StmtKind::Def { .. } | StmtKind::Import { .. } | StmtKind::Shape { .. } => {
                 Blocker::Other
             }
@@ -418,7 +418,7 @@ impl Follow {
         let read = |e: &Option<Expr>| e.as_ref().is_some_and(|e| reads(e, names));
         let parts = |yes: bool| if yes { PartReach::Parts } else { PartReach::None };
         match &st.kind {
-            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. }
+            StmtKind::Let { .. } | StmtKind::Fn { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. }
             | StmtKind::Where(_) | StmtKind::Import { .. } => PartReach::None,
             StmtKind::Named { value, .. } => self.value(value, names, home),
             StmtKind::Break { .. } => PartReach::None,
@@ -1326,7 +1326,7 @@ pub(crate) fn stmt_exprs(st: &Stmt, f: &mut dyn FnMut(&Expr)) {
             }
         }
         StmtKind::Sequence { .. } => {}
-        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(f),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(f),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             domain.iter().chain(period).chain(rate).chain(ease).for_each(f);
         }
@@ -1371,7 +1371,7 @@ fn kids(e: &Expr, f: &mut dyn FnMut(&Expr)) {
 
 /// Each word in `e` that can stand for a name, the heads of the calls included. A name
 /// that a closure hides is there too: one name too many keeps a statement.
-fn words(e: &Expr, out: &mut HashSet<String>) {
+pub(crate) fn words(e: &Expr, out: &mut HashSet<String>) {
     each_expr(e, &mut |x| {
         if let ExprKind::Str(s) | ExprKind::Sort(s) | ExprKind::Name(s) = &x.kind {
             out.insert(s.clone());
@@ -1574,7 +1574,7 @@ fn declares(st: &Stmt, name: &str) -> bool {
         | StmtKind::Attach { .. }
         | StmtKind::Joint { .. }
         | StmtKind::Animate { .. }
-        | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => false,
+        | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => false,
     }
 }
 
@@ -1608,7 +1608,7 @@ fn mentions(st: &Stmt, names: &HashSet<String>) -> bool {
         }
         StmtKind::Animate { domain, period, rate, ease, .. } => o(domain) || o(period) || o(rate) || o(ease),
         StmtKind::Import { .. } | StmtKind::Sequence { .. } => false,
-        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).any(e),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).any(e),
         StmtKind::Shape { body, .. } => body.iter().any(|s| mentions(s, names)),
     }
 }

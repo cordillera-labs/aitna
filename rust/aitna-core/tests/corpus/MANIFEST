@@ -53,6 +53,7 @@ _neg_45.aitna REJECT
 _neg_46.aitna REJECT
 _neg_47.aitna REJECT
 _neg_48.aitna REJECT
+_neg_49.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__cleat_belt.aitna ACCEPT
@@ -91,6 +92,7 @@ eval__programs__beacon_plinth.aitna ACCEPT
 eval__programs__beacon_tower.aitna ACCEPT
 eval__programs__beam_scanner.aitna ACCEPT
 eval__programs__bench_grinder.aitna ACCEPT
+eval__programs__bend_probe.aitna ACCEPT
 eval__programs__bevel_cuts_probe.aitna ACCEPT
 eval__programs__block_and_tackle.aitna ACCEPT
 eval__programs__book_stand.aitna ACCEPT
@@ -241,6 +243,7 @@ eval__programs__inner_rib_pipe.aitna ACCEPT
 eval__programs__inner_track_ring.aitna ACCEPT
 eval__programs__inspection_lid.aitna ACCEPT
 eval__programs__inst_finish_probe.aitna ACCEPT
+eval__programs__instance_joints.aitna ACCEPT
 eval__programs__instance_probe.aitna ACCEPT
 eval__programs__instrument_console.aitna ACCEPT
 eval__programs__iris_hatch.aitna ACCEPT
@@ -268,6 +271,7 @@ eval__programs__link_plate_set.aitna ACCEPT
 eval__programs__list_on_row_face_probe.aitna ACCEPT
 eval__programs__loader_arm.aitna ACCEPT
 eval__programs__loader_arm_v2.aitna ACCEPT
+eval__programs__loadout_probe.aitna ACCEPT
 eval__programs__loft_probe.aitna ACCEPT
 eval__programs__loft_sections_probe.aitna ACCEPT
 eval__programs__loft_sheet_probe.aitna ACCEPT
@@ -289,6 +293,7 @@ eval__programs__mining_crawler.aitna ACCEPT
 eval__programs__mirror_geo_probe.aitna ACCEPT
 eval__programs__mirror_probe.aitna ACCEPT
 eval__programs__mirror_scan_rig.aitna ACCEPT
+eval__programs__mixed_corners_probe.aitna ACCEPT
 eval__programs__mount_on_elbow_probe.aitna ACCEPT
 eval__programs__mounted_bracket.aitna ACCEPT
 eval__programs__nameplate_box.aitna ACCEPT
@@ -475,6 +480,7 @@ eval__programs__weather_station.aitna ACCEPT
 eval__programs__weld_probe.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
+eval__programs__whole_wall_probe.aitna ACCEPT
 eval__programs__woodland_camo_jerrycan.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
 eval__programs__worn_ammo_box.aitna ACCEPT

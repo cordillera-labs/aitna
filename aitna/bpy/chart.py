@@ -1992,9 +1992,14 @@ def tubular_region(ev, host, facing="outward", way=None):
     return out
 
 
+def rail_ends(ev, rail, pts):
+    """The exact directions of `rail` at its two ends, where its points `pts` do not hold them."""
+    return _frame_law.curve_ends(pts, *(ev._path_at(rail, pts, s)[1] for s in (0.0, 1.0)))
+
+
 def _rail_frames(ev, rail, pts, up=None):
     """The frames of a sweep along `rail`, at each point of `pts`: those of the realizer."""
-    return _frame_law.rail_frames(pts, ev._path_at(rail, pts, 0.0)[1], up)
+    return _frame_law.rail_frames(pts, rail_ends(ev, rail, pts), up)
 
 
 def _revolve_shell(ev, rev, facing="outward"):

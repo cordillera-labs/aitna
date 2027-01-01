@@ -198,7 +198,7 @@ def scan_suppressions(src: str) -> _Suppressions:
 def unused_rows(advs, src: str, ran, not_run=()) -> list:
     """The `W-IGNORE` rows of a review: the directives of `src` that match no row of `advs`."""
     sup, lines = scan_suppressions(src), _part_lines(src)
-    rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["parts"], lines)}
+    rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["code"], a["parts"], lines, src)}
     return [{"code": "W-IGNORE", "parts": [], "msg": f"line {d.line}: {text}"}
             for d, text in unused_ignores(sup, rows, ran, lambda c: c in not_run)]
 
@@ -276,9 +276,22 @@ def _part_lines(src: str) -> dict:
     return {m.group(1): i for i, raw in enumerate(src.split("\n"), 1) if (m := _PART_RE.match(raw))}
 
 
-def _row_lines(parts, lines) -> list:
-    """The line of each part of a row of a build, and line 0 for a row with no known part."""
-    return [lines[p] for p in parts if p in lines] or [0]
+_FINISH_RE = _re.compile(r"\s*finish\s+(.+?)\s+with\b")
+
+
+def _row_lines(code, parts, lines, src) -> list:
+    """The line of each part of a row of a build, and line 0 for a row with no known part. The row
+    of a look (`vocab.LOOK_CODES`) also reads the line of a part inside its own shape, and of each
+    `finish` that names it. `suppress.rs::lines` is the twin."""
+    out = [lines[p] for p in parts if p in lines]
+    if code in vocab.LOOK_CODES:
+        words = {w for p in parts for w in p.split("__") if not w.isdigit()}
+        out += [lines[leaf] for leaf in {p.split("__")[-1] for p in parts} if leaf in lines]
+        for i, raw in enumerate(src.split("\n"), 1):
+            m = _FINISH_RE.match(raw)
+            if m and (m.group(1) == "all" or words & set(_re.findall(r"\w+", m.group(1)))):
+                out.append(i)
+    return out or [0]
 
 
 def unsuppressed(advs, src: str) -> list:
@@ -288,7 +301,7 @@ def unsuppressed(advs, src: str) -> list:
     sup = scan_suppressions(src)
     lines = _part_lines(src)
     return [a for a in advs
-            if not any(sup.covers(a["code"], ln) for ln in _row_lines(a["parts"], lines))]
+            if not any(sup.covers(a["code"], ln) for ln in _row_lines(a["code"], a["parts"], lines, src))]
 
 
 @dataclass
@@ -2684,7 +2697,7 @@ class Checker:
             if isinstance(n, A.Name):
                 referenced.add(n.id)
             if isinstance(n, (A.AnimateStmt, A.RangesetAxis)) and n.name:
-                referenced.add(n.name)          # `animate drive …` — target is a string
+                referenced.add(n.name.split(".")[0])   # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
                 if isinstance(v, A.Node):
@@ -3268,6 +3281,8 @@ class Checker:
             pass                                     # `check_clips`
         elif isinstance(st, A.RangesetStmt):
             self.check_rangeset(st)
+        elif isinstance(st, A.LoadoutStmt):
+            self.check_loadout(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3334,6 +3349,13 @@ class Checker:
         """The DECLARED domain (lo, hi) for an animate channel `name`: a param's
         range, or a joint's DOF range (by joint name or DOF name). None if not a
         constant range."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(self._sd, name)[0] or (None, None)
+            dom = next((s.dof_domain for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                       None) if inner else None
+            # another name of that shape has no value here
+            plain = dom is not None and refgraph.refd_names(dom) <= {"pi", "tau", "π", "τ"}
+            return self._range_bounds(dom) if plain else None
         rel = relation_resolution.analyze_shape_relations(self._sd)
         for s in self._sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
@@ -3456,6 +3478,11 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        member = vocab.is_member(st.name)
+        why = self._member_fault(sd, st.name) if member else None
+        if why:
+            self.err("E-NAME", why, st)
+            return
         mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
         for s in sd.body:
             if s is st:
@@ -3464,7 +3491,7 @@ class Checker:
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
-        if st.name in joint_chan:
+        if st.name in joint_chan or member:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
         if st.name in dead_joint_chan:
@@ -3542,6 +3569,45 @@ class Checker:
                  and s.name in surviving and s.dof_name == name]
         return named[0] if len(named) == 1 else name
 
+    def _member_shape(self, sd: A.ShapeDef, path: str):
+        """`((the shape that `left.shoulder` goes into, the name there), None)`, or `(None, the text of the
+        error)` for a part that is not there. `(None, None)` is a shape that the checker cannot see, as for
+        an array or a shape of another file: the build reads the name then."""
+        *parts, name = path.split(".")
+        outer = self._sd
+        try:
+            for part in parts:
+                pd = next((s for s in sd.body if isinstance(s, A.PartStmt) and s.name == part), None)
+                if pd is None:
+                    return None, vocab.member_no_part(path, part)
+                self._sd = sd
+                e, lets = pd.expr, refgraph.letmap(sd)
+                e = refgraph.follow(e, lets)
+                while isinstance(e, A.Pipe):
+                    e = refgraph.follow(e.left, lets)
+                inner = None if isinstance(e, A.Call) and e.head == "@apply" else self._instance_shape_def(part)
+                if inner is None:
+                    return None, None
+                sd = inner
+        finally:
+            self._sd = outer
+        return (sd, name), None
+
+    def _member_fault(self, sd: A.ShapeDef, path: str):
+        """Why `left.shoulder` names no free joint of the shape in the part `left`, or None."""
+        found, why = self._member_shape(sd, path)
+        if found is None:
+            return why
+        inner, name = found
+        ok = relation_resolution.analyze_shape_relations(inner).surviving_joint_names
+        joints = [s for s in inner.body if isinstance(s, A.JointStmt) and s.name in ok]
+        at = next((j for j in joints if j.name == name), None)
+        if at is not None:
+            return vocab.member_follows(path) if at.dof_expr is not None else None
+        if any(isinstance(s, A.ParamStmt) and s.name == name for s in inner.body):
+            return vocab.member_param(path)
+        return vocab.member_unknown(path, [j.name for j in joints])
+
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:
         """Which of a joint, a param and a DOF does `animate NAME` drive (AF-304)? The
@@ -3601,6 +3667,10 @@ class Checker:
         """The declared sort of an animate channel `name`: a param's `kind`
         (`angle`, `distance`, …), or a joint's `dof_kind` by joint name or DOF
         name. None if `name` names neither."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(sd, name)[0] or (None, None)
+            return next((s.dof_kind for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                        None) if inner else None
         for s in sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
                 return s.kind
@@ -3651,6 +3721,8 @@ class Checker:
     def _moved_by(self, sd: A.ShapeDef, name: str) -> dict:
         """What `animate name` moves, each with its text: the joint that it names, or the param
         and each joint whose DOF follows the param."""
+        if vocab.is_member(name):
+            return {name: f"the joint `{name}`"}
         joints = [s for s in sd.body if isinstance(s, A.JointStmt)
                   and s.name in relation_resolution.analyze_shape_relations(sd).surviving_joint_names]
         if any(j.name == name for j in joints):
@@ -3691,7 +3763,12 @@ class Checker:
                 sort = self.infer(node).sort
                 if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
                     self.err("E-SORT", vocab.rangeset_sort(a.name, what, sort), node)
-            axis, why = self._rangeset_axis(sd, a.name)
+            member = vocab.is_member(a.name)
+            if member:
+                why = self._member_fault(sd, a.name)
+                axis = None if why else a.name
+            else:
+                axis, why = self._rangeset_axis(sd, a.name)
             if axis is None:
                 self.err("E-NAME", why, a)
                 continue
@@ -3704,7 +3781,8 @@ class Checker:
                     self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
             own = self._channel_domain(axis)
             if own is None:
-                if a.over is None and a.value is None:
+                # the build has the range of a joint that the checker cannot see
+                if a.over is None and a.value is None and not member:
                     self.err("E-ARG", vocab.rangeset_no_range(a.name), a)
                 continue
             asked = self._range_bounds(a.over) if a.over is not None else (
@@ -3717,6 +3795,59 @@ class Checker:
                     self.err("E-ARG", vocab.rangeset_outside(a.name, v, lo, hi), a)
                     break
 
+    def check_loadout(self, st: A.LoadoutStmt):
+        """The entries of a `loadout`: each gives one param of the shape one constant of its sort and its domain."""
+        sd, seen = self._sd, set()
+        params = {s.name: s for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = {n for s in sd.body if isinstance(s, A.JointStmt) for n in (s.name, s.dof_name)}
+        for e in st.entries:
+            p = params.get(e.name)
+            if "." in e.name:
+                self.err("E-NAME", vocab.loadout_member(e.name), e)
+            elif p is None:
+                self.err("E-NAME", vocab.loadout_unknown(e.name, list(params), e.name in joints), e)
+            elif e.name in seen:
+                self.err("E-ARG", vocab.loadout_twice(e.name), e)
+            elif e.value is None:
+                self.err("E-ARG", vocab.loadout_value(e.name), e)
+            elif _picks.kind_of(p):
+                options = _picks.meta(p)["options"]
+                if _picks.text_of(e.value) not in options:
+                    self.err("E-ARG", vocab.loadout_option(e.name, _picks.text_of(e.value) or "this value", options), e.value)
+            else:
+                self._check_loadout_number(st, e, p, sd, params)
+            seen.add(e.name)
+
+    def _check_loadout_number(self, st, e, p, sd, params):
+        kind = self._param_kind_key(p.kind)
+        sort = self.infer(e.value).sort
+        msg = vocab.arg_sort_error("param", p.name, p.name, kind, sort) or (
+            None if sort in (*NUMERIC, BOOL, "Any", EMPTY) else vocab.rangeset_sort(p.name, vocab.RANGESET_VALUE, sort))
+        if msg is not None:
+            self.err("E-SORT", msg.replace("this argument", "its value here"), e.value)
+            return
+        used = refgraph.ref_closure(sd, e.value, None, refgraph.fnmap(sd))
+        reads = [n for n in params if n in used]
+        if reads:
+            self.err("E-ARG", vocab.loadout_constant(p.name, reads), e.value)
+            return
+        if kind == "angle":
+            self._lint_plain_angle(f"`{p.name}` of the loadout `{st.name}`", e.value)
+        v = self._const(e.value)
+        if v is None:
+            return
+        if kind in ("count", "index") and (abs(v - round(v)) > 1e-9 or v < 0):
+            self.err("E-ARG", vocab.loadout_whole(p.name, kind, v), e.value)
+        elif isinstance(p.domain, A.ChoiceSet):
+            items = [self._const(it) for it in p.domain.items]
+            if None not in items and v not in items:
+                said = [_picks.text_of(it) or f"{x:g}" for it, x in zip(p.domain.items, items)]
+                self.err("E-ARG", vocab.loadout_option(p.name, _picks.text_of(e.value) or f"{v:g}", said), e.value)
+        else:
+            lo, hi = self._range_bounds(p.domain) or (None, None)
+            if lo is not None and hi is not None and not min(lo, hi) - 1e-9 <= v <= max(lo, hi) + 1e-9:
+                self.err("E-ARG", vocab.loadout_outside(p.name, v, min(lo, hi), max(lo, hi)), e.value)
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
@@ -3726,6 +3857,14 @@ class Checker:
                 if s.name in sets:
                     self.err("E-NAME", vocab.rangeset_again(s.name), s)
                 sets.add(s.name)
+        names = set()
+        for s in sd.body:
+            if isinstance(s, A.LoadoutStmt):
+                if s.name in vocab.LOADOUT_NAMES:
+                    self.err("E-NAME", vocab.loadout_name(s.name), s)
+                elif s.name in names:
+                    self.err("E-NAME", vocab.loadout_again(s.name), s)
+                names.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
@@ -8968,6 +9107,25 @@ class Checker:
                 self.err("E-SORT",
                          f"shell needs a Solid (to hollow), got {t.sort} (§9.5)", e)
             return t
+        if h == "bend":
+            t = parg(0)
+            if t.sort not in (SOLID, "Any", EMPTY):
+                more = ". `weld` makes one solid of a group" if t.sort == GROUP else ""
+                self.err("E-SORT", f"bend needs ONE Solid, got {t.sort}{more}", e)
+            path = e.named.get("along")
+            if path is None:
+                self.err("E-SORT", vocab.BEND_NEEDS_PATH, e)
+            else:
+                pt = self.infer(path)
+                if pt.sort not in (PATH, "Any"):
+                    self.err("E-SORT", f"{vocab.BEND_NEEDS_PATH}; got {pt.sort}"
+                             f"{self._sibling_hint(path, 'Path')}", path)
+            if "up" in e.named:
+                t = self.infer(e.named["up"])
+                if t.sort not in (VEC, POINT, "Any"):
+                    self.err("E-SORT", "`up:` of a `bend` is a direction, for example `up: (0, 0, 1)`: the Z "
+                             f"of the solid follows it; got {t.sort}", e.named["up"])
+            return T(SOLID)            # its flat faces are curved, so none can be named after it
         if h in ("offset", "round"):
             # representation-general metric op — a B-rep Minkowski offset, a 2-D
             # contour inset/outset, or an SDF f(x)-d. NOT Field-gated (unlike

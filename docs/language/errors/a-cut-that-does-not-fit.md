@@ -48,8 +48,8 @@ lever = shape {
 ## Where it stops
 
 - When the message says that the kernel causes the limit, the shape can have room. This occurs where one round wall goes all the way
-  round the end of a face, as between two posts of different heights that touch. A `round` with no selector has its whole radius there
-  when the posts are upright and their tops are flat. A `bevel`, a selector or a post that leans can still be narrow. `W-CUT-WIDE` says
+  round the end of a face, as between two posts of different heights that touch. A `round` or a `bevel` with no selector has its whole
+  width there when the posts are upright and their tops are flat. A selector or a post that leans can still be narrow. `W-CUT-WIDE` says
   that the cut folds a face at such a place. Cut the solids first, as above.
 
 ## Mistakes

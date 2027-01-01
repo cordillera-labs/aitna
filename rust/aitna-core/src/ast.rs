@@ -358,6 +358,12 @@ pub enum StmtKind {
         name: String,
         axes: Vec<RangesetAxis>,
     },
+    /// `loadout NAME = [param = value, …]`: a named set of values for the params of the shape. An entry
+    /// has the form of a `rangeset`, and the checker refuses one with no value.
+    Loadout {
+        name: String,
+        entries: Vec<RangesetAxis>,
+    },
     Import {
         path: String,
         alias: Option<String>,
@@ -420,7 +426,7 @@ pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
             }}
         }
         StmtKind::Sequence { .. } => {}
-        StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
         StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
         StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
         StmtKind::Import { .. } => {}

@@ -43,6 +43,8 @@ is normative.
 
 ### shapes/
 
+- [Bend a solid](shapes/bend.md): Bend a straight solid along a path: a chair bow, a glulam beam, a bent rod. The grain of the wood bends with it.
+  *Also: bend, steam-bent wood, laminated beam, glulam, bentwood, curve deform, bend modifier, bend along curve, follow path, arch, bow, hoop, rod, grain along a curve, sheet metal bend.*
 - [Cut with a plane](shapes/cut-with-a-plane.md): Slice a solid with a half space, or take its flat cross section.
   *Also: halfspace, section, plane, fill, split, slice, bisect, clip, trim, half, dome, cross section, projection, slanted cut.*
 - [Extrude](shapes/extrude.md): Raise a flat shape into a plate, a prism or a tube.
@@ -124,6 +126,8 @@ is normative.
   *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
 - [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
   *Also: which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+- [Move a joint of a ready-made part](motion/instance-joints.md): Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.
+  *Also: instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace.*
 - [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
@@ -198,6 +202,8 @@ is normative.
   *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
+- [Settings that go together](controls/loadouts.md): A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.
+  *Also: preset, variant, configuration, config, profile, style set, product variant, skin, saved settings.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
   *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
 - [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.
@@ -249,6 +255,8 @@ is normative.
   *Also: chamfer too large, fillet fails, clamp overlap, bevel limit, radius too big, black triangle, dent, W-CUT-NARROW, W-CUT-WIDE, W-CUT-MISS.*
 - [Advice: shorter and clearer programs](errors/advice.md): The messages that are no errors. They show a shorter way, or a style.
   *Also: lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule.*
+- [The grain runs across a board](errors/grain-across.md): What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.
+  *Also: wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS.*
 - [Hide a message](errors/ignore.md): A comment that hides one message of the tools on one line, when the design is right as it is.
   *Also: suppress warning, noqa, eslint-disable, pragma, false positive, disable lint, silence, aitna-ignore.*
 - [Errors: materials and pictures](errors/materials.md): A finish that paints nothing, a pattern that does not fit, and a picture file that does not load.

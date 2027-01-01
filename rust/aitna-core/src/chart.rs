@@ -1453,7 +1453,7 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
 /// the chart's arc-length walk spaces seats along. The chart's INTERIOR
 /// samplers keep walking the polyline: they have to land on the realized
 /// mesh, which the realizer still tessellates at the D2 constants.
-fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
+pub(crate) fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
     if let Some(l) = curve::path_length(geo_path_pieces(geo)) {
         return l;
     }
@@ -1590,8 +1590,16 @@ fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
 
 /// The frames of a sweep along `rail`, at each point of `pts`: those of the realizer.
 pub(crate) fn rail_frames(rail: Option<&Geo>, pts: &[V3], up: Option<V3>) -> Vec<(V3, V3, V3)> {
-    let start = curve::path_sample_at(rail.and_then(geo_path_pieces), 0.0).map(|s| s.1);
-    crate::frame_law::rail_frames(pts, start, up)
+    crate::frame_law::rail_frames(pts, rail_ends(rail, pts), up)
+}
+
+/// The exact directions of `rail` at its two ends, where its points `pts` do not hold them.
+pub(crate) fn rail_ends(rail: Option<&Geo>, pts: &[V3]) -> crate::frame_law::Ends {
+    let at = |s: f64| curve::path_sample_at(rail.and_then(geo_path_pieces), s).map(|s| s.1);
+    match (at(0.0), at(1.0)) {
+        (Some(a), Some(b)) => crate::frame_law::curve_ends(pts, a, b),
+        _ => [None; 2],
+    }
 }
 
 /// Arc-length walk of a ribbon rail: `at_u` (`chart.py:661`) → (point, chord, tangent).

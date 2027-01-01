@@ -22,7 +22,7 @@
 //! the fractions change, so [`exact_read`] puts the matrix INTO the pieces first:
 //! every kind is closed under an affine map.
 
-use crate::geo::Piece;
+use crate::geo::{Curve, Geo, Piece};
 use aitna_measure::curve as measure;
 pub(crate) use aitna_measure::curve::gl5;
 use crate::mat4::{DirLaw, Mat4, Vec3};
@@ -253,9 +253,14 @@ pub fn sample_piece(pc: &Piece, n: usize) -> Vec<Vec3> {
 /// Each piece samples INCLUSIVELY at t = i/n, and every piece after the first
 /// DROPS its first sample — the junction belongs to the piece that ends there.
 pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
+    sample_steps(pieces, &pieces.iter().map(canonical_steps).collect::<Vec<_>>())
+}
+
+/// [`sample_pieces`] with `steps[i]` steps for the piece `i`.
+pub fn sample_steps(pieces: &[Piece], steps: &[usize]) -> Vec<Vec3> {
     let mut out: Vec<Vec3> = Vec::new();
-    for (j, pc) in pieces.iter().enumerate() {
-        let s = sample_piece(pc, canonical_steps(pc));
+    for (j, (pc, &n)) in pieces.iter().zip(steps).enumerate() {
+        let s = sample_piece(pc, n);
         out.extend(if j == 0 { &s[..] } else { &s[1..] });
     }
     out
@@ -676,6 +681,31 @@ pub fn path_linear_range(got: Option<(Vec<Piece>, Mat4)>, n: Vec3) -> Option<(f6
     match (lo, hi) {
         (Some(l), Some(h)) => Some((l, h)),
         _ => None,
+    }
+}
+
+impl Geo {
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
     }
 }
 

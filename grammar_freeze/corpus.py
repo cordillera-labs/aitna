@@ -31,6 +31,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 DAILY_ONLY = os.path.join(HERE, "daily_only.txt")
 KNOWN_GAPS = os.path.join(HERE, "daily_known_gaps.json")
+REFERENCE_GAPS = os.path.join(HERE, "reference_gaps.json")
 SECONDS = os.path.join(HERE, "corpus_seconds.json")
 GALLERY = "aitna/gallery/"
 PROGRAMS = "aitna/eval/programs/"
@@ -313,6 +314,37 @@ def gaps(skips, ref_fail, partial, no_golden) -> list[tuple[str, str]]:
     out += [(r, str(w)[:160]) for r, w in ref_fail.items()]
     out += [(r, f"the reference drops a part: {'; '.join(w)}"[:160]) for r, w in partial.items()]
     return out + [(r, "the reference has no record") for r in no_golden]
+
+
+def reference_gaps() -> dict[str, str]:
+    """`program::part` and the cause, for each part that Rust builds and the reference is known not to build."""
+    with open(REFERENCE_GAPS) as fh:
+        return json.load(fh)
+
+
+def not_in_reference(built: dict[str, tuple], known: dict[str, str] | None = None) -> tuple[list[tuple[str, str]], list[str]]:
+    """`(the parts that Rust builds and the reference does not, the entries of the list that are not true any more)`.
+    `built` maps a program to `(the parts of its golden, the parts of Rust)`. A comparison walks the parts of the golden,
+    so a part that the reference lost is in no row: without this, a reference that builds one part of nine is green."""
+    known = reference_gaps() if known is None else known
+    lost = {f"{rel}::{part}" for rel, (golden, rust) in built.items() for part in set(rust) - set(golden)}
+    stale = [k for k in sorted(known) if k.split("::")[0] in built and k not in lost]
+    return [(k, "Rust has this part, and the reference did not build it") for k in sorted(lost - set(known))], stale
+
+
+def unbuilt(recs: dict[str, dict]) -> int:
+    """Print each part of a bake that did not build, and return the number of those that `reference_gaps.json` does not
+    name. Each such bake ends with an error, so that nobody commits its goldens."""
+    known, new = reference_gaps(), 0
+    for rel, rec in sorted(recs.items()):
+        for part, why in rec.get("unbuilt", []):
+            listed = f"{rel}::{part}" in known
+            new += not listed
+            print(f"  NOT BUILT{' (known)' if listed else ''}: {rel}::{part}: {why}")
+    if new:
+        print(f"!! {new} part(s) did not build in Blender, so the goldens lack them. Repair the reference and bake again, "
+              f"or name the part with its cause in {os.path.relpath(REFERENCE_GAPS, REPO)}")
+    return new
 
 
 def old_reference(index_path: str, now: dict[str, str]) -> list[tuple[str, str]]:

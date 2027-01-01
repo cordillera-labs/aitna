@@ -108,8 +108,8 @@ of an option names no line.
 BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
 the viewer and the editor; two steps that overlap.
 
-BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
-(`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
+BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. BUILT on `feat/instance-joints`: `left.swing`, a joint of an
+instance, in `animate` and in a `rangeset`. Open: the sets and the clips that an instance brings (`left.reach` in a set, `left.grab` as a step); `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
 group of sliders for each set; a click on a group of `I-REACH` that shows its pose in the editor, with the selector of the clips.
 
 ## 2026-12-29 — a clip moves, turns and scales a part with no joint (branch `fix/anim-scale-channel`)
@@ -713,8 +713,8 @@ not re-survey the rest of the work.
 - **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
   in DECISIONS; the three measurements are in the plan's §J.
 - **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
-  designed as a useful authoring lint (plan Q11). The four radial seeds stay
-  red until then.
+  designed as a useful authoring lint (plan Q11). The four radial seeds are
+  known until then (`KNOWN_DEGENERATE` in `test_geo.py`; the suite is red for a new one, and for one that is right again).
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.

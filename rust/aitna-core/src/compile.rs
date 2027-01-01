@@ -13,6 +13,8 @@
 //! to a literal. `param` metas + `param_values` populate the envelope.
 //! Joints/instances/charts/channels are later layers.
 
+pub(crate) use crate::eval::BodyScope;
+pub use crate::exactnum::{params_from_map, Params};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -993,20 +995,24 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
     }
 }
 
-/// The number of the option `e` of a param of a shape, as a value of `--params`.
-pub(crate) fn option_value(
-    e: &Expr,
-    program: &[Stmt],
-    body: &[Stmt],
+/// The `loadout` of the entry shape of a source, in its order and without a compile. The values of one are values for
+/// [`crate::picks::open`].
+pub fn loadouts(
+    src: &str,
+    path: &str,
+    want: Option<&str>,
     base_dir: Option<&std::path::Path>,
     resolver: &crate::modules::Resolver,
-) -> Result<Value, String> {
-    let imports = Imports::load(program, base_dir, resolver);
-    let mut env = imports.env(body, HashMap::new(), program);
-    match env.eval(e)? {
-        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
-        _ => Err("it is no number".into()),
+) -> Result<Vec<crate::ir::LoadoutRec>, String> {
+    let has = |s: &Stmt| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| matches!(s.kind, StmtKind::Loadout { .. })));
+    if !crate::parser::parse(src).map_err(|e| e.message())?.iter().any(has) {
+        return Ok(Vec::new());
     }
+    let b = crate::picks::open(src, path, want, "", base_dir, resolver).map_err(|e| e.to_string())?;
+    let (_, body) = crate::ast::pick_shape(&b.program, path, want)?;
+    let imports = Imports::load(&b.program, base_dir, &b.resolver);
+    let params = shape_params(body, &b.program, &imports)?;
+    shape_loadouts(body, &mut imports.env(body, HashMap::new(), &b.program), &params)
 }
 
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
@@ -1122,25 +1128,6 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 
 pub use crate::modules::Imports;
 
-/// The scope of a shape body, from the imports of its file.
-trait BodyScope {
-    /// The environment of a shape body: its file's bindings and `fn`s, and the file
-    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
-    /// so `alias.member` reads the module's own binding.
-    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
-}
-
-impl BodyScope for Imports {
-    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
-        let mut env = Env::from_body_with_params(body, binding);
-        env.add_file_lets(program);
-        for (alias, m) in self.all() {
-            env.add_import(alias, m);
-        }
-        env
-    }
-}
-
 /// The static compile with NO import resolution — an `alias.member` stays
 /// unbound. Kept for callers that have no file path to resolve against.
 pub fn compile_static<'a>(
@@ -1225,12 +1212,6 @@ pub fn compile_static_in_with_resolver<'a>(
     compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
-/// The value-layer parameter binding of a compile: each value an exact
-/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
-/// INEXACT; a rational STRING crosses it exact (ruling Q9,
-/// [`crate::exactnum::param_value`]).
-pub type Params = BTreeMap<String, Num>;
-
 /// The `{ name: value, … }` binding an API entry point receives (the CLI
 /// `--params`, the wasm `params_json`), as a [`Params`]: each value through
 /// [`crate::exactnum::param_value`], so a rational STRING (`"1/10"`) is exact
@@ -1238,13 +1219,6 @@ pub type Params = BTreeMap<String, Num>;
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
     params_from_map(&crate::picks::values_from_json(text)?)
-}
-
-/// [`params_from_json`] of a map that is read already.
-pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
-    map.iter()
-        .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
-        .collect()
 }
 
 /// [`compile_static_in_with_resolver`] over a value-layer binding — the entry
@@ -1724,7 +1698,7 @@ fn compile_body<'a>(
             | StmtKind::Relief { .. } => {}
             // Joints + animation channels are resolved in second passes below
             // (they need every part + the relation graph in hand).
-            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } => {}
+            StmtKind::Joint { .. } | StmtKind::Animate { .. } | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {}
             // `attach` is a SEAT, not a declaration: it adds no part of its own, it
             // moves one that already exists. Resolved by `attach_seat_pass` below,
             // which has to run after EVERY part (and every relief) is built — the
@@ -2095,6 +2069,7 @@ fn compile_body<'a>(
     }
     // ---- animation channels (S8) ----
     let channels = shape_channels(body, program, &imports, &mut joints)?;
+    let loadouts = shape_loadouts(body, &mut imports.env(body, HashMap::new(), program), &params)?;
     let sets = shape_rangesets(body, &mut imports.env(body, HashMap::new(), program), &params, &joints)?;
     crate::anim::check_clip_paths(body, &joints, &env.clocks)?;
 
@@ -2133,6 +2108,7 @@ fn compile_body<'a>(
         seats,
         breaks: resolved_breaks(breaks, &part_owners)?,
         rangesets: sets,
+        loadouts,
         skips,
         // The overlay is a CALLER's opt-in, collected in a side channel and
         // attached by `compile_static_recorded`. A nested sub-shape compile
@@ -5117,9 +5093,21 @@ fn shape_channels(
 ) -> Result<Vec<ChannelRec>, String> {
     // a defaults-only env (no build binding), mirroring `Env(sd, {})`.
     let mut env = imports.env(body, HashMap::new(), program);
-    let lines = crate::anim::shape_animations(body, &mut env);
+    let lines = crate::anim::shape_animations(body, &mut env, joints);
     let sequences: Vec<_> = lines.iter().filter(|a| !a.steps.is_empty()).cloned().collect();
     for a in lines {
+        if crate::vocab::is_member(&a.name) {
+            let ids: Vec<String> = free_members(joints, &a.name)?.map(|j| j.id.clone()).collect();
+            let line = crate::ir::Stamp(std::rc::Rc::new(a));
+            for j in joints.iter_mut().filter(|j| ids.contains(&j.id)) {
+                if line.0.clip.is_none() {
+                    // this shape has the last word on a motion outside the clips
+                    j.animate.retain(|s| s.0.clip.is_some());
+                }
+                j.animate.push(line.clone());
+            }
+            continue;
+        }
         let id = crate::anim::animated_joint(body, &a.name);
         if let Some(j) = joints.iter_mut().find(|j| Some(&j.id) == id.as_ref()) {
             j.animate.push(crate::ir::Stamp(std::rc::Rc::new(a)));
@@ -5165,29 +5153,52 @@ fn shape_channels(
             .as_ref()
             .and_then(ease_label)
             .filter(|s| !s.is_empty());
-        out.push(ChannelRec {
-            name: name.clone(),
+        let row = |name: &str, dom: Option<(f64, f64)>| ChannelRec {
+            name: name.to_string(),
             mode: mode.clone().unwrap_or_default(),
             domain: dom.map(|(lo, hi)| vec![lo, hi]),
             period: period_v,
-            ease: ease_v,
+            ease: ease_v.clone(),
             clip: clip.as_ref().map(|c| c.name.clone()),
             steps: Vec::new(),
-        });
+        };
+        if crate::vocab::is_member(name) {
+            out.extend(crate::anim::member_joints(joints, name).map(|j| row(&j.id, j.sweep(dom))));
+        } else {
+            out.push(row(name, dom));
+        }
     }
     for a in sequences {
-        let scale = |d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d);
-        out.push(ChannelRec {
-            name: a.name.clone(),
+        let row = |name: &str, scale: &dyn Fn((f64, f64)) -> (f64, f64)| ChannelRec {
+            name: name.to_string(),
             mode: a.mode.clone(),
             domain: a.domain.map(scale).map(|(lo, hi)| vec![lo, hi]),
             period: a.period,
             ease: None,
             clip: a.clip.as_ref().map(|c| c[0].clone()),
             steps: a.steps.iter().map(|s| s.wire(&scale)).collect(),
-        });
+        };
+        if crate::vocab::is_member(&a.name) {
+            let of = |j: &JointNode| row(&j.id, &|d| j.sweep(Some(d)).unwrap_or(d));
+            out.extend(crate::anim::member_joints(joints, &a.name).map(of));
+        } else {
+            out.push(row(&a.name, &|d| animated_range(body, joints, &a.name, Some(d)).unwrap_or(d)));
+        }
     }
     Ok(out)
+}
+
+/// The joints of an instance that `left.shoulder` names. Each one must be free: a joint that
+/// follows a formula of its shape moves with the params of that formula.
+fn free_members<'j>(joints: &'j [JointNode], path: &'j str) -> Result<impl Iterator<Item = &'j JointNode>, String> {
+    let found = || crate::anim::member_joints(joints, path);
+    if found().next().is_none() {
+        return Err(format!("E-NAME: {}", crate::vocab::member_unknown(path, &[])));
+    }
+    if found().any(|j| j.dof.is_none() || !j.drivers.is_empty() || !j.clocks.is_empty()) {
+        return Err(format!("E-NAME: {}", crate::vocab::member_follows(path)));
+    }
+    Ok(found())
 }
 
 /// `shape_rangesets` (`evaluator.py`): the `rangeset` of a shape. An axis is the joint or the param that an
@@ -5203,47 +5214,106 @@ fn shape_rangesets(
         let StmtKind::Rangeset { name, axes } = &st.kind else { continue };
         let mut found = Vec::new();
         for a in axes {
-            let joint = crate::anim::animated_joint(body, &a.name);
-            let joint = joint.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()));
-            let of = |over: Option<(f64, f64)>| match joint {
-                Some(j) => j.sweep(over),
-                None => over.or_else(|| {
-                    let ends = params[&a.name]["domain"].as_array()?;
-                    Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
-                }),
+            // a joint of an instance is one axis for each copy
+            let targets: Vec<Option<&JointNode>> = if crate::vocab::is_member(&a.name) {
+                free_members(joints, &a.name)?.map(Some).collect()
+            } else {
+                let id = crate::anim::animated_joint(body, &a.name);
+                vec![id.and_then(|id| joints.iter().find(|j| j.id == id && j.drivers.is_empty()))]
             };
-            let at = match &a.value {
-                None => None,
-                Some(e) => match env.eval(e)? {
-                    Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
-                    _ => return Err(format!("E-SORT: {}", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, "another value"))),
-                },
-            };
-            let range = match at {
-                Some(_) => None,
-                None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
-                    format!("E-ARG: {}", crate::vocab::rangeset_no_range(&a.name))
-                })?),
-            };
-            if let Some((x, y)) = of(None) {
-                let k = joint.map_or(1.0, |j| j.dof_scale);
-                let (lo, hi) = (x.min(y), x.max(y));
-                let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
-                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
-                if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
-                    let g = |v: f64| crate::sem::pyg(v / k);
-                    return Err(format!("E-ARG: {}", crate::vocab::rangeset_outside(&a.name, &g(v), &g(lo), &g(hi))));
+            for joint in targets {
+                let of = |over: Option<(f64, f64)>| match joint {
+                    Some(j) => j.sweep(over),
+                    None => over.or_else(|| {
+                        let ends = params[&a.name]["domain"].as_array()?;
+                        Some((ends.first()?.as_f64()?, ends.get(1)?.as_f64()?))
+                    }),
+                };
+                let at = match &a.value {
+                    None => None,
+                    Some(e) => match env.eval(e)? {
+                        Val::Num(n) => of(Some((n.f(), n.f()))).map(|v| v.0),
+                        _ => return Err(format!("E-SORT: {}", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, "another value"))),
+                    },
+                };
+                let range = match at {
+                    Some(_) => None,
+                    None => Some(of(domain_range_expr(a.over.as_ref(), env)).ok_or_else(|| {
+                        format!("E-ARG: {}", crate::vocab::rangeset_no_range(&a.name))
+                    })?),
+                };
+                if let Some((x, y)) = of(None) {
+                    let k = joint.map_or(1.0, |j| j.dof_scale);
+                    let (lo, hi) = (x.min(y), x.max(y));
+                    let asked = range.map(|r| vec![r.0, r.1]).or(at.map(|v| vec![v])).unwrap_or_default();
+                    let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                    if let Some(v) = asked.into_iter().find(|v| *v < lo - slack || *v > hi + slack) {
+                        let g = |v: f64| crate::sem::pyg(v / k);
+                        return Err(format!("E-ARG: {}", crate::vocab::rangeset_outside(&a.name, &g(v), &g(lo), &g(hi))));
+                    }
                 }
+                found.push(crate::ir::RangesetAxisRec {
+                    name: joint.map_or(&a.name, |j| &j.id).clone(),
+                    range: range.map(|(lo, hi)| [lo, hi]),
+                    at,
+                });
             }
-            found.push(crate::ir::RangesetAxisRec {
-                name: joint.map_or(&a.name, |j| &j.id).clone(),
-                range: range.map(|(lo, hi)| [lo, hi]),
-                at,
-            });
         }
         out.push(crate::ir::RangesetRec { name: name.clone(), axes: found });
     }
     Ok(out)
+}
+
+/// `shape_loadouts` (`evaluator.py`): the `loadout` of a shape. The env has each param at its default.
+fn shape_loadouts(body: &[Stmt], env: &mut Env, params: &Value) -> Result<Vec<crate::ir::LoadoutRec>, String> {
+    use crate::vocab;
+    let arg = |msg: String| format!("E-ARG: {msg}");
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Loadout { name, entries } = &st.kind else { continue };
+        let mut values = BTreeMap::new();
+        for a in entries {
+            let meta = &params[&a.name];
+            if meta.is_null() {
+                let names: Vec<&str> = body.iter().filter_map(param_name).collect();
+                return Err(format!("E-NAME: {}", vocab::loadout_unknown(&a.name, &names, false)));
+            }
+            let Some(e) = &a.value else { return Err(arg(vocab::loadout_value(&a.name))) };
+            if let Some(options) = meta["options"].as_array() {
+                let options: Vec<&str> = options.iter().filter_map(Value::as_str).collect();
+                let said = crate::ast::text_of(e).unwrap_or_else(|| "this value".into());
+                if !options.contains(&said.as_str()) {
+                    return Err(arg(vocab::loadout_option(&a.name, &said, &options)));
+                }
+                values.insert(a.name.clone(), Value::String(said));
+                continue;
+            }
+            let v = match env.eval(e)? {
+                Val::Num(n) => n,
+                _ => return Err(format!("E-SORT: {}", vocab::rangeset_sort(&a.name, vocab::RANGESET_VALUE, "another value"))),
+            };
+            if let (Some([lo, hi]), true) = (meta["domain"].as_array().map(Vec::as_slice), meta["choice_labels"].is_null()) {
+                let (x, y) = (lo.as_f64().unwrap_or(f64::NEG_INFINITY), hi.as_f64().unwrap_or(f64::INFINITY));
+                let (lo, hi) = (x.min(y), x.max(y));
+                let slack = 1e-9 * hi.abs().max(lo.abs()).max(1.0);
+                if !(lo - slack..=hi + slack).contains(&v.f()) {
+                    let g = crate::sem::pyg;
+                    return Err(arg(vocab::loadout_outside(&a.name, &g(v.f()), &g(lo), &g(hi))));
+                }
+            }
+            values.insert(a.name.clone(), crate::exactnum::param_wire(&v));
+        }
+        out.push(crate::ir::LoadoutRec { name: name.clone(), values });
+    }
+    Ok(out)
+}
+
+/// The name of a `param` statement.
+fn param_name(st: &Stmt) -> Option<&str> {
+    match &st.kind {
+        StmtKind::Param { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 /// The `cyclic` predicate (`evaluator.py:4679–4684`).
@@ -9312,7 +9382,7 @@ fn argument_lanes<'s>(
     // Where no domain reads a param, the bounds are the same at each lane.
     let refuses = match crate::param_domain::fixed_bounds(inst.sub_body, home.program, &out.params) {
         Some(fixed) => out.more.iter().any(|at| {
-            fixed.iter().zip(at).any(|((kind, b), v)| crate::param_domain::fault_of(*kind, b, v).is_some())
+            fixed.iter().zip(at).any(|((kind, b), v)| crate::param_fault::fault_of(*kind, b, v).is_some())
         }),
         None => out.more.iter().any(|at| {
             let mut values = bind.clone();
@@ -11183,6 +11253,7 @@ fn stmt_kind(s: &Stmt) -> &'static str {
         StmtKind::Animate { .. } => "animate",
         StmtKind::Sequence { .. } => "sequence",
         StmtKind::Rangeset { .. } => "rangeset",
+        StmtKind::Loadout { .. } => "loadout",
         StmtKind::Import { .. } => "import",
         StmtKind::Shape { .. } => "shape",
     }

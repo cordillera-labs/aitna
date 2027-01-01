@@ -32,6 +32,7 @@ pub mod anim;
 mod arrange;
 pub mod atlas;
 pub mod ast;
+pub mod bend;
 pub mod bevel;
 pub mod branch;
 pub mod bridge;
@@ -112,7 +113,9 @@ pub mod outline;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;
+mod normal_field;
 pub mod pathmath;
+mod pick_rows;
 /// A `param` that picks a named thing.
 pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
@@ -131,6 +134,7 @@ pub mod pyjson;
 pub mod raster_budget;
 pub mod realize;
 mod param_domain;
+mod param_fault;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to

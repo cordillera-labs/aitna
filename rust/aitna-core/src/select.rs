@@ -134,6 +134,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
         Geo::Offset { child, .. }
         | Geo::Fracture { child, .. }
         | Geo::Shell { child, .. }
+        | Geo::Bend { child, .. }
         | Geo::Fill { child }
         | Geo::Section { solid: child, .. }
         | Geo::Faces { child, .. } => one(child),
@@ -143,8 +144,8 @@ fn children(g: &Geo) -> Vec<&Geo> {
             v
         }
         Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => one(profile),
-        Geo::Sweep { profile, rail, .. } => {
-            let mut v = one(profile);
+        Geo::Sweep { profile: a, rail, .. } => {
+            let mut v = one(a);
             v.extend(one(rail));
             v
         }
@@ -220,6 +221,13 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*seed);
         }
         Geo::Shell { thickness, .. } => h.f64(*thickness),
+        Geo::Bend { path, at, up, .. } => {
+            h.value(&serde_json::to_value(path).unwrap_or_default());
+            h.f64(*at);
+            for x in up.iter().flatten() {
+                h.f64(*x);
+            }
+        }
         Geo::MeshData { verts, faces, spans } => {
             h.value(verts);
             h.value(faces);
@@ -778,9 +786,10 @@ pub fn faces_by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
     CurvedFaces::of(m, None).toward(m, &all, n, tol_deg)
 }
 
-/// The curved faces of a mesh, for [`faces_by_normal`] and [`each_copy`]: the facets of one face
-/// are joined, and a facet that is flat has no piece.
-struct CurvedFaces {
+/// The curved faces of a mesh, for [`faces_by_normal`], [`each_copy`] and a selector that is
+/// geometry ([`crate::edges::faces_mesh`]): the facets of one face are joined, and a facet that is
+/// flat has no piece.
+pub(crate) struct CurvedFaces {
     pieces: Vec<Option<crate::shade::Piece>>,
     /// The first facet of the face of each facet.
     face: Vec<usize>,
@@ -793,7 +802,7 @@ struct CurvedFaces {
 impl CurvedFaces {
     /// `copy_of` gives the array item of each triangle. A face does not go from one copy into
     /// the next one, also when the two touch.
-    fn of(m: &Mesh, copy_of: Option<&[u32]>) -> CurvedFaces {
+    pub(crate) fn of(m: &Mesh, copy_of: Option<&[u32]>) -> CurvedFaces {
         let pieces = crate::shade::pieces(m);
         let count = m.tris.len();
         let mut face: Vec<usize> = (0..count).collect();
@@ -852,8 +861,13 @@ impl CurvedFaces {
         CurvedFaces { pieces, face, normals: ns, seam, on }
     }
 
+    /// The curved face that triangle `i` samples, as its first facet. `None` for a flat one.
+    pub(crate) fn face_of(&self, i: usize) -> Option<usize> {
+        self.pieces[i].map(|_| self.face[i])
+    }
+
     /// The triangles of `own` whose face looks along `n`, in the order of the mesh.
-    fn toward(&self, m: &Mesh, own: &[usize], n: Vec3, tol_deg: f64) -> Vec<usize> {
+    pub(crate) fn toward(&self, m: &Mesh, own: &[usize], n: Vec3, tol_deg: f64) -> Vec<usize> {
         if norm(n) < 1e-9 {
             return Vec::new();
         }

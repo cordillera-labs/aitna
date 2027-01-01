@@ -391,6 +391,9 @@ sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   `scale:` and `twist:` change the section along the rail (below)
                   a TUBE whose skin folds through itself is REFUSED at realize
                   (the self-crossing side-condition below this block)
+bend s along: r : s Solid, r Path{Framed} → Solid     (a map of space, "The bend" below)
+                  each other sort for s ⇒ E-SORT; no `along:`, or one that is no Path ⇒ E-SORT
+                  `up:` as in `sweep`: the Z of the solid follows it
 fill     : Path (closed, in one plane) → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Faces,Edges}
 
@@ -427,6 +430,34 @@ most 1/512 of the largest `k`, but not below a step of 1/4096. Where `φ` change
 splits each edge of the profile that is longer than 1/8 of its reach, because a wall strip between
 two turned edges is a saddle.
 
+**The bend.** `bend(S, along: r)` takes a straight solid along a path. Let `L` be the arc length
+of `r` (§3.7.1), `C(s)` its point at the length `s`, and `[X(s) Y(s)]` the axes that a `sweep`
+along `r` has there. Then
+
+    B(x, y, z) = C(s) + y·X(s) + z·Y(s),    s = x + L/2
+    bend(S, along: r) = { B(p) : p ∈ S }
+
+- The X of the solid goes along the path, and its `x = 0` lies at the middle. The layer
+  `y = z = 0` lies on the path and keeps each length. So `cube((length(r), …))` ends where `r` ends.
+- `B` does not depend on `S`: `bend(A ∪ B) = bend(A) ∪ bend(B)`, and the same for `∩` and `∖`.
+- Before the start and after the end of an open path, `B` goes on straight along the tangent there.
+  The review gives the two lengths (`I-BEND-LONG`). On a closed path a longer solid is `E-ARG`.
+- `S` must stay on one side of the centre of the turn. A layer at `(y, z)` keeps the part
+  `1 − κ·d` of its length, with `κ` the curvature and `d` the reach toward the centre. Where
+  `1 − κ·d < 0.01` at a point of `S`, the solid folds ⇒ E-ARG, with the place, the radius and `d`.
+- A corner of the path inside the length of `S` ⇒ E-ARG. Two parts of the result that are more
+  than one step of the path apart and that cross ⇒ E-ARG. The realizer decides all three.
+- The result has no `Faces` and no `Edges`: most flat faces are curved now, so a selector by
+  direction would name another set for each path. The author names a face before the bend.
+- The texture space of the result is that of `S`. So the grain of a solid pattern follows the path.
+  A plain `|> move` does not carry it (R13), and a bend does.
+
+The realizer cuts the triangles of `S` along the planes `x = xᵢ`. There is one for each step of the
+canonical sampling of `r` (§3.7.1), and a piece that turns by more than 1/48 of a turn in one step
+takes twice as many steps, again and again. The fold test reads the exact curvature, so it does not
+depend on the steps. Between two planes `B` is the mix of the two sections. The axes at a step are
+normal to the EXACT tangent there, also at the two ends.
+
 **`sweep` self-crossing is a build-time side-condition.** A swept tube whose
 profile is wider than the rail's turn radius folds through itself: the inner wall
 sweeps past the centreline and the lofted skin self-intersects. Such a skin is not
@@ -435,7 +466,10 @@ operand. The realizer therefore REFUSES the sweep itself, at the construct that
 caused it, and names the profile and the rail's tightest turn radius. The decision
 uses the kernel's exact proper-crossing predicate (a strict sign change of an
 edge's endpoints against the other triangle's plane, with a strictly interior hit),
-so a tube that only touches itself still builds and no tolerance enters. The test
+so a tube that only touches itself still builds. Each position is rounded, so a touch
+can read as a crossing. A crossing that is not deeper than `2⁻²²` times the largest
+coordinate of the wall, two steps of an f32, is therefore a touch and not a fold. The mesh stays watertight. The
+operand gate of the kernel has the same limit, because it rounds each position to an f32. The test
 runs on the tube's WALL faces, before the end caps join them: a cap is coplanar
 with its own boundary ring only up to rounding, and an exact predicate reads that
 rounding as a crossing. The refusal does not apply to an OPEN ribbon — it bounds no
@@ -466,15 +500,16 @@ planar on s normal:(v)        : Solid{Faces} → Surface{Planar,OneSided,Edges} 
       tangent are one edge (the rim of a rounded slot). A seam between two facets of one
       smooth surface is no edge. The realizer reads the tangent from the exact normals of the
       two faces, never from an angle between facets.
-    † The `normal:` of `faces`, where the faces are geometry, takes each FLAT face of the shape
-      within 15° of v. A facet of a curved wall is a sample of the mesh and no face, so
-      `normal:` does not take it. The realizer reads that from the exact normals too. A hull
-      of curved operands and a soft blend (`smoothmin`, a weld with a fillet) have no exact
-      normals, so there each facet is a face. A filter that takes no face is `E-ARG` at build
-      time. A `finish` takes each flat face within 33°, and a curved face WHOLE when it looks
-      along v somewhere, within 33° too. The nearest place must not be only the seam where the
-      face goes on smoothly into another one, so a rounded edge is not taken with the flat face
-      beside it. The band of a cut along one smooth rim is one face.
+    † A member of `faces(s)` is a face of the SHAPE. A curved face, such as the wall of a
+      cylinder, is ONE face: its facets are samples of the mesh. The realizer reads that from
+      the exact normals too. A hull of curved operands and a soft blend (`smoothmin`, a weld
+      with a fillet) have no exact normals, so there each facet is a face. The band of a cut
+      along one smooth rim is one face.
+      The `normal:` of `faces` takes each flat face within an angle of v, and a curved face
+      WHOLE when it looks along v somewhere, within that angle too. The angle is 15° where the
+      faces are geometry and 33° in a `finish`. The nearest place must not be only the seam
+      where the face goes on smoothly into another one, so a rounded edge is not taken with the
+      flat face beside it. As geometry, a filter that takes no face is `E-ARG` at build time.
 faces from X                  : X:Solid → Group(Surface{OneSided,Edges})        (provenance; curved ok)
     † X is a NAMED bound operand (slab ∖ notch → faces from notch), not an inline op.
       A face that `bevel` or `round` makes belongs to the operand whose edge it replaces.
@@ -598,11 +633,17 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       result with the same ball. Where the ball of the fill leaves the face, it pivots over
                       the rim and still touches the wall. A crease that the fill runs into is filled too,
                       also where it is flatter than 40°. This holds for a flat face with each wall and each
-                      crease at a right angle to it.
-                      Each other such point keeps the outline of each flat facet: a `bevel`, a cut with a
-                      selector, a face that leans. Then the message also says if a
-                      facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
-                      face there, the review gives `W-CUT-WIDE`.
+                      crease at a right angle to it. A `bevel` has the same places: each of its bands is the
+                      flat strip between the two lines where the ball would touch.
+                      The same order holds at a corner of three flat faces where inside and outside edges
+                      have a cut, and one face stands at a right angle to the edge between the two others:
+                      the front of a step, and a tower on a plate. Each other corner where both kinds of
+                      edges meet takes a smooth surface between the three arcs.
+                      A `bevel` of one step has a flat face there.
+                      Each other such point keeps the outline of each flat facet: a cut with a selector, a
+                      face that leans. Then the message also says if a facet of a curve is the limit, and a
+                      wider cut can fit. Where the plain cut folds a face there, the review gives
+                      `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
                       Fractions of the LENGTH of the path. Fraction 0 is the end that is first in
                       x, then in y, then in z. The order is taken in the frame of the text that
@@ -1208,7 +1249,7 @@ points, has no answer there: `E-ARG`, with the place as a share of the length an
 works. A sweep along an edge set takes no `up:`.
 
 A place of the source with no `up:` that reads both parts of the table makes frames that jump. The review reports it
-as `W-FRAME-JUMP` (`review/jump.rs`). It also reports a rail that comes so close to its `up:` that the section turns by
+as `W-FRAME-JUMP` (`review/jump.rs`), for a `sweep`, a `bend`, a frame and a row of copies. It also reports a rail that comes so close to its `up:` that the section turns by
 30° or more in one step.
 
 Four consumers read this function: the first section of a `sweep`, the first frame of a path for
@@ -1216,7 +1257,9 @@ Four consumers read this function: the first section of a `sweep`, the first fra
 `frame_law.rs::axes`.
 
 **The frames along a rail.** A rail reads the function ONE time, at its exact start direction. The points of a curved rail
-do not hold that direction, so a `Sweep` on the wire carries it as `start`. Each next frame
+do not hold that direction, so a `Sweep` on the wire carries it as `start`, and the direction at the other
+end as `end`. The first and the last section are normal to these exact directions, so an end face is square to the
+curve, and a guest on the `cap` lies flat on it. Each next frame
 is the last one after the smallest turn that brings its tangent to the next tangent. So a rail that
 crosses the limit after its start has no step there. On a
 CLOSED rail the tangent at the seam reads both neighbours, and the turn that is left after
@@ -2246,6 +2289,30 @@ caller. A `param` of a shape has the same rule. There is no value of a new sort,
 The implementation is one pass on the AST after the picks and before the checker and the evaluator
 (`aitna/fn_defaults.py`, `fn_defaults.rs`). It writes a variant of the `fn` beside the `fn`:
 `f‹0›(a) = { let b = d_b  result … }` for a call that gives param 0 only.
+
+### 4.4 `loadout`: a named set of values for the params
+
+    loadout scout = [leg_length = 1.4, livery = glacier]
+
+**Meaning.** Let `s` be a shape with the params `p₁ … pₖ` and their defaults `d₁ … dₖ`. A `loadout` names a partial map `L` from the params
+to constants. Its model is the build of `s` with `pᵢ = L(pᵢ)` where `L` has a value, and with `pᵢ = dᵢ` elsewhere. So a loadout is ONE model, and
+it does not depend on what a caller showed before. The statement itself changes no build: each build has the values that its caller gives.
+
+- **An entry** is `param = value`, and the param is one of the same shape (`E-NAME`). An entry with no value, or with `over`, is `E-ARG`, and so
+  is a second entry for one param.
+- **A value is a constant:** it reads no param of the shape, also not through a `let` or a `fn` (`E-ARG`). It has the sort of the param
+  (`E-SORT`) and lies in its domain (`E-ARG`). A `count` and an `index` take a whole number from 0 up.
+- **A pick** (§4.2) takes the NAME of an option.
+- **Names.** Two loadouts of a shape have two names. `default` is the build with no value, and `all` is the word of the tools for each loadout,
+  so no loadout takes those names (`E-NAME`).
+- **The IR** has the map in `loadouts`, in the form that a build takes from outside. An entry that a caller adds goes on top.
+- **The review** takes each loadout as a model of its own, beside the model that it is asked for (`review/options.rs`). A GLB of a loadout has the name in
+  `asset.extras.aitna_loadout`, when its values are exactly those of the loadout.
+- No loadout takes the values of another, and an instance cannot ask for a loadout of its shape.
+
+(`checker.py::check_loadout`, `sem.rs::check_loadout`, `evaluator.py::shape_loadouts`, `compile.rs::shape_loadouts`.)
+
+---
 
 ## 5. DOF accounting (`attach`, `hinge`, `slide`, surface mate)
 
@@ -3505,7 +3572,9 @@ W-RANGE      param value legal but outside its kind's natural band
              silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
-             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`
+             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`.
+             A place in a library module has no row
+I-BEND-LONG  (review) a solid that is longer than the path of its `bend`: its ends go on straight (§3.6)
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off
@@ -3791,7 +3860,8 @@ each one. A clip `c` is a path `γ_c : [0, T_c] → Q`. A player runs one clip a
   The copies of one layout are one instance here.
 - **A `spin` that a clip animates** gets no automatic loop.
 - **What reads them.** The export writes one animation for each clip. The review plays each clip with `loop` under it (`W-CLASH` names the clip).
-  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The twins are
+  A view that plays one thing (the editor, the viewer, `render --anim`) plays the first clip with `loop`. The reader can choose another clip in the
+  editor and in the viewer (`BuildSession::show_clip`). The twins are
   `anim.rs::{sets_of, shows, in_view}` and `clips.py::{clip_sets, shows, view}`.
 
 ### 9.3.2 `rangeset`: the joints that move together
@@ -3820,7 +3890,7 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
   do not. The review gives one row with the number of pairs, or one row for each pair on request.
 - **With no set, `R` holds the box of all axes.** An omission makes no fault quiet.
 - **An instance.** The sets of a shape count where that shape is the subject of the review. A host does not read the sets of its
-  instances, and a set of the host cannot name an axis of an instance. Such an axis is in no set.
+  instances. A set of the host names an axis of an instance as in §9.3.4.
 - **`I-COUPLE` is silent** for a joint that a set names: the author said with which joints it moves.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
   the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
@@ -3855,6 +3925,20 @@ So the pose is a function of `t` and of the program, and no step reads the pose 
 - **Each reader of a clip reads a sequence as a clip**: the export, the review, a view, an instance (`gears__extend`). The lowering is
   `anim.rs::lower_sequence` and `clips.py::lower_sequence`: one `once` line for each axis, whose curve runs the steps. The review takes its
   number of samples for each step.
+
+### 9.3.4 `left.swing`: a joint of an instance
+
+`animate PATH …`, in a clip and in a step too, and an entry `PATH …` of a `rangeset`. `PATH` is `p₁.p₂. … .j`: `p₁` is a part of this shape, each next `pₖ`
+is a part of the shape that `pₖ₋₁` instances, and `j` is a joint of the last one.
+
+- **`j` is the name of a joint**, and not of its DOF. A param of that shape, a joint with a coupled DOF, a name that the shape does not have and a
+  part that is not there are `E-NAME`. The checker says so where it can see the shape. For an array and for a shape of another file, the build does.
+- **An array is each of its copies.** `J(PATH)` is the set of the joint ids that give `PATH` when the numbers of the copies are left out:
+  `cranes::0__unit::swing` and `cranes::1__unit::swing` for `cranes.unit.swing` (`anim.rs::member_joints`, `evaluator.py::member_joints`). A line is one
+  channel for each joint of `J`, and an entry is one axis for each.
+- **The unit is that of the joint.** `over` is in the unit of its DOF, and a scale of the instance stretches it with the rail.
+- **A line outside the clips replaces** the line outside the clips that the instance brings for this joint. The clips of the instance stay.
+- In the IR, the row of `channels` and of `rangesets` has the id of the joint. The wire has no path, so it does not change.
 
 ### 9.4 Presets are modules, not a feature
 

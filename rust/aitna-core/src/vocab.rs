@@ -87,6 +87,10 @@ pub fn seat_tangent_joint(host: &str, at: &str, host_decl: &str) -> String {
 /// Without a limit a `fn` that calls itself ended the process with a stack overflow.
 pub const MAX_NESTED: usize = 256;
 
+/// `bend` with no path, or with a value that is not one (`vocab.BEND_NEEDS_PATH`).
+pub const BEND_NEEDS_PATH: &str = "E-SORT: `bend` needs ONE path in `along:`, for example \
+                                   `s |> bend(along: arc((0, 0, 0), 1, 0, pi / 2))`";
+
 /// The refusal of an evaluation that is over [`MAX_NESTED`] (`vocab.TOO_NESTED`).
 pub const TOO_NESTED: &str = "E-CONSTR: the evaluation is inside more than 256 definitions — a `fn` or \
                               a shape uses itself with no end, or a chain of `let`s is too long";
@@ -180,12 +184,43 @@ pub(crate) fn clip_words(clip: &str) -> String {
 pub(crate) const RANGESET_WORDS: [&str; 4] = ["poses", "motion", "mode", "moveset"];
 pub(crate) const RANGESET_SYNTAX: &str = "`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is \
      `lift`, `lift over 0..1` or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`";
-/// An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`.
-pub(crate) fn axis_of_instance(part: &str, axis: &str) -> String {
+/// Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
+/// `left.shoulder` does?
+pub(crate) fn is_member(name: &str) -> bool {
+    name.contains('.')
+}
+/// `path` is `left.shoulder`: the part `left`, and a name inside its shape.
+fn in_part(path: &str) -> (&str, &str) {
+    path.rsplit_once('.').unwrap_or(("", path))
+}
+/// `path` goes into a part that is not there.
+pub(crate) fn member_no_part(path: &str, part: &str) -> String {
+    format!("`{path}`: no part has the name `{part}`. Write the name of a part, a dot and a joint of its shape: `left.shoulder`")
+}
+/// No joint of the shape in the part has this name. `joints` are the names that it has.
+pub(crate) fn member_unknown(path: &str, joints: &[String]) -> String {
+    let (part, name) = in_part(path);
+    let has = match joints {
+        [] => String::new(),
+        _ => format!(". Its joints are {}", ticked(&joints.iter().map(String::as_str).collect::<Vec<_>>())),
+    };
+    format!("`{path}`: the part `{part}` has no joint `{name}`{has}")
+}
+/// The name is a param of the shape in the part.
+pub(crate) fn member_param(path: &str) -> String {
+    let (part, name) = in_part(path);
     format!(
-        "`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params \
-         only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, \
-         `part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here"
+        "`{path}` is a param of the shape in `{part}`, and only a joint of a part can move from here. Give \
+         the param in the call: `part {part} = …({name}: q)`, with a param `q` \
+         of this shape, and write `q` here"
+    )
+}
+/// The joint follows a formula of its shape.
+pub(crate) fn member_follows(path: &str) -> String {
+    let (part, _) = in_part(path);
+    format!(
+        "the joint `{path}` follows a formula of its shape, so no line can move it. Give the param of that formula in the \
+         call: `part {part} = …(bend: q)`, with a param `q` of this shape, and write `q` here"
     )
 }
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
@@ -276,6 +311,64 @@ pub(crate) fn rangeset_sort(name: &str, what: &str, got: &str) -> String {
 }
 pub(crate) const RANGESET_OVER: &str = "`over` needs a range, `lo..hi`";
 pub(crate) const RANGESET_VALUE: &str = "`=` needs a number";
+
+/// The other words that an author can write for a `loadout`: a named set of values for the params.
+pub(crate) const LOADOUT_WORDS: [&str; 4] = ["preset", "variant", "config", "configuration"];
+pub(crate) const LOADOUT_SYNTAX: &str = "`loadout NAME = [ … ]` gives params their values. An entry is `param = value`: \
+     `loadout scout = [leg_length = 1.4, livery = glacier]`";
+/// `default` is each param at its default, and `--loadout all` is each loadout.
+pub(crate) const LOADOUT_NAMES: [&str; 2] = ["default", "all"];
+pub(crate) fn loadout_name(name: &str) -> String {
+    let what = if name == "default" { "the model with each param at its default" } else { "all loadouts together" };
+    format!("`{name}` already means {what}. Give this loadout another name")
+}
+pub(crate) fn loadout_again(name: &str) -> String {
+    format!("two loadouts have the name `{name}`. Rename one of them")
+}
+/// `joint`: the name is a joint, or the DOF of one.
+pub(crate) fn loadout_unknown(name: &str, params: &[&str], joint: bool) -> String {
+    if joint {
+        return format!(
+            "`{name}` is a joint, and a loadout gives values to params. For the joints and params that move \
+             together, write a `rangeset`"
+        );
+    }
+    let has = if params.is_empty() { String::new() } else { format!(". Its params are {}", ticked(params)) };
+    format!("no param of this shape has the name `{name}`{has}")
+}
+/// The name goes into an instance.
+pub(crate) fn loadout_member(path: &str) -> String {
+    let (part, name) = in_part(path);
+    format!(
+        "`{path}` goes into the part `{part}`, and a loadout sets the params of its own shape. Give the param in \
+         the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here"
+    )
+}
+pub(crate) fn loadout_twice(name: &str) -> String {
+    format!("this loadout has `{name}` already. One loadout gives a param one value")
+}
+pub(crate) fn loadout_value(name: &str) -> String {
+    format!(
+        "`{name}` has no value. An entry of a `loadout` is `{name} = value`. For the joints and params that move \
+         together, write a `rangeset`"
+    )
+}
+pub(crate) fn loadout_option(name: &str, said: &str, options: &[&str]) -> String {
+    format!("`{said}` is no option of `{name}`. Its options are {}", ticked(options))
+}
+pub(crate) fn loadout_constant(name: &str, params: &[&str]) -> String {
+    format!(
+        "the value of `{name}` reads {}. A loadout is one fixed model, so write a \
+         value that no param changes",
+        ticked(params)
+    )
+}
+pub(crate) fn loadout_outside(name: &str, value: &str, lo: &str, hi: &str) -> String {
+    format!("`{name}` goes from {lo} to {hi}, and this loadout gives it {value}")
+}
+pub(crate) fn loadout_whole(name: &str, kind: &str, value: &str) -> String {
+    format!("`{name}` is a {kind}, so it takes a whole number from 0 up, and not {value}")
+}
 /// A line of a clip, and a line outside each clip that moves the same thing.
 pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
     format!(
@@ -420,7 +513,7 @@ pub(crate) const EASING_FAMILIES: &[&str] = &[
 /// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
 /// kept sorted. `run_tests.py` compares the two sets.
 pub(crate) const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
+    "annulus", "arc", "bend", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
     "clamp", "cone", "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc",
     "edges", "elbow", "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",

@@ -70,6 +70,7 @@ use serde_json::Value;
 //   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
 // - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
 //   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
+// - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 // - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 //   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 //   each copy by the direction of the first one.
@@ -605,6 +606,14 @@ pub struct RangesetAxisRec {
     pub at: Option<f64>,
 }
 
+/// A `loadout` of the shape. `values` is what `--params` takes ([`crate::picks::open`]): the name of the
+/// option of a pick, else a number as in `param_values`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoadoutRec {
+    pub name: String,
+    pub values: BTreeMap<String, Value>,
+}
+
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
 /// that can use the pieces makes them ([`crate::pieces`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -659,6 +668,9 @@ pub struct AssetIR {
     /// The `rangeset` of the shape, in its order. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rangesets: Vec<RangesetRec>,
+    /// The `loadout` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadouts: Vec<LoadoutRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

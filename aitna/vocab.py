@@ -233,6 +233,7 @@ SIGNATURES = {
                       form="two solids: `smoothmin(a, b, k: 0.1)`; nest it for a third one", d="k"),
     "loft": _sig("_ _?", "ruled", form="`loft(a, b)` or `loft([a, b, c])`"),
     "sweep": _sig("profile", "scale twist up", "along", form="ONE profile: `sweep(p) along r`"),
+    "bend": _sig("_", "along up", form="ONE solid and a path: `s |> bend(along: p)`"),
     "section": _sig("_ _?", form="a solid and a plane: `section(s, plane(normal: (0, 0, 1)))`"),
     "fill": _sig("_", form="ONE closed shape: `fill(p)`"),
     "bounds": _sig("_", form="ONE shape: `bounds(s)`"),
@@ -863,9 +864,9 @@ CODES = {
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
-        E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
-        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
-        W-ZFIGHT""".split(),
+        E-DROP I-BEND-LONG I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-GRAIN-ACROSS W-LOFT-CROSS W-RAIL-SCALE W-SEAT
+        W-SELF-CROSS W-ZFIGHT""".split(),
     "animation": """
         I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
@@ -873,6 +874,10 @@ CODES = {
         W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
         W-UV-TRIPLANAR""".split(),
 }
+
+
+# A row about the look of a part: a `# aitna-ignore` on its `finish` line covers it too.
+LOOK_CODES = ("W-GRAIN-ACROSS",)
 
 
 def code_places(code):
@@ -1022,6 +1027,10 @@ SMOOTHSTEP_ORDER = ("smoothstep takes the value FIRST and then two numbers — `
 
 SWEEP_UP = ("`up:` of a `sweep` is a direction, for example `up: (0, 1, 0)`: the Y of the profile "
             "follows it")
+
+
+BEND_NEEDS_PATH = ("`bend` needs ONE path in `along:`, for example "
+                   "`s |> bend(along: arc((0, 0, 0), 1, 0, pi / 2))`")
 
 
 def rail_fn_error(name):
@@ -1323,11 +1332,37 @@ RANGESET_SYNTAX = ("`rangeset NAME = [ … ]` lists the joints and params that m
                 "or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`")
 
 
-def axis_of_instance(part, axis):
-    """An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`."""
-    return (f"`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params "
-            f"only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, "
-            f"`part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here")
+def is_member(name):
+    """Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
+    `left.shoulder` does?"""
+    return "." in name
+
+
+def member_no_part(path, part):
+    """`path` goes into a part that is not there."""
+    return (f"`{path}`: no part has the name `{part}`. Write the name of a part, a dot and a joint of its shape: "
+            f"`left.shoulder`")
+
+
+def member_unknown(path, joints):
+    """No joint of the shape in the part has this name. `joints` are the names that it has."""
+    part, name = path.rsplit(".", 1)
+    has = ". Its joints are " + ", ".join(f"`{j}`" for j in joints) if joints else ""
+    return f"`{path}`: the part `{part}` has no joint `{name}`{has}"
+
+
+def member_param(path):
+    """The name is a param of the shape in the part."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` is a param of the shape in `{part}`, and only a joint of a part can move from here. Give the "
+            f"param in the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def member_follows(path):
+    """The joint follows a formula of its shape."""
+    part, _ = path.rsplit(".", 1)
+    return (f"the joint `{path}` follows a formula of its shape, so no line can move it. Give the param of that "
+            f"formula in the call: `part {part} = …(bend: q)`, with a param `q` of this shape, and write `q` here")
 
 
 # The names in a GLB of the motion outside each clip. A clip of the program has none of them.
@@ -1411,6 +1446,65 @@ def rangeset_sort(name, what, got):
 
 
 RANGESET_OVER, RANGESET_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
+
+
+# A `loadout` is a named set of values for the params of a shape.
+LOADOUT_WORDS = ("preset", "variant", "config", "configuration")
+LOADOUT_SYNTAX = ("`loadout NAME = [ … ]` gives params their values. An entry is `param = value`: "
+                  "`loadout scout = [leg_length = 1.4, livery = glacier]`")
+# `default` is each param at its default, and `--loadout all` is each loadout.
+LOADOUT_NAMES = ("default", "all")
+
+
+def loadout_name(name):
+    what = "the model with each param at its default" if name == "default" else "all loadouts together"
+    return f"`{name}` already means {what}. Give this loadout another name"
+
+
+def loadout_again(name):
+    return f"two loadouts have the name `{name}`. Rename one of them"
+
+
+def loadout_unknown(name, params, joint):
+    """`joint`: the name is a joint, or the DOF of one."""
+    if joint:
+        return (f"`{name}` is a joint, and a loadout gives values to params. For the joints and params that move "
+                f"together, write a `rangeset`")
+    has = f". Its params are {', '.join(f'`{p}`' for p in params)}" if params else ""
+    return f"no param of this shape has the name `{name}`{has}"
+
+
+def loadout_member(path):
+    """The name goes into an instance."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` goes into the part `{part}`, and a loadout sets the params of its own shape. Give the param in "
+            f"the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def loadout_twice(name):
+    return f"this loadout has `{name}` already. One loadout gives a param one value"
+
+
+def loadout_value(name):
+    return (f"`{name}` has no value. An entry of a `loadout` is `{name} = value`. For the joints and params that move "
+            f"together, write a `rangeset`")
+
+
+def loadout_option(name, said, options):
+    return f"`{said}` is no option of `{name}`. Its options are {', '.join(f'`{o}`' for o in options)}"
+
+
+def loadout_constant(name, params):
+    return (f"the value of `{name}` reads {', '.join(f'`{p}`' for p in params)}. A loadout is one fixed model, so write a "
+            f"value that no param changes")
+
+
+def loadout_outside(name, value, lo, hi):
+    return f"`{name}` goes from {lo:g} to {hi:g}, and this loadout gives it {value:g}"
+
+
+def loadout_whole(name, kind, value):
+    return f"`{name}` is a {kind}, so it takes a whole number from 0 up, and not {value:g}"
 
 
 def clip_and_outside(name, clip, other, what):
@@ -1645,7 +1739,7 @@ GEOM_PRIM_HEADS = {
     "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
     "rect", "polyline", "catmull", "arc", "elbow",
     "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panel", "inset", "section", "fracture",
+    "hull", "bend", "skin", "panel", "inset", "section", "fracture",
 }
 
 # The built-in operator / combinator / selector heads a user CALLS (`hull([…])`,

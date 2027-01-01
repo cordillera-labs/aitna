@@ -1,0 +1,39 @@
+# Sandstone: flat bedding layers, fine grain, a little weight.
+let bedding: Frame = frame(normal: (0.06, 0.03, 1))
+let wander: Texture = remap(pattern(noise, pitch: 0.25, frame: bedding), -0.8, 0.8)
+let layers: Texture = pattern(wave, pitch: 0.055, frame: bedding, phase: wander)
+let grains: Texture = pattern(noise, pitch: 0.006)
+
+let sandstone: Material = material(
+  roughness: 0.85,
+  density: 2300,
+  base_colour: mix((0.5, 0.31, 0.16), (0.34, 0.15, 0.07), mask: layers) * (0.6 + 0.8 * grains),
+  normal: 0.4 * grains)
+
+sandstone_steps = shape {
+  let width: distance = 0.9
+  let rise: distance = 0.15
+  let tread: distance = 0.3
+  let nose_radius: distance = 0.05
+
+  # The front is +Y, so the lowest step is at +Y.
+  let front_y: distance = 1.5 * tread
+  let back_y: distance = -1.5 * tread
+
+  let lower_raw: Solid = box((-width / 2, back_y, 0), (width / 2, front_y, rise))
+  let lower_top: Surface = planar(normal: (0, 0, 1)) on lower_raw
+  let lower_front: Surface = planar(normal: (0, 1, 0)) on lower_raw
+  let lower: Solid = lower_raw |> round((∂ lower_top) ∩ (∂ lower_front), radius: nose_radius)
+
+  let middle: Solid = box((-width / 2, back_y, rise), (width / 2, front_y - tread, 2 * rise))
+  let upper: Solid = box((-width / 2, back_y, 2 * rise), (width / 2, front_y - 2 * tread, 3 * rise))
+
+  # A shallow round basin: the cap of a large sphere, centred on the top tread.
+  let basin_radius: distance = 0.11
+  let basin_depth: distance = 0.035
+  let ball_radius: distance = (basin_radius * basin_radius + basin_depth * basin_depth) / (2 * basin_depth)
+  let basin: Solid = sphere(ball_radius) |> move((0, back_y + tread / 2, 3 * rise + ball_radius - basin_depth))
+
+  part stone = weld([lower, middle, upper]) ∖ basin
+  finish stone with: sandstone
+}

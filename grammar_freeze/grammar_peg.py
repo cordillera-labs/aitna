@@ -844,11 +844,20 @@ def _dof(toks, i):
     return (('dof', name, kind, domain, default), j)
 
 
-def p_animate(toks, i):
-    if toks[i + 1].kind != 'NAME':
+def p_axis_name(toks, i):        # NAME ('.' NAME)*
+    if toks[i].kind != 'NAME':
         return None
-    name = toks[i + 1].val
-    j = i + 2
+    name, j = toks[i].val, i + 1
+    while is_op(toks[j], '.') and toks[j + 1].kind == 'NAME':
+        name, j = f'{name}.{toks[j + 1].val}', j + 2
+    return name, j
+
+
+def p_animate(toks, i):
+    r = p_axis_name(toks, i + 1)
+    if not r:
+        return None
+    name, j = r
     domain = None
     if is_word(toks[j], 'over'):
         r = p_range(toks, j + 1)
@@ -886,15 +895,16 @@ def p_animate(toks, i):
     return (('animate', name, domain, mode, period, rate, ease), j)
 
 
-def p_rangeset(toks, i):            # 'rangeset' NAME '=' '[' axis (',' axis)* ','? ']'
-    """axis: NAME | NAME 'over' range | NAME '=' expr"""
+def p_rangeset(toks, i):            # ('rangeset' | 'loadout') NAME '=' '[' axis (',' axis)* ','? ']'
+    """axis: axis_name | axis_name 'over' range | axis_name '=' expr"""
     if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
         return None
     axes, j = [], i + 4
     while not is_op(toks[j], ']'):
-        if toks[j].kind != 'NAME':
+        r = p_axis_name(toks, j)
+        if not r:
             return None
-        name, over, value, j = toks[j].val, None, None, j + 1
+        (name, j), over, value = r, None, None
         if is_word(toks[j], 'over'):
             r = p_range(toks, j + 1)
             if not r:
@@ -910,7 +920,7 @@ def p_rangeset(toks, i):            # 'rangeset' NAME '=' '[' axis (',' axis)* '
             j += 1
         elif not is_op(toks[j], ']'):
             return None
-    return (('rangeset', toks[i + 1].val, axes), j + 1) if axes else None
+    return ((toks[i].val, toks[i + 1].val, axes), j + 1) if axes else None
 
 
 def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
@@ -1033,7 +1043,7 @@ def p_shape_def(toks, i):
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
         # no reserved words: a statement only here
         clip = p_clip if is_word(toks[j], 'clip') else p_sequence if is_word(toks[j], 'sequence') else None
-        r = (clip or (p_rangeset if is_word(toks[j], 'rangeset') else p_shape_stmt))(toks, j)
+        r = (clip or (p_rangeset if toks[j].val in ('rangeset', 'loadout') else p_shape_stmt))(toks, j)
         if not r:
             return None
         stmts += r[0] if clip else [r[0]]; j = r[1]

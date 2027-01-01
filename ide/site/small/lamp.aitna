@@ -1,0 +1,18 @@
+# A desk lamp with two clips and two loadouts. For `pages.test.mjs`.
+let plum: Vec3 = (0.2, 0.03, 0.16)
+let ochre: Vec3 = (0.5, 0.25, 0.04)
+
+lamp = shape {
+  param reach: distance in 0.2..0.5 = 0.3
+  param paint: Vec3 in <plum, ochre> = plum
+  part foot = cyl(0.12, 0.03) |> move((0, 0, 0.015))
+  part arm = box((-0.015, -0.015, 0.03), (0.015, 0.015, 0.03 + reach))
+  part shade = box((-0.09, -0.06, 0.03 + reach), (0.09, 0.06, 0.08 + reach))
+  joint bend = hinge arm to: axis(segment((0, 0, 0.03), (0, 1, 0.03))) -> a: angle in -40°..40° rest: 0
+  joint turn = hinge shade on bend to: axis(segment((0, 0, 0), (0, 0, 1))) -> b: angle in -90°..90° rest: 0
+  finish all with: material(base_colour: paint, roughness: 0.4)
+  clip bow = { animate bend pingpong period: 2 }
+  clip look = { animate turn pingpong period: 3 }
+  loadout tall = [reach = 0.5]
+  loadout small_one = [reach = 0.2, paint = ochre]
+}

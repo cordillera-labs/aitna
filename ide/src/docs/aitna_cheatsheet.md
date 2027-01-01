@@ -325,6 +325,13 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             `twist: 30°` with no closure turns the whole profile by 30°. On a closed rail the last section must be the first.
             THE SWEEP OF A POINT is a path, so a helix is `sweep(point(0.2, 0, 0), twist: { s -> 5 * tau * s }) along rail`, and a spring is
             `sweep(disc(0.02))` along that. A disc that stands off the axis and turns is NOT a spring: its sections stay normal to the rail.
+bend      cube((0.98, 0.024, 0.05)) |> bend(along: bow)     a STRAIGHT solid bent along a path: a chair bow, a glulam beam, a bent rod.
+            Make it along X: its X goes along the path, x = 0 lies at the MIDDLE of the path, and the line y = z = 0 lies on it. Its Z has
+            the place that the Y of a `sweep` profile has: up, on a flat path. `up: (0, 0, 1)` states it, as in `sweep`.
+            It does not stretch: `cube((length(bow), 0.024, 0.05))` ends with the path. A longer solid goes on straight, with a note.
+            THE GRAIN FOLLOWS: a wood or another solid pattern bends with the solid. On a `sweep` it goes straight through, as in a
+            piece that is sawn from a plank. Cut holes, tapers and bevels BEFORE the bend, on the straight solid.
+            An error: a path that turns tighter than the solid is thick, a path with a corner, `planar on` the result.
 fill      fill(outline) |> extrude(0.02)     the flat region in a CLOSED path that lies in one plane: `circle`, `rect`, or a
             `polyline`/`catmull` that repeats its first point at the end. So ONE curve gives the plate and its rim:
               let outline: Path = catmull([a, b, c, d, a])
@@ -467,10 +474,11 @@ edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) →
                                   with its face, and nothing selects its straight sides alone.
 faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
-                                  base-plate TOP, the seam floor, without the base's sides). As geometry
-                                  (`map`, `∂`) it takes FLAT faces within 15°, never a piece of a round wall,
-                                  and no match is `E-ARG`. A `finish` takes flat faces within 33° and a
-                                  round wall WHOLE when it looks that way anywhere (the bore of a block too).
+                                  base-plate TOP, the seam floor, without the base's sides). A round wall is
+                                  ONE face: it is taken WHOLE when it looks that way anywhere (the bore of a
+                                  block too). A flat face is taken within 15° as geometry (`map`, `∂`), where
+                                  no match is `E-ARG`, and within 33° in a `finish`. For one flat face
+                                  and no wall: `planar(normal:(0,0,1)) on s`.
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
 s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = each edge that turns
@@ -547,12 +555,9 @@ Multiplicity — an edge value is many edges, so:
 A swept edge-tube carries an **arc-length U** (0..1 along the rail), continuous across an
 assembled loop — the coordinate a travelling emissive trace scrolls along (§ animation).
 
-`∂` on a **curved** face selects a *cone* of facets (those within ~15° of `normal:`), then
-assembly merges them into ONE rim and drops the tessellation seams — so `∂ (planar(normal:(1,0,0))
-on cyl)` is a full-height loop on the +X strip of the wall, not a single facet nor a
-seam-riddled patch. Prefer the shape selectors (`cylindrical`/`spherical`/`faces from …`)
-when you mean a whole curved face; `planar … normal:` on a curved wall gives a facet-cone
-rim whose width tracks the ~15° cone, so it's a *region* rim, not an exact geometric edge.
+`∂` of a **curved** face is the rim of the whole face: `∂ faces(cyl(0.1, 0.2), normal:(1,0,0))` is the
+two rims of the cylinder. Do not write `∂ (planar(normal:(1,0,0)) on cyl)`: `planar` names a flat face,
+and a round wall has none.
 On a **closed rail** (a rim loop, `circle`, `rect`) the sweep mitres the seam corner like
 every other corner and emits an endless tube (no end caps) — a clean 2-manifold torus.
 
@@ -1556,6 +1561,10 @@ sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work
         its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
         W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
         a clash and does not repair it: write `over` only where something real stops the joint.
+inside  animate left.swing over 0..90° once period: 1       # a joint of the shape in `part left = arm()`
+        `PART.JOINT`, in `animate`, in a step and in a `rangeset`; deeper with each part, `cranes.unit.swing`. For an array it is that
+        joint of each copy. Write the JOINT, not its DOF. A joint that follows a param of its shape cannot move from here: give
+        the param in the call, `arm(bend: q)`, and animate `q`.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -1575,6 +1584,11 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
         and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
+preset  loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]   # a model with a name
+        A `loadout` in the body of a shape gives its params values that look good together. A param that it does not name takes its
+        DEFAULT. A value is a constant inside the domain, or the name of an option; it reads no param. Only params of this shape, no
+        joint (a `rangeset` has those), and no param of an instance. Write two or three for a model with many knobs.
+        `--loadout scout` builds, measures or reviews one, and `aitna review` looks at each of them (`options` in its answer).
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —
@@ -1783,6 +1797,8 @@ shelf = shape {
   `anodized_purple`, or any colour: `mat.anodized_aluminium(colour: (0.1, 0.4, 0.2))`. Painted steel: `mat.powder_coated_steel(colour: …)`.
 - **Woods:** `walnut` `oak` `red_oak` `maple` `cherry` `ash` `white_pine` `teak`. The grain goes along X and through the part, so the ends
   on X show rings. For another direction, give the trunk: `mat.walnut(mat.along_y)`, `mat.oak(trunk: mat.along_z)`.
+  X, Y and Z are those of the finished part, also after `|> rotz(90°)`: a standing leg is `mat.oak(mat.along_z)`. A copy or an instance carries
+  its grain. The review says `W-GRAIN-ACROSS` for a long piece with its lines across.
 - Lengths are metres: a ring of a wood is 6 to 10 mm. More: [the page](../docs/language/materials/library.md).
 - **Brush lines** are slices of constant X of the part: along Y on a top face, along Z on a front face, rings around a bar
   along X. A face that faces X shows no lines. To turn them, turn the PART with `attach` or a joint: a `rotz` in the `part` line

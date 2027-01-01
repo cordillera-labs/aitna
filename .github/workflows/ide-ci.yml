@@ -214,7 +214,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git build-essential pkg-config libssl-dev python3 chromium brotli
       - uses: actions/checkout@v4
-      # The tests are those of the page, so three small models show each thing. The daily run and a deploy build and test
+      # The tests are those of the page, so four small models show each thing. The daily run and a deploy build and test
       # the real ones.
       - uses: ./.github/actions/demo-pages
         with:

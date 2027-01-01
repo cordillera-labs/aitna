@@ -7,8 +7,10 @@
 //!
 //! # The contract
 //!
-//! A place is a `sweep`, a `frame` or `pivot`, or an `@` on a path, with no `up:`. A sweep of a
+//! A place is a `sweep`, a `bend`, a `frame` or `pivot`, or an `@` on a path, with no `up:`. A sweep of a
 //! disc or a ring about its rail is no subject, because a turn of it is the same form.
+//! A place in a library module is no subject: its frames hold the patterns of a material, where a turn
+//! only takes other flecks, and the author cannot write the `up:` there.
 //!
 //! ```text
 //! side(t)      =  steep when |t.z| ≥ 0.9, else flat
@@ -18,7 +20,7 @@
 //!                 (3) or in the models of several params that move together
 //! ```
 //!
-//! A sweep with `up:` reads no law, but its section turns fast where the rail comes close to `up:`.
+//! A sweep or a bend with `up:` reads no law, but its section turns fast where the rail comes close to `up:`.
 //! A turn of 30° or more in one step of the rail, against the frame that is carried, is a row of the
 //! same code. A rail that runs along `up:` at a point is an error of the build.
 //!
@@ -31,16 +33,20 @@
 //! build by itself, a model past [`CEILING`], a param with no domain that moves a direction, and a
 //! review without the source.
 //!
-//! The reference has no twin: the rule compiles the program up to about a hundred times.
+//! The reference has no twin: the rule compiles the program up to about a hundred times. Here, each
+//! compile is only the part of the program that the changed params and a frame share (`slice.rs`).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::frame_law::STEEP;
 use crate::frame_reads::{Kind, Read};
 use crate::ir::AssetIR;
+use crate::modules::STD_ROOT;
 
 use super::coverage::{geometry_channels, Motion, NotRun, Reason};
+use super::slice::Slices;
 use super::{obj_name, Advisory};
 
 pub(super) const CODE: &str = "W-FRAME-JUMP";
@@ -65,6 +71,9 @@ fn sites(reads: Vec<Read>) -> Sites {
     let mut out = Sites::new();
     for r in reads {
         let path = r.file.as_ref().and_then(|f| f.path.as_deref()).unwrap_or("").to_string();
+        if Path::new(&path).starts_with(STD_ROOT) {
+            continue;
+        }
         out.entry((path, r.span.start, r.span.end)).or_default().push(r);
     }
     out
@@ -134,11 +143,11 @@ fn spread(lo: f64, hi: f64, whole: bool) -> Vec<f64> {
     v
 }
 
-/// Does the wire of a part hold a sweep with no `up`?
+/// Does the wire of a part hold a sweep or a bend with no `up`?
 fn has_sweep(geo: &serde_json::Value) -> bool {
     match geo {
         serde_json::Value::Object(o) => {
-            (o.get("$").is_some_and(|k| k == "Sweep") && !o.contains_key("up")) || o.values().any(has_sweep)
+            (o.get("$").is_some_and(|k| k == "Sweep" || k == "Bend") && !o.contains_key("up")) || o.values().any(has_sweep)
         }
         serde_json::Value::Array(a) => a.iter().any(has_sweep),
         _ => false,
@@ -160,19 +169,30 @@ pub(super) fn jump(
                    and this review has only the model";
         return (Vec::new(), vec![row(Reason::NoSource, msg.into())]);
     };
+    let rest = match m.reads.map_or_else(|| m.frame_reads(&[]), |r| Ok(r.to_vec())) {
+        Ok(r) => r,
+        Err(why) => return (Vec::new(), vec![row(Reason::Error, why)]),
+    };
     // The work is counted in uses of the law and not in time, so each machine gives one answer.
-    let spent = Cell::new(0);
+    let spent = Cell::new(rest.len().max(1));
+    let slices = Slices::new(m, rest.clone());
+    let rest = sites(rest);
     let read = |at: &[(&str, f64)]| -> Result<Vec<Read>, String> {
         if spent.get() > ceiling {
             return Err(OVER.into());
         }
-        let r = m.frame_reads(at)?;
+        let r = slices.reads(at)?;
         spent.set(spent.get() + r.len().max(1));
         Ok(r)
     };
-    let rest = match read(&[]) {
-        Ok(r) => sites(r),
-        Err(why) => return (Vec::new(), vec![row(Reason::Error, why)]),
+    // A slice can build where the model does not. A value that the author can never see gives no
+    // row, so the full model builds before a new row counts.
+    let seen_by_author = |found: &BTreeMap<Site, Advisory>, all: &Sites, now: &Sites, at: &[(&str, f64)]| {
+        let new = |(site, reads): (&Site, &Vec<Read>)| {
+            !found.contains_key(site)
+                && all.get(site).is_none_or(|seen| fast(reads).is_some() || both(seen, reads).is_some())
+        };
+        if now.iter().any(new) { m.compile(at).map(|_| ()) } else { Ok(()) }
     };
     let (mut found, mut failed) = (BTreeMap::<Site, Advisory>::new(), Vec::new());
     for (site, reads) in &rest {
@@ -228,6 +248,10 @@ pub(super) fn jump(
                     continue;
                 }
             };
+            if let Err(why) = seen_by_author(&found, &all, &now, &[(name, v)]) {
+                failed.push(format!("{name} = {}: {why}", short(v)));
+                continue;
+            }
             for (site, reads) in &now {
                 let seen = all.entry(site.clone()).or_default();
                 if let (Some(r), false) = (fast(reads), found.contains_key(site)) {
@@ -249,9 +273,10 @@ pub(super) fn jump(
         for i in 0..JOINT {
             let at = boxed(&ranges, &moving, i);
             let label = at.iter().map(|(n, v)| format!("`{n}` = {}", short(*v))).collect::<Vec<_>>();
-            match read(&at) {
-                Ok(r) => {
-                    for (site, reads) in sites(r) {
+            let now = read(&at).map(sites).and_then(|now| seen_by_author(&found, &all, &now, &at).map(|()| now));
+            match now {
+                Ok(now) => {
+                    for (site, reads) in now {
                         let seen = all.entry(site.clone()).or_default();
                         if let (Some(r), false) = (fast(&reads), found.contains_key(&site)) {
                             let how = format!(" at {}", label.join(", "));
@@ -374,13 +399,13 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
         Some(t) => format!("`{t}, up: {up})`"),
         None => format!("`{text}` with `up: {up}`"),
     };
-    if let Kind::Stated { up, at, turn, fix } = r.kind {
+    if let Kind::Stated { head, up, at, turn, fix } = r.kind {
         let [up, fix] = [up, fix].map(|v| v.map(|c| c.to_string()).join(", "));
         return Advisory {
             code: CODE.into(),
             parts: r.part.iter().map(|p| obj_name(p)).collect(),
             msg: format!(
-                "{place}: the rail of this `sweep` runs close to `up: ({up})` at {:.0} % of its length{how}, \
+                "{place}: the rail of this `{head}` runs close to `up: ({up})` at {:.0} % of its length{how}, \
                  so the section turns by {turn:.0}° in one step there. Write a direction across the \
                  whole rail, for example `up: ({fix})`, or leave `up:` out: the section then turns \
                  only as the rail bends",
@@ -401,6 +426,7 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
     };
     let what = match r.kind {
         Kind::Sweep => "the profile of this `sweep`",
+        Kind::Bend => "the solid of this `bend`",
         Kind::Frame => "this frame",
         Kind::Rail => "the frame at this place of a path",
         Kind::Row => "each copy of this row",
@@ -409,6 +435,8 @@ fn advisory(reads: &[Read], how: &str) -> Advisory {
     let law = match r.kind {
         Kind::Row => "Within 25.8° of vertical the +Y of a copy stays near the +X of the model, and on a \
                       flatter path the +Z of a copy points up",
+        Kind::Bend => "Within 25.8° of vertical the Y of the solid stays near the X of the model, and on a \
+                       flatter path its Z points up",
         _ => "Within 25.8° of vertical a profile stands as drawn, and on a flatter rail its Y points up",
     };
     let mut parts: Vec<String> = reads.iter().filter_map(|r| r.part.as_deref().map(obj_name)).collect();
@@ -433,18 +461,23 @@ mod tests {
     }
 
     fn review_at(body: &str, ceiling: usize) -> (Vec<String>, Vec<&'static str>) {
-        let src = format!("t = shape {{\n{body}\n}}\n");
-        let program = crate::parse(&src).unwrap();
-        let StmtKind::Shape { name, body } = &program[0].kind else { unreachable!() };
+        review_source(&format!("t = shape {{\n{body}\n}}\n"), ceiling)
+    }
+
+    fn review_source(src: &str, ceiling: usize) -> (Vec<String>, Vec<&'static str>) {
+        let program = crate::parse(src).unwrap();
+        let shape = program.iter().find(|s| matches!(s.kind, StmtKind::Shape { .. })).unwrap();
+        let StmtKind::Shape { name, body } = &shape.kind else { unreachable!() };
         let (params, resolver) = Default::default();
         let m = Motion {
+            reads: None,
             shape: name,
             body,
-            src: &src,
+            src,
             source: None,
             params: &params,
             program: &program,
-            base_dir: None,
+            base_dir: Some(Path::new("/")),
             resolver: &resolver,
         };
         let (rows, not_run) = jump(&m.compile(&[]).unwrap(), Some(&m), ceiling);
@@ -462,6 +495,15 @@ mod tests {
         assert!(rows[0].starts_with("line 3: "), "{}", rows[0]);
         assert!(rows[0].contains("`tilt` is about 0.451"), "{}", rows[0]);
         assert!(rows[0].contains("`sweep(quad(0.2, 0.05), up: (0, 1, 0))`"), "{}", rows[0]);
+    }
+
+    #[test]
+    fn a_bent_solid_jumps_as_a_swept_one_does() {
+        let bent = |more: &str| review(&format!("{TILT}part a = cube((1, 0.1, 0.05)) |> bend(along: {RAIL}{more})")).0;
+        let rows = bent("");
+        assert!(rows.len() == 1 && rows[0].contains("the solid of this `bend` turns with a jump"), "{rows:?}");
+        assert!(rows[0].contains(", up: (0, 1, 0))`"), "{}", rows[0]);
+        assert!(bent(", up: (0, 1, 0)").is_empty());
     }
 
     #[test]
@@ -513,6 +555,21 @@ mod tests {
     }
 
     #[test]
+    fn a_wood_of_the_library_with_two_trunks_has_no_row_and_the_line_of_an_author_has_one() {
+        let posts = |wood: &str| {
+            format!(
+                "t = shape {{\npart a = cube(1)\npart b = cube(1) |> move((2, 0, 0))\n\
+                 finish a with: {wood}(mat.along_x)\nfinish b with: {wood}(mat.along_z)\n}}\n"
+            )
+        };
+        let import = "import std \"materials\" as mat\n";
+        assert!(review_source(&format!("{import}{}", posts("mat.walnut")), CEILING).0.is_empty());
+        let own = "fn own(trunk: Frame): Material = {\n  let across: Frame = frame(origin: (0, 0, 0), normal: (0, 0, 0.0001) - \
+                   trunk.origin)\n  result material(base_colour: mix((0, 0, 0), (1, 1, 1), mask: pattern(noise, pitch: 0.1, frame: across)))\n}\n";
+        assert_eq!(review_source(&format!("{import}{own}{}", posts("own")), CEILING).0.len(), 1);
+    }
+
+    #[test]
     fn what_gives_no_answer_is_a_row() {
         let open = "param tilt: angle = 0.1\n";
         let (rows, not_run) = review(&format!("{open}part a = sweep(quad(0.2, 0.05)) along {RAIL}"));
@@ -527,6 +584,20 @@ mod tests {
              along segment((0, 0, 0), (n - 0.5, 0, 1))",
         );
         assert_eq!(not_run, vec!["error"]);
+    }
+
+    /// `post` holds no frame, so the slice of `tilt` builds at each value, and the model does not.
+    #[test]
+    fn a_value_at_which_the_model_does_not_build_gives_no_jump() {
+        let model = |top: &str| {
+            format!(
+                "{TILT}part a = sweep(quad(0.2, 0.05)) along {RAIL}\npart post = post(h: tilt)\n}}\n\
+                 post = shape {{\n  param h: distance in 0..{top} = 0.1\n  part p = cube(1 + h)"
+            )
+        };
+        let (rows, not_run) = review(&model("0.3"));
+        assert_eq!((rows.len(), not_run), (0, vec!["error"]));
+        assert_eq!(review(&model("1")).0.len(), 1);
     }
 
     #[test]

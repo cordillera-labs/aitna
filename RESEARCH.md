@@ -8,6 +8,22 @@ must agree bug-for-bug.
 
 ---
 
+## A rule that samples the params must not compile the whole model each time (2026-12-30)
+
+`W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of
+32 parts hold a frame, and they take 8 % of the compile. `review/slice.rs` compiles only those.
+
+- **A part that HOLDS a frame is not a part whose frame MOVES.** Each leg of `hexapod` holds two rails, and 11 params reach the
+  leg. One of them, `femur_length`, reaches a rail. So the slice follows an argument into the shape that receives it.
+- **The slice reads names and resolves no scope**, so it can be wrong. It is compiled at rest first, and its reads must be reads
+  of the full model. That check sees a lost statement and not a param that the walk missed. For that, compare the slice
+  with the full model at each sampled value over the corpus: 553 values in 501 programs, no read missing (2026-12-30).
+- **A slice can build where the model does not.** A part with no frame can refuse a value. A row must not
+  name a value that the author can never see, so the full model builds once before a new row counts. A failure in
+  the slice is a failure of the model too.
+
+---
+
 ## A program with picks must go through `picks::open` (2026-12-30)
 
 `param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
@@ -7709,7 +7725,7 @@ open). A number of turns is what a clip wants, and the language can say it: a pa
   the shank of the hook, and the review said so.
 - **It found a corner of `cleat_belt`** where the smallest rail gives a bore below the domain of the cleat.
 - **A range test needs a slack.** A JSON number is an f64, so `0.3` is below the exact `3/10`. The last key of a
-  clip is computed. The slack is 1e-9 (`param_domain.rs::SLACK`).
+  clip is computed. The slack is 1e-9 (`param_fault.rs::SLACK`).
 - **The reference drops a refused instance, and a dropped instance has no joint.** `dof_values` read each missing
   joint as 0, so a clip would hold a pose in silence. It now raises the error.
 
@@ -8071,6 +8087,13 @@ took 13 minutes, and with several open up to 48: a job waited for a machine for 
   10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
   core. Read the first run of each change in CI.
 
+## The mesh of the review had no texture space (2026-12-31)
+
+`review/shapes.rs::Bare` is what a review keeps of a realized mesh. It left out `Mesh::tex` and `Mesh::tex_maps`, because a `Mat4` can hold an exact form in
+an `Rc`, which cannot go to another thread, and no rule read them. `Mesh::texture_space` of such a mesh gives no error: it says "no map", which means "the
+texture space is the position". So the first `W-GRAIN-ACROSS` was right for each plain part and wrong for each turned copy, and its table of boxes was green.
+`Bare` now keeps the numbers of the maps. Test a rule about a pattern on a `ring` and on an instance too.
+
 ## Two worktrees with one `CARGO_TARGET_DIR` can give the wasm of the other tree (2026-12-31)
 
 `build-wasm.sh` copies `$CARGO_TARGET_DIR/wasm32-unknown-unknown/<profile>/aitna_wasm.wasm`. Two worktrees with one folder write the same file there. When cargo
@@ -8138,6 +8161,15 @@ knows the centre of the ball for each arc, so `bevel/ball.rs::normals` and `shee
 - **A known normal keeps its side** (`record_known`). The other facets turn their normal to the side of the triangle, and the side of a thin
   triangle is a rounding.
 - **The test is the ball itself.** From each corner, 12 mm along its normal is a centre, and each centre is 12 mm from a wall.
+
+## A comparison that walks the golden does not see a part that the golden lacks (2026-12-31)
+
+`mesh_equiv` and `material_equiv` read each part of the golden and look for it on the Rust side. In Blender, `realize_parts` prints
+the error of a part and goes on. So when `_bent` raised for 8 of the 9 parts of `bend_probe`, the bake wrote a golden with one part,
+and both gates were green. Only the review gate compares the SETS of the parts, and it was red.
+
+Now each part that Rust builds must be in the golden (`corpus.not_in_reference`), and a bake with a part that did not build ends with
+an error that names it. `grammar_freeze/reference_gaps.json` lists the known ones with their cause. It is empty.
 
 ## A boolean gives edges that are shorter than an f32 step (2026-12-30)
 

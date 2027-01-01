@@ -124,6 +124,8 @@ HEADS = {
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),
     "thicken": (_P, "p, 0.04", "", "", _PART, {}), "shell": (_S, "s, 0.04", "", "", _PART, {}),
+    "bend": (_S, "s", "along: arc((0, 0, 0), 3, 0, 1)", "", _PART,
+             {"along": ("arc((0, 0, 0), 3, 0, 1)", "arc((0, 0, 0), 4, 0, 1)"), "up": ("(0, 0, 1)", "(0, 1, 1)")}),
     "offset": (_S, "s, 0.02", "", "", _PART, {}),
     "round": (_S, "s", "radius: 0.02", "", _PART, {}),
     "bevel": (_S, "s", "radius: 0.02", "", _PART,

@@ -6854,14 +6854,15 @@ of the ellipse, and its origin was up to 4.3 mm away on a rail of 2 m by 4 m. Mo
 
 **Kind:** wrong geometry, small, silent · both kernels · found with AF-305 (2026-12-30)
 
-**STATUS — OPEN.** `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
+**STATUS — FIXED 2027-01-01.** A `Sweep` carries the exact directions of its rail at the two ends, `start` and `end`
+(`frame_law.curve_ends`), and each end section is normal to one. The text below is the report. `sweep(disc(0.1)) along arc((0, 0, 0), 1, 0, tau / 4)` must end on faces that are normal to the
 arc. In the GLB their normals are `(-0.9995, 0, -0.0327)` and `(0.0327, 0, 0.9995)` in glTF axes, so each face leans by
 0.033 rad (1.9°). `_section_frames` takes the direction of the first and the last straight segment, not the
 tangent of the curve. A guest on the `cap` reads the exact tangent (`chart.py`), so it does not lie flat on the face.
 
-**Proposed fix.** `_rail_tangents` reads the exact tangent at each sample from the pieces. This moves the mesh of
-each sweep along a curve, so its goldens move. It belongs with the interior samplers (TECH_DEBT, "A chart's
-EXTENT is exact; its interior sampler still walks the polyline").
+**What stays.** A section inside the rail takes the direction between its two neighbours. On an arc that is the exact
+tangent. Where a short step meets a long one it is not (TECH_DEBT, "A chart's EXTENT is exact; its interior sampler still
+walks the polyline"). A sweep along `edges` of a solid reads the facets of the mesh, so its ends keep the lean.
 
 ## AF-308 — the live view joins 24 samples of a coupled joint with straight lines
 
@@ -7227,16 +7228,35 @@ m = shape {
 }
 ```
 
+## AF-522 — `planar(normal: …) on s` names one facet of a round wall
+
+**Kind:** a selector that reads the tessellation · both kernels · found with AF-311 (2027-01-01)
+
+**STATUS — OPEN.** A round wall has no flat face, but `∂` of this selector gives the outline of one facet of the mesh, and a cut runs round it:
+
+```
+t = shape {
+  let s = cyl(0.1, 0.2)
+  part p = s |> bevel(∂ (planar(normal: (1, 0, 0)) on s), radius: 0.005)
+}
+```
+
+The width of that facet changes with the detail of the mesh.
+
+**Proposed fix.** `E-ARG` when the outermost plane holds a facet of a curved face, with the text "a round wall has no flat face: write
+`faces(s, normal: n)` for the whole wall". `edges.rs::outer_face` and `realize.py::_outer_face` find the plane.
+
 ## AF-311 — `faces(s, normal: …)` also takes the facets of a round wall
 
 **Kind:** a selector that reads the tessellation · both kernels · found with the repair of `edges(direction:)` (2026-12-30)
 
-**STATUS — FIXED (2026-12-31), for geometry and for a `finish`.**
+**STATUS — FIXED (2026-12-31 for a `finish`, 2027-01-01 for geometry).**
 
-**Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take flat faces of the shape alone, in both kernels. A mesh records
-which facets sample a curved surface (the normal field), and the filter leaves them out. A hull of curves and a soft blend only guess that
-record, so there the filter still reads each facet: the flat side of a hull must not be lost. A filter that names no face stops the build
-and says why. Before, the part was absent with no message. No program of the corpus changes.
+**Geometry.** `map(faces(s, normal: …))`, `∂` of it and a cut on that rim take whole faces of the shape, in both kernels, and a curved wall is one
+face (DECISIONS, "Building on a curved wall takes the whole wall"). A mesh records which facets sample a curved surface (the normal field).
+A hull of curves and a soft blend only guess that record, so there the filter still reads each facet: the flat side of a hull must not be lost.
+A filter that names no face stops the build and says why. Before, the part was absent with no message. For one day the filter took flat faces
+alone. `flat_faces_only_probe` names its flat face with `planar` now, and its shape is the same.
 
 **A `finish`.** It took each facet within 33°, so it painted a strip of a round wall. It paints whole faces of the shape now, and the
 wall of a cylinder is one face (DECISIONS, "Paint by direction takes a curved face whole"). `anodized_valve_block` names the round
@@ -8195,6 +8215,9 @@ s = shape {
 }
 ```
 
+**REPLACED for flat faces (2027-01-01).** A `round` fills the inside edges first now, so this corner is a part of a torus in both kernels
+(DECISIONS, "`round(r)` fills the inside edges first"). `Patch` stays for the corners that the decision lists.
+
 **What happened.** At the corner where two outer edges and one inner edge meet, Rust joined the three round strips with a star of flat
 triangles. The middle of the star lay deeper than the strips, so a crease showed, with smooth normals too. Blender has a smooth patch.
 
@@ -9045,7 +9068,7 @@ Measured on 600 random solids: two or three bodies, turned at random, with a ran
 "No room" is measured, and not read from the message: at the width that is built, two parts of the outline are nearer than half of it.
 In the 460 solids with a message after AF-312, 195 were built with less than 1 % of their width. Now there are 51.
 
-**OPEN 1: the corner rule. FIXED for `round` on upright posts with flat tops (2026-12-31), OPEN for the rest.** The outline of a wall can go
+**OPEN 1: the corner rule. FIXED on upright posts with flat tops, for `round` (2026-12-31) and for `bevel` (2027-01-01), OPEN for the rest.** The outline of a wall can go
 all the way round the end of another face, with an angle near 360°. Two round posts of different heights that touch have such a point where
 the lower top meets the higher wall. The new corner of a side and the next one is then far away, or nowhere.
 
@@ -9069,13 +9092,12 @@ before.
 
 **What keeps the old rule and its message:**
 
-- a `bevel`. Its form at this corner waits for the user;
 - a cut with a selector;
 - a top that is not flat, or that leans, and a wall that is not at a right angle to it;
 - a crease that is not parallel to the normal of that top;
 - a corner with more than three edges.
 
-`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
+`cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` was built 0.18 mm wide. It has its 12 mm now.
 
 **FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
 flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:
@@ -9085,6 +9107,11 @@ flat face with a tip of a few degrees. The new outline had a spike there, 50 wid
 ```
 
 Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
+
+**FIXED: the place of the solid changed the radius that is built** (2027-01-01). Two posts of radius 0.5 with their axes 0.135 apart had
+their whole `round(0.0335)` after a `move`, and 0.016 before it. The last ball touches a line between two facets there, and the new outline
+goes down on that line and back. Its two edges crossed or not by a rounding. Now such a spike is a triangle of its own in both kernels. The
+new case "posts of two heights" of `generative_mesh_laws.py` found it.
 
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
@@ -9484,7 +9511,9 @@ again at another value. Here it does not stop the search; find which channel it 
 
 **Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
 
-**STATUS — OPEN, waits for a ruling.**
+**STATUS — FIXED (2027-01-01).** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
+the operand gate. The ruling allows it because the mesh stays watertight, and the tests hold that (DECISIONS, "A `sweep`
+that folds through itself is REFUSED, not healed", the amendment).
 
 ```aitna
 a = shape {
@@ -9492,11 +9521,12 @@ a = shape {
 }
 ```
 
-The build stops with "folds through itself", for each radius and for each start point. The walls at
-the corner touch. The predicate is exact, but it reads rounded positions, and these cross by 3e-17 m.
+The build stopped with "folds through itself", for each radius and for each start point. The walls at
+the corner touch. The predicate is exact, but it read rounded positions, and these crossed by 3e-17 m.
 
-**Proposed fix.** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
-the operand gate. DECISIONS says "There is no tolerance in the decision", so the fix needs a ruling.
+A real crossing at a corner is still refused. At an inward corner the walls cross to 3 % of the radius.
+At the 21° corner of `(0,0,0), (0.37,0,0.185), (0,0.94,0), (0,0,0)`, a tube of radius 0.01 crosses itself by
+2.7e-6 m from this start point and builds from the other two.
 
 ## AF-514 — a `where` that names a false `bool` gives no W-WHERE-REST
 

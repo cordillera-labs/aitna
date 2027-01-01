@@ -104,6 +104,7 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 #   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
 # - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
 #   it stands in the frame law (`frame_law.py`). An 8.x reader draws a straight section with another roll.
+# - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
 # - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
 #   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
 #   each copy by the direction of the first one.
@@ -437,6 +438,9 @@ class AssetIR:
     breaks: List[dict] = field(default_factory=list)
     # the `rangeset` of the shape: [{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]
     rangesets: List[dict] = field(default_factory=list)
+    # the `loadout` of the shape: [{"name", "values": {param: value}}], and the values are those that
+    # `--params` takes: a number, a rational text, or the name of an option
+    loadouts: List[dict] = field(default_factory=list)
     skips: List[str] = field(default_factory=list)     # diagnostics: parts skipped non-strict
     # OPT-IN authoring overlay: empty unless the caller asked for it with
     # `compile_ir(..., instance_records=True)`. It never reaches the default
@@ -1620,6 +1624,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
         rangesets=E.shape_rangesets(sd, program, base_dir, graph.assembly_joints),
+        loadouts=E.shape_loadouts(sd, program, base_dir),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
@@ -1867,6 +1872,8 @@ def asset_to_json(ir: AssetIR) -> dict:
         out["breaks"] = [geo_to_json(b) for b in ir.breaks]
     if ir.rangesets:
         out["rangesets"] = ir.rangesets
+    if ir.loadouts:
+        out["loadouts"] = ir.loadouts
     if ir.instance_records:
         out["instance_records"] = [_instance_record_json(r) for r in ir.instance_records]
     return out
@@ -2044,6 +2051,7 @@ def asset_from_json(data: dict) -> AssetIR:
         finishes=[geo_from_json(f) for f in data.get("finishes", [])],
         breaks=[geo_from_json(b) for b in data.get("breaks", [])],
         rangesets=data.get("rangesets", []),
+        loadouts=data.get("loadouts", []),
         skips=list(data.get("skips", [])),
         instance_records=[_instance_record_from_json(r)
                           for r in data.get("instance_records", [])],

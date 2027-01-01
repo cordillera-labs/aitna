@@ -53,6 +53,7 @@ import { AGENT_WAIT_MS, progressText, stoppedRows } from "./review-rows.js";
 import { hasPicks, optionAdvisories, paramLine, splitValues } from "../shared/picks.js";
 import { createPickPictures } from "./picks/pictures.js";
 import { channelMeta, matmul, partMotion, partWorlds, phaseOfValue, sweepValue, trackDofs } from "../shared/pose.mjs";
+import { clipTitle } from "../shared/clips.js";
 import { InstantSliders } from "../shared/instant.js";
 import { LiveBuild } from "./live-build.js";
 import { followed } from "../shared/slider-link.mjs";
@@ -88,6 +89,7 @@ import { makeWorkerClient } from "./core-client.js";
 import { callWorker, respawnClient, spawnClient } from "../shared/worker-client.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { CHAT_STORE, createChats } from "./agent/chats.js";
 import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
@@ -232,7 +234,10 @@ let buildCount = 0;        // overlapping stale builds must not clear this early
 // older generation.
 let sessionSupported = false;
 let buildGen = 0;
-const sessionCall = (msg) => callWorker(buildClient, msg);
+// Each design plays its first clip, or the one that its row of clips chose.
+const clipOf = new Map();
+const clipShown = () => clipOf.get(scenePath || curPath) ?? "";
+const sessionCall = (msg) => callWorker(buildClient, msg.op === "session_open" ? { clip: clipShown(), ...msg } : msg);
 
 // Ruling P3: the viewport keeps the last good render while a new build runs,
 // and after a build that failed, and marks it STALE (`#render-state`). It
@@ -1306,6 +1311,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  const leaving = agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   stashCurrentBuffer();
@@ -1313,6 +1320,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  agentPanel.opened(path);
   if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
@@ -1407,6 +1415,8 @@ function hideUpdateBanner() {
 
 // `act` is the kind of the action for the history: "open", "new" or "import".
 async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  const leaving = path !== scenePath && agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
@@ -1426,6 +1436,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
     return;
   }
   if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  agentPanel.opened(path);
   await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
     params: openVersions(path, source, act) });
   updateSaveButton();
@@ -1499,7 +1510,7 @@ async function forkNow() {
   dirtyPaths.delete(curPath);
   dirtyPaths.delete(name);
   curPath = name;
-  if (wasScene) scenePath = name;
+  if (wasScene) { scenePath = name; agentPanel.moved(pathBeforeFork, name); }
   // The versions of the example or the shared design go on in the new design.
   if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
@@ -2371,6 +2382,7 @@ async function deleteCurrentDesign() {
       versionsOf = null;
     }
     await ws.remove(name);
+    await agentPanel.gone(name).catch((e) => console.warn("the chats did not leave the design:", e));
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
@@ -2461,7 +2473,8 @@ function advisoryToCM(adv) {
   const name = adv.parts && adv.parts[0];
   const part = name ? (asset?.parts || []).find((p) => flat(p.id) === name) : null;
   // A row about an option with no part (`review_options`) goes on the line of its param.
-  const at = !part && adv.param && curPath === (scenePath || curPath) ? paramLine(currentSource(), adv.param) : 0;
+  const said = adv.loadout ? [adv.loadout, "loadout"] : [adv.param];
+  const at = !part && said[0] && curPath === (scenePath || curPath) ? paramLine(currentSource(), ...said) : 0;
   const ref = at ? { path: curPath, line: at, col: 1, end_line: at, end_col: 1 } : part?.source_ref;
   if (!ref || ref.path !== curPath) return null;
   const r = refToRange(ref);
@@ -2827,6 +2840,24 @@ function editorPathForSourcePath(path) {
   return path;
 }
 
+// A button for each clip. The view plays one of them, and the loops outside the clips under it.
+function clipRow(clips, now) {
+  const row = document.createElement("div");
+  row.className = "clips";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Clips");
+  for (const name of clips) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.clip = name;
+    button.textContent = clipTitle(name);
+    button.setAttribute("aria-pressed", String(name === now));
+    button.onclick = () => { clipOf.set(scenePath || curPath, name); recompile(); };
+    row.append(button);
+  }
+  return row;
+}
+
 const sourceRefIsInCurrentBuffer = (ref) =>
   !!ref && editorPathForSourcePath(ref.path) === curPath;
 
@@ -2835,7 +2866,7 @@ const sourceRefIsInCurrentBuffer = (ref) =>
 // one table. An instant slider gives a rest that differs from the build in its last bits.
 const rigShape = (a) => JSON.stringify([a.drivers,
   a.joints.map((j) => [j.id, j.kind, j.dof, j.domain, j.parent]),
-  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps])]);
+  a.channels.map((c) => [c.name, c.domain, c.mode, c.steps, c.clip])]);
 // The picture of a live build takes the clocks as params, so the rests of its joints differ.
 const sameJoints = (a, b) => [a, b].map((x) => JSON.stringify([
   x.joints.map((j) => [j.id, j.kind, j.parent]), x.channels.map((c) => c.name)]))
@@ -3188,6 +3219,7 @@ const partMeshes = new Map();                 // flat part name -> [Mesh]
 const explosion = new Explosion({
   scene,
   bar: $("explosion-bar"),
+  row: $("explosion-row"),
   request: async () => {
     const path = scenePath || curPath;
     const r = await corePieces(getSourceForPath(path), corePath(path), getOverlays(), { max: PIECES_VIEW_PX },
@@ -3399,8 +3431,10 @@ let framed = null;            // where `frameCamera` put the camera: { position,
 function sizeViewport() {
   const pane = $("view-pane");
   const w = pane.clientWidth, h = pane.clientHeight;
+  if (!w || !h) return;                            // the drawer of a phone covers all of it
+  const ratio = Math.min(devicePixelRatio, 2);
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (framed && !cameraMoved()) frameCamera();     // a panel opened or closed
@@ -3408,6 +3442,10 @@ function sizeViewport() {
     staged.camera.aspect = w / h;
     staged.camera.updateProjectionMatrix();
   }
+  // A new size clears the canvas, and the browser paints before the next `tick`. Without a picture here
+  // the viewport goes blank at each step of a drag.
+  if (stagedOn && staged) renderer.render(staged.scene, staged.camera);
+  else renderer.render(scene, camera);
 }
 new ResizeObserver(sizeViewport).observe($("view-pane"));
 
@@ -4280,7 +4318,7 @@ function runCoreReview(source, path, live, overlays, tier) {
     // a review that stops keeps the rows that it has
     if (r.ok || rows) show("done", r.ok ? r.value : stoppedRows(rows, why));
     else coreReviewState = { state: "failed", reason: why };
-    const picks = hasPicks(asset?.params), more = r.ok && picks;
+    const picks = hasPicks(asset?.params) || asset?.loadouts?.length > 0, more = r.ok && picks;
     if (!r.ok && rows && picks)
       coreReviewState.options_not_run = [{ code: "options", reason: "unfinished", msg: `no other option is reviewed: ${why}` }];
     if (more) coreReviewState.options_running = true;
@@ -4289,7 +4327,7 @@ function runCoreReview(source, path, live, overlays, tier) {
   });
 }
 
-// The review of each OTHER option of each pick. It builds the model once for each option,
+// The review of each OTHER option of each pick, and of each loadout. It builds the model once for each option,
 // so its rows come after the review of the model on screen: one call for each option, each
 // one when the author is idle, and the rows of an option show when they are there. An edit
 // that changes the model stops it (`dropCoreReview`).
@@ -4645,7 +4683,7 @@ const exportClient = makeWorkerClient("export", EXPORT_TIMEOUT_MS);
 const coreCheck = (source, path, overlays, styles = "") =>
   callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
-  callWorker(compileClient, { op: "ir", source, path, params, overlays });
+  callWorker(compileClient, { op: "ir", source, path, params, overlays, clip: clipShown() });
 const coreTracks = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "tracks", source, path, params, overlays, samples: 24 });
 const coreOutline = (source) =>
@@ -6059,6 +6097,7 @@ function changeVariantParam(name, value) {
   // Update the preview warning and LOCK IN state without destroying a
   // slider while the pointer is dragging it. Recompile refreshes the full UI.
   refreshVariantPreviewStatus();
+  shownLoadouts?.show(paramVals);
   sheetPanel?.refresh();
   scheduleVariantCompile();
   if (!sliding) return;
@@ -6247,6 +6286,7 @@ function designsLine(params) {
   return designText(countDesigns(params, source, [...importedSources(source).values()]));
 }
 let variantPaneKey = null;
+let shownLoadouts = null;                    // the row of the loadouts on screen, and the design that it is of
 
 // ---- the params that pick a named thing (`src/picks/`) ----
 const pickNotice = createPickNotice($("shared-banner"));
@@ -6294,9 +6334,11 @@ function renderVariantPane() {
   const params = variantParams();
   const overrides = Object.keys(params).map((name) => paramVals[name] ?? null);
   const designs = designsLine(params);
-  const key = JSON.stringify([params, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
+  const key = JSON.stringify([params, asset?.loadouts, overrides, [...variantLockSet()], variantCommitting, designs, !!looking]);
   if (key === variantPaneKey && container.childElementCount) return;
   variantPaneKey = key;
+  const design = scenePath || curPath, lastLoadout = shownLoadouts?.design === design ? shownLoadouts.last() : null;
+  shownLoadouts = null;
   renderVariants(container, params, paramVals, {
     onChange: changeVariantParam,
     onReset: resetVariantParam,
@@ -6304,9 +6346,11 @@ function renderVariantPane() {
     onRandom: randomizeVariantParam,
     onRandomAll: randomizeAllVariantParams,
     onToggleLock: toggleVariantLock,
+    onLoadout: ({ values }) => applyVariantOverrides(values),
+    onLoadoutShown: (bar) => { shownLoadouts = { ...bar, design }; },
     onLockIn: lockInVariantDefaults,
     onShowSource: () => setPaneView("source", true),
-  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
+  }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures, asset, lastLoadout,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
   markInstant(container, instant.sliders);
 }
@@ -6566,6 +6610,7 @@ function buildControls({ rewind = false } = {}) {
     showHelp();
     h.appendChild(help);
     box.append(h, note);
+    if (asset.clips?.length > 1) box.append(clipRow(asset.clips, asset.channels.find((ch) => ch.clip)?.clip));
   }
   const prev = new Map(channels);
   channels.clear();
@@ -7633,7 +7678,7 @@ const ideas = createIdeas({
     connection: await agentPanel.connection(briefOf(group, place), { path: displayName(group.handle.path), lintTier, branch: true }) })),
   stopAgent: (id) => branches.stop(id),
   changed: () => { ideasView.paint(); compareView?.refresh(); },
-  ended: (group, place) => { if (place.state !== "stopped") ideasView.tell(place); },
+  ended: (group, place) => { if (place.state !== "stopped") { ideasView.tell(place); agentPanel?.ready(); } },
 });
 const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-float"), host: {
   here: (group) => sameDesign(group.handle),
@@ -7696,12 +7741,21 @@ const agentPanel = installAgentPanel({
       try { await recorder.handBack(); } finally { historyPanel?.paint(); ideasView.paint(); }
     },
   },
-  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
+  tabs: () => [$("mode-agent"), document.querySelector('#side-rail [data-tab="chat"]')],
+  ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0, working: () => ideas.working(),
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
   reveal: showChat,
+  chats: createChats(browserStore(CHAT_STORE)),
+  // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
+  openDesign: async (path) => {
+    if (isShared(path)) return;
+    if (isExample(path) || (await loadFileList()).includes(path)) await openFile(path);
+  },
+  onChats: (any) => { for (const button of document.querySelectorAll("[data-chats]")) button.disabled = !any; },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
+    place: scenePath,
     lintTier,
     styleLint: styleLintOn,
     ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
@@ -9491,6 +9545,14 @@ $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
 $("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
 $("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
+async function saveChats(all) {
+  const text = await agentPanel.transcript(all);
+  if (!text) { pill("pill-build", "no chat is on screen", "warn"); return; }
+  downloadBlob(new Blob([text], { type: "text/markdown" }), `aitna-chat${all ? "s" : ""}-${new Date().toISOString().slice(0, 10)}.md`);
+}
+for (const button of document.querySelectorAll("[data-chats]")) {
+  button.addEventListener("click", mobileAction(() => saveChats(button.dataset.chats === "all")));
+}
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));

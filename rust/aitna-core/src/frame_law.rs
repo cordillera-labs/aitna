@@ -115,20 +115,38 @@ pub fn rail_start(pts: &[V3], start: V3) -> V3 {
     }
 }
 
-/// `start`, the exact direction of a rail at its start, when the polyline `pts` cannot tell it: an
-/// OPEN rail whose first step has another direction.
-pub fn curve_start(pts: &[V3], start: V3) -> Option<V3> {
-    if pts.len() < 2 || is_loop(pts) {
-        return None;
+/// The exact directions of an open rail at its start and at its end. `None` where the points of the
+/// rail hold the direction.
+pub type Ends = [Option<V3>; 2];
+
+/// The exact directions `start` and `end` of a rail at its two ends, each one only when the polyline
+/// `pts` cannot tell it: an OPEN rail whose step there has another direction.
+pub fn curve_ends(pts: &[V3], start: V3, end: V3) -> Ends {
+    let n = pts.len();
+    if n < 2 || is_loop(pts) {
+        return [None; 2];
     }
-    let chord = unit(sub(pts[1], pts[0]));
-    (len(cross(start, chord)) > 1e-9 && dot(start, chord) > 0.0).then_some(start)
+    let one = |t: V3, a: V3, b: V3| {
+        let chord = unit(sub(b, a));
+        (len(cross(t, chord)) > 1e-9 && dot(t, chord) > 0.0).then_some(t)
+    };
+    [one(start, pts[0], pts[1]), one(end, pts[n - 2], pts[n - 1])]
 }
 
-/// The direction at each point of a rail; a closed one is without its repeated point.
-pub fn rail_tangents(pts: &[V3]) -> Vec<V3> {
-    let closed = is_loop(pts);
-    tangents(if closed { &pts[..pts.len() - 1] } else { pts }, closed)
+/// The direction at each point of a rail with the exact `ends`; a closed one is without its repeated
+/// point.
+pub fn rail_tangents(pts: &[V3], [start, end]: Ends) -> Vec<V3> {
+    if is_loop(pts) {
+        return tangents(&pts[..pts.len() - 1], true);
+    }
+    let mut tg = tangents(pts, false);
+    if let (Some(t), Some(first)) = (start, tg.first_mut()) {
+        *first = t;
+    }
+    if let (Some(t), Some(last)) = (end, tg.last_mut()) {
+        *last = t;
+    }
+    tg
 }
 
 /// The plain directions to offer for an `up:`, an axis first.
@@ -149,9 +167,10 @@ pub fn across<'a>(ts: impl Iterator<Item = &'a V3> + Clone) -> (V3, f64) {
 
 /// The message for an `up:` with no answer somewhere on the rail `pts`. The rail has the direction
 /// of `up` at a point, or passes through it between two points.
-pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
+/// `head` is the word that takes the `up:`.
+pub fn parallel_up(pts: &[V3], up: V3, head: &str, ends: Ends) -> Option<String> {
     let closed = is_loop(pts);
-    let tg = rail_tangents(pts);
+    let tg = rail_tangents(pts, ends);
     let u = unit(up);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
     let total = Some(neumaier_sum(seg.iter().copied())).filter(|s| *s != 0.0).unwrap_or(1.0);
@@ -177,9 +196,10 @@ pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
     let place =
         if at == 0.0 { "at its start".into() } else { format!("at {:.0} % of its length", 100.0 * at) };
     Some(format!(
-        "E-ARG: the rail of this `sweep` runs along `up: ({})` {place}, so `up:` gives the profile no \
+        "E-ARG: the rail of this `{head}` runs along `up: ({})` {place}, so `up:` gives the {} no \
          direction there. Write a direction across the rail, for example `up: ({})`",
         show(up),
+        if head == "bend" { "solid" } else { "profile" },
         show(fix)
     ))
 }
@@ -188,7 +208,7 @@ pub fn parallel_up(pts: &[V3], up: V3) -> Option<String> {
 /// share of the length, the turn in degrees, and the tangent there.
 pub fn fastest_turn(pts: &[V3], up: V3) -> Option<(f64, f64, V3)> {
     let closed = is_loop(pts);
-    let tg = rail_tangents(pts);
+    let tg = rail_tangents(pts, [None; 2]);
     let seg: Vec<f64> = pts.windows(2).map(|w| crate::vecnorm::dist3(w[0], w[1])).collect();
     let total = neumaier_sum(seg.iter().copied());
     let (mut walked, mut best) = (0.0, None);
@@ -206,14 +226,14 @@ pub fn fastest_turn(pts: &[V3], up: V3) -> Option<(f64, f64, V3)> {
     best
 }
 
-/// The frame `(P, X, Y)` at each point of the polyline `pts`. `start` is the exact direction of an
-/// OPEN rail at its start; the first chord stands in for it. On a CLOSED rail (the last point
+/// The frame `(P, X, Y)` at each point of the polyline `pts`. `ends` are the exact directions of
+/// an OPEN rail at its two ends ([`curve_ends`]). On a CLOSED rail (the last point
 /// repeats the first) the turn that is left after one round is spread by arc length, and the last
 /// frame is the first one. With `up` each frame is [`axes_up`] of its tangent, and nothing is carried.
-pub fn rail_frames(pts: &[V3], start: Option<V3>, up: Option<V3>) -> Vec<(V3, V3, V3)> {
+pub fn rail_frames(pts: &[V3], ends: Ends, up: Option<V3>) -> Vec<(V3, V3, V3)> {
     let closed = is_loop(pts);
+    let tg = rail_tangents(pts, ends);
     let pts = if closed { &pts[..pts.len() - 1] } else { pts };
-    let tg = tangents(pts, closed);
     if let Some(up) = up {
         let mut out: Vec<_> = pts
             .iter()
@@ -228,10 +248,7 @@ pub fn rail_frames(pts: &[V3], start: Option<V3>, up: Option<V3>) -> Vec<(V3, V3
         }
         return out;
     }
-    let mut f = match start {
-        Some(t) if !closed && len(cross(t, tg[0])) > 1e-9 => turn(axes(t), t, tg[0]),
-        _ => axes(tg[0]),
-    };
+    let mut f = axes(tg[0]);
     let mut out = vec![(pts[0], f.0, f.1)];
     for i in 1..pts.len() {
         f = turn(f, tg[i - 1], tg[i]);
@@ -312,7 +329,7 @@ mod tests {
     fn an_arch_carries_its_frame() {
         let on = |a: f64| [0.5 * a.cos(), 0.0, 0.5 * a.sin()];
         let pts: Vec<V3> = (0..=180).map(|i| on((i as f64).to_radians())).collect();
-        let frames = rail_frames(&pts, Some([0.0, 0.0, 1.0]), None);
+        let frames = rail_frames(&pts, [Some([0.0, 0.0, 1.0]), None], None);
         let at = |k: usize| {
             let a = (15.0 * k as f64).to_radians();
             frame_at(&pts, &frames, k as f64 / 12.0, [-a.sin(), 0.0, a.cos()]).0
@@ -329,8 +346,8 @@ mod tests {
     fn a_stated_up_holds_at_each_point() {
         let hill: Vec<V3> = (0..=20).map(|i| i as f64 / 10.0).map(|x| [x, 0.2 * x, (2.0 * x).sin()]).collect();
         let up = [0.0, 0.0, 1.0];
-        assert!(parallel_up(&hill, up).is_none());
-        for ((_, x, y), t) in rail_frames(&hill, None, Some(up)).into_iter().zip(rail_tangents(&hill)) {
+        assert!(parallel_up(&hill, up, "sweep", [None; 2]).is_none());
+        for ((_, x, y), t) in rail_frames(&hill, [None; 2], Some(up)).into_iter().zip(rail_tangents(&hill, [None; 2])) {
             assert!(x[2].abs() < 1e-12 && y[2] > 0.0 && dot(y, t).abs() < 1e-12);
         }
         let ring = |n: usize, off: f64| -> Vec<V3> {
@@ -338,10 +355,10 @@ mod tests {
             (0..=n).map(at).map(|a| [a.cos(), 0.0, a.sin()]).collect()
         };
         for off in [0.0, 0.01] {
-            let why = parallel_up(&ring(64, off), up).expect("a loop passes through the vertical");
+            let why = parallel_up(&ring(64, off), up, "sweep", [None; 2]).expect("a loop passes through the vertical");
             assert!(why.contains("for example `up: (0, 1, 0)`"), "{why}");
-            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0]).is_none());
+            assert!(parallel_up(&ring(64, off), [0.0, 1.0, 0.0], "sweep", [None; 2]).is_none());
         }
-        assert!(parallel_up(&hill, [0.0; 3]).is_some());
+        assert!(parallel_up(&hill, [0.0; 3], "sweep", [None; 2]).is_some());
     }
 }

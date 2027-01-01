@@ -258,7 +258,7 @@ impl Checker {
                 }
             }
             StmtKind::Sequence { .. } => {}
-            StmtKind::Rangeset { axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| self.walk_expr(e)),
+            StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| self.walk_expr(e)),
             StmtKind::Animate { domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.walk_expr(e);

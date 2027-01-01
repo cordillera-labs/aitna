@@ -3974,6 +3974,12 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
+        if crate::vocab::is_member(st_name) {
+            if let Some(why) = self.member_fault(body, st_name) {
+                self.err("E-NAME", why);
+                return;
+            }
+        }
         // two lines for one joint or param: the build keeps one of them (AF-478)
         let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
         let mine = channel(st_name);
@@ -3992,7 +3998,7 @@ at,
             return;
         }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
-        if joint_chan.contains(st_name) {
+        if joint_chan.contains(st_name) || crate::vocab::is_member(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
             return;
         }
@@ -4100,6 +4106,49 @@ at,
                     ),
                 );
             }
+        }
+    }
+
+    /// `_member_shape`: the shape that `left.shoulder` goes into, and the name there. `Err` is the text of
+    /// the error for a part that is not there. `Ok(None)` is a shape that the checker cannot see, as for an
+    /// array: the build reads the name then.
+    fn member_shape<'n>(&self, body: &[Stmt], path: &'n str) -> Result<Option<(Vec<Stmt>, &'n str)>, String> {
+        let Some((parts, name)) = path.rsplit_once('.') else { return Ok(None) };
+        let mut inner = body.to_vec();
+        for part in parts.split('.') {
+            let is_part = |s: &Stmt| matches!(&s.kind, StmtKind::Named { tag: NamedTag::Part, name, .. } if name == part);
+            if !inner.iter().any(is_part) {
+                return Err(crate::vocab::member_no_part(path, part));
+            }
+            let Some(next) = self.instance_shape_in(&inner, part) else { return Ok(None) };
+            inner = next;
+        }
+        Ok(Some((inner, name)))
+    }
+
+    /// `_member_fault`: why `left.shoulder` names no free joint of the shape in the part `left`.
+    fn member_fault(&self, body: &[Stmt], path: &str) -> Option<String> {
+        let (body, name) = match self.member_shape(body, path) {
+            Ok(found) => found?,
+            Err(why) => return Some(why),
+        };
+        let rel = relations::analyze_shape_relations(&body);
+        let joints: Vec<(&String, bool)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name, matches!(dof, Some(Dof::Coupled { .. }))))
+                }
+                _ => None,
+            })
+            .collect();
+        match joints.iter().find(|(j, _)| *j == name) {
+            Some((_, false)) => None,
+            Some((_, true)) => Some(crate::vocab::member_follows(path)),
+            None if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) => {
+                Some(crate::vocab::member_param(path))
+            }
+            None => Some(crate::vocab::member_unknown(path, &joints.into_iter().map(|j| j.0.clone()).collect::<Vec<_>>())),
         }
     }
 
@@ -4362,6 +4411,19 @@ dom.span,
         name: &str,
         body: &[Stmt],
     ) -> Option<(Option<f64>, Option<f64>)> {
+        if crate::vocab::is_member(name) {
+            let (inner, joint) = self.member_shape(body, name).ok()??;
+            let range = inner.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(Dof::Param { domain: Some(Domain::Range(e)), .. }), .. }
+                    if name == joint => Some(e),
+                _ => None,
+            })?;
+            // another name of that shape has no value here
+            let mut names = HashSet::new();
+            refd_names(range, &mut names);
+            let plain = names.iter().all(|n| matches!(n.as_str(), "pi" | "tau" | "π" | "τ"));
+            return plain.then(|| self.range_bounds(range, 0)).flatten();
+        }
         let rel = relations::analyze_shape_relations(body);
         for s in body {
             match &s.kind {
@@ -4389,6 +4451,13 @@ dom.span,
     /// channel `name`: a param's `kind`, or a SURVIVING joint's `dof` kind, by
     /// joint name or DOF name. `None` if `name` names neither.
     fn channel_kind(&self, name: &str, body: &[Stmt]) -> Option<String> {
+        if crate::vocab::is_member(name) {
+            let (inner, joint) = self.member_shape(body, name).ok()??;
+            return inner.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(Dof::Param { kind, .. }), .. } if name == joint => kind.clone(),
+                _ => None,
+            });
+        }
         for s in body {
             if let StmtKind::Param { name: pn, kind, .. } = &s.kind {
                 if pn == name {
@@ -4483,6 +4552,9 @@ dom.span,
             })
             .collect();
         let row = |j: &str| (j.to_string(), format!("the joint `{j}`"));
+        if crate::vocab::is_member(name) {
+            return vec![row(name)];
+        }
         if joints.iter().any(|(j, _)| *j == name) {
             return vec![row(name)];
         }
@@ -4554,7 +4626,12 @@ dom.span,
                     self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, &sort));
                 }
             }
-            let axis = match Self::rangeset_axis(&body, &a.name) {
+            let member = crate::vocab::is_member(&a.name);
+            let named = match member {
+                true => self.member_fault(&body, &a.name).map_or(Ok(a.name.clone()), Err),
+                false => Self::rangeset_axis(&body, &a.name),
+            };
+            let axis = match named {
                 Ok(axis) => axis,
                 Err(why) => {
                     self.err_at(at, "E-NAME", why);
@@ -4574,7 +4651,8 @@ dom.span,
                 ends.into_iter().for_each(|e| self.lint_plain_angle(&what, e));
             }
             let Some(own) = self.channel_domain(&axis, &body) else {
-                if a.exprs().next().is_none() {
+                // the build has the range of a joint that the checker cannot see
+                if a.exprs().next().is_none() && !member {
                     self.err_at(at, "E-ARG", crate::vocab::rangeset_no_range(&a.name));
                 }
                 continue;
@@ -4593,6 +4671,99 @@ dom.span,
         }
     }
 
+    /// The entries of a `loadout`: each gives one param of the shape one constant of its sort and its domain.
+    fn check_loadout(&mut self, set: &str, entries: &[crate::ast::RangesetAxis]) {
+        use crate::vocab;
+        let body = self.shape_body.clone().unwrap_or_default();
+        let params: Vec<(&str, &Stmt)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Param { name, .. } => Some((name.as_str(), s)),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<&str> = params.iter().map(|p| p.0).collect();
+        let joint = |n: &str| {
+            body.iter().any(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } => {
+                    name == n || matches!(dof, Some(Dof::Param { name, .. } | Dof::Coupled { name, .. }) if name == n)
+                }
+                _ => false,
+            })
+        };
+        let mut seen: HashSet<&str> = HashSet::new();
+        for a in entries {
+            let at = Span { start: a.at, end: a.at + a.name.len() as u32 };
+            let name = a.name.as_str();
+            let param = params.iter().rev().find(|p| p.0 == name).map(|p| p.1);
+            match (param, &a.value) {
+                _ if vocab::is_member(name) => self.err_at(at, "E-NAME", vocab::loadout_member(name)),
+                (None, _) => self.err_at(at, "E-NAME", vocab::loadout_unknown(name, &names, joint(name))),
+                _ if seen.contains(name) => self.err_at(at, "E-ARG", vocab::loadout_twice(name)),
+                (_, None) => self.err_at(at, "E-ARG", vocab::loadout_value(name)),
+                (Some(p), Some(e)) => match crate::picks::meta(p) {
+                    Some(meta) => {
+                        let options = meta["options"].as_array().into_iter().flatten();
+                        let options: Vec<&str> = options.filter_map(|o| o.as_str()).collect();
+                        let said = crate::ast::text_of(e);
+                        if !said.as_deref().is_some_and(|s| options.contains(&s)) {
+                            let said = said.as_deref().unwrap_or("this value");
+                            self.err_at(e.span, "E-ARG", vocab::loadout_option(name, said, &options));
+                        }
+                    }
+                    None => self.check_loadout_number(set, p, e, &body, &names),
+                },
+            }
+            seen.insert(name);
+        }
+    }
+
+    fn check_loadout_number(&mut self, set: &str, param: &Stmt, e: &Expr, body: &[Stmt], names: &[&str]) {
+        use crate::vocab;
+        let StmtKind::Param { name, kind, domain, .. } = &param.kind else { return };
+        let kind = kind.as_deref().unwrap_or("").to_lowercase();
+        let sort = self.infer(e).sort;
+        let number = [ANY, EMPTY, crate::types::BOOL].contains(&sort.as_str()) || is_numeric(&sort);
+        let other = || (!number).then(|| vocab::rangeset_sort(name, vocab::RANGESET_VALUE, &sort));
+        if let Some(msg) = arg_sort_error("param", name, name, &kind, &sort).or_else(other) {
+            self.err_at(e.span, "E-SORT", msg.replace("this argument", "its value here"));
+            return;
+        }
+        let used = ref_closure_thru_fns(body, e, &fnmap(body));
+        let reads: Vec<&str> = names.iter().copied().filter(|n| used.contains(*n)).collect();
+        if !reads.is_empty() {
+            self.err_at(e.span, "E-ARG", vocab::loadout_constant(name, &reads));
+            return;
+        }
+        if kind == "angle" {
+            self.lint_plain_angle(&format!("`{name}` of the loadout `{set}`"), e);
+        }
+        let Some(v) = self.const_fold(e) else { return };
+        if is_count_kind(&kind) && ((v - v.round()).abs() > 1e-9 || v < 0.0) {
+            self.err_at(e.span, "E-ARG", vocab::loadout_whole(name, &kind, &pyg(v)));
+            return;
+        }
+        match domain {
+            Some(Domain::Choice(items)) => {
+                let Some(values) = items.iter().map(|i| self.const_fold(i)).collect::<Option<Vec<f64>>>() else { return };
+                if !values.contains(&v) {
+                    let text = |e: &Expr, v: f64| crate::ast::text_of(e).unwrap_or_else(|| pyg(v));
+                    let all: Vec<String> = items.iter().zip(&values).map(|(i, v)| text(i, *v)).collect();
+                    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+                    self.err_at(e.span, "E-ARG", vocab::loadout_option(name, &text(e, v), &all));
+                }
+            }
+            Some(Domain::Range(r)) => {
+                let Some((Some(x), Some(y))) = self.range_bounds(r, 0) else { return };
+                let (lo, hi) = (x.min(y), x.max(y));
+                if !(lo - 1e-9..=hi + 1e-9).contains(&v) {
+                    self.err_at(e.span, "E-ARG", vocab::loadout_outside(name, &pyg(v), &pyg(lo), &pyg(hi)));
+                }
+            }
+            None => {}
+        }
+    }
+
     /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
     /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
     fn check_clips(&mut self, body: &[Stmt]) {
@@ -4602,6 +4773,15 @@ dom.span,
                 if !sets.insert(name) {
                     self.err_at(s.span, "E-NAME", crate::vocab::rangeset_again(name));
                 }
+            }
+        }
+        let mut names = HashSet::new();
+        for s in body {
+            let StmtKind::Loadout { name, .. } = &s.kind else { continue };
+            if crate::vocab::LOADOUT_NAMES.contains(&name.as_str()) {
+                self.err_at(s.span, "E-NAME", crate::vocab::loadout_name(name));
+            } else if !names.insert(name) {
+                self.err_at(s.span, "E-NAME", crate::vocab::loadout_again(name));
             }
         }
         type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
@@ -6467,6 +6647,7 @@ m.span,
             }
             StmtKind::Sequence { .. } => {} // `check_clips`
             StmtKind::Rangeset { name, axes } => self.check_rangeset(name, axes),
+            StmtKind::Loadout { name, entries } => self.check_loadout(name, entries),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
@@ -7767,7 +7948,11 @@ m.span,
     /// `part_name` instances (head resolved through pipes), or `None` when the
     /// part is opaque / not an instance.
     fn instance_shape_def(&self, part_name: &str) -> Option<Vec<Stmt>> {
-        let body = self.shape_body.as_ref()?;
+        self.instance_shape_in(self.shape_body.as_ref()?, part_name)
+    }
+
+    /// The body of the shape that the part `part_name` of the shape `body` instances.
+    fn instance_shape_in(&self, body: &[Stmt], part_name: &str) -> Option<Vec<Stmt>> {
         let value = body.iter().find_map(|m| match &m.kind {
             StmtKind::Named { tag: NamedTag::Part, name, value } if name == part_name => Some(value),
             _ => None,
@@ -11071,6 +11256,34 @@ m.span,
                 }
                 subj
             }
+            "bend" => {
+                let subj = self.parg(pos, 0);
+                if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY) {
+                    let more = if subj.sort == GROUP { ". `weld` makes one solid of a group" } else { "" };
+                    self.err("E-SORT", format!("bend needs ONE Solid, got {}{more}", subj.sort));
+                }
+                match named.iter().find(|(k, _)| k == "along") {
+                    None => self.err("E-SORT", crate::vocab::BEND_NEEDS_PATH.trim_start_matches("E-SORT: ").into()),
+                    Some((_, path)) => {
+                        let sort = self.infer(path).sort;
+                        if ![PATH, ANY].contains(&sort.as_str()) {
+                            let why = crate::vocab::BEND_NEEDS_PATH.trim_start_matches("E-SORT: ");
+                            self.err_at(path.span, "E-SORT", format!("{why}; got {sort}{}", sibling_hint(path, "Path")));
+                        }
+                    }
+                }
+                if let Some((_, v)) = named.iter().find(|(k, _)| k == "up") {
+                    let sort = self.infer(v).sort;
+                    if ![VEC, POINT, ANY].contains(&sort.as_str()) {
+                        self.err_at(v.span, "E-SORT", format!(
+                            "`up:` of a `bend` is a direction, for example `up: (0, 0, 1)`: the Z of the \
+                             solid follows it; got {sort}"
+                        ));
+                    }
+                }
+                // its flat faces are curved, so none can be named after it
+                t(SOLID, &[])
+            }
             "offset" | "round" => {
                 let subj = self.parg(pos, 0);
                 let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
@@ -14070,12 +14283,16 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         }
         StmtKind::Sequence { .. } => {}
         StmtKind::Rangeset { axes, .. } => {
-            out.extend(axes.iter().map(|a| a.name.clone()));
+            out.extend(axes.iter().filter_map(|a| Some(a.name.split('.').next()?.to_string())));
             axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
+        }
+        StmtKind::Loadout { entries, .. } => {
+            entries.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
         }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {
-                out.insert(name.clone()); // `animate <name> …` — target is a string
+                // `animate <name> …` — target is a string, and `left.shoulder` uses the part `left`
+                out.extend(name.split('.').next().map(String::from));
             }
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 refd_names(e, out);
@@ -14338,6 +14555,20 @@ pub(crate) fn ref_closure_thru_fns(
     ref_closure_in(&defmap(body), e, fns)
 }
 
+/// The params that a `where` reads, by name.
+pub(crate) fn where_reads<'a>(body: &'a [Stmt], e: &Expr) -> Vec<&'a str> {
+    let reads = ref_closure_in(&defmap(body), e, &fnmap(body));
+    let mut out: Vec<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, .. } if reads.contains(name.as_str()) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
 /// [`ref_closure_thru_fns`] over a given `name → expression` map.
 pub(crate) fn ref_closure_in(
     dm: &HashMap<&str, &Expr>,
@@ -14563,7 +14794,7 @@ const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 const GEOM_PRIM_HEADS: &[&str] = &[
     "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
     "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
-    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
+    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull", "bend",
     "skin", "panel", "inset", "section", "fracture",
 ];
 
@@ -16187,7 +16418,7 @@ fn shape_values_fault(
     pos: &[Expr],
     named: &[(String, Expr)],
 ) -> Option<String> {
-    use crate::param_domain::{fault, param_text, where_reads, where_text, Bounds};
+    use crate::param_fault::{fault, param_text, where_text, Bounds};
     let mut env: HashMap<&str, Num> = HashMap::new();
     let mut given: Vec<(&str, Option<&str>, Option<&Domain>, Num)> = Vec::new();
     let mut lets: HashMap<&str, &Expr> = HashMap::new();

@@ -2714,6 +2714,24 @@ def test_rail_frames_follow_the_section():
     ok("an arch turns each copy by 15 degrees", all(map(near, got, want)), f"{got}")
 
 
+def test_the_end_sections_are_square_to_the_curve():
+    # the last step of the points leans by half of one segment, and the exact direction does not (AF-307)
+    from aitna import frame_law
+    for extra in ("", ", up: (0, 0, 1)", ", twist: { s -> pi * s }"):
+        g = dict(E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05)" + extra
+                                     + ") along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True))["p"]
+        fr = frame_law.rail_frames(g.rail.pts, (g.start, g.end), g.up)
+        lean = [abs(sum(a * b for a, b in zip(axis, t)))
+                for (_, x, y), t in ((fr[0], (0, 1, 0)), (fr[-1], (-1, 0, 0))) for axis in (x, y)]
+        ok(f"the end sections of a sweep along an arc are square to it{extra}", max(lean) < 1e-12, f"{lean}")
+    try:
+        E.eval_shape(_shape("t = shape { part p = sweep(quad(0.1, 0.05), up: (1, 0, 0)) "
+                            "along arc((0, 0, 0), 1, 0, tau / 4) }"), {}, strict=True)
+        ok("an `up:` along the exact end of a curved rail is an error", False)
+    except E.EvalError as exc:
+        ok("an `up:` along the exact end of a curved rail is an error", "at 100 % of its length" in str(exc), str(exc))
+
+
 def test_attach_mate_pylon_chain():
     # Stepped-pylon v2 (plan §7 step 3): tiers stack FLUSH by mating inline
     # selector ports — no hand-computed z ladder. Chained targets ride the
@@ -8470,6 +8488,38 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_grain_table():
+    """`grain_across_cases.json` holds the two kernels to one table of `W-GRAIN-ACROSS`."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/grain_across_cases.json")) as fh:
+        table = json.load(fh)
+    for c in table["cases"]:
+        pos, tris = [], []
+        for size, turn, at in c["boxes"]:
+            n, s, k = len(pos), math.sin(math.radians(turn)), math.cos(math.radians(turn))
+            for i in range(8):
+                x, y, z = (size[a] / 2 if i >> a & 1 else -size[a] / 2 for a in range(3))
+                pos.append((k * x - s * y + at[0], s * x + k * y + at[1], z + at[2]))
+            tris += [tuple(n + v for v in t) for t in table["box"]]
+        tex = [tuple(pos[i] for i in t) for t in tris]
+        wood = {c["part"]: (tuple(c["origin"]), tuple(c["trunk"]), c["label"])}
+        rows = grain.advisories([(c["part"], grain.measure(pos, tris, tex, c["trunk"]))], wood, c["src"])
+        ok(f"grain: {c['name']}", [r["msg"] for r in rows] == ([c["says"]] if c["says"] else []), str(rows))
+
+
+def test_grain_trunks():
+    """`grain.TRUNKS` and `grain.WOODS` are those of the library of materials."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../std/materials.aitna")) as fh:
+        lib = fh.read()
+    num = lambda text: tuple(float(x) for x in text.split(","))
+    for k, (origin, normal) in grain.TRUNKS.items():
+        m = re.search(rf"let along_{k}: Frame = frame\(origin: \((.*?)\), normal: \((.*?)\)\)", lib)
+        ok(f"grain: the trunk along_{k}", bool(m) and (num(m[1]), num(m[2])) == (origin, normal), str(m))
+    woods = tuple(re.findall(r"^fn (\w+)\(trunk: Frame = along_x\)", lib, re.M))
+    ok("grain: the woods of the library", woods == grain.WOODS, str(woods))
+
+
 def test_gearbox_loop_closes():
     """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
     rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
@@ -8591,6 +8641,7 @@ CASES = (
     test_attach_frame_mate,
     test_attach_nonframe_by_inert,
     test_rail_frames_follow_the_section,
+    test_the_end_sections_are_square_to_the_curve,
     test_attach_mate_pylon_chain,
     test_attach_anonymous_instance_subject,
     test_attach_mate_pylon_v3_instance_ports,
@@ -8690,6 +8741,8 @@ CASES = (
     test_subshape_value_forms,
     test_inside_of_a_finish_list,
     test_the_label_of_a_material,
+    test_grain_table,
+    test_grain_trunks,
     test_gearbox_loop_closes,
 )
 

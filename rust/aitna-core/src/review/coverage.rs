@@ -118,6 +118,9 @@ pub struct Motion<'a> {
     pub program: &'a [Stmt],
     pub base_dir: Option<&'a Path>,
     pub resolver: &'a crate::modules::Resolver,
+    /// The reads of the frame law of that compile ([`crate::frame_reads::collect`]), where the
+    /// caller has them. `W-FRAME-JUMP` compiles the program once more without them.
+    pub reads: Option<&'a [Read]>,
 }
 
 impl Motion<'_> {
@@ -254,6 +257,7 @@ pub(super) mod tests {
         )
         .expect("fixture must compile");
         let motion = Motion {
+            reads: None,
             shape: name,
             body,
             src,

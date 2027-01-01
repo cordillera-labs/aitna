@@ -34,6 +34,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
 | `breaks`       | One entry for each `break`: `{"parts": [part id], "with": Fracture}`, the `Fracture` with `child: null`. The parts are whole in `parts`. A producer writes the key only when the list is not empty, and a reader may ignore it. (IR 8.1.) |
 | `rangesets`    | One entry for each `rangeset` of the shape, in its order: `{"name", "axes": [axis]}`. An axis is `{"name", "range": [lo, hi]}` or, where the set holds it, `{"name", "at"}`. The name is a joint id or a param. A joint has its values in the unit of its `rest`. A producer writes the key only when the list is not empty, and a reader may ignore it: no geometry and no motion depends on it. (IR 9.0.) |
+| `loadouts`     | One entry for each `loadout` of the shape, in its order: `{"name", "values": {param: value}}`. `values` is what a caller gives a build from outside (`--params`): the name of an option as a string, or a number in the form of `param_values`. A param that is not there has its default. A producer writes the key only when the list is not empty, and a reader may ignore it: the parts are those of the build, and no loadout changes them. (IR 9.0.) |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -165,10 +166,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
     `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
     carriage of a turned copy wrongly.
-  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up` and `start` (below), and a `Sweep` with no
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
     `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
     roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
     stand 90° from the picture that an 8.x reader drew.
+  - **The node `Bend`** (below). An 8.x reader cannot draw it.
   - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
     (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
     first one.
@@ -193,6 +195,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
     decal" below), and a mark on a cone, a sphere or the sides of a body has the key `sticker` or `cells`.
     An 8.x reader draws the first as a rectangle, and the others flat.
+  - **The order of `(u, v)` on a swept tube and on a ribbon.** `u` goes round or across the profile and `v` along the
+    rail (op-sem §3.8). The nodes do not change, and the wire has the placed frames, so a reader has nothing to do. An
+    older SOURCE puts its copies and seats in another place, with no message: exchange the two numbers of `@`, `at:` and
+    `spread:` there, and write `grid(rows: n, cols: 1, …)` for a `linear` along the rail.
   - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
     that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
     `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
@@ -291,12 +297,16 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
-- **`Sweep` has three optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+- **`Sweep` has four optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
   turn of the section along the rail. `up` is the direction that the Y of the profile follows at
-  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` is the exact direction in
-  which an open curved rail starts, `[x, y, z]`; it is absent where the first step of the points has the same direction,
-  and where `up` is there. A node without them holds a constant
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
+  directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
+  has the same direction. The two end sections are normal to them. A node without them holds a constant
   section in the frame of the frame law (op-sem §3.7.1).
+- **`Bend`** (wire 9.0) is a solid that goes along a path: `child`, the straight solid; `path`, the exact curve as a
+  list of pieces, as in the `curves` of a `LoftN`; `at`, the length on the path at which `x = 0` of the child lies; and
+  the optional `up`, as in `Sweep`. Op-sem §3.6, "The bend", gives the map. The pieces and not a polyline are on the wire,
+  because the length, the steps of the mesh and the fold all read the exact curve.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -574,7 +584,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
   wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
-  to the patterns, 9.0 added the fields of `Sweep`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  to the patterns, 9.0 added the fields of `Sweep` and the node `Bend`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
   `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
   copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,

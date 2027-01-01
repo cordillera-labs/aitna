@@ -302,11 +302,13 @@ def gen_program(rng):
             seq.steps_at.append((0, 0))
         body.append(seq)
     if rng.random() < 0.3:
+        loadout = rng.random() < 0.5
         def axis():
             end = rng.randrange(3)
-            return A.RangesetAxis(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
+            return (A.LoadoutEntry if loadout else A.RangesetAxis)(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
                               if end == 1 else None, value=gen_operand(rng, depth) if end == 2 else None)
-        body.append(A.RangesetStmt(name=pick(rng, NAMES), axes=[axis() for _ in range(rng.randrange(1, 4))]))
+        rows = [axis() for _ in range(rng.randrange(1, 4))]
+        body.append(A.LoadoutStmt(name=pick(rng, NAMES), entries=rows) if loadout else A.RangesetStmt(name=pick(rng, NAMES), axes=rows))
     stmts.append(A.ShapeDef(name=pick(rng, HEADS), body=body))
     return stmts
 
