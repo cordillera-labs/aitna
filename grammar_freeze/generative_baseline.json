@@ -1,7 +1,7 @@
 {
   "_": "Committed ratchet for grammar_freeze/generative.py --gate: the seeds of each known gap, refusal and uncompared program. It may only shrink. Regenerate with --update-baseline and COMMIT the diff with its cause.",
   "seeds": 2000,
-  "programs_sha256": "aaf2045b2d271a3338cf330b8cfa092c0a0e178ea42e814e67c43521c2b8c318",
+  "programs_sha256": "249b3a473b1711d1d98cd51faec69065d872ebcd50921fb45f724011cad05fce",
   "gap": {
     "rust compile: `nub` is a shape, and this position needs geometry: write `part a = nub(…)` and use `a` here": [239, 263, 515, 791, 1081, 1343, 1619, 1895, 1913],
     "rust export: a piece of `pcs_b` has no volume: Empty": [1139]

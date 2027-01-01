@@ -5158,6 +5158,39 @@ t = shape {
        not ch2.charted and "CLOSED" in ch2.reason, ch2.reason)
 
 
+def test_a_ribbon_chart_is_on_the_profile():
+    """`ribbon @ (u, v)` is the point of the profile at `v` of its length, in the frame that the
+    sweep gives the section, and the front is rail x profile (AF-500)."""
+    from aitna.bpy import chart as C
+
+    def seat(profile, v, rail="segment((0, 20, 0), (10, 20, 0))"):
+        sd = _shape(f"t = shape {{ let s: Surface = sweep({profile}) along {rail} }}")
+        env = E.Env(sd, {})
+        o, n, *_ = C.surface_chart(env, env.eval(sd.body[0].expr)).sample(0.5, v)
+        return [round(x + 0.0, 9) + 0.0 for x in (*o, *n)]
+    # the frame on this rail: +X of the profile is +Y, and +Y of the profile is +Z
+    for profile, v, want in [
+        ("segment((-1, 0, 0), (1, 0, 0))", 0.5, [5, 20, 0, 0, 0, 1]),
+        ("segment((2, 0, 0), (3, 0, 0))", 0.0, [5, 22, 0, 0, 0, 1]),
+        ("segment((2, 0, 0), (3, 0, 0))", 0.5, [5, 22.5, 0, 0, 0, 1]),
+        ("segment((3, 0, 0), (2, 0, 0))", 0.0, [5, 23, 0, 0, 0, -1]),
+        ("segment((0, -1, 0), (0, 1, 0))", 1.0, [5, 20, 1, 0, -1, 0]),
+        ("polyline([(0, 0, 0), (0, 1, 0), (3, 1, 0)])", 0.5, [5, 21, 1, 0, 0, 1]),
+        ("catmull([(-1, 0, 0), (0, 1, 0), (1, 0, 0)])", 0.5, [5, 20, 1, 0, 0, 1]),
+    ]:
+        got = seat(profile, v)
+        ok(f"ribbon chart: {profile} at v = {v}", got == want, str(got))
+    # the sweep drops the z of a profile: a tilted one has the width of its (x, y), and one that
+    # runs along the rail has no width and no front
+    def chart(profile):
+        sd = _shape(f"t = shape {{ let s: Surface = sweep({profile}) along segment((0, 0, 0), (9, 0, 0)) }}")
+        env = E.Env(sd, {})
+        return C.surface_chart(env, env.eval(sd.body[0].expr))
+    ok("ribbon chart: a tilted profile", chart("segment((0, 0, 0), (0.6, 0, 0.8))").E_v == 0.6)
+    along = chart("segment((0, 0, -0.4), (0, 0, 0.4))")
+    ok("ribbon chart: a profile along the rail", not along.charted and "no width" in along.reason, along.reason)
+
+
 def test_sweep_shell_charts_as_tube():
     # A closed-section sweep SURFACE (a `circle`-swept shell) charts DIRECTLY as a tube
     # — v around the section loop (periodic), radial normal — the same chart `tubular`
@@ -8586,6 +8619,7 @@ CASES = (
     test_charted_combinator_arg_shape_arity,
     test_layout_overflow_lint,
     test_tubular_chart,
+    test_a_ribbon_chart_is_on_the_profile,
     test_sweep_shell_charts_as_tube,
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,
