@@ -13,6 +13,8 @@
 //! to a literal. `param` metas + `param_values` populate the envelope.
 //! Joints/instances/charts/channels are later layers.
 
+pub(crate) use crate::eval::BodyScope;
+pub use crate::exactnum::{params_from_map, Params};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -993,22 +995,6 @@ fn domain_value(domain: &Option<Domain>, env: &mut Env) -> Result<Value, String>
     }
 }
 
-/// The number of the option `e` of a param of a shape, as a value of `--params`.
-pub(crate) fn option_value(
-    e: &Expr,
-    program: &[Stmt],
-    body: &[Stmt],
-    base_dir: Option<&std::path::Path>,
-    resolver: &crate::modules::Resolver,
-) -> Result<Value, String> {
-    let imports = Imports::load(program, base_dir, resolver);
-    let mut env = imports.env(body, HashMap::new(), program);
-    match env.eval(e)? {
-        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
-        _ => Err("it is no number".into()),
-    }
-}
-
 /// The declared param metas: `name → {kind, domain, default}`, mirroring
 /// `evaluator.py::shape_params` (a defaults-only env — the build-time binding
 /// does NOT shift a param's declared meta). A default and a domain read the names
@@ -1122,25 +1108,6 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 
 pub use crate::modules::Imports;
 
-/// The scope of a shape body, from the imports of its file.
-trait BodyScope {
-    /// The environment of a shape body: its file's bindings and `fn`s, and the file
-    /// scope of each import (`Env(sd, params, outer=_file_scope(program, base_dir))`),
-    /// so `alias.member` reads the module's own binding.
-    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e>;
-}
-
-impl BodyScope for Imports {
-    fn env<'e>(&'e self, body: &'e [Stmt], binding: HashMap<String, Num>, program: &'e [Stmt]) -> Env<'e> {
-        let mut env = Env::from_body_with_params(body, binding);
-        env.add_file_lets(program);
-        for (alias, m) in self.all() {
-            env.add_import(alias, m);
-        }
-        env
-    }
-}
-
 /// The static compile with NO import resolution — an `alias.member` stays
 /// unbound. Kept for callers that have no file path to resolve against.
 pub fn compile_static<'a>(
@@ -1225,12 +1192,6 @@ pub fn compile_static_in_with_resolver<'a>(
     compile_static_with_params(shape, own, src, source, &params, &p.program, base_dir, &p.resolver)
 }
 
-/// The value-layer parameter binding of a compile: each value an exact
-/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
-/// INEXACT; a rational STRING crosses it exact (ruling Q9,
-/// [`crate::exactnum::param_value`]).
-pub type Params = BTreeMap<String, Num>;
-
 /// The `{ name: value, … }` binding an API entry point receives (the CLI
 /// `--params`, the wasm `params_json`), as a [`Params`]: each value through
 /// [`crate::exactnum::param_value`], so a rational STRING (`"1/10"`) is exact
@@ -1238,13 +1199,6 @@ pub type Params = BTreeMap<String, Num>;
 /// empty string is the empty binding.
 pub fn params_from_json(text: &str) -> Result<Params, String> {
     params_from_map(&crate::picks::values_from_json(text)?)
-}
-
-/// [`params_from_json`] of a map that is read already.
-pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
-    map.iter()
-        .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
-        .collect()
 }
 
 /// [`compile_static_in_with_resolver`] over a value-layer binding — the entry

@@ -6,9 +6,8 @@
 //! The checker judges the defaults, so a call that gives no value asks nothing here.
 
 use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
-use crate::compile::Params;
 use crate::eval::{Env, Val};
-use crate::exactnum::Num;
+use crate::exactnum::{Num, Params};
 
 /// A value may miss a bound by this much, relative to the bound, and at least by this much:
 /// a clip computes the last key of `lo..hi`, and a JSON number is an f64.

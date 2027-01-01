@@ -111,7 +111,9 @@ pub mod outline;
 pub mod outline2;
 pub mod parser;
 pub mod part_motion;
+mod normal_field;
 pub mod pathmath;
+mod pick_rows;
 /// A `param` that picks a named thing.
 pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.

@@ -17,6 +17,7 @@
 //! each option. The Python twin is `aitna/picks.py`. The two files keep the same rules, the
 //! same messages and the same order.
 
+pub use crate::pick_rows::{FilePicks, Row, ShapePicks};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ use std::rc::Rc;
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::eval::{BodyScope, Val};
 use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
 use crate::tree::{field_path, finish_entries, finish_lets, peel_transforms};
@@ -367,14 +369,6 @@ fn at(e: &Expr, span: Span) -> Expr {
     }
 }
 
-/// A row that this module reports: code, text, place, and the shape it is in.
-#[derive(Clone, Debug)]
-pub struct Row {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
-}
-
 #[derive(Default)]
 struct Rows(Vec<Row>);
 
@@ -490,23 +484,6 @@ struct File {
     variants: Vec<Stmt>,
     /// The picks of the entry shape that have no option ([`leave_open`]).
     open: Rc<Vec<OpenPick>>,
-}
-
-/// What the check of an imported file needs ([`Module::picks`]).
-pub struct FilePicks {
-    pub rows: Vec<Row>,
-    /// The name of each variant → the options that are not the defaults, for a message.
-    pub variants: BTreeMap<String, String>,
-    pub shapes: Rc<Vec<ShapePicks>>,
-}
-
-/// The picks of one shape, as the checker reads them.
-pub struct ShapePicks {
-    pub shape: String,
-    /// `(name, name of the default option, a statement reads it)`.
-    pub picks: Vec<(String, String, bool)>,
-    /// The names that hold a pick: the picks, and each part or `let` that is one.
-    pub units: HashSet<String>,
 }
 
 fn body_of<'a>(nodes: &'a [Stmt], shape: &str) -> Option<&'a [Stmt]> {
@@ -1818,7 +1795,7 @@ impl std::fmt::Display for Refusal {
 pub struct Build {
     pub program: Vec<Stmt>,
     pub resolver: Resolver,
-    pub params: crate::compile::Params,
+    pub params: crate::exactnum::Params,
 }
 
 /// The map `{ name: value }` of the values that a caller sets. An empty text sets none.
@@ -1846,7 +1823,7 @@ fn named_number(
         _ => &[],
     };
     if let Some(e) = options.iter().find(|e| name_text(e).as_deref() == Some(text)) {
-        return crate::compile::option_value(e, program, body, base_dir, resolver)
+        return option_value(e, program, body, base_dir, resolver)
             .map_err(|why| format!("param '{name}': the option `{text}`: {why}"));
     }
     if crate::exact::parse_rat(text).is_ok() {
@@ -1875,7 +1852,7 @@ pub fn open(
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
     let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
-    let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
+    let params = crate::exactnum::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
 }
 
@@ -2131,6 +2108,22 @@ pub fn plan(
         plan.resolver = e.resolver;
     }
     Ok(plan)
+}
+
+/// The number of the option `e` of a param of a shape, as a value of `--params`.
+fn option_value(
+    e: &Expr,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<Value, String> {
+    let imports = crate::modules::Imports::load(program, base_dir, resolver);
+    let mut env = imports.env(body, HashMap::new(), program);
+    match env.eval(e)? {
+        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
+        _ => Err("it is no number".into()),
+    }
 }
 
 #[cfg(test)]
