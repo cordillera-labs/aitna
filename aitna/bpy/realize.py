@@ -921,24 +921,13 @@ def _sweep_field(field, rings, frames, loops, sides, rail_sides, rail_closed):
                     _shade.cross(posed(i1, tq), db or wq), _shade.cross(posed(i1, tp), db or wp)])
 
 
-# Two steps of an f32, relative to the largest coordinate (`csg.rs::TOUCH_REL`). A crossing
-# that is not deeper is the rounding of two walls that touch (AF-505).
-_TOUCH_REL = 2 * 2.0 ** -23
-
-
-def _tri_crosses(p, q, touch=0.0):
+def _tri_crosses(p, q):
     """Do two triangles cross PROPERLY — does an edge of one pass strictly through the
     interior of the other? A shared face, a shared edge and a tangent touch all give a
     zero signed volume somewhere and are NOT crossings; only a strict sign change of an
     edge's endpoints against the other plane, with a strictly interior hit, counts.
-    It is the predicate that the Rust kernel applies to a boolean operand
-    (`rust/aitna-core/src/csg.rs::tris_cross`). A crossing whose depth is not more than
-    `touch` does not count."""
-    def depth(n, da, db, x, t):
-        sides = [(v - u).cross(x - u).length / (v - u).length
-                 for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))]
-        return min(min(abs(da), abs(db)) / n.length, *sides)
-
+    The predicate is exact: it has no tolerance, and it is the same predicate the Rust
+    kernel applies to a boolean operand (`rust/aitna-core/src/csg.rs::tris_cross`)."""
     def edge_through(e, t):
         n = (t[1] - t[0]).cross(t[2] - t[0])
         if n.dot(n) == 0.0:
@@ -949,14 +938,13 @@ def _tri_crosses(p, q, touch=0.0):
                 continue                       # no strict crossing of the plane
             x = a + (b - a) * (da / (da - db))
             if all(n.dot((v - u).cross(x - u)) > 0
-                   for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))) \
-                    and (not touch or depth(n, da, db, x, t) > touch):
+                   for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))):
                 return True
         return False
     return edge_through(p, q) or edge_through(q, p)
 
 
-def _walls_self_cross(bm, seams=False, touch=0.0):
+def _walls_self_cross(bm, seams=False):
     """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
     only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
     tube that merely touches itself is not a crossing. Each quad splits exactly as the
@@ -973,7 +961,7 @@ def _walls_self_cross(bm, seams=False, touch=0.0):
     for i, j in tree.overlap(tree):
         if i >= j or (fv[i] & fv[j]):
             continue
-        if any(_tri_crosses(a, b, touch) for a in fan[i] for b in fan[j]):
+        if any(_tri_crosses(a, b) for a in fan[i] for b in fan[j]):
             return True
     return False
 
@@ -1017,8 +1005,7 @@ def _check_walls(bm, rail_pts=()):
     so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
     grid, and on this corpus it returned a mesh that was not even watertight. A form the
     author cannot predict from the program is worse than a refusal the author can fix."""
-    size = max((abs(x) for v in bm.verts for x in v.co), default=0.0)
-    if not _walls_self_cross(bm, touch=_TOUCH_REL * size):
+    if not _walls_self_cross(bm):
         return
     turn = _min_turn_radius(list(rail_pts))
     hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "

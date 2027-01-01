@@ -9112,7 +9112,7 @@ mount with the mesh of the host, and warn when no triangle lies in it.
 both kernels (op-sem §3.7.1, "The outline of a region"). A shape with a hole, or with two islands, has
 no single outline, and both kernels say so.
 
-## AF-503 — a joint on nested layouts lost its exact pivot in the reference
+## AF-511 — a joint on nested layouts lost its exact pivot in the reference
 
 **Kind:** the two kernels differ in the last digit of a pivot · Python reference · found by the
 generative lane, seeds 2026123112841 and 2026123115369 (2026-12-31)
@@ -9121,7 +9121,7 @@ generative lane, seeds 2026123112841 and 2026123115369 (2026-12-31)
 than the number needs. The degree then passed the limit of 512, and the reference rounded the pivot.
 `exactnum.smallest` writes each number in its smallest field, as the Rust kernel does.
 
-## AF-504 — two periods with a long common loop made an export slow
+## AF-512 — two periods with a long common loop made an export slow
 
 **Kind:** time of an export · Rust (`anim::between_keys`) · found by the generative lane (2026-12-31)
 
@@ -9134,12 +9134,11 @@ program went from 73 s to 4 s, with the same bytes in the GLB.
 export takes more than 60 s before it stops with E-ANIM-TARGET (seed 2027010201281). The checker
 says I-ANIM-LCM for it. One track for each part, made once, would make this linear.
 
-## AF-505 — a thin tube around a closed rail with a sharp corner is refused as a fold
+## AF-513 — a thin tube around a closed rail with a sharp corner is refused as a fold
 
 **Kind:** a false refusal, loud · Rust · found by the generative lane (2026-12-31)
 
-**STATUS — FIXED (2026-12-31); the tolerance waits for a ruling** (DECISIONS, "A `sweep` that folds
-through itself is REFUSED, not healed", the amendment).
+**STATUS — OPEN, waits for a ruling.**
 
 ```aitna
 a = shape {
@@ -9147,10 +9146,13 @@ a = shape {
 }
 ```
 
-The build stopped with "folds through itself", for each radius and for each start point. A union with
-the tube stopped with "boolean operand a self-intersects".
+The build stops with "folds through itself", for each radius and for each start point. The walls at
+the corner touch. The predicate is exact, but it reads rounded positions, and these cross by 3e-17 m.
 
-## AF-506 — a `where` that names a false `bool` gives no W-WHERE-REST
+**Proposed fix.** A crossing that is not deeper than two steps of an f32 is a touch, in the sweep and in
+the operand gate. DECISIONS says "There is no tolerance in the decision", so the fix needs a ruling.
+
+## AF-514 — a `where` that names a false `bool` gives no W-WHERE-REST
 
 **Kind:** a missing warning · both checkers · found by the generative lane (2026-12-31)
 
@@ -9171,7 +9173,7 @@ comparisons, and it does not read the default value of a `bool` parameter.
 checkers (`_scalar_folder`, `scalar_fold_x`). A corpus program can then get a new warning, so read the
 review of the corpus after the change.
 
-## AF-507 — `bevel` of two coaxial cones with a very small top is refused
+## AF-515 — `bevel` of two coaxial cones with a very small top is refused
 
 **Kind:** a loud refusal with a way out · Rust (`bevel.rs`, `OPENED`) · found by the generative lane,
 seed 2027010200644 (2026-12-31)
@@ -9182,7 +9184,7 @@ top rim takes a third of its radius, and no wall of the model is that thin.
 
 **Proposed fix.** Find which two cuts do not meet, and name that edge in the message.
 
-## AF-508 — a turned ring of frames differs by one unit in the last place between the kernels
+## AF-516 — a turned ring of frames differs by one unit in the last place between the kernels
 
 **Kind:** the two kernels differ in the last bit of a matrix · found by the generative lane (2026-12-31)
 
@@ -9205,7 +9207,7 @@ kernels (`exactnum._cnorm`, `exactnum::cnorm`). Then the answer does not depend 
 operations. A reduction at that degree takes 0.3 s in the reference, 7 s for this program, so it
 needs a faster test for a subfield. The limit is normative (op-sem, `DEGREE_CEILING`).
 
-## AF-509 — `break` of two parts stops when one cell only touches a part
+## AF-517 — `break` of two parts stops when one cell only touches a part
 
 **Kind:** an error for a correct program, loud · Rust (`pieces.rs`) · found by the generative lane,
 seed 2027010300029 (2026-12-31)
@@ -9225,7 +9227,7 @@ The export stops with "a piece of `hex` has no volume: Empty". Each of the two p
 **Proposed fix.** `one_body` leaves out a fragment with no volume, and refuses only a piece in which
 no fragment has a volume.
 
-## AF-510 — a tube along an edge has no chart
+## AF-518 — a tube along an edge has no chart
 
 **Kind:** a loud refusal of a correct program, both kernels · found by the generative lane, seed
 2027010302885 (2026-12-31)

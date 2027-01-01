@@ -2465,15 +2465,6 @@ def test_closed_loop_no_seam_twist():
         FAIL.append(f"closed-loop no seam twist: raised {type(exc).__name__}: {exc}")
 
 
-def test_sharp_closed_rail_is_no_fold():
-    """The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-505)."""
-    for pts in ("(0,0,0), (1,0,0), (0,1,0), (0,0,0)", "(1,0,0), (0,1,0), (0,0,0), (1,0,0)"):
-        nodes = parse(f"t = shape {{ part h = sweep(disc(0.01)) along (polyline([{pts}])) }}")
-        Rnd.clear_scene()
-        objs = Rnd.build(nodes, {})[0]
-        (PASS if objs else FAIL).append(f"sweep: a thin tube around a closed rail builds ({pts})")
-
-
 def test_sweep_no_self_intersection():
     # A tube swept around a bend tighter than the profile radius must NOT fold
     # through itself: with naive straight section placement the inner wall crosses
@@ -7546,7 +7537,6 @@ def main():
     test_sweep_frame_no_twist()
     test_closed_loop_no_seam_twist()
     test_sweep_no_self_intersection()
-    test_sharp_closed_rail_is_no_fold()
     test_planar_csg_dispatch()
     test_planar_csg_pieces()
     test_annulus_subsumed_by_csg()
