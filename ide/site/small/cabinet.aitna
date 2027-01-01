@@ -26,5 +26,5 @@ cabinet = shape {
   part drawer = tray_with_pegs(w: breadth, n: pegs, hue: knob_hue)
   joint pull = slide drawer to: segment((0, 0, 0), (0, -1, 0)) -> a = open + show * (0.2 - open) * 0.8 * max(0, sin(clock))
   animate clock loop period: 8
-  finish body with: material(base_colour: colour, roughness: 0.5)
+  finish body with: material(base_colour: texture(pattern: checker, pitch: 0.06, colours: [colour, 0.6 * colour]), roughness: 0.5)
 }
