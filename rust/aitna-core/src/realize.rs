@@ -47,7 +47,7 @@
 //! Every transcendental goes through `libm::` (ruling Q-e, `DECISIONS.md`).
 
 use crate::detail;
-use crate::geo::{geo_kind, points, Curve, Geo, Piece};
+use crate::geo::{attach_curves, geo_kind, points, Curve, Geo, Piece};
 use crate::loft;
 use crate::mat4::{Mat4, Vec3};
 use crate::shade::{self, smooth_face, NormalField};
@@ -3039,24 +3039,6 @@ fn edge_sides(pts: &[Vec3]) -> Sides {
         }
     }
     out
-}
-
-/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
-/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
-/// whether they sample a curve or are the corners of a polyline.
-fn attach_curves(g: &mut Geo, curves: &[Curve]) {
-    if let Geo::Path { pts, pieces, .. } = g {
-        if pieces.is_empty() {
-            let p = points(pts);
-            if let Some(c) = curves.iter().find(|c| c.pts == p) {
-                *pieces = c.pieces.clone();
-            }
-        }
-        return;
-    }
-    for c in g.children_mut() {
-        attach_curves(c, curves);
-    }
 }
 
 /// [`realize_value`], with the exact curves the part's paths sample

@@ -268,6 +268,7 @@ eval__programs__loft_through_probe.aitna ACCEPT
 eval__programs__made_faces_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
+eval__programs__mark_on_copies_probe.aitna ACCEPT
 eval__programs__mark_place_probe.aitna ACCEPT
 eval__programs__mark_row_probe.aitna ACCEPT
 eval__programs__mark_shapes.aitna ACCEPT
