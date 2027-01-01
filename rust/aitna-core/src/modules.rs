@@ -43,7 +43,7 @@ pub struct ImportFailure {
 pub struct Library(pub &'static [(&'static str, &'static str)]);
 
 /// The directory of the library modules (`modules.STD_ROOT`).
-const STD_ROOT: &str = "/@std";
+pub(crate) const STD_ROOT: &str = "/@std";
 
 impl Default for Library {
     fn default() -> Self {
