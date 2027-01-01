@@ -4916,7 +4916,7 @@ async function loadCore() {
   if (!r.ok) {
     pill("pill-build", "wasm bundle failed to load", "err");
     console.error("aitna wasm: the bundle did not load —", r.error,
-      "\nBuild it first: rust/aitna-wasm/build-wasm.sh, THEN npm run build.");
+      "\nBuild it: cd ide && npm run build.");
     return;
   }
   const { version, realize_arity: arity } = r.value;
@@ -4931,8 +4931,8 @@ async function loadCore() {
     const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
       + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
     pill("pill-build", "stale wasm bundle", "err");
-    console.error(`aitna wasm: ${msg}\nRebuild: rust/aitna-wasm/build-wasm.sh, `
-      + "THEN npm run build. src/wasm is generated and gitignored.");
+    console.error(`aitna wasm: ${msg}\nRebuild: cd ide && npm run build. `
+      + "src/wasm is generated and gitignored.");
   }
   // The first compile could not run before the worker existed; run it now.
   if (curPath) recompile();

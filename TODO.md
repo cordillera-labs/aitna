@@ -1883,10 +1883,9 @@ replicators, distribution-closure binder sorts, `let x: index` integrality.
 
 ### Operating notes a fresh agent needs
 
-- **Build the wasm BEFORE the bundle.** `ide/src/wasm/` is generated and
-  gitignored, so pulling a commit does not update it, and a stale copy fails
-  SILENTLY — the JS glue drops any argument the older `.wasm` does not declare.
-  `ide/README.md` carries the order and the two guards that now catch it.
+- **After a pull or a merge, run `npm run build` in `ide/` before the IDE tests.** It builds
+  the wasm core and then the page. `ide/src/wasm/` is gitignored, so git does not update
+  it, and `npm run test:unit` and `npm run test:browser` use the copy that is there.
 - **Take the gate lock for a whole-corpus sweep**
   (`PYTHONPATH=. python3 -m grammar_freeze.gate_lock -- <command>`). Two sweeps
   on one checkout starve each other.

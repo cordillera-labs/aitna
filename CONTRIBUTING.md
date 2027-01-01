@@ -199,7 +199,8 @@ The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 
 ```bash
 cd ide && npm install
-npm test      # pose-conformance: the JS port vs the Python reference
+npm run build # the wasm core from the Rust source, then the page
+npm test      # the build, the unit checks and the browser tests
 npm run smoke # end-to-end browser smoke (needs chromium)
 rust/aitna-wasm/build-wasm.sh   # builds the wasm bundle, then runs the size ratchet
                                 # (AITNA_WASM_SIZE_UPDATE=1 records a new size).
