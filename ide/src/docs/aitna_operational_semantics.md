@@ -191,8 +191,8 @@ eval.rs), so the two spellings produce identical geometry trees, exactly. The
 words `origin` and `center` are pivot keywords in the `about:` slot, not
 bindings: `origin` = (0,0,0) (the explicit default; it silences `I-PIVOT`);
 `center` = the subject's own centroid AT APPLICATION TIME — the same
-AABB-centre measurement `subj @ center` makes (`_geo_centroid`, evaluator.py;
-`geom::geo_centroid`, geom.rs). Any other expression evaluates as a point
+AABB-centre measurement `subj @ center` makes (`_centre`, evaluator.py;
+`extent::centre`, extent.rs). Any other expression evaluates as a point
 (`_v3`: a Frame yields its origin).
 
 `rotate(θ, F)` with a Frame `F` rotates about the AXIS LINE `(F.origin,
@@ -460,7 +460,8 @@ surf.{seam_start,seam_end,rim_0,rim_1}          (revolve):   "      "
 
 — derived anchor (parameter-robust point/frame from a solid):
 s @ center | s @ axis        : Solid → Frame    (the only allowed disambiguating point)
-  Realized at eval by MEASURING the Geo IR: `@ center` = bbox centroid, `@ axis` =
+  Realized at eval by MEASURING the Geo IR: `@ center` = the middle of the box that `bounds(s)` gives
+  (for a shape that `bounds` refuses, of limits that can be wider than the shape), `@ axis` =
   the generating axis (local +Z of a cyl/cone/prism/disc) pushed through the
   transform stack. So the pivot/axis CO-VARY with build params — a joint anchored on
   `rotor @ axis` keeps hinging through the rotor after a build param resizes/moves it,
