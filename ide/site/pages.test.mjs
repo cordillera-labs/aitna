@@ -263,6 +263,7 @@ test("the seed of the cracks is a number with its own button", { timeout: 60_000
   await page.waitForFunction(() => /^Broken again in /.test(view().querySelector(".status").textContent), null, { timeout: 40_000 });
   await page.evaluate(() => new Promise((go) => setTimeout(go)));
   assert.equal(await made(), before + 1, "the same pieces are made one time");
+  last = (await row()).value;  // the button gives another value than the one it has NOW, not than the first one
   for (let i = 0; i < 5; i++) {
     await page.evaluate(() => view().querySelector(".row.seed button").click());
     const { value } = await row();
