@@ -92,8 +92,7 @@ NEGATIVES = [
     ('rangeset with no list',     's = shape {\n  rangeset q = j\n}'),
     ('another word for it',    's = shape {\n  motion q = [j]\n}'),
     ('empty rangeset',            's = shape {\n  rangeset q = []\n}'),
-    ('rangeset of a member',      's = shape {\n  rangeset q = [a.j]\n}'),
-    ('animate of a member',    's = shape {\n  animate a.j once\n}'),
+    ('a dot with no name',     's = shape {\n  rangeset q = [a.]\n}'),
     ('rangeset of a number',      's = shape {\n  rangeset q = [1]\n}'),
     ('clip outside a shape',   'clip w = { animate j once }'),
 ]

@@ -466,9 +466,34 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
     }
 }
 
+/// The joints that the path `left.shoulder` names: the joint `shoulder` of the shape in the part
+/// `left`. Where `left` is an array, it is that joint of each copy, as in `finish left.arm`.
+pub(crate) fn member_joints<'j>(joints: &'j [JointNode], path: &'j str) -> impl Iterator<Item = &'j JointNode> {
+    joints.iter().filter(move |j| {
+        // `bays::0__unit::swing`: the name of a part, and for an array the number of the copy
+        let after = |id: &'j str| id.strip_prefix("::").or_else(|| id.strip_prefix("__"));
+        let mut rest = Some(j.id.as_str());
+        for (k, name) in path.split('.').enumerate() {
+            if k > 0 {
+                rest = rest.and_then(after);
+                while let Some(next) = rest.map(|r| r.trim_start_matches(|c: char| c.is_ascii_digit())) {
+                    match after(next).filter(|_| Some(next) != rest) {
+                        Some(inner) => rest = Some(inner),
+                        None => break,
+                    }
+                }
+            }
+            rest = rest.and_then(|r| r.strip_prefix(name));
+        }
+        rest == Some("")
+    })
+}
+
 /// The declared `animate` lines, evaluated, and then the lines of each `sequence` —
 /// `evaluator.py::shape_animations`. A line of a step with no name is only in its sequence.
-pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
+///
+/// `joints` are the built joints of the shape: a line for a joint of an instance takes its range there.
+pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env, joints: &[JointNode]) -> Vec<RawAnim> {
     let mut out = Vec::new();
     let mut labels = Vec::new();
     for st in body {
@@ -510,7 +535,7 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
         let steps: Vec<_> = (steps.iter())
             .map(|s| {
                 let own = out.iter().zip(&labels).filter(|(l, _)| in_clip(l, &s.name));
-                let own: Vec<_> = own.map(|(l, label)| (stated(l.clone(), body, env), label.clone())).collect();
+                let own: Vec<_> = own.map(|(l, label)| (stated(l.clone(), body, env, joints), label.clone())).collect();
                 ((!s.name.contains(' ')).then(|| s.name.clone()), own)
             })
             .collect();
@@ -523,8 +548,12 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
 
 /// `line` with its range and its mode stated: the defaults that a channel takes later
 /// ([`resolve_channels`], [`plays_once`]). The range of a joint is that of its DOF, in its own unit.
-fn stated(mut line: RawAnim, body: &[Stmt], env: &mut Env) -> RawAnim {
+fn stated(mut line: RawAnim, body: &[Stmt], env: &mut Env, joints: &[JointNode]) -> RawAnim {
     let (kind, own) = match animated_joint(body, &line.name) {
+        None if crate::vocab::is_member(&line.name) => {
+            let own = member_joints(joints, &line.name).next().and_then(|j| Some((j.sweep(None)?, j.dof_scale)));
+            (None, own.map(|((lo, hi), k)| (lo / k, hi / k)))
+        }
         Some(j) => {
             let dof = body.iter().find_map(|s| match &s.kind {
                 StmtKind::Joint { name, dof: Some(crate::ast::Dof::Param { domain, .. }), .. } if *name == j => Some(domain),
@@ -708,7 +737,7 @@ pub(crate) fn clocks_of(
             line: crate::ir::Stamp(std::rc::Rc::new(a)),
         })
     };
-    shape_animations(body, &mut env).into_iter().filter_map(clock).collect()
+    shape_animations(body, &mut env, &[]).into_iter().filter_map(clock).collect()
 }
 
 /// The channels that the copies in `ir` have, for a client that plays the model: the rows of
@@ -727,7 +756,15 @@ pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
         row
     };
     let joints = ir.joints.iter().filter(|j| j.id.contains("::"));
-    let joints = joints.flat_map(|j| j.animate.iter().map(|s| row(&j.id, &s.0, j.sweep(s.0.domain), Some(j))));
+    // the wire has the lines of the outermost shape itself, also one for a joint of an instance
+    let on_wire = |j: &JointNode, a: &RawAnim| {
+        let clip = a.clip.as_ref().map(|p| p.join("__"));
+        ir.channels.iter().any(|c| c.name == j.id && c.clip == clip)
+    };
+    let joints = joints.flat_map(|j| {
+        let own = j.animate.iter().filter(move |s| !on_wire(j, &s.0));
+        own.map(move |s| row(&j.id, &s.0, j.sweep(s.0.domain), Some(j)))
+    });
     let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain, None));
     let channels: Vec<_> = joints.chain(clocks).collect();
     let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
@@ -814,7 +851,9 @@ fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> 
     let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
     let mats = material_drivers(body);
-    let mut anims = shape_animations(body, env);
+    let mut anims = shape_animations(body, env, joints);
+    // the compile put a line for a joint of an instance on that joint, so it is in `stamps`
+    anims.retain(|a| !crate::vocab::is_member(&a.name));
     for a in &mut anims {
         a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
     }
@@ -4817,7 +4856,7 @@ mod tests {
             })
             .expect("a shape");
         let mut env = Env::from_body(&body);
-        let anims = shape_animations(&body, &mut env);
+        let anims = shape_animations(&body, &mut env, &[]);
         let ease = |n: &str| {
             anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
         };
@@ -4875,7 +4914,7 @@ mod tests {
             })
             .expect("a shape");
         let mut env = Env::from_body(&body);
-        let anims = shape_animations(&body, &mut env);
+        let anims = shape_animations(&body, &mut env, &[]);
         let ease = |n: &str| {
             anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
         };

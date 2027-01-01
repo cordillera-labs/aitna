@@ -343,6 +343,12 @@ export const LANGUAGE_PAGES = [
   "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
+  "name": "motion/instance-joints",
+  "title": "Move a joint of a ready-made part",
+  "summary": "Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.",
+  "also": "instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace"
+ },
+ {
   "name": "motion/joint-on-a-joint",
   "title": "An arm: a joint on a joint",
   "summary": "A joint `on` another one rides it, so a chain of parts moves as one arm.",

@@ -59,6 +59,7 @@ animate b pingpong period: 2
 
 - **A shape plays its own `animate` in each copy.** A copy that gets the `param` from the call follows the call:
   `gun(flex: 0.5)` stands still, and `gun(flex: q)` follows `q`.
+- To play a joint of one copy from the outside, write its part first: `animate left.swing`. See [Move a joint of a ready-made part](instance-joints.md).
 - `over 0.2..0.8` plays only a piece of the range, in the same unit as the range.
 - **Choose periods that divide the longest one**: 6, 3 and 1.5 seconds. Then the exported clip is short and closes.
 - To play motions apart, put them in named clips: `clip open = { animate lid once period: 1 }`. See [Clips](../export/clips.md).

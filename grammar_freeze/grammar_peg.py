@@ -844,11 +844,20 @@ def _dof(toks, i):
     return (('dof', name, kind, domain, default), j)
 
 
-def p_animate(toks, i):
-    if toks[i + 1].kind != 'NAME':
+def p_axis_name(toks, i):        # NAME ('.' NAME)*
+    if toks[i].kind != 'NAME':
         return None
-    name = toks[i + 1].val
-    j = i + 2
+    name, j = toks[i].val, i + 1
+    while is_op(toks[j], '.') and toks[j + 1].kind == 'NAME':
+        name, j = f'{name}.{toks[j + 1].val}', j + 2
+    return name, j
+
+
+def p_animate(toks, i):
+    r = p_axis_name(toks, i + 1)
+    if not r:
+        return None
+    name, j = r
     domain = None
     if is_word(toks[j], 'over'):
         r = p_range(toks, j + 1)
@@ -887,14 +896,15 @@ def p_animate(toks, i):
 
 
 def p_rangeset(toks, i):            # 'rangeset' NAME '=' '[' axis (',' axis)* ','? ']'
-    """axis: NAME | NAME 'over' range | NAME '=' expr"""
+    """axis: axis_name | axis_name 'over' range | axis_name '=' expr"""
     if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
         return None
     axes, j = [], i + 4
     while not is_op(toks[j], ']'):
-        if toks[j].kind != 'NAME':
+        r = p_axis_name(toks, j)
+        if not r:
             return None
-        name, over, value, j = toks[j].val, None, None, j + 1
+        (name, j), over, value = r, None, None
         if is_word(toks[j], 'over'):
             r = p_range(toks, j + 1)
             if not r:

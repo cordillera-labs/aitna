@@ -3974,6 +3974,12 @@ at,
         if !self.check_animate_name(st_name, body, &params, &rel.surviving_joint_names) {
             return;
         }
+        if crate::vocab::is_member(st_name) {
+            if let Some(why) = self.member_fault(body, st_name) {
+                self.err("E-NAME", why);
+                return;
+            }
+        }
         // two lines for one joint or param: the build keeps one of them (AF-478)
         let channel = |name: &str| animate_channel(body, name, &params, &rel.surviving_joint_names);
         let mine = channel(st_name);
@@ -3992,7 +3998,7 @@ at,
             return;
         }
         // 3. a native joint DOF is a kinematic channel — animatable by default.
-        if joint_chan.contains(st_name) {
+        if joint_chan.contains(st_name) || crate::vocab::is_member(st_name) {
             self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
             return;
         }
@@ -4100,6 +4106,49 @@ at,
                     ),
                 );
             }
+        }
+    }
+
+    /// `_member_shape`: the shape that `left.shoulder` goes into, and the name there. `Err` is the text of
+    /// the error for a part that is not there. `Ok(None)` is a shape that the checker cannot see, as for an
+    /// array: the build reads the name then.
+    fn member_shape<'n>(&self, body: &[Stmt], path: &'n str) -> Result<Option<(Vec<Stmt>, &'n str)>, String> {
+        let Some((parts, name)) = path.rsplit_once('.') else { return Ok(None) };
+        let mut inner = body.to_vec();
+        for part in parts.split('.') {
+            let is_part = |s: &Stmt| matches!(&s.kind, StmtKind::Named { tag: NamedTag::Part, name, .. } if name == part);
+            if !inner.iter().any(is_part) {
+                return Err(crate::vocab::member_no_part(path, part));
+            }
+            let Some(next) = self.instance_shape_in(&inner, part) else { return Ok(None) };
+            inner = next;
+        }
+        Ok(Some((inner, name)))
+    }
+
+    /// `_member_fault`: why `left.shoulder` names no free joint of the shape in the part `left`.
+    fn member_fault(&self, body: &[Stmt], path: &str) -> Option<String> {
+        let (body, name) = match self.member_shape(body, path) {
+            Ok(found) => found?,
+            Err(why) => return Some(why),
+        };
+        let rel = relations::analyze_shape_relations(&body);
+        let joints: Vec<(&String, bool)> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name, matches!(dof, Some(Dof::Coupled { .. }))))
+                }
+                _ => None,
+            })
+            .collect();
+        match joints.iter().find(|(j, _)| *j == name) {
+            Some((_, false)) => None,
+            Some((_, true)) => Some(crate::vocab::member_follows(path)),
+            None if body.iter().any(|s| matches!(&s.kind, StmtKind::Param { name: n, .. } if n == name)) => {
+                Some(crate::vocab::member_param(path))
+            }
+            None => Some(crate::vocab::member_unknown(path, &joints.into_iter().map(|j| j.0.clone()).collect::<Vec<_>>())),
         }
     }
 
@@ -4362,6 +4411,19 @@ dom.span,
         name: &str,
         body: &[Stmt],
     ) -> Option<(Option<f64>, Option<f64>)> {
+        if crate::vocab::is_member(name) {
+            let (inner, joint) = self.member_shape(body, name).ok()??;
+            let range = inner.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(Dof::Param { domain: Some(Domain::Range(e)), .. }), .. }
+                    if name == joint => Some(e),
+                _ => None,
+            })?;
+            // another name of that shape has no value here
+            let mut names = HashSet::new();
+            refd_names(range, &mut names);
+            let plain = names.iter().all(|n| matches!(n.as_str(), "pi" | "tau" | "π" | "τ"));
+            return plain.then(|| self.range_bounds(range, 0)).flatten();
+        }
         let rel = relations::analyze_shape_relations(body);
         for s in body {
             match &s.kind {
@@ -4389,6 +4451,13 @@ dom.span,
     /// channel `name`: a param's `kind`, or a SURVIVING joint's `dof` kind, by
     /// joint name or DOF name. `None` if `name` names neither.
     fn channel_kind(&self, name: &str, body: &[Stmt]) -> Option<String> {
+        if crate::vocab::is_member(name) {
+            let (inner, joint) = self.member_shape(body, name).ok()??;
+            return inner.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(Dof::Param { kind, .. }), .. } if name == joint => kind.clone(),
+                _ => None,
+            });
+        }
         for s in body {
             if let StmtKind::Param { name: pn, kind, .. } = &s.kind {
                 if pn == name {
@@ -4483,6 +4552,9 @@ dom.span,
             })
             .collect();
         let row = |j: &str| (j.to_string(), format!("the joint `{j}`"));
+        if crate::vocab::is_member(name) {
+            return vec![row(name)];
+        }
         if joints.iter().any(|(j, _)| *j == name) {
             return vec![row(name)];
         }
@@ -4554,7 +4626,12 @@ dom.span,
                     self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, &sort));
                 }
             }
-            let axis = match Self::rangeset_axis(&body, &a.name) {
+            let member = crate::vocab::is_member(&a.name);
+            let named = match member {
+                true => self.member_fault(&body, &a.name).map_or(Ok(a.name.clone()), Err),
+                false => Self::rangeset_axis(&body, &a.name),
+            };
+            let axis = match named {
                 Ok(axis) => axis,
                 Err(why) => {
                     self.err_at(at, "E-NAME", why);
@@ -4574,7 +4651,8 @@ dom.span,
                 ends.into_iter().for_each(|e| self.lint_plain_angle(&what, e));
             }
             let Some(own) = self.channel_domain(&axis, &body) else {
-                if a.exprs().next().is_none() {
+                // the build has the range of a joint that the checker cannot see
+                if a.exprs().next().is_none() && !member {
                     self.err_at(at, "E-ARG", crate::vocab::rangeset_no_range(&a.name));
                 }
                 continue;
@@ -7787,7 +7865,11 @@ m.span,
     /// `part_name` instances (head resolved through pipes), or `None` when the
     /// part is opaque / not an instance.
     fn instance_shape_def(&self, part_name: &str) -> Option<Vec<Stmt>> {
-        let body = self.shape_body.as_ref()?;
+        self.instance_shape_in(self.shape_body.as_ref()?, part_name)
+    }
+
+    /// The body of the shape that the part `part_name` of the shape `body` instances.
+    fn instance_shape_in(&self, body: &[Stmt], part_name: &str) -> Option<Vec<Stmt>> {
         let value = body.iter().find_map(|m| match &m.kind {
             StmtKind::Named { tag: NamedTag::Part, name, value } if name == part_name => Some(value),
             _ => None,
@@ -14093,12 +14175,13 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
         }
         StmtKind::Sequence { .. } => {}
         StmtKind::Rangeset { axes, .. } => {
-            out.extend(axes.iter().map(|a| a.name.clone()));
+            out.extend(axes.iter().filter_map(|a| Some(a.name.split('.').next()?.to_string())));
             axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
         }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {
-                out.insert(name.clone()); // `animate <name> …` — target is a string
+                // `animate <name> …` — target is a string, and `left.shoulder` uses the part `left`
+                out.extend(name.split('.').next().map(String::from));
             }
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 refd_names(e, out);

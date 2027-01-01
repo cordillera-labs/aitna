@@ -124,6 +124,8 @@ is normative.
   *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
 - [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
   *Also: which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+- [Move a joint of a ready-made part](motion/instance-joints.md): Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.
+  *Also: instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace.*
 - [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
