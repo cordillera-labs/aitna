@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 
 use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::decal::Decal;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::Mesh;
@@ -64,7 +65,7 @@ pub(super) fn advice(
     let Some((part, value)) = find else { return Some(plain) };
     // an edge past the face cannot be painted on it
     let inside = area > 0.999 * size;
-    if let Some(lines) = inside.then(|| decal(sheet, part, value, ir, src)).flatten() {
+    if let Some(lines) = inside.then(|| decal((sheet, mesh, size), part, value, ir, src)).flatten() {
         return Some(lines);
     }
     let size = mesh.pos.iter().map(|p| super::dist(*p, mesh.pos[0])).fold(0.0, f64::max);
@@ -72,7 +73,7 @@ pub(super) fn advice(
     let thick = 10f64.powf((size * 0.01).log10().floor());
     let line = format!("part {sheet} = ({}) |> thicken({thick})", text(src.src, value.span)?);
     let new = edit(src.src, &[(part.span, line.clone())]);
-    Some(if accepted(&new, src, ir, None) {
+    Some(if accepted(&new, src, ir, None).is_some() {
         format!("'{sheet}' is a flat sheet. Give it a thickness: `{line}`.")
     } else {
         plain
@@ -94,13 +95,23 @@ fn edit(src: &str, edits: &[(Span, String)]) -> String {
     out
 }
 
-/// The lines that make the part `sheet` a decal.
-fn decal(sheet: &str, part: &Stmt, value: &Expr, ir: &AssetIR, src: &Motion<'_>) -> Option<String> {
-    let ExprKind::Call { head, .. } = &value.kind else { return None };
-    // the shapes that a mark takes
-    if !matches!(&head.kind, ExprKind::Name(h) if h == "disc" || h == "quad") {
-        return None;
-    }
+/// The lines that make the part `sheet` a decal. An `attach` lays the axes of the part along the
+/// axes of the face, and a mark stands upright, so the shape can need a quarter turn. The lines
+/// count only when the decal covers the same points as the `mesh` of the part, with its `area`.
+fn decal(
+    (sheet, mesh, area): (&str, &Mesh, f64),
+    part: &Stmt,
+    value: &Expr,
+    ir: &AssetIR,
+    src: &Motion<'_>,
+) -> Option<String> {
+    // a mark takes each flat shape, and a shape that is more than one call needs its brackets
+    let shape = text(src.src, value.span)?;
+    let turned = |turn: u32| match &value.kind {
+        _ if turn > 0 => format!("({shape} |> rotz({turn}°))"),
+        ExprKind::Call { .. } | ExprKind::Name(_) => shape.to_string(),
+        _ => format!("({shape})"),
+    };
     let mut seats = src.body.iter().filter_map(|st| match &st.kind {
         StmtKind::Attach { subject, to: Some(to), by: None, at, roll: None, flip: false }
             if matches!(&subject.kind, ExprKind::Name(n) if n == sheet) =>
@@ -125,45 +136,49 @@ fn decal(sheet: &str, part: &Stmt, value: &Expr, ir: &AssetIR, src: &Motion<'_>)
     if see_through {
         return None;
     }
-    let mark = format!("surface {sheet} = {} on {place}", text(src.src, value.span)?);
     let paint = src.body.iter().find(|st| {
         matches!(&st.kind, StmtKind::Finish { subject, .. }
             if matches!(&subject.kind, ExprKind::Name(n) if n == sheet))
     });
-    let (new, shown) = match paint {
-        Some(p) => (mark.clone(), format!("`{}` stays", text(src.src, p.span)?)),
-        None => {
-            let clay = format!("finish {sheet} with:material(base_colour: (0.8, 0.8, 0.8))");
-            (format!("{mark}\n  {clay}"), format!("add `{clay}`"))
+    let clay = format!("finish {sheet} with:material(base_colour: (0.8, 0.8, 0.8))");
+    for turn in [0, 90, 180, 270] {
+        let mark = format!("surface {sheet} = {} on {place}", turned(turn));
+        let new = if paint.is_some() { mark.clone() } else { format!("{mark}\n  {clay}") };
+        let program = edit(src.src, &[(part.span, new), (seat.span, String::new())]);
+        let now = accepted(&program, src, ir, Some(sheet))?;
+        let covers = |f: &serde_json::Value| {
+            Decal::read(&f["target"][2]["decal"], &serde_json::Value::Null).is_some_and(|d| d.covers(mesh, area))
+        };
+        if now.finishes.iter().any(covers) {
+            let shown = match paint {
+                Some(p) => format!("`{}` stays", text(src.src, p.span)?),
+                None => format!("add `{clay}`"),
+            };
+            return Some(format!(
+                "'{sheet}' is a flat sheet, so paint it on the face. Replace its `part` line with \
+                 `{mark}`, remove its `attach` line, and {shown}."
+            ));
         }
-    };
-    let program = edit(src.src, &[(part.span, new), (seat.span, String::new())]);
-    accepted(&program, src, ir, Some(sheet)).then(|| {
-        format!(
-            "'{sheet}' is a flat sheet, so paint it on the face. Replace its `part` line with \
-             `{mark}`, remove its `attach` line, and {shown}."
-        )
-    })
+    }
+    None
 }
 
-/// Do the checker and the compile accept `new`, and does it keep each part except `gone`?
-fn accepted(new: &str, src: &Motion<'_>, ir: &AssetIR, gone: Option<&str>) -> bool {
-    let Ok(program) = crate::parse(new) else { return false };
+/// The IR of `new`, when the checker and the compile accept it and it keeps each part except
+/// `gone`.
+fn accepted(new: &str, src: &Motion<'_>, ir: &AssetIR, gone: Option<&str>) -> Option<AssetIR> {
+    let program = crate::parse(new).ok()?;
     let dir = src.base_dir.unwrap_or(std::path::Path::new("."));
     let found = crate::sem::check_in_with(&program, dir, src.resolver.clone());
     if found.iter().any(|d| crate::sem::severity(d.code) == "error") || !crate::checker::check(&program).is_empty() {
-        return false;
+        return None;
     }
     let body = program.iter().find_map(|st| match &st.kind {
         StmtKind::Shape { name, body } if name == src.shape => Some(body),
         _ => None,
-    });
-    let Some(body) = body else { return false };
-    let built = Motion { body, src: new, program: &program, ..*src }.compile(&[]);
-    built.is_ok_and(|now| {
-        let names = |ir: &AssetIR| -> BTreeSet<String> { ir.parts.iter().map(|p| p.id.clone()).collect() };
-        let mut want = names(ir);
-        gone.map(|g| want.remove(g));
-        now.skips.len() <= ir.skips.len() && names(&now) == want
-    })
+    })?;
+    let now = Motion { body, src: new, program: &program, ..*src }.compile(&[]).ok()?;
+    let names = |ir: &AssetIR| -> BTreeSet<String> { ir.parts.iter().map(|p| p.id.clone()).collect() };
+    let mut want = names(ir);
+    gone.map(|g| want.remove(g));
+    (now.skips.len() <= ir.skips.len() && names(&now) == want).then_some(now)
 }

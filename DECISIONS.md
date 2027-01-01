@@ -6449,10 +6449,12 @@ a face. A renderer reads float32, and so does the reference in Blender.
   paint is wrong. The row of `W-ZFIGHT` gives the lines of the author's own program: the `surface` line that
   replaces the `part` line, and the `finish` that stays or the one to add.
 - **The review never shows a line that the checker refuses.** It writes the new program, checks it, compiles
-  it, and compares the parts. The mark lies exactly where the sheet was, measured on all six faces of a box.
+  it, and compares the parts. The mark must also paint the points that the sheet covered
+  (`Decal::covers`). An `attach` uses the axes of the face and a mark stands upright, so on the walls `-X`
+  and `+Y` of a box the line has `|> rotz(180°)`.
 - **A thickness is the advice where paint cannot do the work:** an edge past the face, a see-through material,
-  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes. Today a mark takes `disc` and
-  `quad` (`review/sheet.rs::decal`); a new mark shape needs its name there.
+  another part on the sheet, a `roll:`, a joint, or a shape that no mark takes, such as an `offset`. The review
+  has no list of mark shapes: it tries the shape, and the checker answers.
 - **The corpus has no such sheet** (0 of 361 programs), so the tests are written programs.
 - The Blender review gives the same pair with the common text. The differential grades the pair.
 
