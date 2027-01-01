@@ -13,7 +13,7 @@ layer form: curve detail exact2d geo geom pathmath rigmath shape_motion
 layer mesh: bevel bridge csg csg_store mass mesh region sdf select shade solidify
 layer surface: chart edges hull loft outline2 relief seat
 layer language: anim compile dof_range dof_reach eval fn_defaults fn_memo instance_records ir modules param_domain part_motion picks relations seat_tangent seeds sem symmetry texdecode
-layer picture: atlas decal finish pieces profile raster_budget realize shader texbake
+layer picture: atlas decal finish pieces profile raster_budget realize shader texbake texeval
 layer tools: edit ide link review rewrite synthesize
 
 # ---- a module uses a layer that builds on it
