@@ -1474,14 +1474,9 @@ fn rail_at(
     )
 }
 
-/// [`rail_at`] of a tube (`rail_at`, `chart.py:742`): `e_u` and `e_v` are unit.
-fn rail_at_tube(rail: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, u: f64) -> (V3, V3, V3, V3) {
-    rail_at(rail, frames, seglen, total, &vec![false; seglen.len()], u)
-}
-
 /// Arc-length walk around the section loop: `sec_at` (`chart.py:756`) → ((x,y), loop tangent).
 fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f64; 2], V3) {
-    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at_tube`.
+    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at`.
     let target = v.clamp(0.0, 1.0) * perim;
     let mut acc = 0.0;
     for i in 0..n {
@@ -1605,14 +1600,17 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         Domain::Bounded
     };
 
+    let mitre = mitred(rail.unwrap(), &rail_pts);
     let (rail_c, frames_c, seglen_c) = (rail_pts, frames, seglen);
     let (sec2d_c, per_c) = (sec2d, per);
     let sample_fn: SampleFn = Box::new(move |u, v| {
-        let (pp, eu, evv, t) = rail_at_tube(&rail_c, &frames_c, &seglen_c, total, u);
+        let (pp, eu, evv, t) = rail_at(&rail_c, &frames_c, &seglen_c, total, &mitre, u);
         let (xy, tang) = sec_at(&sec2d_c, &per_c, perim, n, v);
         let (x, y) = (xy[0], xy[1]);
         let (dx, dy) = (tang[0], tang[1]);
+        // `eu` and `evv` are not unit beside a corner of the rail (`mitred`)
         let o = add(pp, add(mul(eu, x), mul(evv, y)));
+        let (eu, evv) = (unit_axis(eu), unit_axis(evv));
         let rx = (x - cx) * facing_flip; // inner wall faces the hole
         let ry = (y - cy) * facing_flip;
         let nrm = norm(add(mul(eu, rx), mul(evv, ry)));
@@ -1730,9 +1728,9 @@ fn meridian_pts(prof: &Geo) -> Vec<[f64; 2]> {
 
 /// The revolve meridian arc-length walk (`mer_at`, `chart.py:854`) →
 /// `(r, z, dr, dz)` at v. Its own inline table (NOT `sample_polyline`), with the
-/// `or i == last` clamp — same shape as `rail_at_tube`.
+/// `or i == last` clamp — same shape as `rail_at`.
 fn mer_at(mer: &[[f64; 2]], seg: &[f64], total: f64, v: f64) -> (f64, f64, f64, f64) {
-    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at_tube`.
+    // Bounds-clamp only — non-finite v is refused upstream, see `rail_at`.
     let target = v.clamp(0.0, 1.0) * total;
     let mut acc = 0.0;
     let m = seg.len();

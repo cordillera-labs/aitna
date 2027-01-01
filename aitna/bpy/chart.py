@@ -1715,6 +1715,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     cx = sum(x for x, _ in sec2d) / n               # section centroid (for the normal)
     cy = sum(y for _, y in sec2d) / n
 
+    mitred = _mitred(sweep.rail)
     frames = _section_frames(rail)                  # (P, e_u, e_v) per rail point
     seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
     total = sum(seglen) or 1.0                      # the WALK totals — `rail_at`
@@ -1735,8 +1736,8 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
             if acc + d >= target or i == len(seglen) - 1:
                 f = (target - acc) / d if d > 1e-12 else 0.0
                 P = _lerp_dir(rail[i], rail[i + 1], f)
-                eu = _norm(_lerp_dir(frames[i][1], frames[i + 1][1], f))
-                ev_ = _norm(_lerp_dir(frames[i][2], frames[i + 1][2], f))
+                eu = _between(frames[i][1], frames[i + 1][1], f, mitred[i])
+                ev_ = _between(frames[i][2], frames[i + 1][2], f, mitred[i])
                 t = _norm(_sub(rail[i + 1], rail[i]))
                 return P, eu, ev_, t
             acc += d
@@ -1762,7 +1763,9 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
     def smp(u, v):
         P, eu, ev_, t = rail_at(u)
         (x, y), (dx, dy, _) = sec_at(v)
+        # `eu` and `ev_` are not unit beside a corner of the rail (`_mitred`)
         o = _add(P, _add(_mul(eu, x), _mul(ev_, y)))
+        eu, ev_ = _unit(eu), _unit(ev_)
         rx, ry = (x - cx) * facing_flip, (y - cy) * facing_flip   # inner wall faces the hole
         nrm = _norm(_add(_mul(eu, rx), _mul(ev_, ry)))
         around = _add(_mul(eu, dx), _mul(ev_, dy))      # around the tube
