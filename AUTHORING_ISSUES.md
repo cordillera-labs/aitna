@@ -9126,3 +9126,58 @@ do not fit". A radius of 0.005 builds, and so does a top of 0.05 with the radius
 top rim takes a third of its radius, and no wall of the model is that thin.
 
 **Proposed fix.** Find which two cuts do not meet, and name that edge in the message.
+
+## AF-508 — a turned ring of frames differs by one unit in the last place between the kernels
+
+**Kind:** the two kernels differ in the last bit of a matrix · found by the generative lane (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part p = place(ring(count: 2, radius: 0.41, start: 0.044◌) |> rotate(30°, (1, 1, 0))) of { f: Frame -> cyl(0.04, 0.1) |> align(f) }
+}
+```
+
+In `geo.items[0].child.mat.m[1]` the reference has `-0.19022398841925914` and Rust has
+`-0.19022398841925917`. The Rust number is the correctly rounded exact value. In the reference the
+products in `Mat4.__matmul__` and `xform_point` have the field degree 800, which is over the limit of 512, so the reference
+rounds them. The values themselves lie in a field of degree 400. An angle of 0.04 turns, or a
+turn about one axis, gives equal bits. Why Rust has the better number here is not found.
+
+**Proposed fix.** Reduce a coefficient to its smallest field before the test of the limit, in both
+kernels (`exactnum._cnorm`, `exactnum::cnorm`). Then the answer does not depend on the order of the
+operations. A reduction at that degree takes 0.3 s in the reference, 7 s for this program, so it
+needs a faster test for a subfield. The limit is normative (op-sem, `DEGREE_CEILING`).
+
+## AF-509 — `break` of two parts stops when one cell only touches a part
+
+**Kind:** an error for a correct program, loud · Rust (`pieces.rs`) · found by the generative lane,
+seed 2027010300029 (2026-12-31)
+
+**STATUS — OPEN.**
+
+```aitna
+a = shape {
+  part cone_a = cone(0.32, 0.55, 0.17) |> move((4.64, 0.26, 0.97))
+  part hex = prism(6, 0.41, 0.41) |> move((4.46, 0.54, 0.63))
+  break [cone_a, hex] with: fracture(dist: grid, nx: 3, ny: 2, nz: 2)
+}
+```
+
+The export stops with "a piece of `hex` has no volume: Empty". Each of the two parts breaks alone.
+
+**Proposed fix.** `one_body` leaves out a fragment with no volume, and refuses only a piece in which
+no fragment has a volume.
+
+## AF-510 — a tube along an edge has no chart
+
+**Kind:** a loud refusal of a correct program, both kernels · found by the generative lane, seed
+2027010302885 (2026-12-31)
+
+**STATUS — OPEN.** `box(…) |> align((sweep(disc(0.02)) along (edge)) @ center)`, where `edge` is the
+intersection of the outlines of two faces of a cube, stops with "E-CAP: surface is not charted — sweep
+ribbon has a degenerate rail". The edge has a length, and the same tube along `polyline([a, b])` has a chart.
+
+**Proposed fix.** The chart samples the rail of an `Edges` node, as the realizer does. Until then the
+message must say that the rail is an edge.

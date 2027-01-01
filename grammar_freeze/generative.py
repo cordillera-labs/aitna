@@ -161,8 +161,10 @@ def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
 
 def _skips(who: str, wire: dict) -> list[tuple[str, str]]:
     """The parts that a kernel dropped while it compiled. Each is `shape:part: Err: why`."""
-    return [verdict(who, "skipped a part: " + s.split(": ", 1)[-1])
-            for s in wire.get("skips", [])]
+    whys = [s.split(": ", 1)[-1] for s in wire.get("skips", [])]
+    # an `attach` of a part that is lost is lost too, and the row of the part says why
+    lost = [w for w in whys if not w.endswith("attach must name an already-declared part")]
+    return [verdict(who, "skipped a part: " + w) for w in lost or whys]
 
 
 def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
