@@ -17,6 +17,7 @@ STRAIGHT = 1e-3
 # goes round a sharper tip with a spike, and the spike goes far over the walls.
 TIP = -0.98
 UNEVEN = 1.5                                     # the ratio of the tangents of an arc that is no circle
+DOUBLE = -0.9995                                 # the cosine of 178.2 deg: two faces that lie double
 AXIS_COS = 1.0 - 1.0e-12
 
 
@@ -1857,29 +1858,81 @@ def cut(co, idx, chosen, width, segs, tessellate, patches=()):
             s = Sheets(co, idx, chosen | soft)
             find_corners(s, soft)
             out = _build(s, width, segs, tessellate)
-            if not _folded(out[0]):
+            if _folded(out[0], -0.1) is None:
                 return out
         except NoFit:
             pass
-    return _build(Sheets(co, idx, chosen), width, segs, tessellate)
+    s = Sheets(co, idx, chosen)
+    out, low = _build(s, width, segs, tessellate)
+    at = _faulty(out)
+    return (out, low) if at is None else _widest_flat(s, width, low[0] if low else width, at, segs, tessellate)
 
 
-def _folded(out):
-    """Does a face of a corner or a strip lie back on the next one?"""
+def _faulty(out):
+    """The place where the cut folds over itself, or a point of it outside the box of the solid, or
+    None. A cut takes the corners of a solid away or fills them, so it never leaves that box
+    (`ball.rs::outside`)."""
+    lo, hi, near = [min(c) for c in zip(*out.s.co)], [max(c) for c in zip(*out.s.co)], 1e-6 * out.s.size
+    return _folded(out, DOUBLE) or next(
+        (p for p in out.co if any(x < a - near or x > b + near for x, a, b in zip(p, lo, hi))), None)
+
+
+def _widest_flat(s, asked, wide, at, segs, tessellate):
+    """The widest cut below `wide` with no fault, and its limit. `at` is the place of the
+    fold at the width `wide`, and `asked` is the width of the source (`bevel.rs::widest_flat`)."""
+    lo, hi, best = wide, wide, None
+    for _ in range(44):
+        if best is None:
+            x = 0.8 * hi
+            if x < 1e-3 * asked:
+                raise NoFit
+        elif hi - lo < 2e-2 * hi:
+            break
+        else:
+            x = 0.5 * (lo + hi)
+        try:
+            out, low = _build(s, x, segs, tessellate)
+            fold = _faulty(out)
+        except NoFit:
+            hi = x
+            continue
+        if fold is None:
+            lo, best = low[0] if low else x, out
+        else:
+            hi, at = x, fold
+    if best is None:
+        raise NoFit
+    return best, (lo, at, 0.0)
+
+
+def _folded(out, limit):
+    """The place where a face of a corner or a strip lies back on the next one, or None: the cosine
+    between the two normals is below `limit`. All edges beside a ball have a cut. Each other cut can
+    end at a sharp edge of the solid, and that edge is no fold."""
     def normal(p):
         n, ps = _newell([out.co[v] for v in p]), [out.co[v] for v in p]
         long = max(length(sub(a, b)) for a, b in zip(ps, ps[1:] + ps[:1]))
         # a face with no height has a normal of noise, and it gets none
         return unit(n) if length(n) > 1e-6 * out.s.size * long else None
-    n = [normal(p) for p in out.idx]
-    side = {e: i for i, p in enumerate(out.idx) for e in zip(p, p[1:] + p[:1])}
+    faces = []                                   # a bent quad is two triangles (`Mesh::face`)
+    for p, (kind, _) in zip(out.idx, out.made):
+        if kind == "face" or len(p) != 4:
+            faces.append((list(p), kind == "face"))
+            continue
+        a, b, c, d = (out.co[v] for v in p)
+        m = sub(c, a)
+        k = dot(cross(sub(b, a), m), cross(sub(d, a), m)) > 0.0
+        p = [*p[k:], *p[:k]]
+        faces += [(p[:3], False), ([p[0], p[2], p[3]], False)]
+    n = [normal(p) for p, _ in faces]
+    side = {e: i for i, (p, _) in enumerate(faces) for e in zip(p, p[1:] + p[:1])}
     for (a, b), i in side.items():
         j = side.get((b, a))
-        if j is None or i > j or out.made[i][0] == out.made[j][0] == "face":
+        if j is None or i > j or faces[i][1] and faces[j][1]:
             continue
-        if n[i] and n[j] and dot(n[i], n[j]) < -0.1:
-            return True
-    return False
+        if n[i] and n[j] and dot(n[i], n[j]) < limit:
+            return out.co[a]
+    return None
 
 
 def _build(s, w, segs, tessellate):
@@ -1935,14 +1988,17 @@ def _dress(out, w):
         if len(cyc) != len(steps):
             raise NoFit                          # two corners of the solid at one point
         cycles[v] = cyc
-    fills, pairs, used = [], {}, {}
-    for v, cyc in cycles.items():                # where steps of a curve vanish, some share a ring
+    # where steps of a curve vanish, some points share a ring: else a piece lies double there
+    fills, pairs, used, points = [], {}, {}, {}
+    for v, cyc in cycles.items():
         for nodes, _ in cyc:
             for i in nodes:
                 used.setdefault(i, set()).add(v)
-        for (nodes, _), (after, _) in zip(cyc, cyc[1:] + cyc[:1]):
+        for (nodes, q), (after, _) in zip(cyc, cyc[1:] + cyc[:1]):
             pair = frozenset((nodes[-1], after[0]))
             pairs[pair] = pairs.get(pair, 0) + 1
+            if _key(v, q) in s.cuts:
+                points.setdefault(pair, set()).add(v)
 
     def shared(i, j):
         """The one ring between the nodes `i` and `j`, for all the points of the solid that have it."""
@@ -1973,7 +2029,7 @@ def _dress(out, w):
                 ring[v, q] = shared(i, j)
             continue
         q0, q1 = cyc[g][1], cyc[h][1]
-        if s.soft and max(len(used[i]), len(used[j])) > 1:
+        if len(points[frozenset((i, j))]) > 1 or s.soft and max(len(used[i]), len(used[j])) > 1:
             ring[v, q0] = shared(i, j)
             ring[v, q1] = ring[v, q0][::-1]
             continue

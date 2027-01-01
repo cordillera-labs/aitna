@@ -176,10 +176,11 @@ impl Work<'_> {
     }
 }
 
-/// Does a face from `first` on lie back on the next one?
-pub(super) fn folded(m: &Mesh, first: usize, size: f64) -> bool {
+/// The place where a face from `first` on lies back on the next one: the cosine between the two
+/// normals is below `limit`.
+pub(super) fn folded(m: &Mesh, first: usize, size: f64, limit: f64) -> Option<Vec3> {
     if m.pos.iter().flatten().any(|x| !x.is_finite()) {
-        return true;
+        return Some([f64::NAN; 3]);
     }
     // a triangle with no height has a normal of noise, and it gets none
     let n: Vec<Option<Vec3>> = m
@@ -194,9 +195,24 @@ pub(super) fn folded(m: &Mesh, first: usize, size: f64) -> bool {
         .collect();
     let edges = |t: &[u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
     let side: HashMap<(u32, u32), usize> = m.tris.iter().enumerate().flat_map(|(i, t)| edges(t).map(|e| (e, i))).collect();
-    side.iter().any(|(e, &i)| {
-        side.get(&(e.1, e.0)).is_some_and(|&j| {
-            i.max(j) >= first && n[i].zip(n[j]).is_some_and(|(a, b)| dot(a, b) < -0.1)
-        })
-    })
+    let lies_back = |e: &(u32, u32), i: usize| {
+        let j = *side.get(&(e.1, e.0))?;
+        let (a, b) = n[i].zip(n[j])?;
+        (i.max(j) >= first && dot(a, b) < limit).then(|| m.pos[e.0 as usize])
+    };
+    m.tris.iter().enumerate().find_map(|(i, t)| edges(t).iter().find_map(|e| lies_back(e, i)))
+}
+
+/// A point of a triangle of `m` that is outside the box of the solid `old`. A cut takes the corners
+/// of a solid away or fills them, so it never leaves that box.
+pub(super) fn outside(m: &Mesh, old: &Mesh, size: f64) -> Option<Vec3> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for p in old.tris.iter().flatten().map(|v| old.pos[*v as usize]) {
+        for k in 0..3 {
+            (lo[k], hi[k]) = (lo[k].min(p[k]), hi[k].max(p[k]));
+        }
+    }
+    let near = 1e-6 * size;
+    let points = m.tris.iter().flatten().map(|v| m.pos[*v as usize]);
+    points.into_iter().find(|p| (0..3).any(|k| p[k] < lo[k] - near || p[k] > hi[k] + near))
 }

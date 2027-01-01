@@ -8021,8 +8021,8 @@ The new corner of an outline is where the two moved sides meet. At a tip with an
 the spike goes round the wall, so each test of one facet passed: it was simple, its area was positive, and the mesh was closed. The solid left its
 own box, and no message said so.
 
-- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven are left, and the
-  folds of the plain cut (AF-501) own them.
+- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven were left, and
+  they were cuts that folded (AF-501).
 - **A limit of the kernel belongs in one place.** `TIP` in `sheet.rs` and `sheet.py` refuses the corner, and the older cut gives its message.
 
 ## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
@@ -8031,3 +8031,13 @@ own box, and no message said so.
 with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
 were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
 face, so it did not see the fault, and the two kernels gave two widths.
+
+## A closed mesh with the right volume can still lie double (2027-01-01, AF-501)
+
+A flat face with a piece too much, and a piece in the same plane that looks the other way, is closed and has the exact volume. So no test of the cut
+saw it. The sign is an edge between two triangles with a cosine of −1.
+
+- **Skip the triangles with no height** (twice the area over the longest edge, below 1e-5 of the solid). Their normal is noise.
+- **A limit that is less strict is wrong for a cut of a selection.** With a cosine of −0.1, the sharp edges that the author keeps count as folds.
+- **Split a quad in both kernels alike before the test.** A bent quad hides a fold between its two triangles when one normal stands for it.
+- **Two points of a curve can go to one new corner.** Ask for that with the two ids of the new corners, and not with the places.

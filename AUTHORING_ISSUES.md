@@ -9118,3 +9118,32 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-501 — a cut leaves a face that lies back on the next one, with no message
+
+**Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
+
+**STATUS — FIXED (2027-01-01).** The smallest example is the rim of a slot in a round post:
+
+```aitna
+t = shape {
+  let s = cyl(0.071, 0.26) ∖ (cube((0.2694, 0.054, 0.1025)) |> rotz(1.5707963) |> move((0.0446, -0.0628, 0.03)))
+  part p = s |> bevel(edges(s, normal: (0, -1, 0)), radius: 0.0013)
+}
+```
+
+No program of the repository had one: 4,713 parts of 437 programs. Of 600 random solids with a cut of a selection, 58 had one, and 15 of them gave
+no message at all. Of 600 with no selector, 27 had one, and 10 gave no message. Now no solid has one without `W-CUT-WIDE` or `W-CUT-NARROW`.
+
+| cause | kernel | repair |
+|---|---|---|
+| a cut that ends at an inside corner puts a chord in the outline of the flat face, and the flat end of the cut takes the rest back | Rust | `bevel/flat.rs` fills such a face again from its own outline |
+| short steps of a curve vanish beside a corner, and two old points go to one new corner. Each of them built its own arc there | both | the points share one arc |
+| a strip has no room, and it folds over its neighbour or leaves the box of the solid | both | the largest width with no such fault, with `W-CUT-NARROW` |
+
+**Also FIXED: an arc left the solid where two cuts with different angles meet.** At the end of a slot, an edge of 14° and an edge of 90° had one
+corner. The two tangents of the arc there were 1.2 and 4.9 mm long. No circle has both, and the mean circle left the solid by 14.7 mm, with
+no message. Where one tangent is more than 1.5 times the other, the arc is now a conic with the same ends and tangents (`arc_point`). A conic
+stays inside the corner.
+
+`W-CUT-WIDE` still says that the cut folds a face, and there the face stays double (11 of the 1,200 solids).

@@ -549,8 +549,8 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       of edges between the same two walls. When the cut takes a part of a seam, it takes
                       the whole of it, also where the seam is flatter than 40°. The 40° stay for every
                       other edge, and a seam that is flatter over its whole length gets no cut.
-                      Where a wall has no room for the width, the kernel builds the largest width that
-                      fits, and `W-CUT-NARROW` gives that width and the place.
+                      Where a wall has no room for the width, or the cut folds over itself, the kernel
+                      builds the largest width that fits, and `W-CUT-NARROW` gives that width and the place.
                       A cut of a selection can end at an edge that stays sharp. The new outline of each
                       wall stops there on the line of that edge, and a flat face ends the cut.
                       A wall can go round the end of another face, with an angle near 360° (the top of a
