@@ -69,28 +69,51 @@ test("a chat stays after a reload, a new one starts beside it, and each opens ag
   const sent = await page.evaluate(() => window.__asked.at(-1).messages.map((m) => m.role));
   assert.deepEqual(sent, ["system", "user", "assistant", "tool", "assistant", "user"], "the model has its whole history");
 
-  // a new chat, on another design
+  // another design has chats of its own
   await openModel(page, "bowl", "bowl = shape {\n  part b = sphere(0.1)\n}\n");
   await openTab(page);
-  await page.tap("#chat-clear-btn");
-  assert.deepEqual(await shown(page), []);
+  await page.waitForFunction(() => !document.querySelector("#chat-log").children.length);
   await say(page, "Make a bowl", ["Here is the bowl."]);
   assert.equal(await page.evaluate(() => window.__asked.at(-1).messages.length), 2, "a new chat knows nothing of the old one");
 
   await page.tap("#chat-list-btn");
   await page.waitForSelector(".chat-list-open");
   assert.deepEqual(await titles(page), ["Make a bowl", "Make the cup taller"]);
+  assert.deepEqual(await page.$$eval(".chat-list-part h3", (all) => all.map((n) => n.textContent)), ["This design", "Other designs"]);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/chats_list.png` });
-  await page.tap(".chat-list-row:nth-child(2) .chat-list-open");
-  await page.waitForFunction(() => window.__ideTest.getState().source.startsWith("cup"));
+  await page.tap(".chat-list-part:nth-child(2) .chat-list-open");
+  await page.waitForFunction(() => window.__ideTest.getState().source.startsWith("cup")
+    && document.querySelector("#chat-log").innerText.includes("With pleasure."));
   assert.deepEqual(await shown(page), [...before, "Thank you", "With pleasure."]);
 
   // delete asks once
   await page.tap("#chat-list-btn");
-  await page.tap(".chat-list-row:nth-child(1) .chat-list-drop");
+  await page.tap(".chat-list-part:nth-child(1) .chat-list-drop");
   assert.equal((await titles(page)).length, 2);
-  await page.tap(".chat-list-row:nth-child(1) .chat-list-drop");
+  await page.tap(".chat-list-part:nth-child(1) .chat-list-drop");
   await page.waitForFunction(() => document.querySelectorAll(".chat-list-row").length === 1);
+  assert.deepEqual(await shown(page), []);
+});
+
+test("the agent stops when another design opens, and its words stay with its own design", { timeout: 120_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openModel(page, "bowl", "bowl = shape {\n  part b = sphere(0.1)\n}\n");
+  await openModel(page, "cup", CUP(0.2));
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = (url, init) => (String(url).endsWith("/chat/completions")
+      ? new Promise((_, no) => { window.__waits = true; init.signal.addEventListener("abort", () => no(new DOMException("stop", "AbortError"))); }) : real(url, init));
+  });
+  await page.click('#side-rail [data-tab="chat"]');
+  await connect(page, "slow-model");
+  await page.fill("#chat-input", "Make the cup taller");
+  await page.click("#chat-send");
+  await page.waitForFunction(() => window.__waits);
+  await page.evaluate(() => window.__ideTest.openFile("bowl.aitna"));
+  await page.waitForFunction(() => !document.querySelector("#chat-log").children.length && document.querySelector("#chat-status").hidden);
+  await page.evaluate(() => window.__ideTest.openFile("cup.aitna"));
+  await page.waitForFunction(() => document.querySelectorAll("#chat-log > *").length === 2);
+  assert.deepEqual(await shown(page), ["Make the cup taller", "Stopped, because another design opened."]);
 });
 
 test("the chat goes on with another model and with another provider, and goes out as a file", { timeout: 120_000 }, async (t) => {
