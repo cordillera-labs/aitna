@@ -1594,6 +1594,7 @@ class Checker:
         self.check_instances(sd)
         self.check_symmetry(sd)
         self.check_clips(sd)
+        self.check_one_motion(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -3827,6 +3828,26 @@ class Checker:
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
             if both:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
+    def check_one_motion(self, sd: A.ShapeDef):
+        """E-ANIM for two lines of one clip, of one sequence, or outside the clips, that give one joint
+        two motions. Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        sequences = [s.steps for s in sd.body if isinstance(s, A.SequenceStmt)]
+        rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
+        for i, (st, moved) in enumerate(rows):
+            for other, its in rows[:i]:
+                what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
+                if what is None or other.clip != st.clip and not any(
+                        other.clip in s and st.clip in s for s in sequences):
+                    continue
+                params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
+                if params[0] != params[1]:
+                    self.err("E-ANIM", vocab.param_and_joint(st.name, other.name, what), st)
+                    break
+                once = [self._effective_anim_mode(sd, s) == "once" for s in (st, other)]
+                if all(params) and not st.clip and once[0] != once[1]:
+                    self.err("E-ANIM", vocab.once_and_loop(st.name, other.name, what), st)
+                    break
 
     def _check_steps(self, sd: A.ShapeDef, seq: A.SequenceStmt, lines, sequences):
         """Each step of a sequence is a clip that ends, and no joint jumps from one step to the next
@@ -9255,12 +9276,14 @@ class Checker:
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
         if h == "edges":
-            t = parg(0)
+            src = None if e.pos else e.clause_expr.get("from")      # `edges(normal: n) from s`
+            t = parg(0) if src is None else self.infer(src)
             # `edges s direction:(…)`/`normal:(…)` — a semantic edge-family filter
             # (§10): edges along a direction, or touching a face with that normal.
             # Returns the filtered Group. (Spelled with named-arg predicates, not a
             # `where` clause — `where` is the constraint statement keyword.)
-            self._infer_named(e)
+            for v in e.named.values():
+                self.infer(v)
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
             # edges of a Solid (or of a face incident to one) are solid edges
@@ -9302,7 +9325,7 @@ class Checker:
                 if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
                     return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FACES, EDGES)
-        if h == "weld":
+        if h in ("weld", "fuse"):
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
             # `weld [a,b]`, `weld grp`). Folds a UNIFORM collection of solids, or of
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
@@ -9315,20 +9338,20 @@ class Checker:
                 return T(SOLID, FACES, EDGES)
             if len(sorts) > 1:
                 self.err("E-SORT",
-                         f"weld needs a UNIFORM group — got a mix of "
-                         f"{', '.join(sorted(sorts))}. A `weld` is one solid: make a solid of "
+                         f"{h} needs a UNIFORM group — got a mix of "
+                         f"{', '.join(sorted(sorts))}. A `{h}` is one solid: make a solid of "
                          f"each surface first (`extrude`, `thicken`)", e)
                 return T(SOLID, FACES, EDGES)
             s = sorts.pop()
             if s == SURFACE:
                 if any(o is not None and o.sort == SURFACE and not o.has(PLANAR) for o in ops):
                     self.err("E-CAP",
-                             "weld of surfaces folds coplanar PLANAR surfaces — a curved "
+                             f"{h} of surfaces folds coplanar PLANAR surfaces — a curved "
                              "surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`", e)
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)    # planar-CSG ∪-fold
             if s != SOLID:
                 self.err("E-SORT",
-                         f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
+                         f"{h} ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FACES, EDGES)
             if rounded:
@@ -9352,10 +9375,6 @@ class Checker:
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID)            # smooth-min drops Faces/Edges
-        if h == "fuse":
-            for p in e.pos: self.infer(p)
-            return T(SURFACE, PLANAR, ONESIDED, EDGES)
-
         if h in ("cap", "caps"):
             # The evaluator's rule: a `cap(…)` call is the selector whatever
             # `cap` is bound to — a `part`/`let` is not callable. Only a user

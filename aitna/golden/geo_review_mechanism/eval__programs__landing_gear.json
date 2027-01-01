@@ -2,10 +2,20 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.00752479,
+      "depth": 0.015,
       "parts": [
         "flaps",
         "gears__0__wheel"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.015,
+      "parts": [
+        "flaps",
+        "gears__1__wheel"
       ],
       "rest": 0.0,
       "suppressed": false
@@ -27,7 +37,7 @@
     "gears__1__wheel",
     "wing"
   ],
-  "pieces": 4,
+  "pieces": 8,
   "rel": "aitna/eval/programs/landing_gear.aitna",
   "shape": "landing_gear",
   "tier": "mechanism"

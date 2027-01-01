@@ -6261,7 +6261,7 @@ op-sem has the law ("A row on a path").
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
   the wire; a warning for an `offset:` that does not divide a closed path; one row for each edge of an
-  edge selection. `path @ a..b` as the path waits for AF-225.
+  edge selection. (`path @ a..b` as the path builds since 2026-12-31, AF-225.)
 
 ## A tree of soft operators is one function, with rule C for a nested blend (RATIFIED by Alex 2026-12-29)
 
@@ -6518,6 +6518,9 @@ The question was: switch to the "really touching" rule and fix the two models it
 - Measured on 357 programs: 99 rows of `I-LOOSE` go, and each was false. The result is the same at scale
   0.01, 1 and 100. The write-up is `agent-plans/2026-12-29-contact-tolerance.md`.
 - The ground rule of `W-FLOAT` keeps its tolerance for now. It is known to be too large on a landscape.
+- The copies of one part that one joint moves give one row of `W-FLOAT`, with their count, one example and
+  all their names (relayed by the coordinating session, 2027-01-01). WHY: `inlaid_table` with its inlay
+  raised has 166 parts in the air for one reason, and 166 rows hide each other warning.
 
 ## `field(s)` retires (RATIFIED by Alex 2026-12-29)
 
@@ -7000,6 +7003,8 @@ can't, or shouldn't render because they are mathematically incoherent." And: "ye
   one time, with a count, because the pairs outside the sets can be many. `--list-reach` groups them by the two joints where the chains of the
   two parts divide, so two arms are one entry and not one for each pair of fingers. The user: "the foundational check collisions on every single
   slider in every single parameter range is still useful". So the box of all axes is searched with the same poses as without a set.
+- **The review searches each pair, and the samples are its starts** (2027-01-01). RESEARCH, "A search down the distance of two parts", has the
+  numbers. What it finds in a set is `W-CLASH`, and outside the sets `I-REACH`. It only ADDS poses, and each pose takes the same test as a sample.
 - **An axis in a set is not tested alone.** The blade hits the rack with the boom at rest, and the brief of that model calls it normal. A joint
   with a wrong range is still found, because its set takes the full range. An axis in no set is tested alone, over its range and not at its ends only.
 - **A model with no set is tested as before.** So a new model loses no test, and no golden moved.
@@ -7351,9 +7356,9 @@ The user: "Edges should only return real edges." (AF-490).
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
 
-## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+## A written distance is built, or it is refused (RULED 2026-12-31)
 
-The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+It follows from the rule that a program denotes what it says (AF-499).
 
 - **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
   distance without a message.
@@ -7363,7 +7368,7 @@ The user has not ruled this. It is derived from the rule that a program denotes 
 - **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
 - **A step by position is the step by name**, as in free space.
 
-## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
+## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, built for two posts)
 
 The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".
 
@@ -7385,8 +7390,12 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **The construction is a function of (place on the edge, angle).** Each strip and the pivot are exact surfaces from the path of the ball
   centre. The search for the place where a strip starts and ends is apart from it. So a shader can evaluate a point later, with no iteration
   where a closed form exists.
-- **The way there.** First the corners at which the present cut finds no new corner (AF-482, OPEN 1), with no model of the corpus moved. Then
-  all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **The way there.** BUILT for `round` with no selector (2026-12-31): the corners at which the present cut finds no new corner (AF-482,
+  OPEN 1), for a flat top and walls at a right angle to it. Also the end of such a crease at a flat base. No model of the corpus moved.
+  Then all corners where inside and outside edges meet, measured and with pictures. Until then the present rules hold.
+- **One pass, and not two.** The first plan was a mesh of the fill, and a second cut of that mesh. The second cut moves outlines on walls that
+  lie flat when they are unrolled, and the surface of a ball does not. So the kernel computes both balls together: the centre of the fill ball
+  goes round the rim, and the centre of the round ball is two radii away from it.
 
 ## A mark that is not on its face is a warning, and a mark of nothing is silent (derived 2026-12-31, AF-463, AF-474)
 
@@ -7431,3 +7440,12 @@ by 30° from `ngon(6, r)`, and one more section turned a loft.
   odd number does not. A rounded one, a mark and a loft of three sections had the corner at +X: 6 sides do not turn, 4 and 8 turn by half a step, and
   3 and 5 by a quarter turn. `|> rotz(pi / n)` gives an even polygon its old look.
   33 programs of the repo turn, and seven of them visibly. They were looked at before and after.
+
+## `I-LOOSE` gives one row for each two kinds of part (2026-12-31)
+
+Each contact gave a row, so the marquetry of `inlaid_table` gave 1551 rows and hid the other advice. Now the pairs whose names differ only in the
+numbers of the copies are one row. It names the first pair, the number of pairs and the two kinds of part.
+
+- `parts` in the JSON holds the first pair and then each other part of the group, so an editor can show all of them.
+- **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
+- `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.

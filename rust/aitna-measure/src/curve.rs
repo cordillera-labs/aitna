@@ -348,6 +348,46 @@ pub fn at_length(pc: &Piece, s: f64, length: f64) -> f64 {
     t
 }
 
+/// The part of one piece from `t0` to `t1`, as a piece with its own `[0, 1]`.
+pub fn part(pc: &Piece, t0: f64, t1: f64) -> Piece {
+    if t0 == 0.0 && t1 == 1.0 {
+        return *pc;
+    }
+    let (p, q) = (point(pc, t0), point(pc, t1));
+    match pc {
+        Piece::Line { .. } => Piece::Line { a: p, b: q },
+        Piece::Arc { center, radius, a0, a1, u, v } => {
+            let d = a1 - a0;
+            Piece::Arc {
+                center: *center,
+                radius: *radius,
+                a0: a0 + d * t0,
+                a1: if t1 == 1.0 { *a1 } else { a0 + d * t1 },
+                u: *u,
+                v: *v,
+            }
+        }
+        Piece::QuadBez { p0, p1, p2 } => {
+            let w0 = (1.0 - t0) * (1.0 - t1);
+            let w1 = (1.0 - t0) * t1 + t0 * (1.0 - t1);
+            let w2 = t0 * t1;
+            let mid = std::array::from_fn(|k| w0 * p0[k] + w1 * p1[k] + w2 * p2[k]);
+            Piece::QuadBez { p0: p, p1: mid, p2: q }
+        }
+        Piece::Cubic { c2, c3, .. } => {
+            let h = t1 - t0;
+            let d = derivative(pc, t0);
+            Piece::Cubic {
+                c0: p,
+                c1: std::array::from_fn(|k| h * d[k]),
+                c2: std::array::from_fn(|k| h * h * (c2[k] + 3.0 * c3[k] * t0)),
+                c3: std::array::from_fn(|k| h * h * h * c3[k]),
+                end: q,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,10 +400,32 @@ mod tests {
     fn near(pc: Piece, want: f64) {
         let got = length(&pc);
         assert!((got - want).abs() <= LENGTH_REL * want, "{pc:?}: {got} and not {want}");
-        // the point at a part of the length: the two parts give the whole
-        for part in [0.0, 0.01, 0.3, 0.5, 0.77, 0.999, 1.0] {
-            let t = at_length(&pc, part * got, got);
-            assert!((partial_length(&pc, t) - part * got).abs() <= LENGTH_REL * want, "{pc:?} at {part}");
+        // the point at a share of the length, and the two parts give the whole
+        for share in [0.0, 0.01, 0.3, 0.5, 0.77, 0.999, 1.0] {
+            let t = at_length(&pc, share * got, got);
+            assert!((partial_length(&pc, t) - share * got).abs() <= LENGTH_REL * want, "{pc:?} at {share}");
+        }
+        for cut in [0.01, 0.3, 0.77] {
+            let t = at_length(&pc, cut * got, got);
+            let two = (length(&part(&pc, 0.0, t)), length(&part(&pc, t, 1.0)));
+            assert!((two.0 - cut * want).abs() <= 1e-11 * want, "{pc:?} up to {cut}");
+            assert!((two.0 + two.1 - want).abs() <= 1e-11 * want, "{pc:?} in two parts at {cut}");
+        }
+    }
+
+    /// A part is the same curve: its point at `s` is the point of the whole at `t0 + s·(t1 − t0)`.
+    #[test]
+    fn a_part_of_a_piece_lies_on_the_piece() {
+        for pc in [
+            Piece::Line { a: X, b: [4.0, 5.0, 1.0] },
+            Piece::Arc { center: Y, radius: 0.5, a0: 2.0, a1: 0.5, u: [2.0, 0.0, 0.0], v: Y },
+            Piece::QuadBez { p0: O, p1: [1.0, 0.25, 0.0], p2: [1.5, 2.5, 0.0] },
+            Piece::Cubic { c0: O, c1: X, c2: [1.5, 8.0, -4.0], c3: [-1.5, -5.0, 3.0], end: [1.0, 3.0, -1.0] },
+        ] {
+            let sub = part(&pc, 0.2, 0.7);
+            for s in [0.0, 0.3, 0.5, 1.0] {
+                assert!(dist3(point(&sub, s), point(&pc, 0.2 + 0.5 * s)) < 1e-14, "{pc:?} at {s}");
+            }
         }
     }
 

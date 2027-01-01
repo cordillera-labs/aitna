@@ -48,8 +48,35 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
   needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
 - **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
   each two joints would be 3120. The other joints are at an end too, and not at rest.
-- **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
-  `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
+- **A review with no `W-CLASH` says that no pose that it READ has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`.
+
+## A search down the distance of two parts finds what 4096 samples miss (2027-01-01)
+
+`clash/seek.rs` starts at the 16 sampled poses where a pair is nearest, and moves one joint at a time to a smaller distance. On the 300 random
+machines of the entry above, the union of all runs has 1589 pairs that can meet.
+
+| poses | pairs found | time of one review |
+|---|---|---|
+| 64 samples and the end rows | 66 % | 13 ms |
+| 4096 samples | 94 % | 0.6 to 2.3 s on two of them |
+| 64 samples and the search | 99 % | 24 ms |
+
+- **The distance tells where to go, and a sample does not.** Two cubes that meet in 4 poses of 10000 have no row at 64 samples, and the search finds them.
+- **The distance of the BOXES comes first.** It costs nothing beside a mesh, and most pairs of a large model never leave it. A pair whose
+  nearest boxes stay farther than half of what the samples changed is not searched. That took `octopod_strider` from 188 s to 4 s.
+- **A pair that always touches gives no direction:** its distance is 0 at each pose. So each pair has a limit of work, and not of steps.
+- **The search needs a trace of its own.** `Dofs` gives the joints as functions of the drivers from one traced compile. A trace that starts at other
+  SIZES can lose how a joint follows a size, and its guards can fail at each pose that could show it. Then a test of it against the compiled poses
+  says nothing. `iris_hatch` had a false clash of a ram with its pin in two of 64 random settings. The trace now starts at the sizes of the
+  model, and it is tested at the rest and at the end of each driver.
+- **The rest of a param is its default.** `AssetIR::param_values` holds the BOUND values only. The first version read 0 for the rest of a param, and
+  found three clashes in `octopod_strider` at a stature that the model does not have. The `rangeset` poses had the same mistake.
+
+## `AssetIR::param_values` has the BOUND values, and no default (2027-01-01)
+
+A `param` that no caller sets is not in `param_values`. The `rangeset` poses read 0 for it, so an axis went to its ends with the others
+at 0 and not at their defaults. No golden had a param in a set with a default other than 0. **Read `param_values`, and then `params[name]["default"]`.**
 
 ## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
 
@@ -8053,3 +8080,20 @@ turn is a quarter turn of the same solid. So the solid is not the cause.
 
 Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
 does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).
+
+## A moved outline needs a limit at a sharp tip (2026-12-31, AF-482)
+
+The new corner of an outline is where the two moved sides meet. At a tip with an angle of 2°, that point is 50 widths away. On a round wall
+the spike goes round the wall, so each test of one facet passed: it was simple, its area was positive, and the mesh was closed. The solid left its
+own box, and no message said so.
+
+- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven are left, and the
+  folds of the plain cut (AF-501) own them.
+- **A limit of the kernel belongs in one place.** `TIP` in `sheet.rs` and `sheet.py` refuses the corner, and the older cut gives its message.
+
+## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
+
+`ball.rs::folded` refuses a corner where a face lies back on the next one. It compared the area of a triangle with the size of the solid. A flat face
+with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
+were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
+face, so it did not see the fault, and the two kernels gave two widths.

@@ -14,7 +14,7 @@ probe_bolt = shape {
 
 probe_leg = shape {
   param phase: angle = 0
-  part thigh = cube((0.05, 0.06, 0.3)) |> move((0, 0, -0.15))
+  part thigh = cube((0.05, 0.06, 0.28)) |> move((0, 0, -0.14))
   part shin = cube((0.04, 0.05, 0.3)) |> move((0, 0, -0.45))
   let hip: Frame = pivot((0, 0, 0), about: (1, 0, 0))
   let knee: Frame = pivot((0, 0, -0.3), about: (1, 0, 0))
@@ -36,7 +36,7 @@ mechanism_probe = shape {
   part left = probe_leg(phase: clock) |> move((-0.35, 0, 0))
   part right = probe_leg(phase: clock + pi) |> move((0.35, 0, 0))
   part vane = cube((0.3, 0.02, 0.05)) |> move((0, 0, 0.5))
-  part ram = cyl(0.03, 0.3) |> move((0, 0, 0.2))
+  part ram = cyl(0.03, 0.12) |> move((0, 0, 0.16))
   part flag = cube((0.02, 0.15, 0.1)) |> move((0.25, 0, 0.3))
 
   let mast: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))

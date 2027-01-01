@@ -564,8 +564,15 @@ round/offset sel? r : Solid|Surface{Planar} → (row unchanged)  (selective via 
                       fits, and `W-CUT-NARROW` gives that width and the place.
                       A cut of a selection can end at an edge that stays sharp. The new outline of each
                       wall stops there on the line of that edge, and a flat face ends the cut.
-                      One case keeps the outline of each flat facet: a point where the wall goes round
-                      the end of another face (an angle of 320° or more). Then the message also says if a
+                      A wall can go round the end of another face, with an angle near 360° (the top of a
+                      low post beside a higher one). There a `round` with no selector fills the inside
+                      edges first, with a ball of the radius, and then rounds the outside edges of that
+                      result with the same ball. Where the ball of the fill leaves the face, it pivots over
+                      the rim and still touches the wall. A crease that the fill runs into is filled too,
+                      also where it is flatter than 40°. This holds for a flat face with each wall and each
+                      crease at a right angle to it.
+                      Each other such point keeps the outline of each flat facet: a `bevel`, a cut with a
+                      selector, a face that leans. Then the message also says if a
                       facet of a curve is the limit, and a wider cut can fit. Where the plain cut folds a
                       face there, the review gives `W-CUT-WIDE`.
 edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a solid, 0 ≤ lo < hi ≤ 1)
@@ -578,7 +585,8 @@ edge @ lo..hi : Path{Incident} → Path{Incident}   (a part of an edge of a soli
                       A `bevel` or a `round` of width w on it is complete from lo to hi. Past an end
                       inside the edge it has a plain stop: a facet w long goes up to the edge. When
                       the edge has less room than w past an end, w gets smaller. Between two ranges of one
-                      edge, each end has half of the room.
+                      edge, each end has half of the room. A part of a part composes: `(e @ a..b) @ c..d`
+                      is `e @ (a + (b − a)·c)..(a + (b − a)·d)`.
 
 Incident propagation (a face/edge ON a solid; the bevel/round selector requirement):
   planar/cylindrical/conical/spherical on s · faces s · faces from X  →  +Incident
@@ -1031,6 +1039,7 @@ resolution changes it. A closed path gives the whole way round.
   for an end of a `cyl` or a `cone`, each one also after a transform. A part of an edge,
   `edge @ a..b`, has `|b − a|` of the whole. Each other edge ⇒ E-CAP. Two faces that do not
   meet ⇒ E-CAP.
+- A part of a path is a path: `length(P @ a..b)` is `b − a` of `length(P)`, to the last bits.
 - A `Group` of paths (`edges(s)`), a list, a `Surface`, a `Solid`, an `Axis` or a number ⇒ E-SORT.
 
 Implementations: `chart.path_or_edge_length`, `edges::path_or_edge_length`, over the crate
@@ -1075,6 +1084,27 @@ a path tangent is a displacement direction. Where `p′(t)` is zero the curve tu
 `catmull([a, b, a])` does at `b`. The tangent there is `unit(M·p″(t))`, the way that the
 curve leaves, and `−p″(1)` at `t = 1`, the way that it arrives. When `p″` is zero too, it is
 `(0, 0, 1)`, matching `sample_polyline`.
+
+**A part of a path.** `p @ lo..hi`, for `0 ≤ lo < hi ≤ 1`, is a Path of its own: the curve
+between two arc-length fractions. It has pieces, so each reader of a path reads it exactly. With
+the per-piece lengths `Lᵢ`, their sum `T` and the running sum `acc` of the whole-path read:
+
+```
+a ← lo·T ;  b ← hi·T
+for each piece i, with end = acc + Lᵢ:
+    skip it if min(b, end) − max(a, acc) ≤ 1e-12·T
+    u₀ ← 0 if a ≤ acc, else the inversion at a − acc
+    u₁ ← 1 if hi = 1 or b ≥ end, else the inversion at b − acc
+    the part of the piece from u₀ to u₁, as a piece of the same kind
+```
+
+The carried matrix then goes into the pieces. `p @ 0..1` is `p`. A part of a `segment` is a
+`segment`. Parts compose: `(p @ a..b) @ t = p @ (a + (b − a)·t)`. Any other range is a build
+error, and so is a part of a swept tube: cut its rail. Implementations: `curve.sub_pieces` and
+`curve::sub_pieces`.
+
+**The outline of a region.** `∂ r` of a flat region with one exact outline is a closed Path: its
+rim, in the frame of `r`. A region with a hole and a boolean of regions are `E-CAP`.
 
 A wire reader that poses a `travel` joint takes this read too, on `path_pieces` with the
 identity for `mat` (§5). Implementations: `curve.PathRead`, `curve::PathRead`, and
@@ -1890,6 +1920,12 @@ Its consumers are:
     un-raised path. A mark whose box lies on no triangle of the host is `W-FINISH-EMPTY`, in
     the review and in an export. A mark of `∅`, and a layout with no copy, paint nothing with
     no message. A `finish` of a layout of SOLIDS on a face is `E-SORT`.
+  - *A decal on a part of an instance or of a copy*, `disc(r) on (planar(…) on wings.panel)`, is the decal
+    that the shape of the copy could write on that part, with the pose of the copy: its `@ (u, v)` and its turn
+    come from the part in the frame of the copy, and the copy of a `mirror` has the mirror image. The path can
+    go through more than one level, and an array on the path stands for each of its copies. On the whole of an
+    instance, `… on wing`, the face is that of all its parts together, as for an `attach`. The wire holds one
+    finish for each part. A relief needs a part of the shape itself: `emboss` of such a mark is `E-PORT-MISSING`.
 
 **Laws.**
 - *Chart against the ORIGINAL host*: every mark's chart is taken on the
@@ -3561,6 +3597,11 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
   two or more joints have is `E-NAME`, and so is the name of a coupled DOF: animate the
   param that it follows. Where NAME is a joint or a param and also the DOF of another
   joint, `I-ANIM-NAME` names the joint that does not move.
+- **Two params of one joint.** The DOF `-> s = f(a, b)` with `animate a` and `animate b` is ONE motion:
+  at the time `τ` it is `f(a(τ), b(τ))`, with every channel of the clip at its value, and not a motion of `a` with
+  `b` at rest. The export samples it at each key and looks for its jumps on this path (`anim/together.rs`).
+  A line on the joint AND a line on a param of it in one clip or one sequence are two motions, `E-ANIM`. So are a `once` line and a
+  line that repeats outside the clips on two params of one joint: they are two animations of the file.
 - **In an instance.** The `animate` lines of a shape play in each instance of it, at each
   depth. A param that the shape animates runs on the clock of the shape in each instance
   that leaves the param out, so these instances show one motion. An instance that gives the
@@ -3667,6 +3708,7 @@ it does not name is at rest. It gives no motion and changes no geometry. Only th
 - **`I-COUPLE` is silent** for a joint that a set names: the author said with which joints it moves.
 - **The poses are samples**: for a set, each moving axis at its two ends with the others at rest (or at the end of the range that is nearest to rest), and
   the low-discrepancy points of the box (`clash.rs::mixed`, `clash.rs::Planner::promised`, `render.py::_clash_poses`).
+  The Rust review also searches each pair of parts for a contact in the same box (`clash/seek.rs`). It adds poses, and the test of a pose is the same.
 
 ### 9.3.3 `sequence`: clips one after the other
 

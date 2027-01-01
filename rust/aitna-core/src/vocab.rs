@@ -316,6 +316,21 @@ pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) 
         clip_words(clip)
     )
 }
+/// A line on a joint, and a line on a param that its DOF follows, in one clip.
+pub(crate) fn param_and_joint(name: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' moves {what}, and `animate {other}` moves it too. A joint has one motion: \
+         animate the param or the joint, and not both"
+    )
+}
+/// Two lines outside the clips on the params of one joint. One plays one time and one repeats.
+pub(crate) fn once_and_loop(name: &str, other: &str, what: &str) -> String {
+    format!(
+        "animate '{name}' moves {what}, and `animate {other}` moves it too. One of the lines plays one time \
+         and the other repeats, so the export makes two animations, and a joint can be in one of them. Give \
+         both lines one mode, or put them in one `clip NAME = {{ … }}`"
+    )
+}
 /// Two clips of the assembly whose names in the file are equal. A path is the instances from the
 /// root and the clip.
 pub(crate) fn clip_twice(name: &str, a: &[String], b: &[String]) -> String {

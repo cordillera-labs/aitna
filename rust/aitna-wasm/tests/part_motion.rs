@@ -991,6 +991,101 @@ fn a_named_clip_takes_the_shape_of_another_clip_back_to_rest() {
     assert_eq!([paths(0), paths(1)], [1, 1], "the second clip holds the rest shape");
 }
 
+/// Two params of one joint, and each moves on its own clock (AF-496). `q` goes up and back in
+/// 2 s, and `w` goes from 0.2 to 1 in 1 s and starts again.
+fn by_two(body: &str) -> String {
+    format!(
+        "limb = shape {{\n  param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  part base = cube(0.1)\n  \
+         part tip = cube(0.1) |> move((0.3, 0, 0))\n  joint j = slide tip to: (segment((0.3, 0, 0), (0.3, 0, 1))) -> s = a * b\n}}\n\
+         s = shape {{\n  param q: ratio in 0..1 = 0\n  param w: ratio in 0..1 = 0.2\n  part a = cube(0.1)\n  \
+         part b = cube(0.1) |> move((0.3, 0, 0))\n  {body}\n  animate q pingpong period: 2\n  \
+         animate w over 0.2..1 loop period: 1\n}}\n"
+    )
+}
+
+const RAIL: &str = "joint j = slide b to: (segment((0.3, 0, 0), (0.3, 0, 1)))";
+
+#[test]
+fn two_params_of_one_joint_move_it_together() {
+    let at = |t: f64| format!("{{\"q\": {}, \"w\": {}}}", fold(t), 0.2 + 0.8 * t.fract());
+    for body in [
+        format!("{RAIL} -> s = q * w"),
+        // a slide that turns too, a second joint of `q` alone, and a joint below the first one
+        format!(
+            "{RAIL} -> s = q * w\n  part c = cube(0.05) |> move((0.3, 0.1, 0))\n  \
+             joint k = hinge c on j to: (axis(segment((0.3, 0, 0), (0.3, 0.1, 0)))) -> r = q\n  \
+             part d = cube(0.05) |> move((0.3, 0.2, 0))\n  \
+             joint m = hinge d on j to: (axis(segment((0.3, 0, 0), (0.3, 0.2, 0)))) -> r = w - q"
+        ),
+        // the chain q – j – w – m has no joint with all of them
+        format!(
+            "param v: ratio in 0..1 = 0\n  {RAIL} -> s = q * w\n  part d = cube(0.05) |> move((0.6, 0, 0))\n  \
+             joint m = slide d to: (segment((0.6, 0, 0), (0.6, 0, 1))) -> s = w * (1 - v)"
+        ),
+        // through an instance
+        "part l = limb(a: q, b: w)".to_string(),
+        // `q` also shapes a part, so one compile cannot serve all the keys
+        format!("{RAIL} -> s = q * w\n  part c = cube(0.1) |> scale(1 + q) |> move((0.8, 0, 0))"),
+    ] {
+        exact(&by_two(&body), at, 2e-3);
+    }
+}
+
+/// The two jump at their own moments: `w` starts again each second, and the step of `q` is a jump
+/// of the joint where `w` is anything but 0.
+#[test]
+fn a_joint_of_two_params_jumps_where_each_of_them_does() {
+    let g = export(&by_two(&format!("{RAIL} -> s = w * floor(2 * q + 0.25) / 2")), "", None);
+    let z = |t: f64| g.world(&["loop"], t)["b"].iter().map(|p| p.0[1]).fold(f64::MIN, f64::max) - 0.05;
+    let want = |t: f64| (0.2 + 0.8 * t.fract()) * (2.0 * fold(t) + 0.25).floor() / 2.0;
+    for t in [0.3, 0.374, 0.376, 0.874, 0.876, 0.999, 1.001, 1.124, 1.126, 1.624, 1.626, 1.9] {
+        assert!((z(t) - want(t)).abs() < 1e-3, "{t}: {} for {}", z(t), want(t));
+    }
+}
+
+/// One node plays one clip, and one line at a time. The file cannot hold these, and says so.
+#[test]
+fn a_joint_with_two_clips_or_two_lines_is_reported() {
+    let rig = |lines: &str| {
+        format!(
+            "s = shape {{\n  param q: ratio in 0..1 = 0\n  param w: ratio in 0..1 = 0.5\n  part a = cube(0.1)\n  \
+             part b = cube(0.1) |> move((0.3, 0, 0))\n  {RAIL} -> s = q * w\n{lines}\n}}\n"
+        )
+    };
+    for (lines, want) in [
+        ("  animate q loop period: 2\n  animate w once period: 2", Some("one node plays one clip")),
+        ("  animate q loop period: 2\n  clip go = { animate w loop period: 2 }", Some("one node plays one clip")),
+        ("  animate q loop period: 2\n  animate j over 0..0.5 loop period: 2", Some("Animate the param or the joint")),
+        ("  animate j over 0..0.5 loop period: 2\n  animate q loop period: 2", Some("Animate the param or the joint")),
+        // a player shows one of these, and never both
+        ("  clip go = { animate q loop period: 2 }\n  clip up = { animate w loop period: 2 }", None),
+    ] {
+        let notes = export(&rig(lines), "", None).notes("E-ANIM-TARGET");
+        match want {
+            Some(w) => assert!(notes.iter().any(|n| n.contains(w)), "{lines}: {notes:?}"),
+            None => assert!(notes.is_empty(), "{lines}: {notes:?}"),
+        }
+    }
+}
+
+/// The live view takes the exact function of the two params. A joint that has none gets a new
+/// build for each value: a table holds one param.
+#[test]
+fn the_live_view_moves_a_joint_of_two_params() {
+    let tables = |dof: &str| -> Value {
+        let mut s = aitna_wasm::BuildSession::new(&by_two(&format!("{RAIL} -> s = {dof}")), "s.aitna", "", "{}");
+        while !s.motion_step().is_empty() {}
+        serde_json::from_str(&s.channel_tracks(24).unwrap()).unwrap()
+    };
+    let exact = tables("q * w");
+    assert_eq!(exact["curves"]["joints"], serde_json::json!(["j"]));
+    assert_eq!(exact["rebuild"], serde_json::json!([]));
+    let table = tables("w * hash(floor(9 * q), 3)");
+    assert!(table["curves"].is_null(), "{}", table["curves"]);
+    assert_eq!(table["channels"], serde_json::json!({}));
+    assert_eq!(table["rebuild"], serde_json::json!(["q", "w"]));
+}
+
 /// Two clocks that meet only after a long time make a clip with hundreds of corners (AF-507).
 /// Each corner once cost a pass over all keys, and this export did not end.
 #[test]

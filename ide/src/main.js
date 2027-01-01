@@ -4355,8 +4355,9 @@ function applyReview(src) {
     if (!otherAdvs.length) { re.hidden = true; re.title = ""; }
     else {
       const drops = otherAdvs.filter((a) => a.code === "E-DROP").length;
-      const floats = otherAdvs.filter((a) => a.code === "W-FLOAT").length;
-      const rest = otherAdvs.length - drops - floats;
+      const floating = otherAdvs.filter((a) => a.code === "W-FLOAT");
+      const floats = floating.reduce((n, a) => n + (a.parts?.length || 1), 0);  // one row can name many copies
+      const rest = otherAdvs.length - drops - floating.length;
       const bits = [];
       if (drops) bits.push(`${drops} dropped`);
       if (floats) bits.push(`${floats} floating`);
@@ -8353,8 +8354,14 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
-  // The rebuild that a playing geometry channel starts.
-  rebuildChannelTest: () => recompile({ background: true }),
+  // The rebuild that a playing geometry channel starts. The build of an edit that waits starts
+  // after it, also on a slow machine, where the wait of 400 ms ends during the rebuild.
+  async rebuildChannelTest() {
+    const waits = compileTimer != null;
+    clearTimeout(compileTimer);
+    await recompile({ background: true });
+    if (waits) scheduleCompile();
+  },
   // Set one geometry slider and rebuild, as the slider does after its
   // debounce. The rebuild runs before the call returns.
   async setParamTest(name, value) {

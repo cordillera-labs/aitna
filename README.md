@@ -205,7 +205,8 @@ The fix is the longer rod. With `0.18`, the same command prints nothing.
   together and at their ends, also where no animation goes.
 
 Contact is legal at every tier. Only a part inside another part is unphysical. The motion tiers sample poses, and
-`--clash-samples=N,M` sets how many: `N` along the motion, and `M` inside the joint ranges (12 and 64). A clash between two poses has no message.
+`--clash-samples=N,M` sets how many: `N` along the motion, and `M` inside the joint ranges (12 and 64). Inside the ranges
+the review also moves the joints to where each two parts come nearer. A clash that no pose meets has no message.
 
 ### Materials: one mask drives three channels
 

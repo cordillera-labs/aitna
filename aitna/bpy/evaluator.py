@@ -893,7 +893,7 @@ class Env:
             v = self.eval(n.operand)
             if isinstance(v, (G.SurfaceSel, G.Faces)):
                 return G.Edges(child=v, by="boundary")
-            return v
+            return self._rim_of_region(v) if _loft.is_region(v) else v
         return self.eval(n.operand)
 
     def _ev_Bin(self, n: A.Bin):
@@ -1094,13 +1094,37 @@ class Env:
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
-        if part is None or base.span is not None:
-            raise EvalError("`@ lo..hi` takes a part of an EDGE of a solid, one time "
-                            "(`((∂ top) ∩ (∂ front)) @ 0.3..0.7`)")
-        lo, hi = map(float, part)
+        lo, hi = map(float, self.eval(n.coord) if part is None else part)
         if not 0.0 <= lo < hi <= 1.0:
-            raise EvalError(f"`@ {lo:g}..{hi:g}` of an edge: the range goes up, inside 0..1")
-        return replace(base, span=(lo, hi))
+            raise EvalError(f"E-ARG: `@ {lo:g}..{hi:g}` of a path: the range goes up, inside 0..1")
+        if part is None:
+            return self._part_of_path(base, lo, hi)
+        a, b = base.span or (0.0, 1.0)          # a part of a part
+        return replace(base, span=(a + (b - a) * lo, a + (b - a) * hi))
+
+    def _rim_of_region(self, v):
+        """`∂ region`: the outline of a flat region, a closed Path of its own."""
+        got = self._geo_path_pieces(v) or _loft.section(v)
+        if isinstance(got, str):
+            raise EvalError(_loft.TWO_RIMS if got == _loft.HOLE else _loft.NO_RIM)
+        pieces = _curve.transform_pieces(*got)
+        return G.Path(_curve.sample_pieces(pieces), pieces=pieces)
+
+    def _part_of_path(self, base, lo, hi):
+        """`path @ lo..hi`, a Path of its own (op-sem §3.7.1, "A part of a path")."""
+        inner = base
+        while isinstance(inner, G.Xf):
+            inner = inner.child
+        pieces = None if isinstance(inner, G.Sweep) else self._geo_path_pieces(base)
+        if not pieces:
+            raise EvalError("E-CAP: `@ lo..hi` takes a part of a Path. For a part of a tube cut its rail: "
+                            "`sweep(p) along (rail @ 0.3..0.7)`")
+        if (lo, hi) == (0.0, 1.0):
+            return base
+        cut = _curve.sub_pieces(pieces, lo, hi)
+        if isinstance(base, tuple):             # a part of a segment is a segment
+            return ("segment", cut[0].a, cut[0].b)
+        return G.Path(_curve.sample_pieces(cut), pieces=cut)
 
     def _relieved(self, o, n):
         """Land a face-chart frame origin on the RELIEVED surface (§3.9): inside
@@ -6844,16 +6868,17 @@ def _joint_target_x(raw, posed, mat, tup_ok=True):
 
 def _set_joint_x(row, pivx, axx, restx):
     """Write the exact record of a joint row and lower its f64 fields from it:
-    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only."""
+    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only. Each number is in its
+    smallest field, as on the wire, so the next pose of a nested layout stays exact."""
     x = {}
     if pivx is not None:
-        x["pivot"] = pivx
+        x["pivot"] = tuple(map(XN.smallest, pivx))
         row["pivot"] = XN.lower(pivx)
     if axx is not None:
-        x["axis"] = axx
+        x["axis"] = tuple(map(XN.smallest, axx))
         row["axis"] = XN.lower(axx)
     if restx is not None:
-        x["rest"] = restx
+        x["rest"] = XN.smallest(restx)
         row["dof_value"] = float(restx)
     row["x"] = x or None
 
@@ -7967,9 +7992,9 @@ _ENUM_ARG_KEYS = {"facing", "corner", "cap", "ends", "dist", "yaw", "pattern", "
 
 
 def _first_ref(node):
-    """`(name, member)`: the first identifier referenced anywhere in an AST node (the part a
-    selector or surface binding ultimately reads faces of), and `body` when the node reads
-    `bank.body`."""
+    """`(name, members)`: the first identifier referenced anywhere in an AST node (the part a
+    selector or surface binding ultimately reads faces of), and `["inner", "body"]` when the
+    node reads `bank.inner.body`."""
     found = member = None
     def walk(n):
         nonlocal found, member
@@ -7977,8 +8002,9 @@ def _first_ref(node):
             return
         if isinstance(n, A.Name):
             found = n.id; return
-        if isinstance(n, A.FieldAcc) and isinstance(n.base, A.Name):
-            found, member = n.base.id, n.name; return
+        path = refgraph.field_path(n)
+        if path:
+            found, member = path[0], path[1:]; return
         for f in getattr(n, "__dataclass_fields__", {}):
             v = getattr(n, f)
             if isinstance(v, A.Node):
@@ -8036,15 +8062,36 @@ _NOT_A_SUBPART = {"front", "back", "origin", "pos", "normal", "axis", "up", "rig
 
 def _finish_subpart(node, parts, bindings):
     """`body` for a selector on `bank.body`: the member of the array or the instance that
-    [`_finish_owner`] names (AF-108)."""
+    [`_finish_owner`] names (AF-108). `inner__body` for `bank.inner.body`."""
+    path = []
     for _ in range(16):
-        name, member = _first_ref(node)
+        name, members = _first_ref(node)
+        path = (members or []) + path             # `let t = bank.inner`, then `t.body`
         if name in parts:
-            return member if member not in _NOT_A_SUBPART else None
+            while path and path[-1] in _NOT_A_SUBPART:
+                path.pop()
+            return "__".join(path) or None
         if name not in bindings:
             return None
         node = bindings[name]
     return None
+
+
+def _under(rest: str, sub: Optional[str]) -> Optional[str]:
+    """The copy that `… on bank.<sub>` names in the part `rest` of `bank`: `0__inner__1` for the
+    part `0__inner__1__body` and the member `inner`, and the whole of `rest` when `sub` names the
+    part. None for a part that `sub` does not name. A member needs no copy index on the way.
+    Rust twin: `compile.rs::under`."""
+    have, k = rest.split("__"), 0
+    for want in sub.split("__") if sub else ():
+        while k < len(have) - 1 and have[k].isdigit():
+            k += 1
+        if have[k:k + 1] != [want]:
+            return rest if rest.endswith("__" + sub) else None
+        k += 1
+    if k < len(have) and have[k].isdigit():
+        k += 1
+    return "__".join(have[:k])
 
 
 def _sel_vec(env, node, default=(0.0, 0.0, 1.0)):
@@ -8486,7 +8533,7 @@ def _each_copy(node, tgt, parts, bindings, env, sd, graph):
         frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
         for name, _geo in g.assembly_parts:           # the export names, `bank__0__body`
             rest = name[len(head):] if name.startswith(array + "__") else ""
-            if not rest or sub is not None and rest != sub and not rest.endswith("__" + sub):
+            if not rest or _under(rest, sub) is None:
                 continue
             if name not in frames:
                 return None
@@ -8506,6 +8553,96 @@ def _each_copy(node, tgt, parts, bindings, env, sd, graph):
     return None if family and not any(turned(d) for d in dirs) else sel(dirs)
 
 
+def _rehost(node, bindings, put, depth=16):
+    """The expression of a mark with another host, `put(<the host>)`. Each name on the way to the
+    host gives its expression. Rust twin: `compile.rs::rehost`."""
+    if depth == 0:
+        return None
+    if isinstance(node, A.Name) and node.id in bindings:
+        return _rehost(bindings[node.id], bindings, put, depth - 1)
+    if isinstance(node, A.At):
+        base = _rehost(node.base, bindings, put, depth - 1)
+        return None if base is None else replace(node, base=base)
+    if isinstance(node, A.Call) and node.clause_expr.get("on") is not None:
+        on = _rehost(node.clause_expr["on"], bindings, put, depth - 1)
+        return None if on is None else replace(node, clause_expr={**node.clause_expr, "on": on})
+    return put(node)
+
+
+def _unposed(geo, frame):
+    """The geometry of a part in the frame of its copy, before `frame` places it."""
+    g, mat = geo, G.Mat4()
+    while True:
+        if all(abs(a - b) <= 1e-12 for a, b in zip(mat.m, frame.m)):
+            return g
+        if not isinstance(g, G.Xf):
+            return G.Xf(frame.inverse(), geo)
+        mat, g = mat @ g.mat, g.child
+
+
+def _mark_on_copies(node, parts, bindings, env, graph):
+    """A mark on a face of an instance or of the copies of an array, `disc(r) on (planar(…) on
+    wing.panel)`: `(owner, copy, selector)` for each part that it can paint, or None. It is the mark
+    that the shape of the copy could write, with the pose of the copy (AF-458). On a whole copy,
+    `… on wing`, the host is all its parts together, as for an `attach`.
+    Rust twin: `compile.rs::mark_on_copies`."""
+    call = refgraph.on_call(node, bindings)
+    if call is None or refgraph.mark_subject(call) is None and call.head not in _vocab.LAYOUT_HEADS:
+        return None                               # a selector, and no mark
+    found = []
+
+    def put(host):
+        found.append(host)
+        return A.Name(host.line, host.col, id=_HOST)
+    mark = _rehost(node, bindings, put)
+    if mark is None or env is None:
+        return None
+    host, path = found[0], []
+    for _ in range(16):                           # `let t = rig.left`, then `t.panel`
+        here = [host.id] if isinstance(host, A.Name) else refgraph.field_path(host)
+        if not here:
+            return None
+        path = here + path[1:]
+        if path[0] in parts or path[0] not in bindings:
+            break
+        host = bindings[path[0]]
+    try:
+        value = env.eval(A.Name(node.line, node.col, id=path[0])) if path[0] in parts else None
+    except EvalError:
+        return None
+    if not isinstance(value, G.Group) or value.rig is None or graph() is None:
+        return None
+    g = graph()
+    array, sub = path[0], "__".join(path[1:])
+    frames = {_export_graph_name(k): m for k, m in g.copy_frames.items()}
+    copies: Dict[str, list] = {}
+    for name, geo in g.assembly_parts:            # the export names, `bank__0__body`
+        rest = name[len(array) + 2:] if name.startswith(array + "__") else ""
+        copy = _under(rest, sub) if rest and name in frames else None
+        if copy is not None:
+            copies.setdefault(copy, []).append((rest, geo, frames[name]))
+    out = []
+    for members in copies.values():
+        local = [_unposed(geo, frame) for _, geo, frame in members]
+        env.push({_HOST: local[0] if len(local) == 1 else G.Group(items=local)})
+        try:
+            tgt = _finish_target(mark, parts, bindings, env)
+        finally:
+            env.pop()
+        if tgt[0] != "region" or not tgt[2].get("decal"):
+            return None                           # a layout of seats, and no mark
+        for rest, _, frame in members:            # a part on a carriage has a frame of its own
+            sel = _pose_finish_region(G.Finish(tgt, None), frame).target[2]
+            if len(members) > 1:
+                sel = {**sel, "of": f"{array}__{sub}" if sub else array}
+            first = rest.split("__", 1)[0]
+            out.append((f"{array}::{rest}", int(first) if first.isdigit() else 0, sel))
+    return out or None
+
+
+_HOST = "\0host"        # the name of the host in the expression of `_mark_on_copies`
+
+
 def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     """`finish (<selector> on bank.body)` as one region finish for each copy, with the owner
     `bank::0__body`, … (AF-108). `names` are the parts of the assembly. A member that names no
@@ -8519,7 +8656,7 @@ def _region_per_copy(f: "G.Finish", sub: str, names) -> List["G.Finish"]:
     for n in names:
         # the graph has the export names, `bank__0__body`
         rest = n[len(head):] if n.replace("::", "__").startswith(f.target[1] + "__") else ""
-        if rest == sub or rest.endswith("__" + sub):
+        if rest and _under(rest, sub) is not None:
             own.append(rest)
     return [G.Finish((f.target[0], head + r, f.target[2]), of_copy(r), f.uv, f.specificity, [])
             for r in own] or [f]
@@ -8860,9 +8997,11 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             mine = mats if one else [mats[i % len(mats)]]
             look = [replace(m, inside=None) for m in mine]
             with _irec.suspended():
-                tgt = _finish_target(node, parts, bindings, env, reliefs)
-                each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
-            _check_mark_alpha(look, tgt)
+                each, tgt = _mark_on_copies(node, parts, bindings, env, graph), ("region", None, {})
+                if each is None:
+                    tgt = _finish_target(node, parts, bindings, env, reliefs)
+                    each = _each_copy(node, tgt, parts, bindings, env, sd, graph)
+            _check_mark_alpha(look, ("region", None, each[0][2]) if isinstance(each, list) and each else tgt)
             body = _body_of(st, tgt, mine, _entries)
             if body:
                 # two finishes: the inside fills the part, and `with:` covers it

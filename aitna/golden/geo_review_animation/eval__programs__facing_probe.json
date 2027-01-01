@@ -12,14 +12,6 @@
       "code": "I-LOOSE",
       "parts": [
         "bore_pins",
-        "outer_studs"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pins",
         "wall"
       ],
       "suppressed": false

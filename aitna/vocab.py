@@ -211,7 +211,7 @@ SIGNATURES = {
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
-    "planar": _sig("", "normal facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
+    "planar": _sig("", "normal", "on", form="`planar(normal: (0, 0, 1)) on s`"),
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
@@ -271,7 +271,7 @@ SIGNATURES = {
     "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`", d="gap"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
-    "mirror": _sig("axis?", "normal at by", "of", "of",
+    "mirror": _sig("axis?", "normal at", "of", "of",
                    form="`mirror(axis: x) of { … }`", either="axis|normal", d="at"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
@@ -396,6 +396,8 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("planar", "facing"): "`normal:` says which face: write `planar(normal: (0, 0, 1)) on s`",
+    ("mirror", "by"): "it copies its part one time: write `mirror(axis: x) of { … }`",
     ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
@@ -1426,6 +1428,19 @@ def clip_and_outside(name, clip, other, what):
     return (f"animate '{name}' in {clip_words(clip)} moves {what}, and the line `animate {other}` outside "
             f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
             f"motions. Put that line in each clip that needs it, or remove it")
+
+
+def param_and_joint(name, other, what):
+    """A line on a joint, and a line on a param that its DOF follows, in one clip."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. A joint has one motion: "
+            f"animate the param or the joint, and not both")
+
+
+def once_and_loop(name, other, what):
+    """Two lines outside the clips on the params of one joint. One plays one time and one repeats."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. One of the lines plays one time "
+            f"and the other repeats, so the export makes two animations, and a joint can be in one of them. Give "
+            f"both lines one mode, or put them in one `clip NAME = {{ … }}`")
 
 
 def clip_twice(name, a, b):

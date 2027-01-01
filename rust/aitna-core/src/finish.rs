@@ -2117,6 +2117,89 @@ mod tests {
         assert!((got / walls - 1.0).abs() < 0.01, "the whole curved wall of each copy: {got} of {walls}");
     }
 
+    /// AF-458: a mark on a part of a copy is the mark that the shape of the copy could write, with
+    /// the pose of the copy. The Python twin is `test_eval.py::test_mark_on_copies`.
+    #[test]
+    fn a_mark_on_a_copy_is_the_mark_inside_of_its_shape() {
+        let decals = |inside: &str, outside: &str| -> Vec<String> {
+            let src = format!(
+                "let r = material(base_colour: (1, 0, 0), alpha: pattern(noise, pitch: 0.1))\n\
+                 unit = shape {{\n  param k: ratio in 0..1 = 0.3\n\
+                 \x20 let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])\n\
+                 \x20 part body = cube((1, 2, 3)) |> rotz(10°)\n  part tip = cyl(0.5, 1) |> move((0, 0, 2))\n\
+                 \x20 part cart = cube(1) |> move((0, 0, 5))\n  joint go = travel cart to: route -> k\n{inside}}}\n\
+                 mid = shape {{\n  part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }}\n}}\n\
+                 p = shape {{\n  part one = unit() |> scale(2) |> rotz(40°)\n\
+                 \x20 part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}\n\
+                 \x20 part deep = mid() |> rotx(30°) |> move((0, 30, 0))\n{outside}}}\n"
+            );
+            let prog = crate::parse(&src).expect("the probe parses");
+            let crate::ast::StmtKind::Shape { body, .. } = &prog.last().unwrap().kind else { panic!("a shape") };
+            let none = std::collections::BTreeMap::new();
+            let ir = crate::compile::compile_static("p", body, &src, None, &none, &prog)
+                .expect("the probe compiles");
+            let mut out: Vec<String> = (ir.finishes.iter())
+                .map(|f| {
+                    let t = &f["target"];
+                    let num = |v: &Value| (v.as_f64().unwrap() * 1e9).round() / 1e9 + 0.0;
+                    let vec = |v: &Value| v.as_array().unwrap().iter().map(num).collect::<Vec<_>>();
+                    let marks = t[2]["decal"]["marks"].as_array().expect("a decal").iter().map(|m| {
+                        let at = ["o", "n", "tu", "tv"].map(|k| vec(&m[k]));
+                        format!("{} {} {at:?}", num(&m["hw"]), num(&m["hh"]))
+                    });
+                    format!("{} {:?}", export_name(t[1].as_str().unwrap()), marks.collect::<Vec<_>>())
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        let marks = |on: &str| {
+            format!(
+                "  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n\
+                 \x20 finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n\
+                 \x20 finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n"
+            )
+        };
+        let outside = decals("", &["one.", "pair.", "deep.low."].map(marks).concat());
+        assert_eq!(outside.len(), 15, "three marks on each of five units");
+        assert_eq!(outside, decals(&marks(""), ""));
+    }
+
+    /// AF-458 with AF-463: the ramp is turned in its own shape until its long side is level, so the
+    /// face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    /// has that distance. The Python twin is `test_eval.py::test_mark_on_a_turned_part_of_a_copy`.
+    #[test]
+    fn a_mark_on_a_turned_part_of_a_copy_lies_on_its_face() {
+        let on = ["one", "pair", "ring"].map(|k| {
+            format!("  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n")
+        });
+        let src = format!(
+            "let r = material(base_colour: (1, 0, 0))\nunit = shape {{\n\
+             \x20 part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)\n\
+             \x20 part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))\n}}\n\
+             p = shape {{\n  part one = unit() |> rotz(40°) |> rotx(20°)\n\
+             \x20 part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}\n\
+             \x20 part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}\n{}}}\n",
+            on.concat()
+        );
+        let prog = crate::parse(&src).expect("the probe parses");
+        let crate::ast::StmtKind::Shape { body, .. } = &prog.last().unwrap().kind else { panic!("a shape") };
+        let none = std::collections::BTreeMap::new();
+        let ir = crate::compile::compile_static("p", body, &src, None, &none, &prog).expect("the probe compiles");
+        let mut owners = Vec::new();
+        for f in &ir.finishes {
+            let t = &f["target"];
+            owners.push(t[1].as_str().unwrap().to_string());
+            for m in t[2]["decal"]["marks"].as_array().expect("a decal") {
+                let far: f64 = (0..3).map(|k| m["o"][k].as_f64().unwrap() * m["n"][k].as_f64().unwrap()).sum();
+                assert!((far - 0.5f64.sqrt()).abs() < 1e-9, "{}: {far}", t[1]);
+            }
+        }
+        owners.sort();
+        owners.dedup();
+        assert_eq!(owners.len(), 6, "one instance, two copies of a mirror and three of a ring: {owners:?}");
+    }
+
     #[test]
     fn a_group_part_is_the_pre_join_cycle_host() {
         assert!(is_group_part(&json!({"$": "Group", "items": []})));
