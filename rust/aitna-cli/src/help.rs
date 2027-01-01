@@ -103,7 +103,7 @@ usage: aitna review [--tier TIER] [--params JSON] [options] <file.aitna or direc
   --params JSON          review a variant, or a pose
   --clash-samples N[,M]  poses of an animation, and of the range of the joints. The default is 12,64
   --clash-ceiling V      the most work for a collision, as a count of contact triangles
-  --list-reach           give the pairs of `I-REACH`, one entry for each two joints that bring them together
+  --list-reach           the pairs of `I-REACH`, one entry for each two joints
   --timings[=PATH]       the time of each stage, as JSON, on stderr or in PATH
   --json                 accepted, and the output is always JSON
 
