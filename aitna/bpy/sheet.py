@@ -803,7 +803,9 @@ class Pivot:
                 k0, t0, q = got[x - 1]
                 extra = []
                 for hand in (0, 1):              # a ball goes over a line between two facets
-                    if q[hand][2] != p[hand][2]:
+                    # the last place can touch the line itself, and no ball goes over it then
+                    end = x + 1 == len(got) and self._outside(q[hand][2], p[hand][1]) < near
+                    if q[hand][2] != p[hand][2] and not end:
                         lo, hi = t0 if k0 == k else 0.0, t
                         for _ in range(50):
                             mid = 0.5 * (lo + hi)
@@ -1563,6 +1565,9 @@ class Offset:
                     at = onward.pop(at)
                 if at != first:
                     raise NoFit
+                if (spike := _spike([self.nodes[i][0] for i in loop], 1e-7 * s.size)) is not None:
+                    self.faces.append((f, [[loop[spike - 1], loop[spike], loop[(spike + 1) % len(loop)]]]))
+                    del loop[spike]
                 if len(loop) > 2:                # there and back is not a hole: the facet falls apart
                     loops.append(loop)
             facet = s.facets[f]
@@ -1589,6 +1594,17 @@ def _inside(loop, p):
         if (a[1] > p[1]) != (b[1] > p[1]):
             odd ^= p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
     return odd
+
+
+def _spike(loop, near):
+    """The corner from which the outline goes back on its own line, nearer than `near`, or None. A
+    ball that ends on a line between two facets makes one there. Its two edges cross or not by a
+    rounding, so it is a face of its own (`bevel/sheet.rs::spike`)."""
+    for k, v in enumerate(loop if len(loop) > 3 else ()):
+        a, b = sub(loop[k - 1], v), sub(loop[(k + 1) % len(loop)], v)
+        if dot(a, b) > 0.0 and length(cross(a, b)) < near * max(length(a), length(b)):
+            return k
+    return None
 
 
 def _simple(loops):

@@ -858,6 +858,7 @@ fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
                 loops.push(lp);
             }
         }
+        let spikes: Vec<[u32; 3]> = loops.iter_mut().filter_map(|lp| spike(&pos, lp, 1e-7 * size)).collect();
         let n = s.facets[f as usize].n;
         let bounds: Vec<Vec<Vec3>> =
             loops.iter().map(|lp| lp.iter().map(|&i| pos[i as usize]).collect()).collect();
@@ -868,7 +869,9 @@ fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
         if area <= 0.0 || !super::boundary_is_simple(&bounds, n) {
             return None;
         }
-        out.faces.push((f, triangulate_face(&pos, &loops, n)?));
+        let mut tris = triangulate_face(&pos, &loops, n)?;
+        tris.extend(spikes);
+        out.faces.push((f, tris));
     }
     out.drop_unused();
     Some(Some(Fit::Whole(Box::new(out))))
@@ -1181,4 +1184,19 @@ impl Sheets {
         }
         best
     }
+}
+
+/// Take one spike out of an outline, and return its triangle: a corner from which the outline goes back on
+/// its own line, nearer than `near`. A ball that ends on a line between two facets makes one there. Its
+/// two edges cross or not by a rounding, so the rest of the outline must not hold them.
+fn spike(pos: &[Vec3], lp: &mut Vec<u32>, near: f64) -> Option<[u32; 3]> {
+    let l = lp.len();
+    let k = (0..l).filter(|_| l > 3).find(|&k| {
+        let at = |i: usize| pos[lp[(k + i) % l] as usize];
+        let (a, b) = (sub(at(l - 1), at(0)), sub(at(1), at(0)));
+        dot(a, b) > 0.0 && super::norm(cross(a, b)) < near * super::norm(a).max(super::norm(b))
+    })?;
+    let out = [lp[(k + l - 1) % l], lp[k], lp[(k + 1) % l]];
+    lp.remove(k);
+    Some(out)
 }

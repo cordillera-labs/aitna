@@ -8909,6 +8909,11 @@ flat face with a tip of a few degrees. The new outline had a spike there, 50 wid
 
 Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
 
+**FIXED: the place of the solid changed the radius that is built** (2027-01-01). Two posts of radius 0.5 with their axes 0.135 apart had
+their whole `round(0.0335)` after a `move`, and 0.016 before it. The last ball touches a line between two facets there, and the new outline
+goes down on that line and back. Its two edges crossed or not by a rounding. Now such a spike is a triangle of its own in both kernels. The
+new case "posts of two heights" of `generative_mesh_laws.py` found it.
+
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
 ```

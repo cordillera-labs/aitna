@@ -7242,6 +7242,13 @@ def test_post_corner():
         (PASS if ok and abs(got - want) < 1e-4 * want else FAIL).append(
             f"round({radius}) of {solid}: {opened} open edges, {len(narrow) + wide} messages, "
             f"an edge of {turn:.1f} deg, volume {got}, want {want}")
+    # the last ball touches a line between two facets, at one place or at another (it was a rounding)
+    for at in ("", " |> move((0.47, 0.48, 0.12))"):
+        bm, narrow, wide = built(f"((cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move((0.135, 0, -0.3)))){at}) |> round(0.0335)")
+        got = bm.calc_volume(signed=True)
+        bm.free()
+        (PASS if not (narrow or wide) and abs(got - 1.38574) < 1e-5 else FAIL).append(
+            f"round of two posts at '{at}': {narrow}, {wide}, volume {got}")
     bm, narrow, _ = built("(cyl(0.1118, 0.3) ∪ (cyl(0.0643, 0.1553) |> move((-0.0432, 0.0391, -0.0137))))"
                           " |> round(0.0047)")
     bm.free()

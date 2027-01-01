@@ -73,6 +73,9 @@ OPS = [
        base="(box((-0.3, -0.4, -0.5), ({a}, 0.4, 0)) ∪ box((-0.3, -0.4, -0.1), ({a} * 0.3, 0.1, 0.5)))"),
     Op("round, a step at a front face", "s |> round({r} * 0.5)",
        base="(box((-0.3, -0.4, -0.5), ({a}, 0.4, 0)) ∪ box((-0.3, -0.4, -0.1), ({a} * 0.3, 0.4, 0.5)))"),
+    # the top of a low post meets the wall of a higher one: the band goes over the rim of that top
+    Op("round, posts of two heights", "s |> round({r} * 0.5)",
+       base="(cyl(0.5, 1.6) ∪ (cyl(0.5, 1) |> move(({a} * 0.3, 0, -0.3))))"),
     Op("inset on a face", f"s |> inset(size: (0.5, 0.6)) on ({_TOP})"),
     Op("panel on a face", f"s |> panel(rows: 2, cols: 2, gap: 0.05) on ({_TOP})"),
     Op("one face, thickened",

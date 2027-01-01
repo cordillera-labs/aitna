@@ -770,7 +770,9 @@ impl Way<'_> {
             if x > 0 {
                 let ((k0, t0), (k, t), q) = (at[x - 1], at[x], &got[x - 1]);
                 let mut extra: Vec<(f64, usize, Row)> = Vec::new();
-                for h in (0..2).filter(|h| q.hands[*h].f != p.hands[*h].f) {
+                // the last place can touch the line itself, and no ball goes over it then
+                let end = |h: usize| x + 1 == got.len() && self.s.outside(self.r, q.hands[h].f, p.hands[h].at) < self.near;
+                for h in (0..2).filter(|h| q.hands[*h].f != p.hands[*h].f && !end(*h)) {
                     let (mut lo, mut hi) = (if k0 == k { t0 } else { 0.0 }, t);
                     for _ in 0..50 {
                         let mid = 0.5 * (lo + hi);
