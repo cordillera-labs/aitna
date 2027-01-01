@@ -55,6 +55,33 @@ class Wall:
         """The point of row `i` and column `k`, which goes on past the seam."""
         return self.at[i * (self.cols + 1) + k % self.cols]
 
+    def cell(self, s, w):
+        """The row and the column of the cell that holds a place."""
+        return (max(i for i in range(self.rows) if i == 0 or self.ss[i] <= s),
+                max(k for k in range(self.cols) if k == 0 or self.ws[k] <= w))
+
+    def place(self, u, v, p):
+        """The place of the point `p` of the chart at `(u, v)`. A place goes in step with the two flat
+        triangles of a cell, and `(u, v)` does not where a side gets narrower."""
+        i, k = self.cell(v * self.e_s, u * self.e_w)
+        best = None
+        for tri in _TRIS[self.diagonal]:
+            tri = [(i + a, k + b) for a, b in tri]
+            a, b, c = (self.node(*t) for t in tri)
+            e, f, d = _sub(b, a), _sub(c, a), _sub(p, a)
+            ee, ef, ff, de, df = _dot(e, e), _dot(e, f), _dot(f, f), _dot(d, e), _dot(d, f)
+            size = ee * ff - ef * ef
+            if size > 0.0:
+                x, y = (ff * de - ef * df) / size, (ee * df - ef * de) / size
+                got = (1.0 - x - y, x, y)
+                if best is None or min(got) > min(best[0]):
+                    best = got, tri
+        if best is None:
+            return v * self.e_s, u * self.e_w
+        part = [max(0.0, c) for c in best[0]]
+        return (sum(c * self.ss[i] for c, (i, _k) in zip(part, best[1])) / sum(part),
+                sum(c * self.w(k) for c, (_i, k) in zip(part, best[1])) / sum(part))
+
     def w(self, k):
         return self.ws[k % self.cols] + self.e_w * (k // self.cols)
 
@@ -81,9 +108,8 @@ class Net:
 
     def __init__(self, wall, s0, w0, way, out):
         self.wall, self.s0, self.w0 = wall, s0, w0
-        n, rows = wall.cols, wall.rows
-        k0 = max(k for k in range(n) if k == 0 or wall.ws[k] <= w0)
-        i0 = max(i for i in range(rows) if i == 0 or wall.ss[i] <= s0)
+        n = wall.cols
+        i0, k0 = wall.cell(s0, w0)
         self.lo, self.hi = k0 - n // 2 - 1, k0 + n // 2 + 2       # the columns of the net
         self.xy = {}
         self.start = (i0, k0, self._half(i0, k0, s0, w0))

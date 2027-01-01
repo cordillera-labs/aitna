@@ -5193,6 +5193,44 @@ def test_tubular_sides():
         ok(f"tubular sides: {expr} {pick} says why not", not ch.charted and say in ch.reason, ch.reason)
 
 
+def test_tubular_marks():
+    """A mark on one side or on the whole of `tubular on s`: its middle, the fold at a corner, and the
+    floor of a cut there."""
+    def sticker(expr, pick, u, v):
+        sd = _shape(f"t = shape {{ let s: Solid = {expr}\n surface w = tubular{pick} on s }}")
+        ev = E.Env(sd, {})
+        return CH.sticker_chart(CH.surface_chart(ev, ev.eval(sd.body[1].expr)), u, v)
+
+    tower = "loft([quad(0.4, 0.3), quad(0.25, 0.18) |> move((0, 0, 0.34))])"
+    for name, expr, mid in (("tower", tower, (0.0, -0.12, 0.17)),
+                            ("prism", "extrude(quad(0.2, 0.3), 0.5)", (0.0, -0.15, 0.25))):
+        st = sticker(expr, "(direction: (0, -1, 0))", 0.5, 0.5)
+        ok(f"tubular marks: the middle of a side of the {name}",
+           math.dist(st.sample(0.0, 0.0)[0], mid) < 1e-9, str(st.sample(0.0, 0.0)[0]))
+        side = 0.1625 if name == "tower" else 0.1
+        p, q = st.sample(side - 0.01, 0.0), st.sample(side + 0.02, 0.0)
+        ok(f"tubular marks: past the corner of the {name} the mark is on the next side",
+           abs(p[1][0]) < 1e-9 and q[1][0] > 0.9, f"{p[1]} {q[1]}")
+        ok(f"tubular marks: no length changes on the {name}",
+           abs(math.dist(p[0], st.sample(side - 0.01, 0.03)[0]) - 0.03) < 1e-9)
+
+    # the floor of a cut over a corner is at its depth on both sides
+    src = """
+t = shape {
+  part b = extrude(quad(0.2, 0.2), 0.5)
+  surface m = quad(0.12, 0.05) on (tubular on b) @ (25%, 50%)
+  engrave m depth: 0.01
+}
+"""
+    geo = E.eval_shape(_shape(src), {})[0][1]
+    while not isinstance(geo, G.Op):
+        geo = geo.child
+    deep = [min(0.1 - abs(x), 0.1 - abs(y)) for x, y, _z in geo.b.verts]
+    floor = [d for d in deep if d > 0.005]
+    ok("tubular marks: the floor of a cut goes round a corner at its depth",
+       floor and abs(min(floor) - 0.01) < 1e-9 and max(floor) < 0.0145, f"{min(floor)} {max(floor)}")
+
+
 def test_sweep_shell_charts_as_tube():
     # A closed-section sweep SURFACE (a `circle`-swept shell) charts DIRECTLY as a tube
     # — u around the section loop (periodic), radial normal — the same chart `tubular`
@@ -8589,6 +8627,7 @@ CASES = (
     test_layout_overflow_lint,
     test_tubular_chart,
     test_tubular_sides,
+    test_tubular_marks,
     test_sweep_shell_charts_as_tube,
     test_selector_single_source,
     test_shape_wrapper_rig_resolution,

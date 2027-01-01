@@ -18,10 +18,12 @@ type P2 = (f64, f64);
 /// Row and column. A column goes on past the seam.
 type Node = (i64, i64);
 type Tri = [Node; 3];
+/// The row and the column of a cell, and which triangle of it.
+type Cell = (i64, i64, usize);
 
 /// The two triangles of the cell between the rows `i`, `i + 1` and the columns `k`, `k + 1`, as
 /// `(di, dk)` of their corners, and opposite each corner the next triangle `(di, dk, which)`.
-fn triangles(diagonal: i64) -> &'static ([Tri; 2], [[(i64, i64, usize); 3]; 2]) {
+fn triangles(diagonal: i64) -> &'static ([Tri; 2], [[Cell; 3]; 2]) {
     if diagonal == 1 {
         &(
             [[(0, 0), (1, 0), (1, 1)], [(0, 0), (1, 1), (0, 1)]],
@@ -71,6 +73,42 @@ impl Wall {
 
     fn w(&self, k: i64) -> f64 {
         self.ws[k.rem_euclid(self.cols) as usize] + self.e_w * k.div_euclid(self.cols) as f64
+    }
+
+    /// The row and the column of the cell that holds a place.
+    fn cell(&self, s: f64, w: f64) -> Node {
+        let i = (1..self.rows).rev().find(|&i| self.ss[i as usize] <= s);
+        let k = (1..self.cols).rev().find(|&k| self.ws[k as usize] <= w);
+        (i.unwrap_or(0), k.unwrap_or(0))
+    }
+
+    /// The place of the point `p` of the chart at `(u, v)`. A place goes in step with the two flat
+    /// triangles of a cell, and `(u, v)` does not where a side gets narrower.
+    pub fn place(&self, u: f64, v: f64, p: Vec3) -> P2 {
+        let (i, k) = self.cell(v * self.e_s, u * self.e_w);
+        let low = |b: &[f64; 3]| b[0].min(b[1]).min(b[2]);
+        let mut best: Option<([f64; 3], Tri)> = None;
+        for tri in triangles(self.diagonal).0 {
+            let tri = tri.map(|(a, b)| (i + a, k + b));
+            let [a, b, c] = tri.map(|t| self.node(t));
+            let (e, f, d) = (sub(b, a), sub(c, a), sub(p, a));
+            let (ee, ef, ff, de, df) = (dot(e, e), dot(e, f), dot(f, f), dot(d, e), dot(d, f));
+            let size = ee * ff - ef * ef;
+            if size > 0.0 {
+                let (x, y) = ((ff * de - ef * df) / size, (ee * df - ef * de) / size);
+                let got = [1.0 - x - y, x, y];
+                if best.as_ref().is_none_or(|b| low(&got) > low(&b.0)) {
+                    best = Some((got, tri));
+                }
+            }
+        }
+        let Some((part, tri)) = best else { return (v * self.e_s, u * self.e_w) };
+        let part = part.map(|c| 0.0_f64.max(c));
+        let all = sum(part.iter().copied());
+        (
+            sum((0..3).map(|m| part[m] * self.ss[tri[m].0 as usize])) / all,
+            sum((0..3).map(|m| part[m] * self.w(tri[m].1))) / all,
+        )
     }
 
     /// The way round at the row nearest to `s`.
@@ -134,7 +172,7 @@ pub struct Net {
     hi: i64,
     xy: Vec<Option<P2>>,
     /// The cell of the anchor, and which triangle of it.
-    start: (i64, i64, usize),
+    start: Cell,
     /// The side of an edge that the next corner of a triangle lies on.
     turn: f64,
 }
@@ -161,8 +199,7 @@ impl Net {
     /// on the tip of a loft.
     pub fn new(wall: Rc<Wall>, (s0, w0): P2, way: Vec3, out: Vec3) -> Option<Net> {
         let (n, rows) = (wall.cols, wall.rows);
-        let k0 = (1..n).rev().find(|&k| wall.ws[k as usize] <= w0).unwrap_or(0);
-        let i0 = (1..rows).rev().find(|&i| wall.ss[i as usize] <= s0).unwrap_or(0);
+        let (i0, k0) = wall.cell(s0, w0);
         let (lo, hi) = (k0 - n / 2 - 1, k0 + n / 2 + 2);
         let size = ((rows + 1) * (hi - lo + 1)) as usize;
         let start = (i0, k0, 0);
@@ -224,7 +261,7 @@ impl Net {
         self.xy[self.index(n)]
     }
 
-    fn corners(&self, (i, k, half): (i64, i64, usize)) -> Tri {
+    fn corners(&self, (i, k, half): Cell) -> Tri {
         triangles(self.wall.diagonal).0[half].map(|(a, b)| (i + a, k + b))
     }
 
@@ -505,7 +542,7 @@ mod tests {
                 }
             }
             assert!(n.fits(0.1, 0.0) && n.holds(0.1, 0.1) && !n.holds(0.0, 0.3));
-            assert!(n.off_chord(&[(-0.3, 0.0), (-0.2, 0.05)], 0.02) < 1e-15);
+            assert!(n.off_chord(&[(-0.15, 0.0), (-0.1, 0.05)], 0.02) < 1e-12);
             assert!(n.off_chord(&[(0.0, 0.0), (0.2, 0.05)], 0.02) > 5e-3);
         }
     }

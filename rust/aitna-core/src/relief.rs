@@ -989,6 +989,9 @@ pub fn chart_host(host: &Geo) -> Chart {
     surface_chart(host)
 }
 
+/// A value at each corner that was read.
+type AtCorner<T> = RefCell<HashMap<(i64, i64), T>>;
+
 /// The corners of the cells of a relief on a sticker: the twin of `_relief_nodes`.
 ///
 /// Next to an edge of a body, normals square to its two sides would cross below the surface. So there
@@ -1000,11 +1003,11 @@ pub(crate) struct ReliefNodes<'a> {
     edge: Box<dyn Fn(f64) -> f64 + 'a>,
     wide: i64,
     /// The point and the normal of the surface at a corner.
-    face: RefCell<HashMap<(i64, i64), ([f64; 3], [f64; 3])>>,
+    face: AtCorner<([f64; 3], [f64; 3])>,
     /// The mean normal from a corner to the next one in `i`.
-    between: RefCell<HashMap<(i64, i64), [f64; 3]>>,
+    between: AtCorner<[f64; 3]>,
     /// The normal that the relief takes at a corner.
-    normal: RefCell<HashMap<(i64, i64), [f64; 3]>>,
+    normal: AtCorner<[f64; 3]>,
 }
 
 impl<'a> ReliefNodes<'a> {

@@ -2671,8 +2671,8 @@ def _net_sticker(ch, u, v):
     """`sticker_chart` of the wall of a loft: its facets laid flat about the anchor (`net.Net`)."""
     W = ch.bends.wall()
     u = u - math.floor(u)
-    _o, n, way, _tv = ch.sample(u, v)
-    s0, w0 = v * W.e_s, u * W.e_w
+    o, n, way, _tv = ch.sample(u, v)
+    s0, w0 = W.place(u, v, o)
     N = _net.Net(W, s0, w0, way, n)
     if not N.flat:
         return None

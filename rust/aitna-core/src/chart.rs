@@ -376,9 +376,10 @@ impl Sticker {
             let wall = wall.wall();
             let u = u - u.floor();
             let (o, n, x, _tv) = ch.sample(u, v);
-            let net = crate::net::Net::new(wall.clone(), (v * wall.e_s, u * wall.e_w), x, n)?;
+            let (s0, w0) = wall.place(u, v, o);
+            let net = crate::net::Net::new(wall.clone(), (s0, w0), x, n)?;
             let on = StickerOn::Net(net.into(), Face(ch.sample_fn.clone()));
-            let reach = 0.5 * wall.round(v * wall.e_s);
+            let reach = 0.5 * wall.round(s0);
             return Some(Sticker { anchor: (u, v), reach, o, n, x, y: cross(n, x), on });
         }
         if let Some(bends) = &ch.bends {
