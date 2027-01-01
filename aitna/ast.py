@@ -162,6 +162,43 @@ class AnimateStmt(Node):           # animate <name> [over] [<range>] [loop|pingp
     period: Node = None            # seconds per cycle (timebase) — excl. with rate
     rate: Node = None              # cycles per second — excl. with period
     ease: Node = None              # Ease value shaping normalized progress (§9)
+    clip: str = ""                 # the `clip NAME = { … }` that holds the line; "" outside
+    clip_at: Optional[Tuple[int, int]] = None   # the line and column of that `clip`
+
+
+@dataclass
+class SequenceStmt(Node):          # sequence NAME = [clip, { animate … }, …]
+    name: str = ""
+    # The name of the clip of each step. The lines of a step with no name stand in the body
+    # before this statement, and their clip is `vocab.step_name(k, name)`.
+    steps: List[str] = field(default_factory=list)
+    steps_at: List[Tuple[int, int]] = field(default_factory=list)   # the line and column of each step
+
+
+@dataclass
+class RangesetAxis(Node):              # one entry of a `rangeset`: NAME | NAME over lo..hi | NAME = value
+    name: str = ""                 # a joint, a param or a DOF, as in `animate`
+    over: Node = None              # the range; None takes the full one
+    value: Node = None             # the axis is held here
+
+
+@dataclass
+class RangesetStmt(Node):             # rangeset NAME = [axis, …]
+    name: str = ""
+    axes: List[RangesetAxis] = field(default_factory=list)
+
+
+@dataclass
+class LoadoutEntry(Node):          # one entry of a `loadout`: NAME = value
+    name: str = ""                 # a param
+    over: Node = None              # `NAME over lo..hi` has the form of a `rangeset`, and it is an error here
+    value: Node = None
+
+
+@dataclass
+class LoadoutStmt(Node):           # loadout NAME = [param = value, …]
+    name: str = ""
+    entries: List[LoadoutEntry] = field(default_factory=list)
 
 
 @dataclass
@@ -196,6 +233,9 @@ class JointStmt(Node):
     dof_domain: Node = None
     dof_default: Node = None
     dof_expr: Node = None        # derived (coupled) DOF: `-> name = expr` instead of a param
+    # the formula read a pick, so the option in it is one of several values. `picks.py` sets it
+    # on a joint; it is no field, because no source writes it
+    picked = False
 
 
 @dataclass

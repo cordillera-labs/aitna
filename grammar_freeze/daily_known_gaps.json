@@ -1,0 +1,17 @@
+{
+  "_": "The programs that the daily run can not compare in a gate, with the reason. The report names each one. A gap that is not here is red.",
+  "gaps": {
+    "material": {
+      "aitna/eval/programs/banked_racetrack.aitna": "1 of 12 frames lands off the surface (W-LAYOUT), and the reference drops it",
+      "aitna/eval/programs/dish_sensor_bowl_v2.aitna": "4 of 10 frames land off the surface (W-LAYOUT), and the reference drops them",
+      "aitna/eval/programs/halo_ring.aitna": "torus_body: our kernel does not build a finish on a `tubular` face",
+      "aitna/eval/programs/parts_drawer.aitna": "an old output of an eval round, kept as evidence: the checker refuses it, and the reference drops the part",
+      "aitna/eval/programs/region_finish_probe.aitna": "pipe: our kernel does not build a finish on a `tubular` face"
+    },
+    "mesh": {
+      "aitna/eval/programs/banked_racetrack.aitna": "1 of 12 frames lands off the surface (W-LAYOUT), and the reference drops it",
+      "aitna/eval/programs/dish_sensor_bowl_v2.aitna": "4 of 10 frames land off the surface (W-LAYOUT), and the reference drops them",
+      "aitna/eval/programs/parts_drawer.aitna": "an old output of an eval round, kept as evidence: the checker refuses it, and the reference drops the part"
+    }
+  }
+}

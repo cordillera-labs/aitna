@@ -1,7 +1,8 @@
 /** The bar at the top from 1024 to 1920 pixels, the controls over the viewport, and the first view of a model. */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openModel, startBrowserHarness } from "./harness.mjs";
+import { CHANNELS } from "./models.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -43,7 +44,7 @@ const faults = (page, loud) => page.evaluate((fill) => {
 
 test("no two controls of the bar overlap from 1024 to 1920 pixels", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 1920, height: 900 } });
-  await openExample(page, "iris_hatch.aitna", "iris_hatch");
+  await openModel(page, "channels", CHANNELS);
   await page.waitForFunction(() => document.querySelector("#controls input[type=range]")?.checkVisibility());
   for (let width = 1920; width >= 1024; width -= 32) {
     await page.setViewportSize({ width, height: 900 });
@@ -125,7 +126,7 @@ const covered = (page, loud) => page.evaluate((fill) => {
 test("no two controls over the viewport or in the bar overlap, with the chat open and closed", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 1280, height: 760 } });
   await page.addStyleTag({ content: "#view-over * { transition: none !important; }" });
-  await openExample(page, "iris_hatch.aitna", "iris_hatch");
+  await openModel(page, "channels", CHANNELS);
   await page.waitForFunction(() => document.querySelector("#controls input[type=range]")?.checkVisibility());
   for (const all of [false, true]) {
     if (all) await page.evaluate(() => { for (const d of document.querySelectorAll("#controls details")) d.open = true; });
@@ -143,9 +144,10 @@ test("no two controls over the viewport or in the bar overlap, with the chat ope
 
 test("the card shows only what the model has, and its help is behind a mark", { timeout: 120_000 }, async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "iris_hatch.aitna", "iris_hatch");
+  await openModel(page, "channels", CHANNELS);
   assert.equal(await page.isVisible("#controls .note"), false);
   await page.click("#controls .help-mark");
+  await page.evaluate(() => window.__ideTest.rebuildChannelTest());      // a build draws the card again
   assert.match(await page.textContent("#controls .note:visible"), /joint channels animate/);
   await page.click('#vtoolbar [aria-label="show / hide controls"]');
   assert.equal(await page.isVisible("#controls"), false);

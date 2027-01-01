@@ -2,42 +2,42 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.029999993072705476,
+      "depth": 0.03,
       "parts": [
         "pods__0__dish",
         "pods__0__fork"
       ],
-      "rest": 0.01999999974737875,
+      "rest": 0.02,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.012193262560594689,
+      "depth": 0.0121828,
       "parts": [
         "pods__0__dish",
         "pods__0__post"
       ],
-      "rest": 0.00997858859071768,
+      "rest": 0.00997859,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.0300000192661475,
+      "depth": 0.03,
       "parts": [
         "pods__1__dish",
         "pods__1__fork"
       ],
-      "rest": 0.01999999974737875,
+      "rest": 0.02,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.012193262560594652,
+      "depth": 0.0121828,
       "parts": [
         "pods__1__dish",
         "pods__1__post"
       ],
-      "rest": 0.00997858859071768,
+      "rest": 0.00997859,
       "suppressed": false
     }
   ],

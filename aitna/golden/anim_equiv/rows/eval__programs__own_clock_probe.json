@@ -1,0 +1,6 @@
+{
+  "in": [
+    "assets"
+  ],
+  "rel": "aitna/eval/programs/own_clock_probe.aitna"
+}

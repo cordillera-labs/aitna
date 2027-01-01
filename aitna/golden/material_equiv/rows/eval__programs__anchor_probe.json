@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:c5aaea2488dfa8f205fa2add1d202a0dc357857933908725cfdd72bfa1972021",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "c5aaea2488dfa8f205fa2add1d202a0dc357857933908725cfdd72bfa1972021",
+  "rel": "aitna/eval/programs/anchor_probe.aitna"
+}

@@ -844,11 +844,20 @@ def _dof(toks, i):
     return (('dof', name, kind, domain, default), j)
 
 
-def p_animate(toks, i):
-    if toks[i + 1].kind != 'NAME':
+def p_axis_name(toks, i):        # NAME ('.' NAME)*
+    if toks[i].kind != 'NAME':
         return None
-    name = toks[i + 1].val
-    j = i + 2
+    name, j = toks[i].val, i + 1
+    while is_op(toks[j], '.') and toks[j + 1].kind == 'NAME':
+        name, j = f'{name}.{toks[j + 1].val}', j + 2
+    return name, j
+
+
+def p_animate(toks, i):
+    r = p_axis_name(toks, i + 1)
+    if not r:
+        return None
+    name, j = r
     domain = None
     if is_word(toks[j], 'over'):
         r = p_range(toks, j + 1)
@@ -884,6 +893,78 @@ def p_animate(toks, i):
         else:
             break
     return (('animate', name, domain, mode, period, rate, ease), j)
+
+
+def p_rangeset(toks, i):            # ('rangeset' | 'loadout') NAME '=' '[' axis (',' axis)* ','? ']'
+    """axis: axis_name | axis_name 'over' range | axis_name '=' expr"""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    axes, j = [], i + 4
+    while not is_op(toks[j], ']'):
+        r = p_axis_name(toks, j)
+        if not r:
+            return None
+        (name, j), over, value = r, None, None
+        if is_word(toks[j], 'over'):
+            r = p_range(toks, j + 1)
+            if not r:
+                return None
+            over, j = r
+        elif is_op(toks[j], '='):
+            r = p_expr(toks, j + 1)
+            if not r:
+                return None
+            value, j = r
+        axes.append((name, over, value))
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return ((toks[i].val, toks[i + 1].val, axes), j + 1) if axes else None
+
+
+def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
+    """The `animate` statements of the block, each with the name of the clip at its end."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '='):
+        return None
+    return p_clip_lines(toks, i + 3, toks[i + 1].val)
+
+
+def p_sequence(toks, i):         # 'sequence' NAME '=' '[' (NAME | clip_lines) (',' …)* ','? ']'
+    """The lines of the steps with no name, and then the statement."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    name, out, steps, j = toks[i + 1].val, [], [], i + 4
+    while not is_op(toks[j], ']'):
+        if toks[j].kind == 'NAME':
+            step, j = toks[j].val, j + 1
+        else:
+            step = f'step {len(steps) + 1} of {name}'
+            r = p_clip_lines(toks, j, step)
+            if not r:
+                return None
+            out += r[0]; j = r[1]
+        steps.append(step)
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return (out + [('sequence', name, tuple(steps))], j + 1) if steps else None
+
+
+def p_clip_lines(toks, i, name):
+    if not is_op(toks[i], '{'):
+        return None
+    out, j = [], _skip_nl(toks, i + 1)
+    while not is_op(toks[j], '}'):
+        r = p_animate(toks, j) if is_word(toks[j], 'animate') else None
+        if not r:
+            return None
+        out.append(r[0] + (name,))
+        j = _skip_nl(toks, r[1])
+        if j == r[1] and not is_op(toks[j], '}'):
+            return None
+    return (out, j + 1) if out else None
 
 
 def _starts_bare_domain(t):
@@ -960,10 +1041,12 @@ def p_shape_def(toks, i):
     j = _skip_nl(toks, j)
     stmts = []
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
-        r = p_shape_stmt(toks, j)
+        # no reserved words: a statement only here
+        clip = p_clip if is_word(toks[j], 'clip') else p_sequence if is_word(toks[j], 'sequence') else None
+        r = (clip or (p_rangeset if toks[j].val in ('rangeset', 'loadout') else p_shape_stmt))(toks, j)
         if not r:
             return None
-        stmts.append(r[0]); j = r[1]
+        stmts += r[0] if clip else [r[0]]; j = r[1]
         nj = _skip_nl(toks, j)
         if nj == j and not is_op(toks[j], '}'):
             return None                                  # stmts must be NEWLINE-separated

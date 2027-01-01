@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:b5eed21f24cb81c9381bcc0f2f94756a627b8caf5f0f9f368ab5f23956e4f742",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "b5eed21f24cb81c9381bcc0f2f94756a627b8caf5f0f9f368ab5f23956e4f742",
+  "rel": "aitna/eval/programs/mounted_bracket.aitna"
+}

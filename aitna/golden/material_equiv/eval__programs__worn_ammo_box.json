@@ -8,7 +8,7 @@
         {
           "area": 0.348752369,
           "area_fraction": 0.904957851,
-          "name": "aitna_finish",
+          "name": "olive_drab",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.0366273133,
           "area_fraction": 0.0950421494,
-          "name": "aitna_finish.001",
+          "name": "bare_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -51,9 +51,9 @@
     "handle": {
       "slots": [
         {
-          "area": 0.00955917377,
+          "area": 0.00955917367,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "olive_drab",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -71,14 +71,14 @@
           }
         }
       ],
-      "total_area": 0.00955917377
+      "total_area": 0.00955917367
     },
     "lid": {
       "slots": [
         {
           "area": 0.0897139918,
           "area_fraction": 0.761759386,
-          "name": "aitna_finish",
+          "name": "olive_drab",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -98,7 +98,7 @@
         {
           "area": 0.0280580941,
           "area_fraction": 0.238240614,
-          "name": "aitna_finish.001",
+          "name": "bare_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

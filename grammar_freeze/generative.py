@@ -80,6 +80,16 @@ REFUSALS: tuple[tuple[str, str], ...] = (
      "the layout is larger than the face, and the kernel says how many frames miss it"),
     (r"a closed rim has no start, so a range has no meaning",
      "a range is a part of ONE open edge, and a rim is closed"),
+    (r"E-CAP: the outlines of (two marks|marks '.*' and '.*') run together",
+     "two marks have one line of their outline in common, so a step wall has no width"),
+    (r"the row is [\d.]+ long and its path is [\d.]+ long",
+     "a row with a stated `offset:` is longer than its path"),
+    (r"`edges\(s\)` names no edge: this solid is smooth all round",
+     "a solid that is smooth all round has no edge"),
+    (r"a GLB cannot show a motion of this program"
+     r"|it is quicker than the most keys of a clip can show"
+     r"|changes the shape of part `.*`: with \d+ morph targets",
+     "a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)"),
 )
 
 
@@ -136,6 +146,7 @@ def _last_bits(diff) -> bool:
 def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
     glb = path + ".glb"
     try:
+        # no `--merge` option: the random programs test the default merge too
         # the size of a baked texture changes no verdict, and 256 px is the cheapest
         p = subprocess.run([binary, "export", "glb", path, "-o", glb, "--json",
                             "--texture-size", "256"],
@@ -150,8 +161,10 @@ def _export(binary: str, path: str) -> tuple[int | str, str, dict | None]:
 
 def _skips(who: str, wire: dict) -> list[tuple[str, str]]:
     """The parts that a kernel dropped while it compiled. Each is `shape:part: Err: why`."""
-    return [verdict(who, "skipped a part: " + s.split(": ", 1)[-1])
-            for s in wire.get("skips", [])]
+    whys = [s.split(": ", 1)[-1] for s in wire.get("skips", [])]
+    # an `attach` of a part that is lost is lost too, and the row of the part says why
+    lost = [w for w in whys if not w.endswith("attach must name an already-declared part")]
+    return [verdict(who, "skipped a part: " + w) for w in lost or whys]
 
 
 def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
@@ -163,7 +176,7 @@ def _judge(binary: str, seed: int, src: str, name: str, path: str, check: dict,
         return [("gap", f"the checkers disagree: python {py_codes or 'accepts'}, "
                         f"rust {rs_codes or 'accepts'}")]
     if py_codes:
-        return [("rejected", "")]
+        return [("rejected", ", ".join(py_codes))]
 
     out: list[tuple[str, str]] = []
     no_bpy = "No module named 'bpy'"
@@ -349,8 +362,8 @@ def load_baseline() -> dict | None:
 
 def summary(found, count: int) -> None:
     rejected = sum(map(len, found["rejected"].values()))
-    print(f"{count} programs: {count - rejected} accepted by both checkers, "
-          f"{rejected} rejected by both")
+    print(f"{count} programs: {count - rejected} accepted by both checkers, {rejected} rejected by both: "
+          + "; ".join(f"{len(seeds)} {codes}" for codes, seeds in sorted(found["rejected"].items())))
     for kind in PINNED:
         failing = set().union(*found[kind].values()) if found[kind] else set()
         print(f"\n  {kind}: {len(failing)} program(s)")

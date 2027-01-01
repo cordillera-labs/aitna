@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::geo::Curve;
 use crate::ir::AssetIR;
 use crate::mat4::Mat4;
 use crate::rigmath::{quat_to_mat4, Quat};
@@ -70,11 +71,18 @@ pub struct Snapshot {
     pub moved: BTreeMap<String, Mat4>,
     /// Why a part, or the asset, is more than moved.
     pub lost: BTreeMap<String, &'static str>,
+    /// The geometry and the curves of each part that has another SHAPE, at the place where
+    /// it is at rest. Morph targets can hold it ([`crate::shape_motion`]).
+    pub shaped: BTreeMap<String, (Value, Vec<Curve>)>,
     /// A material changes too.
     pub painted: bool,
 }
 
 pub const SHAPE: &str = "its shape changes, and not only its place, turn or size";
+pub const CUT: &str = "a boolean, a weld or a hull has a part of it, and its triangles change";
+pub const EDGE: &str = "a bevel, a shell or an offset is over it, and its triangles change";
+pub const PIECES: &str = "the number of its pieces changes with it";
+pub const VANISHES: &str = "it has no mesh at a value of it";
 pub const FLAT: &str = "its size is zero at rest, so the file has no mesh to scale";
 pub const SHEAR: &str = "the scale and a turn together shear it, and one node cannot shear";
 pub const PIVOT: &str = "the pivot, the axis or the rail of a joint changes with it";
@@ -85,7 +93,7 @@ pub const PARTS: &str = "the list of the parts changes with it";
 impl Snapshot {
     /// The parts that are not as at rest.
     pub fn parts(&self) -> impl Iterator<Item = &str> {
-        self.moved.keys().chain(self.lost.keys()).map(String::as_str)
+        self.moved.keys().chain(self.shaped.keys()).chain(self.lost.keys()).map(String::as_str)
     }
 
     /// The program has no parts at this value.
@@ -93,6 +101,7 @@ impl Snapshot {
         Snapshot {
             moved: BTreeMap::new(),
             lost: BTreeMap::from([(String::new(), BROKEN)]),
+            shaped: BTreeMap::new(),
             painted: false,
         }
     }
@@ -112,8 +121,8 @@ fn peel(mut geo: &Value) -> (Mat4, &Value) {
 }
 
 /// Does the look of a part change between two compiles? A finish names a region of a part,
-/// and a region that moves with its part changes no colour.
-fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> bool {
+/// and a region that moves with its part, or lies on a part with another size, changes no colour.
+fn repaints(rest: &AssetIR, ir: &AssetIR, now: &Snapshot) -> bool {
     let paint = |f: &Value| (f["material"].clone(), f["cycle"].clone(), f["uv"].clone());
     let vec3 = |v: &Value| -> Option<[f64; 3]> {
         Some([v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?])
@@ -126,6 +135,15 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
         let size = at.iter().chain(&q).fold(1.0f64, |s, x| s.max(x.abs()));
         (0..3).map(|i| n[i] * (at[i] - q[i])).sum::<f64>().abs() < 1e-9 * size
     };
+    // The marks of a decal ride the surface of a part that changes its size. Marks with another
+    // number or another size are another picture.
+    let same_marks = |a: &Value, b: &Value| {
+        let sizes = |v: &Value| -> Vec<[Value; 4]> {
+            let marks = v["decal"]["marks"].as_array().into_iter().flatten();
+            marks.map(|m| ["kind", "hw", "hh", "loops"].map(|k| m[k].clone())).collect()
+        };
+        sizes(a) == sizes(b)
+    };
     rest.finishes.len() != ir.finishes.len()
         || rest.finishes.iter().zip(&ir.finishes).any(|(a, b)| {
             let (x, y) = (&a["target"], &b["target"]);
@@ -134,13 +152,71 @@ fn repaints(rest: &AssetIR, ir: &AssetIR, moved: &BTreeMap<String, Mat4>) -> boo
                 || x != y
                     && !(x[0] == y[0]
                         && x[1] == y[1]
-                        && moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m)))
+                        && (now.moved.get(part).is_some_and(|m| follows(&x[2], &y[2], m))
+                            || now.shaped.contains_key(part) && same_marks(&x[2], &y[2])))
         })
 }
 
-/// Compare the compile `ir` with the compile `rest` of the same shape.
-pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
-    let mut out = Snapshot { moved: BTreeMap::new(), lost: BTreeMap::new(), painted: false };
+/// `geo` with another core below its chain of placements.
+fn with_core(geo: &Value, core: &Value) -> Value {
+    if geo["$"] != "Xf" {
+        return core.clone();
+    }
+    let mut out = geo.clone();
+    out["child"] = with_core(&geo["child"], core);
+    out
+}
+
+fn is_flat(geo: &Value) -> bool {
+    match geo["$"].as_str() {
+        Some("Prim") => geo["kind"].as_str().is_some_and(crate::sem::is_flat_kind),
+        Some("Xf" | "Bevel" | "Offset") => is_flat(&geo["child"]),
+        _ => false,
+    }
+}
+
+/// Why the mesh of `a` can have other triangles than that of `b`, or `None` for two forms
+/// that keep them: the heads of `vocab.RESIZES`, and a group. A step below which nothing
+/// changes keeps its triangles too, so a boolean that only moves is no reason. The fit
+/// compares the triangles again.
+fn remeshes(a: &Value, b: &Value) -> Option<&'static str> {
+    if a == b {
+        return None;
+    }
+    if a["$"] != b["$"] {
+        return Some(SHAPE);
+    }
+    let below = |k: &str| remeshes(&a[k], &b[k]);
+    let all = |k: &str| match (a[k].as_array(), b[k].as_array()) {
+        (Some(x), Some(y)) if x.len() == y.len() => {
+            x.iter().zip(y).find_map(|(x, y)| remeshes(x, y))
+        }
+        _ => Some(PIECES),
+    };
+    match a["$"].as_str() {
+        Some("Prim") => (a["kind"] != b["kind"]).then_some(SHAPE),
+        Some("Xf") => below("child"),
+        Some("Extrude") => below("profile"),
+        Some("Group") => all("items"),
+        Some("Loft") => below("a").or_else(|| below("b")),
+        Some("LoftN") => all("sections"),
+        Some("Op" | "Weld" | "Smin" | "Hull") => Some(CUT),
+        // The corners of a flat region keep their triangles, and the edges of a solid do not.
+        Some("Bevel" | "Offset") if is_flat(&a["child"]) => below("child"),
+        Some("Bevel" | "Shell" | "Offset") => Some(EDGE),
+        _ => Some(SHAPE),
+    }
+}
+
+/// Compare the compile `ir` with the compile `rest` of the same shape. With `shapes`, a
+/// part whose shape changes can be `shaped`; without, it is lost.
+pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
+    let mut out = Snapshot {
+        moved: BTreeMap::new(),
+        lost: BTreeMap::new(),
+        shaped: BTreeMap::new(),
+        painted: false,
+    };
     let same_parts = rest.parts.len() == ir.parts.len()
         && rest.parts.iter().zip(&ir.parts).all(|(a, b)| a.id == b.id && a.owner == b.owner);
     if !same_parts {
@@ -167,15 +243,26 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR) -> Snapshot {
         let ((ma, ca), (mb, cb)) = (peel(&a.geo), peel(&b.geo));
         // The curves of a part are in the frame of the asset, so they move with it.
         // They give the shading normals of the mesh, and the mesh is the one at rest.
-        if ca != cb {
-            out.lost.insert(a.id.clone(), SHAPE);
-        } else if ma.linear_det().abs() < 1e-15 {
+        let why = (ca != cb).then(|| {
+            if shapes { remeshes(ca, cb) } else { Some(SHAPE) }
+        });
+        if let Some(Some(why)) = why {
+            out.lost.insert(a.id.clone(), why);
+            continue;
+        }
+        if ma.linear_det().abs() < 1e-15 {
             out.lost.insert(a.id.clone(), FLAT);
-        } else if ma != mb {
+            continue;
+        }
+        if ca != cb {
+            // The curves of a sweep are in the frame of the core, below the chain.
+            out.shaped.insert(a.id.clone(), (with_core(&a.geo, cb), b.curves.clone()));
+        }
+        if ma != mb {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
         }
     }
-    out.painted = repaints(rest, ir, &out.moved);
+    out.painted = repaints(rest, ir, &out);
     out
 }
 
@@ -416,13 +503,88 @@ pub fn track(part: &str, frame: Trs, maps: &[Mat4]) -> Result<PartTrack, &'stati
     Ok(PartTrack { part: part.to_string(), frame, poses })
 }
 
+/// The track of a part through the keys of a clip, for the question how far one more pose is
+/// from it ([`Way::with`]). The answer costs the same for a clip of any length.
+pub struct Way {
+    frame: Trs,
+    /// The axes at the last key, and its rotation.
+    near: M3,
+    last: Quat,
+    first: Option<Trs>,
+    /// Does each of `t`, `q` and `s` keep its first value ([`settle`])?
+    still: [bool; 3],
+    far: Extent,
+}
+
+impl Way {
+    /// `Err` where [`track`] has no answer.
+    pub fn of(frame: Trs, maps: &[Mat4]) -> Result<Way, &'static str> {
+        let near = linear(&quat_to_mat4(frame.q));
+        let far = Extent { t: 0.0, s: 0.0 };
+        let mut way = Way { frame, near, last: frame.q, first: None, still: [true; 3], far };
+        for m in maps {
+            way.push(m)?;
+        }
+        Ok(way)
+    }
+
+    fn push(&mut self, m: &Mat4) -> Result<Trs, &'static str> {
+        let (a, q) = (linear(m), linear(&quat_to_mat4(self.frame.q)));
+        if skew(&a, &q) > 1e-9 {
+            return Err(SHEAR);
+        }
+        let (r, s) = split(&a, &q, &self.near);
+        let mut quat = quat_of(&r);
+        if (0..4).map(|i| self.last[i] * quat[i]).sum::<f64>() < 0.0 {
+            quat = quat.map(|x| -x);
+        }
+        (self.near, self.last) = (r, quat);
+        let pose = Trs { t: m.xform_point(self.frame.t), q: quat, s };
+        let first = *self.first.get_or_insert(pose);
+        self.still[0] &= within(&first.t, &pose.t);
+        self.still[1] &= within(&first.q, &pose.q);
+        self.still[2] &= within(&first.s, &pose.s);
+        self.far.t = self.far.t.max(apart(&pose.t, &first.t));
+        self.far.s = self.far.s.max(apart(&pose.s, &first.s));
+        Ok(pose)
+    }
+
+    /// The last `N` poses and the extent of [`track`] at the keys and then at `more`.
+    pub fn with<const N: usize>(&self, more: [&Mat4; N]) -> Result<([Trs; N], Extent), &'static str> {
+        let mut way = Way { frame: self.frame, near: self.near, far: Extent { ..self.far }, ..*self };
+        let mut poses = [self.frame; N];
+        for (p, m) in poses.iter_mut().zip(more) {
+            *p = way.push(m)?;
+        }
+        if let Some(first) = way.first {
+            if way.still[0] {
+                way.far.t = 0.0;
+                poses.iter_mut().for_each(|p| p.t = first.t);
+            }
+            if way.still[1] {
+                poses.iter_mut().for_each(|p| p.q = first.q);
+            }
+            if way.still[2] {
+                way.far.s = 0.0;
+                poses.iter_mut().for_each(|p| p.s = first.s);
+            }
+        }
+        Ok((poses, way.far))
+    }
+}
+
+/// Is `b` the value `a`, but for rounding? The bound is that of [`settle`].
+fn within<const N: usize>(a: &[f64; N], b: &[f64; N]) -> bool {
+    let bound = 1e-12 * a.iter().fold(1.0f64, |m, x| m.max(x.abs()));
+    (0..N).all(|i| (b[i] - a[i]).abs() <= bound)
+}
+
 /// Give a value that changes by rounding alone one value, so no key track is written
 /// for it. The bound is 1e-12 of the size of the value, or of one metre or one unit.
 fn settle(poses: &mut [Trs]) {
     fn still<const N: usize>(p: &mut [Trs], get: impl Fn(&mut Trs) -> &mut [f64; N]) {
         let first = *get(&mut p[0]);
-        let bound = 1e-12 * first.iter().fold(1.0f64, |m, x| m.max(x.abs()));
-        let same = (0..p.len()).all(|k| (0..N).all(|i| (get(&mut p[k])[i] - first[i]).abs() <= bound));
+        let same = (0..p.len()).all(|k| within(&first, get(&mut p[k])));
         if same {
             (0..p.len()).for_each(|k| *get(&mut p[k]) = first);
         }
@@ -450,6 +612,7 @@ pub fn mix(a: &Trs, b: &Trs, f: f64) -> Trs {
 }
 
 /// How far a motion goes: the measure for a fault between two keys.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Extent {
     t: f64,
     s: f64,
@@ -498,6 +661,18 @@ pub fn gap<'a>(parts: impl Iterator<Item = &'a String>, a: &Snapshot, b: &Snapsh
         .fold(0.0, f64::max)
 }
 
+/// How far the compile `m` is from the middle of the straight way between `a` and `b`: the
+/// largest difference in the maps of `parts`.
+pub fn bend<'a>(parts: impl Iterator<Item = &'a String>, a: &Snapshot, m: &Snapshot, b: &Snapshot) -> f64 {
+    let map = |s: &Snapshot, p: &String| s.moved.get(p).cloned().unwrap_or(Mat4::IDENT);
+    parts
+        .map(|p| {
+            let (x, y, z) = (map(a, p), map(m, p), map(b, p));
+            (0..x.m.len()).map(|i| (y.m[i] - (x.m[i] + z.m[i]) / 2.0).abs()).fold(0.0, f64::max)
+        })
+        .fold(0.0, f64::max)
+}
+
 /// The angle in radians between two poses.
 pub fn turn(a: &Trs, b: &Trs) -> f64 {
     let d = (0..4).map(|i| a.q[i] * b.q[i]).sum::<f64>().abs();
@@ -507,6 +682,42 @@ pub fn turn(a: &Trs, b: &Trs) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`Way::with`] gives the bits of [`track`] over the keys and the poses after them.
+    #[test]
+    fn a_way_gives_what_the_whole_track_gives() {
+        let turn = |a: f64, s: f64, x: f64| {
+            let (c, k) = (a.cos(), a.sin());
+            Mat4::of([
+                c * s, -k, 0.0, x, k * s, c, 0.0, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+            ])
+        };
+        let ways: [&dyn Fn(f64) -> Mat4; 5] = [
+            &|u| turn(9.0 * u, 1.0, u),
+            &|u| turn(0.0, 1.0 + u, 0.25),
+            &|_| turn(0.3, 1.0, 0.25),
+            // still through the keys, and it moves after them
+            &|u| turn(0.3, 1.0, if u > 0.9 { u } else { 0.25 }),
+            // a turn with a scale along an axis that turns
+            &|u| turn(u, 1.0 + u, u * u),
+        ];
+        for (k, at) in ways.iter().enumerate() {
+            let keys: Vec<Mat4> = (0..40).map(|i| at(i as f64 * 0.02)).collect();
+            let more = [0.91, 0.95, 1.0].map(at);
+            let Ok(frame) = frame(&keys, [0.1, 0.2, 0.3]) else { continue };
+            let all: Vec<Mat4> = keys.iter().chain(&more).cloned().collect();
+            let whole = track("p", frame, &all);
+            let way = Way::of(frame, &keys).and_then(|w| w.with(more.each_ref()));
+            match (whole, way) {
+                (Ok(t), Ok((poses, far))) => {
+                    assert_eq!(t.poses[40..], poses, "{k}");
+                    assert_eq!(Extent::of(&t.poses), far, "{k}");
+                }
+                (Err(a), Err(b)) => assert_eq!(a, b, "{k}"),
+                _ => panic!("{k}: one of the two has an answer"),
+            }
+        }
+    }
 
     fn near(a: &Mat4, b: &Mat4, by: f64) {
         for (x, y) in a.m.iter().zip(&b.m) {

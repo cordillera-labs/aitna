@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:0cdef05422590179daf8f7924447a975d16de51b662f74d21230bfc29c1c83fd",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0cdef05422590179daf8f7924447a975d16de51b662f74d21230bfc29c1c83fd",
+  "rel": "aitna/eval/programs/truss_probe.aitna"
+}

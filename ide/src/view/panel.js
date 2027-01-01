@@ -4,9 +4,11 @@
  * of the source.
  */
 import { canRandomizeVariant, describeVariant, hueColour, hueStrip, isHue, sampleVariant } from "../../shared/params.js";
+import { loadoutBar, loadoutsOf } from "../../shared/loadouts.js";
 import { slideTrack } from "../../shared/slide.js";
 
 const SEGMENTS = 5;                        // a longer choice becomes a menu
+const SEEDS = 999;                         // the last number of a seed with no declared limits
 const LINE = 34;                           // letters that fit in one row of segments
 
 /** The text of a value: an angle in degrees, a number with the digits that `span`, the width of its range, needs. */
@@ -44,9 +46,11 @@ let ids = 0;
 /**
  * Build the controls. `onChange(values, name)` gets the values that differ from the source, and the name of the
  * parameter that changed, or null for all of them. `first` names the controls to show at once; a button shows the others.
- * With no names, all show. `labels` gives a parameter another title: `{ name: text }`.
+ * With no names, all show. `labels` gives a parameter another title: `{ name: text }`. `seeds` names the parameters that
+ * only choose a variation: such a row has a number and a button that takes another one, because no value is more than another.
+ * `asset` has the loadouts, which get a row of buttons above the controls.
  */
-export function createPanel(container, params, { onChange, first = [], labels = {}, random = Math.random }) {
+export function createPanel(container, params, { onChange, first = [], labels = {}, seeds = [], asset = null, random = Math.random }) {
   const values = {};
   const rows = new Map();
   const set = (name, value) => {
@@ -54,6 +58,7 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     if (value === defaultValue) delete values[name]; else values[name] = value;
     rows.get(name).show(value);
     reset.disabled = !Object.keys(values).length;
+    bar?.show(values);
   };
   const change = (name, value) => { set(name, value); onChange({ ...values }, name); };
 
@@ -63,9 +68,12 @@ export function createPanel(container, params, { onChange, first = [], labels = 
   for (const [name, meta] of params) {
     const variant = describeVariant(name, meta);
     if (labels[name]) variant.title = labels[name];
+    const seed = seeds.includes(name) && variant.type.startsWith("integer");
+    if (seed && variant.type === "integer") Object.assign(variant, { type: "integer-range", min: 0, max: SEEDS });
     if (variant.error || !["choice", "range", "integer-range"].includes(variant.type)) continue;
     const id = `p${++ids}`;
-    const row = variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
+    const row = seed ? seedRow(variant, id, change, random)
+      : variant.type === "choice" ? choiceRow(variant, id, change) : rangeRow(variant, id, change);
     rows.set(name, { variant, show: row.show, el: row.el });
     if (short && !first.includes(name)) rest.push(row.el);
     list.append(row.el);
@@ -90,6 +98,14 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     open(false);
   }
 
+  const known = Object.fromEntries([...rows].map(([name]) => [name, params.find(([n]) => n === name)[1]]));
+  const all = (next) => {
+    for (const [name, { variant }] of rows) set(name, next[name] ?? variant.defaultValue);
+    onChange({ ...values }, null);
+  };
+  const loadouts = loadoutsOf(asset, known);
+  const bar = loadouts.length ? loadoutBar(loadouts, known, ({ values }) => all(values)) : null;
+
   const dice = element("button", { type: "button", textContent: "Random" });
   dice.onclick = () => {
     for (const [name, { variant }] of rows) {
@@ -98,10 +114,8 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     onChange({ ...values }, null);
   };
   const reset = element("button", { type: "button", textContent: "Reset", disabled: true });
-  reset.onclick = () => {
-    for (const [name, { variant }] of rows) set(name, variant.defaultValue);
-    onChange({}, null);
-  };
+  reset.onclick = () => all({});
+  bar?.show(values);
   const status = element("p", { className: "status", role: "status" });
   // The list scrolls when the window is low. Its last row then fades, and is not cut.
   const fade = () => list.classList.toggle("on",
@@ -112,10 +126,16 @@ export function createPanel(container, params, { onChange, first = [], labels = 
     size.observe(list);
     for (const row of list.children) size.observe(row);
   }
-  container.replaceChildren(list, more, element("div", { className: "actions" }, dice, reset), status);
+  container.replaceChildren(...(bar ? [bar.el] : []), list, more, element("div", { className: "actions" }, dice, reset), status);
   dice.disabled = !rows.size;
   return {
     count: rows.size,
+    /** Go to the loadout `name`. The answer is false when there is none. */
+    loadout(name) {
+      const found = loadouts.find((l) => l.name === name);
+      if (found) all(found.values);
+      return !!found;
+    },
     title: (name) => rows.get(name)?.variant.title ?? "",
     /** Mark the row that the compiler works on, or none. */
     busy(name) { for (const [key, { el }] of rows) el.classList.toggle("busy", key === name); },
@@ -147,6 +167,32 @@ function rangeRow({ name, title, kind, type, min, max }, id, change) {
       input.setAttribute("aria-valuetext", value.textContent);
       input.style.setProperty("--fill", `${100 * (v - min) / (max - min || 1)}%`);
     },
+  };
+}
+
+// Two dots on a die. The button always takes ANOTHER number, so each press shows something new.
+const DIE = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" '
+  + 'stroke="currentColor" stroke-width="1.5"/><circle cx="5.2" cy="5.2" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="10.8" cy="10.8" r="1.4"/></svg>';
+
+function seedRow(variant, id, change, random) {
+  const { name, title, min, max } = variant;
+  const input = element("input", { type: "number", id, min, max, step: 1, inputMode: "numeric" });
+  let now = variant.value;
+  input.onchange = () => {
+    const v = Number(input.value);
+    if (input.value !== "" && Number.isInteger(v) && v >= min && v <= max) change(name, v);
+    else input.value = now;
+  };
+  const next = element("button", { type: "button", innerHTML: DIE, disabled: !canRandomizeVariant(variant) });
+  next.append("Randomize");
+  next.setAttribute("aria-label", `Randomize ${title}`);
+  next.onclick = () => {
+    const v = sampleVariant({ ...variant, max: max - 1 }, random) ?? min;
+    change(name, v >= now ? v + 1 : v);
+  };
+  return {
+    el: element("div", { className: "row seed" }, element("label", { htmlFor: id, textContent: title }), input, next),
+    show(v) { now = v; input.value = v; },
   };
 }
 

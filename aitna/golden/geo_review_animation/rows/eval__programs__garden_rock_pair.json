@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:62da2d150a45ccc4760ccab38e151a29a63fbcae7ceb575f58597906b1c9c49c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "62da2d150a45ccc4760ccab38e151a29a63fbcae7ceb575f58597906b1c9c49c",
+  "rel": "aitna/eval/programs/garden_rock_pair.aitna"
+}

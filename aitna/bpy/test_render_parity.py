@@ -1,6 +1,6 @@
 """The render-parity gate (composed-surface-appearance plan §10.3, step 5).
 
-    blender -b -P aitna/bpy/test_render_parity.py [-- --only NAME] [--keep DIR]
+    blender -b -P aitna/bpy/test_render_parity.py [-- --only NAME,NAME] [--keep DIR]
         [--res 768] [--samples 16]
 
 RUNS INSIDE BLENDER; `python3 -m aitna.tests` runs it beside `test_geo`. For
@@ -15,16 +15,22 @@ The GLB comes from the Rust CLI: `$AITNA_RUST_BIN`, else the release build,
 else the debug build (`cargo build --release -p aitna-cli`). With no binary the
 gate does not print its verdict line, so the runner reports DID NOT RUN.
 
-THE SLICE is the textured assets of `tools/render_parity_REPORT.md`, less the
+In CI a pull request renders only the assets whose GLB differs from the one of `main`
+(`tools/ci/parity_exports.py`). The daily run renders them all.
+
+THE SLICE (`aitna/bpy/parity_slice.py`) is the textured assets of `tools/render_parity_REPORT.md`, less the
 two whose GLB has a defect outside textures (`hazard_bollard`: a `finish … with:
 […]` cycle on a `map` part is absent from the GLB; `rusted_oil_drum`: an inward
 revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
 scene check, `tread_plate` (a plate with five cuts: the texture-space map through
 the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall),
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part), `rp_framed` (`frame:`),
+`rp_far_pieces` (parts of pieces that lie apart),
 `rp_sheet_tiles` (a `pitch:` pattern under `uv:chart` on a loft, a sweep, a revolve and a
-flat face), `rp_decal_on_pattern` (a decal on a face with a pattern) and `rp_picture_sides`
-(a letter on each side of a box).
+flat face), `rp_decal` (each channel of a decal), `rp_decal_on_pattern` (a decal on a face with a
+pattern), `mark_on_copies_probe` (decals on the parts of instances and copies, AF-458),
+`rp_decal_values` (`alpha:`, a composed colour and a layout of 0 marks), `rp_decal_wear` (a mark
+that wears with the paint below it) and `rp_picture_sides` (a letter on each side of a box).
 """
 import os
 import sys
@@ -41,25 +47,7 @@ if REPO not in sys.path:
 import numpy as np                          # noqa: E402  (bundled with Blender)
 
 from aitna.bpy import parity as P           # noqa: E402
-
-PROGRAMS = os.path.join(REPO, "aitna", "eval", "programs")
-GALLERY = os.path.join(REPO, "aitna", "gallery")
-TOOLS = os.path.join(REPO, "tools", "render_parity_assets")
-
-SLICE = [
-    os.path.join(TOOLS, "rp_plain.aitna"),
-    os.path.join(TOOLS, "rp_box_patterns.aitna"),
-    os.path.join(TOOLS, "rp_chart_seams.aitna"),
-    os.path.join(TOOLS, "rp_bump_large.aitna"),
-    os.path.join(TOOLS, "rp_framed.aitna"),
-    os.path.join(TOOLS, "rp_sheet_tiles.aitna"),
-    os.path.join(TOOLS, "rp_decal_on_pattern.aitna"),
-    os.path.join(TOOLS, "rp_picture_sides.aitna"),
-] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
-    "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
-    "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
-    "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
-    "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
+from aitna.bpy.parity_slice import SLICE, named     # noqa: E402
 
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on
@@ -120,10 +108,8 @@ def main():
     out = o["keep"] or tempfile.mkdtemp(prefix="aitna_render_parity_")
     os.makedirs(out, exist_ok=True)
     rows = []
-    for path in SLICE:
+    for path in named(o["only"].split(",")) if o["only"] else SLICE:
         name = os.path.splitext(os.path.basename(path))[0]
-        if o["only"] and o["only"] not in name:
-            continue
         t0 = time.time()
         glb = os.path.join(out, name + ".glb")
         why, atlases = P.export_glb(binary, path, glb)

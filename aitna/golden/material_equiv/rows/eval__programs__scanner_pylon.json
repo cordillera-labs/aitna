@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:bc735d7168ce7cf6a9d7ae008d95def3ba26b72128c0d767c0f4e38e57227fe8",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bc735d7168ce7cf6a9d7ae008d95def3ba26b72128c0d767c0f4e38e57227fe8",
+  "rel": "aitna/eval/programs/scanner_pylon.aitna"
+}

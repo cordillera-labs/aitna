@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:98af0a83ac49ed4ff8f5b13150d4e3511840a226d3a7a50bd49b93a8e0331b85",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "98af0a83ac49ed4ff8f5b13150d4e3511840a226d3a7a50bd49b93a8e0331b85",
+  "rel": "aitna/eval/programs/sensor_boom.aitna"
+}

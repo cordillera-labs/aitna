@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:6139d3b9b30873f255e55e33201cf35740c34b52a647dce38531dbb766543e71",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6139d3b9b30873f255e55e33201cf35740c34b52a647dce38531dbb766543e71",
+  "rel": "aitna/eval/programs/chain_probe.aitna"
+}

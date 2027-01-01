@@ -39,7 +39,7 @@ jobs:
             build: cargo build --locked --release -p aitna-cli
           - key: core-tests         # `aitna-core tests and clippy`
             toolchain: 1.98.0
-            build: cargo test --profile ci --locked --no-run -p aitna-core && cargo clippy --locked --workspace --all-targets
+            build: cargo test --profile ci --locked --no-run -p aitna-core -p aitna-measure && cargo clippy --locked --workspace --all-targets
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -55,6 +55,27 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         working-directory: rust
         run: ${{ matrix.build }}
+
+  # The Python gate from an EMPTY store: nothing is reused here, so each suite runs in full one
+  # time a day at least, and the store that the pull requests start from does not grow.
+  python-gate:
+    name: python gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The slow suites read only what their sandbox has
+        run: python3 tools/ci/check_inputs.py
+      - run: bash tools/ci/install-giwri.sh
+      - name: The Python gate
+        run: python3 tools/ci/python_gate.py
+      - uses: actions/cache/save@v4
+        with:
+          path: .giwri
+          key: giwri-python-gate-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The same image and environment as the job of ide-ci.yml, because both are in the key.
   wasm:

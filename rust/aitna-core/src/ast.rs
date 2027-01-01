@@ -5,6 +5,7 @@
 //! deliberately close to the reference so a later structural-equivalence oracle
 //! can canonicalize both to the same S-expression.
 
+use std::path::Path;
 use crate::token::Span;
 use std::cell::Cell;
 
@@ -148,8 +149,14 @@ pub enum NamedTag {
 #[derive(Clone, Debug, PartialEq)]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Dof {
-    /// Derived (coupled): `name = expr`.
-    Coupled { name: String, expr: Expr },
+    /// Derived (coupled): `name = expr`. `picked`: the formula read a pick, so the option that
+    /// is now in it is one of several values (`picks::build` sets it; no source writes it).
+    Coupled {
+        name: String,
+        expr: Expr,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        picked: bool,
+    },
     /// A free parameter DOF: `name kind? (in domain)? (rest: expr)?`.
     Param {
         name: String,
@@ -198,6 +205,56 @@ impl<'de> serde::Deserialize<'de> for Stmt {
         D: serde::Deserializer<'de>,
     {
         Ok(StmtKind::deserialize(d)?.bare())
+    }
+}
+
+/// The `clip NAME = { … }` that holds an `animate` line. The body of a shape is flat: each line
+/// of the block is a statement of the body, so each reader of its `animate` lines sees them.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Clip {
+    pub name: String,
+    /// The byte where the `clip` starts. Two clips with one name are an error. As the span of a
+    /// statement, it is not in the JSON and no part of equality.
+    #[serde(skip)]
+    pub at: u32,
+}
+
+impl PartialEq for Clip {
+    fn eq(&self, other: &Clip) -> bool {
+        self.name == other.name
+    }
+}
+
+/// One step of a `sequence`: the clip that it plays. The lines of a step with no name stand in the
+/// body before the statement, and their clip is `vocab::step_name`.
+pub type Step = Clip;
+
+/// One entry of a `rangeset`: `NAME`, `NAME over lo..hi` or `NAME = value`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RangesetAxis {
+    /// A joint, a param or a DOF, as in `animate`.
+    pub name: String,
+    /// The byte where the entry starts. As the span of a statement, it is not in the JSON and no
+    /// part of equality.
+    #[serde(skip)]
+    pub at: u32,
+    pub over: Option<Expr>,
+    /// The axis is held here.
+    pub value: Option<Expr>,
+}
+
+impl PartialEq for RangesetAxis {
+    fn eq(&self, other: &RangesetAxis) -> bool {
+        (&self.name, &self.over, &self.value) == (&other.name, &other.over, &other.value)
+    }
+}
+
+impl RangesetAxis {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.over.iter().chain(&self.value)
+    }
+    pub fn exprs_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        self.over.iter_mut().chain(&mut self.value)
     }
 }
 
@@ -287,6 +344,25 @@ pub enum StmtKind {
         period: Option<Expr>,
         rate: Option<Expr>,
         ease: Option<Expr>,
+        /// The clip that holds the line, or `None` outside each clip.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Clip>,
+    },
+    /// `sequence NAME = [clip, { animate … }]`: clips that play one after the other.
+    Sequence {
+        name: String,
+        steps: Vec<Step>,
+    },
+    /// `rangeset NAME = [axis, …]`: the axes take each value of their ranges in each combination.
+    Rangeset {
+        name: String,
+        axes: Vec<RangesetAxis>,
+    },
+    /// `loadout NAME = [param = value, …]`: a named set of values for the params of the shape. An entry
+    /// has the form of a `rangeset`, and the checker refuses one with no value.
+    Loadout {
+        name: String,
+        entries: Vec<RangesetAxis>,
     },
     Import {
         path: String,
@@ -296,4 +372,141 @@ pub enum StmtKind {
         name: String,
         body: Vec<Stmt>,
     },
+}
+
+pub(crate) fn walk_expr<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+    out.push(expr);
+    match &expr.kind {
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => walk_expr(x, out),
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r) | ExprKind::Subscript(l, r) => {
+            walk_expr(l, out); walk_expr(r, out);
+        }
+        ExprKind::Call { head, pos, named } => {
+            walk_expr(head, out);
+            for value in pos { walk_expr(value, out); }
+            for (_, value) in named { walk_expr(value, out); }
+        }
+        ExprKind::Clause { head, arg, .. } => { walk_expr(head, out); walk_expr(arg, out); }
+        ExprKind::Vec(items) | ExprKind::List(items) => for value in items { walk_expr(value, out); },
+        ExprKind::Closure { body, .. } => {
+            for local in &body.locals { walk_stmt(local, out); }
+            walk_expr(&body.result, out);
+        }
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+    }
+}
+
+pub(crate) fn walk_domain<'a>(domain: &'a Domain, out: &mut Vec<&'a Expr>) {
+    match domain {
+        Domain::Range(value) => walk_expr(value, out),
+        Domain::Choice(values) => for value in values { walk_expr(value, out); },
+    }
+}
+
+pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
+    let opt = |value: &'a Option<Expr>, out: &mut Vec<&'a Expr>| if let Some(value) = value { walk_expr(value, out) };
+    match &stmt.kind {
+        StmtKind::Fn { body, defaults, .. } => {
+            defaults.iter().for_each(|(_, value)| walk_expr(value, out));
+            walk_expr(body, out);
+        }
+        StmtKind::Let { value, .. } | StmtKind::Where(value)
+        | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } | StmtKind::Emit(value) => walk_expr(value, out),
+        StmtKind::Param { domain, default, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(default, out); }
+        StmtKind::Break { subject, fracture } => { walk_expr(subject, out); walk_expr(fracture, out); }
+        StmtKind::Finish { subject, material, inside, .. } => { walk_expr(subject, out); opt(material, out); opt(inside, out); }
+        StmtKind::Relief { subject, depth, material, .. } => { walk_expr(subject, out); opt(depth, out); opt(material, out); }
+        StmtKind::Attach { subject, to, by, at, roll, .. } => { walk_expr(subject, out); opt(to, out); opt(by, out); opt(at, out); opt(roll, out); }
+        StmtKind::Joint { of, on, to, by, dof, .. } => {
+            walk_expr(of, out); opt(on, out); opt(to, out); opt(by, out);
+            if let Some(dof) = dof { match dof {
+                crate::ast::Dof::Coupled { expr, .. } => walk_expr(expr, out),
+                crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
+            }}
+        }
+        StmtKind::Sequence { .. } => {}
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => axes.iter().flat_map(RangesetAxis::exprs).for_each(|e| walk_expr(e, out)),
+        StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
+        StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
+        StmtKind::Import { .. } => {}
+    }
+}
+
+fn is_unit(op: &str) -> bool {
+    matches!(op, "°" | "◌")
+}
+
+/// The name of an option: its text. `None` when the expression has no short text.
+pub fn text_of(e: &Expr) -> Option<String> {
+    let wrapped = |x: &Expr| {
+        let t = text_of(x)?;
+        Some(if matches!(x.kind, ExprKind::Bin(..)) { format!("({t})") } else { t })
+    };
+    let list = |xs: &[Expr]| Some(xs.iter().map(text_of).collect::<Option<Vec<_>>>()?.join(", "));
+    Some(match &e.kind {
+        ExprKind::Name(n) => n.clone(),
+        ExprKind::Num(n) => n.clone(),
+        ExprKind::Str(s) => format!("\"{s}\""),
+        ExprKind::Field(b, m) => format!("{}.{m}", text_of(b)?),
+        ExprKind::Unary(op, x) if is_unit(op) => format!("{}{op}", wrapped(x)?),
+        ExprKind::Unary(op, x) if op == "neg" => format!("-{}", wrapped(x)?),
+        ExprKind::Unary(op, x) => format!("{op}{}", wrapped(x)?),
+        ExprKind::Bin(op, a, b) => format!("{} {op} {}", wrapped(a)?, wrapped(b)?),
+        ExprKind::Vec(xs) => format!("({})", list(xs)?),
+        ExprKind::List(xs) => format!("[{}]", list(xs)?),
+        ExprKind::Call { head, pos, named } => {
+            let mut xs = pos.iter().map(text_of).collect::<Option<Vec<_>>>()?;
+            for (k, v) in named {
+                xs.push(format!("{k}: {}", text_of(v)?));
+            }
+            format!("{}({})", text_of(head)?, xs.join(", "))
+        }
+        _ => return None,
+    })
+}
+
+/// The ENTRY-POINT shape of a program (`service.py::_pick_shape` /
+/// `render.py::main_shape`): the shape `want` names, else the shape named like
+/// the file stem, else the LAST shape declared.
+pub fn pick_shape<'a>(
+    program: &'a [Stmt],
+    path: &str,
+    want: Option<&str>,
+) -> Result<(&'a str, &'a [Stmt]), String> {
+    let shapes: Vec<(&str, &[Stmt])> = program
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    if shapes.is_empty() {
+        return Err("no shape in file".into());
+    }
+    if let Some(w) = want.filter(|w| !w.is_empty()) {
+        return shapes
+            .iter()
+            .find(|(n, _)| *n == w)
+            .copied()
+            .ok_or_else(|| format!("shape '{w}' not in file"));
+    }
+    let stem = Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string());
+    Ok(shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .copied()
+        .unwrap_or_else(|| *shapes.last().expect("a non-empty shape list")))
+}
+
+/// The names of the parts that a shape body declares.
+pub(crate) fn part_names(body: &[Stmt]) -> Vec<&str> {
+    body.iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
 }

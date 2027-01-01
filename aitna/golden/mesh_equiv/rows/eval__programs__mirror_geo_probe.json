@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:7dcffa2d9dadb80f8f9f2ff21e5fcf6905daa6fd15bab4210f3d0904c5c0ff4b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "7dcffa2d9dadb80f8f9f2ff21e5fcf6905daa6fd15bab4210f3d0904c5c0ff4b",
+  "rel": "aitna/eval/programs/mirror_geo_probe.aitna"
+}

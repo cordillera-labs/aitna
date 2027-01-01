@@ -24,6 +24,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from . import ast as A
+from . import exact
 from . import instancing
 from . import level
 from . import modules as _modules
@@ -404,6 +405,18 @@ def _origin(f: "_File", sd, name):
 
 
 # ------------------------------------------------------------ the files of a program
+def _formula_picks(sd, st, picks) -> bool:
+    """Does the formula of the joint `st` read a pick, also through the range of a param? Then
+    no one option gives the range of the joint (AF-433)."""
+    if not isinstance(st, A.JointStmt) or st.dof_expr is None:
+        return False
+    names = _reach(sd, st.dof_expr)
+    for s in sd.body:
+        if isinstance(s, A.ParamStmt) and s.name in names and isinstance(s.domain, A.Range):
+            names |= _reach(sd, s.domain)
+    return any(p.name in names for p in picks)
+
+
 class _File:
     def __init__(self, nodes, path=None):
         self.nodes, self.path = nodes, path
@@ -510,7 +523,11 @@ class _File:
         if picks:
             opts = _settled(picks, chosen, self.report)
             subst = _Subst(opts, self.report)
+            read = [_formula_picks(sd, st, picks) for st in stmts]
             stmts = [subst.go(st) for st in stmts]
+            for i in (i for i, r in enumerate(read) if r):
+                stmts[i] = copy.copy(stmts[i])
+                stmts[i].picked = True
             stmts += [A.LetStmt(e.line, e.col, name=use_name(n), expr=_Walk().go(e),
                                 end_line=e.end_line, end_col=e.end_col) for n, e in subst.kept.items()]
         if name is not None:
@@ -683,6 +700,9 @@ def member_text(name, member, has) -> str:
             f"{', '.join(f'`{x}`' for x in has)} (§10)")
 
 
+_FACES = ("faces", "caps")       # the selectors that take the solid as an argument
+
+
 def missing_ports(nodes, imports, sd, picked, roles):
     """`(message, node)` for each `inst.port` in a value of `sd` that `inst` does not have.
     `picked` are the names that hold a pick, and `roles` the sides and the edges that a
@@ -691,7 +711,7 @@ def missing_ports(nodes, imports, sd, picked, roles):
     f.nodes, f.imports = nodes, imports
     held = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.PartStmt))}
     out = []
-    painted = {}        # `let t = p.body`, a name for `finish t`: it has no other use
+    painted = {}        # a name for `finish t`, which has no other use: `let t = p.body`, or a face of it
 
     class Reads(_Walk):
         def leaf(self, n, bound):
@@ -714,25 +734,43 @@ def missing_ports(nodes, imports, sd, picked, roles):
     def entries(e):             # `let t = [p.lid, p.base]`, the list of a `finish`
         return e.items if isinstance(e, A.ListLit) else [e]
 
-    for st in sd.body:
-        for e in entries(st.expr) if isinstance(st, A.LetStmt) else ():
+    def faced(e):               # `planar(…) on p.body` and `faces(p.body, …)`: the finish reads `p.body`
+        for _ in range(16):
+            if isinstance(e, A.At):                 # a mark, `disc(r) on S @ (u, v)`
+                e = e.base
+            elif isinstance(e, A.Call) and e.clause_expr.get("on") is not None:
+                e = e.clause_expr["on"]
+            elif isinstance(e, A.Call) and e.head in _FACES and e.pos:
+                e = e.pos[0]
+            elif isinstance(e, A.FieldAcc) and isinstance(e.base, A.FieldAcc):
+                e = e.base                          # `p.inner.lid` reads `p.inner` first
+            else:
+                break
+        return e
+
+    names = {s.name: s.expr for s in sd.body if isinstance(s, (A.LetStmt, A.SurfaceStmt))}
+    for own, value in names.items():
+        for e in map(faced, entries(value)):
             if not (isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)):
                 continue
             name, member = e.base.id, e.name
             has = _ports(f, sd, held[name]) if name in held and name not in picked else None
             if has is not None and member not in has \
                     and member in (_ports(f, sd, held[name], kind=A.PartStmt) or ()):
-                painted.setdefault(st.name, (port_text(name, member, has), e))
+                painted.setdefault(own, (port_text(name, member, has), e))
     more = True
     while more:                 # `let u = t`, in any order
-        more = {n: painted[x.id] for n, e in held.items() if n not in painted
-                for x in entries(e) if isinstance(x, A.Name) and x.id in painted}
+        more = {n: painted[x.id] for n, e in names.items() if n not in painted
+                for x in map(faced, entries(e))
+                for x in [x.base if isinstance(x, A.FieldAcc) else x]       # `t.lid`
+                if isinstance(x, A.Name) and x.id in painted}
         painted.update(more)
     for st in sd.body:
-        if isinstance(st, A.LetStmt) and st.name in painted:
+        if isinstance(st, (A.LetStmt, A.SurfaceStmt)) and st.name in painted:
             continue
         for e in (st.to, seat(st.shape, st.by), st.at, st.roll) if isinstance(st, A.AttachStmt) \
                 else (st.to, seat(st.of, st.by), st.dof_expr) if isinstance(st, A.JointStmt) \
+                else (st.target,) if isinstance(st, A.ReliefStmt) \
                 else (st,) if isinstance(st, (A.LetStmt, A.PartStmt, A.AnchorStmt, A.SurfaceStmt,
                                               A.FnStmt)) else ():
             Reads().go(e)
@@ -874,6 +912,34 @@ def split_values(nodes, shape: Optional[str], values: Optional[dict]):
     return numbers, chosen
 
 
+def _named_number(nodes, base_dir, shape: Optional[str], k: str, v):
+    """The value of a param of numbers that a caller sets with a text: the name of an option
+    (`size: index in <small, large>`), or a rational number (`"1/10"`), which stays as it is
+    (Rust twin: `picks.rs::named_number`)."""
+    sd = next((n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape), None)
+    st = next((s for s in (sd.body if sd else ()) if isinstance(s, A.ParamStmt) and s.name == k), None)
+    if not isinstance(v, str) or st is None:
+        return v
+    options = st.domain.items if isinstance(st.domain, A.ChoiceSet) else []
+    e = next((e for e in options if _named(e) and text_of(e) == v), None)
+    if e is not None:
+        from . import exactnum
+        from .bpy import evaluator
+        try:
+            return exactnum.param_wire(evaluator.option_value(sd, e, nodes, base_dir))
+        except evaluator.EvalError as why:
+            raise PickError(f"param '{k}': the option `{v}`: {why}") from None
+    try:
+        exact.parse_rat(v)
+        return v
+    except (exact.ExactError, ValueError):
+        pass
+    names = [text_of(e) for e in options if _named(e)]
+    raise PickError(f"param '{k}' has no option `{v}`. Set it to a name: "
+                    f"{', '.join(f'`{n}`' for n in names)}" if names else
+                    f"param '{k}' takes a number, and `{v}` is none")
+
+
 def value_error(p: Pick, v) -> str:
     said = v if isinstance(v, str) else f"{v:g}" if isinstance(v, (int, float)) else "this value"
     return (f"param '{p.name}' picks a {p.kind}, and `{said}` is not one of its options. "
@@ -884,6 +950,7 @@ def prepare(nodes, base_dir=None, shape: Optional[str] = None, values: Optional[
     """`(program, numbers)`: the program that a build of `shape` with `values` reads, and the
     values that are not picks. A program with no pick comes back as it is."""
     numbers, chosen = split_values(nodes, shape, values)
+    numbers = {k: _named_number(nodes, base_dir, shape, k, v) for k, v in numbers.items()}
     cache = {}
     order = _graph(nodes, base_dir, cache)
     if order is None:

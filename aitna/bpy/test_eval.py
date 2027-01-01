@@ -11,10 +11,12 @@ import io
 import json
 import math
 from .. import fmath
+from .. import ir as IR
 from .. import picks
 from .. import test_order as _order
 from .. import vocab as _vocab
 import os
+import re
 
 from ..parser_postfreeze import parse
 from .. import ast as A
@@ -837,6 +839,25 @@ winged = shape {
     drv = E.assembly_drivers(sd, {}, program=nodes)
     ok("mirror-oblique-rig: one driver `wave` feeds both sides' DOFs",
        len(drv.get("wave", [])) == 2, str(drv.get("wave")))
+
+
+def test_layout_of_no_copies():
+    """A layout with `count: 0` makes no copy on a face: no mark and no part (AF-459). Rust twin:
+    `export_glb_cmd.rs::a_layout_of_no_copies_makes_nothing_on_a_face`."""
+    for layout in ("linear(count: 0, offset: 0.1)", "ring(count: 0, radius: 0.1)",
+                   "radial(count: 0)", "grid(0, 2)", "grid(2, 0)"):
+        nodes = parse("t = shape {\n  part a = cube(1)\n"
+                      "  surface s = planar(normal: (0, 0, 1)) on a\n"
+                      f"  surface z = {layout} on s of {{ quad(0.2, 0.2) }}\n"
+                      f"  part b = {layout} on s of {{ cube(0.1) }}\n"
+                      "  finish z with: material(roughness: 0.5)\n}")
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        before = len(E.EVAL_SKIPS)
+        parts = dict((p[0], p[1]) for p in E.eval_shape(sd, {}, program=nodes))
+        fins = IR.compile_ir(sd, {}, program=nodes).finishes
+        assert E.EVAL_SKIPS[before:] == [], (layout, E.EVAL_SKIPS[before:])
+        assert parts["b"].items == [], (layout, parts["b"])
+        assert fins[0].target[2]["decal"]["marks"] == [], (layout, fins[0].target)
 
 
 def test_chart_coord_nonfinite():
@@ -2146,7 +2167,7 @@ rig = shape {
 
     # The recommended route: `@ center` mints the pivot frame EXPLICITLY at the
     # joint site — no default, no EVAL_SKIPS row, a real pivot on the port.
-    widget_rig_ok = widget_rig.replace("to:(w.pad)", "to:(w.pad @ center)")
+    widget_rig_ok = widget_rig.replace("to:w.pad", "to:(w.pad @ center)")
     nodes_ok = parse(widget_rig_ok)
     rig_ok = next(n for n in nodes_ok if isinstance(n, A.ShapeDef) and n.name == "rig")
     before2 = len(E.EVAL_SKIPS)
@@ -2163,7 +2184,8 @@ rig = shape {
     src_inshape = """
 t = shape {
   part wall = box((-0.2, -0.2, -0.025), (0.2, 0.2, 0.025))
-  anchor pad = wall @ (0.2..0.4, 0.3..0.7)
+  surface face = planar(normal: (0, 0, 1)) on wall
+  anchor pad = face @ (0.2..0.4, 0.3..0.7)
   anchor hub = pad @ center
   joint swing = hinge wall to:hub -> a: angle in 0..6.28 rest: 0
   animate a loop
@@ -4965,6 +4987,23 @@ def test_charted_combinator_arg_shape_arity():
        [tuple(round(c, 6) for c in p) for p in got_range] == want_range,
        str(got_range))
 
+    # A length is a length on each face that has one: a step, and a range from the edge u = 0
+    # (AF-499). `quad(4, 1)` goes from x = -2, and the wall has the radius 2.
+    def row_of(host, call):
+        src = f"t = shape {{\n  let s: Surface = {host}\n  part row = {call} on s of {{ cube(0.02) }}\n}}"
+        return _stamped_centers(src, "row")
+
+    for call, want in [("linear(count: 3, gap: 1)", [-1, 0, 1]), ("linear(3, 1)", [-1, 0, 1]),
+                       ("linear(count: 3, gap: 1..3)", [-1, 0, 1]),
+                       ("linear(count: 3, offset: 0..2)", [-2, -1, 0]),
+                       ("grid(1, 3, 1)", [-1, 0, 1]),
+                       ("grid(rows: 1, cols: 3, gap: (0..2, 0))", [-2, -1, 0])]:
+        got = [round(p[0], 9) for p in row_of("quad(4, 1)", call)]
+        ok(f"charted {call}: each length is built", got == want, str(got))
+    wall = row_of("cylindrical on cyl(2, 6)", "linear(count: 4, gap: 0..3)")
+    arcs = [4 * math.asin(math.dist(a, b) / 4) for a, b in zip(wall, wall[1:])]
+    ok("charted linear: a range on a wall is an arc length", all(abs(a - 1) < 1e-9 for a in arcs), str(arcs))
+
     # `inset size:` — a non-literal 3-tuple raises; a 2-tuple is unchanged.
     def inset_raises(src):
         try:
@@ -5007,7 +5046,7 @@ def test_layout_overflow_lint():
 t = shape {
   part drum = cyl(0.5, 2)
   surface wall = cylindrical(axis: (0, 0, 1)) on drum
-  part studs = linear(count: 10, gap: (0.5, 0)) on wall of { cube(0.05) }
+  part studs = linear(count: 10, gap: 0.5) on wall of { cube(0.05) }
 }
 """
     ok("layout: a row wrapping a cylinder seam is silent (periodic u)",
@@ -5162,7 +5201,7 @@ def test_finish_of_a_part_of_a_part():
     painted each part of it (AF-427)."""
     src = ("t = shape {\n part p = cube(1)\n finish p.top.lid with: material(roughness: 1)\n"
            " finish p.top.front with: material(roughness: 1)\n}")
-    got = [_finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
+    got = [E._finish_target(s.target, set(), {}) for s in _shape(src).body if isinstance(s, A.FinishStmt)]
     ok("finish of a part of a part", got == [("subpart", "p", "top__lid"), ("side", "p__top", "front")], str(got))
 
 
@@ -5350,7 +5389,7 @@ tower = shape {
     ok("subshape-value: bare ref under move harvests helper parts",
        {"pod__body", "pod__dish"} <= names, str(sorted(names)))
     ok("subshape-value: bare ref preserves helper rig",
-       pmap.get("pod__tilt") is None and owner.get("pod__dish") == "pod__tilt",
+       pmap.get("pod::tilt") is None and owner.get("pod__dish") == "pod::tilt",
        str((pmap, owner)))
 
     # The parameterized call form should do the same and bind params at the call site.
@@ -5377,7 +5416,7 @@ tower = shape {
     ok("subshape-value: call form under move harvests helper parts",
        {"pod__body", "pod__dish"} <= names2, str(sorted(names2)))
     ok("subshape-value: call form preserves helper rig + owner",
-       jmap2.get("pod__bend", {}).get("dof_value") == 0.25 and owner2.get("pod__dish") == "pod__bend",
+       jmap2.get("pod::bend", {}).get("dof_value") == 0.25 and owner2.get("pod__dish") == "pod::bend",
        str((jmap2, owner2)))
 
 
@@ -5533,6 +5572,23 @@ def _loft_value(call):
     return E.Env(node, {}).eval(node.body[0].expr)
 
 
+def test_wall_axis():
+    """A wall selector with no `axis:` has the axis of its host (AF-483)."""
+    def axis(part, wall):
+        sd = _shape("a = shape {\n  part p = " + part + "\n  finish (" + wall + " on p) with: "
+                    "material(roughness: 0.4)\n}")
+        return E.eval_materials(sd, {})[0].target[2]["axis"]
+    for part, wall in (("cyl(1, 1) |> rotx(0.25◌) |> move((1, 2, 3))", "cylindrical"),
+                       ("cone(1, 1) |> bevel(0.1) |> rotx(0.25◌)", "conical"),
+                       ("disc(1) |> extrude(1) |> shell(0.1) |> rotx(0.25◌)", "cylindrical"),
+                       ("cube(3) ∖ (cyl(1, 4) |> rotx(0.25◌))", "cylindrical(facing: inward)")):
+        a = axis(part, wall)
+        ok(f"wall axis: {part}", abs(abs(a[1]) - 1) < 1e-12 and math.hypot(a[0], a[2]) < 1e-12, a)
+    ok("wall axis: a stated axis wins",
+       axis("cyl(1, 1) |> rotx(0.25◌)", "cylindrical(axis: (1, 0, 0))") == (1.0, 0.0, 0.0))
+    ok("wall axis: +Z with no turn", axis("cyl(1, 1)", "cylindrical") == (0.0, 0.0, 1.0))
+
+
 def test_loft_through():
     """`loft([a, b, c, …])` against closed forms (op-sem §3.4, "A loft through three or
     more sections"; the acceptance of step 3 of the smooth-loft plan)."""
@@ -5648,7 +5704,7 @@ def test_loft_through():
     cub = _loft_value(ribs[1]).pieces[1]
     quad = G.QuadBez((0.0, 0.0, 0.0), (1.0, 2.0, 0.0), (3.0, 0.0, 1.0))
     for pc in (cub, quad):
-        sub = L._sub_piece(pc, 0.2, 0.7)
+        sub = L._curve.sub_piece(pc, 0.2, 0.7)
         ok(f"loft through: a part of a {type(pc).__name__} is the same curve",
            all(_close(C.piece_point(sub, x), C.piece_point(pc, 0.2 + 0.5 * x), 1e-15)
                for x in (0.0, 0.3, 0.8, 1.0)))
@@ -5737,7 +5793,7 @@ def test_loft_sections():
     # corner has its arc on the other side
     tri, _ = sec("ngon(3, 1) |> round(0.1)")
     ok("loft sections: the setback is r·tan(turn / 2)",
-       abs(math.dist(C.piece_point(tri[0], 1.0), (1, 0, 0)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
+       abs(math.dist(C.piece_point(tri[0], 1.0)[:2], (-math.sqrt(0.75), -0.5)) - 0.1 * math.tan(math.pi / 3)) < 1e-14)
     ell = "polygon([(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)])"
     inner = [p for p in sec(ell + " |> round(0.2)")[0] if isinstance(p, G.Arc)
              and math.dist(p.center, (1.2, 1.2, 0)) < 1e-15]
@@ -6116,7 +6172,7 @@ def test_exact_curve():
        C.GL5_NODES[0] == -C.GL5_NODES[4] and C.GL5_NODES[1] == -C.GL5_NODES[3]
        and C.GL5_NODES[2] == 0.0, repr(C.GL5_NODES))
 
-    # --- the §E.6 gate --------------------------------------------------------
+    # --- the carried transform --------------------------------------------------------
     rot = G.Mat4.rot("z", 0.7)
     ok("exact: a rotation is a similarity of scale 1",
        abs(C.similarity_scale(rot) - 1.0) < 1e-15, repr(C.similarity_scale(rot)))
@@ -6129,12 +6185,20 @@ def test_exact_curve():
     nonu = G.Mat4.scale((1.0, 2.0, 1.0))
     ok("exact: a NON-uniform scale is not a similarity",
        C.similarity_scale(nonu) is None, repr(C.similarity_scale(nonu)))
-    ok("exact: §E.6 — a CURVED piece under a non-uniform scale refuses the "
-       "exact read (an ellipse has no piece kind)",
-       C.exact_read(([circ], nonu)) is None)
-    ok("exact: §E.6 — an all-LINE piece list passes under one (a line is closed "
-       "under every affine map)",
-       C.exact_read(([line], nonu)) is not None)
+    # AF-306: every kind is closed under an uneven scale
+    oval = C.PathRead.of(([G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, 2 * math.pi)], nonu))
+    ok("exact: a circle under an uneven scale has the length of the ellipse, 8·E(3/4)",
+       abs(oval.total - 9.688448220547675) < 1e-11, repr(oval.total))
+    ok("exact: `@ t` of that ellipse is on it, and its tangent too", all(
+        abs(p[0] ** 2 + p[1] ** 2 / 4 - 1) < 1e-12 and abs(d[0] * p[0] + d[1] * p[1] / 4) < 1e-12
+        for p, d in (oval.at(k / 16) for k in range(16))))
+    back = C.PathRead.of(([G.Cubic(*c) for c in _pm.catmull_pieces([(0, 0, 0), (1, 0, 0), (0, 0, 0)])], IDENT))
+    ok("exact: where a path turns back, the tangent is on the path",
+       back.at(0.5) == ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)), repr(back.at(0.5)))
+    cub = G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
+    ok("exact: a cubic under an uneven scale stays a cubic",
+       C.transform_pieces([cub], nonu) == [G.Cubic((0.0, 0.0, 0.0), (1.0, 0.0, 0.0),
+                                                   (0.0, 2.0, 0.0), (0.0, 0.0, 1.0), (1.0, 2.0, 1.0))])
     ok("exact: a value with NO pieces refuses the exact read",
        C.exact_read(([], IDENT)) is None and C.exact_read(None) is None)
     # …and the length under a uniform scale is exactly s times the local one
@@ -6260,6 +6324,61 @@ def test_closed_tube_mounts():
     seam = max(off(ch.sample(0.0, v)[1], n) for v, n in ((0.125, CH._mul(exact(0)[2], -1)),
                                                          (0.375, exact(0)[1])))
     ok("closed tube: the mount at the seam of a tilted loop", seam < 0.5, f"{seam} deg")
+
+
+def test_part_of_a_path():
+    """`path @ lo..hi` is a Path of its own (op-sem §3.7.1, "A part of a path"). The laws are in
+    `grammar_freeze/generative_laws.py`; this holds the pieces and the refusals."""
+    def value(expr, pre=""):
+        sd = _shape("t = shape { " + pre + "let p = " + expr + " }")
+        return E.Env(sd, {}).eval(sd.body[-1].expr)
+
+    def refused(expr):
+        try:
+            return f"{expr} gave {value(expr)}"
+        except E.EvalError as ex:
+            return str(ex)
+
+    p = value("polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)]) @ 0.25..0.5")
+    ok("part of a path: it ends at a corner, with no piece of no length",
+       p.pts == [(0.5, 0.0, 0.0), (1.0, 0.0, 0.0)], str(p.pts))
+    p = value("(circle(1) |> move((0, 0, 2))) @ 0.25..0.75")
+    ok("part of a path: an arc stays ONE exact arc, in the frame of the reader",
+       len(p.pieces) == 1 and isinstance(p.pieces[0], G.Arc) and p.pieces[0].center == (0.0, 0.0, 2.0),
+       str(p.pieces))
+    ok("part of a path: a part of a segment is a segment, so `axis(…)` reads it",
+       value("segment((0, 0, 0), (0, 0, 2)) @ 0.25..0.5") == ("segment", (0.0, 0.0, 0.5), (0.0, 0.0, 1.0)))
+    e = value("((∂ (planar(normal: (0, 0, 1)) on s) ∩ ∂ (planar(normal: (1, 0, 0)) on s)) @ 0.2..0.7) @ 0.2..0.4",
+              "let s = cube(1)\n")
+    ok("part of a path: a part of a part of an edge composes",
+       all(abs(a - b) < 1e-12 for a, b in zip(e.span, (0.3, 0.4))), str(e.span))
+    ok("part of a path: a range that goes down is E-ARG", refused("circle(1) @ 0.6..0.2").startswith("E-ARG"),
+       refused("circle(1) @ 0.6..0.2"))
+    tube = "sweep(disc(0.1)) along circle(1) @ 0.2..0.6"
+    ok("part of a path: a part of a tube is refused, with the repair",
+       "along (rail @" in refused(f"(({tube.split(' @')[0]}) @ 0.2..0.6)"), refused(tube))
+    rim = value("∂ (quad(1, 0.6) |> move((0, 0, 1)))")
+    ok("outline of a region: `∂` gives a closed Path in the frame of the region",
+       isinstance(rim, G.Path) and rim.pts[0] == rim.pts[-1] and len(rim.pieces) == 4 and rim.pts[0][2] == 1.0, str(rim))
+    ok("outline of a region: a hole has a second outline", "two outlines" in refused("∂ annulus(0.1, 0.3)"))
+
+
+def test_nested_layouts_stay_exact():
+    """Each pose writes the exact pivot of a joint in its smallest number field. Without that,
+    three turns of 2 degrees, 0.019 and 0.586 of a turn pass the limit of the degree, and the
+    joint lost its exact pivot in the reference only (seed 2026123112841)."""
+    src = """link = shape {
+  part bar = cube(0.1)
+  joint flex = hinge bar to:(axis(segment((0, 0, 0), (1, 0, 0)))) -> b: angle in -1..1 rest: 0
+}
+t = shape {
+  part a = ring(count: 1, radius: 0.5, start: 2°) of { ring(count: 2, radius: 0.5, start: 0.019◌) of { link() } |> rotz(0.586◌) }
+}"""
+    nodes = parse(src)
+    asset = IR.compile_ir(nodes[-1], {}, program=nodes, base_dir=None, source=None, source_root=None)
+    ok("a layout of a turned layout: each joint keeps its exact pivot and axis",
+       len(asset.joints) == 2 and all({"pivot", "axis"} <= set(j.x or {}) for j in asset.joints),
+       str([sorted(j.x or {}) for j in asset.joints]))
 
 
 def test_path_pieces():
@@ -6691,8 +6810,43 @@ def test_inside_of_a_finish_list():
         ("the inside of a material", "finish [a, b, (faces(c))] with: [skin, steel]",
          ["a with: skin", "b with: steel", "(faces(c)) with: skin"]),
     ]:
-        got, want = finishes(one), finishes("\n".join(f"finish {x}" for x in each))
+        # the two programs number their materials apart: compare the partition
+        got, want = (IR.canonical_material_ids(finishes(x))
+                     for x in (one, "\n".join(f"finish {x}" for x in each)))
         ok(f"finish list: {label} is one line for each entry", got == want, f"{got}\n{want}")
+
+
+def test_the_label_of_a_material():
+    # What the program calls a material (AF-454). The twin is `rust/aitna-cli/tests/appearance_cmd.rs`.
+    src = """import std "materials" as metal
+let red: Material = material(base_colour: (1, 0, 0))
+fn steel(r: Ratio): Material = material(metallic: 1, roughness: r)
+fn coat(): Material = { let base: Material = steel(0.2)
+  result base }
+t = shape {
+  let own: Material = material(roughness: 0.2)
+  let second: Material = red
+  let top_wood: Material = metal.oak
+  let tiles: Texture = pattern(noise, pitch: 0.1)
+  part row = linear(count: 12, offset: (0.2, 0, 0)) of { cube(0.1) }
+  part a = cube(0.1) |> move((0, 1, 0))
+  part b = cube(0.1) |> move((0, 2, 0))
+  part c = cube(0.1) |> move((0, 3, 0))
+  finish a with: material(roughness: 0.4) inside: material(density: 500)
+  finish b with: material(name: "Own", roughness: 0.5)
+  finish c with: tiles
+  finish row with: [metal.brushed_steel, metal.oak(trunk: metal.along_z), metal.brass, red, second, own, top_wood,
+    steel(0.3), coat(), material(roughness: 0.6)]
+}
+"""
+    nodes = picks.program(parse(src), ".")
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    got = E.label_materials(E.eval_materials(sd, {}, program=nodes), ["row"])
+    singles = [(f.target[1], f.material.label) for f in got if not f.cycle and f.target[1] != "row"]
+    ok("label: a material in place has the name of its part",
+       singles == [('a', 'a_inside'), ('a', 'a_finish'), ('b', None), ('c', 'tiles')], repr(singles))
+    row = [m.label for m in next(f for f in got if f.cycle and f.covers).cycle]
+    ok("label: the outermost `let` or `fn` that makes it", row == ['brushed_steel', 'oak', 'brass', 'red', 'red', 'own', 'top_wood', 'steel', 'coat', 'row_finish'], repr(row))
 
 
 def test_hash_rand():
@@ -6731,17 +6885,28 @@ def test_scatter_dist():
 
 
 def test_fuzz_audits():
-    # The fuzzer is a permanent guard, not just a manual tool: (1) every op the checker
-    # accepts must appear in a VALID generated program (no generator↔checker drift — how
-    # the `shell` realizer hole hid); (2) every deliberately-defective program must be
+    # The fuzzer is a permanent guard, not just a manual tool: (1) every word, option, clause
+    # and named choice of the language must appear in a VALID generated program, or in
+    # `fuzz_coverage.EXCLUDED` with its reason; (2) every deliberately-defective program must be
     # REJECTED (checker soundness — how the `box 0.5 0.4` scalar-corner gap hid). Small
     # seed counts keep it fast; both are pure-Python.
     from .. import fuzz as _fz
-    # 1100 seeds: the ~45% structured route dilutes the flat op-ladder and rare-in-valid
-    # ops (weld; faces/travel/connect branches) need the larger sample the tool defaults
-    # toward — reliable across runs at ~2.5s.
-    seen, missing = _fz.coverage(1100)
-    ok("fuzz: no generator↔checker op drift", not missing, f"missing {sorted(missing)}")
+    seen, faults = _fz.coverage()
+    ok("fuzz: the programs use the whole language", not faults, "; ".join(faults))
+    from .. import fuzz_coverage as _fc
+    # a new word of each kind must make the audit red
+    row = _fc.vocab.SIGNATURES["cube"]
+    _fc.vocab.SIGNATURES["cube"] = row._replace(options=("sparkle",))
+    words, _fc.parser_words = _fc.parser_words, lambda: words() | {"twirl"}
+    try:
+        _, faults = _fc.audit(["a = shape {\n  part p = cube(1)\n}"])
+    finally:
+        _fc.vocab.SIGNATURES["cube"], _fc.parser_words = row, words
+    ok("fuzz: a new option and a new statement word are faults until a program has them",
+       {"no program uses `cube(sparkle:)`", "no program uses `twirl`"} <= set(faults), str(faults[:3]))
+    _, faults = _fc.audit(["a = shape {\n  part p = bounds(cube(1))\n}"])
+    ok("fuzz: an exclusion of a word that a program uses is a fault",
+       "`EXCLUDED` has `bounds`, and a program uses it" in faults, str(faults[-3:]))
     _, holes = _fz.soundness(200)
     ok("fuzz: checker rejects every deliberate defect (soundness)",
        not holes, f"{len(holes)} accepted: {[h[1] for h in holes[:3]]}")
@@ -7147,6 +7312,55 @@ saddle = shape {
     ok("the stamping family insets each copy against its own contact",
        abs(math.sqrt(px * px + py * py) - (0.52 - sag_u)) < 1e-12,
        f"radius={math.sqrt(px * px + py * py)!r}")
+
+
+def test_seat_tangent_repairs():
+    """The repair that `I-SEAT-TANGENT` writes for the `to:` side (AF-480), put into the program:
+    the advice goes, and the part sinks by the seat inset. `tests/seat_tangent.rs` is the twin."""
+    sole = "(planar(normal: (0, 0, -1)) on bar)"
+    wall = "(cylindrical(axis: (0, 0, 1)) on hub)"
+    pod = "pod = shape {\n  part b = cube((0.05, 0.06, 0.1))\n  anchor foot = %s\n}\n"
+    mast = "mast = shape {\n  part post = cyl(0.1, 0.4)\n  anchor side = (cylindrical(axis: (0, 0, 1)) on post) @ (0.5, 0.3)\n}\n"
+    face = "planar(normal: (0, 0, -1)) on b"
+    box = "cube((0.05, 0.06, 0.1))"
+    for name, head, hub, bar, let, to, by in (
+            ("a cylinder", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ (0.5, 0.3))", sole),
+            ("`@ center`", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ center)", sole),
+            ("a cone", "", "cone(0.1, 0.05, 0.4)", box, "", "((conical on hub) @ (0.5, 0.3))", sole),
+            ("a sphere", "", "sphere(0.1)", box, "", "((spherical on hub) @ (0.5, 0.3))", sole),
+            ("a `let`", "", "cyl(0.1, 0.4)", box, f"let seat: Frame = {wall} @ (0.5, 0.3)", "seat", sole),
+            ("a `revolve`", "", "cyl(0.1, 0.4)", box,
+             "let skin: Surface = polyline([(0.12, 0, 0), (0.11, 0, 0.2), (0.05, 0, 0.4)]) |> revolve(tau)",
+             "(skin @ (0.5, 0.45))", sole),
+            ("a port in `to:`", mast, "mast()", box, "", "hub.side", sole),
+            ("both sides", "", "cyl(0.1, 0.4)", box, "", f"({wall} @ (0.5, 0.3))", f"({sole} @ center)"),
+            ("both sides, a port", pod % f"({face}) @ center", "cyl(0.1, 0.4)", "pod()", "",
+             f"({wall} @ (0.5, 0.3))", "foot")):
+        src = (f"{head}asm = shape {{\n  part hub = {hub}\n  part bar = {bar}\n  {let}\n"
+               f"  attach bar to: {to} by: {by}\n}}\n")
+
+        def look(src):
+            said = [d.msg for d in check_text(src).diagnostics if d.code == "I-SEAT-TANGENT"]
+            prog = parse(src)
+            sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "asm")
+            g = next(v for k, v in dict(E.eval_shape(sd, {}, program=prog)).items() if k.startswith("bar"))
+            while isinstance(g, G.Group):
+                g = g.items[0]
+            return said, (g.mat.m[3], g.mat.m[7], g.mat.m[11])
+
+        said, before = look(src)
+        fixed = src
+        for new in re.findall(r"`((?:to|by|anchor) ?[^`]*)`", said[0].split("write ", 1)[1]) if said else ():
+            old = (rf"(?m)^  {new.split(' = ')[0]} = .*$" if new.startswith("anchor")
+                   else r"to: .*(?= by:)" if new.startswith("to:") else r"by: .*$")
+            fixed = re.sub(old, "  " + new if new.startswith("anchor") else new, fixed, count=1, flags=re.M)
+        after_said, after = look(fixed)
+        depth = math.dist(before, after)
+        ok(f"the repair of I-SEAT-TANGENT works on {name}",
+           len(said) == 1 and not after_said and depth > 1e-4, f"{said} {after_said} {depth}\n{fixed}")
+        if name in ("a cylinder", "both sides, a port"):
+            want = 0.1 - math.sqrt(0.1 * 0.1 - 0.025 * 0.025)
+            ok(f"the depth of {name} is the sagitta", abs(depth - want) < 1e-15, f"{depth} {want}")
 
 
 def test_seat_inset_tier2():
@@ -7856,6 +8070,45 @@ def test_clip_past_a_domain():
     ok("a param with no `in` takes any value", got == {"one::j": 7.0}, str(got))
 
 
+def test_clip_shows():
+    # A player runs one clip at a time, with the `loop` lines outside the clips under it.
+    from aitna import clips as CL, rigmath as RM
+    turn = {"kind": "angle", "domain": (0, 6), "period": 3.0, "mode": "pingpong", "clip": None}
+    out = {"kind": "ratio", "domain": (0, 1), "period": 2.0, "mode": "once", "clip": ("point",)}
+    nod = {"kind": "ratio", "domain": (0, 1), "period": 0.5, "mode": "loop", "clip": ("point",)}
+    grab = {"kind": "ratio", "domain": (0, 1), "period": None, "mode": "once", "clip": ("tool", "grab")}
+    chans = [(n, dict(m)) for n, m in (("turn", turn), ("out", out), ("nod", nod), ("jaw", grab))]
+    got = [(n, once, sorted(line[0] for line in lines)) for n, once, lines in CL.shows(chans)]
+    ok("one show for each clip", got == [("point", True, ["nod", "out", "turn"]),
+                                         ("tool__grab", True, ["jaw", "turn"])], str(got))
+    sets = {s[0]: s[3:] for s in CL.clip_sets(chans)}
+    ok("the longest `once` line ends the clip", sets["point"] == (2.0, True), str(sets))
+    ok("a `once` line with no period has the default one", sets["tool__grab"] == (1.6, True), str(sets))
+    lines = {line[0]: line[2] for line in CL.shows(chans)[0][2]}
+    # the loop of 3 s is longer than the clip of 2 s, so the clip holds its end from 2/3 on
+    ok("a clip that plays one time holds its end", lines["out"](2 / 3) == lines["out"](1.0) == 1, str(lines))
+    ok("a picture plays the first clip", [c[0] for c in CL.view(chans)] == ["out", "nod", "turn"],
+       str(CL.view(chans)))
+    ok("two clips of one name in the file", "tool__grab" in str(CL.one_clip_for_each_name(
+        [("tool", "grab"), ("tool__grab",)])), "no refusal")
+    door = {"name": "door", "mode": "once", "domain": (0.0, 1.0), "period": 1.0}
+    leg = {"name": "leg", "mode": "once", "domain": (90.0, 0.0), "period": None}
+    wheel = {"name": "wheel", "mode": "loop", "domain": (0.0, 4.0), "period": 0.8}
+    rows = {m["name"]: m for m in CL.lower_sequence("extend", [("open", [door]), (None, [leg, wheel])])}
+    at = lambda n, t: round(RM.sweep_value(rows[n], t / 2.6), 6)                               # noqa: E731
+    ok("a sequence is as long as its steps", rows["leg"]["period"] == 2.6, str(rows["leg"]))
+    ok("a joint starts at its first value and holds its end",
+       ([at("leg", t) for t in (0, 1, 1.8, 2.6)], [at("door", t) for t in (0, 0.5, 1, 2.6)])
+       == ([90, 90, 45, 0], [0, 0.5, 1, 1]), str(rows))
+    ok("a cycle that ends with its step holds its end", [at("wheel", t) for t in (1, 1.4, 1.8, 2.6)] == [0, 2, 0, 4],
+       str([at("wheel", t) for t in (1, 1.4, 1.8, 2.6)]))
+    homes = [("gripper.close", ("left", "grab")), ("gripper.close", ("left", "drop"))]
+    ok("one instance has two clips of a param", CL.one_home_for_each_clock(homes) is None, "a refusal")
+    ok("two instances share the motion of a param", "`gripper(close: q)`" in str(
+        CL.one_home_for_each_clock(homes + [("gripper.close", ("right", "grab"))])), "no refusal")
+    ok("the copies share a clip", CL.one_clip_for_each_name([("tool", "grab")] * 2) is None, "a refusal")
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -7945,6 +8198,79 @@ wagon = shape {
   attach tool to:(planar(normal: (0, 0, 1)) on arm) at:(0.5, 0.5)
 }
 """
+
+
+def test_mark_on_copies():
+    """AF-458. A mark on a part of a copy is the mark that the shape of the copy could write,
+    with the pose of the copy. The Rust twin is
+    `finish.rs::a_mark_on_a_copy_is_the_mark_inside_of_its_shape`."""
+    from .. import ir as IR
+
+    def marks(on):
+        return (f"  finish (disc(0.1) on (planar(normal: (0, 1, 0)) on {on}body) @ (0.2, 0.7)) with: r\n"
+                f"  finish (quad(0.2, 0.1) on (cylindrical(axis: (0, 0, 1)) on {on}tip) @ (0.3, 0.5)) with: r\n"
+                f"  finish (grid(rows: 2, cols: 2) on (planar(normal: (0, 0, 1)) on {on}cart) of {{ disc(0.1) }}) with: r\n")
+
+    def decals(inside, outside):
+        prog = parse(f"""let r = material(base_colour: (1, 0, 0), alpha: pattern(noise, pitch: 0.1))
+unit = shape {{
+  param k: ratio in 0..1 = 0.3
+  let route: Path = polyline([(0, 0, 0), (3, 0, 0), (3, 3, 0)])
+  part body = cube((1, 2, 3)) |> rotz(10°)
+  part tip = cyl(0.5, 1) |> move((0, 0, 2))
+  part cart = cube(1) |> move((0, 0, 5))
+  joint go = travel cart to: route -> k
+{inside}}}
+mid = shape {{ part low = linear(count: 2, offset: (4, 0, 0)) of {{ unit() }} }}
+p = shape {{
+  part one = unit() |> scale(2) |> rotz(40°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> move((9, 0, 0)) }}
+  part deep = mid() |> rotx(30°) |> move((0, 30, 0))
+{outside}}}
+""")
+        out = {}
+        for f in IR.compile_ir(prog[-1], {}, program=prog).finishes:
+            _, owner, sel = f.target
+            rows = [m[k] for m in (sel.get("decal") or {}).get("marks", ())
+                    for k in ("o", "n", "tu", "tv", "hw", "hh")]
+            out[owner.replace("::", "__"), sel["kind"]] = [
+                x for v in rows for x in (v if isinstance(v, (tuple, list)) else (v,))]
+        return out
+    want = decals(marks(""), "")
+    got = decals("", "".join(map(marks, ("one.", "pair.", "deep.low."))))
+    ok("a mark on a copy: three marks on each of five units",
+       len(got) == 15 and all(got.values()), str(list(got)))
+    ok("a mark on a copy is the mark inside of its shape",
+       got.keys() == want.keys() and all(
+           len(got[k]) == len(want[k]) and max(abs(a - b) for a, b in zip(got[k], want[k])) < 1e-9
+           for k in want), str(set(got) ^ set(want)))
+
+
+def test_mark_on_a_turned_part_of_a_copy():
+    """AF-458 with AF-463. The ramp is turned in its own shape until its long side is level, so the
+    face is at √½ and not at the √2 of the turned box. No pose below moves the origin, so each mark
+    has that distance. The Rust twin is `finish.rs::a_mark_on_a_turned_part_of_a_copy_lies_on_its_face`."""
+    from .. import ir as IR
+    on = "".join(f"  finish (quad(0.2, 0.1) on (planar(normal: (0, 1, 0)) on {k}.ramp)) with: r\n"
+                 for k in ("one", "pair", "ring"))
+    prog = parse(f"""let r = material(base_colour: (1, 0, 0))
+unit = shape {{
+  part ramp = (polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotz(45°)) ∩ cube(4)
+  part foot = cube((1, 1, 0.1)) |> move((0, 0, -1))
+}}
+p = shape {{
+  part one = unit() |> rotz(40°) |> rotx(20°)
+  part pair = mirror(normal: (1, 0, 0)) of {{ unit() |> rotz(20°) |> rotx(50°) }}
+  part ring = radial(count: 3, radius: 0) of {{ unit() |> rotx(50°) }}
+{on}}}
+""")
+    marks = [(f.target[1], m) for f in IR.compile_ir(prog[-1], {}, program=prog).finishes
+             for m in f.target[2]["decal"]["marks"]]
+    far = {k: sum(a * b for a, b in zip(m["o"], m["n"])) for k, m in marks}
+    ok("a mark on a turned part: one instance, two copies of a mirror and three of a ring",
+       len(marks) == 6 and len({tuple(round(x, 9) for x in m["n"]) for _, m in marks}) == 6, str(list(far)))
+    ok("a mark on a turned part of a copy lies on the face",
+       all(abs(d - 0.5 ** 0.5) < 1e-9 for d in far.values()), str(far))
 
 
 def test_travel_instance_pose():
@@ -8053,10 +8379,116 @@ def test_travel_instance_pose():
        str(bad))
 
 
+def test_grain_table():
+    """`grain_across_cases.json` holds the two kernels to one table of `W-GRAIN-ACROSS`."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../../rust/aitna-core/tests/grain_across_cases.json")) as fh:
+        table = json.load(fh)
+    for c in table["cases"]:
+        pos, tris = [], []
+        for size, turn, at in c["boxes"]:
+            n, s, k = len(pos), math.sin(math.radians(turn)), math.cos(math.radians(turn))
+            for i in range(8):
+                x, y, z = (size[a] / 2 if i >> a & 1 else -size[a] / 2 for a in range(3))
+                pos.append((k * x - s * y + at[0], s * x + k * y + at[1], z + at[2]))
+            tris += [tuple(n + v for v in t) for t in table["box"]]
+        tex = [tuple(pos[i] for i in t) for t in tris]
+        wood = {c["part"]: (tuple(c["origin"]), tuple(c["trunk"]), c["label"])}
+        rows = grain.advisories([(c["part"], grain.measure(pos, tris, tex, c["trunk"]))], wood, c["src"])
+        ok(f"grain: {c['name']}", [r["msg"] for r in rows] == ([c["says"]] if c["says"] else []), str(rows))
+
+
+def test_grain_trunks():
+    """`grain.TRUNKS` and `grain.WOODS` are those of the library of materials."""
+    from .. import grain
+    with open(os.path.join(os.path.dirname(__file__), "../std/materials.aitna")) as fh:
+        lib = fh.read()
+    num = lambda text: tuple(float(x) for x in text.split(","))
+    for k, (origin, normal) in grain.TRUNKS.items():
+        m = re.search(rf"let along_{k}: Frame = frame\(origin: \((.*?)\), normal: \((.*?)\)\)", lib)
+        ok(f"grain: the trunk along_{k}", bool(m) and (num(m[1]), num(m[2])) == (origin, normal), str(m))
+    woods = tuple(re.findall(r"^fn (\w+)\(trunk: Frame = along_x\)", lib, re.M))
+    ok("grain: the woods of the library", woods == grain.WOODS, str(woods))
+
+
+def test_gearbox_loop_closes():
+    """Each choice of the planetary gearbox ends its loop with each roller in the place of a roller, and the
+    rollers run within 2 % of the speed of a roller that does not slip (AF-489)."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "gallery", "planetary_gearbox.aitna")
+    with open(path, encoding="utf-8") as f:
+        program = parse(f.read())
+    sd = next(s for s in program if getattr(s, "name", "") == "planetary_gearbox")
+    place = math.tau / 17
+    for planets in (3, 4, 5, 6, 7):
+        for teeth in (13, 17, 21, 25, 29):
+            first, last = (E.dof_values(sd, {"planets": planets, "teeth": teeth, "clock": c}, program=program)
+                           for c in (0.0, math.tau))
+            gap = slip = 0.0
+            for i in range(planets):
+                wheel, cage = (last[n] - first[n] for n in (f"train::{i}__mesh", f"train::{i}__cage"))
+                turn = (wheel + cage) / place
+                gap = max(gap, abs(turn - round(turn)))
+                slip = max(slip, abs((wheel + cage) / wheel / 0.585 - 1))
+            ok(f"gearbox {planets} x {teeth}: the rollers close the loop", gap < 1e-9 and slip < 0.02, f"{gap} {slip}")
+
+
+def test_mark_of_an_empty_shape():
+    """∅ has no sort: `∅ ∪ x = x`, and a mark or a layout of ∅ has no copy (AF-474)."""
+    head = "fn some(n: Scalar): Surface = weld(map(count: floor(n)) of { i: index -> disc(0.3) })\n"
+
+    def marks(mark):
+        nodes = parse(head + "a = shape {\n  part p = box((0, 0, 0), (1, 6, 2))\n"
+                      "  surface s = planar(normal: (1, 0, 0)) on p\n"
+                      f"  surface m = {mark}\n  finish m with: material(base_colour: (1, 0, 0))\n}}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        return [len(f.target[2]["decal"]["marks"]) for f in ir.finishes]
+    lay = "linear(count: 3, offset: 0.4) on s of { i: index -> %s }"
+    for want, mark in (
+            (1, "(some(0) ∪ disc(0.2)) on s @ center"), (1, "(disc(0.2) ∪ some(0)) on s @ center"),
+            (1, "weld(disc(0.2), some(0)) on s @ center"), (0, "some(0) on s @ center"),
+            (3, lay % "some(0) ∪ disc(0.2)"), (2, lay % "some(i)"), (0, lay % "some(0)")):
+        got = marks(mark)
+        ok(f"{want} marks of `{mark}`", got == [want], str(got))
+    try:
+        got = marks(lay % "box((0, 0, 0), (1, 1, 1))")
+    except E.EvalError as ex:
+        got = str(ex)
+    ok("a finish of a layout of solids is an error", "E-SORT" in str(got), str(got))
+
+
+def test_bounds_of_a_turned_part():
+    """`planar(normal: N) on s` lies on the shape that is turned, and not on its turned box
+    (AF-463). The Rust twin is `tests/marks_on_a_face.rs`."""
+    for solid, want in (
+            ("cyl(0.2, 1) |> rotx(0.3)", 0.2 * math.sin(0.3) + 0.5 * math.cos(0.3)),
+            ("sphere(0.4) |> rotx(0.3)", 0.4),
+            ("polygon([(0, 0), (1, 0), (0, 1)]) |> extrude(0.5) |> rotx(0.7)",
+             math.sin(0.7) + 0.5 * math.cos(0.7)),
+            ("fill(polyline([(0.1, 0, 0), (0.3, 0, 0.2), (0.1, 0, 0.8), (0.1, 0, 0)])) |> revolve |> roty(0.2)",
+             0.1 * math.sin(0.2) + 0.8 * math.cos(0.2))):
+        nodes = parse(f"a = shape {{\n  part p = ({solid}) ∪ cube(0.01)\n"
+                      "  part q = cube(0.1) |> move(planar(normal: (0, 0, 1)) on p @ center)\n}")
+        ir = IR.compile_ir(nodes[-1], {}, program=nodes)
+        got = ir.parts[1].geo.mat.m[11]
+        ok(f"the top of `{solid}`", abs(got - want) < 1e-9, f"{got} for {want}")
+
+
+def test_annulus_inside_out():
+    """`inner > outer` that the build calculates is E-ARG, and a closed ring is not (AF-494)."""
+    for w, bad in (("0.1", True), ("0.2", False), ("0.3", False)):
+        nodes = parse(f"a = shape {{ param w: length in 0..1 = {w}\n part r = annulus(0.2, w) |> extrude(1) }}")
+        got = IR.compile_ir(nodes[-1], {}, program=nodes).skips
+        ok(f"annulus(0.2, {w})", any("E-ARG" in s for s in got) == bad, str(got))
+
+
 CASES = (
+    test_annulus_inside_out,
+    test_mark_of_an_empty_shape,
+    test_bounds_of_a_turned_part,
     test_parser,
     test_stamp_by_port,
     test_seat_inset,
+    test_seat_tangent_repairs,
     test_seat_inset_tier2,
     test_seat_approx_lint,
     test_surface_port_across_instance,
@@ -8140,12 +8572,15 @@ CASES = (
     test_shape_wrapper_rig_resolution,
     test_path_constructors,
     test_loft_correspondence,
+    test_wall_axis,
     test_loft_through,
     test_loft_sections,
     test_hull,
     test_fill,
     test_region_round,
     test_closed_tube_mounts,
+    test_part_of_a_path,
+    test_nested_layouts_stay_exact,
     test_path_pieces,
     test_exact_curve,
     test_sector_rim,
@@ -8172,22 +8607,38 @@ CASES = (
     test_mirror_oblique_householder,
     test_mirror_at,
     test_mirror_oblique_rig,
+    test_layout_of_no_copies,
     test_chart_coord_nonfinite,
     test_copy_limit,
     test_nested_limit,
     test_instance_defaults,
     test_travel_instance_pose,
+    test_mark_on_copies,
+    test_mark_on_a_turned_part_of_a_copy,
     test_param_domain,
     test_clip_past_a_domain,
+    test_clip_shows,
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,
     test_mix_head,
     test_ring_ops,
+    test_joint_target_region_refused,
+    test_finish_of_a_part_of_a_part,
+    test_a_function_with_no_value_stops,
+    test_subshape_value_forms,
+    test_inside_of_a_finish_list,
+    test_the_label_of_a_material,
+    test_grain_table,
+    test_grain_trunks,
+    test_gearbox_loop_closes,
 )
 
 
 def main():
+    # a test that is not in CASES never runs, and nothing said so (RESEARCH)
+    lost = {n for n, f in globals().items() if n.startswith("test_") and callable(f)} - {c.__name__ for c in CASES}
+    ok("CASES has each test of this file", not lost, str(sorted(lost)))
     for case in _order.cases(CASES, "test_eval CASES"):
         case()
     for f in FAIL:

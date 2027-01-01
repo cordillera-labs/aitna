@@ -376,7 +376,18 @@ class Parser:
         while not self.at_sym("}"):
             if self.peek().kind == "EOF":
                 raise ParseError("unterminated shape body", t.line, t.col)
-            body.append(self.parse_shape_stmt())
+            if self._at_clip():
+                body += self.parse_clip()
+            elif self.at_word("sequence") and self.peek(1).kind == "IDENT":
+                body += self.parse_sequence()
+            elif self.at_word("rangeset", "loadout") and self.peek(1).kind == "IDENT":
+                body.append(self.parse_rangeset())
+            elif self.at_word(*vocab.RANGESET_WORDS, *vocab.LOADOUT_WORDS) and self.peek(1).kind == "IDENT" \
+                    and [self.peek(k).val for k in (2, 3)] == ["=", "["]:
+                poses = self.at_word(*vocab.RANGESET_WORDS)
+                raise ParseError(vocab.RANGESET_SYNTAX if poses else vocab.LOADOUT_SYNTAX, self.peek().line, self.peek().col)
+            else:
+                body.append(self.parse_shape_stmt())
             self._end_stmt()
         self.expect_sym("}")
         body = self._desugar_spins(body)
@@ -445,6 +456,120 @@ class Parser:
             raise ParseError(vocab.BREAK_SYNTAX, t.line, t.col)
         raise ParseError(f"unexpected '{t.val or t.kind}' in shape body", t.line, t.col)
 
+    def _at_clip(self) -> bool:
+        """`clip` is no reserved word: it starts a statement only before a name or a `{`."""
+        return self.at_word("clip") and (self.peek(1).kind == "IDENT" or
+                                         self.peek(1).kind == "SYM" and self.peek(1).val == "{")
+
+    def parse_clip(self) -> List[A.Node]:
+        """`clip NAME = { animate … }`: the `animate` lines, each with the name of the clip. The
+        body of a shape stays flat, so each reader of its `animate` lines sees them."""
+        t = self.next()  # clip
+        bad = ParseError(vocab.CLIP_SYNTAX, t.line, t.col)
+        if self.peek().kind != "IDENT":
+            raise bad
+        name = self.next().val
+        if not self.at_sym("="):
+            raise bad
+        self.next()
+        return self._clip_lines(name, t, bad)
+
+    def parse_sequence(self) -> List[A.Node]:
+        """`sequence NAME = [clip, { animate … }]`: the lines of the steps with no name, and the statement."""
+        t = self.next()  # sequence
+        bad = ParseError(vocab.SEQUENCE_SYNTAX, t.line, t.col)
+        out, st = [], A.SequenceStmt(t.line, t.col, name=self.next().val)
+        for sym in "=[":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if self.at_sym("{"):
+                name = vocab.step_name(len(st.steps) + 1, st.name)
+                out += self._clip_lines(name, at, bad)
+            elif at.kind == "IDENT":
+                name = self.next().val
+            else:
+                raise bad
+            st.steps.append(name)
+            st.steps_at.append((at.line, at.col))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not st.steps:
+            raise bad
+        return [*out, self._finish(st)]
+
+    def _clip_lines(self, name, t, bad) -> List[A.Node]:
+        """`{ animate … }`: the lines of the clip `name`, which starts at the token `t`."""
+        if not self.at_sym("{"):
+            raise bad
+        self.next()
+        out = []
+        self._skip_newlines()
+        while not self.at_sym("}"):
+            if not self.at_word("animate"):
+                raise bad
+            st = self.parse_animate()
+            st.clip, st.clip_at = name, (t.line, t.col)
+            out.append(st)
+            self._end_stmt()
+        self.expect_sym("}")
+        if not out:
+            raise bad
+        return out
+
+    def parse_axis_name(self) -> str:
+        """`lift`, or `left.shoulder`: a joint of the shape in the part `left`."""
+        name = self.expect_kind("IDENT").val
+        while self.at_sym(".") and self.peek(1).kind == "IDENT":
+            self.next()
+            name += "." + self.next().val
+        return name
+
+    def parse_rangeset(self) -> A.Node:
+        """`rangeset NAME = [axis, axis over lo..hi, axis = value]`, and `loadout NAME = [param = value]`, which
+        has the same form. The checker refuses the other entries of a loadout."""
+        t = self.next()  # rangeset | loadout
+        loadout = t.val == "loadout"
+        bad = ParseError(vocab.LOADOUT_SYNTAX if loadout else vocab.RANGESET_SYNTAX, t.line, t.col)
+        st = (A.LoadoutStmt if loadout else A.RangesetStmt)(t.line, t.col, name=self.next().val)
+        entries, entry = (st.entries, A.LoadoutEntry) if loadout else (st.axes, A.RangesetAxis)
+        for sym in "=[":
+            if not self.at_sym(sym):
+                raise bad
+            self.next()
+        while not self.at_sym("]"):
+            at = self.peek()
+            if at.kind != "IDENT":
+                raise bad
+            axis = entry(at.line, at.col, name=self.parse_axis_name())
+            if self.at_word("over"):
+                self.next()
+                axis.over = self.parse_range()
+            elif self.at_sym("="):
+                self.next()
+                axis.value = self.parse_expr()
+            entries.append(self._finish(axis))
+            if self.at_sym(","):
+                self.next()
+            elif not self.at_sym("]"):
+                raise bad
+        self.next()
+        if not entries:
+            raise bad
+        return self._finish(st)
+
+    def kind_name(self) -> str:
+        kt = self.peek()
+        if kt.kind not in ("IDENT", "SORT"):
+            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
+                             kt.line, kt.col)
+        return vocab.kind_name(self.next().val)
+
     def parse_param(self) -> A.Node:
         t = self.next()  # param
         nm = self.name_colon()
@@ -454,11 +579,7 @@ class Parser:
         # 2026-08-17 and refused the capitalized spelling the spec blesses, while
         # the PEG and the Rust parser accepted it (AUTHORING_ISSUES AF-28). No
         # corpus asset writes the form, so `same_source_equiv` never saw it.
-        kt = self.peek()
-        if kt.kind not in ("IDENT", "SORT"):
-            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
-                             kt.line, kt.col)
-        kind = self.next().val
+        kind = self.kind_name()
         # `in <domain>` is optional: an omitted domain means the full math domain
         # for the kind (brief §12 / cheatsheet) — e.g. a continuously-spinning
         # `param spin: angle = 0`. Membership/W-RANGE checks simply don't fire.
@@ -475,7 +596,7 @@ class Parser:
     def parse_animate(self) -> A.Node:
         # animate <name> [over] [<range>] [loop|pingpong|once]
         t = self.next()  # animate
-        nm = self.expect_kind("IDENT").val
+        nm = self.parse_axis_name()
         saw_over = self.at_word("over")
         if saw_over:
             self.next()
@@ -727,7 +848,7 @@ class Parser:
             named = nt.kind == "KEYARG" or self.peek(1).val == ":"
             if nt.kind == "KEYARG":            # `name:` glued -> param form
                 dof_name = self.next().val
-                dof_kind = self.expect_kind("IDENT").val
+                dof_kind = self.kind_name()
                 if self.at_word("in"):
                     self.next(); dof_domain = self.parse_domain()
                 if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default
@@ -736,7 +857,7 @@ class Parser:
                 dof_name = self.expect_kind("IDENT").val
                 if self.at_sym(":"):           # param form: name : kind in domain rest: default
                     self.next()
-                    dof_kind = self.expect_kind("IDENT").val
+                    dof_kind = self.kind_name()
                     if self.at_word("in"):
                         self.next(); dof_domain = self.parse_domain()
                     if self.peek().kind == "KEYARG" and self.peek().val == "rest":  # POST-FREEZE default
@@ -1004,6 +1125,12 @@ class Parser:
                 raise ParseError(sign_clause_msg(head.head, t.val), head.line, head.col)
             self._gather_clauses(head)
             node = head
+        elif clauses and self.at_word("on") and (
+                isinstance(head, A.Pipe) or isinstance(head, A.Bin) and head.op in ("∪", "∩", "∖")):
+            # `(a ∖ b) on face`: a shape in parentheses is a mark (GRAMMAR_SPEC §3.6)
+            call = A.Call(head.line, head.col, head="@apply", pos=[head])
+            self._gather_clauses(call)
+            node = self._finish(call)
         else:
             node = head
             t = self.peek()

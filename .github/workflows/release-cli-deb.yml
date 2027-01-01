@@ -9,6 +9,13 @@ on:
     paths-ignore:
       - '**.md'
       - 'agent-plans/**'
+      # The package holds no model. `models.yml` checks them, and the daily run compares the two
+      # kernels on them. The models that a unit test reads have a copy in `rust/`.
+      - 'aitna/gallery/**'
+      - 'aitna/environments/**'
+      - 'rust/aitna-cli/tests/models/**'
+      - 'ide/src/examples/**'
+      - 'ide/site/models.json'
   push:
     branches: [releases/latest]
   workflow_dispatch:
@@ -38,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false        # each suite says its own result
       matrix:
-        suite: [CLI and wasm tests, IR parity against main, geometry review parity, mesh parity]
+        suite: [CLI and wasm tests, IR parity against main, geometry review and mesh parity]
     env:
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: '-C target-cpu=x86-64'
     steps:
@@ -72,18 +79,18 @@ jobs:
           uv python install 3.12
           dirname "$(uv python find --managed-python 3.12)" >> "$GITHUB_PATH"
       # Fast tests include executable GLB export, checking, and wasm tests. The profile `ci`
-      # is optimized and keeps the assertions of a debug build. The parity gates are skipped
-      # here because the other suites run them.
+      # is optimized and keeps the assertions of a debug build. The parity gates are left out
+      # here because the other suites run them. `models` tests single models: `models.yml` and the
+      # daily run run it.
+      # nextest starts the next test when one ends, over all the test files, so no core waits.
       - name: Test language, WASM and GLB CLI
         if: ${{ matrix.suite == 'CLI and wasm tests' }}
-        working-directory: rust
         run: |
-          cargo test --profile ci --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
-            --skip ir_wire_differential_holds_its_baseline \
-            --skip geo_review_differential_holds_its_baseline \
-            --skip geo_review_animation_differential_holds_its_baseline \
-            --skip geo_review_mechanism_differential_holds_its_baseline \
-            --skip mesh_differential_holds_its_baseline
+          bash tools/ci/install-nextest.sh
+          cd rust
+          cargo nextest run --cargo-profile ci --locked --no-fail-fast -p aitna-cli -p aitna-wasm \
+            -E 'not (binary(ir_equiv_gate) | binary(geo_review_equiv_gate) | binary(mesh_equiv_gate) | binary(models))'
+          cargo test --profile ci --locked --doc -p aitna-wasm
       # The full IR differential runs on both main and head in the SAME runner
       # and fails on any new or changed discrepancy.
       - name: Compare strict IR reference parity against main on the same runner
@@ -125,14 +132,13 @@ jobs:
       # These two golden-corpus geometry gates explicitly require release mode;
       # the optimizer makes them fast enough to complete without timing out.
       # Each of the three tiers is one test, and one process does its work: they run together.
-      - name: Test geometry review parity (optimized)
-        if: ${{ matrix.suite == 'geometry review parity' }}
+      # The two suites share one build, which takes longer than either of them.
+      - name: Test geometry review and mesh parity (optimized)
+        if: ${{ matrix.suite == 'geometry review and mesh parity' }}
         working-directory: rust
-        run: cargo test --release --locked -p aitna-cli --test geo_review_equiv_gate -- --test-threads=3
-      - name: Test mesh parity (optimized)
-        if: ${{ matrix.suite == 'mesh parity' }}
-        working-directory: rust
-        run: cargo test --release --locked -p aitna-cli --test mesh_equiv_gate -- --test-threads=1
+        run: >-
+          cargo test --release --locked --no-fail-fast -p aitna-cli
+          --test geo_review_equiv_gate --test mesh_equiv_gate -- --test-threads=3
 
   build-deb:
     name: Build, test and package native CLI
@@ -203,6 +209,7 @@ jobs:
         run: |
           rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-built.glb --json > /tmp/aitna-built-review.json
           python3 packaging/validate-glb.py /tmp/aitna-built.glb
+          python3 tools/ci/texture_size_smoke.py rust/target/release/aitna /tmp/texture-sizes
       - name: Install the Debian package into a clean Debian 12 container
         if: ${{ env.PACKAGE == 'true' }}
         run: |
@@ -229,9 +236,25 @@ jobs:
             dist/release.env
           if-no-files-found: error
 
+  # A pull request compares the kernels on the fixed set only. So a release needs a green daily run,
+  # which compares them on every program, for the same tree. With none, this job says which run to start.
+  conformance:
+    name: a green daily conformance run for this tree
+    if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/ci/conformance_runs.py green-tree "$GITHUB_SHA"
+
   publish:
     name: Publish GitHub Release
-    needs: [build-deb, test]
+    needs: [build-deb, test, conformance]
     if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
     runs-on: ubuntu-24.04
     # `gh` of Ubuntu 22.04 (2.4.0) has no `--latest`. This job builds nothing, so the

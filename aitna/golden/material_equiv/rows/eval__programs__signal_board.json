@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:f6a49ada8d95c8adbc82cba22f27e4b594d500e89df351b1ccad3b1e84e437c1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f6a49ada8d95c8adbc82cba22f27e4b594d500e89df351b1ccad3b1e84e437c1",
+  "rel": "aitna/eval/programs/signal_board.aitna"
+}

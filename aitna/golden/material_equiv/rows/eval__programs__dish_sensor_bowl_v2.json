@@ -1,0 +1,11 @@
+{
+  "baked": "b437e70c5ef8dcab:77690b3c38a0f50d49895e8162510f02dd05e1e1828e86237ce0c178975cbaa1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "77690b3c38a0f50d49895e8162510f02dd05e1e1828e86237ce0c178975cbaa1",
+  "partial": [
+    ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+  ],
+  "rel": "aitna/eval/programs/dish_sensor_bowl_v2.aitna"
+}

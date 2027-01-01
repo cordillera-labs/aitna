@@ -1,0 +1,14 @@
+fn part_of(x: ratio): Group = cube(1) |> fracture(count: 4, seed: x)
+s = shape {
+  param r: ratio in 0..1 = 0
+  param n: count in 1..9 = 5
+  param a: angle in 0..1 = 0
+  let block: Solid = cube(1)
+  part b = block |> fracture(count: 4, seed: r)
+  part c = block |> fracture(count: 4, seed: 0.5)
+  part d = block |> fracture(count: 4, seed: n / 2)
+  part e = block |> fracture(count: 4, seed: -1)
+  part f = block |> panel(dist: voronoi, count: 4, seed: a) on (planar(normal: (0, 0, 1)) on block)
+  part g = scatter(count: 4, seed: 2 * r) on (planar(normal: (0, 0, 1)) on block) of { cube(0.1) }
+  break b with: fracture(count: 4, seed: r)
+}

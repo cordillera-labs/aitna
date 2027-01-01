@@ -31,6 +31,7 @@ import sys
 import random
 
 from aitna import ast as A
+from aitna.vocab import kind_name     # a parser gives the kind of a `param` in lower case
 from grammar_freeze import emit_postfreeze as E
 from grammar_freeze import grammar_peg as G
 from grammar_freeze.ast_canon import canon_ast_stmt, canon_peg_stmt, _first_diff
@@ -206,7 +207,7 @@ def gen_shape_stmt(rng, depth, names):
     if k == 5:
         dom = gen_domain(rng, depth) if rng.random() < 0.7 else None
         dflt = gen_expr(rng, depth) if rng.random() < 0.5 else None
-        return A.ParamStmt(name=nm(), kind=pick(rng, SORTS), domain=dom, default=dflt)
+        return A.ParamStmt(name=nm(), kind=kind_name(pick(rng, SORTS)), domain=dom, default=dflt)
     if k == 6:
         dom = A.Range(lo=A.Num(val=0), hi=A.Num(val=pick(rng, NUMS))) if rng.random() < 0.7 else None
         mode = pick(rng, MODE) if rng.random() < 0.6 else ''
@@ -227,7 +228,7 @@ def gen_shape_stmt(rng, depth, names):
         if rr < 0.3:                                  # derived DOF
             j.dof_name = pick(rng, NAMES); j.dof_expr = gen_expr(rng, depth)
         elif rr < 0.6:                                # param DOF
-            j.dof_name = pick(rng, NAMES); j.dof_kind = pick(rng, SORTS)
+            j.dof_name = pick(rng, NAMES); j.dof_kind = kind_name(pick(rng, SORTS))
             if rng.random() < 0.6:
                 j.dof_domain = gen_domain(rng, depth)
             if rng.random() < 0.5:
@@ -278,8 +279,37 @@ def gen_program(rng):
     # one shape def with random body
     body_names = list(NAMES)
     nbody = rng.randrange(1, 6)
-    stmts.append(A.ShapeDef(name=pick(rng, HEADS),
-                            body=[gen_shape_stmt(rng, depth, body_names) for _ in range(nbody)]))
+    body = [gen_shape_stmt(rng, depth, body_names) for _ in range(nbody)]
+    clip = None                          # a run of `animate` lines can stand in a `clip`
+    for i, s in enumerate(body, 1):
+        if isinstance(s, A.AnimateStmt) and rng.random() < 0.6:
+            if clip is None or rng.random() < 0.3:
+                clip = (pick(rng, NAMES), (i, 0))
+            s.clip, s.clip_at = clip
+        else:
+            clip = None
+    if rng.random() < 0.3:
+        seq = A.SequenceStmt(name=pick(rng, NAMES))
+        for k in range(1, rng.randrange(2, 5)):
+            step = pick(rng, NAMES)
+            if rng.random() < 0.5:                       # a step with no name
+                step = f"step {k} of {seq.name}"
+                for _ in range(rng.randrange(1, 3)):
+                    body.append(A.AnimateStmt(name=pick(rng, NAMES), mode="once", clip=step, clip_at=(100 + len(body), 0)
+                                              if body[-1:] == [] or getattr(body[-1], "clip", "") != step
+                                              else body[-1].clip_at))
+            seq.steps.append(step)
+            seq.steps_at.append((0, 0))
+        body.append(seq)
+    if rng.random() < 0.3:
+        loadout = rng.random() < 0.5
+        def axis():
+            end = rng.randrange(3)
+            return (A.LoadoutEntry if loadout else A.RangesetAxis)(name=pick(rng, NAMES), over=A.Range(lo=gen_operand(rng, depth), hi=gen_operand(rng, depth))
+                              if end == 1 else None, value=gen_operand(rng, depth) if end == 2 else None)
+        rows = [axis() for _ in range(rng.randrange(1, 4))]
+        body.append(A.LoadoutStmt(name=pick(rng, NAMES), entries=rows) if loadout else A.RangesetStmt(name=pick(rng, NAMES), axes=rows))
+    stmts.append(A.ShapeDef(name=pick(rng, HEADS), body=body))
     return stmts
 
 
@@ -340,8 +370,8 @@ def run_regressions():
     return bad
 
 
-def main():
-    args = sys.argv[1:]
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
     reg = run_regressions()
     for name, detail in reg:
         print(f'  [REGRESSION FAIL] {name}: {detail}')

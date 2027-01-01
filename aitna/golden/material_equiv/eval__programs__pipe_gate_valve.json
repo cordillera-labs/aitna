@@ -8,7 +8,7 @@
         {
           "area": 1.9989358,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.0225979441,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -56,9 +56,9 @@
     "wheel": {
       "slots": [
         {
-          "area": 0.148187635,
+          "area": 0.148187633,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "valve_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.148187635
+      "total_area": 0.148187633
     }
   },
   "shape": "pipe_gate_valve"

@@ -1,0 +1,40 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "heart"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 20,
+  "ok": true,
+  "parts": [
+    "heart",
+    "petals__0__0__blade",
+    "petals__0__1__blade",
+    "petals__0__2__blade",
+    "petals__0__3__blade",
+    "petals__0__4__blade",
+    "petals__0__5__blade",
+    "petals__0__6__blade",
+    "petals__1__0__blade",
+    "petals__1__1__blade",
+    "petals__1__2__blade",
+    "petals__1__3__blade",
+    "petals__1__4__blade",
+    "petals__1__5__blade",
+    "petals__2__0__blade",
+    "petals__2__1__blade",
+    "petals__2__2__blade",
+    "petals__2__3__blade",
+    "petals__2__4__blade",
+    "stem"
+  ],
+  "pieces": 20,
+  "rel": "aitna/eval/programs/together_flower_that_opens.aitna",
+  "shape": "flower",
+  "tier": "animation"
+}

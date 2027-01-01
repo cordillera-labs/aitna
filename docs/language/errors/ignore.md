@@ -42,7 +42,8 @@ Two codes: `# aitna-ignore: I-LET, I-ARRAY`. A reason can stand before it: `# th
 - **No comment hides an error** (`E-…`), a part that the build lost, or a rule that did not run.
 - **`aitna check` and `aitna review` each answer for their own rules.** `check` says nothing about a comment for
   `W-OVERLAP`, because the review runs that rule.
-- **A comment with no use is reported.** When the message is gone, the comment gives `W-IGNORE`. Remove it: later it can hide
+- **A comment with no use is reported.** When the message is gone, the comment gives `W-IGNORE`. When the same message is on a line near it, `W-IGNORE` names
+  that line. Remove it: later it can hide
   a new fault.
 
 ## Mistakes

@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:76ba1977350f85e45d4eac9e71dbccd92d0d5f01fbedfdf31ac6abfb8ee9bf56",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "76ba1977350f85e45d4eac9e71dbccd92d0d5f01fbedfdf31ac6abfb8ee9bf56",
+  "rel": "aitna/eval/programs/hydrant_cap.aitna"
+}

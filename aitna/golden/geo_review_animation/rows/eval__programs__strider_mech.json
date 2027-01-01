@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:6d00083ab7db6af298a3c80196b181e6e825ba3d2db554bcb225f4860914a475",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6d00083ab7db6af298a3c80196b181e6e825ba3d2db554bcb225f4860914a475",
+  "rel": "aitna/eval/programs/strider_mech.aitna"
+}

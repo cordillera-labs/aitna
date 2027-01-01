@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:d03801cf1aa963aad4506c7f80ea1d239ac15747e1bc16050a0685c324a8ed98",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d03801cf1aa963aad4506c7f80ea1d239ac15747e1bc16050a0685c324a8ed98",
+  "rel": "aitna/eval/programs/fastener_rail.aitna"
+}

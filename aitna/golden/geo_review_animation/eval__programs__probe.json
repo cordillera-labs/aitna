@@ -75,24 +75,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
-        "cone_vents",
-        "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "dish",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "dish",
-        "sensor_studs"
       ],
       "suppressed": false
     },
@@ -109,14 +93,6 @@
       "parts": [
         "nose_cone",
         "sensor_pod"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "nose_cone",
-        "sensor_studs"
       ],
       "suppressed": false
     },
@@ -150,7 +126,7 @@
         [
           "bus",
           "antenna_mast",
-          0.025000005541408674
+          0.025
         ]
       ],
       "parts": [
@@ -165,7 +141,7 @@
         [
           "thruster_bell",
           "bell_instruments",
-          0.0081194053641196
+          0.00811941
         ]
       ],
       "parts": [
@@ -180,7 +156,7 @@
         [
           "bus",
           "mast_rings",
-          0.03587758613182618
+          0.0358776
         ]
       ],
       "parts": [
@@ -195,7 +171,7 @@
         [
           "bus",
           "sensor_pod",
-          0.06999999376279939
+          0.07
         ]
       ],
       "parts": [
@@ -210,7 +186,7 @@
         [
           "bus",
           "sensor_studs",
-          0.030665785443465578
+          0.0306658
         ]
       ],
       "parts": [
@@ -225,7 +201,7 @@
         [
           "bus",
           "strut_neg",
-          0.15000000298025365
+          0.15
         ]
       ],
       "parts": [
@@ -240,7 +216,7 @@
         [
           "bus",
           "strut_pos",
-          0.15000000298025365
+          0.15
         ]
       ],
       "parts": [
@@ -255,7 +231,7 @@
         [
           "sensor_pod",
           "dish",
-          0.08760215570426665
+          0.0876022
         ]
       ],
       "parts": [
@@ -270,7 +246,7 @@
         [
           "pod_eye",
           "nose_cone",
-          0.04788602470602767
+          0.047886
         ]
       ],
       "parts": [
@@ -285,7 +261,7 @@
         [
           "sensor_pod",
           "nose_cone",
-          0.09452974258158879
+          0.0945297
         ]
       ],
       "parts": [
@@ -300,7 +276,7 @@
         [
           "panel_neg",
           "strut_neg",
-          0.019999999747381873
+          0.02
         ]
       ],
       "parts": [
@@ -315,7 +291,7 @@
         [
           "panel_pos",
           "strut_pos",
-          0.0199999997473843
+          0.02
         ]
       ],
       "parts": [

@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:eef34961100ef79bcbe29777394d2ead313c856391d8c4e06ebd048110c4df6b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "eef34961100ef79bcbe29777394d2ead313c856391d8c4e06ebd048110c4df6b",
+  "rel": "aitna/eval/programs/drawer_cabinet.aitna"
+}

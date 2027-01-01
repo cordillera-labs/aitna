@@ -10,16 +10,7 @@
 //! arc-length parameter `@ t`, and the extremes of a linear functional — all
 //! from the pieces, none from the samples.
 //!
-//! Three closed forms and one quadrature:
-//!
-//!   Line     L = |b − a|                                (`vecnorm::dist3`)
-//!   Arc      L = radius · |a1 − a0|                     (u, v orthonormal)
-//!   QuadBez  the log/sqrt closed form below, with two exact degenerate
-//!            branches selected by componentwise-zero predicates (no epsilon)
-//!   Cubic    no closed form — composite Gauss-Legendre, 5 nodes per panel,
-//!            `CUBIC_PANELS` panels, no early exit. The 5-node constants are
-//!            DERIVED from integer literals and `sqrt` (never transcribed), so
-//!            the two front ends cannot drift on a pasted digit.
+//! The arithmetic of ONE piece is in the crate `aitna-measure`. This module reads whole paths.
 //!
 //! Pieces are LOCAL to the value; the transform above them stays a `Mat4`
 //! carried alongside (`chart::geo_path_pieces` returns the pair). This module
@@ -27,11 +18,13 @@
 //! similarity invariant up to the scale factor**. A similarity scales every
 //! length by exactly `s` and leaves every arc-length FRACTION unchanged, so
 //! `@ t` inverts in the piece's own frame and only the resulting point and
-//! tangent go through the matrix. A NON-similarity (non-uniform scale, shear)
-//! takes an Arc to an ellipse, which no piece kind holds — [`exact_read`]
-//! refuses it and the consumer falls back to its sampled polyline.
+//! tangent go through the matrix. Under any other matrix (an uneven scale, a shear)
+//! the fractions change, so [`exact_read`] puts the matrix INTO the pieces first:
+//! every kind is closed under an affine map.
 
-use crate::geo::Piece;
+use crate::geo::{Curve, Geo, Piece};
+use aitna_measure::curve as measure;
+pub(crate) use aitna_measure::curve::gl5;
 use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
 use crate::vecnorm::{dist3, vector_norm};
@@ -40,14 +33,6 @@ use crate::vecnorm::{dist3, vector_norm};
 //  Normative constants                                                        //
 // --------------------------------------------------------------------------- //
 
-/// Composite Gauss-Legendre panel count for a Cubic's arc length — spec
-/// §3.7.1, measured 2026-08-02 over the 107 distinct cubic pieces the corpus
-/// evaluates (worst relative error 3.5e-12 at K=24).
-pub const CUBIC_PANELS: usize = 24;
-
-/// Safeguarded-Newton steps for the arc-length inversion inside ONE piece.
-pub const NEWTON_STEPS: usize = 8;
-
 /// A matrix counts as a SIMILARITY when its three linear columns are equal in
 /// norm and pairwise orthogonal to this RELATIVE tolerance — normative,
 /// shared with the Python reference.
@@ -55,24 +40,6 @@ pub const SIMILARITY_REL: f64 = 1e-9;
 
 /// The closed-path predicate, shared verbatim with `pathmath::sample_polyline`.
 pub const CLOSED_EPS: f64 = 1e-9;
-
-/// The 5-node Gauss-Legendre rule on `[-1, 1]`, as `(nodes, weights)` in a
-/// FIXED order: `-outer, -inner, 0, +inner, +outer`.
-///
-/// Derived, not transcribed. Every value is a closed form over integer
-/// literals and `sqrt`, and IEEE-754 `sqrt` is correctly rounded, so Python
-/// and Rust compute bit-identical constants from the same expressions.
-pub(crate) fn gl5() -> ([f64; 5], [f64; 5]) {
-    let inner = (5.0_f64 - 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
-    let outer = (5.0_f64 + 2.0 * (10.0_f64 / 7.0).sqrt()).sqrt() / 3.0;
-    let w_inner = (322.0_f64 + 13.0 * 70.0_f64.sqrt()) / 900.0;
-    let w_outer = (322.0_f64 - 13.0 * 70.0_f64.sqrt()) / 900.0;
-    let w_mid = 128.0_f64 / 225.0;
-    (
-        [-outer, -inner, 0.0, inner, outer],
-        [w_outer, w_inner, w_mid, w_inner, w_outer],
-    )
-}
 
 // --------------------------------------------------------------------------- //
 //  Small vector helpers — the byte-pinned spellings                           //
@@ -97,14 +64,6 @@ fn unit(v: Vec3) -> Vec3 {
     [v[0] / n, v[1] / n, v[2] / n]
 }
 
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -112,6 +71,28 @@ fn dot(a: Vec3, b: Vec3) -> f64 {
 // --------------------------------------------------------------------------- //
 //  Point / derivative on ONE piece                                            //
 // --------------------------------------------------------------------------- //
+
+impl From<&Piece> for measure::Piece {
+    fn from(pc: &Piece) -> measure::Piece {
+        match *pc {
+            Piece::Line { a, b } => measure::Piece::Line { a, b },
+            Piece::Arc { center, radius, a0, a1, u, v } => measure::Piece::Arc { center, radius, a0, a1, u, v },
+            Piece::QuadBez { p0, p1, p2 } => measure::Piece::QuadBez { p0, p1, p2 },
+            Piece::Cubic { c0, c1, c2, c3, end } => measure::Piece::Cubic { c0, c1, c2, c3, end },
+        }
+    }
+}
+
+impl From<measure::Piece> for Piece {
+    fn from(pc: measure::Piece) -> Piece {
+        match pc {
+            measure::Piece::Line { a, b } => Piece::Line { a, b },
+            measure::Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc { center, radius, a0, a1, u, v },
+            measure::Piece::QuadBez { p0, p1, p2 } => Piece::QuadBez { p0, p1, p2 },
+            measure::Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic { c0, c1, c2, c3, end },
+        }
+    }
+}
 
 pub fn piece_start(pc: &Piece) -> Vec3 {
     piece_point(pc, 0.0)
@@ -121,101 +102,28 @@ pub fn piece_end(pc: &Piece) -> Vec3 {
     piece_point(pc, 1.0)
 }
 
-/// `p(t)` on one piece, `t ∈ [0, 1]`. INCLUDES the endpoint pinning: a Line,
-/// QuadBez or Cubic returns its stored endpoint at `t = 0.0` / `1.0` rather
-/// than the rounding of its own polynomial there, so a piece ends ON the
-/// point it interpolates. `Arc` evaluates its formula at every `t`.
+/// [`measure::point`].
 pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
-    match pc {
-        Piece::Line { a, b } => {
-            if t == 0.0 {
-                *a
-            } else if t == 1.0 {
-                *b
-            } else {
-                [
-                    a[0] + (b[0] - a[0]) * t,
-                    a[1] + (b[1] - a[1]) * t,
-                    a[2] + (b[2] - a[2]) * t,
-                ]
-            }
-        }
-        Piece::Arc { center, radius, a0, a1, u, v } => {
-            let th = a0 + (a1 - a0) * t;
-            let (co, si) = (libm::cos(th), libm::sin(th));
-            [
-                center[0] + (radius * co) * u[0] + (radius * si) * v[0],
-                center[1] + (radius * co) * u[1] + (radius * si) * v[1],
-                center[2] + (radius * co) * u[2] + (radius * si) * v[2],
-            ]
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            if t == 0.0 {
-                *p0
-            } else if t == 1.0 {
-                *p2
-            } else {
-                let (om_t, tt) = (1.0 - t, t);
-                [
-                    om_t * om_t * p0[0] + 2.0 * om_t * tt * p1[0] + tt * tt * p2[0],
-                    om_t * om_t * p0[1] + 2.0 * om_t * tt * p1[1] + tt * tt * p2[1],
-                    om_t * om_t * p0[2] + 2.0 * om_t * tt * p1[2] + tt * tt * p2[2],
-                ]
-            }
-        }
-        Piece::Cubic { c0, c1, c2, c3, end } => {
-            if t == 0.0 {
-                *c0
-            } else if t == 1.0 {
-                *end
-            } else {
-                let (t2, t3) = (t * t, t * t * t);
-                [
-                    c0[0] + c1[0] * t + c2[0] * t2 + c3[0] * t3,
-                    c0[1] + c1[1] * t + c2[1] * t2 + c3[1] * t3,
-                    c0[2] + c1[2] * t + c2[2] * t2 + c3[2] * t3,
-                ]
-            }
-        }
-    }
+    measure::point(&pc.into(), t)
 }
 
-/// `dp/dt` on one piece — NOT normalized (its magnitude is the speed the
-/// quadrature and the Newton inversion both read).
+/// [`measure::derivative`].
 pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
-    match pc {
-        Piece::Line { a, b } => sub(*b, *a),
-        Piece::Arc { radius, a0, a1, u, v, .. } => {
-            let dth = a1 - a0;
-            let th = a0 + dth * t;
-            let (co, si) = (libm::cos(th), libm::sin(th));
-            let k = radius * dth;
-            [
-                (k * -si) * u[0] + (k * co) * v[0],
-                (k * -si) * u[1] + (k * co) * v[1],
-                (k * -si) * u[2] + (k * co) * v[2],
-            ]
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            // p′(t) = 2·(A + B·t),  A = p1 − p0,  B = p2 − 2·p1 + p0
-            let a = sub(*p1, *p0);
-            let b = [
-                p2[0] - 2.0 * p1[0] + p0[0],
-                p2[1] - 2.0 * p1[1] + p0[1],
-                p2[2] - 2.0 * p1[2] + p0[2],
-            ];
-            [
-                2.0 * (a[0] + b[0] * t),
-                2.0 * (a[1] + b[1] * t),
-                2.0 * (a[2] + b[2] * t),
-            ]
-        }
-        Piece::Cubic { c1, c2, c3, .. } => [
-            c1[0] + 2.0 * c2[0] * t + 3.0 * c3[0] * t * t,
-            c1[1] + 2.0 * c2[1] * t + 3.0 * c3[1] * t * t,
-            c1[2] + 2.0 * c2[2] * t + 3.0 * c3[2] * t * t,
-        ],
-    }
+    measure::derivative(&pc.into(), t)
+}
+
+/// The direction of a piece where its speed is zero: there the curve turns back, and p″
+/// points along the way that it leaves. At `t = 1` it is the way that it arrives.
+/// Not a unit vector, and zero when p″ is.
+fn turn_direction(pc: &Piece, t: f64) -> Vec3 {
+    let w = match pc {
+        // p″ = (a1 − a0)²·(c − p)
+        Piece::Arc { center, .. } => sub(*center, piece_point(pc, t)),
+        Piece::QuadBez { p0, p1, p2 } => std::array::from_fn(|k| p2[k] - 2.0 * p1[k] + p0[k]),
+        Piece::Cubic { c2, c3, .. } => std::array::from_fn(|k| c2[k] + 3.0 * c3[k] * t),
+        Piece::Line { .. } => [0.0; 3],
+    };
+    if t == 1.0 { w.map(|c| -c) } else { w }
 }
 
 // --------------------------------------------------------------------------- //
@@ -240,8 +148,13 @@ pub const QUADBEZ_SEG: usize = 8;
 /// One `catmull` span.
 pub const CUBIC_SEG: usize = 10;
 
-/// The canonical sample count of ONE piece — a pure function of the piece.
+/// The canonical sample count of ONE piece — a pure function of the piece. The mesh of an export
+/// at `low` or `high` has another one ([`crate::detail`]).
 pub fn canonical_steps(pc: &Piece) -> usize {
+    crate::detail::piece(pc, fixed_steps(pc))
+}
+
+fn fixed_steps(pc: &Piece) -> usize {
     match pc {
         Piece::Line { .. } => 1,
         Piece::Arc { a0, a1, .. } => {
@@ -352,22 +265,17 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 //  Baking a transform INTO the pieces                                         //
 // --------------------------------------------------------------------------- //
 
-/// The piece list in the READ frame — the pieces with `mat` applied — or `None`
-/// when the map cannot be baked.
+/// The piece list in the READ frame — the pieces with `mat` applied.
 ///
-/// Every kind is closed under a SIMILARITY. The refusal is §E.6's: a CURVED
-/// piece under a non-similarity is an ELLIPSE and no kind holds one. An
-/// all-`Line` list bakes under any affine map. The direction transform is the
+/// Every kind is closed under an affine map: a `Line`, `QuadBez` or `Cubic` is a
+/// polynomial and rides on its coefficients. Under a SIMILARITY an `Arc` keeps its
+/// orthonormal `(û, v̂)`, and the scale moves into `radius`. Under any other map it is an
+/// ELLIPSE: `u` and `v` take the matrix and are then not orthonormal. The own parameter
+/// `t` of a piece means the same point before and after. The direction transform is the
 /// TRUE VECTOR law by hand (tip minus origin), matching `geo_path_pts`'s
 /// point-by-point spelling, so a baked piece samples to the same bits.
-pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
-    if pieces.is_empty() {
-        return None;
-    }
-    let s = similarity_scale(mat);
-    if s.is_none() && pieces.iter().any(|p| !matches!(p, Piece::Line { .. })) {
-        return None;
-    }
+pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
+    let even = similarity_scale(mat).is_some();
     let o = mat.xform_point([0.0, 0.0, 0.0]);
     let dir = |v: Vec3| -> Vec3 {
         let w = mat.xform_point(v);
@@ -407,10 +315,7 @@ pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
                 v,
             } => {
                 let (du, dv) = (dir(*u), dir(*v));
-                let su = norm3(du);
-                if su == 0.0 {
-                    return None;
-                }
+                let su = if even { norm3(du) } else { 1.0 };
                 Piece::Arc {
                     center: mat.xform_point(*center),
                     radius: radius * su,
@@ -422,23 +327,15 @@ pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
             }
         });
     }
-    Some(out)
+    out
 }
 
 /// The WORLD-frame piece list for a `(pieces, mat)` pair — what the wire
-/// carries. `pts` is the value's already-sampled world polyline, used ONLY for
-/// the §E.6 fallback.
-///
-/// When the bake is refused (no pieces, or a curved piece under a
-/// non-similarity) the answer is the sampled polyline written in the piece
-/// vocabulary: one `Line` per span. That is exact for what it says — the
-/// realized curve IS that polyline — and it is loud, because a reader sees a
-/// chain of Lines where it expected one Arc. It is never a silent wrong arc.
+/// carries. `pts` is the value's world polyline. It is the curve of a value that has
+/// no pieces, one `Line` per span.
 pub fn baked_pieces(got: Option<(Vec<Piece>, Mat4)>, pts: &[Vec3]) -> Option<Vec<Piece>> {
-    if let Some((pieces, mat)) = got {
-        if let Some(baked) = transform_pieces(&pieces, &mat) {
-            return Some(baked);
-        }
+    if let Some((pieces, mat)) = got.filter(|g| !g.0.is_empty()) {
+        return Some(transform_pieces(&pieces, &mat));
     }
     if pts.len() < 2 {
         return None;
@@ -450,148 +347,23 @@ pub fn baked_pieces(got: Option<(Vec<Piece>, Mat4)>, pts: &[Vec3]) -> Option<Vec
 //  Arc length of ONE piece                                                    //
 // --------------------------------------------------------------------------- //
 
-/// The piece's whole arc length — DEFINED as `piece_partial_length(pc, 1.0)`
-/// so the total and the partial can never disagree at the upper end.
+/// [`measure::length`].
 pub fn piece_length(pc: &Piece) -> f64 {
-    piece_partial_length(pc, 1.0)
+    measure::length(&pc.into())
 }
 
-/// Arc length from the piece's start to parameter `t ∈ [0, 1]`.
+/// [`measure::partial_length`].
 pub fn piece_partial_length(pc: &Piece, t: f64) -> f64 {
-    match pc {
-        Piece::Line { a, b } => dist3(*a, *b) * t,
-        // u, v orthonormal (every constructor mints u = +X, v = +Y), so the
-        // speed is the constant radius·|a1 − a0|.
-        Piece::Arc { radius, a0, a1, .. } => radius * (a1 - a0).abs() * t,
-        Piece::QuadBez { .. } => quadbez_partial(pc, t),
-        Piece::Cubic { .. } => cubic_partial(pc, t),
-    }
+    measure::partial_length(&pc.into(), t)
 }
 
-/// `∫₀ᵗ |p′|` for a quadratic Bézier, in CLOSED form.
-///
-/// With `A = p1 − p0` and `B = p2 − 2·p1 + p0`, `p′(τ) = 2·(A + B·τ)`, so
-///
-/// ```text
-/// S(τ) = |A + B·τ|,  a = B·B,  b = A·B,  Δ = |A × B|² = a·c − b²
-/// ∫ 2·S dτ = (a·τ + b)·S(τ)/a + (Δ/(a·√a))·asinh((a·τ + b)/√Δ)
-/// ```
-///
-/// Two degeneracies get EXACT componentwise-zero predicates, not an epsilon:
-///
-///   B = 0             the control points are equally spaced on a line; the
-///                     speed 2·|A| is constant, so L(t) = 2·|A|·t.
-///   A × B = 0 (B ≠ 0) the controls are collinear: the curve lies ON a line
-///                     and S(τ) = √a·|τ − τ*| with τ* = −b/a. Monotone
-///                     outside (0, 1); a cusp inside it, where the halves add.
-fn quadbez_partial(pc: &Piece, t: f64) -> f64 {
-    let Piece::QuadBez { p0, p1, p2 } = pc else {
-        unreachable!()
-    };
-    let a_v = sub(*p1, *p0);
-    let b_v = [
-        p2[0] - 2.0 * p1[0] + p0[0],
-        p2[1] - 2.0 * p1[1] + p0[1],
-        p2[2] - 2.0 * p1[2] + p0[2],
-    ];
-    if b_v == [0.0, 0.0, 0.0] {
-        return 2.0 * norm3(a_v) * t;
-    }
-    let a = dot(b_v, b_v);
-    let b = dot(a_v, b_v);
-    let x_v = cross(a_v, b_v);
-    if x_v == [0.0, 0.0, 0.0] {
-        let ra = a.sqrt();
-        let ts = -b / a;
-        let (s0, s1) = (ra * (0.0 - ts).abs(), ra * (t - ts).abs());
-        if 0.0 < ts && ts < t {
-            return (s0 * s0 + s1 * s1) / ra;
-        }
-        return s0 + s1;
-    }
-    let d = norm3(x_v); // √Δ = |A × B|
-    let ra = a.sqrt();
-    let s = |tau: f64| {
-        norm3([
-            a_v[0] + b_v[0] * tau,
-            a_v[1] + b_v[1] * tau,
-            a_v[2] + b_v[2] * tau,
-        ])
-    };
-    let k = (d * d) / (a * ra);
-    let hi = (a * t + b) * s(t) / a + k * ((a * t + b) / d).asinh();
-    let lo = b * s(0.0) / a + k * (b / d).asinh();
-    hi - lo
-}
-
-/// `∫₀ᵗ |p′|` for a power-basis cubic, by COMPOSITE Gauss-Legendre: 5 nodes on
-/// each of `CUBIC_PANELS` equal panels of `[0, t]`. The `5·CUBIC_PANELS` terms
-/// are summed in PANEL-MAJOR, node order by [`neumaier_sum`].
-fn cubic_partial(pc: &Piece, t: f64) -> f64 {
-    let (nodes, weights) = gl5();
-    let k = CUBIC_PANELS;
-    let half = t / (2.0 * k as f64);
-    let mut terms: Vec<f64> = Vec::with_capacity(5 * k);
-    for j in 0..k {
-        let mid = t * (2 * j + 1) as f64 / (2.0 * k as f64);
-        for i in 0..5 {
-            let (xi, w) = (nodes[i], weights[i]);
-            terms.push(half * w * norm3(piece_deriv(pc, mid + half * xi)));
-        }
-    }
-    neumaier_sum(terms.into_iter())
-}
-
-// --------------------------------------------------------------------------- //
-//  Arc-length inversion inside ONE piece                                      //
-// --------------------------------------------------------------------------- //
-
-/// The parameter `t` with `piece_partial_length(pc, t) == s`, for
-/// `s ∈ [0, length]`.
-///
-/// `Line` and `Arc` travel at constant speed, so the inversion is the exact
-/// division `s/length`. `QuadBez` and `Cubic` use SAFEGUARDED NEWTON: a
-/// bracket `[lo, hi]` that starts at `[0, 1]` and never widens, `NEWTON_STEPS`
-/// steps with no early exit, and a bisection step whenever the Newton
-/// candidate leaves the bracket or the speed is exactly zero.
-///
-/// The bracket test is NON-STRICT (`lo <= nt && nt <= hi`) and that is
-/// load-bearing. Once Newton converges, `f` is exactly 0, so the next
-/// candidate EQUALS the current `t` — which the bracket update has just made
-/// an endpoint. A strict test rejects that candidate, bisects away from the
-/// answer, and the remaining fixed-count steps wander. The non-strict test
-/// makes the converged point a FIXED POINT of the iteration, so running out
-/// the full step count costs nothing and no early exit is needed. A NaN
-/// candidate still fails the test (Rust float comparisons are false on NaN,
-/// same as Python's `not (lo <= nt <= hi)`) and falls to bisection.
+/// [`measure::at_length`].
 pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
-    if length <= 0.0 {
-        return 0.0;
-    }
-    if matches!(pc, Piece::Line { .. } | Piece::Arc { .. }) {
-        return s / length;
-    }
-    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
-    let mut t = s / length;
-    for _ in 0..NEWTON_STEPS {
-        let f = piece_partial_length(pc, t) - s;
-        if f > 0.0 {
-            hi = t;
-        } else {
-            lo = t;
-        }
-        let d = norm3(piece_deriv(pc, t));
-        let mut nt = if d > 0.0 { t - f / d } else { 0.5 * (lo + hi) };
-        if !(lo <= nt && nt <= hi) {
-            nt = 0.5 * (lo + hi);
-        }
-        t = nt;
-    }
-    t
+    measure::at_length(&pc.into(), s, length)
 }
 
 // --------------------------------------------------------------------------- //
-//  The carried transform — the §E.6 gate                                      //
+//  The carried transform                                                      //
 // --------------------------------------------------------------------------- //
 
 /// The uniform scale factor `s` of a similarity, or `None` when `mat` is not
@@ -600,8 +372,8 @@ pub fn piece_invert(pc: &Piece, s: f64, length: f64) -> f64 {
 /// A similarity is exactly the class under which arc length is well behaved:
 /// every length scales by `s`, so every arc-length FRACTION is invariant and
 /// `@ t` can invert in the piece's own frame. A reflection is a similarity —
-/// `mirror` keeps an arc an arc. A non-uniform scale is not: it takes an Arc
-/// to an ellipse and no piece kind holds one.
+/// `mirror` keeps an arc an arc. An uneven scale is not: it takes a circle to an
+/// ellipse, whose speed is not constant.
 ///
 /// `s` is `|M·x̂|`, the SAME spelling `Chart::transformed` already uses, so an
 /// extent read here and an extent scaled there compose consistently.
@@ -627,60 +399,94 @@ pub fn similarity_scale(mat: &Mat4) -> Option<f64> {
 }
 
 /// `(pieces, mat, s)` for a `(pieces, mat)` pair a consumer may read EXACTLY,
-/// or `None` when it must fall back to the sampled polyline.
+/// or `None` for a value with no pieces. Its consumer then reads the sampled polyline.
 ///
-/// Two refusals, both structural:
-///   - no pieces at all (a value whose pieces were never minted);
-///   - a CURVED piece under a non-similarity matrix (§E.6 — the ellipse). A
-///     piece list of Lines only stays exact under any affine map, so it
-///     passes.
-///
-/// Never a hard error: a refusal means the consumer keeps today's sampled
-/// answer, which is the behavior that was already shipping.
-pub fn exact_read(got: Option<(Vec<Piece>, Mat4)>) -> Option<(Vec<Piece>, Mat4, Option<f64>)> {
+/// `s` is the similarity factor of `mat`: every length scales by it. Under any other
+/// matrix the pieces take the matrix themselves, and `mat` is then the identity. The own
+/// parameter of each piece stays the same, so a caller can use it with the pieces that it
+/// passed.
+pub fn exact_read(got: Option<(Vec<Piece>, Mat4)>) -> Option<(Vec<Piece>, Mat4, f64)> {
     let (pieces, mat) = got?;
     if pieces.is_empty() {
         return None;
     }
-    let s = similarity_scale(&mat);
-    if s.is_none() && pieces.iter().any(|p| !matches!(p, Piece::Line { .. })) {
-        return None; // §E.6: an ellipse has no kind
-    }
-    // `s is None` from here means "all Lines under a non-similarity": a Line
-    // is closed under every affine map, so its length comes from the
-    // TRANSFORMED endpoints instead of a scale factor.
-    Some((pieces, mat, s))
+    Some(match similarity_scale(&mat) {
+        Some(s) => (pieces, mat, s),
+        None => (transform_pieces(&pieces, &mat), Mat4::IDENT, 1.0),
+    })
 }
 
 // --------------------------------------------------------------------------- //
 //  Whole-path reads                                                           //
 // --------------------------------------------------------------------------- //
 
-/// Per-piece arc length in the READ frame. `s` is the similarity factor
-/// (lengths scale by it); `s == None` marks the all-Lines non-similarity
-/// case, where each Line is measured between its TRANSFORMED endpoints.
-pub fn piece_lengths(pieces: &[Piece], mat: &Mat4, s: Option<f64>) -> Vec<f64> {
-    match s {
-        None => pieces
-            .iter()
-            .map(|p| match p {
-                Piece::Line { a, b } => dist3(mat.xform_point(*a), mat.xform_point(*b)),
-                _ => unreachable!("exact_read guarantees all-Line when s is None"),
-            })
-            .collect(),
-        Some(s) => pieces.iter().map(|p| piece_length(p) * s).collect(),
-    }
+/// Per-piece arc length in the READ frame, for the `(pieces, _, s)` of [`exact_read`].
+pub fn piece_lengths(pieces: &[Piece], s: f64) -> Vec<f64> {
+    pieces.iter().map(|p| piece_length(p) * s).collect()
 }
 
 /// The exact arc length of a piece list under its carried transform, or
 /// `None` if the read is refused. Summed in piece order by [`neumaier_sum`]
 /// (`sum()` in Python).
 pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
-    let (pieces, mat, s) = exact_read(got)?;
-    Some(neumaier_sum(piece_lengths(&pieces, &mat, s).into_iter()))
+    let (pieces, _, s) = exact_read(got)?;
+    Some(neumaier_sum(piece_lengths(&pieces, s).into_iter()))
 }
 
-/// `(point, unit tangent)` at arc-length fraction `t` — the exact `@ t`.
+/// One path that a caller reads at many arc-length fractions: the exact curve, and the
+/// lengths that each read needs.
+pub struct PathRead {
+    pieces: Vec<Piece>,
+    mat: Mat4,
+    s: f64,
+    lens: Vec<f64>,
+    total: f64,
+    closed: bool,
+}
+
+impl PathRead {
+    /// `None` when the read is refused ([`exact_read`]).
+    pub fn of(got: Option<(Vec<Piece>, Mat4)>) -> Option<PathRead> {
+        let (pieces, mat, s) = exact_read(got)?;
+        let lens = piece_lengths(&pieces, s);
+        let total: f64 = neumaier_sum(lens.iter().copied());
+        // The closed test runs on the READ-FRAME (transformed) endpoints, not the
+        // local ones: `CLOSED_EPS` is an ABSOLUTE distance and
+        // `pathmath::sample_polyline` takes the same test on world points.
+        // Reading it in the local frame would make a scaled-down path pick a
+        // different branch (wrap vs clamp) than the sampled path it replaces.
+        let closed = dist3(
+            mat.xform_point(piece_start(&pieces[0])),
+            mat.xform_point(piece_end(&pieces[pieces.len() - 1])),
+        ) < CLOSED_EPS;
+        Some(PathRead { pieces, mat, s, lens, total, closed })
+    }
+
+    /// The rail of a `travel` joint, whose pieces are in the frame of the joint.
+    pub fn rail(pieces: Option<&[Piece]>) -> Option<PathRead> {
+        PathRead::of(Some((pieces?.to_vec(), Mat4::IDENT)))
+    }
+
+    /// `(point, unit tangent)` at arc-length fraction `t`.
+    pub fn at(&self, t: f64) -> (Vec3, Vec3) {
+        let t = if self.closed { t.rem_euclid(1.0) } else { t.clamp(0.0, 1.0) };
+        let target = t * self.total;
+        let mut acc = 0.0;
+        for (pc, &li) in self.pieces.iter().zip(&self.lens) {
+            if acc + li >= target {
+                // invert in the piece's OWN frame: a similarity leaves every
+                // arc-length fraction unchanged, so only the target scales back.
+                let u = piece_invert(pc, (target - acc) / self.s, li / self.s);
+                return posed(pc, u, &self.mat);
+            }
+            acc += li;
+        }
+        posed(&self.pieces[self.pieces.len() - 1], 1.0, &self.mat)
+    }
+}
+
+/// `(point, unit tangent)` at arc-length fraction `t` — the exact `@ t`, and the pose of
+/// a `travel` joint (opsem §5).
 ///
 /// Structurally the same walk as `pathmath::sample_polyline`, with pieces
 /// where it had segments: a CLOSED path wraps `t`, an open one clamps; the
@@ -688,44 +494,44 @@ pub fn path_length(got: Option<(Vec<Piece>, Mat4)>) -> Option<f64> {
 /// Returns `None` when the read is refused (the caller falls back to the
 /// polyline).
 pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, Vec3)> {
-    let (pieces, mat, s) = exact_read(got)?;
-    let lens = piece_lengths(&pieces, &mat, s);
-    let total: f64 = neumaier_sum(lens.iter().copied());
-    // The closed test runs on the READ-FRAME (transformed) endpoints, not the
-    // local ones: `CLOSED_EPS` is an ABSOLUTE distance and
-    // `pathmath::sample_polyline` takes the same test on world points.
-    // Reading it in the local frame would make a scaled-down path pick a
-    // different branch (wrap vs clamp) than the sampled path it replaces.
-    let closed = dist3(
-        mat.xform_point(piece_start(&pieces[0])),
-        mat.xform_point(piece_end(&pieces[pieces.len() - 1])),
-    ) < CLOSED_EPS;
-    let t = if closed { t.rem_euclid(1.0) } else { t.clamp(0.0, 1.0) };
-    let target = t * total;
-    let mut acc = 0.0;
-    for (pc, &li) in pieces.iter().zip(lens.iter()) {
-        if acc + li >= target {
-            // invert in the piece's OWN frame: a similarity leaves every
-            // arc-length fraction unchanged, so only the target scales back.
-            let u = match s {
-                None | Some(0.0) => piece_invert(pc, target - acc, li),
-                Some(sv) => piece_invert(pc, (target - acc) / sv, li / sv),
-            };
-            return Some(posed(pc, u, &mat));
+    PathRead::of(got).map(|r| r.at(t))
+}
+
+/// A part of a piece that is shorter than this part of the whole path is no piece: a limit at a
+/// corner is there only to the last bits.
+const SLIVER_REL: f64 = 1e-12;
+
+/// [`measure::part`].
+pub(crate) fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
+    measure::part(&pc.into(), t0, t1).into()
+}
+
+/// The pieces of `path @ lo..hi` in the READ frame, for `0 <= lo < hi <= 1`: the curve between
+/// two arc-length fractions. `None` when the read is refused (`curve.py::sub_pieces`).
+pub fn sub_pieces(got: Option<(Vec<Piece>, Mat4)>, lo: f64, hi: f64) -> Option<Vec<Piece>> {
+    let rd = PathRead::of(got)?;
+    let (a, b, least) = (lo * rd.total, hi * rd.total, SLIVER_REL * rd.total);
+    let (mut out, mut acc) = (Vec::new(), 0.0);
+    for (pc, &li) in rd.pieces.iter().zip(&rd.lens) {
+        let end = acc + li;
+        if b.min(end) - a.max(acc) > least {
+            let at = |x: f64| piece_invert(pc, (x - acc) / rd.s, li / rd.s);
+            let u0 = if a <= acc { 0.0 } else { at(a) };
+            let u1 = if hi == 1.0 || b >= end { 1.0 } else { at(b) };
+            out.push(sub_piece(pc, u0, u1));
         }
-        acc += li;
+        acc = end;
     }
-    Some(posed(&pieces[pieces.len() - 1], 1.0, &mat))
+    Some(transform_pieces(&out, &rd.mat))
 }
 
 fn posed(pc: &Piece, u: f64, mat: &Mat4) -> (Vec3, Vec3) {
     let p = mat.xform_point(piece_point(pc, u));
-    let d = mat.xform_dir(piece_deriv(pc, u), DirLaw::Vector);
+    let mut d = mat.xform_dir(piece_deriv(pc, u), DirLaw::Vector);
     if d == [0.0, 0.0, 0.0] {
-        (p, [0.0, 0.0, 1.0])
-    } else {
-        (p, unit(d))
+        d = mat.xform_dir(turn_direction(pc, u), DirLaw::Vector);
     }
+    (p, if d == [0.0, 0.0, 0.0] { [0.0, 0.0, 1.0] } else { unit(d) })
 }
 
 /// `(start, end)` of a path-like value's exact curve — the two points a
@@ -873,6 +679,31 @@ pub fn path_linear_range(got: Option<(Vec<Piece>, Mat4)>, n: Vec3) -> Option<(f6
     }
 }
 
+impl Geo {
+    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
+    /// pieces are all lines is the polyline its points state, so it is left out.
+    pub fn curves(&mut self) -> Vec<Curve> {
+        let mut out: Vec<Curve> = Vec::new();
+        let mut stack = vec![self];
+        while let Some(g) = stack.pop() {
+            if let Geo::Path { pts, pieces, .. } = g {
+                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
+                    continue;
+                }
+                let sampled = sample_pieces(pieces);
+                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
+                    .is_ok_and(|p| p == sampled);
+                if same && !out.iter().any(|c| c.pts == sampled) {
+                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
+                }
+                continue;
+            }
+            stack.extend(g.children_mut());
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -949,12 +780,10 @@ mod tests {
         assert_eq!(pts[2], [1.0, 1.0, 0.0]);
     }
 
-    /// A curved piece under a NON-SIMILARITY refuses the bake (§E.6: an ellipse
-    /// has no kind); an all-`Line` list bakes under the same map, because a line
-    /// is closed under every affine map. `baked_pieces` then falls back to the
-    /// sampled polyline written as Lines — loud, and never a wrong arc.
+    /// Every kind is closed under an uneven scale (AF-306). An `Arc` is then an ellipse, and
+    /// its length and its `@ t` are the ones of the ellipse.
     #[test]
-    fn a_non_similarity_refuses_a_curved_bake_and_falls_back_to_lines() {
+    fn a_curve_under_an_uneven_scale_stays_exact() {
         let m = Mat4::scale([1.0, 2.0, 1.0]);
         let arc = Piece::Arc {
             center: [0.0, 0.0, 0.0],
@@ -964,12 +793,30 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         };
-        assert!(transform_pieces(std::slice::from_ref(&arc), &m).is_none());
+        let turn = baked_pieces(Some((vec![arc.clone()], m.clone())), &[]).expect("pieces");
+        let oval = Piece::Arc {
+            center: [0.0; 3],
+            radius: 1.0,
+            a0: 0.0,
+            a1: std::f64::consts::TAU,
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 2.0, 0.0],
+        };
+        assert_eq!(turn, vec![oval]);
+        // 8·E(3/4), the length of an ellipse with the half axes 1 and 2
+        let read = PathRead::of(Some((vec![arc], m.clone()))).expect("a read");
+        assert!((read.total - 9.688448220547675).abs() < 1e-11, "{}", read.total);
+        for i in 0..16 {
+            let (p, d) = read.at(f64::from(i) / 16.0);
+            assert!((p[0] * p[0] + p[1] * p[1] / 4.0 - 1.0).abs() < 1e-12, "{p:?}");
+            assert!((d[0] * p[0] + d[1] * p[1] / 4.0).abs() < 1e-12, "{d:?}");
+        }
+        assert!((read.at(0.25).0[1] - 2.0).abs() < 1e-12); // a quarter of the length
         let line = Piece::Line {
             a: [0.0, 0.0, 0.0],
             b: [1.0, 1.0, 0.0],
         };
-        let baked = transform_pieces(std::slice::from_ref(&line), &m).expect("lines bake");
+        let baked = transform_pieces(std::slice::from_ref(&line), &m);
         assert_eq!(
             baked,
             vec![Piece::Line {
@@ -977,10 +824,6 @@ mod tests {
                 b: [1.0, 2.0, 0.0]
             }]
         );
-        let pts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
-        let fb = baked_pieces(Some((vec![arc], m)), &pts).expect("fallback");
-        assert!(fb.iter().all(|p| matches!(p, Piece::Line { .. })));
-        assert_eq!(fb.len(), 2);
     }
 
     /// A similarity bake commutes with the canonical sampler: baking then
@@ -997,7 +840,7 @@ mod tests {
             u: [1.0, 0.0, 0.0],
             v: [0.0, 1.0, 0.0],
         }];
-        let baked = transform_pieces(&pieces, &m).expect("similarity bakes");
+        let baked = transform_pieces(&pieces, &m);
         let a: Vec<Vec3> = sample_pieces(&pieces)
             .into_iter()
             .map(|p| m.xform_point(p))
@@ -1153,27 +996,5 @@ mod tests {
                 0.0, 0.0, 0.0, 1.0,
             ]);
         assert!(similarity_scale(&shear).is_none());
-    }
-
-    /// `exact_read` refuses a curved piece under a non-uniform scale but
-    /// ACCEPTS an all-`Line` piece list under one.
-    #[test]
-    fn exact_read_line_vs_curved_under_nonuniform() {
-        let nonuniform = Mat4::scale([1.0, 2.0, 1.0]);
-        let arc = Piece::Arc {
-            center: [0.0, 0.0, 0.0],
-            radius: 1.0,
-            a0: 0.0,
-            a1: 1.0,
-            u: [1.0, 0.0, 0.0],
-            v: [0.0, 1.0, 0.0],
-        };
-        assert!(exact_read(Some((vec![arc], nonuniform.clone()))).is_none());
-
-        let line = Piece::Line {
-            a: [0.0, 0.0, 0.0],
-            b: [1.0, 1.0, 1.0],
-        };
-        assert!(exact_read(Some((vec![line], nonuniform))).is_some());
     }
 }

@@ -84,14 +84,7 @@
       "code": "I-LOOSE",
       "parts": [
         "deck",
-        "wings__0__stud__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "deck",
+        "wings__0__stud__shaft",
         "wings__1__stud__shaft"
       ],
       "suppressed": false
@@ -100,21 +93,7 @@
       "code": "I-LOOSE",
       "parts": [
         "wings__0__plate",
-        "wings__0__rib"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "wings__0__plate",
-        "wings__0__stud__shaft"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
+        "wings__0__rib",
         "wings__1__plate",
         "wings__1__rib"
       ],
@@ -123,6 +102,8 @@
     {
       "code": "I-LOOSE",
       "parts": [
+        "wings__0__plate",
+        "wings__0__stud__shaft",
         "wings__1__plate",
         "wings__1__stud__shaft"
       ],
@@ -165,7 +146,7 @@
         [
           "arm__plate",
           "arm__stud__shaft",
-          0.014999998901113337
+          0.015
         ]
       ],
       "parts": [
@@ -180,7 +161,7 @@
         [
           "arm__plate",
           "wings__1__plate",
-          0.01499999890113184
+          0.015
         ]
       ],
       "parts": [
@@ -195,7 +176,7 @@
         [
           "arm__plate",
           "wings__1__stud__shaft",
-          0.015580180159498322
+          0.0155802
         ]
       ],
       "parts": [
@@ -210,7 +191,7 @@
         [
           "arm__rib",
           "wings__1__rib",
-          0.01999999974737875
+          0.02
         ]
       ],
       "parts": [
@@ -225,7 +206,7 @@
         [
           "arm__stud__dome",
           "wings__1__stud__dome",
-          0.015000000356240132
+          0.015
         ]
       ],
       "parts": [
@@ -240,7 +221,7 @@
         [
           "deck",
           "arm__stud__shaft",
-          0.019999999747450915
+          0.02
         ]
       ],
       "parts": [
@@ -255,7 +236,7 @@
         [
           "arm__stud__shaft",
           "wings__1__plate",
-          0.01000000533065894
+          0.01
         ]
       ],
       "parts": [
@@ -270,7 +251,7 @@
         [
           "deck",
           "wings__0__stud__shaft",
-          0.01999999974738569
+          0.02
         ]
       ],
       "parts": [
@@ -285,7 +266,7 @@
         [
           "deck",
           "wings__1__stud__shaft",
-          0.019999999747380138
+          0.02
         ]
       ],
       "parts": [
@@ -300,7 +281,7 @@
         [
           "wings__0__plate",
           "wings__0__stud__shaft",
-          0.014999998901046724
+          0.015
         ]
       ],
       "parts": [
@@ -315,7 +296,7 @@
         [
           "wings__1__plate",
           "wings__1__stud__shaft",
-          0.014999998901041173
+          0.015
         ]
       ],
       "parts": [

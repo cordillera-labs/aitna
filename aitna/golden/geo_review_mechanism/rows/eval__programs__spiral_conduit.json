@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:50d9bacdb232dfdc24e4b4e11776050059e63cbb8362a2efe5acef65c334530c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "50d9bacdb232dfdc24e4b4e11776050059e63cbb8362a2efe5acef65c334530c",
+  "rel": "aitna/eval/programs/spiral_conduit.aitna"
+}

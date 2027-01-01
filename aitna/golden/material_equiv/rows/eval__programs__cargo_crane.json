@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:4247b6337209c5048ee13e0a94199ab8216c46622d4ec6c112b4a1066724472b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4247b6337209c5048ee13e0a94199ab8216c46622d4ec6c112b4a1066724472b",
+  "rel": "aitna/eval/programs/cargo_crane.aitna"
+}

@@ -1,0 +1,6 @@
+s = shape {
+  param q: ratio in 0..1 = 0
+  param n: count in <2, 4> = 2
+  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }
+  loadout default = [q = 0]
+}

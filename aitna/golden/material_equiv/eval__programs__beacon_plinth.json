@@ -28,7 +28,7 @@
         {
           "area": 0.632720943,
           "area_fraction": 0.887510916,
-          "name": "aitna_finish",
+          "name": "bare_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.0801952943,
           "area_fraction": 0.112489084,
-          "name": "aitna_finish.002",
+          "name": "beacon_lens",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -97,7 +97,7 @@
         {
           "area": 1.34824021,
           "area_fraction": 0.632561643,
-          "name": "aitna_finish",
+          "name": "bare_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -117,7 +117,7 @@
         {
           "area": 0.783157141,
           "area_fraction": 0.367438357,
-          "name": "aitna_finish.001",
+          "name": "safety_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

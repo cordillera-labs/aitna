@@ -8,7 +8,7 @@
         {
           "area": 1.51654868,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "horn_keratin",
           "pbr": {
             "alpha": 1.0,
             "base_color": {
@@ -36,7 +36,7 @@
         {
           "area": 0.964065094,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "dark_wood",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

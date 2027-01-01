@@ -20,13 +20,6 @@
       "code": "I-LOOSE",
       "parts": [
         "legs__0__hip",
-        "torso"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
         "legs__1__hip",
         "torso"
       ],
@@ -34,22 +27,22 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.03728155473188516,
+      "depth": 0.0372816,
       "parts": [
         "legs__0__hip",
         "legs__0__shin"
       ],
-      "rest": 0.013715907803945951,
+      "rest": 0.0137159,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.037281543997951735,
+      "depth": 0.0372815,
       "parts": [
         "legs__1__hip",
         "legs__1__shin"
       ],
-      "rest": 0.013715907803945951,
+      "rest": 0.0137159,
       "suppressed": false
     }
   ],

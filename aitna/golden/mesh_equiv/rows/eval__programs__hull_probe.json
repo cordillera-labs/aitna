@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:c2e8a5ca2afaaccaef3d89f63caefe95b9a6f5b80627bc09a4990dd277058102",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "c2e8a5ca2afaaccaef3d89f63caefe95b9a6f5b80627bc09a4990dd277058102",
+  "rel": "aitna/eval/programs/hull_probe.aitna"
+}

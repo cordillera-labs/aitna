@@ -105,8 +105,12 @@ pub struct BuildSession {
     realized: Option<Realized>,
     /// The joint rests of the tracks and of the clip.
     motion: Option<Motion>,
-    /// The node animation, baked once.
-    anim: Option<Animation>,
+    /// The node animation for each profile name, baked once.
+    anim: HashMap<&'static str, Animation>,
+    /// The clip that the session plays, when it is not the first one ([`BuildSession::show_clip`]).
+    view: Option<String>,
+    /// A build of a picture that nobody exports: leave the morph targets out.
+    still: bool,
     /// The appearance clips for each profile name that a call asked for.
     mat_clips: HashMap<&'static str, Vec<MaterialClip>>,
     /// The staged full bake that [`BuildSession::bake_begin`] planned.
@@ -217,6 +221,7 @@ fn entry_args<'a>(
     workspace: &'a Result<(aitna_core::modules::Resolver, PathBuf), String>,
     src: &'a str,
     path: &'a str,
+    view: &'a Option<String>,
 ) -> Option<(PhaseArgs<'a>, &'a AssetIR)> {
     let (Some(Ok(program)), Some(Ok(ir)), Ok(params), Ok((resolver, base_dir))) =
         (prog, ir, params, workspace)
@@ -235,6 +240,7 @@ fn entry_args<'a>(
             program,
             base_dir,
             resolver,
+            view: view.as_deref(),
         },
         ir,
     ))
@@ -258,12 +264,19 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         ) else {
             return false;
         };
         let motion = self
             .motion
             .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
+        if !self.still && !motion.memo.has_morphs() {
+            // every profile has targets, and the compiles do not depend on their number
+            motion
+                .memo
+                .set_morphs(super::profile::GENERIC.morph_targets);
+        }
         step(motion, &a, ir).unwrap_or(false)
     }
 
@@ -370,6 +383,7 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             mesh_cache::begin_build();
@@ -379,6 +393,7 @@ impl BuildSession {
                 a.src,
                 a.base_dir,
                 mesh_cache::realize_part_cached,
+                &Default::default(),
             ));
         }
         Ok(prof)
@@ -394,18 +409,19 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         )
         .expect("checked above");
-        if self.anim.is_none() {
+        if !self.anim.contains_key(prof.name) {
             let motion = self
                 .motion
                 .get_or_insert_with(|| Motion::new(&a, ir, TRACK_SAMPLES, PREVIEW_KEYS));
-            self.anim = Some(bake_animation_shared(
-                &a,
-                ir,
-                PREVIEW_KEYS,
-                &mut motion.memo,
-            ));
+            motion
+                .memo
+                .set_morphs(if self.still { 0 } else { prof.morph_targets });
+            let mut anim = bake_animation_shared(&a, ir, PREVIEW_KEYS, &mut motion.memo);
+            anim.file = !self.still;
+            self.anim.insert(prof.name, anim);
         }
         if !self.mat_clips.contains_key(prof.name) {
             let mc = material_clips(
@@ -456,7 +472,7 @@ impl BuildSession {
         let (Some(Ok(ir)), Some(real), Some(anim), Ok((_, base_dir))) = (
             self.ir.as_ref(),
             self.realized.as_ref(),
-            self.anim.as_ref(),
+            self.anim.get(prof.name),
             &self.workspace,
         ) else {
             unreachable!("the caller prepared the session")
@@ -469,7 +485,7 @@ impl BuildSession {
             mat_clips,
             Some(base_dir.as_path()),
             prof,
-            texture_size.map_or(TexRes::Auto, TexRes::Px),
+            &texture_size.map_or(TexRes::Auto, TexRes::Px).into(),
             false,
             warm,
         )
@@ -495,11 +511,34 @@ impl BuildSession {
             ir: None,
             realized: None,
             motion: None,
-            anim: None,
+            anim: HashMap::new(),
+            view: None,
+            still: false,
             mat_clips: HashMap::new(),
             staged: None,
-            linker: Default::default(),
+            linker: aitna_core::link::Linker::new(params_json),
         }
+    }
+
+    /// Leave the morph targets out of the clip, for a rebuild of the live view that plays a
+    /// channel. Call it before the first build.
+    pub fn skip_shapes(&mut self) {
+        self.still = true;
+    }
+
+    /// Play the clip `name` and not the first one: the tables, the preview clip and the links are of that
+    /// clip. A name that the program does not have gives the first one. Call it before the first build.
+    pub fn show_clip(&mut self, name: String) {
+        self.view = Some(name);
+    }
+
+    /// The rows of the review on the motion that a GLB for `profile` cannot show
+    /// (`E-ANIM-TARGET`), as a JSON array. The direct viewport writes no GLB, so it asks.
+    pub fn motion_notes(&mut self, profile: Option<String>) -> String {
+        let Ok(prof) = self.prepare(profile.as_deref()) else {
+            return "[]".into();
+        };
+        serde_json::json!(super::motion_notes(&self.anim[prof.name])).to_string()
     }
 
     /// The `/api/ir` envelope, equal to [`crate::ir_wire`] on the same input.
@@ -524,6 +563,9 @@ impl BuildSession {
                     }
                 }
             };
+            if let Some(Ok(program)) = &self.prog {
+                env = crate::with_seeds(env, program);
+            }
             crate::relativize_paths(&mut env);
             Ok(env)
         })
@@ -588,6 +630,7 @@ impl BuildSession {
                 &self.workspace,
                 &self.src,
                 &self.path,
+                &self.view,
             )
             .expect("checked above");
             let motion = self
@@ -746,6 +789,7 @@ impl BuildSession {
             &self.workspace,
             &self.src,
             &self.path,
+            &self.view,
         );
         args.is_some_and(|(a, ir)| self.linker.step(&a, ir))
     }
@@ -754,6 +798,7 @@ impl BuildSession {
     /// [`BuildSession::link_step`], as JSON: `{link, refused}`. `link` is `null` when no
     /// slider has one, and `refused` holds `[param, reason]` for each other param.
     /// `shaders` is the one of [`BuildSession::realize_three`]. A second call has no link.
+    /// `again` is `true` when there is no answer yet: take the steps again, and call this again.
     pub fn slider_link(&mut self, shaders: bool) -> String {
         let mut refused = self.linker.refused().to_vec();
         let out = match (self.linker.take(), self.prepare_parts(None)) {
@@ -763,14 +808,16 @@ impl BuildSession {
                 else {
                     unreachable!("prepared")
                 };
-                link::build(
-                    traced,
-                    ir,
-                    &real.parts,
-                    Some(base_dir.as_path()),
-                    shaders,
-                    &mut refused,
-                )
+                let base = Some(base_dir.as_path());
+                match aitna_core::shader::keep_means(|| {
+                    link::build(traced, ir, &real.parts, base, shaders, &mut refused)
+                }) {
+                    Ok(link) => link,
+                    Err((live, picks)) => {
+                        self.linker.again(live, picks);
+                        return serde_json::json!({ "again": true }).to_string();
+                    }
+                }
             }
             _ => None,
         };
@@ -803,7 +850,7 @@ impl BuildSession {
                     &[],
                     Some(base_dir.as_path()),
                     prof,
-                    aitna_core::texbake::TexRes::Auto,
+                    &Default::default(),
                     false,
                     None,
                 )

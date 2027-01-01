@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:a25a59c549eff12221515acf3bdb4254b38fd382251670e54b710f68b7685d79",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a25a59c549eff12221515acf3bdb4254b38fd382251670e54b710f68b7685d79",
+  "rel": "aitna/eval/programs/circle_rail_probe.aitna"
+}

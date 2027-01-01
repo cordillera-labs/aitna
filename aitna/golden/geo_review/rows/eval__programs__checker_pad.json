@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:6f64a5f464d36a754e36d38d9477cf0157de6d2a9fec3e9f7c13190b62680381",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6f64a5f464d36a754e36d38d9477cf0157de6d2a9fec3e9f7c13190b62680381",
+  "rel": "aitna/eval/programs/checker_pad.aitna"
+}

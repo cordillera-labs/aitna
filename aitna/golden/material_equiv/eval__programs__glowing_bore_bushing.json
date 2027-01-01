@@ -8,7 +8,7 @@
         {
           "area": 0.960783818,
           "area_fraction": 0.832447264,
-          "name": "aitna_finish",
+          "name": "matte_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.19338397,
           "area_fraction": 0.167552736,
-          "name": "aitna_finish.001",
+          "name": "bore_glow",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

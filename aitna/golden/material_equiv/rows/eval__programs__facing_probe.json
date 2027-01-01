@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:5d0e456be55c5a09cf12b53ba5d5434e85ddd032e4d487dd67783c718a7cb7ff",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "5d0e456be55c5a09cf12b53ba5d5434e85ddd032e4d487dd67783c718a7cb7ff",
+  "rel": "aitna/eval/programs/facing_probe.aitna"
+}

@@ -34,7 +34,7 @@ supply_crate = shape {
 
 - `@ (28%, 40%)` is a place on the face, and `@ center` is the middle. Which way each number goes depends on the
   face, so look at a render. On the front face, `(0%, 0%)` is the top right corner, as you look at it, so a stripe at `(50%, 85%)` is near the bottom.
-- One line makes many decals: put a layout on a **flat** face.
+- One line makes many decals: put a layout on the face.
 
 ```aitna
 surface lid = planar(normal: (0, 0, 1)) on crate
@@ -46,15 +46,43 @@ finish ticks with: material(base_colour: black, roughness: 0.5)
 - **A decal stands upright** on each wall and slope: its top points up, and a picture reads correctly from outside.
   On a flat top its top points to `+Y`, and on a flat bottom to `−Y`. A `ring` turns its copies itself.
 
-- **On a round wall, use one decal**, not wider than half of the way round. `surface wall = cylindrical on tank`, then
-  `quad(0.12, 0.09) on wall @ (75%, 50%)` is on the front (`+Y`), 50 % is `+X`, 25 % is the back. Two decals on one
-  round wall land in the wrong place today, with no message (AF-390). For a stripe round a tank, make a part.
+- **A round wall** takes decals too: `surface wall = cylindrical on tank`, then `quad(0.12, 0.09) on wall @ (75%, 50%)`
+  is on the front (`+Y`), 50 % is `+X`, 25 % is the back.
+
+## On a part of an instance
+
+The host can be a part of an instance, or of each copy of an array. Each copy gets the mark at the same place.
+
+```aitna
+wing = shape {
+  part panel = cube((0.5, 0.2, 0.02))
+  part tip = cube((0.03, 0.24, 0.05)) |> move((0.265, 0, 0))
+}
+glider = shape {
+  part body = cube((0.1, 0.8, 0.1))
+  part wings = mirror(normal: (1, 0, 0)) of { wing() |> move((0.3, 0, 0)) }
+  surface top = planar(normal: (0, 0, 1)) on wings.panel
+  surface mark = disc(0.06) on top @ (75%, 50%)
+  finish mark with: material(base_colour: (0.75, 0.2, 0.01), roughness: 0.5)
+}
+```
+
+- A mirrored copy has the mirror image. Put a text or a logo on each side by itself.
+- `emboss` and `engrave` need a mark in the shape of the wing itself.
 
 ## Rules
 
 - A later decal lies on an earlier one, in the order of the source. The dot above is on the label.
 - A `finish` with an [image](images.md) fits the picture to the shape, one time. A clear background stays clear.
-- The shape is a `disc` or a `quad`. The face is flat or the wall of a cylinder.
+- `alpha: 0.5` in the material lets half of the face show through, for a worn or a faint label.
+- **A decal wears with the paint below it** when both read one texture with a `frame:`. Write
+  `let wear: Texture = smoothstep(pattern(noise, pitch: 0.09, frame: grain), 0.5, 0.56)`. Then the paint takes `mask: wear`,
+  and the decal takes `alpha: 1 - wear`. A pattern with no `frame:` reads the decal itself.
+- The shape is any flat shape: `disc`, `quad`, `ngon`, `polygon`, a `∪` or `∖` of them, also moved or turned. Put a shape
+  that is not one call in parentheses: `(quad(0.05, 0.3) |> rotz(30°)) on front`.
+- The face is flat or the wall of a cylinder.
+- **A decal that is not on its face is `W-FINISH-EMPTY`**, and the export prints it. Look at the two numbers after `@`.
+  A layout with `count: 0`, or with an empty shape, paints nothing and says nothing.
 - `emboss label depth: 0.002` raises the same shape, and `engrave` cuts it. Then `finish label`
   paints the raised faces.
 

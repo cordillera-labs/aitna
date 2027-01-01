@@ -8,7 +8,8 @@
 //! Frame laws:
 //! - hinge  — local = T(pivot) · R(axis, dof)
 //! - slide  — local = T(pivot + axis·dof)
-//! - travel — local = T(P(t)) · R(track_z_y(T'(t))), (P, T') = sample_polyline
+//! - travel — local = T(P(t)) · R(track_z_y(T'(t))), (P, T') = the exact
+//!   point and tangent of the rail (`curve::PathRead`), as `@ t` reads them
 //!
 //! Composition (Blender parenting parity):
 //! - world(j) = world(parent) · T(-pivot_parent) · local(j); a TRAVEL parent
@@ -22,8 +23,8 @@
 
 use std::collections::HashMap;
 
+use crate::curve::PathRead;
 use crate::mat4::{Mat4, Vec3};
-use crate::pathmath::sample_polyline;
 
 /// A quaternion `(w, x, y, z)`.
 pub type Quat = [f64; 4];
@@ -68,8 +69,7 @@ pub struct Joint {
     pub pivot: Vec3,
     pub axis: Vec3,
     /// The travel rail's EXACT curve in world space (wire 3.0); None for
-    /// hinge/slide/spin. The pose samples it by the CANONICAL law of spec
-    /// §3.7.1 (`curve::sample_pieces`), so every port walks the same points.
+    /// hinge/slide/spin. The pose is a point ON it (`curve::PathRead`, opsem §5).
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
     /// The rotation that the pose of an instance gave to the rail
     /// ([`crate::ir::JointNode::rail_turn`]).
@@ -329,12 +329,7 @@ pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
             pivot[2] + axis[2] * dof,
         ]),
         JointKind::Travel => {
-            let path = j
-                .path_pieces
-                .as_deref()
-                .map(crate::curve::sample_pieces)
-                .unwrap_or_default();
-            match sample_polyline(&path, dof) {
+            match PathRead::rail(j.path_pieces.as_deref()).map(|r| r.at(dof)) {
                 None => Mat4::IDENT,
                 Some((pt, tang)) => Mat4::translate(pt).matmul(&travel_frame(j.rail_turn, tang)),
             }
@@ -368,12 +363,7 @@ pub fn joint_local_trs(j: &Joint, dof: f64) -> (Vec3, Quat) {
             [1.0, 0.0, 0.0, 0.0],
         ),
         JointKind::Travel => {
-            let path = j
-                .path_pieces
-                .as_deref()
-                .map(crate::curve::sample_pieces)
-                .unwrap_or_default();
-            match sample_polyline(&path, dof) {
+            match PathRead::rail(j.path_pieces.as_deref()).map(|r| r.at(dof)) {
                 None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
                 Some((pt, tang)) => (pt, travel_turn(j.rail_turn, tang)),
             }
@@ -535,6 +525,41 @@ pub fn fair_count(n: usize, cycles: impl Iterator<Item = i64> + Clone) -> usize 
         .expect("one more than a multiple of every cycle count is such a count")
 }
 
+/// Point `i` (from 0) of the sequence that fills the unit box of `axes` axes.
+///
+/// Axis `k` takes the fraction of `(i + 1)·√p_k`, where `p_k` is prime number `k`: no
+/// whole-number relation holds between the roots of two primes, so the points of each two
+/// axes fill their square. With steps that are multiples of ONE number, all points lie on
+/// one curve. The Python twin is `aitna/rigmath.py::spread`.
+pub fn spread(i: usize, axes: usize) -> Vec<f64> {
+    let mut primes: Vec<u32> = Vec::with_capacity(axes);
+    let mut n = 2;
+    while primes.len() < axes {
+        if primes.iter().all(|p| n % p != 0) {
+            primes.push(n);
+        }
+        n += 1;
+    }
+    primes.iter().map(|&p| ((i + 1) as f64 * f64::from(p).sqrt()) % 1.0).collect()
+}
+
+/// Rows of ends, `true` the high one: each two of the `axes` axes have their four
+/// combinations of ends in these rows.
+///
+/// Two axes differ in some bit of their numbers, so the row of that bit and its reverse have
+/// (low, high) and (high, low), and the first two rows have the other two. That is
+/// `2 + 2·⌈log₂ axes⌉` rows. The Python twin is `aitna/rigmath.py::end_rows`.
+pub fn end_rows(axes: usize) -> Vec<Vec<bool>> {
+    if axes < 2 {
+        return Vec::new();
+    }
+    let mut rows = vec![vec![false; axes], vec![true; axes]];
+    for bit in 0..usize::BITS - (axes - 1).leading_zeros() {
+        rows.extend([false, true].map(|flip| (0..axes).map(|k| (k >> bit & 1 == 1) != flip).collect()));
+    }
+    rows
+}
+
 /// How many keys a baked clip gets: the `--keys-per-second` and `--keys` of the
 /// exporters. The Python twin is `aitna/rigmath.py::clip_keys`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -649,6 +674,30 @@ pub fn loop_timebase(periods: &[f64]) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_points_of_each_two_axes_fill_their_square() {
+        let pts: Vec<Vec<f64>> = (0..400).map(|i| spread(i, 8)).collect();
+        for (a, b) in (0..8).flat_map(|a| (0..a).map(move |b| (a, b))) {
+            for cell in 0..25 {
+                let full = pts.iter().any(|p| (5.0 * p[a]) as usize * 5 + (5.0 * p[b]) as usize == cell);
+                assert!(full, "axes {a} and {b} leave cell {cell} empty");
+            }
+        }
+        assert_eq!(spread(0, 3), [0.41421356237309515, 0.7320508075688772, 0.2360679774997898]);
+    }
+
+    #[test]
+    fn each_two_axes_meet_at_their_four_ends() {
+        for n in 2..=40 {
+            let rows = end_rows(n);
+            for (a, b) in (0..n).flat_map(|a| (0..a).map(move |b| (a, b))) {
+                let met: std::collections::HashSet<_> = rows.iter().map(|r| (r[a], r[b])).collect();
+                assert_eq!(met.len(), 4, "axes {a} and {b} of {n}");
+            }
+        }
+        assert_eq!([0, 1, 2, 9, 40].map(|n| end_rows(n).len()), [0, 0, 4, 10, 14]);
+    }
 
     #[test]
     fn the_fair_count_shares_no_factor_with_a_cycle_count() {

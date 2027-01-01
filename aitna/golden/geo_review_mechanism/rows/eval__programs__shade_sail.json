@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:1a31baf4315d8c6f70cc9da87867a0addd0174ec388c50b22a1650477a3f2928",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1a31baf4315d8c6f70cc9da87867a0addd0174ec388c50b22a1650477a3f2928",
+  "rel": "aitna/eval/programs/shade_sail.aitna"
+}

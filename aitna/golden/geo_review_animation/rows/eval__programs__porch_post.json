@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:b8a7a7945f1029703f48ed694b557eedb282a82a185e3227abadfc6a2aba5cfd",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "b8a7a7945f1029703f48ed694b557eedb282a82a185e3227abadfc6a2aba5cfd",
+  "rel": "aitna/eval/programs/porch_post.aitna"
+}

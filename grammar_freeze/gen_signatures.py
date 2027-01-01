@@ -84,7 +84,7 @@ HEADS = {
     "axis": ("", "segment((0, 0, 0), (0, 0, 1))", "", "", _AXIS, {}),
     "path": ("let g = axis((0, 0, 1))\n  ", "g", "", "", "part body = sweep(disc(0.1)) along ({e})", {}),
     "planar": (_S, "", "normal: (0, 0, 1)", "on s", _FACE,
-               {"normal": ("(0, 0, 1)", "(1, 0, 0)"), "facing": None}),
+               {"normal": ("(0, 0, 1)", "(1, 0, 0)")}),
     "cylindrical": ("part s = cyl(0.5, 1)\n  ", "", "", "on s", _WALL,
                     {"axis": ("(0, 0, 1)", "(1, 0, 0)"), "facing": None}),
     "conical": ("part s = cone(0.5, 1, 0.2)\n  ", "", "", "on s", _WALL,
@@ -119,6 +119,7 @@ HEADS = {
     "section": (_S, "s, plane(normal: (0, 0, 1))", "", "", _PART, {}),
     "fill": ("let p = circle(1)\n  ", "p", "", "", _PART, {}),
     "bounds": (_S, "s", "", "", _PART, {}),
+    "length": ("", "segment((0, 0, 0), (0, 0, 1))", "", "", "part body = cube({e})", {}),
     "double_sided": (_P, "p", "", "", _PART, {"front": None, "back": None}),
     "extrude": (_P, "p, 0.2", "", "", _PART, {}), "revolve": (
         "let p = polyline([(1, 0, 0), (1, 0, 1)])\n  ", "p, pi", "", "", _PART, {}),
@@ -157,7 +158,7 @@ HEADS = {
                  "by": None}),
     "mirror": ("", "", "axis: x", "of { cube(0.1) |> move((1, 0, 0)) }", _PART,
                {"axis": ("x", "y"), "normal": ("(1, 0, 0)", "(1, 1, 0)"),
-                "at": ("(0, 0, 0)", "(1, 0, 0)"), "by": None}),
+                "at": ("(0, 0, 0)", "(1, 0, 0)")}),
     "connect": ("let a = ring(count: 6, radius: 1)\n"
                 "  let b = ring(count: 6, radius: 1, at: (0, 0, 1))\n  ", "a, b", "",
                 "with strut(box, 0.1)", _PART, {}),
@@ -235,6 +236,10 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static ANGLE_ARGS: &[(&str, usize, &str)] = &["]
     rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.ANGLE_ARGS.items())
              for i, name in table]
+    rows += ["];", "", "/// `vocab.SLOT_SORTS`: (head, the slot of an argument, the kind that it reads).",
+             "#[rustfmt::skip]", "pub(crate) static SLOT_SORTS: &[(&str, &str, char)] = &["]
+    rows += [f"    ({_s(h)}, {_s(slot)}, '{kind}')," for h, table in sorted(vocab.SLOT_SORTS.items())
+             for slot, kind in table]
     rows += ["];", "", "/// `vocab.VECTOR_ARGS`: (head, the index of an operand that is a vector, its name).",
              "#[rustfmt::skip]", "pub(crate) static VECTOR_ARGS: &[(&str, usize, &str)] = &["]
     rows += [f"    ({_s(h)}, {i}, {_s(name)})," for h, table in sorted(vocab.VECTOR_ARGS.items())
@@ -253,7 +258,10 @@ def render():
              "#[rustfmt::skip]", "pub(crate) static SORT_ALIASES: &[(&str, &str)] = &["]
     rows += [f"    ({_s(k)}, {_s(v)})," for k, v in sorted(vocab.SORT_ALIASES.items())]
     rows += ["];", ""]
-    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
+    for name, words in (("KEEPS_THE_MESH", vocab.KEEPS_THE_MESH), ("RESIZES", vocab.RESIZES),
+                        ("RESIZES_FLAT", vocab.RESIZES_FLAT), ("RESHAPES_FLAT", vocab.RESHAPES_FLAT),
+                        ("PLACE_HEADS", vocab.PLACE_HEADS),
+                        ("TOPOLOGY_ARGS", vocab.TOPOLOGY_ARGS)):
         rows += [f"/// `vocab.{name}`, sorted.", "#[rustfmt::skip]",
                  f"pub(crate) static {name}: &[&str] = {_list(sorted(words))};", ""]
     codes = sorted({c for cs in vocab.CODES.values() for c in cs})
@@ -343,7 +351,7 @@ assert set(MORE) == {h for h, s in vocab.SIGNATURES.items() if "*" in s.operands
 
 # (head, argument) whose unknown name the checker does not see yet (AUTHORING_ISSUES AF-211). None
 # of them takes a word from a fixed set. Do not add a row: refuse the name.
-UNSEEN = {("double_sided", "front"), ("double_sided", "back"), ("fuse", "fillet"), ("fuse", "k"),
+UNSEEN = {("double_sided", "front"), ("double_sided", "back"),
           ("texture", "colours"),
           *((h, "by") for h in ("grid", "linear", "map", "place", "radial", "ring", "scatter"))}
 
@@ -384,7 +392,7 @@ def cases():
                 [n for n in named if n.split(":")[0] not in one_of] + ([f"{when}: 0.5"] if when else []),
                 kept))})
 
-        # an animated value in each place that takes a number: does it go into the mesh?
+        # an animated value in each place that takes a number: does it change the triangles?
         def animated(name, builds, *call, piped=False):
             top, body = prog(_call(head, *call, piped=piped)).rsplit("d = shape {\n", 1)
             out.append({"head": head, "kind": "animated", "name": name, "builds": builds,
@@ -400,7 +408,8 @@ def cases():
         for piped in (False, True) if pos and head not in NO_PIPE else (False,):
             for i, p in enumerate(pos):
                 if _with_g(p) and not (piped and i == 0):
-                    animated(f"operand {i}", vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS,
+                    animated(f"operand {i}", (vocab.builds_mesh(head, i) or head in vocab.GEOM_PRIM_HEADS)
+                             and not vocab.resizes(head, i),
                              pos[:i] + [_with_g(p)] + pos[i + 1:], named, clause, piped=piped)
         if head in MORE:               # one more operand is read, or refused beside a list
             before, one, other = MORE[head]
@@ -429,7 +438,8 @@ def cases():
                     tail = [f"{names[i]}: {p}" for i, p in enumerate(pos) if i > at]
                     args = (pos[:at], [f"{name}: {v}"] + tail + keep)
                 if v is g:
-                    animated(name, vocab.builds_mesh(head, name), *args, clause)
+                    animated(name, vocab.builds_mesh(head, name) and not vocab.resizes(head, name), *args,
+                             clause)
                 else:
                     srcs.append(prog(_call(head, *args, clause)))
             out.append({"head": head, "kind": "reads", "name": name, "src": srcs[0],

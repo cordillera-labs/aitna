@@ -1,0 +1,11 @@
+{
+  "baked": "b437e70c5ef8dcab:0d4fe1b373d3e97bc8d4b275e363c03dd7604aada627add6547ca9ef0e23a86b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0d4fe1b373d3e97bc8d4b275e363c03dd7604aada627add6547ca9ef0e23a86b",
+  "partial": [
+    "chest_body.carcass: EvalError: unsupported head 'height'"
+  ],
+  "rel": "aitna/eval/programs/parts_drawer.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:a46fdd1f4ce522bd42784a164bcd25eb96e1bc6ca1fa4ec8b0650b6933b2882d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "a46fdd1f4ce522bd42784a164bcd25eb96e1bc6ca1fa4ec8b0650b6933b2882d",
+  "rel": "aitna/eval/programs/beacon_tower.aitna"
+}

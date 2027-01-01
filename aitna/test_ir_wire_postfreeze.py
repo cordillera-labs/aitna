@@ -137,9 +137,8 @@ ASSETS = [
     # GRANDCHILD (depth-2 nested instance) finish propagation —
     # `nested_finish_probe → bracket → bolt`, `finish` at every level. A sub-shape
     # contributes its OWN propagated finishes FIRST and then the set IT harvested
-    # (`_eval_subshape_value:2588-2598`), so `arm::stud::dome` reaches the top wire
-    # keeping BOTH `::` while the part it paints is flattened (`arm::stud__dome`) —
-    # they line up under `flat_name`. `bracket`'s `finish all` is ONE statement that
+    # (`_eval_subshape_value:2588-2598`). Each target on the wire is the id of the part
+    # that it paints, `arm::stud__dome` (AF-431). `bracket`'s `finish all` is ONE statement that
     # expands to three entries, pinning that the harvested/own split is measured on
     # the statement count. `wings` runs the same harvest through a `mirror` copy.
     (
@@ -731,6 +730,13 @@ ASSETS = [
         "aitna/eval/programs/dist_mark_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__dist_mark_probe.aitna",
     ),
+    # A mark of any flat shape (§3.9): regions with holes and curves as reliefs and as
+    # decals, alone and in layouts, on a flat face and on a wall. The `loops` of a decal are
+    # on the wire, so both kernels must build the same outline bit for bit.
+    (
+        "aitna/eval/programs/mark_shapes.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__mark_shapes.aitna",
+    ),
     # A mark stands UPRIGHT (§3.9): four picture decals on the +Y wall, where the chart runs
     # down. Each has `tv = +Z`. With the axes of the chart the warning signs hung upside down.
     (
@@ -923,6 +929,35 @@ ASSETS = [
         "aitna/eval/programs/parts_drawer.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__parts_drawer.aitna",
         "parts_drawer",
+    ),
+    # The key `clip` of a channel: absent for a line outside the clips.
+    (
+        "aitna/eval/programs/clip_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__clip_probe.aitna",
+        "clip_probe",
+    ),
+    (
+        "aitna/eval/programs/rangeset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
+        "rangeset_probe",
+    ),
+    # The key `loadouts`: a number, an angle, a constant with a name, and two kinds of option.
+    (
+        "aitna/eval/programs/loadout_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loadout_probe.aitna",
+        "loadout_probe",
+    ),
+    # The key `steps` of a channel: the line that a `sequence` makes for one joint.
+    (
+        "aitna/eval/programs/landing_gear.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__landing_gear.aitna",
+        "landing_gear",
+    ),
+    # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
+    (
+        "aitna/eval/programs/length_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__length_probe.aitna",
+        "length_probe",
     ),
 ]
 
@@ -1169,12 +1204,11 @@ def check_version_gate() -> int:
     a 6.0 reader refuses a 5.x wire. The 7.0 release added the node `LoftN`,
     which a 6.0 reader cannot draw. The 8.0 release gave a pattern a frame, `rings`
     and `phase`, which a 7.0 reader draws wrong. The 9.0 release took the pose of a copy out of the
-    parts on its carriage, which an 8.0 reader rolls wrong, and gave a `Sweep` `law`, `up` and
-    `start`, which an 8.0 reader ignores. The major gate turns each into a
-    refusal."""
+    parts on its carriage, which an 8.0 reader rolls wrong, and gave a finish region the direction
+    of each copy and a `Sweep` its `law`, `up` and `start`, which an 8.0 reader ignores. The major gate turns each into a refusal."""
     fails = 0
     if ir.IR_MAJOR != 9 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 9.0 (the travel rail of a copy, the fields of `Sweep`), "
+        print(f"  FAIL  version: the shipped wire is 9.0 (the rail and the faces of a copy, the fields of `Sweep`), "
               f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):

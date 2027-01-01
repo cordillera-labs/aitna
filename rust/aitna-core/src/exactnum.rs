@@ -17,7 +17,7 @@ use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{FromPrimitive, One, Signed, ToPrimitive, Zero};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -1051,7 +1051,7 @@ impl std::ops::Deref for Num {
     }
 }
 
-use crate::link::{self, Op};
+use crate::tape::{self, Op};
 
 impl Num {
     pub fn exact(e: Exact) -> Num {
@@ -1076,13 +1076,13 @@ impl Num {
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     fn read(&self) {
         if self.t != 0 {
-            link::lose(self.t, std::panic::Location::caller());
+            tape::lose(self.t, std::panic::Location::caller());
         }
     }
 
     /// `op` with its f64 result, where an operand has a mark.
     pub(crate) fn follow(op: Op, a: &Num, b: Option<&Num>, v: f64) -> Num {
-        Num::marked(v, link::mark(op, (a.t, a.f), b.map(|b| (b.t, b.f)), v))
+        Num::marked(v, tape::mark(op, (a.t, a.f), b.map(|b| (b.t, b.f)), v))
     }
 
     /// A value-layer number from an integer: exact, else
@@ -1281,11 +1281,22 @@ impl Num {
     /// Python `round(x)` (half to even) as an i64.
     #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
     pub fn round_i64(&self) -> i64 {
-        self.read();
-        match &self.x {
+        let n = match &self.x {
             Some(e) => e.round_half_even().to_i64().unwrap_or(i64::MAX),
             None => self.f.round_ties_even() as i64,
+        };
+        // the caller knows the whole number and not the value, so a tape can hold it
+        if self.t != 0 && !tape::rounds(self.t, self.f, n) {
+            self.read();
         }
+        n
+    }
+
+    /// [`Num::round_i64`] for a count of `head`: a value with a fraction is an error.
+    #[cfg_attr(not(target_arch = "wasm32"), track_caller)]
+    pub(crate) fn count(&self, head: &str, name: &str) -> Result<i64, String> {
+        let n = self.round_i64();
+        crate::signatures::built_count(head, name, self.peek()).map(|_| n)
     }
 
     /// Python `int(x)` (toward zero) as an i64.
@@ -1307,6 +1318,19 @@ impl Num {
             None => json!(self.f),
         }
     }
+}
+
+/// The value-layer parameter binding of a compile: each value an exact
+/// number or an INEXACT f64 (`W-ZFIGHT` Part 2). An f64 crosses the API as
+/// INEXACT; a rational STRING crosses it exact (ruling Q9,
+/// [`param_value`]).
+pub type Params = BTreeMap<String, Num>;
+
+/// [`crate::compile::params_from_json`] of a map that is read already.
+pub fn params_from_map(map: &Map<String, Value>) -> Result<Params, String> {
+    map.iter()
+        .map(|(k, v)| Ok((k.clone(), param_value(v).map_err(|e| format!("{k}: {e}"))?)))
+        .collect()
 }
 
 /// A `param_values` entry as the API receives it (ruling Q9): a rational
@@ -1391,7 +1415,7 @@ impl NumVec {
     fn read(&self) {
         for t in self.t.iter().flat_map(|t| t.iter()) {
             if *t != 0 {
-                link::lose(*t, std::panic::Location::caller());
+                tape::lose(*t, std::panic::Location::caller());
             }
         }
     }
@@ -1482,11 +1506,14 @@ fn unit3x(v: &[Exact; 3]) -> Option<[Exact; 3]> {
     Some([v[0].div(&l).ok()?, v[1].div(&l).ok()?, v[2].div(&l).ok()?])
 }
 
+/// From this `|t.z|` on, a direction is steep (`frame_law::axes`): 25.8° from vertical, between 22.5° and 30°.
+pub const STEEP: f64 = 0.9;
+
 /// `frame_law::axes` of an exact unit direction, or `None` when a step leaves the first scope.
 /// The test of the steep part reads the lowering.
 fn frame_axes_x(t: &[Exact; 3]) -> Option<([Exact; 3], [Exact; 3])> {
     let zero = Exact::zero();
-    if t[2].lower().abs() < crate::frame_law::STEEP {
+    if t[2].lower().abs() < STEEP {
         let right = unit3x(&cross3x(&[zero.clone(), zero, Exact::one()], t)?)?;
         let u = cross3x(t, &right)?;
         return Some((right, u));

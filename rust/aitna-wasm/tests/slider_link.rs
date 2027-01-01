@@ -76,8 +76,13 @@ fn linked_with(src: &str, picks: &[(&str, &str)]) -> Option<Linked> {
         (picks.iter().map(|(k, v)| (k.to_string(), v.to_string()))).collect();
     let mut s = BuildSession::new(src, "a.aitna", &json!(picks).to_string(), "{}");
     let base = built(&mut s)?;
-    while !s.link_step().is_empty() {}
-    let v: Value = serde_json::from_str(&s.slider_link(true)).unwrap();
+    let v: Value = loop {
+        while !s.link_step().is_empty() {}
+        let v: Value = serde_json::from_str(&s.slider_link(true)).unwrap();
+        if v["again"] != true {
+            break v;
+        }
+    };
     let refused = (v["refused"].as_array().unwrap().iter())
         .map(|r| (r[0].as_str().unwrap().into(), r[1].as_str().unwrap().into()))
         .collect();
@@ -135,15 +140,33 @@ impl Linked {
         )
     }
 
-    /// Random values of some of the sliders.
-    fn values(&self, rng: &mut Rng) -> BTreeMap<String, f64> {
+    /// The option of a pick in this build.
+    fn option<'a>(&'a self, name: &str) -> &'a str {
+        let own = self.base.asset["params"][name]["default"].as_str();
+        self.picks
+            .get(name)
+            .map_or_else(|| own.expect("a pick"), String::as_str)
+    }
+
+    /// Random values of some of the sliders. A pick gets the name of an option.
+    fn values(&self, rng: &mut Rng) -> BTreeMap<String, Value> {
         let all = self.sliders();
         let one = rng.below(all.len());
         let mut out = BTreeMap::new();
         for (i, name) in all.iter().enumerate() {
             if i == one || rng.below(2) == 0 {
-                let [lo, hi] = self.meta(name).1;
-                out.insert((*name).to_string(), lo + (hi - lo) * rng.unit());
+                let m = &self.base.asset["params"][*name];
+                let choices = m
+                    .get("options")
+                    .or(m.get("choice_labels").map(|_| &m["domain"]));
+                let value = match choices {
+                    Some(all) => all[rng.below(all.as_array().unwrap().len())].clone(),
+                    None => {
+                        let [lo, hi] = self.meta(name).1;
+                        json!(lo + (hi - lo) * rng.unit())
+                    }
+                };
+                out.insert((*name).to_string(), value);
             }
         }
         out
@@ -151,10 +174,24 @@ impl Linked {
 
     /// Compare the link at `values` with a new build. `Ok(false)` when the program holds
     /// no value there: the viewport then waits for the build.
-    fn check(&self, values: &BTreeMap<String, f64>) -> Result<bool, String> {
+    fn check<V: Clone + Into<Value>>(&self, values: &BTreeMap<String, V>) -> Result<bool, String> {
+        let values: BTreeMap<String, Value> =
+            (values.iter().map(|(k, v)| (k.clone(), v.clone().into()))).collect();
         let program = Program::from_json(&self.link["program"]).expect("a program");
         let mut point: Vec<f64> = (program.params.iter())
-            .map(|n| values.get(n).copied().unwrap_or_else(|| self.meta(n).0))
+            .map(|n| match n.split_once('.') {
+                Some((pick, c)) => {
+                    let option = values
+                        .get(pick)
+                        .map_or(self.option(pick), |v| v.as_str().unwrap());
+                    self.link["picks"][pick][option][c.parse::<usize>().unwrap()]
+                        .as_f64()
+                        .unwrap()
+                }
+                None => values
+                    .get(n)
+                    .map_or_else(|| self.meta(n).0, |v| v.as_f64().unwrap()),
+            })
             .collect();
         let Some(out) = program.eval(&point) else {
             return Ok(false);
@@ -163,7 +200,7 @@ impl Linked {
 
         let mut all = json!(self.picks);
         let map = all.as_object_mut().expect("a map");
-        map.extend(values.iter().map(|(k, v)| (k.clone(), json!(v))));
+        map.extend(values.clone());
         let mut s = BuildSession::new(&self.src, "a.aitna", &all.to_string(), "{}");
         let want = built(&mut s).ok_or("the full build failed")?;
 
@@ -307,16 +344,19 @@ fn program(rng: &mut Rng) -> String {
 }
 
 /// `(programs with a link, points where the link held)`.
-fn random_programs(seed: u64, count: usize) -> (usize, usize) {
+fn random_programs(seed: u64, count: usize, picks: bool) -> (usize, usize) {
     let mut rng = Rng(seed);
     let (mut live, mut held) = (0, 0);
     for k in 0..count {
-        let src = program(&mut rng);
+        let mut src = program(&mut rng);
+        if picks {
+            src = with_picks(&src);
+        }
         let l = linked(&src).unwrap_or_else(|| panic!("{seed}/{k} does not build:\n{src}"));
         if l.link.is_null() {
             continue;
         }
-        live += 1;
+        live += usize::from(!picks || l.sliders().contains(&"tint"));
         for _ in 0..3 {
             let values = l.values(&mut rng);
             match l.check(&values) {
@@ -330,7 +370,34 @@ fn random_programs(seed: u64, count: usize) -> (usize, usize) {
 
 #[test]
 fn a_random_program_gives_the_numbers_of_the_full_build() {
-    let (live, held) = random_programs(1, 40);
+    let (live, held) = random_programs(1, 40, false);
+    assert!(
+        live >= 30 && held >= 80,
+        "the test is empty: {live} programs, {held} points"
+    );
+}
+
+/// A random program in which `r` picks a number, and a colour and a joint read a picked `Vec3`.
+fn with_picks(src: &str) -> String {
+    let changes = [
+        (
+            "param r: ratio in 0..1 = 0.9",
+            "param r: ratio in <low, high, 0.5> = high\n  \
+          param tint: Vec3 in <navy, sand, rust> = sand",
+        ),
+        ("base_colour: (", "base_colour: 0.5 * tint + 0.5 * ("),
+        ("-> s = ", "-> s = 0.2 * tint.y + "),
+    ];
+    let named = "low = 0.2\nhigh = 0.85\nnavy = (0.05, 0.1, 0.35)\nsand = (0.8, 0.68, 0.35)\nrust = 0.5 * sand\n";
+    let new = changes
+        .iter()
+        .fold(src.to_string(), |s, (a, b)| s.replace(a, b));
+    named.to_string() + &new
+}
+
+#[test]
+fn a_random_program_with_picks_gives_the_numbers_of_the_full_build() {
+    let (live, held) = random_programs(3, 40, true);
     assert!(
         live >= 30 && held >= 80,
         "the test is empty: {live} programs, {held} points"
@@ -398,8 +465,12 @@ fn what_a_program_cannot_say_refuses_the_slider() {
          "part b = cube((p, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (p, 0.5, 0.5), metallic: 0, roughness: 0.4)"),
         ("a random number",
          "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (hash(p), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
-        ("the number of copies",
-         "part row = map(count: floor(1 + 3 * p)) of { k: index -> cube((0.1, 0.1, 0.1)) |> move((0.2 * k, 0, 1)) }"),
+        ("the length of a path",
+         "part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n finish b with: material(base_colour: (0.2 * length(arc((0, 0, 0), p, 0, pi)), 0.5, 0.5), metallic: 0, roughness: 0.4)"),
+        ("the alpha of a decal that shows nothing now",
+         "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: max(0, p - 0.5))"),
+        ("the wear of a decal",
+         "surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n finish m with: material(base_colour: (1, 0, 0), alpha: smoothstep(pattern(noise, pitch: 0.2, frame: frame(normal: (0, 0, 1))), 0.4, 0.4 + p))"),
     ] {
         let src = with(body);
         let l = linked(&src).unwrap_or_else(|| panic!("{what} does not build"));
@@ -407,6 +478,22 @@ fn what_a_program_cannot_say_refuses_the_slider() {
         assert_eq!(l.sliders(), ["q"], "{what}");
         assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true), "{what}");
     }
+}
+
+/// The viewport holds the colour below a decal as a number, and the other channels that a decal
+/// covers as rasters with the host in them.
+#[test]
+fn only_the_colour_below_a_decal_is_instant() {
+    let l = linked(
+        "thing = shape {\n param p: ratio in 0.2..1 = 0.4\n param q: ratio in 0..1 = 0.5\n \
+         part base = cube((1, 1, 0.2))\n \
+         surface m = quad(0.3, 0.3) on (planar(normal: (0, 0, 1)) on base) @ center\n \
+         finish m with: material(base_colour: (1, 0, 0), roughness: 0.4)\n \
+         finish base with: material(base_colour: (q, 0.5, 0.5), metallic: 0, roughness: p)\n}",
+    )
+    .expect("it builds");
+    assert_eq!(l.sliders(), ["q"], "{:?}", l.refused);
+    assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true));
 }
 
 /// A channel can move a part that has no joint. A slider beside it stays right, and a
@@ -458,8 +545,8 @@ fn a_program_stops_at_the_domain_of_an_instance() {
     }
 }
 
-/// The link of a build with another option is the link of that option: its colour, its form
-/// and the travel of its joint. A pick itself is no slider.
+/// A pick of a shape is no slider, and each of its options has a program of its own. A pick
+/// of a colour is a slider, and the program of one option gives the numbers of the other.
 #[test]
 fn a_link_reads_the_option_of_each_pick() {
     let src = "dull = shape {
@@ -492,27 +579,321 @@ fn a_link_reads_the_option_of_each_pick() {
             let l = linked_with(src, &[("tint", tint), ("top", top)]).expect("it builds");
             assert_eq!(
                 l.sliders(),
-                ["lift", "tone"],
+                ["lift", "tone", "tint"],
                 "{tint}, {top}: {:?}",
                 l.refused
             );
-            assert!(!l.refused.contains_key("tint") && !l.refused.contains_key("top"));
+            assert!(!l.refused.contains_key("top"));
             for u in [0.0, 0.35, 0.9] {
                 let at = BTreeMap::from([("tone".to_string(), u), ("lift".to_string(), 1.0 - u)]);
                 assert_eq!(l.check(&at), Ok(true), "{tint}, {top}, {u}");
             }
             seen.insert(l.link["program"].to_string() + &l.link["materials"].to_string());
-            // the link of another option is wrong, and the comparison sees it
+            let other = if tint == "navy" { "sand" } else { "navy" };
+            let at = BTreeMap::from([
+                ("tone".to_string(), json!(0.5)),
+                ("tint".into(), json!(other)),
+            ]);
+            assert_eq!(l.check(&at), Ok(true));
+            // the link of another shape is wrong, and the comparison sees it
             let mut wrong = linked_with(src, &[("tint", tint), ("top", top)]).unwrap();
-            wrong.picks.insert(
-                "tint".into(),
-                if tint == "navy" { "sand" } else { "navy" }.into(),
-            );
-            let at = BTreeMap::from([("tone".to_string(), 0.5)]);
+            let other = if top.starts_with("dull") {
+                "bright"
+            } else {
+                "dull"
+            };
+            wrong
+                .picks
+                .insert("top".into(), format!("{other}(tone: tone)"));
             assert!(wrong.check(&at).is_err());
         }
     }
-    assert_eq!(seen.len(), 4, "each option has a program of its own");
+    assert_eq!(
+        seen.len(),
+        2,
+        "each shape has a program of its own, and the colours have one"
+    );
+}
+
+const COLOURS: &str = "navy = (0.05, 0.1, 0.35)\nsand = (0.8, 0.68, 0.45)\n";
+
+/// A picked colour that decides more than the numbers of a link waits for its build, and the
+/// other sliders of the shape stay.
+#[test]
+fn a_pick_that_decides_a_form_is_refused() {
+    for (what, body) in [
+        ("a size", "part b = cube((tint.x, 0.1, 0.1)) |> move((0, 0, 1))"),
+        ("a place", "part b = cube((0.1, 0.1, 0.1)) |> move(tint + (0, 0, 1))"),
+        ("a condition", "part b = cube((0.1 + 0.1 * (tint.x > 0.5), 0.1, 0.1)) |> move((0, 0, 1))"),
+        ("a shape that knows another option",
+         "part b = knob(tint: tint) |> move((0, 0, 1))"),
+        ("an option that reads a param",
+         "param paint: Vec3 in <warm, sand> = warm\n let warm: Vec3 = (q, 0.2, 0.1)\n part b = cube((0.1, 0.1, 0.1)) |> move((0, 0, 1))\n \
+          finish b with: material(base_colour: paint, metallic: 0, roughness: 0.4)"),
+    ] {
+        let src = format!(
+            "{COLOURS}knob = shape {{\n param tint: Vec3 in <navy, (0, 1, 0)> = navy\n part k = sphere(0.1)\n \
+             finish k with: material(base_colour: tint, metallic: 0, roughness: 0.4)\n}}\n\
+             thing = shape {{\n param q: ratio in 0..1 = 0.5\n param tint: Vec3 in <navy, sand> = navy\n \
+             part base = cube((1, 1, 0.2))\n {body}\n \
+             finish base with: material(base_colour: q * tint, metallic: 0, roughness: 0.4)\n}}"
+        );
+        let l = linked(&src).unwrap_or_else(|| panic!("{what} does not build"));
+        let (name, live) = if body.contains("param paint") { ("paint", vec!["q", "tint"]) } else { ("tint", vec!["q"]) };
+        assert!(l.refused.contains_key(name), "{what}: {:?}", l.refused);
+        assert_eq!(l.sliders(), live, "{what}: {:?}", l.refused);
+        assert_eq!(l.check(&BTreeMap::from([("q".to_string(), 0.9)])), Ok(true), "{what}");
+    }
+}
+
+/// An option can give a material another form: here the light goes on. The pick
+/// waits for its build then, and it takes no other slider with it.
+#[test]
+fn a_pick_that_changes_a_shader_leaves_the_other_sliders() {
+    let src = format!(
+        "{COLOURS}thing = shape {{
+      param tone: ratio in 0..1 = 0.4
+      param tint: Vec3 in <navy, sand> = navy
+      param style: index in <0, 1, 2> = 0
+      fn is(a: Scalar): Scalar = max(0, 1 - abs(style - a))
+      part base = cube((1, 1, 0.2))
+      part lid = cube((1, 1, 0.2)) |> move((0, 0, 1))
+      finish base with: material(base_colour: (tone, 0.2, 0.1), metallic: 0,
+        roughness: 0.5, emission: (1, 1, 1), emission_strength: is(1) + 0.5 * is(2))
+      finish lid with: material(base_colour: tint, metallic: 0, roughness: 0.4)
+    }}"
+    );
+    let l = linked(&src).unwrap();
+    assert_eq!(l.sliders(), ["tone", "tint"], "{:?}", l.refused);
+    assert!(l.refused.contains_key("style"));
+    let at = BTreeMap::from([
+        ("tone".to_string(), json!(0.9)),
+        ("tint".into(), json!("sand")),
+    ]);
+    assert_eq!(l.check(&at), Ok(true));
+}
+
+/// A picked colour goes through the instances that know the same options, as in
+/// `inlaid_table`, and a copy with the same colour by name keeps it.
+#[test]
+fn a_picked_colour_goes_through_an_instance() {
+    let src = format!(
+        "{COLOURS}inner = shape {{
+      param wood: Vec3 in <sand, navy> = sand
+      param soft: ratio in 0..1 = 0.5
+      part p = cube((0.2, 0.2, 0.2))
+      finish p with: material(base_colour: 1.2 * wood + (0.1, 0, 0), metallic: 0, roughness: soft)
+    }}
+    outer = shape {{
+      param wood: Vec3 in <navy, sand> = navy
+      part a = inner(wood: wood)
+    }}
+    thing = shape {{
+      param tint: Vec3 in <navy, sand> = navy
+      param gloss: ratio in <0.2, 0.9, 0.4> = 0.9
+      part a = outer(wood: tint)
+      part b = inner(wood: navy, soft: gloss) |> move((1, 0, 0))
+      part c = inner(wood: tint, soft: gloss * tint.x) |> move((2, 0, 0))
+    }}"
+    );
+    for option in ["navy", "sand"] {
+        let l = linked_with(&src, &[("tint", option)]).unwrap();
+        assert_eq!(l.sliders(), ["gloss", "tint"], "{:?}", l.refused);
+        for (tint, gloss) in [("navy", 0.2), ("sand", 0.4), ("sand", 0.9)] {
+            let at = BTreeMap::from([
+                ("tint".to_string(), json!(tint)),
+                ("gloss".into(), json!(gloss)),
+            ]);
+            assert_eq!(l.check(&at), Ok(true), "{option} to {tint}, {gloss}");
+        }
+    }
+}
+
+/// A slider that decides a number of copies has a program while that number stays.
+#[test]
+fn a_program_stops_where_a_count_changes() {
+    let src = "thing = shape {
+      param p: ratio in 0.2..1 = 0.5
+      part base = cube((1, 1, 0.2))
+      part row = map(count: floor(1 + 3 * p)) of { k: index -> cube((0.1, 0.1, 0.1)) |> move((0.2 * k, 0, 1)) }
+      finish base with: material(base_colour: (p, 0.5, 0.5), metallic: 0, roughness: 0.4)
+    }";
+    let l = linked(src).unwrap();
+    assert_eq!(l.sliders(), ["p"], "{:?}", l.refused);
+    for (v, holds) in [
+        (0.2, false),
+        (0.33, false),
+        (0.34, true),
+        (0.66, true),
+        (0.67, false),
+        (1.0, false),
+    ] {
+        let at = BTreeMap::from([("p".to_string(), v)]);
+        assert_eq!(l.check(&at), Ok(holds), "{v}");
+    }
+}
+
+/// The pattern of the strike craft: an index picks the colours of a paint, also inside a wear
+/// pattern and through an instance that knows the same choices. A second index picks how worn
+/// the paint is, and it gives the worn part no copies on a fresh model.
+const LIVERY: &str = "fn is(a: Scalar, k: Scalar): Scalar = max(0, 1 - abs(a - k))
+    fn hull_of(k: Scalar): Vec = is(k, 0) * (0.7, 0.66, 0.56) + is(k, 1) * (0.02, 0.2, 0.21) + is(k, 2) * (0.8, 0.36, 0.01)
+    fn worn(k: Scalar, paint: Vec): Texture = mix(paint, is(k, 1) * (0.24, 0.24, 0.235) + is(k, 2) * (0.17, 0.05, 0.02) + is(k, 3) * (0.12, 0.07, 0.04),
+      mask: (is(k, 1) * 0.3 + is(k, 2) * 0.55 + is(k, 3) * 0.6) * smoothstep(pattern(noise, pitch: 0.2) + 0.6 * pattern(wave, pitch: 0.5), 0.6, 0.9))
+    wing = shape {
+      param livery: index in <0, 1, 2> = 0
+      param condition: index in <0, 1, 2, 3> = 0
+      part coat = cube((1, 1, 0.2))
+      part aged = map(count: min(condition, 1)) of { k: index -> cube((1, 1, 0.2)) |> move((0, 0, 1)) }
+      finish coat with: material(base_colour: 0.9 * hull_of(livery), metallic: 0, roughness: 0.4)
+      finish aged with: material(base_colour: worn(condition, hull_of(livery)), metallic: 0, roughness: 0.6)
+    }
+    thing = shape {
+      param tone: ratio in 0..1 = 0.4
+      param livery: index in <0, 1, 2> = 0
+      param condition: index in <0, 1, 2, 3> = CONDITION
+      part lamp = sphere(0.2) |> move((0, 0, 3))
+      part a = wing(livery: livery, condition: condition)
+      part b = wing(livery: 1, condition: condition) |> move((2, 0, 0))
+      finish lamp with: material(base_colour: (tone, 0.2, 0.1), metallic: 0, roughness: 0.5)
+    }";
+
+#[test]
+fn a_livery_goes_through_an_instance_and_a_wear_pattern() {
+    for own in 0..4 {
+        let l = linked(&LIVERY.replace("CONDITION", &own.to_string())).unwrap();
+        // a fresh model has no worn part, so each other condition adds one
+        let live: &[&str] = if own == 0 {
+            &["tone", "livery"]
+        } else {
+            &["tone", "condition", "livery"]
+        };
+        assert_eq!(l.sliders(), live, "{own}: {:?}", l.refused);
+        for livery in 0..3 {
+            for condition in 0..4 {
+                if own == 0 && condition != 0 {
+                    continue;
+                }
+                let at = BTreeMap::from([
+                    ("livery".to_string(), f64::from(livery)),
+                    ("condition".into(), f64::from(condition)),
+                    ("tone".into(), 0.8),
+                ]);
+                let holds = (own == 0) == (condition == 0);
+                assert_eq!(l.check(&at), Ok(holds), "{own}: {livery}, {condition}");
+            }
+        }
+    }
+}
+
+/// Each livery of the real craft in each condition, and each condition of a worn one.
+#[test]
+#[ignore = "minutes: run it in release"]
+fn the_livery_of_the_strike_craft_is_instant() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/strike_craft.aitna");
+    let src = std::fs::read_to_string(path).unwrap();
+    let default = "param condition: index in <0, 1, 2, 3> = 0\n  # how the wings";
+    assert!(src.contains(default));
+    for own in 0..4 {
+        let src = src.replace(default, &default.replace("= 0", &format!("= {own}")));
+        let l = linked(&src).expect("it builds");
+        for name in ["livery", "condition"] {
+            let live = name == "livery" || own > 0;
+            assert_eq!(l.sliders().contains(&name), live, "{own}: {:?}", l.refused);
+        }
+        for livery in 0..5 {
+            let condition = if own == 0 { 0 } else { 1 + livery % 3 };
+            let at = BTreeMap::from([
+                ("livery".to_string(), f64::from(livery)),
+                ("condition".into(), f64::from(condition)),
+            ]);
+            let at: BTreeMap<_, _> = (at.into_iter())
+                .filter(|(n, _)| own > 0 || n == "livery")
+                .collect();
+            assert_eq!(l.check(&at), Ok(true), "{own}: {at:?}");
+        }
+    }
+}
+
+/// The colour of the inlay is a slider of the real table, at each option of it.
+#[test]
+#[ignore = "a minute: run it in release"]
+fn the_wood_of_the_inlaid_table_is_instant() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../aitna/gallery/inlaid_table.aitna");
+    let l = linked(&std::fs::read_to_string(path).unwrap()).expect("it builds");
+    assert_eq!(l.sliders(), ["lift", "inlay"], "{:?}", l.refused);
+    let options = l.link["picks"]["inlay"].as_object().unwrap().clone();
+    assert_eq!(options.len(), 5);
+    for option in options.keys() {
+        for lift in [0.0, 0.017, 0.03] {
+            let at = BTreeMap::from([
+                ("inlay".to_string(), json!(option)),
+                ("lift".into(), json!(lift)),
+            ]);
+            assert_eq!(l.check(&at), Ok(true), "{option}, {lift}");
+        }
+    }
+}
+
+/// The paint of the crate lies below a stencil, and it is a slider. The file of the pieces names
+/// its materials as the link does, and at each option it has the numbers of the link: so the
+/// name is the key by which the viewport paints the pieces (`ide/shared/explosion.js`).
+#[test]
+fn the_paint_of_the_crate_is_instant_on_its_pieces_too() {
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../ide/site/small/crate.aitna");
+    let src = std::fs::read_to_string(path).unwrap();
+    let l = linked(&src).expect("it builds");
+    assert_eq!(l.sliders(), ["paint"], "{:?}", l.refused);
+    let program = Program::from_json(&l.link["program"]).unwrap();
+    let painted = l.link["materials"].as_object().unwrap();
+    assert_eq!(painted.len(), 2, "the walls and the stencil: {painted:?}");
+    for (option, colour) in l.link["picks"]["paint"].as_object().unwrap() {
+        let at = BTreeMap::from([("paint".to_string(), json!(option))]);
+        assert_eq!(l.check(&at), Ok(true), "{option}");
+
+        let rgb: Vec<f64> = (colour
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_f64().unwrap()))
+        .collect();
+        let out = program.eval(&rgb).unwrap();
+        let glb = aitna_wasm::pieces_glb_native(
+            &src,
+            "crate.aitna",
+            &json!(at).to_string(),
+            None,
+            &Default::default(),
+        );
+        let glb = glb.unwrap().expect("pieces");
+        let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+        for (name, rec) in painted {
+            let mut same =
+                (doc["materials"].as_array().unwrap().iter()).filter(|m| m["name"] == **name);
+            let m = same
+                .next()
+                .unwrap_or_else(|| panic!("no {name} in the pieces"));
+            assert!(same.next().is_none(), "two materials with the name {name}");
+            if !m["pbrMetallicRoughness"]["baseColorTexture"].is_null() {
+                continue; // the raster of the file holds the paint and the stencil
+            }
+            for place in rec["pbr"].as_array().unwrap() {
+                let have = (place[0].as_array().unwrap().iter()).fold(m, |v, k| match k.as_u64() {
+                    Some(i) => &v[i as usize],
+                    None => &v[k.as_str().unwrap()],
+                });
+                let want = out[place[1].as_u64().unwrap() as usize];
+                assert!(
+                    close(have.as_f64().unwrap(), want, 1e-9),
+                    "{option}, {name}: {place}"
+                );
+            }
+        }
+    }
 }
 
 /// Each option of each pick of two real models, beside the defaults of the other picks.
@@ -537,8 +918,13 @@ fn every_option_of_the_examples_gives_the_numbers_of_the_full_build() {
                 let l = linked_with(&src, &[(name, o)]).unwrap_or_else(|| panic!("{name} = {o}"));
                 options += 1;
                 eprintln!("{name} = {o}: {:?}", l.sliders());
-                assert_eq!(l.sliders().is_empty(), points == 0);
-                for _ in 0..points {
+                let live: &[&str] = if points == 0 {
+                    &["colour"]
+                } else {
+                    &["accent_hue", "neon_power", "paint_hue"]
+                };
+                assert_eq!(l.sliders(), live);
+                for _ in 0..points.max(1) {
                     let values = l.values(&mut rng);
                     if let Err(e) = l.check(&values) {
                         panic!("{name} = {o} at {values:?}: {e}");
@@ -571,13 +957,18 @@ fn examples(names: &[String], seed: u64, points: usize) -> (usize, usize) {
     (sliders, held)
 }
 
-/// The law on three real models, in each run of CI: joints with a clock, materials with
-/// patterns beside a clock, and one slider that feeds both.
+/// The law on one small machine, in each run of CI: joints with a clock, a material with a
+/// pattern beside a clock, a pick of a colour, and one slider that feeds a joint and a material.
 #[test]
-fn three_examples_give_the_numbers_of_the_full_build() {
-    let names = ["stewart_platform", "iris_hatch", "solar_concentrator"];
-    let names = names.map(|n| format!("{n}.aitna"));
-    assert_eq!(examples(&names, 7, 2), (13, 6));
+fn a_small_machine_gives_the_numbers_of_the_full_build() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../aitna/eval/programs/mechanism_probe.aitna");
+    let l = linked(&std::fs::read_to_string(path).unwrap()).expect("it builds");
+    assert_eq!(l.sliders(), ["grime", "lift", "power", "tint"], "{:?}", l.refused);
+    let mut rng = Rng(7);
+    for _ in 0..8 {
+        let values = l.values(&mut rng);
+        assert_eq!(l.check(&values), Ok(true), "{values:?}");
+    }
 }
 
 #[test]
@@ -590,8 +981,10 @@ fn every_example_gives_the_numbers_of_the_full_build() {
         .collect();
     names.sort();
     let (sliders, held) = examples(&names, 11, 6);
-    let (live, points) = random_programs(2, 600);
+    let (live, points) = random_programs(2, 600, false);
+    let (picked, more) = random_programs(4, 600, true);
     eprintln!("{sliders} sliders of the examples; {live} random programs, {points} points");
+    eprintln!("{picked} random programs with a pick that is instant, {more} points");
     assert!(sliders >= 28, "{sliders} sliders are instant, and 28 were");
     assert!(held >= 40, "{held}");
 }

@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:e6e7635c5976acde0581d1a0ecc4e1b178a361a640d854ce58f3733485441f77",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "e6e7635c5976acde0581d1a0ecc4e1b178a361a640d854ce58f3733485441f77",
+  "rel": "aitna/eval/programs/hazard_pad_tile.aitna"
+}

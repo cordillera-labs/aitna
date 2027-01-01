@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:0351a5239da186a0af61cca5db451a839b50fd6835ce6570517b70df74df6326",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0351a5239da186a0af61cca5db451a839b50fd6835ce6570517b70df74df6326",
+  "rel": "aitna/eval/programs/tex_uv_probe.aitna"
+}

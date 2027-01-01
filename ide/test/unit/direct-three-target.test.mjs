@@ -17,7 +17,7 @@ function snapshot(parts, { materials = { clay: CLAY }, textures = [], known = []
     return at;
   };
   const manifest = {
-    aitna_three: 3, shape: "mini", kernels: "", materials,
+    aitna_three: 4, shape: "mini", kernels: "", materials,
     textures: textures.map((t) => (known.includes(t.key) ? t
       : { ...t, offset: push(new Uint8Array([137, 80, 78, 71])), length: 4 })),
     parts: parts.map(({ id, size = 1, material = "clay", extra = [] }) => {
@@ -156,7 +156,7 @@ test("a malformed snapshot is refused and releases what it made", async () => {
     change(s);
     await assert.rejects(() => scene.build(s), why);
   };
-  await refuse((s) => { s.manifest.aitna_three = 2; }, /unsupported scene manifest/);
+  await refuse((s) => { s.manifest.aitna_three = 3; }, /unsupported scene manifest/);
   await refuse((s) => { s.manifest.parts[1].id = "a"; }, /duplicate/);
   await refuse((s) => { s.manifest.parts[1].geometry.index = 1e6; }, /buffer range/);
   await refuse((s) => { s.manifest.parts[1].geometry.vertices = 2; }, /invalid index/);

@@ -780,6 +780,14 @@ def _mul(a, b):
     return ["mul", a, b]
 
 
+def smallest(e: "Exact") -> "Exact":
+    """`e` with each coefficient in its smallest field. The value is the same, and the next
+    operation has a lower degree, so it stays below `DEGREE_CEILING` more often."""
+    if e.t is None:
+        return e
+    return Exact._terms({k: c if type(c) is Fraction else KF.reduce(c) for k, c in e.t})
+
+
 def to_wire(e: "Exact"):
     if type(e) is int:
         e = Exact.rat(e)
@@ -940,6 +948,8 @@ def param_value(v):
         return Exact.rat(q)
     if type(v) is int:
         return Exact.rat(v)
+    if isinstance(v, list):                    # the expression of another exact value, as `param_wire` gives it
+        return from_wire(v)
     return v
 
 

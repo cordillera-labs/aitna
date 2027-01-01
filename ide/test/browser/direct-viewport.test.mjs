@@ -2,7 +2,8 @@
 // it writes and reads no GLB, and an edit replaces the changed part alone.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, startBrowserHarness } from "./harness.mjs";
+import { openExample, openModel, startBrowserHarness } from "./harness.mjs";
+import { TOP } from "./models.mjs";
 
 let harness;
 before(async () => { harness = await startBrowserHarness(); });
@@ -52,30 +53,28 @@ const difference = (page, pictures) => page.evaluate(async (all) => {
 
 test("both viewports show one picture, patterns and glass included", async (t) => {
   const page = await harness.newPage(t);
-  for (const [name, shape] of [["planetary_gearbox.aitna", "planetary_gearbox"]]) {
-    await useRenderer(page, "glb");
-    await openExample(page, name, shape);
-    await settled(page, "glb");
-    const glb = await picture(page);
-    const empty = await picture(page, false);
-    await useRenderer(page, "three");
-    await settled(page, "three");
-    const three = await picture(page);
-    const { mean, pixels } = await difference(page, [glb, three, empty]);
-    assert.ok(pixels > 50_000, `${name} fills the view: ${pixels}`);
-    assert.ok(mean < 3, `${name}: a mean difference of ${mean.toFixed(2)} of 255`);
-    // and the check can fail: a view with no model is far away
-    assert.ok((await difference(page, [glb, empty, empty])).mean > 15);
-    const rec = await lastBuild(page);
-    assert.ok(rec.calls.realize_three > 0);
-    assert.deepEqual(Object.keys(rec.calls).filter((k) => /glb|gltf|^realize(_full)?$/.test(k)), [],
-      "the direct viewport writes and reads no GLB");
-  }
+  await useRenderer(page, "glb");
+  await openModel(page, "top", TOP);
+  await settled(page, "glb");
+  const glb = await picture(page);
+  const empty = await picture(page, false);
+  await useRenderer(page, "three");
+  await settled(page, "three");
+  const three = await picture(page);
+  const { mean, pixels } = await difference(page, [glb, three, empty]);
+  assert.ok(pixels > 50_000, `the model fills the view: ${pixels}`);
+  assert.ok(mean < 3, `a mean difference of ${mean.toFixed(2)} of 255`);
+  // and the check can fail: a view with no model is far away
+  assert.ok((await difference(page, [glb, empty, empty])).mean > 15);
+  const rec = await lastBuild(page);
+  assert.ok(rec.calls.realize_three > 0);
+  assert.deepEqual(Object.keys(rec.calls).filter((k) => /glb|gltf|^realize(_full)?$/.test(k)), [],
+    "the direct viewport writes and reads no GLB");
 });
 
 test("an edit of one part sends that part, and an edit of a pattern sends nothing", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openModel(page, "top", TOP);
   await settled(page, "three");
   const parts = await page.evaluate(() => window.__ideTest.getMeshParts().length);
   const edit = async (from, to) => {
@@ -91,7 +90,7 @@ test("an edit of one part sends that part, and an edit of a pattern sends nothin
       .some((r) => r.start >= at && !r.background && r.full_frame_ms != null), n, { timeout: 60_000 });
     return lastBuild(page);
   };
-  const one = await edit("sun_teeth * m / 4, 0.2)", "sun_teeth * m / 4, 0.21)");
+  const one = await edit("cyl(0.16, 0.2)", "cyl(0.16, 0.21)");
   assert.equal(one.three_reused, parts - 1, "each other part keeps its buffers");
   assert.ok(one.three_bytes > 0);
   const pitch = await page.evaluate(() => /pitch: [\d.]+/.exec(window.__ideTest.getState().source)[0]);
@@ -107,7 +106,7 @@ test("a driver that refuses a pattern shader gets the bake", async (t) => {
       real.call(this, shader, text.includes("aitnaSurface(") ? `${text}\nrefused` : text);
     };
   });
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openModel(page, "top", TOP);
   await settled(page, "three");
   const state = await page.evaluate(() => window.__ideTest.getState());
   assert.match(state.pillBuild, /model ready/);
@@ -118,7 +117,7 @@ test("a driver that refuses a pattern shader gets the bake", async (t) => {
 
 test("the last of two fast edits is on screen", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openModel(page, "top", TOP);
   await settled(page, "three");
   const height = () => page.evaluate(() => Math.max(...window.__ideTest.meshGeometrySignature()
     .filter(([id]) => /sun/.test(id)).map(([, z]) => z)));
@@ -127,18 +126,37 @@ test("the last of two fast edits is on screen", async (t) => {
     t.setSource(t.getState().source.replace(a, b));
   }, [from, to]);
   const first = await height();
-  await type("sun_teeth * m / 4, 0.2)", "sun_teeth * m / 4, 0.5)");
+  const before = await page.evaluate(() => window.__ideTest.renderState().buildGen);
+  await type("cyl(0.16, 0.2)", "cyl(0.16, 0.5)");
   // the build of the first edit runs when the second one comes
-  await page.waitForFunction(() => window.__ideTest.isBuilding(), null, { polling: 5 });
-  await type("sun_teeth * m / 4, 0.5)", "sun_teeth * m / 4, 0.2)");
-  await page.waitForTimeout(700);
+  await page.waitForFunction((g) => window.__ideTest.renderState().buildGen > g, before, { polling: 5 });
+  await type("cyl(0.16, 0.5)", "cyl(0.16, 0.2)");
   await settled(page, "three");
   assert.equal(await height(), first);
 });
 
+test("an edit counts as a build from its first moment", async (t) => {
+  const page = await harness.newPage(t);
+  await openModel(page, "top", TOP);
+  await settled(page, "three");
+  // The timer of a recompile is long here, so a wait that does not see it ends too early.
+  const shown = await page.evaluate(() => {
+    const own = window.setTimeout;
+    window.setTimeout = (f, ms, ...rest) => own.call(window, f, ms === 400 ? 2000 : ms, ...rest);
+    const t = window.__ideTest;
+    const last = t.renderState().buildGen;
+    t.setSource(t.getState().source.replace("cyl(0.16, 0.2)", "cyl(0.16, 0.5)"));
+    return { last, building: t.isBuilding() };
+  });
+  assert.equal(shown.building, true, "the edit waits on its timer");
+  await settled(page, "three");
+  assert.ok(await page.evaluate((g) => window.__ideTest.renderState().buildGen > g, shown.last),
+    "the wait ends after the build of the edit");
+});
+
 test("a scene that the direct viewport refuses shows as exported", async (t) => {
   const page = await harness.newPage(t);
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openModel(page, "top", TOP);
   await settled(page, "three");
   // An image with a `pitch:` needs a UV set of its own. Four of them and the first set of
   // each mesh make five, and a Three.js material reads four.
@@ -158,6 +176,6 @@ test("a scene that the direct viewport refuses shows as exported", async (t) => 
   assert.equal(await page.evaluate(() => window.__ideTest.getState().activeViewportRenderer), "glb");
   assert.match((await lastBuild(page)).fell_back, /UV sets/);
   // the choice of the visitor stays, so the next design uses the direct viewport again
-  await openExample(page, "planetary_gearbox.aitna", "planetary_gearbox");
+  await openExample(page, "gyro_gimbal.aitna", "gyro_gimbal");
   await settled(page, "three");
 });

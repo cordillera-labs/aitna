@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:1dd37ecac0c1099e6026d788dae6a0d99f32531558e4f83428323dc0682557a5",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1dd37ecac0c1099e6026d788dae6a0d99f32531558e4f83428323dc0682557a5",
+  "rel": "aitna/eval/programs/desk_fan.aitna"
+}

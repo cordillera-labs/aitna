@@ -340,6 +340,8 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.expr(e, scopes);
                 }
             }
+            StmtKind::Sequence { .. } => {}
+            StmtKind::Rangeset { .. } | StmtKind::Loadout { .. } => {} // a number, or the name of an option
             StmtKind::Break { subject, fracture } => {
                 self.expr(subject, scopes);
                 self.expr(fracture, scopes);
@@ -527,7 +529,7 @@ fn lookup<'s, 'a>(
 
 pub(crate) fn position(src: Option<&str>, start: u32) -> String {
     match src {
-        Some(s) => format!("line {}", crate::compile::byte_to_linecol(s, start).0),
+        Some(s) => format!("line {}", crate::token::byte_to_linecol(s, start).0),
         None => format!("byte offset {start}"),
     }
 }

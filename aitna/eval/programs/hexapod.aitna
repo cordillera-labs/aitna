@@ -23,7 +23,7 @@
 # takes the phase as its argument keeps the two apart.
 #
 # SIZES. Every value inside a declared domain works with every other one.
-# `rust/aitna-cli/tests/hexapod.rs` measures the slip of the feet, the clearance and
+# `rust/aitna-cli/tests/models/hexapod.rs` measures the slip of the feet, the clearance and
 # the rams on the meshes.
 import "../../assets/lib/clevis_hinge" as ch
 import "../../assets/lib/piston_ram" as pr
@@ -34,8 +34,8 @@ import "../../assets/lib/piston_ram" as pr
 let soft: Scalar = varpi / varpi
 fn mixn(a: Scalar, b: Scalar, t: Scalar): Scalar = a + (b - a) * t
 # 1 when an option equals k, else 0: the copy count of an optional part
-fn when_is(option: Scalar, k: Scalar): Scalar = max(0, 1 - abs(option - k))
-fn optional(copies: Scalar, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
+fn when_is(option: index, k: index): count = max(0, 1 - abs(option - k))
+fn optional(copies: count, thing: Shape): Group = group([radial(count: copies, radius: 0) of { thing }])
 
 # ---- the gait ---------------------------------------------------------------
 let duty: Scalar = 14 / 24 * soft  # the part of a cycle that a foot is on the ground
@@ -428,6 +428,11 @@ hexapod = shape {
   param lamp_power: ratio in 0..1 = 0.6
   param drive: angle in 0..tau = 1.5  # one gait cycle
   param look: angle in 0..tau = 0.6  # one sweep of the head
+
+  # a light scout with a survey mast, a wide carrier of crates, and a tanker for the field
+  loadout scout = [body_length = 1.3, body_width = 0.52, payload = 1, head = 1, step_height = 0.2, paint_hue = 0.55, paint_value = 0.5, wear = 0.15]
+  loadout carrier = [body_length = 1.7, body_width = 0.68, stance_width = 1, ride_height = 0.62, payload = 0, paint_hue = 0.13]
+  loadout tanker = [body_length = 1.6, payload = 2, head = 1, ride_height = 0.7, paint_hue = 0.02, paint_value = 0.6, wear = 0.8]
 
   let tint: Vec = hue_rgb(paint_hue, 0.95, paint_value)
   let coat: Material = paint(tint, wear)

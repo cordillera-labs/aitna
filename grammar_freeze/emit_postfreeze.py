@@ -34,6 +34,7 @@ same AST-level transform ("first act of the Rust port", memory aitna-rust-core-p
 """
 from __future__ import annotations
 from collections import namedtuple
+from itertools import groupby
 from aitna import ast as A
 from aitna import vocab
 
@@ -441,14 +442,44 @@ def emit_stmt(s: A.Node) -> str:
             return f'emit {emit(s.expr)}'
         return 'emit [' + ', '.join(emit(x) for x in s.items) + ']'
     if isinstance(s, A.ShapeDef):
+        lines, blocks = [], {}
+        for (clip, at), run in groupby(s.body, lambda x: (getattr(x, 'clip', ''), getattr(x, 'clip_at', None))):
+            run, ind = list(run), '    ' if clip else '  '
+            if ' ' in clip:                              # a step with no name, of the next sequence
+                blocks[clip] = [emit_stmt(x) for x in run]
+                continue
+            for x in run:
+                if isinstance(x, A.SequenceStmt):
+                    x.blocks = blocks
+            if clip:                                     # the lines of one `clip NAME = { … }`
+                if _WEAVER is not None:
+                    lines += ['  ' + c.text for c in _WEAVER.before(at[0])]
+                lines.append(f'  clip {clip} = {{')
+            lines += (_weave(run, None, ind, run[-1].end_line) if _WEAVER is not None else
+                      [ind + emit_stmt(x) for x in run])
+            if clip:
+                lines.append('  }')
         if _WEAVER is not None:
-            body = '\n'.join(_weave(s.body, None, '  ', s.end_line))
-        else:
-            body = '\n'.join('  ' + emit_stmt(x) for x in s.body)
+            lines += ['  ' + c.text for c in _WEAVER.dangling(s.end_line)]
+        body = '\n'.join(lines)
         return f'{s.name} = shape {{\n{body}\n}}'
+    if isinstance(s, A.SequenceStmt):
+        return _emit_sequence(s)
+    if isinstance(s, (A.RangesetStmt, A.LoadoutStmt)):
+        axis = lambda a: (f'{a.name} over {emit(a.over)}' if a.over is not None else      # noqa: E731
+                          f'{a.name} = {emit(a.value)}' if a.value is not None else a.name)
+        word, rows = ('rangeset', s.axes) if isinstance(s, A.RangesetStmt) else ('loadout', s.entries)
+        return f'{word} {s.name} = [{", ".join(map(axis, rows))}]'
     if isinstance(s, A.ExprStmt):
         return emit(s.expr)      # retired at top level post-freeze; kept for completeness
     raise NotImplementedError(f'emit_stmt: {type(s).__name__}')
+
+
+def _emit_sequence(s: A.SequenceStmt) -> str:
+    blocks = getattr(s, 'blocks', {})
+    def step(name):
+        return name if name not in blocks else '{\n' + ''.join(f'      {x}\n' for x in blocks[name]) + '    }'
+    return f'sequence {s.name} = [\n' + ''.join(f'    {step(x)},\n' for x in s.steps) + '  ]'
 
 
 def _emit_domain(d: A.Node) -> str:

@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:f96b3432a8a8074c5c69cede40cfe9f0d13d9cc0bb03454216b8880a648dbffd",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f96b3432a8a8074c5c69cede40cfe9f0d13d9cc0bb03454216b8880a648dbffd",
+  "rel": "aitna/eval/programs/control_pedestal.aitna"
+}

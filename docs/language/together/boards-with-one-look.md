@@ -32,7 +32,7 @@ shelf_unit = shape {
   param wide: distance in 0.2..0.8 = 0.36
   part left = plank(long: 0.4) |> move((wide / 2, 0, 0.2))
   part right = plank(long: 0.4) |> move((-wide / 2, 0, 0.2))
-  part shelves = linear(count: 3, offset: (0, 0, 0.17), at: (0, 0, 0.03)) of { plank(long: wide - 0.0181) |> roty(90°) }
+  part shelves = linear(count: 3, offset: (0, 0, 0.17), at: (0, 0, 0.03)) of { plank(long: wide - 0.018) |> roty(90°) }
   finish all with: look
 }
 ```
@@ -41,7 +41,8 @@ shelf_unit = shape {
 
 ## Why it works
 
-- **`|> roty(90°)` on a solid turns the board, and the pattern stays.** The lines then go across it. On a component, such as `plank(…)`, the pattern goes
+- **`|> roty(90°)` on a solid turns the board, and the pattern stays.** The lines then go across it, and the review says
+  [`W-GRAIN-ACROSS`](../errors/grain-across.md). On a component, such as `plank(…)`, the pattern goes
   with the board. See [which space](../materials/solid-patterns.md#which-space).
 - `finish all with: look` paints each board, also those inside the components. So one [choice with a name](../controls/choose-by-name.md) is enough.
 - The width is a `param`, and each shelf takes its length from it.

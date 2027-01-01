@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:192c31a7310f7304052a7bd600a92a52c63fe596ff1df1e7dd29ccdd878ff6a3",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "192c31a7310f7304052a7bd600a92a52c63fe596ff1df1e7dd29ccdd878ff6a3",
+  "rel": "aitna/eval/programs/gimbal_lamp.aitna"
+}

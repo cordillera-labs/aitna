@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:38165aea4df32b418951b22720ff1cb9f41140f0085546329c5ea3210d7f590b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "38165aea4df32b418951b22720ff1cb9f41140f0085546329c5ea3210d7f590b",
+  "rel": "aitna/eval/programs/booster_tile.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:d46f976e91fb85fe77de72e37002fa8d80795ab34187ac66b5f0505c59f7e52c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d46f976e91fb85fe77de72e37002fa8d80795ab34187ac66b5f0505c59f7e52c",
+  "rel": "aitna/eval/programs/station_clock.aitna"
+}

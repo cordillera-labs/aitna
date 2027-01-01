@@ -5,6 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 import struct
 from .. import fmath
+from .. import pathmath as _pathmath
 from .. import exactnum as _XN
 import contextlib
 import dataclasses
@@ -19,6 +20,7 @@ from .. import rigmath as _rigmath
 from .. import coplanar as _coplanar
 from . import curve as _curve
 from . import shade as _shade
+from . import sheet as _sheet
 from .. import sweep_law as _law
 from .. import frame_law as _frame_law
 from . import soft as _soft
@@ -49,9 +51,9 @@ class Quality:
 
 
 PROFILES = {
-    "preview": Quality("preview", 0.5),
+    "low": Quality("low", 0.5),
     "standard": Quality("standard", 1.0),   # today's constants, exactly
-    "fine": Quality("fine", 2.0),
+    "high": Quality("high", 2.0),
 }
 
 _QUALITY = PROFILES["standard"]
@@ -229,7 +231,7 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
 # --------------------------------------------------------------------------- #
 #  the texture-space position (R13, R18)                                      #
 # --------------------------------------------------------------------------- #
-# Every vertex carries `aitna_tex`, its TEXTURE-SPACE position `p_tex`: the
+# Every corner of a face carries `aitna_tex`, its TEXTURE-SPACE position `p_tex`: the
 # position with each PLACEMENT `Xf` (`G.Xf.place`) left out. Every texture
 # mapping in render.py reads it in place of the Object / Generated coordinate,
 # so a placement carries the grain with the geometry and a modelling transform
@@ -237,9 +239,12 @@ def _xform_mesh(obj, mat: G.Mat4, local=None):
 # realized at: a leaf sets it to its baked position, and the `Xf` arm of
 # `_realize_dispatch` removes a placement when it returns (`_place_tex`). This
 # is the same walk as the Rust realizer's per-triangle map (`realize.rs`,
-# `place_correction`), stored per vertex because Blender interpolates a POINT
-# attribute through the EXACT boolean, the bevel and the solidify modifiers.
+# `place_correction`), stored per corner because two faces that meet at a vertex can come
+# from two copies with two texture spaces. The EXACT boolean gives each piece of a face the
+# number of that face, and `_tex_by_face` makes the values again. A POINT attribute mixed the two copies.
 TEX_ATTR = "aitna_tex"
+# True on a face whose texture space is a mirror image of its place: a mirrored copy.
+TURNED_ATTR = "aitna_tex_turned"
 
 
 def _tex_attr(obj):
@@ -247,24 +252,30 @@ def _tex_attr(obj):
     another domain or type belongs to someone else and reads as None."""
     me = getattr(obj, "data", None)
     a = me.attributes.get(TEX_ATTR) if me is not None else None
-    if a is None or a.domain != "POINT" or a.data_type != "FLOAT_VECTOR":
+    if a is None or a.domain != "CORNER" or a.data_type != "FLOAT_VECTOR":
         return None
     return a
 
 
+def _corner_co(me):
+    """The position of each corner of a face, as an n x 3 array."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    co, at = np.zeros(3 * len(me.vertices)), np.zeros(len(me.loops), dtype=np.int64)
+    me.vertices.foreach_get("co", co)
+    me.loops.foreach_get("vertex_index", at)
+    return co.reshape(-1, 3)[at]
+
+
 def _ensure_tex(obj):
-    """Give `obj` the `aitna_tex` attribute when it has none, set to each vertex
-    position: the identity at the level the mesh is realized at. A leaf takes
+    """Give `obj` the `aitna_tex` attribute when it has none, set to the position of
+    each corner: the identity at the level the mesh is realized at. A leaf takes
     this path, and so does an op that rebuilds its mesh and cannot know the
     texture-space position of a new vertex (a remesh, a hull, the 2-D route of
     a planar boolean)."""
     me = getattr(obj, "data", None)
     if me is None or not hasattr(me, "vertices") or me.attributes.get(TEX_ATTR) is not None:
         return
-    a = me.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "POINT")
-    co = [0.0] * (3 * len(me.vertices))
-    me.vertices.foreach_get("co", co)
-    a.data.foreach_set("vector", co)
+    me.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", _corner_co(me).ravel())
 
 
 def _xform_tex(obj, mat: G.Mat4):
@@ -295,8 +306,17 @@ def _place_tex(obj, mat: G.Mat4, p: G.Mat4):
     placement `p`; the vertex positions keep it."""
     c = _place_correction(mat, p)
     if obj is not None and c is not None:
-        _ensure_tex(obj)
-        _xform_tex(obj, c)
+        _correct_tex(obj, c)
+
+
+def _correct_tex(obj, c: G.Mat4):
+    """Move the texture-space positions of `obj` by `c`, and no vertex. A mirror turns each face."""
+    _ensure_tex(obj)
+    _xform_tex(obj, c)
+    if c.linear_det() < 0.0:
+        at = obj.data.attributes
+        for d in (at.get(TURNED_ATTR) or at.new(TURNED_ATTR, "BOOLEAN", "FACE")).data:
+            d.value = not d.value
 
 
 def _xf_chain_tex(g):
@@ -467,11 +487,26 @@ def _bm_quad(w, h, _loc=None):
 
 
 def _bm_ngon(sides, r, _loc=None):
+    """The face of a regular polygon. The operator gives the topology, and `_polygon_locals`
+    the corners."""
     bm = bmesh.new()
     bmesh.ops.create_circle(bm, cap_ends=True, segments=sides, radius=r)
-    if _loc is not None:
-        _circle_locals(bm, r, sides, _loc)
+    _polygon_locals(bm, sides, r, +1, _loc)
     return bm
+
+
+def _polygon_locals(bm, sides, r, sign, _loc, h=0.0):
+    """Put each ring vertex of an operator on its corner of `pathmath.polygon_corners`, from the
+    top corner (`cone_mesh` and `bm_ngon` in the Rust port)."""
+    corner = _pathmath.polygon_corners(sides, r)
+    out = []
+    for v in bm.verts:
+        x, y = corner[(sides // 2 + 1 + sign * _ring_k(v.co.x, v.co.y, sides, sign)) % sides]
+        out.append((x, y, math.copysign(h / 2, v.co.z)))
+        v.co = out[-1]
+    bm.normal_update()
+    if _loc is not None:
+        _loc.extend(out)
 
 
 def _bm_polygon(pts, _loc=None):
@@ -1036,7 +1071,9 @@ def _bm_prim(p: G.Prim, _loc=None):
     if k == "sphere":
         return _bm_sphere(q["r"], _loc=_loc)
     if k == "prism":
-        return _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]), _loc=_loc)
+        bm = _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]))
+        _polygon_locals(bm, max(3, q["sides"]), q["r"], -1, _loc, q["h"])
+        return bm
     if k == "disc":
         return _bm_disc(q["r"], _loc=_loc)
     if k == "quad":
@@ -1114,6 +1151,39 @@ def _no_flat_triangles(pts, tris):
     return tris
 
 
+def _fill_contours(contours, n):
+    """The triangles of the flat region that `contours` bound, as indices into their joined
+    points. `n` is the normal of the plane. `tessellate_polygon` takes ONE outline and its
+    holes: with two separate outlines it can give the indices of another order of the points,
+    so a small piece took the corners of a large one (AF-497). So each outline that lies in an
+    even number of others is a piece of its own, and it takes the holes that lie directly in it."""
+    u = n.orthogonal().normalized()
+    v = n.cross(u)
+    flat = [[(p.dot(u), p.dot(v)) for p in c] for c in contours]
+    area = [abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(c, c[1:] + c[:1]))) for c in flat]
+
+    def holds(c, q):
+        inside = False
+        for (x0, y0), (x1, y1) in zip(c, c[1:] + c[:1]):
+            if (y0 > q[1]) != (y1 > q[1]) and q[0] < x0 + (q[1] - y0) * (x1 - x0) / (y1 - y0):
+                inside = not inside
+        return inside
+
+    # two contours can share a point, so most of the points decide
+    around = [[j for j, c in enumerate(flat) if j != i and area[j] > area[i]
+               and 2 * sum(holds(c, q) for q in flat[i]) > len(flat[i])] for i in range(len(flat))]
+    first = [sum(len(c) for c in contours[:i]) for i in range(len(contours))]
+    tris = []
+    for i, over in enumerate(around):
+        if len(over) % 2:
+            continue                         # a hole
+        own = [i] + [j for j, o in enumerate(around) if len(o) == len(over) + 1 and i in o]
+        index = [first[j] + k for j in own for k in range(len(contours[j]))]
+        tris += [tuple(index[k] for k in tri)
+                 for tri in mathutils.geometry.tessellate_polygon([contours[j] for j in own])]
+    return tris
+
+
 def _planar_boolean(a, b, op):
     """2-D set operation for two COPLANAR flat surfaces — the robust route the type
     system steers us to (`disc ∖ disc : Surface{Planar}`): doing this as a 3-D solid
@@ -1151,7 +1221,7 @@ def _planar_boolean(a, b, op):
         bm.free()
         return _obj_from_bm(bmesh.new(), "planar_csg")
     flat = [p for c in contours for p in c]
-    tris = _no_flat_triangles(flat, mathutils.geometry.tessellate_polygon(contours))
+    tris = _no_flat_triangles(flat, _fill_contours(contours, n))
     bm.free()
     nb = bmesh.new()
     verts = [nb.verts.new(p) for p in flat]
@@ -1321,6 +1391,55 @@ _COARSE_WELD = 5e-5      # the repair-pass distance; only ever applied where
                           # way an unconditional global tolerance would be.
 
 
+def _dissolve_flat(bm):
+    """Fuse the faces that lie in one plane, unless they have two texture spaces (two copies that lie
+    flush). The values on the edge between them do not tell it: at the plane of a mirror both have one."""
+    tex, delimit = bm.loops.layers.float_vector.get(TEX_ATTR), set()
+    if tex is not None and any((lp[tex] - lp.vert.co).length > _TEX_TOL for f in bm.faces for lp in f.loops):
+        import numpy as np                 # Blender's numpy: this module runs only in Blender
+        turned, maps, delimit = bm.faces.layers.bool.get(TURNED_ATTR), {}, {"SEAM"}
+
+        def corners(f):
+            if f not in maps:
+                co, tx = (np.array([tuple(v) for v in vs]) for vs in
+                          ([lp.vert.co for lp in f.loops], [lp[tex] for lp in f.loops]))
+                f.normal_update()
+                maps[f] = co, tx, _face_map(co, tx, np.array(f.normal), turned is not None and f[turned])
+            return maps[f]
+        for e in bm.edges:
+            e.seam = False
+            if len(e.link_faces) == 2 and e.calc_face_angle(math.pi) < 2 * _DISSOLVE_ANGLE:
+                (co, tx, _), (_, _, m) = map(corners, e.link_faces)
+                e.seam = m is not None and bool(np.abs(co @ m[:3] + m[3] - tx).max() > 10 * _TEX_TOL)
+    bmesh.ops.dissolve_limit(bm, angle_limit=_DISSOLVE_ANGLE, verts=bm.verts[:], edges=bm.edges[:],
+                             delimit=delimit)
+
+
+def _open_edges(bm):
+    return sum(len(e.link_faces) != 2 for e in bm.edges)
+
+
+def _weld_near(bm, dist):
+    """`bm` with its vertices nearer than `dist` made one. A sliver between two flush faces can have two
+    corners that near: the weld drops its face, and the faces beside it do not meet. The three blades of
+    `desk_fan` got a hole. When the weld opens the surface, the short edges collapse, one by one, and when
+    that opens it too, `bm` stays as it is."""
+    def weld(m):
+        bmesh.ops.remove_doubles(m, verts=m.verts[:], dist=dist)
+
+    def collapse(m):
+        bmesh.ops.dissolve_degenerate(m, dist=dist, edges=m.edges[:])
+
+    for step in (weld, collapse):
+        trial = bm.copy()
+        step(trial)
+        if _open_edges(trial) <= _open_edges(bm):
+            bm.free()
+            return trial
+        trial.free()
+    return bm
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -1356,17 +1475,14 @@ def _clean_coincident(o):
     (183 passed, the same 2 pre-existing unrelated failures) before vs after."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
-    bmesh.ops.dissolve_limit(bm, angle_limit=_DISSOLVE_ANGLE, verts=bm.verts[:],
-                             edges=bm.edges[:])
+    bm = _weld_near(bm, 1e-6)
+    _dissolve_flat(bm)
     _recalc_preserve_cavities(bm)
 
     before = _valence_anomalies(bm, _COARSE_WELD)
     if before > 0:
-        trial = bm.copy()
-        bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
-        bmesh.ops.dissolve_limit(trial, angle_limit=_DISSOLVE_ANGLE, verts=trial.verts[:],
-                                 edges=trial.edges[:])
+        trial = _weld_near(bm.copy(), _COARSE_WELD)
+        _dissolve_flat(trial)
         _recalc_preserve_cavities(trial)
         after = _valence_anomalies(trial, _COARSE_WELD)
         if after < before:
@@ -1431,12 +1547,11 @@ def _boolean(a, b, op):
     # attribute on both sides and interpolates it onto the cut faces
     _ensure_tex(a)
     _ensure_tex(b)
-    # The EXACT solver does not carry a POINT attribute of the operand `b` onto
-    # the result: it writes another vertex's value or zero (RESEARCH, "The
-    # EXACT boolean scrambles the texture-space attribute"). The repair reads
-    # the two operands BEFORE the cut and rewrites `aitna_tex` after it.
     fa, fb = _tex_affine(a), _tex_affine(b)
-    snap = (_tex_snapshot(a), _tex_snapshot(b))
+    one = fa is not None and fb is not None and _affine_close(fa, fb)
+    maps = [] if one else _number_maps(a, fa, 0)
+    of_a = len(maps)
+    maps += [] if one else _number_maps(b, fb, of_a)
     _split_twisted(a, b)
     _split_twisted(b, a)
     mod = a.modifiers.new("bool", "BOOLEAN")
@@ -1450,12 +1565,141 @@ def _boolean(a, b, op):
     bpy.data.objects.remove(b, do_unlink=True)
     if _SELF_OVERLAP in a:
         del a[_SELF_OVERLAP]         # the result is a union, not a concatenation
+    if not one:
+        _tex_by_face(a, maps, of_a if op != "union" else len(maps))
     _clean_coincident(a)
-    if fa is not None and fb is not None and _affine_close(fa, fb):
+    if one:
         _set_tex_affine(a, fa)
-    else:
-        _restore_tex(a, snap, fa, fb)
     return a
+
+
+_MAP_ATTR = "aitna_tex_map"             # the number of the texture map of a face, during one cut
+
+
+def _number_maps(obj, one, first):
+    """Number the texture maps of the faces of `obj` from `first`, and return them. `one` is its only
+    map, or None. The EXACT solver carries a number of a face. It does not carry the value of a corner
+    where two faces lie flush: it gives the value of another corner (measured, Blender 5.2)."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    me = obj.data
+    if one is not None:
+        maps, at = [np.array(one).T], [first] * len(me.polygons)
+    else:
+        co, tex, turned = _corner_co(me), _tex_values(obj), me.attributes.get(TURNED_ATTR)
+        maps, at = [], range(first, first + len(me.polygons))
+        for p in me.polygons:
+            s, e = p.loop_start, p.loop_start + p.loop_total
+            maps.append(_face_map(co[s:e], tex[s:e], np.array(p.normal),
+                                  turned is not None and turned.data[p.index].value))
+    me.attributes.new(_MAP_ATTR, "INT", "FACE").data.foreach_set("value", list(at))
+    return maps
+
+
+def _tex_by_face(obj, maps, of_tool):
+    """Write the texture space of a cut from the numbers of `_number_maps`. The faces with a number
+    from `of_tool` on are walls of the cut, and `_wall_maps` gives each one its map."""
+    me = obj.data
+    at = [d.value for d in me.attributes[_MAP_ATTR].data]
+    me.attributes.remove(me.attributes[_MAP_ATTR])
+    turned = me.attributes.get(TURNED_ATTR)
+    for i, source in _wall_maps(me, at, maps, of_tool).items():
+        if turned is not None:
+            turned.data[i].value = turned.data[source].value
+        at[i] = at[source]
+    co, tex = _corner_co(me), _tex_values(obj)
+    for p, k in zip(me.polygons, at):
+        if maps[k] is not None:
+            s, e = p.loop_start, p.loop_start + p.loop_total
+            tex[s:e] = co[s:e] @ maps[k][:3] + maps[k][3]
+    _tex_attr(obj).data.foreach_set("vector", tex.ravel())
+
+
+# Two texture maps with each entry this close are one map.
+_ONE_MAP = 1e-4
+
+
+def _wall_maps(me, at, maps, of_tool):
+    """For each wall of a cut, a face of the solid that is CUT whose map the wall takes (AF-487). That
+    solid can hold several maps, so each FLAT FACE of the wall takes ONE: the map that lies beside the
+    greatest length of its rim. A face with no face of the solid beside it takes its map from the walls
+    beside it, in the same way. The twin is `csg.rs::wall_sources`."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    wall = [i for i, k in enumerate(at) if k >= of_tool]
+    if not wall or len(wall) == len(at):
+        return {}
+    edges, beside = [p.edge_keys for p in me.polygons], {}
+    for i, keys in enumerate(edges):
+        for k in keys:
+            beside.setdefault(k, []).append(i)
+    long = {k: (me.vertices[k[0]].co - me.vertices[k[1]].co).length for i in wall for k in edges[i]}
+    normal = {i: me.polygons[i].normal for i in wall}
+    face = {}                          # wall -> the flat face that it is a part of
+    for i in wall:
+        if i in face:
+            continue
+        face[i], todo = i, [i]
+        for w in todo:
+            for o in (o for k in edges[w] for o in beside[k]):
+                if o in normal and o not in face and normal[w].dot(normal[o]) > 1.0 - 1e-6:
+                    face[o] = i
+                    todo.append(o)
+    kinds, of_number = [], {}          # the maps, each one time, with a face that has it
+
+    def kind(i):
+        k = at[i]
+        if k not in of_number:
+            m = maps[k]
+            of_number[k] = None if m is None else next(
+                (n for n, (e, _) in enumerate(kinds) if np.abs(e - m).max() < _ONE_MAP), len(kinds))
+            if of_number[k] == len(kinds):
+                kinds.append((m, i))
+        return of_number[k]
+
+    def longest(rim):
+        # between equal rims: the map nearest to the identity, then the lesser one, entry by entry
+        most = max(rim.values())
+        def key(n):
+            m = kinds[n][0]
+            far = np.abs(m - np.vstack([np.eye(3), np.zeros(3)])).sum()
+            return [round(1e3 * float(x)) for x in (far, *m.ravel())]
+        return min((n for n, d in rim.items() if d >= most * (1.0 - 1e-4)), key=key)
+
+    known = {}                         # flat face -> its map
+    while True:
+        rims = {}
+        for i in wall:
+            if face[i] in known:
+                continue
+            for k in edges[i]:
+                for o in beside[k]:
+                    n = known.get(face[o]) if o in face else kind(o)
+                    if n is not None:
+                        rim = rims.setdefault(face[i], {})
+                        rim[n] = rim.get(n, 0.0) + long[k]
+        if not rims:
+            return {i: kinds[known[face[i]]][1] for i in wall if face[i] in known}
+        known.update({f: longest(rim) for f, rim in rims.items()})
+
+
+def _face_map(co, tex, normal, turned):
+    """The affine map from position to texture space of one flat face, as a 4 x 3 array, or None for a face
+    with no area. The face does not fix the map along its normal. A placement is a rotation
+    with a scale and perhaps a mirror, so the images of two directions give it."""
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
+    u = max(x, key=lambda v: v @ v)
+    v = np.cross(normal, u)
+    if u @ u <= 0.0:
+        return None
+    im, *_ = np.linalg.lstsq(np.stack([x @ u / (u @ u), x @ v / (v @ v)], axis=1), y, rcond=None)
+    size = math.sqrt(np.linalg.norm(im[0]) / np.linalg.norm(u) * np.linalg.norm(im[1]) / np.linalg.norm(v))
+    if size <= 1e-9:
+        return None
+    w = np.cross(im[0], im[1])
+    w *= (-1.0 if turned else 1.0) * size / np.linalg.norm(w)
+    frame = np.stack([u / (u @ u), v / (v @ v), normal])
+    m = frame.T @ np.stack([im[0], im[1], w])
+    return np.vstack([m, tex.mean(axis=0) - co.mean(axis=0) @ m])
 
 
 # A position and a texture-space value are float32 in Blender, so two fits of
@@ -1464,81 +1708,26 @@ def _boolean(a, b, op):
 _TEX_TOL = 1e-5
 
 
-def _tex_snapshot(obj):
-    """`(co, tex)` of `obj` as two n x 3 arrays, or None without `aitna_tex`."""
+def _tex_values(obj):
+    """The `aitna_tex` value of each corner of `obj` as an n x 3 array, or None without one."""
     a = _tex_attr(obj)
-    n = len(obj.data.vertices)
-    if a is None or n == 0:
+    if a is None or not len(a.data):
         return None
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    co = np.zeros(3 * n)
-    tx = np.zeros(3 * n)
-    obj.data.vertices.foreach_get("co", co)
+    tx = np.zeros(3 * len(a.data))
     a.data.foreach_get("vector", tx)
-    return co.reshape(n, 3), tx.reshape(n, 3)
-
-
-def _restore_tex(obj, snap, fa, fb):
-    """Rewrite `aitna_tex` of the cut result `obj`, vertex by vertex, when the
-    two operands carry different maps. A result vertex at the position of an
-    operand vertex takes that vertex's value (operand `a` first). A vertex made
-    by the cut lies on a face of both operands and takes the map of `a`, else of
-    `b`. No map and no match: the vertex position, the identity."""
-    a = _tex_attr(obj)
-    n = len(obj.data.vertices)
-    if a is None or n == 0:
-        return
-    import numpy as np
-    co = np.zeros(3 * n)
-    obj.data.vertices.foreach_get("co", co)
-    co = co.reshape(n, 3)
-    trees = []
-    for sn in snap:
-        if sn is None:
-            trees.append(None)
-            continue
-        kd = mathutils.kdtree.KDTree(len(sn[0]))
-        for i, p in enumerate(sn[0]):
-            kd.insert(Vector(p), i)
-        kd.balance()
-        trees.append(kd)
-    out = co.copy()
-    for v in range(n):
-        p = Vector(co[v])
-        done = False
-        for kd, sn in zip(trees, snap):
-            if kd is None:
-                continue
-            _, i, d = kd.find(p)
-            if d <= _TEX_TOL:
-                out[v] = sn[1][i]
-                done = True
-                break
-        if done:
-            continue
-        for f in (fa, fb):
-            if f is not None:
-                out[v] = [f[r][0] * co[v][0] + f[r][1] * co[v][1] + f[r][2] * co[v][2] + f[r][3]
-                          for r in range(3)]
-                break
-    a.data.foreach_set("vector", out.reshape(-1))
+    return tx.reshape(-1, 3)
 
 
 def _tex_affine(obj):
     """The affine map `T` (a 3 × 4 nested list) with `aitna_tex = T·(co, 1)` at
-    every vertex of `obj`, or None when no one map fits to `_TEX_TOL`."""
-    a = _tex_attr(obj)
-    me = obj.data
-    n = len(me.vertices)
-    if a is None or n == 0:
+    every corner of `obj`, or None when no one map fits to `_TEX_TOL`."""
+    Y = _tex_values(obj)
+    if Y is None:
         return None
-    co = [0.0] * (3 * n)
-    tx = [0.0] * (3 * n)
-    me.vertices.foreach_get("co", co)
-    a.data.foreach_get("vector", tx)
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    X = np.hstack([np.array(co).reshape(n, 3), np.ones((n, 1))])
-    Y = np.array(tx).reshape(n, 3)
+    X = _corner_co(obj.data)
+    X = np.hstack([X, np.ones((len(X), 1))])
     T, *_ = np.linalg.lstsq(X, Y, rcond=None)
     if np.abs(X @ T - Y).max() > _TEX_TOL:
         return None
@@ -1551,18 +1740,11 @@ def _affine_close(f, g, tol=_TEX_TOL):
 
 def _set_tex_affine(obj, t):
     a = _tex_attr(obj)
-    me = obj.data
     if a is None:
         return
-    n = len(me.vertices)
-    co = [0.0] * (3 * n)
-    me.vertices.foreach_get("co", co)
-    out = []
-    for i in range(n):
-        p = co[3 * i:3 * i + 3]
-        out.extend(t[r][0] * p[0] + t[r][1] * p[1] + t[r][2] * p[2] + t[r][3]
-                   for r in range(3))
-    a.data.foreach_set("vector", out)
+    import numpy as np                 # Blender's numpy: this module runs only in Blender
+    t = np.array(t)
+    a.data.foreach_set("vector", (_corner_co(obj.data) @ t[:, :3].T + t[:, 3]).ravel())
 
 
 def _bevel_selective(obj, width, sel, mat, segments=1):
@@ -1571,13 +1753,15 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     solid and the selector come from the same deterministic solid expression, so endpoints
     coincide to full precision. `bmesh.ops.bevel` handles corners where several selected
     edges meet (a full corner patch) AND partial corners (only some edges selected — the
-    bevel runs along those and terminates cleanly at the vertex)."""
+    bevel runs along those and terminates cleanly at the vertex).
+
+    Return the object, and the `Cut` of `_sheet_cut` when that one made it."""
     # selector edges as world segments = consecutive points of the assembled paths (so
     # `shared`/`index`/family filtering all flow through the one assembler).
     paths = _edges_paths(sel, mat)
     segs = [(path[i], path[i + 1]) for path in paths for i in range(len(path) - 1)]
     if not segs:
-        return obj
+        return obj, None
     bm = bmesh.new(); bm.from_mesh(obj.data)
     parts = [path for g in _parts_of_edges(sel) for path in _edges_paths(g, mat)]
     if parts:
@@ -1598,18 +1782,18 @@ def _bevel_selective(obj, width, sel, mat, segments=1):
     if len(chosen) < len(asked):
         _MISSED.append((len(asked) - len(chosen), len(asked)))
     if not chosen:
-        bm.free(); return obj
+        bm.free(); return obj, None
     bm.normal_update()
     if not parts:
+        bm.verts.index_update()
+        cut = _sheet_cut(obj, bm, chosen, width, segments)
+        if cut is not None:
+            bm.free()
+            return obj, cut
         bm, chosen = _pass_facets(bm, chosen, width)
-    width = _bevel_limit(bm, chosen, width)
-    bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
-                    segments=max(1, int(segments)), profile=0.5, affect="EDGES",
-                    clamp_overlap=False)         # `_bevel_limit` clamps
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.normal_update()
+    _bevel_edges(bm, chosen, _bevel_limit(bm, chosen, width), segments)
     bm.to_mesh(obj.data); bm.free()
-    return obj
+    return obj, None
 
 
 def _split_edge(bm, p, back, ends):
@@ -1646,13 +1830,134 @@ def _sharp_edges(bm):
             if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > math.radians(40)}
 
 
+def _whole_seams(obj, bm, patches, chosen):
+    """`chosen` with the rest of each seam that has an edge in it (`sheet.whole_seams`). `bm` is
+    the mesh of `obj`."""
+    co, idx = _mesh_of(obj)
+    pairs = {tuple(sorted(v.index for v in e.verts)) for e in chosen}
+    more = _sheet.whole_seams(co, [tuple(p) for p in idx], pairs, patches) - pairs
+    return chosen | {e for e in bm.edges if tuple(sorted(v.index for v in e.verts)) in more}
+
+
+def _limits(bm, chosen, width):
+    """The new entries of `_NARROW` and `_WIDE` for a cut of the edges `chosen`, taken back."""
+    seen = len(_NARROW), len(_WIDE)
+    _bevel_limit(bm, chosen, width)
+    out = _NARROW[seen[0]:], _WIDE[seen[1]:]
+    del _NARROW[seen[0]:], _WIDE[seen[1]:]
+    return out
+
+
+def _sheet_cut(obj, bm, chosen, width, segs, patches=None):
+    """Cut the edges `chosen` of `bm`, the mesh of `obj`, where the plain cut has trouble:
+    `sheet.cut` moves the outline of the whole curved wall. With `patches`, the normal field of
+    `obj`, the cut has no selector, and `sheet.cut` finds its edges itself. Return its `Cut`, or
+    None when the plain cut is as good or the new outline does not fit (`bevel.rs::bevel`)."""
+    narrow, wide = _limits(bm, chosen, width)
+    if not narrow and not wide:
+        return None
+    facet = any(n[2] for n in narrow)
+
+    def joined():
+        trial, cut = _pass_facets(bm.copy(), [e.index for e in chosen], width)
+        out = _limits(trial, cut, width)
+        trial.free()
+        return out
+    bm.edges.index_update()
+    # the old cut keeps its result where it has the whole width
+    old = None if wide or facet else joined()
+    if old == ([], []):
+        return None
+    me = obj.data
+    pairs = {tuple(sorted(v.index for v in e.verts)) for e in chosen}
+    tex = _tex_affine(obj)
+    try:
+        cut, low = _sheet.cut(*_mesh_of(obj), pairs if patches is None else None, width,
+                              max(1, int(segs)),
+                              lambda loops: mathutils.geometry.tessellate_polygon(
+                                  [[Vector(p) for p in loop] for loop in loops]),
+                              patches or ())
+    except _sheet.NoFit:
+        return None
+    if low is not None:
+        if low[1] is None:                       # the old cut knows where it folds a face
+            at = next((w[2] for w in wide if w[2] is not None), None)
+            low = low[0], at, 0.0
+        narrow, wide = old or joined()
+        # where a straight edge is the limit, the two cuts can differ by a rounding only
+        part = 1.0 if facet else 0.98
+        if not wide and (not narrow or low[0] * part < min(n[1] for n in narrow)):
+            return None
+    new = bpy.data.meshes.new(me.name)
+    new.from_pydata(cut.co, [], cut.idx)
+    if len(new.polygons) != len(cut.idx) or not _all_closed(new):
+        bpy.data.meshes.remove(new)
+        return None
+    if (old := me.attributes.get(PROV_ATTR)) is not None:
+        a = new.attributes.new(PROV_ATTR, "INT", "FACE")
+        a.data.foreach_set("value", [old.data[x].value if kind == "face" else 0
+                                     for kind, x in cut.made])
+    if (old := _tex_attr(obj)) is not None:
+        old = [tuple(d.vector) for d in old.data]
+        obj.data = new
+        _tex_attr(obj) or new.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "CORNER")
+        if tex is not None:
+            _set_tex_affine(obj, tex)
+        else:
+            _sheet_tex(obj, me, old, cut)
+    obj.data = new
+    if low is not None:
+        lim, at, long = low
+        _NARROW.append((width, lim, False, at and tuple(round(x, 4) + 0.0 for x in at), long))
+    return cut
+
+
+def _all_closed(me):
+    n = {}
+    for p in me.polygons:
+        vs = tuple(p.vertices)
+        for a, b in zip(vs, vs[1:] + vs[:1]):
+            n[a, b] = n.get((a, b), 0) + 1
+    return all(c == 1 and n.get((b, a)) == 1 for (a, b), c in n.items())
+
+
+def _sheet_tex(obj, me, old, cut):
+    """The texture place of each corner of `cut`, from the map of the source face that holds it.
+    A strip or a corner takes the map of the nearest point that has one."""
+    import numpy as np
+    at, own = {}, []
+    for loop, (kind, x) in zip(cut.idx, cut.made):
+        own.append(None)
+        if kind != "face":
+            continue
+        p = me.polygons[x]
+        a = np.hstack([np.array([tuple(me.vertices[v].co) for v in p.vertices]), np.ones((p.loop_total, 1))])
+        own[-1] = np.linalg.lstsq(a, np.array(old[p.loop_start:p.loop_start + p.loop_total]), rcond=None)[0]
+        for v in loop:
+            at.setdefault(v, own[-1])
+    kd = mathutils.kdtree.KDTree(len(at))
+    for v in at:
+        kd.insert(cut.co[v], v)
+    kd.balance()
+    out = []
+    for loop, m in zip(cut.idx, own):
+        for v in loop:
+            n = m if m is not None else at[v] if v in at else at[kd.find(cut.co[v])[1]]
+            out.extend(float(x) for x in np.array((*cut.co[v], 1.0)) @ n)
+    _tex_attr(obj).data.foreach_set("vector", out)
+
+
 def _pass_facets(bm, chosen, width):
     """The mesh in which a cut of the edges `chosen` has its whole `width`, and those edges.
     `chosen` is `None` for a cut with no selector.
 
     A curve is a row of facets, and a boolean can leave a very short one beside a corner. The
     cut takes that facet away, so its far end goes to the corner first, on a copy
-    (`bevel.rs::join_facets`). When the whole width does not fit then, `bm` stays as it is."""
+    (`bevel.rs::join_facets`). When the whole width does not fit then, `bm` stays as it is.
+    `chosen` can also hold the indexes of the edges."""
+    if isinstance(chosen, list):
+        bm.edges.ensure_lookup_table()
+        chosen = {bm.edges[i] for i in chosen}
     trial, pairs = bm.copy(), None
     trial.normal_update()
     if chosen is not None:                       # by their vertices: a join makes new edges
@@ -1893,15 +2198,27 @@ def _outlines_simple(loops):
     return True
 
 
-def _bevel(obj, width, segments=1):
+def _bevel(obj, width, segments=1, patches=()):
     # segments = author-chosen cut count (Bevel.segments): 1 = single flat 45° chamfer
     # (sharp, low-poly — the `bevel` default); higher = rounded edge (the `round` default).
     limit = math.radians(40)
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.normal_update()
-    width, own = max(1e-4, width), bm
-    bm, chosen = _pass_facets(bm, None, width)
+    width, own, sharp = max(1e-4, width), bm, _sharp_edges(bm)
+    bm.verts.index_update()
+    chosen = _whole_seams(obj, bm, patches, sharp)
+    more = len(chosen) > len(sharp)
+    cut = _sheet_cut(obj, bm, chosen, width, segments, patches)
+    if cut is not None:
+        bm.free()
+        return obj, cut
+    bm, chosen = _pass_facets(bm, chosen if more else None, width)
+    if more:                                     # the angle does not say which edges
+        _bevel_edges(bm, chosen, _bevel_limit(bm, chosen, width), segments)
+        bm.to_mesh(obj.data)
+        bm.free()
+        return obj, None
     if bm is not own:
         bm.to_mesh(obj.data)
     width = _bevel_limit(bm, chosen, width)
@@ -1913,7 +2230,15 @@ def _bevel(obj, width, segments=1):
     mod.limit_method = "ANGLE"
     mod.angle_limit = limit
     _apply_mod(obj, mod)
-    return obj
+    return obj, None
+
+
+def _bevel_edges(bm, chosen, width, segments):
+    bmesh.ops.bevel(bm, geom=list(chosen), offset=width, offset_type="OFFSET",
+                    segments=max(1, int(segments)), profile=0.5, affect="EDGES",
+                    clamp_overlap=False)         # `_bevel_limit` clamps
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.normal_update()
 
 
 _SRC_ATTR = "aitna_src"                # the face that a face of a beveled mesh came from
@@ -1931,19 +2256,28 @@ def _made_faces(obj, child, by):
     me = obj.data
     ids = me.attributes.get(PROV_ATTR)
     if ids is None:
-        return lambda _obj: None
+        return lambda _obj, _cut: None
     owner = G.owner_table(child)
-    around, source, at = {}, [], {}
+    around, source, at, first = {}, [], {}, {}
     for p in me.polygons:
         vs = [at.setdefault(tuple(me.vertices[v].co), v) for v in p.vertices]
+        first.update(zip(p.vertices, vs))
         source.append((p.normal.copy(), [(v, me.vertices[v].co.copy()) for v in vs]))
         for k in [frozenset(e) for e in zip(vs, vs[1:] + vs[:1])] + [frozenset((v,)) for v in vs]:
             around.setdefault(k, set()).add(ids.data[p.index].value)
     src = me.attributes.new(_SRC_ATTR, "INT", "FACE")
     src.data.foreach_set("value", range(len(me.polygons)))
 
-    def claim(obj):
+    def claim(obj, cut):
         me = obj.data
+        if cut is not None:                       # it knows what made each face
+            for i, (kind, x) in enumerate(cut.made):
+                if kind != "face":
+                    near = around[frozenset(first[v] for v in (x if kind == "edge" else (x,)))]
+                    own = min((owner.get(i, (len(owner), i)) for i in near if i), default=None)
+                    if own is not None:
+                        me.attributes[PROV_ATTR].data[i].value = G.made_id(own[1], by)
+            return
         src, ids = me.attributes[_SRC_ATTR], me.attributes[PROV_ATTR]
         for p in me.polygons:
             normal, vs = source[src.data[p.index].value]
@@ -2015,7 +2349,11 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
     k = len(co)
     lo, hi = ([f(v[d] for v in co) for d in range(3)] for f in (min, max)) if k else ((), ())
     centre = [(a + b) * 0.5 for a, b in zip(lo, hi)]
-    snap = _tex_snapshot(obj)
+    snap, corners = _tex_values(obj), [tuple(p.vertices) for p in obj.data.polygons]
+    if snap is not None:
+        # one value for each vertex: a sheet has one texture space
+        at = {v: k for k, v in enumerate(v for p in corners for v in p)}
+        snap = [tuple(snap[at[v]]) if v in at else tuple(co[v]) for v in range(k)]
     near = [tuple(v[d] - centre[d] for d in range(3)) for v in co]
     verts = obj.data.vertices
     verts.foreach_set("co", [x for v in near for x in v])
@@ -2045,21 +2383,21 @@ def _solidify_mod(obj, name, thickness, even=False, mat=None):
         skin = [tuple(p[d] + (s[d] - q[d]) for d in range(3)) for p, s, q in zip(co, skin, near)]
     halves = (skin, co) if first else (co, skin)
     verts.foreach_set("co", [x for half in halves for v in half for x in v])
-    _skin_tex(obj, snap, skin, first)
+    _skin_tex(obj, co, snap, skin, first)
     obj.data.update()
     return obj
 
 
-def _skin_tex(obj, snap, skin, first):
+def _skin_tex(obj, co, tex, skin, first):
     """Give the new skin of a SOLIDIFY its own texture-space position. The modifier copies
     the value of the original vertex, so the rim between the two had one value across the
-    thickness and showed streaks. `snap` is `_tex_snapshot` from before the modifier. With
+    thickness and showed streaks. `co` and `tex` hold each vertex from before the modifier. With
     no ONE affine map from position to texture space the copied values stay."""
     a = _tex_attr(obj)
-    if a is None or snap is None or len(a.data) != 2 * len(snap[0]):
+    if a is None or tex is None or len(obj.data.vertices) != 2 * len(co):
         return
     import numpy as np                 # Blender's numpy: this module runs only in Blender
-    co, tex = snap
+    co, tex = np.array(co, dtype=float), np.array(tex)
     x, y = co - co.mean(axis=0), tex - tex.mean(axis=0)
     _, sing, e = np.linalg.svd(x, full_matrices=False)
     rank = int((sing > max(sing[0], 1e-12) * 1e-5).sum())
@@ -2077,7 +2415,9 @@ def _skin_tex(obj, snap, skin, first):
     if np.abs(x @ e.T @ im - y).max() > _TEX_TOL:
         return
     moved = tex + (np.asarray(skin, dtype=float) - co) @ e.T @ im
-    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved)).ravel())
+    at = np.zeros(len(obj.data.loops), dtype=np.int64)
+    obj.data.loops.foreach_get("vertex_index", at)
+    a.data.foreach_set("vector", np.concatenate((moved, tex) if first else (tex, moved))[at].ravel())
 
 
 def _solidify(obj, t, mat=None):
@@ -2411,19 +2751,21 @@ def _append_bm(dst, src_obj):
     src = bmesh.new()
     src.from_mesh(src_obj.data)
     vmap = {v: dst.verts.new(v.co) for v in src.verts}
-    # the texture-space position rides along when both sides carry the layer
-    dl = dst.verts.layers.float_vector.get(TEX_ATTR)
-    sl = src.verts.layers.float_vector.get(TEX_ATTR)
-    if dl is not None and sl is not None:
-        for v, nv in vmap.items():
-            nv[dl] = v[sl]
+    # the texture space rides along: the position of each corner, and the mark of a mirror image
+    dl, sl = (b.loops.layers.float_vector.get(TEX_ATTR) for b in (dst, src))
+    dt, st = (b.faces.layers.bool.get(TURNED_ATTR) for b in (dst, src))
     dst.verts.index_update()
     added = []
     for f in src.faces:
         try:
-            added.append(dst.faces.new([vmap[v] for v in f.verts]))
+            nf = dst.faces.new([vmap[v] for v in f.verts])
         except ValueError:
-            pass          # duplicate face (shared geometry) — skip
+            continue      # duplicate face (shared geometry) — skip
+        added.append(nf)
+        for lp, nlp in zip(f.loops, nf.loops):
+            nlp[dl] = lp.vert.co if sl is None else lp[sl]
+        if st is not None:
+            nf[dt] = f[st]
     src.free()
     return added
 
@@ -2448,7 +2790,10 @@ def _bridge(obj_a, obj_b):
     if obj_a is None or obj_b is None:
         return obj_a or obj_b
     bm = bmesh.new()
-    bm.verts.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    tex = bm.loops.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
+    turned = None
+    if any(TURNED_ATTR in o.data.attributes for o in (obj_a, obj_b)):
+        turned = bm.faces.layers.bool.new(TURNED_ATTR)
     fa = _usable_in(_append_bm(bm, obj_a))
     fb = _usable_in(_append_bm(bm, obj_b))
     bpy.data.objects.remove(obj_a, do_unlink=True)
@@ -2470,6 +2815,14 @@ def _bridge(obj_a, obj_b):
     bmesh.ops.delete(bm, geom=[pa, pb], context="FACES_ONLY")
     edges = [e for e in bm.edges if e.is_boundary]
     band = bmesh.ops.bridge_loops(bm, edges=edges)["faces"]
+    made = set(band)
+    for f in band:                             # the band goes on from the faces beside it
+        for lp in f.loops:
+            near = next((o for o in lp.vert.link_loops if o.face not in made), None)
+            if near is not None:
+                lp[tex] = near[tex]
+                if turned is not None:
+                    f[turned] = near.face[turned]
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     # the band joins two loops of mesh vertices, and their curves are not known
@@ -2680,9 +3033,23 @@ def _outer_face(facesel, bm, mat):
     return [f for f in flat if at[f] > max(at.values()) - 1e-5 * size]
 
 
-def _selected_faces(facesel, bm, mat):
+# `edges.rs::NO_FACE`
+NO_FACE = ("E-ARG: `faces(…, normal: n)` names no face of this solid. It takes each flat face "
+           "whose normal is within 15° of `n`. A curved wall has no single normal, so "
+           "`normal:` does not take it")
+
+
+# `edges.rs::NO_EDGE`
+NO_EDGE = ("E-ARG: `edges(s)` names no edge: this solid is smooth all round, as a sphere is. The "
+           "lines between the facets of its mesh are not edges of the shape. For a wire frame, "
+           "sweep along a curve that you write, for example `circle(1)`")
+
+
+def _selected_faces(facesel, bm, mat, patches):
     """The bmesh faces named by a SurfaceSel(planar) or a Faces selector, on a solid that
-    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal."""
+    `mat` poses. A `faces` selector takes a FAMILY: each face within 15° of the normal. The
+    filter takes a face of the SHAPE: a facet of a curved wall is a sample of the mesh, so no
+    `normal:` names it (AF-311). `patches` is the normal field of the solid."""
     if isinstance(facesel, G.SurfaceSel) and facesel.params.get("normal") is not None:
         return _outer_face(facesel, bm, mat)
     polys = list(bm.faces)
@@ -2693,8 +3060,11 @@ def _selected_faces(facesel, bm, mat):
         nv = Vector(mat.xform_dir(tuple(nrm), "covector"))
         if nv.length > 1e-9:
             nv = nv.normalized()
-            polys = [f for f in polys if f.normal.length > 1e-9
-                     and f.normal.normalized().dot(nv) > 0.966]
+            facet = _shade.pieces([[tuple(v.co) for v in f.verts] for f in polys], patches)
+            polys = [f for f, piece in zip(polys, facet) if piece is None
+                     and f.normal.length > 1e-9 and f.normal.normalized().dot(nv) > 0.966]
+            if not polys:
+                raise ValueError(NO_FACE)
     def _fkey(f):
         n, c = f.normal, f.calc_center_median()
         return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
@@ -2705,12 +3075,35 @@ def _selected_faces(facesel, bm, mat):
     return polys
 
 
+def _faces_of(g, mat):
+    """The points of each face that the `Faces` node `g` names, on the solid that `mat` poses."""
+    with _own_field() as field:
+        src = realize(g.child, mat)
+    if src is None:
+        return []
+    bm = bmesh.new()
+    bm.from_mesh(src.data)
+    bm.normal_update()
+    bpy.data.objects.remove(src, do_unlink=True)
+    try:
+        return [[v.co.copy() for v in f.verts]
+                for f in _selected_faces(g, bm, mat, field.patches)]
+    finally:
+        bm.free()
+
+
+def face_count(g):
+    """How many faces `g` names: the length of `map(faces(…))`."""
+    return len(_faces_of(g, G.Mat4()))
+
+
 def _whole_edges(bm, patches, taken):
-    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393).
+    """The members of `taken` whose edge of the SHAPE is in it whole (AF-393). A line between two
+    facets of one smooth surface is no edge of the shape (AF-490), and a solid that has such lines
+    only is an error.
 
     A round rim is one edge, and the mesh holds it as many short segments. A few of them run
-    along any direction in the plane of the rim, and that says nothing about the rim. The
-    seam between two facets of one smooth surface is no edge of the shape. Two segments that
+    along any direction in the plane of the rim, and that says nothing about the rim. Two segments that
     meet are one edge when the exact tangent goes on through the point: the tangent is the
     cross product of the exact normals of the two faces. The twin is `edges.rs::whole_edges`."""
     if not patches:
@@ -2722,19 +3115,27 @@ def _whole_edges(bm, patches, taken):
     at_face = {}
     for f, poly, ns in zip(faces, polys, _shade.smooth_faces(polys, field)):
         at_face[f] = dict(zip(f.verts, ns or [_shade.face_normal(poly)] * len(poly)))
-    taken, at, edge = set(taken), {}, {e: e for e in bm.edges}
+    exact = _shade.Reader(patches, _shade.scale_of([tuple(v.co) for v in bm.verts]))
+    plane = {f: (tuple(f.normal), poly) for f, poly in zip(faces, polys)}
+    taken, at, edge, left = set(taken), {}, {e: e for e in bm.edges}, not bm.edges
     for e in bm.edges:
         if len(e.link_faces) != 2:                # the rim of an open surface
+            left = True
             continue
+        if e.calc_face_angle(0.0) <= math.radians(40) \
+                and exact.one_wall([tuple(v.co) for v in e.verts], *(plane[x] for x in e.link_faces)):
+            taken.discard(e)
+            continue
+        left = True
         f, g = (at_face[x] for x in e.link_faces)
         ts = [_shade.cross(f[v], g[v]) for v in e.verts]
-        if all(_shade.length(t) < _shade.SMOOTH_SIN for t in ts):
-            taken.discard(e)                      # a seam
-            continue
         a, b = (tuple(v.co) for v in e.verts)
         for v, t, out in zip(e.verts, ts, (_shade.sub(b, a), _shade.sub(a, b))):
             d = _shade.unit(out if _shade.length(t) < _shade.SMOOTH_SIN else t)
             at.setdefault(v, []).append((e, d if _shade.dot(d, out) >= 0.0 else _shade.muls(d, -1.0)))
+
+    if not left:
+        raise ValueError(NO_EDGE)
 
     def root(e):
         while edge[e] is not e:
@@ -2754,7 +3155,7 @@ def _raw_segments(g, mat):
     """World-space edge segments selected by a non-shared `Edges` node → list of
     ((x,y,z),(x,y,z)). Realizes the source solid with `mat` (so coords are world)."""
     if g.by == "boundary":
-        with _own_field():
+        with _own_field() as field:
             obj = realize(_face_host(g.child), mat)
         if obj is None:
             return []
@@ -2765,7 +3166,7 @@ def _raw_segments(g, mat):
         # every edge (each borders one selected + one side face); a face a prior
         # boolean split into coplanar fragments drops the interior seams (shared
         # by two selected fragments) so only the true rim + hole loops survive.
-        sel = _selected_faces(g.child, bm, mat)
+        sel = _selected_faces(g.child, bm, mat, field.patches)
         selset = set(sel)
         segs, seen = [], set()
         for f in sel:
@@ -2784,12 +3185,17 @@ def _raw_segments(g, mat):
         patches = list(_FIELD.patches)
     if obj is None:
         return []
+    if patches:                                   # a needle on a seam would break the seam into parts
+        co, idx = _mesh_of(obj)
+        flat = _sheet.flip_needles(co, idx)
+        if flat != idx:
+            obj.data.clear_geometry()
+            obj.data.from_pydata(co, [], [p for p in flat if p])
     bm = bmesh.new(); bm.from_mesh(obj.data); bm.normal_update()
     # the filter names a direction of the solid, and `mat` poses the solid
     vec = g.vec and mat.xform_dir(tuple(g.vec), "vector" if g.by == "direction" else "covector")
     taken = {e for e in bm.edges if _edge_passes(e, g.by, vec)}
-    if g.by != "all":
-        taken = _whole_edges(bm, patches, taken)
+    taken = _whole_edges(bm, patches, taken)
     segs = [(tuple(e.verts[0].co), tuple(e.verts[1].co)) for e in bm.edges if e in taken]
     bm.free(); bpy.data.objects.remove(obj, do_unlink=True)
     return segs
@@ -3344,12 +3750,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
             raise ValueError(_loft.NO_ROUND)
         claim = _made_faces(obj, g.child, G.MADE_BY[segs > 1 and g.faces != "flat"])
         if getattr(g, "sel", None) is None:
-            obj = _bevel(obj, g.width, segs)     # global — all edges
+            obj, cut = _bevel(obj, g.width, segs, field.patches)     # global — all edges
         else:
-            obj = _bevel_selective(obj, g.width, g.sel, mat, segs)
-        claim(obj)
+            obj, cut = _bevel_selective(obj, g.width, g.sel, mat, segs)
+        claim(obj, cut)
         _FIELD.extend(_shade.bevel_field(field, src, _mesh_of(obj), max(1, int(segs)),
-                                         g.faces == "flat"))
+                                         g.faces == "flat", cut))
         return obj
 
     if t == "Op":
@@ -3548,44 +3954,16 @@ def _realize_dispatch(g, mat: G.Mat4 = None, operand: bool = False):
         return _obj_from_bm(bm, "fill")
 
     if t == "Faces":
-        # a solid's faces as Surfaces: realize the solid WITH mat (so the faces ride the
-        # outer transform), then copy one polygon (index) or all (None) into a surface
-        # mesh. Each mesh polygon is one face.
-        src = realize(g.child, mat)
-        if src is None or not src.data.polygons:
-            if src is not None:
-                bpy.data.objects.remove(src, do_unlink=True)
-            return None
-        sb = bmesh.new(); sb.from_mesh(src.data)
-        sb.normal_update(); sb.faces.ensure_lookup_table()
-        polys = list(sb.faces)
-        # optional `normal:`/`axis:` filter — the PRINCIPLED selector (keep faces whose
-        # outward normal points within ~15° of the requested direction).
-        if g.normal is not None:
-            nv = Vector(g.normal)
-            if nv.length > 1e-9:
-                nv.normalize()
-                polys = [f for f in polys if f.normal.length > 1e-9
-                         and f.normal.normalized().dot(nv) > 0.966]
-        # CANONICAL ORDER: sort by (normal, centroid) so `[k]` is stable and documented,
-        # independent of each primitive realizer's polygon emission order (a cube's
-        # emission order differs from a cyl's; a boolean reshuffles faces). Bare integer
-        # indexing is still position-dependent — prefer `normal:` for a semantic face.
-        def _fkey(f):
-            n, c = f.normal, f.calc_center_median()
-            return (round(n.x, 3), round(n.y, 3), round(n.z, 3),
-                    round(c.x, 3), round(c.y, 3), round(c.z, 3))
-        polys.sort(key=_fkey)
-        chosen = polys if g.index is None else (
-            [polys[int(g.index) % len(polys)]] if polys else [])
+        # a solid's faces as Surfaces: the solid takes `mat`, so the faces ride the outer
+        # transform. Each polygon of the mesh is one face, or `index` picks one. The order is
+        # canonical (`_selected_faces`), and not the order in which a kernel made the faces.
         out = bmesh.new()
-        for f in chosen:
+        for pts in _faces_of(g, mat):
             try:
-                out.faces.new([out.verts.new(v.co.copy()) for v in f.verts])
+                out.faces.new([out.verts.new(p) for p in pts])
             except ValueError:
                 pass
         bmesh.ops.recalc_face_normals(out, faces=out.faces)
-        sb.free(); bpy.data.objects.remove(src, do_unlink=True)
         if not out.faces:
             out.free(); return None
         return _obj_from_bm(out, "faces")
@@ -4992,11 +5370,16 @@ def cut_narrow_advisories():
     return [{"code": "W-CUT-NARROW", "parts": [name],
              "msg": (f"part '{name}' has a `bevel` or a `round` of width "
                      f"{width:.{_digits(width)}f}, and it is built {_down(built)} wide: "
-                     f"the edge at {_place(at)} is only "
-                     f"{long:.{_digits(long)}f} long. All edges of one cut share the smallest width. "
+                     + ("a face has no room for more" if at is None
+                        else f"the face at {_place(at)} has no room for more" if long == 0.0
+                        else f"the edge at {_place(at)} is only {long:.{_digits(long)}f} long")
+                     + ". All edges of one cut share the smallest width. "
                      + ("The cut stops at the end of one facet of a curve. The kernel causes "
                         "this limit, so a wider cut can fit. See first if the part is thick "
                         "enough there for the width." if facet
+                        else "A wider cut folds that face. Write the width that is built, make the "
+                        "part thicker there, or make the hole or the join after the cut."
+                        if at is None or long == 0.0
                         else "A wider cut makes a face or an edge of the part vanish. Write the "
                         "width that is built, or make the part thicker."))}
             for name, width, built, facet, at, long in NARROW_CUTS]
@@ -5144,116 +5527,6 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
     return out
 
 
-def _part_at_point(bbox, pt, exclude):
-    """The SMALLEST realized part whose world bbox contains `pt` (a joint pivot),
-    other than `exclude` — i.e. the host a jointed part is anchored on."""
-    p = Vector(pt)
-    best = None
-    for n, (mn, mx) in bbox.items():
-        if n == exclude:
-            continue
-        if all(mn[i] - 1e-6 <= p[i] <= mx[i] + 1e-6 for i in range(3)):
-            vol = (mx.x - mn.x) * (mx.y - mn.y) * (mx.z - mn.z)
-            if best is None or vol < best[0]:
-                best = (vol, n)
-    return best[1] if best else None
-
-
-def _flush_lift(cbb, hbb, frac, contact_tol_frac, min_overlap_frac):
-    """The own lift VECTOR for a part `cbb` seated on host `hbb`, or None if it is
-    not a genuine flush face-coincidence (a gap, a deep penetration, or perpendicular
-    faces that don't overlap). Direction = the axis-aligned seat normal from bbox
-    adjacency; magnitude = frac × host's largest extent (scale-relative)."""
-    cmn, cmx = cbb
-    hmn, hmx = hbb
-    rank = []                              # (overlap_ratio, axis, overlap, min_ext)
-    for a in range(3):
-        ov = min(cmx[a], hmx[a]) - max(cmn[a], hmn[a])
-        ext = min(cmx[a] - cmn[a], hmx[a] - hmn[a])
-        rank.append((ov / ext if ext > 1e-12 else 1.0, a, ov, ext))
-    rank.sort()
-    _, s, ov_s, ext_s = rank[0]            # seat axis = least overlap (the stack axis)
-    if abs(ov_s) > contact_tol_frac * ext_s:        # not flush — a gap or deep penetration
-        return None
-    if any(rank[k][2] < min_overlap_frac * rank[k][3] for k in (1, 2)):
-        return None                        # perpendicular faces don't overlap → not a seat
-    eps = frac * max(hmx[i] - hmn[i] for i in range(3))
-    sgn = 1.0 if (cmn[s] + cmx[s]) >= (hmn[s] + hmx[s]) else -1.0
-    n = Vector((0.0, 0.0, 0.0))
-    n[s] = sgn
-    return eps * n
-
-
-def apply_seat_lift(objs, attach_parent, joints=(), frac=G.COINCIDENCE_EPS_FRAC,
-                    contact_tol_frac=0.02, min_overlap_frac=0.35, part_owner=None):
-    """Nudge each FLUSH-attached part a sub-visible distance along its host's face
-    normal so the two coincident faces don't z-fight (the shimmer I-SEAM steers
-    authors away from hand-fixing with a raw move). Cosmetic + build-time ONLY: it
-    runs on the realized objects AFTER analysis, so the IR relation and the evaluated
-    geometry stay exactly coplanar — only the rendered/exported mesh is lifted. This
-    is why `attach` can offer it and a raw `move` cannot: the lift is a property of
-    the RELATION, applied where the relation is known.
-
-    The lift PROPAGATES down the mount tree: a part rides the sum of its ancestors'
-    lifts PLUS its own. So when a host is nudged, everything mounted on it — attached
-    OR jointed, at any depth — rides along, and a flush child still clears its parent
-    by exactly its own lift (both share the parent's inherited offset). The tree
-    unifies both edge kinds: static `attach_parent` (child→host), and each jointed
-    part riding the part its pivot sits in (so a limb on a lifted base rides too).
-    A jointed part takes no OWN lift (a pivot mate isn't a flush face seat); it only
-    inherits. Magnitude is scale-relative (invisible at any grid, like I-SEAM's band);
-    direction is the axis-aligned seat normal (exact for the flat seats that z-fight)."""
-    by = {o.name: o for o in objs}
-    bbox = {n: _world_bbox(o) for n, o in by.items()}
-
-    # unified mount tree (child → the part it is mounted on)
-    mount = {c: h for c, h in attach_parent.items() if h and h in by and c in by}
-    articulated = set()
-    # every mesh OWNED by a joint is articulated — it hangs under the joint's
-    # EMPTY, and a matrix_world write on a parented object before a depsgraph
-    # update resolves against the parent's STALE matrix (a group-instance
-    # mount's meshes jumped by exactly the pivot). The rig owns their pose;
-    # they only inherit ancestor lifts, never take their own.
-    for p in (part_owner or {}):
-        articulated.add(p)
-    for j in joints:
-        p = j.get("part")
-        if not p or p not in by:
-            continue
-        articulated.add(p)
-        if p not in mount and j.get("pivot") is not None:
-            host = _part_at_point(bbox, j["pivot"], exclude=p)
-            if host:
-                mount[p] = host
-
-    # own lift per part (flush static seats only; jointed parts only inherit)
-    own = {}
-    for child, host in mount.items():
-        if child in articulated:
-            continue
-        v = _flush_lift(bbox[child], bbox[host], frac, contact_tol_frac, min_overlap_frac)
-        if v is not None:
-            own[child] = v
-
-    # accumulate down the tree: total = own + ancestors' own (memoized, cycle-guarded)
-    memo = {}
-
-    def total(part, seen=()):
-        if part in memo:
-            return memo[part]
-        v = own.get(part, Vector((0.0, 0.0, 0.0)))
-        par = mount.get(part)
-        if par and par != part and par not in seen and par in by:
-            v = v + total(par, seen + (part,))
-        memo[part] = v
-        return v
-
-    for part, o in by.items():
-        t = total(part)
-        if t.length > 1e-12:
-            o.matrix_world = Matrix.Translation(t) @ o.matrix_world
-
-
 def unwrap_group(g):
     """Peel `Xf` (transform) wrappers off a part value to find a cycle-able `Group`
     underneath, accumulating the transform (in realize's outer→inner order). Returns
@@ -5295,7 +5568,7 @@ def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
         if oi is None:
             continue
         if tex_c is not None:
-            _xform_tex(oi, tex_c)     # the peeled chain's placements (R18)
+            _correct_tex(oi, tex_c)   # the peeled chain's placements (R18)
         me = oi.data                  # an item can be an array too: the outer index wins
         a = me.attributes.get(COPY_ATTR) or me.attributes.new(COPY_ATTR, "INT", "FACE")
         for d in a.data:

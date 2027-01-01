@@ -849,6 +849,7 @@ fn boundary_positives() {
                     | "W-IGNORE"
                     | "E-TEX-CHANNEL"
                     | "E-TEX-METRIC"
+                    | "W-ANIM-JUMP"
                     | "W-ANIM-MATERIAL"
                     | "E-BIND"
                     | "E-CALL"

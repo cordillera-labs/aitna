@@ -1,7 +1,7 @@
 {
   "advisories": [],
   "eval_skips": [],
-  "islands": 49,
+  "islands": 36,
   "ok": true,
   "parts": [
     "bare",
@@ -13,7 +13,7 @@
     "tie_down",
     "tie_up"
   ],
-  "pieces": 22,
+  "pieces": 36,
   "rel": "aitna/eval/programs/fracture_probe.aitna",
   "shape": "fracture_probe",
   "tier": "standard"

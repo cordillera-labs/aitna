@@ -25,6 +25,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from aitna import ast as A
+from aitna.vocab import kind_name
 
 _WORD_OP = {'union': '∪', 'difference': '∖', 'intersect': '∩'}
 
@@ -186,7 +187,10 @@ def canon_ast_stmt(s):
     if T == 'WhereStmt':  return ('where', canon_ast(s.expr))
     if T == 'AnimateStmt':
         return ('animate', s.name, _dom_a(s.domain), s.mode or None,
-                _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease))
+                _opt_a(s.period), _opt_a(s.rate), _opt_a(s.ease), s.clip or None)
+    if T == 'SequenceStmt': return ('sequence', s.name, tuple(s.steps))
+    if T == 'RangesetStmt':  return ('rangeset', s.name, tuple((a.name, _opt_a(a.over), _opt_a(a.value)) for a in s.axes))
+    if T == 'LoadoutStmt':  return ('loadout', s.name, tuple((e.name, _opt_a(e.over), _opt_a(e.value)) for e in s.entries))
     if T == 'PartStmt':   return ('part', s.name, canon_ast(s.expr))
     if T == 'AnchorStmt': return ('anchor', s.name, canon_ast(s.expr))
     if T == 'SurfaceStmt':return ('surface', s.name, canon_ast(s.expr))
@@ -228,7 +232,7 @@ def _dof_p(d):
         return None
     if d[0] == 'dof-expr':
         return ('dof-expr', d[1], canon_peg(d[2]))
-    return ('dof', d[1], d[2] or None, _dom_p(d[3]), _opt_p(d[4]))
+    return ('dof', d[1], d[2] and kind_name(d[2]) or None, _dom_p(d[3]), _opt_p(d[4]))
 
 
 def canon_peg_stmt(t):
@@ -240,10 +244,15 @@ def canon_peg_stmt(t):
     if tag in ('let', 'def'): return ('let', t[1], canon_peg(t[-1]))  # top-level name=expr == let
     if tag == 'fn':     return ('fn', t[1], tuple(
         (p[0], canon_peg(p[2])) if len(p) > 2 else p[0] for p in t[2]), canon_peg(t[-1]))
-    if tag == 'param':  return ('param', t[1], t[2] or None, _dom_p(t[3]), _opt_p(t[4]))
+    if tag == 'param':  return ('param', t[1], t[2] and kind_name(t[2]) or None, _dom_p(t[3]), _opt_p(t[4]))
     if tag == 'where':  return ('where', canon_peg(t[1]))
+    if tag == 'sequence':
+        return t
+    if tag in ('rangeset', 'loadout'):
+        return (tag, t[1], tuple((n, _opt_p(o), _opt_p(v)) for n, o, v in t[2]))
     if tag == 'animate':
-        return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]), _opt_p(t[6]))
+        return ('animate', t[1], _dom_p(t[2]), t[3], _opt_p(t[4]), _opt_p(t[5]),
+                _opt_p(t[6]), t[7] if len(t) > 7 else None)
     if tag == 'part':   return ('part', t[1], canon_peg(t[2]))
     if tag == 'anchor': return ('anchor', t[1], canon_peg(t[2]))
     if tag == 'surface':return ('surface', t[1], canon_peg(t[2]))

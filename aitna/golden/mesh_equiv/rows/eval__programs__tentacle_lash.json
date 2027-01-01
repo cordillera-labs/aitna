@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:bf2bae7ccb6d5d293b7348bd0479b0104436754593b1831950f91b1e9af0e2c0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bf2bae7ccb6d5d293b7348bd0479b0104436754593b1831950f91b1e9af0e2c0",
+  "rel": "aitna/eval/programs/tentacle_lash.aitna"
+}

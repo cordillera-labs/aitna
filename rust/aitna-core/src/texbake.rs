@@ -49,8 +49,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::link;
 use crate::png;
+use crate::tape;
 
 /// One baked raster: 8-bit RGB, row-major, top row first, plus the PNG bytes.
 #[derive(Clone, Debug)]
@@ -204,7 +204,7 @@ impl TexSpec {
 ///
 /// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
 pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
-    let p = link::max(pitch, 1e-6);
+    let p = tape::max(pitch, 1e-6);
     let (scale, period) = match kind {
         Kind::Checker => (2.0, 0),
         Kind::Grid => (1.0, 0),
@@ -213,7 +213,7 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
         Kind::Wave => return Some((WAVE_SCALE, 0, p)),
         Kind::Gradient | Kind::Rings | Kind::MissingTexture => return None,
     };
-    Some((scale, period, link::mul(scale, p)))
+    Some((scale, period, tape::mul(scale, p)))
 }
 
 /// The length of one `wave` band at scale 1: `1 / WAVE_CYCLES`.
@@ -228,7 +228,7 @@ pub fn pitch_scale(pattern: Option<&str>, pitch: f64) -> f64 {
     } else {
         1.0
     };
-    link::div(band, link::max(pitch, 1e-6))
+    tape::div(band, tape::max(pitch, 1e-6))
 }
 
 impl TexSpec {
@@ -318,7 +318,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => pitch_scale(t.get("pattern").and_then(Value::as_str), p),
-        None => link::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
+        None => tape::max(t.get("scale").and_then(Value::as_f64).unwrap_or(1.0), 1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colours")
@@ -437,7 +437,7 @@ fn rand01(x: i32, y: i32, salt: i32) -> f64 {
         / 4_294_967_296.0
 }
 
-fn fade(t: f64) -> f64 {
+pub(crate) fn fade(t: f64) -> f64 {
     t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
 
@@ -512,7 +512,7 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+pub(crate) fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     [
         a[0] + (b[0] - a[0]) * t,
         a[1] + (b[1] - a[1]) * t,
@@ -522,7 +522,7 @@ fn mix3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
 
 /// The pattern, evaluated at one point of the texture's coordinate space.
 /// Returns LINEAR RGB. `phase` moves the bands of a `wave` or of `rings`, 1 for one band.
-fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
+pub(crate) fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
     let s = spec.scale;
     let c = match spec.kind {
         Kind::Checker | Kind::MissingTexture => {
@@ -608,9 +608,15 @@ fn sample_phased(spec: &TexSpec, x: f64, y: f64, phase: f64) -> [f64; 3] {
 
 /// The 3-D lattice hash. Each input is a lattice index read modulo 2³².
 fn hash3(x: i64, y: i64, z: i64) -> u32 {
-    let mut h = (x as u32).wrapping_mul(374_761_393)
-        ^ (y as u32).wrapping_mul(668_265_263)
-        ^ (z as u32).wrapping_mul(2_246_822_519);
+    let k = |v: i64, p: u32| (v as u32).wrapping_mul(p);
+    mix_key(k(x, HASH_P[0]) ^ k(y, HASH_P[1]) ^ k(z, HASH_P[2]))
+}
+
+/// The factor of each axis in [`hash3`].
+pub(crate) const HASH_P: [u32; 3] = [374_761_393, 668_265_263, 2_246_822_519];
+
+/// The last step of [`hash3`].
+pub(crate) fn mix_key(mut h: u32) -> u32 {
     h ^= h >> 13;
     h = h.wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
@@ -622,13 +628,13 @@ fn rand3(x: i64, y: i64, z: i64, salt: i64) -> f64 {
 }
 
 /// The twelve edge directions of the cube: the gradient set of [`perlin3`].
-const GX: [f64; 12] = [
+pub(crate) const GX: [f64; 12] = [
     1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0,
 ];
-const GY: [f64; 12] = [
+pub(crate) const GY: [f64; 12] = [
     1.0, 1.0, -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -1.0, 1.0, -1.0,
 ];
-const GZ: [f64; 12] = [
+pub(crate) const GZ: [f64; 12] = [
     0.0, 0.0, 0.0, 0.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0,
 ];
 
@@ -641,7 +647,7 @@ pub const FBM3_GAIN: f64 = 0.4;
 /// bbox-normalized coordinate cuts each cell at its middle.
 pub const LATTICE_OFFSET: f64 = 0.5;
 
-fn lerp(a: f64, b: f64, t: f64) -> f64 {
+pub(crate) fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + t * (b - a)
 }
 
@@ -650,8 +656,14 @@ fn perlin3(x: f64, y: f64, z: f64) -> f64 {
     let (xi, yi, zi) = (x.floor(), y.floor(), z.floor());
     let (fx, fy, fz) = (x - xi, y - yi, z - zi);
     let (ix, iy, iz) = (xi as i64, yi as i64, zi as i64);
-    let g = |a: i64, b: i64, c: i64, dx: f64, dy: f64, dz: f64| {
-        let k = (hash3(ix + a, iy + b, iz + c) % 12) as usize;
+    // `hash3` of the eight corners: the product of each axis is one of two values.
+    let two = |i: i64, p: u32| {
+        let k = (i as u32).wrapping_mul(p);
+        [k, k.wrapping_add(p)]
+    };
+    let (kx, ky, kz) = (two(ix, HASH_P[0]), two(iy, HASH_P[1]), two(iz, HASH_P[2]));
+    let g = |a: usize, b: usize, c: usize, dx: f64, dy: f64, dz: f64| {
+        let k = (mix_key(kx[a] ^ ky[b] ^ kz[c]) % 12) as usize;
         GX[k] * dx + GY[k] * dy + GZ[k] * dz
     };
     let (u, v, w) = (fade(fx), fade(fy), fade(fz));
@@ -675,7 +687,7 @@ fn perlin3(x: f64, y: f64, z: f64) -> f64 {
 }
 
 /// Four octaves of [`perlin3`], lacunarity 2, gain ½, mapped to `[0, 1]`.
-fn fbm3(x: f64, y: f64, z: f64) -> f64 {
+pub(crate) fn fbm3(x: f64, y: f64, z: f64) -> f64 {
     let mut s = 0.0;
     let mut amp = 1.0;
     let mut norm = 0.0;
@@ -695,10 +707,18 @@ fn fbm3(x: f64, y: f64, z: f64) -> f64 {
 fn voronoi_f1_3(x: f64, y: f64, z: f64, randomness: f64) -> f64 {
     let (cx, cy, cz) = (x.floor() as i64, y.floor() as i64, z.floor() as i64);
     let mut best = f64::INFINITY;
-    for dz in -1..=1 {
-        for dy in -1..=1 {
-            for dx in -1..=1 {
+    let reach = 0.5 * randomness.abs() + 1e-6;
+    // The cell of the point comes first, because it often holds the nearest point.
+    for dz in [0, -1, 1] {
+        for dy in [0, -1, 1] {
+            for dx in [0, -1, 1] {
                 let (gx, gy, gz) = (cx + dx, cy + dy, cz + dz);
+                // Each point of the cell is at least this far away, less the rounding.
+                let far = |c: i64, v: f64| ((c as f64 + 0.5 - v).abs() - reach).max(0.0);
+                let (ex, ey, ez) = (far(gx, x), far(gy, y), far(gz, z));
+                if ex * ex + ey * ey + ez * ez > best * (1.0 + 1e-9) {
+                    continue;
+                }
                 let px = gx as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 2) - 0.5);
                 let py = gy as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 3) - 0.5);
                 let pz = gz as f64 + 0.5 + randomness * (rand3(gx, gy, gz, 4) - 0.5);
@@ -736,52 +756,78 @@ const WAVE_CYCLES: f64 = 10.0 / (std::f64::consts::PI * std::f64::consts::PI);
 /// bounding box mapped to `[0, 1]` per axis, `q = scale·local(g)`, with ½ on an
 /// axis whose span is 0.
 pub fn solid_coord(spec: &TexSpec, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64; 3] {
-    let s = spec.scale;
-    if let Some((c, axes)) = spec.axes() {
-        return framed_coord(spec, c, axes, p, lo, span);
-    }
-    let g = if spec.metric {
-        p
-    } else {
-        let n = |k: usize| {
-            if span[k] > 1e-12 {
-                (p[k] - lo[k]) / span[k]
-            } else {
-                0.5
-            }
-        };
-        [n(0), n(1), n(2)]
-    };
-    [g[1] * s, g[2] * s, g[0] * s]
+    Local::of(spec).at(p, lo, span).scaled(spec)
 }
 
-/// [`solid_coord`] of a leaf with a `frame:` (`texfield.framed_coord`): the frame
-/// has the origin `c`, and the axes `a` = (y × z, y, z) with z its normal and y its
-/// up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`. A `scale:` leaf reads the box
-/// of the part as the axes see it: `a_i · p` mapped to `[0, 1]` over the eight corners
-/// of the box. So its origin has no effect. `stretch:` divides the coordinate along the
-/// normal.
-fn framed_coord(
-    spec: &TexSpec,
-    c: [f64; 3],
-    axes: [[f64; 3]; 3],
-    p: [f64; 3],
-    lo: [f64; 3],
-    span: [f64; 3],
-) -> [f64; 3] {
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let mut q = axes.map(|a| {
-        if spec.metric {
-            return dot(a, [p[0] - c[0], p[1] - c[1], p[2] - c[2]]) * spec.scale;
+/// The part of [`solid_coord`] that leaves with one frame share: the point in the axes of the
+/// frame, before `scale:` and `stretch:`.
+///
+/// A leaf with a `frame:` (`texfield.framed_coord`) has the origin `c`, and the axes `a` =
+/// (y × z, y, z) with z its normal and y its up. A `pitch:` leaf reads `q_i = a_i · (p − c) · s`.
+/// A `scale:` leaf reads the box of the part as the axes see it: `a_i · p` mapped to `[0, 1]` over
+/// the eight corners of the box. So its origin has no effect. `stretch:` divides the coordinate
+/// along the normal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Local {
+    /// The origin and the axes, or `None` for the default frame.
+    axes: Option<([f64; 3], [[f64; 3]; 3])>,
+    metric: bool,
+}
+
+/// A point that [`Local::at`] gives.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LocalPoint(pub [f64; 3]);
+
+impl LocalPoint {
+    /// The kernel coordinate of the leaf `spec`.
+    #[inline]
+    pub(crate) fn scaled(self, spec: &TexSpec) -> [f64; 3] {
+        let [x, y, z] = self.0.map(|c| c * spec.scale);
+        [x, y, z / spec.stretch]
+    }
+}
+
+impl Local {
+    pub(crate) fn of(spec: &TexSpec) -> Local {
+        Local {
+            axes: spec.axes(),
+            metric: spec.metric,
         }
-        let t = dot(a, [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]]);
-        let e = [a[0] * span[0], a[1] * span[1], a[2] * span[2]];
-        let low = e[0].min(0.0) + e[1].min(0.0) + e[2].min(0.0);
-        let wide = e[0].abs() + e[1].abs() + e[2].abs();
-        (if wide <= 1e-12 { 0.5 } else { (t - low) / wide }) * spec.scale
-    });
-    q[2] /= spec.stretch;
-    q
+    }
+
+    pub(crate) fn at(&self, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> LocalPoint {
+        let Some((c, axes)) = self.axes else {
+            let g = if self.metric {
+                p
+            } else {
+                [0, 1, 2].map(|k| {
+                    if span[k] > 1e-12 {
+                        (p[k] - lo[k]) / span[k]
+                    } else {
+                        0.5
+                    }
+                })
+            };
+            return LocalPoint([g[1], g[2], g[0]]);
+        };
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        if self.metric {
+            let d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
+            return LocalPoint(axes.map(|a| dot(a, d)));
+        }
+        let d = [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]];
+        LocalPoint(axes.map(|a| {
+            let t = dot(a, d);
+            let e = [a[0] * span[0], a[1] * span[1], a[2] * span[2]];
+            let low = e[0].min(0.0) + e[1].min(0.0) + e[2].min(0.0);
+            let wide = e[0].abs() + e[1].abs() + e[2].abs();
+            if wide <= 1e-12 {
+                0.5
+            } else {
+                (t - low) / wide
+            }
+        }))
+    }
 }
 
 /// A face lies ACROSS a lattice axis when its unit normal has this length along the axis.
@@ -798,7 +844,7 @@ pub(crate) const INSIDE: f64 = 1e-3;
 /// MIDDLE of the cell on its inner side: along that axis the cell has no line there, all its
 /// dots, and no border that the rounding decides. Another face keeps `q`. A zero `n` is a
 /// sample with no face. `texfield.on_flat_face` is the twin.
-fn on_flat_face(spec: &TexSpec, q: [f64; 3], n: [f64; 3]) -> [f64; 3] {
+pub(crate) fn on_flat_face(spec: &TexSpec, q: [f64; 3], n: [f64; 3]) -> [f64; 3] {
     if !matches!(
         spec.kind,
         Kind::Checker | Kind::Grid | Kind::Dots | Kind::MissingTexture
@@ -843,6 +889,17 @@ fn saw(t: f64) -> f64 {
 /// The SOLID reading of a leaf at the kernel coordinate `q` ([`solid_coord`]).
 /// Returns LINEAR RGB. The colour, `range:` and `phase` rules are those of [`sample`].
 fn sample3_phased(spec: &TexSpec, q: [f64; 3], phase: f64) -> [f64; 3] {
+    sample3_with(spec, q, phase, fbm3)
+}
+
+/// [`sample3_phased`] with the field of a `noise` from `fbm`, which gives the bits of [`fbm3`].
+#[inline]
+pub(crate) fn sample3_with(
+    spec: &TexSpec,
+    q: [f64; 3],
+    phase: f64,
+    fbm: impl FnOnce(f64, f64, f64) -> f64,
+) -> [f64; 3] {
     let lattice = matches!(
         spec.kind,
         Kind::Checker
@@ -900,7 +957,7 @@ fn sample3_phased(spec: &TexSpec, q: [f64; 3], phase: f64) -> [f64; 3] {
             }
         }
         Kind::Noise => {
-            let f = fbm3(x, y, z);
+            let f = fbm(x, y, z);
             if spec.two_tone {
                 mix3(spec.base, spec.accent, f)
             } else {
@@ -941,7 +998,7 @@ pub fn srgb(c: f64) -> u8 {
     (srgb_code(c) * 255.0 + 0.5) as u8
 }
 
-pub(crate) fn linear8(c: f64) -> u8 {
+pub fn linear8(c: f64) -> u8 {
     (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
@@ -982,9 +1039,11 @@ pub enum TexRes {
     /// file ([`crate::raster_budget`]).
     #[default]
     Auto,
-    /// [`TexRes::Auto`] with a largest side that the author gives (`--texture-size`). It
-    /// takes the place of the limit of the target.
+    /// [`TexRes::Auto`] with a largest side that the author gives (`--max-texture-size`).
     AtMost(u32),
+    /// The side of each raster that the export bakes (`--texture-size`). A solid material can have
+    /// half as many rows, when they hold its charts.
+    Exact(u32),
     /// One fixed side for every raster: a quick preview of the IDE.
     Px(u32),
     /// The length of one texel on the surface, in metres. The raster of a solid
@@ -997,7 +1056,7 @@ impl TexRes {
     /// The largest side of a raster that asks for `px`.
     pub fn limit(self, px: u32) -> u32 {
         match self {
-            TexRes::Px(n) => n,
+            TexRes::Px(n) | TexRes::Exact(n) => n,
             TexRes::AtMost(n) => px.min(n),
             _ => px,
         }
@@ -1006,14 +1065,15 @@ impl TexRes {
     /// The side that the caller gives: a limit, or a fixed side.
     pub fn stated(self) -> Option<u32> {
         match self {
-            TexRes::Px(n) | TexRes::AtMost(n) => Some(n),
+            TexRes::Px(n) | TexRes::AtMost(n) | TexRes::Exact(n) => Some(n),
             _ => None,
         }
     }
 
-    /// True when the exporter chooses the sizes.
+    /// True when the budget of the file knows the sizes: the exporter chooses them, or the author
+    /// gives them for an export.
     pub fn chooses(self) -> bool {
-        matches!(self, TexRes::Auto | TexRes::AtMost(_))
+        matches!(self, TexRes::Auto | TexRes::AtMost(_) | TexRes::Exact(_))
     }
 
     /// The fixed raster side, when there is one.
@@ -1022,13 +1082,6 @@ impl TexRes {
             TexRes::Px(n) => Some(n),
             _ => None,
         }
-    }
-}
-
-impl From<Option<u32>> for TexRes {
-    /// The option of an author: at most this size.
-    fn from(size: Option<u32>) -> Self {
-        size.map_or(TexRes::Auto, TexRes::AtMost)
     }
 }
 
@@ -1089,319 +1142,6 @@ fn bake_with(px: u32, color: bool, f: impl Fn(f64, f64) -> [f64; 3]) -> Image {
         }
     }
     Image { w: px, h: px, rgb }
-}
-
-/// The mask `_fp_side` carves for one decal layer's footprint, at a point
-/// `(u, v)` already expressed in THAT layer's own tangent-frame model units:
-/// 1 at the footprint's centre, 0 past its edge, `_decal_mask_socket`'s 1 %
-/// feather in between so a hard edge does not alias at bake resolution.
-fn decal_mask(is_disc: bool, hw: f64, hh: f64, u: f64, v: f64) -> f64 {
-    let feather = (0.01 * hw.min(hh)).max(1e-4);
-    if is_disc {
-        let d = (u * u + v * v).sqrt();
-        1.0 - smoothstep(hw - feather, hw + feather, d)
-    } else {
-        (1.0 - smoothstep(hw - feather, hw + feather, u.abs()))
-            * (1.0 - smoothstep(hh - feather, hh + feather, v.abs()))
-    }
-}
-
-/// One layer of a (possibly STACKED) flush decal, in its own mark's tangent
-/// frame — `o`, `tu`, `tv` place that frame in the part's MODEL space
-/// (`aitna_core::finish::Decal::frame`), which is what lets
-/// [`bake_decal_stack`] map one layer's texel into another's.
-#[derive(Clone, Copy)]
-pub struct DecalLayer<'a> {
-    pub is_disc: bool,
-    pub hw: f64,
-    pub hh: f64,
-    pub o: [f64; 3],
-    pub tu: [f64; 3],
-    pub tv: [f64; 3],
-    pub color: [f64; 3],
-    /// The texture of the layer, in the metres of its footprint.
-    pub pattern: Option<&'a TexNode>,
-    /// The picture of an `image:` decal. It replaces `color` and `pattern`.
-    pub image: Option<&'a DecalImage>,
-}
-
-/// The picture of an `image:` decal: it fills the footprint ONCE, and its alpha cuts the
-/// mask (`render.py::_decal_image_nodes`).
-pub struct DecalImage {
-    pub w: u32,
-    pub h: u32,
-    /// `w · h · 4` bytes, RGBA, the top row first.
-    pub rgba: Vec<u8>,
-    pub decode: Decode,
-    pub nearest: bool,
-}
-
-impl DecalImage {
-    /// The colour and the alpha at the footprint point `(x, y)`, each in `-1..=1` with `y`
-    /// up. Outside the picture the alpha is 0. The filter blends colour times alpha, so a
-    /// transparent texel gives no fringe of its own colour.
-    fn at(&self, x: f64, y: f64) -> ([f64; 3], f64) {
-        let (u, v) = (
-            (0.5 + 0.5 * x) * self.w as f64,
-            (0.5 - 0.5 * y) * self.h as f64,
-        );
-        let texel = |i: f64, j: f64| -> [f64; 4] {
-            if i < 0.0 || j < 0.0 || i >= self.w as f64 || j >= self.h as f64 {
-                return [0.0; 4];
-            }
-            let o = (j as usize * self.w as usize + i as usize) * 4;
-            let a = self.rgba[o + 3] as f64 / 255.0;
-            let c = |k: usize| self.decode.value(self.rgba[o + k]) * a;
-            [c(0), c(1), c(2), a]
-        };
-        let p = if self.nearest {
-            texel(u.floor(), v.floor())
-        } else {
-            // Texel `i` has its centre at `i + 0.5`. The border takes the edge texel.
-            let near = |t: f64, n: u32| t.clamp(0.5, n as f64 - 0.5) - 0.5;
-            let (fu, fv) = (near(u, self.w), near(v, self.h));
-            let (i, j) = (fu.floor(), fv.floor());
-            let (tx, ty) = (fu - i, fv - j);
-            let mut p = [0.0; 4];
-            for (di, dj, k) in [
-                (0.0, 0.0, (1.0 - tx) * (1.0 - ty)),
-                (1.0, 0.0, tx * (1.0 - ty)),
-                (0.0, 1.0, (1.0 - tx) * ty),
-                (1.0, 1.0, tx * ty),
-            ] {
-                if k > 0.0 {
-                    let t = texel(i + di, j + dj);
-                    (0..4).for_each(|c| p[c] += t[c] * k);
-                }
-            }
-            p
-        };
-        let out = x.abs() > 1.0 || y.abs() > 1.0 || p[3] <= 0.0;
-        if out {
-            return ([0.0; 3], 0.0);
-        }
-        ([p[0] / p[3], p[1] / p[3], p[2] / p[3]], p[3])
-    }
-}
-
-/// The sentinel `finish::Decal::footprint_uv` writes for a corner banished
-/// off-chart (a face whose normal points away from its mark). Far outside any
-/// reasonable model extent, so it survives the raw-offset → normalized-`[0,1]`
-/// remap `decal_stack_frame`/[`normalize_decal_uv`] apply and still clamps to
-/// the sampler's edge afterward.
-pub const DECAL_UV_OFF: [f64; 2] = [1.0e4, 1.0e4];
-
-/// The frame a STACKED decal's composite raster shares with the UV that
-/// samples it: an origin and tangent basis (the FIRST layer's — every layer on
-/// one face shares the same `tu`/`tv`, only `o` differs between marks), and the
-/// `(u, v)` bounds that fit EVERY layer's own footprint margin.
-///
-/// A single decal normalizes to its OWN margin and that is enough. A stacked
-/// one cannot: `gallery/decal_placard` marks `band`, `hot`, `ring`, `plate` at
-/// DIFFERENT centres on the SAME face, so a frame sized to only one of them
-/// crops every other layer's corners out of `[0, 1]` before the bake ever sees
-/// them (TECH_DEBT.md, "A STACKED flush decal keeps only the top layer's
-/// raster"). This is the shared reference both `bake_decal_stack` (the image)
-/// and the UV writer (`aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass)
-/// read, so a texel and the vertex that samples it always agree on where it is.
-pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
-    let r = layers
-        .first()
-        .expect("decal_stack_frame: empty layer stack");
-    let (o, tu, tv) = (r.o, r.tu, r.tv);
-    let (mut min_u, mut max_u) = (f64::INFINITY, f64::NEG_INFINITY);
-    let (mut min_v, mut max_v) = (f64::INFINITY, f64::NEG_INFINITY);
-    for l in layers {
-        let d = [l.o[0] - o[0], l.o[1] - o[1], l.o[2] - o[2]];
-        let cu = d[0] * tu[0] + d[1] * tu[1] + d[2] * tu[2];
-        let cv = d[0] * tv[0] + d[1] * tv[1] + d[2] * tv[2];
-        let (eu, ev) = (l.hw * margin, l.hh * margin);
-        min_u = min_u.min(cu - eu);
-        max_u = max_u.max(cu + eu);
-        min_v = min_v.min(cv - ev);
-        max_v = max_v.max(cv + ev);
-    }
-    DecalFrame {
-        o,
-        tu,
-        tv,
-        min_u,
-        max_u,
-        min_v,
-        max_v,
-    }
-}
-
-/// See [`decal_stack_frame`].
-pub struct DecalFrame {
-    pub o: [f64; 3],
-    pub tu: [f64; 3],
-    pub tv: [f64; 3],
-    pub min_u: f64,
-    pub max_u: f64,
-    pub min_v: f64,
-    pub max_v: f64,
-}
-
-/// A vertex's RAW footprint offset (`finish::Decal::footprint_uv`, in the
-/// LAST layer that touched it own tangent-frame model units) → the `[0, 1]`
-/// TEXCOORD_0 that samples `decal_stack_frame`'s image. `last` is that same
-/// last layer, so this can shift `raw` into the SHARED frame `decal_stack_
-/// frame` used (every layer's `tu`/`tv` coincide, so the shift is additive —
-/// see `decal_stack_frame`'s own doc). `DECAL_UV_OFF` passes through
-/// unchanged: it is already far outside `[0, 1]` and must stay that way.
-pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) -> [f64; 2] {
-    if raw[0] >= 1.0e3 {
-        return DECAL_UV_OFF;
-    }
-    let d = [
-        last.o[0] - frame.o[0],
-        last.o[1] - frame.o[1],
-        last.o[2] - frame.o[2],
-    ];
-    let shift_u = d[0] * frame.tu[0] + d[1] * frame.tu[1] + d[2] * frame.tu[2];
-    let shift_v = d[0] * frame.tv[0] + d[1] * frame.tv[1] + d[2] * frame.tv[2];
-    let u = raw[0] + shift_u;
-    let v = raw[1] + shift_v;
-    [
-        (u - frame.min_u) / (frame.max_u - frame.min_u).max(1e-9),
-        (v - frame.min_v) / (frame.max_v - frame.min_v).max(1e-9),
-    ]
-}
-
-/// The flush-decal COMPOSITE raster, N layers deep.
-///
-/// `render.py::build_decal_material` mixes each decal's BSDF over whatever the
-/// face ALREADY carries, so a SECOND decal landing on a first decal's faces
-/// composites onto that first composite, and the reference's node tree
-/// genuinely stacks (TECH_DEBT.md, "A STACKED flush decal keeps only the top
-/// layer's raster" — this function is the fix). glTF has no shader graph, so
-/// the stack bakes to ONE raster, framed by [`decal_stack_frame`] so every
-/// layer's own footprint fits inside it: a CLAMP_TO_EDGE sampler shows `host`
-/// everywhere no layer reaches.
-///
-/// For each texel, `p` is the MODEL point the shared frame's `(u, v)` names
-/// (`o + u·tu + v·tv`). Every layer bottom-to-top then re-projects that SAME
-/// model point into ITS OWN frame — `((p − o)·tu, (p − o)·tv)` — so a lower
-/// layer's mask and pattern are evaluated at the geometrically correct spot
-/// even when its footprint sits at a different centre or a different size
-/// than another layer's. Compositing walks bottom to top, exactly mirroring
-/// the reference's Mix-Shader chain: each layer's colour replaces whatever is
-/// under it, inside its own mask, and the layer below shows through outside it.
-///
-/// `margin` is the caller's, so the mask lands on the same fraction of the
-/// image the UV bake normalized by.
-pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: u32) -> Image {
-    let lin = decal_stack_linear(layers, host, margin, px);
-    let rgb = lin.iter().flatten().map(|c| srgb(*c)).collect();
-    Image { w: px, h: px, rgb }
-}
-
-/// The layers of a decal without their host, for a host whose colour is a field.
-///
-/// The composite is affine in the colour of the host: `c = paint + keep · host`. So the bake
-/// over black gives `paint`, and the bake over white gives `keep`.
-pub struct DecalSheet {
-    px: usize,
-    texels: Vec<([f64; 3], f64)>,
-}
-
-impl DecalSheet {
-    pub fn new(layers: &[DecalLayer], margin: f64, px: u32) -> DecalSheet {
-        let paint = decal_stack_linear(layers, [0.0; 3], margin, px);
-        let white = decal_stack_linear(layers, [1.0; 3], margin, px);
-        let keep = |(p, w): ([f64; 3], [f64; 3])| (p, w[0] - p[0]);
-        DecalSheet {
-            px: px as usize,
-            texels: paint.into_iter().zip(white).map(keep).collect(),
-        }
-    }
-
-    /// The colour at the raster coordinate `uv`, `v` down, over a host of the colour `host`.
-    /// Outside the raster there is only the host.
-    pub fn over(&self, uv: [f64; 2], host: [f64; 3]) -> [f64; 3] {
-        if !uv.iter().all(|c| (0.0..=1.0).contains(c)) {
-            return host;
-        }
-        let near = |c: f64| {
-            let c = (c * self.px as f64 - 0.5).clamp(0.0, (self.px - 1) as f64);
-            (c as usize, (c as usize + 1).min(self.px - 1), c.fract())
-        };
-        let ((i0, i1, x), (j0, j1, y)) = (near(uv[0]), near(uv[1]));
-        let mut out = [0.0; 3];
-        for (i, j, w) in [
-            (i0, j0, (1.0 - x) * (1.0 - y)),
-            (i1, j0, x * (1.0 - y)),
-            (i0, j1, (1.0 - x) * y),
-            (i1, j1, x * y),
-        ] {
-            let (paint, keep) = self.texels[j * self.px + i];
-            for k in 0..3 {
-                out[k] += w * (paint[k] + keep * host[k]);
-            }
-        }
-        out
-    }
-}
-
-/// The linear colours of [`bake_decal_stack`], the top row first.
-fn decal_stack_linear(
-    layers: &[DecalLayer],
-    host: [f64; 3],
-    margin: f64,
-    px: u32,
-) -> Vec<[f64; 3]> {
-    let frame = decal_stack_frame(layers, margin);
-    let n = (SS * SS) as f64;
-    let mut out = Vec::with_capacity((px * px) as usize);
-    for j in 0..px {
-        for i in 0..px {
-            let mut acc = [0.0f64; 3];
-            for sj in 0..SS {
-                for si in 0..SS {
-                    let fx = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
-                    let fy = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
-                    // back to the SHARED frame's model units, the space the UV
-                    // bake normalizes into, then to the model point itself.
-                    let u = frame.min_u + fx * (frame.max_u - frame.min_u);
-                    let v = frame.max_v - fy * (frame.max_v - frame.min_v);
-                    let p = [
-                        frame.o[0] + u * frame.tu[0] + v * frame.tv[0],
-                        frame.o[1] + u * frame.tu[1] + v * frame.tv[1],
-                        frame.o[2] + u * frame.tu[2] + v * frame.tv[2],
-                    ];
-                    let mut c = host;
-                    for layer in layers {
-                        let d = [p[0] - layer.o[0], p[1] - layer.o[1], p[2] - layer.o[2]];
-                        let lu = d[0] * layer.tu[0] + d[1] * layer.tu[1] + d[2] * layer.tu[2];
-                        let lv = d[0] * layer.tv[0] + d[1] * layer.tv[1] + d[2] * layer.tv[2];
-                        let mask = decal_mask(layer.is_disc, layer.hw, layer.hh, lu, lv);
-                        if mask <= 0.0 {
-                            continue;
-                        }
-                        // The decal's own texture reads the SAME footprint
-                        // coordinates the reference's `uv_mode="decal"` reads,
-                        // in model units, so its scale means repeats per metre
-                        // there.
-                        let (lc, alpha) = match (layer.image, layer.pattern) {
-                            (Some(im), _) => im.at(lu / layer.hw, lv / layer.hh),
-                            (None, Some(node)) => (sample_node(node, lu, lv), 1.0),
-                            (None, None) => (layer.color, 1.0),
-                        };
-                        let mask = mask * alpha;
-                        for k in 0..3 {
-                            c[k] += (lc[k] - c[k]) * mask;
-                        }
-                    }
-                    for k in 0..3 {
-                        acc[k] += c[k];
-                    }
-                }
-            }
-            out.push(acc.map(|c| c / n));
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -1697,7 +1437,7 @@ pub enum Decode {
 
 impl Decode {
     /// The value that a byte of the file denotes.
-    fn value(self, byte: u8) -> f64 {
+    pub(crate) fn value(self, byte: u8) -> f64 {
         let c = byte as f64 / 255.0;
         match self {
             Decode::Linear => c,
@@ -1845,6 +1585,19 @@ impl TexNode {
                 vec![a, b]
             }
             TexNode::Smoothstep(t, ..) | TexNode::Clamp(t, ..) | TexNode::Remap(t, ..) => vec![t],
+        }
+    }
+
+    /// The operand `k` of a node, in the order of [`TexNode::children`], with no allocation.
+    fn child(&self, k: usize) -> &TexNode {
+        match (self, k) {
+            (TexNode::Mix(a, ..), 0) | (TexNode::Mix(_, a, _), 1) | (TexNode::Mix(_, _, a), 2) => a,
+            (
+                TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) | TexNode::Phase(a, b),
+                _,
+            ) => [a, b][k],
+            (TexNode::Smoothstep(t, ..) | TexNode::Clamp(t, ..) | TexNode::Remap(t, ..), _) => t,
+            _ => unreachable!("a leaf has no operand"),
         }
     }
 
@@ -2233,6 +1986,13 @@ pub fn tree_leaves(v: &Value) -> Vec<&Value> {
     out
 }
 
+/// Does a pattern of the texture value `v` state a `frame:`? On a mark it then reads the part.
+pub fn is_framed(v: &Value) -> bool {
+    tree_leaves(v)
+        .iter()
+        .any(|l| l.get("frame").is_some_and(|f| !f.is_null()))
+}
+
 /// The SOLID view of a surface sample: the texture-space point `p` and the
 /// texture-space bounding box (`lo` + `span`) of its part.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2243,6 +2003,8 @@ pub struct SolidAt {
     /// The outward unit normal of the face in texture space ([`face_normal`]), or zero for
     /// a sample with no face.
     pub n: [f64; 3],
+    /// The sample is on a MARK: a leaf with no `frame:` reads the footprint, [`Sample::puv`].
+    pub mark: bool,
 }
 
 /// The views of one surface sample that a tree reads (composed-surface-
@@ -2286,11 +2048,11 @@ pub(crate) fn sample3(spec: &TexSpec, q: [f64; 3]) -> [f64; 3] {
 /// A leaf at one surface sample, with its bands moved by `phase`.
 fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
     match &s.solid {
-        Some(at) => {
+        Some(at) if !at.mark || spec.frame.is_some() => {
             let q = solid_coord(spec, at.p, at.lo, at.span);
             sample3_phased(spec, on_flat_face(spec, q, at.n), phase)
         }
-        None => sample_phased(spec, s.puv[0], s.puv[1], phase),
+        _ => sample_phased(spec, s.puv[0], s.puv[1], phase),
     }
 }
 
@@ -2298,42 +2060,75 @@ fn leaf_at(spec: &TexSpec, s: &Sample, phase: f64) -> [f64; 3] {
 /// RGB. A procedural leaf takes the SOLID reading when `s.solid` is set, else
 /// the 2-D reading at `s.puv`; an image leaf reads `s.uv`.
 pub fn sample_node_at(n: &TexNode, s: &Sample) -> [f64; 3] {
-    let zip = |a: &TexNode, b: &TexNode, f: fn(f64, f64) -> f64| {
-        let (a, b) = (sample_node_at(a, s), sample_node_at(b, s));
-        [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
-    };
+    struct Tree<'a>(&'a TexNode, &'a Sample);
+    impl Below for Tree<'_> {
+        fn child(&mut self, k: usize) -> [f64; 3] {
+            sample_node_at(self.0.child(k), self.1)
+        }
+        fn leaf(&mut self, spec: &TexSpec, phase: f64) -> [f64; 3] {
+            leaf_at(spec, self.1, phase)
+        }
+    }
+    node_at(n, s, &mut Tree(n, s))
+}
+
+/// What the value of a node needs from the nodes below it.
+pub(crate) trait Below {
+    /// The value of [`TexNode::child`] `k`.
+    fn child(&mut self, k: usize) -> [f64; 3];
+    /// The value of the pattern `spec` of the node, or of its operand when the node is a `phase`.
+    fn leaf(&mut self, spec: &TexSpec, phase: f64) -> [f64; 3];
+}
+
+/// The value of the node `n`.
+#[inline]
+pub(crate) fn node_at(n: &TexNode, s: &Sample, below: &mut impl Below) -> [f64; 3] {
     match n {
         TexNode::Const(c) => *c,
-        TexNode::Leaf(spec) => leaf_at(spec, s, 0.0),
-        TexNode::Phase(leaf, by) => match &**leaf {
-            TexNode::Leaf(spec) => leaf_at(spec, s, luminance(sample_node_at(by, s))),
-            other => sample_node_at(other, s),
+        TexNode::Leaf(spec) => below.leaf(spec, 0.0),
+        TexNode::Phase(leaf, _) => match &**leaf {
+            TexNode::Leaf(spec) => {
+                let phase = luminance(below.child(1));
+                below.leaf(spec, phase)
+            }
+            _ => below.child(0),
         },
         TexNode::Image(grid, filter) => grid.sample(*filter, s.uv[0], s.uv[1]),
-        TexNode::Mix(a, b, m) => {
-            let (a, b) = (sample_node_at(a, s), sample_node_at(b, s));
-            let l = luminance(sample_node_at(m, s));
-            mix3(a, b, l)
+        // A mask is 0 over most of a worn surface. The value there is the first child, to the
+        // bit, and the second one costs nothing.
+        TexNode::Mix(..) => {
+            let l = luminance(below.child(2));
+            let a = below.child(0);
+            if l == 0.0 {
+                return a;
+            }
+            mix3(a, below.child(1), l)
         }
-        TexNode::Mul(a, b) => zip(a, b, |p, q| p * q),
-        TexNode::Add(a, b) => zip(a, b, |p, q| p + q),
-        TexNode::Sub(a, b) => zip(a, b, |p, q| p - q),
-        TexNode::Smoothstep(t, lo, hi) => {
-            let u = ((luminance(sample_node_at(t, s)) - lo) / (hi - lo)).clamp(0.0, 1.0);
+        TexNode::Mul(..) => {
+            let a = below.child(0);
+            if a == [0.0; 3] {
+                return a;
+            }
+            let b = below.child(1);
+            [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+        }
+        TexNode::Add(..) => {
+            let (a, b) = (below.child(0), below.child(1));
+            [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+        }
+        TexNode::Sub(..) => {
+            let (a, b) = (below.child(0), below.child(1));
+            [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+        }
+        TexNode::Smoothstep(_, lo, hi) => {
+            let u = ((luminance(below.child(0)) - lo) / (hi - lo)).clamp(0.0, 1.0);
             [u * u * (3.0 - 2.0 * u); 3]
         }
         // `min(max(v, lo), hi)`, Blender's Clamp MINMAX: defined for `lo > hi`
         // (it gives `hi`), where `f64::clamp` would panic.
         #[allow(clippy::manual_clamp)]
-        TexNode::Clamp(t, lo, hi) => [luminance(sample_node_at(t, s)).max(*lo).min(*hi); 3],
-        TexNode::Remap(t, lo, hi) => {
-            let c = sample_node_at(t, s);
-            [
-                lo + (hi - lo) * c[0],
-                lo + (hi - lo) * c[1],
-                lo + (hi - lo) * c[2],
-            ]
-        }
+        TexNode::Clamp(_, lo, hi) => [luminance(below.child(0)).max(*lo).min(*hi); 3],
+        TexNode::Remap(_, lo, hi) => below.child(0).map(|c| lo + (hi - lo) * c),
     }
 }
 
@@ -2572,6 +2367,7 @@ fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
                 lo: [0.0; 3],
                 span: [1.0; 3],
                 n: [0.0; 3],
+                mark: false,
             }),
         },
     )
@@ -2708,6 +2504,18 @@ pub fn bake_flow(flow: f64, width: f64, px: u32) -> Image {
         rgb.extend_from_slice(&row);
     }
     Image { w: px, h: px, rgb }
+}
+
+pub(crate) fn vec3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    if a.len() < 3 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
+}
+
+pub fn is_texture(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("TextureDef")
 }
 
 #[cfg(test)]
@@ -3363,185 +3171,6 @@ mod tests {
         );
         assert!(at(0.75) > 0, "the ambient wire never goes fully dark");
     }
-
-    fn px_at(img: &Image, fx: f64, fy: f64) -> [u8; 3] {
-        let i = ((fx * img.w as f64) as u32).min(img.w - 1);
-        let j = ((fy * img.h as f64) as u32).min(img.h - 1);
-        let at = ((j * img.w + i) * 3) as usize;
-        [img.rgb[at], img.rgb[at + 1], img.rgb[at + 2]]
-    }
-
-    /// `fx` such that `bake_decal_stack`'s pixel there reads model coordinate
-    /// `u` along the shared frame's own `tu` — the inverse of the mapping
-    /// `bake_decal_stack` itself applies, so a test can name a MODEL-SPACE
-    /// point (a radius, an offset) instead of a magic pixel fraction.
-    fn fx_of_u(frame: &DecalFrame, u: f64) -> f64 {
-        (u - frame.min_u) / (frame.max_u - frame.min_u)
-    }
-    fn fy_of_v(frame: &DecalFrame, v: f64) -> f64 {
-        (frame.max_v - v) / (frame.max_v - frame.min_v)
-    }
-
-    /// The alpha of a decal picture cuts the mask, and a transparent texel gives no fringe
-    /// of its own colour. Outside the footprint the host shows.
-    #[test]
-    fn the_alpha_of_a_decal_picture_cuts_it() {
-        let rgba = [0, 255, 0, 0, 255, 0, 0, 255].to_vec();
-        let im = DecalImage {
-            w: 2,
-            h: 1,
-            rgba,
-            decode: Decode::Srgb,
-            nearest: false,
-        };
-        assert_eq!(im.at(-0.9, 0.0), ([0.0; 3], 0.0));
-        assert_eq!(im.at(0.9, 0.0), ([1.0, 0.0, 0.0], 1.0));
-        assert_eq!(im.at(0.0, 0.0), ([1.0, 0.0, 0.0], 0.5));
-        assert_eq!(im.at(1.1, 0.0).1, 0.0);
-    }
-
-    /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL
-    /// disc painted back over its centre, both marks at the SAME anchor (the
-    /// author places `ring_o` and `ring_i` at the same `@ (22%, 42%)`, so both
-    /// decals' tangent frames coincide — `o`/`tu`/`tv` are identical below,
-    /// same as `finish::Decal::frame` reads off two marks at one anchor).
-    /// TECH_DEBT.md, "A STACKED flush decal keeps only the top layer's
-    /// raster": before this fix, the STEEL layer's own raster used the flat
-    /// HOST colour (the board's own steel) wherever its own smaller mask did
-    /// not reach — so the composite showed steel-over-host, not
-    /// steel-over-hazard. `bake_decal_stack` must show the HAZARD layer
-    /// wherever the inner (steel) layer's mask has fallen to 0 but the outer
-    /// (hazard) layer's has not.
-    #[test]
-    fn a_stacked_decal_shows_the_layer_below_it_not_the_host() {
-        let o = [0.0, 0.0, 0.0];
-        let tu = [1.0, 0.0, 0.0];
-        let tv = [0.0, 1.0, 0.0];
-        let hazard = [0.95, 0.72, 0.06];
-        let steel = [0.3, 0.33, 0.38];
-        let host = steel; // decal_placard's board is ALSO steel — the case
-                          // that made the pre-fix bug invisible at the centre
-                          // and visible only in the annulus.
-        let outer = DecalLayer {
-            is_disc: true,
-            hw: 0.2,
-            hh: 0.2,
-            o,
-            tu,
-            tv,
-            color: hazard,
-            pattern: None,
-            image: None,
-        };
-        let inner = DecalLayer {
-            is_disc: true,
-            hw: 0.11,
-            hh: 0.11,
-            o,
-            tu,
-            tv,
-            color: steel,
-            pattern: None,
-            image: None,
-        };
-        let margin = 1.25;
-        let layers = [outer, inner];
-        let frame = decal_stack_frame(&layers, margin);
-        let stacked = bake_decal_stack(&layers, host, margin, 128);
-
-        // Centre: inside BOTH discs — the TOP (inner, steel) layer wins.
-        let (fx0, fy0) = (fx_of_u(&frame, 0.0), fy_of_v(&frame, 0.0));
-        assert_eq!(
-            px_at(&stacked, fx0, fy0),
-            [srgb(steel[0]), srgb(steel[1]), srgb(steel[2])],
-            "centre shows the top layer"
-        );
-        // The ANNULUS, a radius between the two discs (0.15, strictly between
-        // inner's 0.11 and outer's 0.2) — this is the region the bug painted
-        // wrong. It must show HAZARD, the layer below, not `host`.
-        let (fxa, fya) = (fx_of_u(&frame, 0.15), fy_of_v(&frame, 0.0));
-        assert_eq!(
-            px_at(&stacked, fxa, fya),
-            [srgb(hazard[0]), srgb(hazard[1]), srgb(hazard[2])],
-            "the annulus shows the layer below the top one, not the host"
-        );
-
-        // The single-layer bake (no stacking — what the pre-fix code always
-        // did) is the regression this proves: with ONLY the top layer, the
-        // annulus point falls back to `host`, which is what the bug report
-        // describes ("shows over the steel host, not the hazard disc").
-        let solo_frame = decal_stack_frame(&[inner], margin);
-        let unstacked = bake_decal_stack(&[inner], host, margin, 128);
-        let (fxu, fyu) = (fx_of_u(&solo_frame, 0.15), fy_of_v(&solo_frame, 0.0));
-        assert_eq!(
-            px_at(&unstacked, fxu, fyu),
-            [srgb(host[0]), srgb(host[1]), srgb(host[2])],
-            "unstacked, the same point falls back to the host, proving the layers differ"
-        );
-    }
-
-    /// `gallery/decal_placard` really stacks FIVE marks at FOUR distinct
-    /// anchors (`band`, `hot`, `ring`, `plate`) on ONE shared face — a decal
-    /// target resolves at FACE granularity (decals are zero-geometry, so
-    /// there is no finer mesh selection to make), so every layer ends up on
-    /// the SAME surviving composite slot. Framing the image to only the LAST
-    /// layer's own small margin — what a naive per-layer loop would do — would
-    /// crop every OTHER anchor's disc out of `[0, 1]` before the bake ever
-    /// sees it. `decal_stack_frame` must span the UNION of every layer's own
-    /// footprint, so a layer far from the last one still bakes at its own,
-    /// undistorted, correct location.
-    #[test]
-    fn a_multi_anchor_stack_frames_every_layer_not_just_the_last() {
-        let tu = [1.0, 0.0, 0.0];
-        let tv = [0.0, 1.0, 0.0];
-        let red = [0.86, 0.14, 0.1];
-        let dark = [0.14, 0.15, 0.18];
-        let host = [0.3, 0.33, 0.38];
-        // Two marks half a metre apart — far outside either one's own margin.
-        let near = DecalLayer {
-            is_disc: true,
-            hw: 0.1,
-            hh: 0.1,
-            o: [0.0, 0.0, 0.0],
-            tu,
-            tv,
-            color: red,
-            pattern: None,
-            image: None,
-        };
-        let far = DecalLayer {
-            is_disc: true,
-            hw: 0.05,
-            hh: 0.05,
-            o: [0.5, 0.0, 0.0],
-            tu,
-            tv,
-            color: dark,
-            pattern: None,
-            image: None,
-        };
-        let margin = 1.25;
-        let layers = [near, far];
-        let frame = decal_stack_frame(&layers, margin);
-        let img = bake_decal_stack(&layers, host, margin, 256);
-
-        let at_model = |u: f64, v: f64| px_at(&img, fx_of_u(&frame, u), fy_of_v(&frame, v));
-        assert_eq!(
-            at_model(0.0, 0.0),
-            [srgb(red[0]), srgb(red[1]), srgb(red[2])],
-            "the FIRST layer's own disc still bakes at its own spot"
-        );
-        assert_eq!(
-            at_model(0.5, 0.0),
-            [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])],
-            "the LAST layer's own disc bakes at ITS spot too"
-        );
-        assert_eq!(
-            at_model(0.25, 0.0),
-            [srgb(host[0]), srgb(host[1]), srgb(host[2])],
-            "the gap between them is the host, not either disc"
-        );
-    }
 }
 
 #[cfg(test)]
@@ -3595,6 +3224,7 @@ mod tree_tests {
                 lo: [-0.15; 3],
                 span: [0.3; 3],
                 n: [0.0, 0.0, up],
+                mark: false,
             };
             sample_node_at(
                 n,
@@ -3677,6 +3307,7 @@ mod tree_tests {
                 lo: [0.0; 3],
                 span: [1.0; 3],
                 n: [0.0; 3],
+                mark: false,
             }),
         };
         assert_eq!(
@@ -4206,6 +3837,34 @@ mod tree_tests {
             deep = mix_of(json!(0), json!(1), deep);
         }
         assert!(node_from_value(&deep, None).unwrap_err().contains("deeper"));
+    }
+
+    /// The cell search skips the cells that cannot hold the nearest point. The result is
+    /// that of a search of all 27, to the last bit.
+    #[test]
+    fn the_nearest_point_of_the_lattice_is_that_of_a_full_search() {
+        let full = |p: [f64; 3], r: f64| {
+            let c = p.map(|v| v.floor() as i64);
+            let mut best = f64::INFINITY;
+            for k in 0..27 {
+                let g = [c[0] + k % 3 - 1, c[1] + k / 3 % 3 - 1, c[2] + k / 9 - 1];
+                let mut d = 0.0;
+                for (a, salt) in [2, 3, 4].into_iter().enumerate() {
+                    let at = g[a] as f64 + 0.5 + r * (rand3(g[0], g[1], g[2], salt) - 0.5);
+                    d += (at - p[a]) * (at - p[a]);
+                }
+                best = best.min(d);
+            }
+            best.sqrt()
+        };
+        for i in 0..20_000 {
+            let i = f64::from(i);
+            let p = [i * 0.137 - 900.0, i * 0.0713 + 3.0, 40.0 - i * 0.0191];
+            for r in [0.0, 0.35, 1.0] {
+                let got = voronoi_f1_3(p[0], p[1], p[2], r);
+                assert_eq!(got.to_bits(), full(p, r).to_bits(), "{p:?} at {r}");
+            }
+        }
     }
 
     #[test]

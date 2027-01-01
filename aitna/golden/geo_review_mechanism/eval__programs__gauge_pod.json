@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.0009999871520719144,
+      "depth": 0.000999987,
       "parts": [
         "gauge__housing_body",
         "gauge__needle"

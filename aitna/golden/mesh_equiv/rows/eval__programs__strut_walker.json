@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:2dbde3d3b664e792203b56952d9f60894d41afdc1cd2b2dd9e24a6fdb9e229b1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "2dbde3d3b664e792203b56952d9f60894d41afdc1cd2b2dd9e24a6fdb9e229b1",
+  "rel": "aitna/eval/programs/strut_walker.aitna"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:f4c95efe0620c591bf94431dda3690d8782d28c656a319329c26be95854c2417",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f4c95efe0620c591bf94431dda3690d8782d28c656a319329c26be95854c2417",
+  "rel": "aitna/eval/programs/capstan_bollard.aitna"
+}

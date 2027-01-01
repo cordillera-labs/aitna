@@ -18,6 +18,7 @@ import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { dedup, meshopt, prune, textureCompress, weld } from "@gltf-transform/functions";
 import { MeshoptEncoder } from "meshoptimizer";
 import sharp from "sharp";
+import { clipNames } from "../shared/clips.js";
 import { labelOptions } from "../shared/picks.js";
 import { inlineImports } from "../tools/inline-imports.mjs";
 
@@ -57,7 +58,7 @@ for (const [param, names] of Object.entries(JSON.parse(choices))) {
   }
 }
 const scene = doc.getRoot().getDefaultScene() || doc.getRoot().listScenes()[0];
-scene.setExtras({ ...scene.getExtras(), aitna: { params,
+scene.setExtras({ ...scene.getExtras(), aitna: { params, seeds: ir.seeds, clips: clipNames(channels), loadouts: ir.asset.loadouts,
   channels: channels.map(({ name, domain, mode, period }) => ({ name, domain, mode, period })),
   breaks: ir.asset.breaks?.map((b) => b.parts) } });
 const small = gzipSync(await io.writeBinary(doc), { level: 9 });
@@ -65,7 +66,7 @@ const small = gzipSync(await io.writeBinary(doc), { level: 9 });
 writeFileSync(join(out, `${name}.glbz`), small);
 writeFileSync(join(out, `${name}.aitna`), source);
 // The pieces of each `break`, as `aitna export glb` writes them beside the model.
-const { buffer } = core.pieces_glb_with_overlays(source, `${name}.aitna`, "{}", "{}", "three", 1024);
+const { buffer } = core.pieces_glb_with_overlays(source, `${name}.aitna`, "{}", "{}", "three", '{"max": 1024}');
 if (buffer.byteLength) writeFileSync(join(out, `${name}.pieces.glbz`), gzipSync(new Uint8Array(buffer), { level: 9 }));
 writeFileSync(join(out, `${name}.json`), JSON.stringify({
   raw: raw.length, small: small.length, breaks: buffer.byteLength > 0,

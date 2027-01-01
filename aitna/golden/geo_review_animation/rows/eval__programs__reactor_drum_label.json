@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:00e0949aa5fa7270bf2ff6952c4e9e4053171cc93bcf23923717b16383cbc538",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "00e0949aa5fa7270bf2ff6952c4e9e4053171cc93bcf23923717b16383cbc538",
+  "rel": "aitna/eval/programs/reactor_drum_label.aitna"
+}

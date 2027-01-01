@@ -1,7 +1,7 @@
 # Direct Three.js realization target — live browser scenes without the GLB round-trip
 
 **Date:** 2026-11-10  
-**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). The instant sliders of materials and motions are BUILT (§10). Phases 3 and 4 are not built and UNRATIFIED.  
+**Status:** Phases 0 to 2 are BUILT, and the direct viewport is the default (RULED 2026-12-29; §9 says what differs from the plan). The instant sliders of materials and motions are BUILT (§10), and a pick of a colour or of a number is one of them (§10.6). Phases 3 and 4 are not built and UNRATIFIED.  
 **Scope:** Add a first-class `three` realization target alongside `bpy` and configurable `glb` export, initially for the static browser IDE. Preserve the Typed IR contract, existing GLB exporter, and Blender backend.  
 **Retirement:** Ratify actual choices in `DECISIONS.md`; park deliberate omissions in `DEFERRED.md`; move this plan to `agent-plans/completed/` after the accepted phases ship.
 
@@ -232,9 +232,10 @@ browser test evaluates the GLSL at the same points. The tolerance is 0.25/255 in
 largest difference over 48 cases is 1.1e-4. A second gate compares a pixel with the mean of 256 exact
 samples inside it.
 
-**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal, a flow
-trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more than 12
-leaves, and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
+**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal (over a plain colour, see §10.7), a flow
+trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more work than 12
+leaves (`shader::MAX_WORK`: a `wave`, a `gradient` and `rings` count as a quarter of a leaf, because each is one
+function of one number), and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
 a whole. If the driver refuses a shader, each slot does.
 
 **A number compiles no shader.** The text depends on the shape of the tree, and each number is a
@@ -331,12 +332,14 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 4. **A threshold is a guard.** Where the lowering asks `x > 0`, the program holds only on the side of the
    build. On the other side it gives no value, and the slider waits for the build. The domain of a param of an
    instance is such a threshold too: a value outside it is an `E-CONSTR` of the build, so the program stops at
-   the edge of that domain.
+   the edge of that domain. A param of an instance with a choice set gives the guard "the distance to the nearest
+   choice is 0". A number of copies, and each other number that the code rounds, gives the guard "it rounds to the
+   same whole number" (`link::one_of`, `link::rounds`).
 
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
-travel. What it refuses: a size or a place of a solid, a count, a choice, a condition, `where`, `hash`,
-`frame:`, an image, a decal, a flow trace, and each head that is not in the first list.
+travel. What it refuses: a size or a place of a solid, a condition, `where`, `hash`,
+`frame:`, an image, the look of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
 reaches. A slider that also bends a part waits for its build, as before, so the viewport never shows one half
@@ -388,6 +391,81 @@ Open:
 
 - `livery_scale`: TECH_DEBT, "The mean of a pattern under a `smoothstep` depends on the pitch".
 - A param that sets a size needs vertices as functions of the params. 19 sliders have only that. UNRATIFIED.
+
+### 10.6 A pick of a colour or of a number (BUILT 2026-12-31)
+
+`param tint: Vec3 in <navy, sand> = navy` is a slider with two places. Before, each pick ended the link,
+because the elaboration puts the option in the place of each read (`picks.rs`), and the evaluator reads no pick.
+
+1. **The program stays open.** `picks::leave_open` makes a second elaboration for the trace. Each read of
+   the pick is there a name that no source can write, and the tape gives its value. An instance that takes the pick
+   must know EACH option of it, as the same thing. So the open program is the same program for each option, and a
+   program that holds for one option holds for all.
+2. **The components are three params** of the program, `tint.0` to `tint.2`. When one is lost, all are. The link
+   carries the value of each option (`picks`), and the client gives the three numbers of the chosen one. The wire
+   form is version 2.
+3. **A number that is picked** (`param x: ratio in <low, high> = low`) needs no second elaboration. The trace
+   runs at another option, because the build accepts no value between two options.
+4. **A pick takes no other slider with it.** An option can give a material another form: a light goes on, a
+   pattern goes away. The witness then refuses the material, with each slider of it. So the search runs again with
+   no such pick (`Linker::again`, `again` in the reply of `session_link`), and the other sliders stay instant.
+
+A pick stays a build when an option reads a param or another pick, when it reaches a size, a place or a
+condition, when each other option changes a count, and when it picks a material, a solid or a shape.
+
+`inlay` of `inlaid_table` is instant now, and so is `lift`, which moves a joint. `band`, `size_r`, `tall` and `curve`
+change solids, `pairs` is a count, and `slant` turns the `frame:` of a wood, which the tape does not follow.
+
+| From the click to the frame with the new wood, `inlaid_table`, median of 5 | |
+| --- | --- |
+| with a build (the link switched off) | 14.6 s |
+| instant | 0.65 s |
+| one frame of the model | 0.60 s |
+
+This is headless Chromium with a software GPU on a shared machine with 4 cores and a load of 12, so only the ratio
+says something: the pick costs one frame. The search for the link is one compile longer than before (1.3 s
+native for this model, the worst one), and the lowerings of the witness take 1 s.
+
+**A livery** (BUILT 2026-12-31). `livery` of `strike_craft` is an index that functions turn into colours, and
+`condition` is an index that also gives the worn paint its copies. Three things made them wait:
+
+1. The wings are an instance, and its `livery` has a choice set. Now a guard says "one of these values".
+2. `map(count: min(condition, 1))` read the index. Now a guard keeps the count. The search takes only another option
+   that the guards of the first compile allow, so a pick with no such option leaves the search alone.
+3. The worn paint of the hull is a tree of 19 leaves, and 15 of them are a `wave`, so it was a raster. It has a shader
+   now. Two constants that were equal by chance shared one uniform, so one condition had another shader text than
+   the others. Now each constant has its own.
+
+`livery` is instant in each condition. `condition` is instant between worn, rust and decay. From fresh to one of
+these it is a build, because the ship then gets the parts that carry the worn paint.
+
+| From the click to the frame with the new look, page of `strike_craft` | with a build | instant |
+| --- | --- | --- |
+| `livery`, fresh | 1.1 to 1.4 s | 0.23 to 0.27 s |
+| `livery`, worn | 1.0 to 1.2 s | 0.24 to 0.27 s |
+| `condition`, worn to rust or decay | 1.2 s | 0.24 to 0.27 s |
+
+This is headless Chromium with a software GPU, one run for each option. The worn hull as a shader and as a raster
+differ in 0.3 % of the pixels by more than 24 of 255, and the shader is sharper.
+### 10.7 The paint below a decal, and the pieces of a `break` (BUILT 2026-12-31)
+
+`paint` of `breakable_crate` waited for a build, because the raster of its stencil held the paint too.
+
+1. **The host of a decal is a number.** The composite of the decals is affine in the colour of the host:
+   `c = marks + (1 - cover) · host`. So the snapshot carries a picture with `marks` and `cover` (its alpha) alone, and the
+   shader adds the host (`marks` of a material, manifest version 4). The GLB keeps its one raster. This holds for a
+   host with a plain colour. A host with a texture takes the raster as before, and the look of the decal itself is refused.
+2. **The pieces take the numbers of the model.** When a slider writes numbers of materials alone, the pieces on screen
+   get the same ones (`Explosion.recolour`, `DirectScene.lend`), and nothing breaks again. The key is the name of the
+   material: one finish pass gives the names, and the model and the pieces both come from it.
+   `the_paint_of_the_crate_is_instant_on_its_pieces_too` compares the file of the pieces with the link at each option.
+3. **All or nothing.** The pieces break again, as before, when one material of the link is a pattern (a shader in
+   the model, and a raster in the file of the pieces), or when a slider of the link also moves a joint.
+4. A pick while the pieces are made is on them when they come. New pieces are made from the newest values.
+
+Measured on the page of the crate, in headless Chromium with a software GPU: 2.0 s and 4.4 s from the click to the
+painted pieces with a new break, and 0.2 to 0.5 s now, which is two frames. The paint and the stencil differ by
+rounding alone from pieces that a new break painted.
 
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 

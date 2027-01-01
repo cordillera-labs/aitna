@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:7bbbc5c5d6efe71711eaa34f9df642da221e5eb083fef124cdd3351d356331a9",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "7bbbc5c5d6efe71711eaa34f9df642da221e5eb083fef124cdd3351d356331a9",
+  "rel": "aitna/eval/programs/harbor_crane.aitna"
+}

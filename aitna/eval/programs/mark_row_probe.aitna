@@ -1,0 +1,20 @@
+# A layout of marks on a face: raised marks that grow with the index, raised marks that overlap, a ring that cuts in, and
+# painted marks on a round wall.
+mark_row_probe = shape {
+  part plate = box((-0.3, -0.15, 0), (0.3, 0.15, 0.02))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface studs = linear(count: 2, offset: 0.2) on top of { i: index -> disc(0.015 + 0.006 * i) }
+  emboss studs depth:0.004
+  part slab = box((-0.3, -0.15, 0.3), (0.3, 0.15, 0.32))
+  surface slab_top = planar(normal: (0, 0, 1)) on slab
+  surface bumps = linear(count: 2, offset: 0.08) on slab_top of { disc(0.06) }
+  emboss bumps depth:0.005
+  part plug = box((-0.2, -0.2, 0.6), (0.2, 0.2, 0.62))
+  surface plug_top = planar(normal: (0, 0, 1)) on plug
+  surface keys = ring(count: 2, radius: 0.08, start: 1) on plug_top of { quad(0.06, 0.02) }
+  engrave keys depth:0.004
+  part drum = cyl(0.2, 0.3) |> move((0, 0, 1))
+  surface wall = cylindrical(axis: (0, 0, 1)) on drum
+  surface dots = grid(rows: 1, cols: 2, spread: (0.2..0.8, 0.5..0.5)) on wall of { disc(0.02) }
+  finish dots with: material(base_colour: (0.8, 0.2, 0.1))
+}

@@ -94,7 +94,7 @@ fn odomain(d: &Option<Domain>) -> Value {
 
 fn cdof(d: &Dof) -> Value {
     match d {
-        Dof::Coupled { name, expr } => json!(["dof-expr", name, cx(expr)]),
+        Dof::Coupled { name, expr, .. } => json!(["dof-expr", name, cx(expr)]),
         Dof::Param {
             name,
             kind,
@@ -199,15 +199,32 @@ fn cs(s: &Stmt) -> Value {
             period,
             rate,
             ease,
-        } => json!([
-            "animate",
-            name,
-            opt(domain),
-            ostr(mode),
-            opt(period),
-            opt(rate),
-            opt(ease)
-        ]),
+            clip,
+        } => {
+            let mut row = json!([
+                "animate",
+                name,
+                opt(domain),
+                ostr(mode),
+                opt(period),
+                opt(rate),
+                opt(ease)
+            ]);
+            // the name of the clip, for a line in a block
+            if let (Some(c), Some(row)) = (clip, row.as_array_mut()) {
+                row.push(json!(c.name));
+            }
+            row
+        }
+        StmtKind::Sequence { name, steps } => {
+            json!(["sequence", name, steps.iter().map(|s| &s.name).collect::<Vec<_>>()])
+        }
+        StmtKind::Loadout { name, entries } => {
+            json!(["loadout", name, entries.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
+        StmtKind::Rangeset { name, axes } => {
+            json!(["rangeset", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
         StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
         StmtKind::Shape { name, body } => {
             json!(["shape", name, body.iter().map(cs).collect::<Vec<_>>()])

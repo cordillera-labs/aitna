@@ -1,0 +1,10 @@
+# A cabin hangs from a curve that is an anchor. It is long, and the curve bends under it, so the review reads its box and the
+# turn of the rail.
+hung_from_curve_probe = shape {
+  anchor cable_path = catmull([(-1, 0, 1), (-0.5, 0, 0.8), (0, 0, 0.7), (0.5, 0, 0.8), (1, 0, 1)])
+  part cable = sweep(disc(0.01)) along cable_path
+  let hanger: Solid = cyl(0.01, 0.2) |> rotx(pi / 2) |> move((0, -0.1, 0))
+  part cabin = cyl(0.03, 0.08) ∪ hanger ∪ (cube((0.2, 0.15, 0.3)) |> move((0, -0.27, 0)))
+  joint ride = travel cabin to: cable_path -> t: ratio in 0..1 rest: 0.5
+  animate ride pingpong period: 6
+}

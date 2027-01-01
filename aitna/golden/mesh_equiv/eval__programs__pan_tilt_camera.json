@@ -181,8 +181,8 @@
         0.0209823612,
         0.0183904119
       ],
-      "ref_tris": 20,
-      "ref_verts": 12,
+      "ref_tris": 30,
+      "ref_verts": 17,
       "volume": 0.00460799998
     },
     "yaw_base": {

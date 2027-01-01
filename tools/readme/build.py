@@ -47,6 +47,10 @@ MACHINES = {
         "source": "aitna/gallery/bombe_chest.aitna", "seconds": 8, "file": {"quality": 60},
         "shot": {"scale": 2.0, "exposure": -0.6, "size": [640, 480], "frames": 80,
                  "camera": {"at": [-3.6, -8.2, 3.9], "look": [0, -0.35, 0.86], "lens": 104}}},
+    "strike-craft": {
+        "source": "aitna/gallery/strike_craft.aitna", "seconds": 8, "file": {"quality": 60},
+        "shot": {"scale": 0.22, "exposure": -0.6, "size": [640, 480], "frames": 80,
+                 "camera": {"at": [6.2, 7.0, 3.6], "look": [0, 0.1, 0.98], "lens": 76}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
@@ -81,6 +85,9 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
         "fit": False, "scale": 2.0, "size": [960, 645],
         "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+    "strike-craft-hull": ("aitna/gallery/strike_craft.aitna", {"tip_fold": "on_hull"}, {
+        "fit": False, "scale": 0.22, "size": [960, 645],
+        "camera": {"at": [6.2, 6.9, 4.0], "look": [0, 0.3, 0.7], "lens": 94}}),
     "inlaid-table": ("aitna/gallery/inlaid_table.aitna", {}, {
         "fit": False, "scale": 2.0, "size": [960, 800], "exposure": -1.2,
         "camera": {"at": [-2.3, -3.6, 3.5], "look": [0, 0, 0.6], "lens": 76}}),
@@ -127,7 +134,7 @@ WHEELS = (8, 14, 24)  # the settings of `cabins` in the first picture
 
 
 def export(cli, source, glb, *flags):
-    run = subprocess.run([cli, "export", "glb", source, "-o", glb, *flags],
+    run = subprocess.run([cli, "export", "glb", source, "-o", glb, "--merge", "none", *flags],
                          capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{glb.name}: {run.stdout}{run.stderr}")
@@ -196,7 +203,7 @@ def machines(cli, work, only=MACHINES):
     for name in only:
         m = MACHINES[name]
         glb = work / f"{name}.glb"
-        export(cli, ROOT / m["source"], glb, "--texture-size", "1024")
+        export(cli, ROOT / m["source"], glb, "--max-texture-size", "1024")
         blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
                   "samples": 24, "from": i, "step": 2, **m["shot"]} for i in range(2)], work, name)
         save_loop(work, name, m["shot"]["frames"], m["seconds"], **m["file"])
@@ -208,7 +215,7 @@ def stills(cli, work):
 
     def shot(source, size, **extra):
         name = Path(source).stem
-        export(cli, ROOT / source, work / f"{name}.glb", "--texture-size", "1024")
+        export(cli, ROOT / source, work / f"{name}.glb", "--max-texture-size", "1024")
         jobs.append({**STILL, "glb": str(work / f"{name}.glb"), "out": str(work / f"{name}.png"),
                      "size": size, **extra})
         return work / f"{name}.png"
@@ -229,7 +236,7 @@ def stills(cli, work):
 
 def crate(cli, work, godot):
     """The film of the crate that falls and breaks, and a close view of its pieces on the floor."""
-    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--texture-size", "2048")
+    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--max-texture-size", "2048")
     game = work / "drop"
     shutil.copytree(HERE / "drop", game, dirs_exist_ok=True)
     shutil.copy(work / "crate.pieces.glb", game / "pieces.glb")
@@ -266,7 +273,7 @@ def examples(cli, work):
 
     def shot(name, out, base, *flags, **extra):
         glb = work / f"{out.replace('{}', 'loop')}.glb"
-        export(cli, work / f"{name}.aitna", glb, "--texture-size", "2048", *flags)
+        export(cli, work / f"{name}.aitna", glb, "--max-texture-size", "2048", *flags)
         jobs.append({**base, "glb": str(glb), "out": str(work / f"{out}.png"), **extra})
 
     for n in WHEELS:

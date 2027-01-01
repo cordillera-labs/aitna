@@ -17,6 +17,7 @@ caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
 """
 import math
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import loft as _loft
@@ -1162,6 +1163,29 @@ def _extrude_end_cap(ev, ext, which):
                            (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
 
 
+def _polygon_side(base, N):
+    """The flat side of a `prism` or an extruded `ngon` that faces along the cardinal `N`:
+    `(distance from the axis, width)`. The bounds of a polygon hold its circle, and a side is
+    inside that. None when a corner points along `N`."""
+    if isinstance(base, G.Extrude) and isinstance(base.profile, G.Prim) \
+            and base.profile.kind == "ngon":
+        q = base.profile.params
+    elif isinstance(base, G.Prim) and base.kind == "prism":
+        q = base.params
+    else:
+        return None
+    if abs(N[2]) > 0.5:
+        return None
+    r = q["r"]
+    c = _pathmath.polygon_corners(max(3, int(q["sides"])), r)
+    for i, a in enumerate(c):
+        b = c[(i + 1) % len(c)]
+        far = [p[0] * N[0] + p[1] * N[1] for p in (a, b)]
+        if abs(far[0] - far[1]) <= 1e-9 * r and far[0] > 0:
+            return far[0], math.hypot(a[0] - b[0], a[1] - b[1])
+    return None
+
+
 def _planar_on_solid(ev, host, N):
     # Chart the face in the host's OWN (local) frame, then push the whole chart through the
     # host's transform — so `normal:` names a LOCAL face (`(0,0,1)` = the solid's top) and a
@@ -1173,7 +1197,7 @@ def _planar_on_solid(ev, host, N):
     # `cap on X at:start|end` front door (a chart from the profile — see `_cap_on_solid`).
     # Here `planar` uses the bbox face — fine for an axis-aligned host; for a rail-posed /
     # tapered / rotated end where the bbox mis-centres it, use `cap`.
-    bb = ev._geo_aabb(base)
+    bb = ev._geo_aabb(base, True)
     if bb is None:
         return _uncharted("planar host has no measurable extent")
     (x0, y0, z0), (x1, y1, z1) = bb
@@ -1192,6 +1216,10 @@ def _planar_on_solid(ev, host, N):
             "lofted/tapered end) has no bounding-box face to chart, so the mount would "
             "float; model the slanted surface as its own flat prim and mount on that, or "
             "select an end cap with `cap on <profile-solid> at:start|end`")
+    side = _polygon_side(base, N)
+    if side is not None:
+        far, wide = side
+        half = (far, wide / 2, half[2]) if abs(N[0]) >= 0.5 else (wide / 2, far, half[2])
     # slide the centre to the face along N, set extents to the two in-plane spans
     face_c = tuple(c[i] + N[i] * half[i] for i in range(3))
     t_u, t_v = _axis_basis(N)
@@ -1381,6 +1409,77 @@ def exact_or_sampled_length(ev, geo, pts):
     if L is not None:
         return L
     return sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) if pts else 0.0
+
+
+def path_or_edge_length(ev, geo):
+    """`length(geo)`: the arc length of a path, or of an edge of a solid whose form is known
+    exactly (`edges.rs::path_or_edge_length`)."""
+    if isinstance(geo, G.Edges):
+        return _edge_length(ev, geo)
+    base, mat = _peel_xf(geo)
+    if isinstance(base, G.Prim) and base.kind == "annulus":
+        raise _length_error(vocab.LENGTH_RING)
+    if isinstance(base, G.Prim) and base.kind == "polygon":
+        pts = [mat.xform_point((*p[:2], 0.0)) for p in base.params["pts"]]
+        return sum(math.dist(a, b) for a, b in zip(pts, pts[1:] + pts[:1]))
+    L = _curve.path_length(ev._geo_path_pieces(geo))
+    if L is None:
+        raise _length_error(vocab.LENGTH_UNKNOWN)
+    return L
+
+
+def _length_error(msg):
+    from .evaluator import EvalError
+    return EvalError(msg)
+
+
+def _edge_length(ev, e):
+    if e.by not in ("boundary", "shared") or e.index is not None:
+        n = 1 if e.index is not None else ev._edges_count(e)
+        raise _length_error(vocab.LENGTH_UNKNOWN if n == 1 else vocab.length_many(n))
+    rims = [_rim(ev, x) for x in ([e] if e.by == "boundary" else [e.child, e.other])]
+    if any(r is None for r in rims):
+        raise _length_error(vocab.LENGTH_UNKNOWN)
+    if e.by == "boundary":
+        (kind, r), = rims
+        L = _curve.path_length(r) if kind == "circle" else \
+            sum(math.dist(a, b) for a, b in zip(r, r[1:] + r[:1]))
+    else:
+        (ka, a), (kb, b) = rims
+        if ka == "circle" or kb == "circle":
+            raise _length_error(vocab.LENGTH_UNKNOWN)
+        near = 1e-9 * max(abs(c) for p in a + b for c in p)
+        both = [p for p in a if any(math.dist(p, q) <= near for q in b)]
+        if len(both) != 2:
+            raise _length_error(vocab.LENGTH_NO_EDGE if len(both) < 2 else vocab.LENGTH_UNKNOWN)
+        L = math.dist(*both)
+    return L if e.span is None else L * abs(float(e.span[1]) - float(e.span[0]))
+
+
+def _rim(ev, e):
+    """The rim of a flat face of a box, as ("corners", its 4 corners), or of a `cyl` or a `cone`, as
+    ("circle", its pieces and their matrix). None for each other face."""
+    sel = getattr(e, "child", None)
+    if e.by != "boundary" or e.index is not None or e.span is not None \
+            or not isinstance(sel, G.SurfaceSel) or sel.kind != "planar":
+        return None
+    base, mat = sel.host, G.Mat4()
+    while isinstance(base, G.Xf):
+        base, mat = base.child, mat @ base.mat
+    if not isinstance(base, G.Prim) or base.kind not in ("box", "cyl", "cone"):
+        return None
+    if base.kind == "box":
+        ch = surface_chart(ev, sel)
+        if not ch.charted:
+            return None
+        return "corners", [ch.sample(u, v)[0] for u, v in ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))]
+    n = _norm(tuple(float(c) for c in sel.params.get("normal") or (0.0, 0.0, 1.0)))
+    if abs(n[0]) > 1e-6 or abs(n[1]) > 1e-6:
+        return None
+    q = base.params
+    r = q["r"] if base.kind == "cyl" else q["r1" if n[2] > 0 else "r0"]
+    z = 0.5 * q["h"] * (1.0 if n[2] > 0 else -1.0)
+    return "circle", ([G.Arc((0.0, 0.0, z), float(r), 0.0, 2.0 * math.pi, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))], mat)
 
 
 def _meridian_exact(ev, prof, mer):

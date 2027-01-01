@@ -1,0 +1,548 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/face_identity_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "cap": {
+      "slots": [
+        {
+          "area": 0.240000614,
+          "area_fraction": 1.0,
+          "name": "grey",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.300000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240000614
+    },
+    "cog": {
+      "slots": [
+        {
+          "area": 2.13558681,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.13558681
+    },
+    "drum": {
+      "slots": [
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.8954171,
+          "area_fraction": 1.0,
+          "name": "blue",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.8954171
+    },
+    "funnel": {
+      "slots": [
+        {
+          "area": 3.02512701,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.02512701
+    },
+    "head": {
+      "slots": [
+        {
+          "area": 2.60741596,
+          "area_fraction": 0.747201291,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.882160398,
+          "area_fraction": 0.252798709,
+          "name": "grey",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.300000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.48957636
+    },
+    "knobs__0__leaf": {
+      "slots": [
+        {
+          "area": 0.10433721,
+          "area_fraction": 0.734894032,
+          "name": "red.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0376386469,
+          "area_fraction": 0.265105968,
+          "name": "blue.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.141975857
+    },
+    "knobs__1__leaf": {
+      "slots": [
+        {
+          "area": 0.104336791,
+          "area_fraction": 0.734893789,
+          "name": "red.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0376385428,
+          "area_fraction": 0.265106211,
+          "name": "blue.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.141975334
+    },
+    "knobs__2__leaf": {
+      "slots": [
+        {
+          "area": 0.104336763,
+          "area_fraction": 0.734893486,
+          "name": "red.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "blue.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0376385914,
+          "area_fraction": 0.265106514,
+          "name": "blue.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.141975355
+    },
+    "plate": {
+      "slots": [
+        {
+          "area": 2.38294864,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 2.38294864
+    },
+    "screws": {
+      "slots": [
+        {
+          "area": 0.0941133554,
+          "area_fraction": 1.0,
+          "name": "grey",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.300000012,
+              0.300000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0941133554
+    },
+    "strip": {
+      "slots": [
+        {
+          "area": 0.240000614,
+          "area_fraction": 1.0,
+          "name": "blue",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240000614
+    },
+    "tubes": {
+      "slots": [
+        {
+          "area": 1.36514815,
+          "area_fraction": 0.71104759,
+          "name": "red",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.0199999996,
+              0.0199999996,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.554762938,
+          "area_fraction": 0.28895241,
+          "name": "blue",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0199999996,
+              0.100000001,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.91991109
+    }
+  },
+  "shape": "face_identity_probe"
+}

@@ -60,10 +60,10 @@ async function capture(name, viewport, state = "workbench") {
     await page.locator("#mobile-menu-btn").click();
     await page.waitForSelector("#mobile-menu:not([hidden])");
   } else if (state === "controls") {
-    await page.locator('#vtoolbar button[title="show / hide controls"]').click();
-    await page.waitForSelector("body.controls-open #controls");
+    await page.locator("#mode-motion").click();
+    await page.waitForSelector("#motion-view #controls");
   } else if (state === "controls-expanded") {
-    await page.locator('#vtoolbar button[title="show / hide controls"]').click();
+    await page.locator("#mode-motion").click();
     await page.locator("#controls details summary").first().click();
     await page.waitForFunction(() => document.querySelector("#controls details")?.open === true);
   } else if (state === "docs") {
@@ -86,7 +86,8 @@ async function capture(name, viewport, state = "workbench") {
     await page.evaluate(() => window.__ideTest.openNameModalTest());
     await page.waitForSelector("#pp-modal-bg:not([hidden])");
   } else if (state === "paint") {
-    await page.locator('#vtoolbar button[title^="paint face"]').click();
+    if (viewport.width <= 700) await page.evaluate(() => window.__ideTest.setGizmoMode("paint"));
+    else await page.locator('#vtoolbar button[title^="paint face"]').click();
     await page.locator("#gl").click({ position: { x: 190, y: 200 } });
     await page.waitForSelector("#paint-panel:not([hidden])", { timeout: 20_000 });
   } else if (state === "selection") {
@@ -111,10 +112,11 @@ async function capture(name, viewport, state = "workbench") {
     if (!box) throw new Error(`${name}: model canvas has no bounds`);
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
     await page.mouse.wheel(0, state === "zoom-in" ? -1800 : 1800);
-  } else if (state === "model") {
-    await page.locator("#mobile-view-model").click();
+  } else if (state === "parts") {
+    await page.locator("#mode-tree").click();
   } else if (state === "code") {
-    await page.locator("#mobile-code-toggle").click();
+    await page.locator("#mobile-menu-btn").click();
+    await page.locator("#mobile-code-btn").click();
   }
   // Camera fitting, responsive mode changes, and the first pose all land on
   // adjacent animation frames. Give the screenshot one settled paint so a
@@ -129,8 +131,8 @@ async function capture(name, viewport, state = "workbench") {
       horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
       topbarOverflow: top.right > innerWidth + 1
         || document.getElementById("topbar").scrollWidth > document.getElementById("topbar").clientWidth + 1,
-      contextVisible: visible(document.getElementById("viewport-context")),
-      controlsCoverAll: document.body.classList.contains("controls-open")
+      contextVisible: innerWidth <= 700 || visible(document.getElementById("viewport-context")),
+      controlsCoverAll: innerWidth > 700 && document.body.classList.contains("controls-open")
         && controls.getBoundingClientRect().height >= innerHeight * 0.75,
       modelVisibleWithControls: !document.body.classList.contains("controls-open") || visible(model),
     };
@@ -162,7 +164,7 @@ try {
   if (QUICK) {
     await capture("desktop-clean-model", { width: 1440, height: 900 }, "clean");
     await capture("tablet-workbench", { width: 920, height: 800 });
-    await capture("mobile-model", { width: 390, height: 844 }, "model");
+    await capture("mobile-parts", { width: 390, height: 844 }, "parts");
     console.log(`visual screenshots: ${OUT}`);
     process.exitCode = 0;
   } else {
@@ -170,7 +172,7 @@ try {
   await capture("desktop-unsupported-tool", { width: 1440, height: 900 }, "unsupported");
   await capture("tablet-workbench", { width: 920, height: 800 });
   await capture("mobile-workbench", { width: 390, height: 844 });
-  await capture("mobile-model", { width: 390, height: 844 }, "model");
+  await capture("mobile-parts", { width: 390, height: 844 }, "parts");
   await capture("mobile-code", { width: 390, height: 844 }, "code");
   await capture("mobile-transform-error", { width: 390, height: 844 }, "unsupported");
   await capture("mobile-landscape-workbench", { width: 640, height: 390 });

@@ -6,9 +6,9 @@
     "body": {
       "slots": [
         {
-          "area": 0.0324664117,
+          "area": 0.0324664112,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "cast_iron",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0324664117
+      "total_area": 0.0324664112
     }
   },
   "shape": "wall_hook"

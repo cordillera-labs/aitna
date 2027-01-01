@@ -8,7 +8,7 @@
         {
           "area": 2.51683172,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -33,7 +33,7 @@
         {
           "area": 0.603339203,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "glow_lamp",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -62,7 +62,7 @@
         {
           "area": 1.21737417,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -87,7 +87,7 @@
         {
           "area": 1.02759725,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "brass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -112,7 +112,7 @@
         {
           "area": 0.0433109423,
           "area_fraction": 0.148563084,
-          "name": "aitna_finish.001",
+          "name": "brass",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -132,7 +132,7 @@
         {
           "area": 0.248221389,
           "area_fraction": 0.851436916,
-          "name": "aitna_finish.003",
+          "name": "sparkle",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

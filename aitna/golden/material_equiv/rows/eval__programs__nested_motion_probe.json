@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:947b45fad87f3377ecd7870c89fa33829689ef2171713d0190d3fe280773e660",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "947b45fad87f3377ecd7870c89fa33829689ef2171713d0190d3fe280773e660",
+  "rel": "aitna/eval/programs/nested_motion_probe.aitna"
+}

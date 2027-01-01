@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:f43ffab071f7af32f3ce37b8afe2922b9c91c296287212934e72a89fe17b1a2a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f43ffab071f7af32f3ce37b8afe2922b9c91c296287212934e72a89fe17b1a2a",
+  "rel": "aitna/eval/programs/cap_probe.aitna"
+}

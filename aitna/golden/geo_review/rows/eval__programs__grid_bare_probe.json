@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:eb4f813100a655f4c3ca1def3100c88a4752352f6c4c348396f13e4f7babc614",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "eb4f813100a655f4c3ca1def3100c88a4752352f6c4c348396f13e4f7babc614",
+  "rel": "aitna/eval/programs/grid_bare_probe.aitna"
+}

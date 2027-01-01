@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:0c2938543d04a6917ec295e4715a170af2f84f78c1911c8ffb710c2dbfdc8476",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0c2938543d04a6917ec295e4715a170af2f84f78c1911c8ffb710c2dbfdc8476",
+  "rel": "aitna/eval/programs/chain_tentacle.aitna"
+}

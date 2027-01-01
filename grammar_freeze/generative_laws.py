@@ -20,6 +20,9 @@ second kernel. It compares two programs of ONE kernel:
   SPELLING. The call form of an operator is its sign, on each sort that the sign accepts:
       union(X, Y, Z)  =  X ∪ Y ∪ Z            the wires are equal, source locations aside
 
+  TWO WAYS. `C(one form) = C(the other)` for an option that another word can say too: the
+      `roll:` of a row on a path is a turn of each copy about its own X (`TWO_WAYS`)
+
   FUNCTION. A value that a `fn` returns is the value, with a result sort and with none:
       C(op(f()))  =  C(op(X))                 where `fn f(): Sort = X`; the wires are equal
 
@@ -58,7 +61,6 @@ EPS = 1e-7
 
 # case -> why one kernel does not hold the law yet. An entry that holds again is red, so
 # the list may only shrink. `python` / `rust` / `check` (both checkers refuse).
-_PART_OF_A_PATH = "AF-225, a part of a path is built by no kernel, and both refuse it"
 _PATCH_GEOMETRY = "AF-228, a patch is a place to mount on, and no kernel builds it as a region"
 KNOWN: dict[tuple[str, str], str] = {}          # filled below `PIECES`
 
@@ -225,6 +227,8 @@ _PATHS = {
     "arc": "arc((0, 0, 0), {a}, 0, 1.5)",
     "circle": "circle({a})",
     "catmull": "catmull([(0, 0, 0), ({a}, 0, {b}), (1, 1, 0)])",
+    "elbow": "elbow(from: (0, 0, 0), via: ({a}, 0, 0.1), to: (1, {b}, 0.4), fillet: 0.1)",
+    "ellipse": "(circle({a}) |> scale((1, 2, 1)))",
 }
 _FACES = {
     "quad": "quad({a}, {b})",
@@ -341,6 +345,8 @@ def _pieces():
             seat = "part p = sphere(0.1) |> move({X})"
             yield Pieces(f"({k} @ a..b) @ t", seat.replace("{X}", f"({x} @ 0.45)"),
                          seat.replace("{X}", f"(({x} @ 0.2..0.7) @ 0.5)"))
+        yield Pieces(f"({k} @ a..b) @ c..d", _READ_PATH["sweep rail"].replace("{X}", f"({x} @ 0.3..0.4)"),
+                     _READ_PATH["sweep rail"].replace("{X}", f"(({x} @ 0.2..0.7) @ 0.2..0.4)"))
     for k, x in _EDGES.items():
         ease = "part p = cube({a}) |> bevel({X}, radius: 0.02)"
         yield Pieces(f"edge set {k} @ a..b: bevel", ease.replace("{X}", x),
@@ -414,15 +420,70 @@ def _functions():
                      f"fn f(){ret} = {x}\nlet v = f() * f()\n{read}", exact=True)
 
 
-PIECES = [*_pieces(), *_spellings(), *_functions()]
+# Two ways to say one thing: `name -> (one, the other)`. A new option belongs here when a word
+# that the language had already can say the same. The geometry and the joints are compared.
+_EL = "cube((0.3, {b}, 0.1)) |> move((0.05, 0.02, 0.1))"          # no symmetry hides a turn
+_RAIL = "catmull([(0, 0, 0), ({a}, 0.2, 0.1), (1.2, 0, 0.5)])"
+_AT = "(0.1, {b}, 0.3)"
+_JOINT = f"part p = {_EL}\njoint j = hinge p to:(axis(segment(ENDS)))FLAG -> t: angle in -1..1 rest: 0"
+TWO_WAYS = {
+    "mirror, `normal:` and `axis:`": (f"part p = mirror(normal: (1, 0, 0), at: {_AT}) of {{{{ {_EL} }}}}",
+                                      f"part p = mirror(axis: x, at: {_AT}) of {{{{ {_EL} }}}}"),
+    "a frame and a pivot": (f"part p = {_EL} |> align(frame(origin: {_AT}, normal: (0, 1, {{a}})))",
+                            f"part p = {_EL} |> align(pivot({_AT}, about: (0, 1, {{a}})))"),
+    "a pivot, `normal:` and `about:`": (f"part p = {_EL} |> align(pivot({_AT}, normal: (0, 1, {{a}})))",
+                                        f"part p = {_EL} |> align(pivot({_AT}, about: (0, 1, {{a}})))"),
+    "a point of three numbers": (f"part p = {_EL} |> move(point(0.1, {{b}}, 0.3))", f"part p = {_EL} |> move({_AT})"),
+    "a halfspace, with a plane and without": (
+        f"part p = cube(1) ∩ halfspace(normal: (1, 0, 1), at: {_AT})",
+        f"part p = cube(1) ∩ halfspace(plane(normal: (1, 0, 1), at: {_AT}))"),
+    "fuse and weld": ("part p = fuse([cube({a}), sphere(0.4)], fillet: 0.1)", "part p = weld([cube({a}), sphere(0.4)], fillet: 0.1)"),
+    "bevel, `cuts:` and `segments:`": ("part p = cube({a}) |> bevel(0.04, cuts: {n})", "part p = cube({a}) |> bevel(0.04, segments: {n})"),
+    "round, `fillet:` and `radius:`": ("part p = cube({a}) |> round(fillet: 0.04)", "part p = cube({a}) |> round(radius: 0.04)"),
+    "one factor of a scale": (f"part p = {_EL} |> scale({{a}})", f"part p = {_EL} |> scale(({{a}}, {{a}}, {{a}}))"),
+    "a `roll:` turns each copy about the path": (
+        f"part p = linear(count: {{n}}, roll: {{a}}) along {_RAIL} of {{{{ {_EL} }}}}",
+        f"part p = linear(count: {{n}}) along {_RAIL} of {{{{ {_EL} |> rotx({{a}}) }}}}"),
+    "a row, and a map over the index": (
+        f"part p = linear(count: {{n}}, offset: {_AT}) of {{{{ {_EL} }}}}",
+        f"part p = map(count: {{n}}) of {{{{ i: index -> {_EL} |> move(i * {_AT}) }}}}"),
+    "the `start:` of a ring turns the ring": (
+        f"part p = ring(count: {{n}}, radius: 1, start: {{a}}) of {{{{ {_EL} }}}}",
+        f"part p = place(ring(count: {{n}}, radius: 1) |> rotz({{a}})) of {{{{ {_EL} }}}}"),
+    "a list of one is a block": (f"part p = ring(count: {{n}}, radius: 1) of [{_EL}]",
+                                 f"part p = ring(count: {{n}}, radius: 1) of {{{{ {_EL} }}}}"),
+    "a joint `reversed` turns about the opposite line": (
+        _JOINT.replace("ENDS", "(0, 0, 0), (0, 1, {a})").replace("FLAG", " reversed"),
+        _JOINT.replace("ENDS", "(0, 1, {a}), (0, 0, 0)").replace("FLAG", "")),
+    "a closure with a block body": (
+        "part p = map(count: {n}) of {{ i: index ->\n  let d = 0.4 * i\n  result cube(0.2) |> move((d, 0, {a}))\n}}",
+        "part p = map(count: {n}) of {{ i: index -> cube(0.2) |> move((0.4 * i, 0, {a})) }}"),
+    "a `fn` with a block body": (
+        f"fn f(k: scale): Solid = {{{{\n  let c = {_EL}\n  result c |> scale(k)\n}}}}\npart p = f({{a}})",
+        f"part p = {_EL} |> scale({{a}})"),
+    "a move and a turn keep the length of a path": (
+        f"part p = cyl(0.1, length({_RAIL}))", f"part p = cyl(0.1, length({_RAIL} |> rotate({{b}}, (1, 1, 0)) |> move({_AT})))"),
+    "the length of an arc": ("part p = cyl(0.1, length(arc((0, 0, 0), {a}, 0, 2)))", "part p = cyl(0.1, 2 * {a})"),
+    "the length of the edge of a box": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))))",
+        "part p = cyl(0.1, {b})"),
+    "the lengths of two parts of an edge": (
+        "let s: Solid = box((0, 0, 0), ({a}, {b}, 1))\npart p = cyl(0.1, length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0..0.3) + length(((∂ (planar(normal: (0, 0, 1)) on s)) ∩ (∂ (planar(normal: (1, 0, 0)) on s))) @ 0.3..1))",
+        "part p = cyl(0.1, {b})"),
+    **{f"the lengths of two parts of a path, {k}": (
+        f"part p = cyl(0.1, length({x} @ 0..0.3) + length({x} @ 0.3..1))", f"part p = cyl(0.1, length({x}))")
+       for k, x in _PATHS.items()},
+    "`emit` of each part": ("part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))\nemit [p, q]",
+                            "part p = cube({a})\npart q = sphere({b}) |> move((2, 0, 0))"),
+}
+
+PIECES = [*_pieces(), *_spellings(), *_functions(), *(Pieces(f"TWO WAYS, {k}", a, b) for k, (a, b) in TWO_WAYS.items())]
 for _p in PIECES:
-    if _p.exact:
+    if _p.exact or _p.name.startswith("TWO WAYS"):
         continue
     if "@ (" in _p.name:
         if _p.name in ("quad @ (0..1, 0..1): extrude", "quad @ (0..1, 0..1): offset"):
             KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PATCH_GEOMETRY
-    elif not _p.name.startswith("edge set"):            # a part of an edge of a solid is built
-        KNOWN[_p.name, "python"] = KNOWN[_p.name, "rust"] = _PART_OF_A_PATH
 
 # `generative_mesh_laws`, "operator: law"
 KNOWN["CUT, `scale:`", "python"] = KNOWN["CUT, `scale:`", "rust"] = \

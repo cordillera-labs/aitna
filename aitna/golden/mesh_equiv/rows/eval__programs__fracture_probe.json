@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:66147196b2778349c2567db63828e9825187cafa33305051c15f2d5f878bea5d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "66147196b2778349c2567db63828e9825187cafa33305051c15f2d5f878bea5d",
+  "rel": "aitna/eval/programs/fracture_probe.aitna"
+}

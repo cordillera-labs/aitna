@@ -1,0 +1,8 @@
+# A tram on a rail that bends in two places: the rail turns under the tram for a part of its way.
+tram_on_bend_probe = shape {
+  param patrol: ratio in 0..1 = 0
+  let line: Path = catmull([(0.62, 0, -1.9), (0.98, 0, -0.6), (0.98, 0, 0.6), (0.62, 0, 1.9)])
+  part tram = box((-0.09, -0.07, -0.06), (0.09, 0.07, 0.06))
+  joint shuttle = travel tram to: line -> t = patrol
+  animate patrol pingpong period: 12
+}

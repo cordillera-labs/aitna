@@ -15,10 +15,9 @@ Frame laws (single source — previously implicit in bpy/mathutils calls):
 - hinge  — local = T(pivot) · R(axis, dof)
 - slide  — local = T(pivot + axis·dof)
 - travel — local = T(P(t)) · R(track_z_y(T'(t))), where (P, T') is
-           `pathmath.sample_polyline(curve.sample_pieces(path_pieces), dof)` —
-           the joint carries its EXACT curve and this module samples it by the
-           CANONICAL law (spec §3.7.1), the same parameterization
-           `@ t` samples — and `track_z_y` seats +Z along the tangent with a
+           `curve.PathRead.rail(path_pieces).at(dof)` — the exact point and
+           tangent of the curve that the joint carries, the read that `@ t`
+           takes (spec §3.7.1) — and `track_z_y` seats +Z along the tangent with a
            +Y-up-ish roll (Blender `to_track_quat("Z","Y")` parity; validated
            by the in-Blender fuzz in bpy/test_rig_parity.py). NOTE: this roll
            is heuristic, not parallel transport — keep travel-path tangents
@@ -44,7 +43,6 @@ import math
 from . import fmath
 from typing import Dict, List, Optional, Tuple
 
-from . import pathmath
 from .bpy import curve as _curve
 from .bpy.geo import Mat4
 
@@ -273,14 +271,12 @@ def joint_local(j, dof: float) -> Mat4:
     if kind == "slide":
         return Mat4.translate(tuple(p + a * dof for p, a in zip(pivot, axis)))
     if kind == "travel":
-        # the joint carries the EXACT curve (`path_pieces`, wire 3.0); the pose
-        # rides the CANONICAL polyline of spec §3.7.1, so every port — this
-        # module, the Rust twin, the browser — walks the same points.
-        pcs = _get(j, "path_pieces")
-        s = pathmath.sample_polyline(_curve.sample_pieces(pcs) if pcs else [], dof)
-        if s is None:
+        # the joint carries the EXACT curve (`path_pieces`, wire 3.0), and the pose is a
+        # point ON it: the same read as `@ t` (AF-305).
+        rail = _curve.PathRead.rail(_get(j, "path_pieces"))
+        if rail is None:
             return Mat4()
-        pt, tang = s
+        pt, tang = rail.at(dof)
         return Mat4.translate(pt) @ travel_frame(_get(j, "rail_turn"), tang)
     # hinge
     return Mat4.translate(pivot) @ quat_to_mat4(quat_axis_angle(axis, dof))
@@ -385,6 +381,34 @@ def fair_count(n: int, cycles) -> int:
     while any(math.gcd(n, max(1, c)) != 1 for c in cycles):
         n += 1
     return n
+
+
+def spread(i: int, axes: int) -> List[float]:
+    """Point `i` (from 0) of the sequence that fills the unit box of `axes` axes. Axis
+    `k` takes the fraction of `(i + 1) * sqrt(p_k)`, where `p_k` is prime number `k`: no
+    whole-number relation holds between the roots of two primes, so the points of each
+    two axes fill their square. With steps that are multiples of ONE number, all points
+    lie on one curve. The Rust twin is `rigmath::spread`."""
+    primes, n = [], 2
+    while len(primes) < axes:
+        if all(n % p for p in primes):
+            primes.append(n)
+        n += 1
+    return [((i + 1) * math.sqrt(p)) % 1.0 for p in primes]
+
+
+def end_rows(axes: int) -> List[List[bool]]:
+    """Rows of ends, `True` the high one: each two of the `axes` axes have their four
+    combinations of ends in these rows. Two axes differ in some bit of their numbers, so the
+    row of that bit and its reverse have (low, high) and (high, low), and the first two rows
+    have the other two. That is `2 + 2 * ceil(log2(axes))` rows. The Rust twin is
+    `rigmath::end_rows`."""
+    if axes < 2:
+        return []
+    rows = [[False] * axes, [True] * axes]
+    for bit in range((axes - 1).bit_length()):
+        rows += [[bool(k >> bit & 1) != flip for k in range(axes)] for flip in (False, True)]
+    return rows
 
 
 #: The least count of a clip that a rate sizes, the most keys of one clip, and the

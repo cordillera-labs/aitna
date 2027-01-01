@@ -13,11 +13,11 @@
  * takes them again by key, so an edit of one part uploads one part.
  */
 import * as THREE from "three";
+import { MARKS } from "./shaders/surface/marks.js";
+import { reliefNormal } from "./shaders/surface/relief.js";
 
-const VERSION = 3;
+const VERSION = 4;
 const GL_ATTRIBUTES = { 2: 2, 3: 3, 4: 4 };
-// The distance from the centre of a pixel to each height sample, in pixels: its edge.
-const STEP = "0.5";
 const INPUT = { P: "aitnaP", G: "aitnaG", N: "aitnaN", U0: "uv", U1: "uv1", U2: "uv2", U3: "uv3" };
 
 function fail(why) {
@@ -77,40 +77,26 @@ diffuseColor.rgb = aitnaBase;`);
     if (has.has("roughness")) after("roughnessmap_fragment", "roughnessFactor = aitnaRough;");
     if (has.has("metallic")) after("metalnessmap_fragment", "metalnessFactor = aitnaMetal;");
     if (has.has("emission")) after("emissivemap_fragment", "totalEmissiveRadiance = aitnaGlow;");
-    // The normal of the height field, from the change of the height across the pixel
-    // (Mikkelsen, "Bump Mapping Unparametrized Surfaces on the GPU"). The height is in
-    // metres, as the scene is. The mean of the normals of the four quarters of the
-    // pixel stands for the pixel, as a mipmap of a baked normal map does; with one
-    // normal a fine relief sparkles from far. A step below 10 µm reads the noise of a
-    // float32, so `reach` keeps the step at that length when the camera is near.
-    if (has.has("normal")) {
-      after("normal_fragment_maps", `{
-  // vViewPosition points to the camera, so the surface position is its negative
-  vec3 sx = -dFdx(vViewPosition), sy = -dFdy(vViewPosition);
-  float reach = max(${STEP}, 1e-5 / max(max(length(sx), length(sy)), 1e-9));
-  float h = aitnaHeight(${args("")});
-  vec4 dh = vec4(aitnaHeight(${args("dFdx", "+")}) - h, h - aitnaHeight(${args("dFdx", "-")}),
-                 aitnaHeight(${args("dFdy", "+")}) - h, h - aitnaHeight(${args("dFdy", "-")}));
-  dh *= AITNA_RELIEF / reach;
-  vec3 rx = cross(sy, normal), ry = cross(normal, sx);
-  float det = dot(sx, rx);
-  vec3 flat_ = abs(det) * normal, sum = vec3(0.0);
-  rx *= sign(det); ry *= sign(det);
-  for (int i = 0; i < 4; i++) {
-    sum += normalize(flat_ - dh[i & 1] * rx - dh[2 + (i >> 1)] * ry);
-  }
-  normal = normalize(sum);
-}`);
-    }
+    if (has.has("normal")) after("normal_fragment_maps", reliefNormal(args));
   };
   // Two materials of one tree shape share one program.
   const text = `${inputs}|${channels}|${glsl}`;
   material.customProgramCacheKey = () => text;
 }
 
+// ---- the decals over a colour -------------------------------------------------
+
+// The raster of a `marks` record holds the decals alone: their colour times their cover, and
+// the cover as the alpha. The colour of the host stays a number of the material.
+function showMarks(shader) {
+  const at = "#include <map_fragment>";
+  if (!shader.fragmentShader.includes(at)) fail("no shader chunk map_fragment");
+  shader.fragmentShader = shader.fragmentShader.replace(at, MARKS);
+}
+
 // ---- a glTF material record, by the rules of `GLTFLoader` ----------------------
 
-function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
+function standardMaterial(name, { pbr: rec, shader, marks }, texture, kernels) {
   const pbr = rec.pbrMetallicRoughness || {};
   const ext = rec.extensions || {};
   const base = pbr.baseColorFactor || [1, 1, 1, 1];
@@ -139,6 +125,10 @@ function standardMaterial(name, { pbr: rec, shader }, texture, kernels) {
   if (rec.normalTexture) mat.normalMap = texture(rec.normalTexture, THREE.NoColorSpace);
   if (rec.emissiveTexture) mat.emissiveMap = texture(rec.emissiveTexture, THREE.SRGBColorSpace);
   if (shader) patternShader(mat, shader, kernels);
+  if (marks) {
+    mat.userData.marks = true;
+    mat.onBeforeCompile = showMarks;
+  }
   return mat;
 }
 
@@ -198,11 +188,13 @@ function readGeometry(rec, data, id) {
   return geometry;
 }
 
+// The images that a material outside of the scene shows too (`DirectScene.lend`).
+const lent = new WeakSet();
 const MAPS = ["map", "metalnessMap", "roughnessMap", "normalMap", "emissiveMap"];
 const DISPOSE = {
   geometries: (g) => g.dispose(),
   materials: (m) => m.dispose(),
-  images: (i) => i.close?.(),
+  images: (i) => { if (!lent.has(i)) i.close?.(); },
   textures: (t) => t.dispose(),
 };
 const emptyStore = () => Object.fromEntries(Object.keys(DISPOSE).map((k) => [k, new Map()]));
@@ -266,12 +258,14 @@ export class DirectScene {
           tex.flipY = false;               // the UVs are glTF's: V runs down the image
           tex.channel = channel;
           tex.colorSpace = colorSpace;
-          // the four samplers of the GLB writer (`build_glb`)
-          tex.wrapS = tex.wrapT = rec.sampler % 2 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          const nearest = rec.sampler >= 2;
+          // the five samplers of the GLB writer (`build_glb`)
+          const [repeat, nearest, decal] = [[0, 2], [2, 3], [4]]
+            .map((list) => list.includes(rec.sampler));
+          tex.wrapS = tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
           tex.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-          tex.minFilter = nearest ? THREE.NearestMipmapLinearFilter
-            : THREE.LinearMipmapLinearFilter;
+          tex.minFilter = decal ? THREE.LinearFilter
+            : nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
+          if (decal) tex.generateMipmaps = false;
           tex.needsUpdate = true;
           return tex;
         });
@@ -396,6 +390,28 @@ export class DirectScene {
       this.#live.materials.delete(key);
     }
     return true;
+  }
+
+  /**
+   * Can `mat`, a material of the same name in a file with rasters (the pieces of a `break`), show what the scene
+   * shows under that name? The answer is the function that writes it, or `null`: a pattern is a shader here and a
+   * raster there. The numbers of the scene are those of `adjust`.
+   */
+  lend(name, mat) {
+    const own = [...this.#live.materials.values()].find((m) => m.name === name);
+    const others = MAPS.filter((slot) => slot !== "map");
+    if (!own || own.type !== mat.type || own.userData.aitnaK || others.some((slot) => own[slot] || mat[slot])) return null;
+    if (own.map ? !own.userData.marks || mat.map?.channel !== own.map.channel : mat.map) return null;
+    return () => {
+      const old = mat.map;
+      mat.copy(own);
+      if (old === own.map) return;
+      old.dispose();
+      own.map.userData.lent = true;
+      lent.add(own.map.image);
+      mat.onBeforeCompile = own.onBeforeCompile;
+      mat.needsUpdate = true;
+    };
   }
 
   /** Release every resource. The viewport shows another model. */

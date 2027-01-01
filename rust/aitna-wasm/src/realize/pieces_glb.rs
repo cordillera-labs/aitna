@@ -20,7 +20,7 @@ pub fn pieces_glb_native(
     path: &str,
     params_json: &str,
     profile: Option<&str>,
-    texture_size: impl Into<aitna_core::texbake::TexRes>,
+    sizes: &TextureSizes,
 ) -> Result<Option<Vec<u8>>, String> {
     let base = Path::new(path).parent();
     let base = base.map(|p| {
@@ -30,7 +30,6 @@ pub fn pieces_glb_native(
             p
         }
     });
-    let size = texture_size.into();
     from_source(
         src,
         path,
@@ -38,7 +37,7 @@ pub fn pieces_glb_native(
         base,
         &Default::default(),
         profile,
-        size,
+        sizes,
     )
 }
 
@@ -52,10 +51,10 @@ pub fn pieces_glb_with_overlays(
     params_json: &str,
     overlays_json: &str,
     profile: Option<String>,
-    texture_size: Option<u32>,
+    textures: Option<String>,
 ) -> Result<Vec<u8>, JsError> {
     let (base, resolver) = workspace(path, overlays_json).map_err(|e| JsError::new(&e))?;
-    let size = texture_size.into();
+    let sizes = browser_sizes(textures.as_deref(), false).map_err(|e| JsError::new(&e))?;
     from_source(
         src,
         path,
@@ -63,7 +62,7 @@ pub fn pieces_glb_with_overlays(
         Some(&base),
         &resolver,
         profile.as_deref(),
-        size,
+        &sizes,
     )
     .map(Option::unwrap_or_default)
     .map_err(|e| JsError::new(&e))
@@ -76,7 +75,7 @@ fn from_source(
     base: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     profile: Option<&str>,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
 ) -> Result<Option<Vec<u8>>, String> {
     let said = |e: RealizeOut| {
         let review: Value = serde_json::from_str(&e.review).unwrap_or_default();
@@ -85,9 +84,6 @@ fn from_source(
             .unwrap_or("the build failed")
             .to_string()
     };
-    if let Some(e) = bad_texture_size(texture_size) {
-        return Err(said(e));
-    }
     let prof = parse_profile(profile).map_err(said)?;
     let build = aitna_core::picks::open(src, path, None, params_json, base, resolver)
         .map_err(|e| e.to_string())?;
@@ -103,14 +99,14 @@ fn from_source(
         base,
         &build.resolver,
     )?;
-    pieces_glb(&ir, base, prof, texture_size)
+    pieces_glb(&ir, base, prof, sizes)
 }
 
 fn pieces_glb(
     ir: &aitna_core::ir::AssetIR,
     base_dir: Option<&Path>,
     prof: &'static Profile,
-    texture_size: aitna_core::texbake::TexRes,
+    sizes: &TextureSizes,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut parts = Vec::new();
     let mut nodes = Vec::new();
@@ -146,7 +142,7 @@ fn pieces_glb(
     if parts.is_empty() {
         return Ok(None);
     }
-    let (glb, _) = build_glb(&parts, &[], &[], base_dir, prof, &[], texture_size, None);
+    let (glb, _) = build_glb(&parts, &[], &[], base_dir, prof, &[], sizes, None);
     let (mut doc, mut bin) = open(&glb)?;
     let at: HashMap<String, usize> = doc["nodes"]
         .as_array()
@@ -308,7 +304,7 @@ fn principal(i: [f64; 6]) -> ([f64; 3], [f64; 4]) {
 }
 
 /// The JSON and the binary chunk of a GLB that [`build_glb`] wrote.
-fn open(glb: &[u8]) -> Result<(Value, Vec<u8>), String> {
+pub(super) fn open(glb: &[u8]) -> Result<(Value, Vec<u8>), String> {
     let bad = || "the writer gave a malformed GLB".to_string();
     let len = glb
         .get(12..16)

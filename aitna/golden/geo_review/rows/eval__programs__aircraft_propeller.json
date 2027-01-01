@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:6f7dbee26e1d74027043ff8eea4d4022bd97aff1dc55924bc8290b840f40986e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "6f7dbee26e1d74027043ff8eea4d4022bd97aff1dc55924bc8290b840f40986e",
+  "rel": "aitna/eval/programs/aircraft_propeller.aitna"
+}

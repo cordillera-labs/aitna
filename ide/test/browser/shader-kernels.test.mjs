@@ -14,7 +14,8 @@ import { NO_NETWORK } from "./harness.mjs";
 const TOLERANCE = 0.25 / 255;
 
 const root = new URL("../../../", import.meta.url);
-const KERNELS = await readFile(new URL("rust/aitna-core/src/pattern.glsl", root), "utf8");
+const text = (path) => readFile(new URL(`rust/aitna-core/src/shader/${path}`, root), "utf8");
+const KERNELS = await text("math/noise.glsl") + await text("surface/patterns.glsl");
 const { cases } = JSON.parse(await readFile(new URL("../shader/kernels.json", import.meta.url)));
 
 let browser;

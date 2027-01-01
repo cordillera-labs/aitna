@@ -12,16 +12,16 @@ use std::path::Path;
 
 use aitna_core::finish::{mat_identity, Slot};
 use aitna_core::ir::AssetIR;
-use aitna_core::link::{self, near, Input, Program, Tape, Traced};
+use aitna_core::link::{self, near, slider, Input, Pick, Program, Tape, Traced};
 use aitna_core::profile;
 use aitna_core::texbake::TexRes;
 use serde_json::{json, Value};
 
-use super::three::{boxes_of, shaders_of, shown_slots, ShaderSlot};
+use super::three::{boxes_by_slot, on_a_number, shaders_of, shown_slots, ShaderSlot};
 use super::{gltf_material, MetricSets, PartOut, TexBank};
 
 /// The version of the wire form. `ide/shared/slider-link.mjs` refuses another one.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// A material as the viewport holds it: the record, and the shader.
 struct Look {
@@ -52,7 +52,15 @@ struct Scene<'a> {
 impl Scene<'_> {
     /// The materials with the records `defs`, by slot name, and the UV sets that they read.
     fn looks(&self, defs: &HashMap<String, Value>) -> (Vec<(String, Look)>, Vec<super::UvSet>) {
-        let slots: Vec<Slot> = (self.slots.iter())
+        self.looks_of(&self.slots, defs)
+    }
+
+    fn looks_of(
+        &self,
+        slots: &[&Slot],
+        defs: &HashMap<String, Value>,
+    ) -> (Vec<(String, Look)>, Vec<super::UvSet>) {
+        let slots: Vec<Slot> = (slots.iter())
             .map(|s| match defs.get(&s.mid) {
                 Some(d) => s.with_material(d, self.base_dir),
                 None => (*s).clone(),
@@ -212,30 +220,62 @@ fn same_f32(a: f64, b: f64) -> bool {
 }
 
 /// The points where a lowering must agree with the program: the ends and two places of
-/// each param with the other values of the build, and then some points where all move.
-/// The index names the one param that moves.
-fn probes(params: &[Input]) -> Vec<(Option<usize>, Vec<f64>)> {
+/// each param with the other values of the build, each option of each pick, and then some
+/// points where all move. The index names the one param that moves, or one component of
+/// the pick. A pick has no value between its options, so no point is there.
+fn probes(params: &[Input], picks: &[Pick]) -> Vec<(Option<usize>, Vec<f64>)> {
     let base: Vec<f64> = params.iter().map(|i| i.value).collect();
     let mut out = vec![(None, base.clone())];
-    for (k, i) in params.iter().enumerate() {
+    let set = |p: &mut Vec<f64>, pick: &Pick, value: &[f64; 3]| {
+        let mut own = None;
+        for (c, x) in value.iter().enumerate() {
+            let name = format!("{}.{c}", pick.name);
+            if let Some(k) = params.iter().position(|i| i.name == name) {
+                p[k] = *x;
+                own = Some(k);
+            }
+        }
+        own
+    };
+    let numbers = params.iter().enumerate();
+    for (k, i) in numbers.filter(|(_, i)| slider(&i.name) == i.name) {
         for u in [0.0, 0.29, 0.71, 1.0] {
             let mut p = base.clone();
-            p[k] = i.domain[0] + (i.domain[1] - i.domain[0]) * u;
+            p[k] = i.at(u);
             out.push((Some(k), p));
         }
     }
+    for (pick, (_, value)) in picks
+        .iter()
+        .flat_map(|p| p.options.iter().map(move |o| (p, o)))
+    {
+        let mut p = base.clone();
+        out.extend(set(&mut p, pick, value).map(|k| (Some(k), p)));
+    }
     for s in 1..=4 {
         let u = |k: usize| ((k * 4 + s) as f64 * 0.754_877_666_246_692_7).fract();
-        let all = (params.iter().enumerate())
-            .map(|(k, i)| i.domain[0] + (i.domain[1] - i.domain[0]) * u(k))
+        let mut all: Vec<f64> = (params.iter().enumerate())
+            .map(|(k, i)| i.at(u(k)))
             .collect();
+        for (k, pick) in picks.iter().enumerate() {
+            set(
+                &mut all,
+                pick,
+                &pick.options[(s + k) % pick.options.len()].1,
+            );
+        }
         out.push((None, all));
     }
     out
 }
 
+/// The picks that must go before the other sliders can have a program, with the reasons, and
+/// the inputs of the trace.
+pub(super) type Again = (Vec<Input>, Vec<(String, String)>);
+
 /// The link of a build: its wire form, or `None` when no slider has one. Each slider that
-/// this module refuses goes to `refused`, with the reason.
+/// this module refuses goes to `refused`, with the reason. An `Err` asks for another trace
+/// ([`link::Linker::again`]): a pick took another slider with it.
 pub(super) fn build(
     traced: Traced,
     ir: &AssetIR,
@@ -243,20 +283,18 @@ pub(super) fn build(
     base_dir: Option<&Path>,
     shaders: bool,
     refused: &mut Vec<(String, String)>,
-) -> Option<Value> {
+) -> Result<Option<Value>, Again> {
     let Traced {
         ir: far,
         mut tape,
         params,
         joints,
+        picks,
     } = traced;
     let slots = shown_slots(parts);
-    let boxes = (slots.iter())
-        .map(|s| (s.name.clone(), boxes_of(parts, &s.name)))
-        .collect();
     let scene = Scene {
         slots,
-        boxes,
+        boxes: boxes_by_slot(parts),
         base_dir,
         shaders,
     };
@@ -275,17 +313,40 @@ pub(super) fn build(
             continue;
         }
         let mut shown = scene.slots.iter().filter(|s| s.mid == *mid).peekable();
-        let decal = (scene.slots.iter()).any(|s| s.decal.iter().any(|d| d.mid == *mid));
+        let decal = (scene.slots.iter())
+            .any(|s| s.decal.iter().any(|d| d.mid == *mid) || s.clear.contains(mid));
         if shown.peek().is_none() && !decal {
             continue; // no triangle has this material
         }
-        // a decal is a raster over another material, and so is a trace that travels
-        let baked = decal || shown.any(|s| !s.decal.is_empty() || s.flow.is_some());
+        // the look of a decal is a raster, and so is a trace that travels. The host of a decal
+        // is a number while it has no texture.
+        let flat = |s: &Slot| s.decal.is_empty() || on_a_number(s);
+        let baked = decal || shown.any(|s| !flat(s) || s.flow.is_some());
         if def.is_none() || baked {
             for n in found {
                 tape.refuse(n, "a material that the viewport shows as a raster");
             }
             continue;
+        }
+        // a decal covers these channels of its host too, and their rasters hold the host
+        if (scene.slots.iter()).any(|s| s.mid == *mid && !s.decal.is_empty()) {
+            let covered = [
+                "metallic",
+                "roughness",
+                "emission",
+                "emission_strength",
+                "normal",
+            ];
+            let mut under = Vec::new();
+            for v in covered.iter().filter_map(|k| def.as_ref()?.get(k)) {
+                nodes_in(&tape, v, &mut under);
+            }
+            for n in under {
+                tape.refuse(
+                    n,
+                    "a channel below a decal, which the viewport shows as a raster",
+                );
+            }
         }
         moving.insert(mid.clone(), def.clone().expect("checked"));
         nodes.insert(mid.clone(), found);
@@ -350,11 +411,22 @@ pub(super) fn build(
         ..tape.program(&read)
     };
     const WRONG: &str = "a number of a material that the program does not give";
+    // A slot whose record stays has the look that it had. A tile has a place in one list for
+    // all slots, so then each slot goes in.
+    let asked: Vec<usize> = (0..scene.slots.len())
+        .filter(|k| !shown_tiles.is_empty() || moving.contains_key(mids[*k]))
+        .collect();
+    let ask: Vec<&Slot> = asked.iter().map(|k| scene.slots[*k]).collect();
     let mut wrong: HashSet<usize> = HashSet::new();
     let mut held = 0;
-    for (one, mut point) in probes(&params) {
-        for k in wrong.iter().filter(|_| one.is_none()) {
-            point[*k] = params[*k].value;
+    for (one, mut point) in probes(&params, &picks) {
+        for (k, i) in params.iter().enumerate().filter(|_| one.is_none()) {
+            if wrong
+                .iter()
+                .any(|w| slider(&params[*w].name) == slider(&i.name))
+            {
+                point[k] = i.value;
+            }
         }
         let (Some(want), Some(values)) = (program.eval(&point), records.eval(&point)) else {
             continue; // the client asks for a build here
@@ -363,18 +435,20 @@ pub(super) fn build(
         let values = read.iter().copied().zip(values).collect();
         let mut defs = moving.clone();
         defs.values_mut().for_each(|d| at_point(&tape, d, &values));
-        let (looks, _) = scene.looks(&defs);
+        let (looks, _) = scene.looks_of(&ask, &defs);
+        let look_of = |k: usize| &looks[asked.iter().position(|a| *a == k).expect("asked")].1;
         let mut given: HashMap<usize, HashMap<usize, f64>> = HashMap::new();
         for ((k, place, _), v) in places.iter().zip(want) {
             given
                 .entry(*k)
                 .or_default()
-                .insert(position(&looks[*k].1, place), v);
+                .insert(position(look_of(*k), place), v);
         }
-        for (k, (_, look)) in looks.iter().enumerate() {
+        for k in 0..scene.slots.len() {
             if !moving.contains_key(mids[k]) {
                 continue;
             }
+            let look = look_of(k);
             let none = HashMap::new();
             let given = given.get(&k).unwrap_or(&none);
             let right = same_form(look, &shown[k].1)
@@ -391,21 +465,42 @@ pub(super) fn build(
             }
         }
     }
+    let picked = |name: &str| params.iter().any(|i| i.picked() && slider(&i.name) == name);
+    let (mut guilty, others): (Vec<_>, Vec<_>) =
+        tape.lost().into_iter().partition(|(n, _)| picked(n));
+    let now: Vec<f64> = params.iter().map(|i| i.value).collect();
+    if program.eval(&now).is_none() {
+        // the trace is at another option, and a guard holds there and not here
+        const OTHER: &str = "a pick whose options give a material another form";
+        let all = params
+            .iter()
+            .filter(|i| i.picked())
+            .map(|i| slider(&i.name).to_string());
+        guilty = all.map(|n| (n, OTHER.to_string())).collect();
+        guilty.dedup();
+    } else if others.is_empty() {
+        guilty.clear();
+    }
+    if !guilty.is_empty() {
+        return Err((params, guilty));
+    }
     if held == 0 {
-        return None;
+        return Ok(None);
     }
 
     // ---- the wire form
     refused.extend(tape.lost());
     let lost: HashSet<String> = tape.lost().into_iter().map(|(n, _)| n).collect();
-    let sliders: Vec<&str> = (params.iter())
-        .filter(|i| !i.channel && !lost.contains(&i.name))
-        .map(|i| i.name.as_str())
+    // the components of a pick are one slider, and they stand together
+    let mut sliders: Vec<&str> = (params.iter())
+        .filter(|i| !i.channel && !lost.contains(slider(&i.name)))
+        .map(|i| slider(&i.name))
         .collect();
+    sliders.dedup();
     if sliders.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let reached = |n: u32| (tape.params_of(n).iter()).any(|p| !lost.contains(*p));
+    let reached = |n: u32| (tape.params_of(n).iter()).any(|p| !lost.contains(slider(p)));
     let places: Vec<_> = places.into_iter().filter(|(_, _, n)| reached(*n)).collect();
     let joints: Vec<_> = joints.into_iter().filter(|(_, n)| reached(*n)).collect();
     let outputs: Vec<u32> = (joints.iter().map(|j| j.1))
@@ -430,17 +525,28 @@ pub(super) fn build(
         .map(|i| i.name.as_str())
         .collect()
     };
-    Some(json!({
+    // the client sets a pick to the name of an option, and `tint.0` is its first number
+    let picks: serde_json::Map<String, Value> = (picks.into_iter())
+        .filter(|p| sliders.contains(&p.name.as_str()))
+        .map(|p| {
+            (
+                p.name,
+                p.options.into_iter().map(|(n, v)| (n, json!(v))).collect(),
+            )
+        })
+        .collect();
+    Ok(Some(json!({
         "version": VERSION,
         "sliders": sliders,
         "values": params.iter().map(|i| i.value).collect::<Vec<f64>>(),
         "channels": channels(false),
+        "picks": picks,
         // these change a raster too, so they need a build, and the program still reads them
         "baked": channels(true),
         "program": tape.program(&outputs).to_json(),
         "joints": joints.iter().map(|j| &j.0).collect::<Vec<_>>(),
         "materials": materials,
-    }))
+    })))
 }
 
 /// The position of `place` in [`all_numbers`].

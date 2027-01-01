@@ -1,0 +1,9 @@
+# A layout of 0 copies on a face makes nothing: no mark and no part (AF-459).
+no_copies_on_face_probe = shape {
+  part p = cube(1)
+  surface s = planar(normal: (0, 0, 1)) on p
+  surface m = linear(count: 0, offset: 0.1) on s of { quad(0.6, 0.6) }
+  part pins = linear(count: 0, offset: 0.1) on (planar(normal: (1, 0, 0)) on p) of { cube(0.05) }
+  finish p with: material(base_colour: (0.2, 0.2, 0.2))
+  finish m with: material(base_colour: (0.8, 0.02, 0.02))
+}

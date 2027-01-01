@@ -1,7 +1,8 @@
 # Engine-ready export: an asset that works in Unity and Godot without repair
 
 **Status: DESIGN STAGE (2026-12-28). Q1, Q2 and Q5 of §6 are RULED; the rest is
-UNRATIFIED.** The measurements in §2 are real. Nothing in §3 is implemented. Do not build a Part before its question in §6 has a
+UNRATIFIED.** The measurements in §2 are real. Of §3, Part 3 is BUILT (2026-12-31) without
+its palette (rule 2), and nothing else is. Do not build a Part before its question in §6 has a
 ruling. This file retires to `completed/` when the acceptance test in §5 passes.
 
 Related plans, and what each one owns:
@@ -98,6 +99,8 @@ This Part is first, because each later Part can break an import.
 
 ### Part 2 — A quality setting
 
+The design with its measurements is [2026-12-31-export-quality.md](2026-12-31-export-quality.md).
+
 **One error, not many counts.** The realizer takes one length `ε`: the largest
 distance between the exact curve and its chord. An arc of radius `r` and angle `θ`
 then needs `n = ⌈θ / (2·acos(1 − ε/r))⌉` segments. A tyre gets many segments and a
@@ -120,8 +123,9 @@ Build the pass of the static-merge plan, with these additions from §2.3:
 3. a part with a joint, a port, or a visibility switch never merges away;
 4. the `aitna_*` record states which parts are in each merged mesh.
 
-It is a choice at export (`--merge`), and it is off by default. An author needs the
-named parts. A game needs few draws.
+It is a choice at export (`--merge parts|all|none`). RULED 2026-12-31: it is ON by default,
+at `parts`, where each named part stays a node. DECISIONS, "An export merges the copies
+inside a named part", has the rules and the numbers. Rule 2, the palette, is not built.
 
 ### Part 4 — Collision shapes
 
@@ -137,6 +141,38 @@ collision shape. The form for Unity needs a survey (Q3).
 
 A detail level is one more export at a larger `ε`. Godot makes its own levels at import
 (`generate_lods` is on by default), so this Part waits for a consumer that needs it.
+
+### Part 6 — Decals and liveries that an engine can change (UNRATIFIED, 2026-12-31)
+
+Today the GLB bakes each decal into the colour picture of its host. That is one draw, and it works in each
+reader. But a game cannot change the colour of the mark or take another mark, and a host with a pattern
+that repeats gets one large picture of its own. The mark also takes the metal and the roughness of the host
+(TECH_DEBT, "A decal in the GLB keeps the metal and the roughness of its host").
+
+glTF 2.0 has no layers of pictures in one material. Two ways exist that need no new extension from a reader:
+
+1. **`--decals layers`: each mark is its own thin mesh.** The mesh follows the faces of the host below the mark and
+   stands a small distance in front of them. Its material has a white picture with the cover as the alpha, and
+   `baseColorFactor` holds the colour. A game changes one number for another colour, and one picture for another mark.
+   The host keeps its own material, so its pattern can repeat. The mark has its own metal and roughness. Cost: at
+   least one draw for each moving group with marks, and pixels that the graphics card shades two times. All marks of one
+   moving group and one colour can share one picture and one draw.
+2. **`--variants PARAM`: each option of a named choice is in one file**, with `KHR_materials_variants`. It holds
+   only when the param changes materials alone, which the slider link of the live view decides already. Else the
+   export stops with an error. The extension has ONE flat list, so two params give each combination. Who reads it
+   (checked 2026-12-31): Unity glTFast imports it. The importer in the Godot source does not name it.
+   Unreal is not checked. A reader that does not know the extension shows the default.
+
+A custom shader with a mask of areas ("this area takes the team colour") is the usual way in a game with many
+players. glTF cannot carry that shader. The export can write the mask as a separate file and name it in the
+`aitna_*` record; this waits for a consumer that asks.
+
+Proposal: `--decals baked` stays the default, because it is the fastest to draw. `layers` and `--variants` are
+opt-in, and both can be on. The pictures of the marks and their cover are those that the live view makes for an instant
+pick, so the live view comes first.
+
+Open: Q6, the distance of the thin mesh. It must hold the rule of `W-ZFIGHT` at the view distance of the target.
+Q7, a mark over a seam of a moving group: cut at the seam, or refuse.
 
 ## 4. Where a user sets this
 
@@ -173,6 +209,8 @@ the palette gives 33 draws. Row 7 is the row that a generated mesh cannot pass.
 - **Q3 — collision in Unity.** Which form do the two common importers read?
 - **Q4 — preset names.** `--quality low | medium | high` as names for three values of
   `ε`, relative to the size of the asset? A bolt and a crane cannot share a length.
-- **Q5 — how a user asks for the merge. RULED 2026-12-28 (Alex).** The merge is a separate
-  option, off by default. It also combines materials with equal values. This answers Q1
-  and Q2 of the static-merge plan.
+- **Q5 — how a user asks for the merge. RULED 2026-12-31 (Alex); this replaces the ruling of
+  2026-12-28, "off by default".** The merge is on by default and joins the copies inside one
+  named part, so named parts stay distinct. `--merge all` joins all that moves together, and
+  `--merge none` joins nothing. The merge also combines materials with equal values. This
+  answers Q1 and Q2 of the static-merge plan.

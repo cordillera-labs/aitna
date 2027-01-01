@@ -23,6 +23,7 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
     match command {
         "parse" | "module-info" | "materials" | "anim" | "dump" => &[JSON],
         "compile" | "realize" => &[JSON, ("--params", Value)],
+        "measure" => &[JSON, ("--part", Value), ("--params", Value), ("--loadout", Value)],
         "check" => &[JSON, ("--styles", MaybeValue)],
         "ir" => &[("--check", Nothing)],
         "textures" => &[JSON, ("--tree", Value)],
@@ -30,8 +31,10 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             JSON,
             ("--tier", Value),
             ("--params", Value),
+            ("--loadout", Value),
             ("--clash-samples", Value),
             ("--clash-ceiling", Value),
+            ("--list-reach", Nothing),
             ("--timings", MaybeValue),
         ],
         "export glb" => &[
@@ -39,13 +42,21 @@ pub fn flags(command: &str) -> &'static [(&'static str, Takes)] {
             ("--output", Value),
             ("--target", Value),
             ("--texture-size", Value),
+            ("--max-texture-size", Value),
+            ("--texture-memory", Value),
             ("--texel-size", Value),
             ("--clip", Value),
             ("--keys-per-second", Value),
             ("--keys", Value),
             ("--params", Value),
+            ("--loadout", Value),
             ("--force", Nothing),
             ("--allow-partial", Nothing),
+            ("--merge", Value),
+            ("--geometry-detail", Value),
+            ("--texture-detail", Value),
+            // no option: the command names the two above
+            ("--quality", MaybeValue),
             ("--timings", MaybeValue),
         ],
         _ => &[],
@@ -103,6 +114,14 @@ impl Args {
             eprintln!("aitna {command}: {why}");
             ExitCode::from(2)
         })
+    }
+
+    /// The same arguments with other values for some options, and without `--loadout`.
+    pub fn with(&self, options: Vec<(&'static str, String)>) -> Args {
+        let mut out = Args { options: self.options.clone(), files: self.files.clone(), help: self.help };
+        out.options.retain(|(n, _)| *n != "--loadout" && options.iter().all(|o| o.0 != *n));
+        out.options.extend(options.into_iter().map(|(n, v)| (n, Some(v))));
+        out
     }
 
     pub fn has(&self, name: &str) -> bool {

@@ -30,7 +30,7 @@
         [
           "base_plinth",
           "pole",
-          0.08000000481031168
+          0.08
         ]
       ],
       "parts": [
@@ -45,7 +45,7 @@
         [
           "lamp_globe",
           "pole",
-          0.14856573586141164
+          0.148566
         ]
       ],
       "parts": [
@@ -65,7 +65,7 @@
     "rotor",
     "topper"
   ],
-  "pieces": 9,
+  "pieces": 10,
   "rel": "aitna/eval/programs/carnival_marquee.aitna",
   "shape": "carnival_marquee",
   "tier": "animation"

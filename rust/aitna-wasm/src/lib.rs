@@ -15,7 +15,9 @@
 mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use realize::{pieces_glb_native, realize_glb_native};
+pub use realize::{
+    pieces_glb_native, realize_glb_native, Details, MergeLevel, MergedGlb,
+};
 pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
 
 use std::collections::HashMap;
@@ -294,6 +296,14 @@ fn workspace(
 /// import confinement has one agreed name in the browser.
 const WS_ROOT: &str = "/ws";
 
+/// The envelope with the names of the seeds of its shape. One that holds an error stays as it is.
+fn with_seeds(mut env: serde_json::Value, program: &[aitna_core::ast::Stmt]) -> serde_json::Value {
+    if let Some(name) = env.get("shape").and_then(|s| s.as_str()) {
+        env["seeds"] = serde_json::json!(aitna_core::seeds::seeds(program, name));
+    }
+    env
+}
+
 /// Make every `source_ref.path` in an envelope WORKSPACE-RELATIVE.
 ///
 /// The compiler stamps a provenance path on every node it can locate. For the
@@ -388,6 +398,9 @@ pub fn part_worlds(
 /// browser has no filesystem, so this writes the workspace-relative `path`.
 /// Every `source_ref.path` inside the asset stays workspace-relative on BOTH
 /// sides, which is what the IDE matches its buffer against.
+///
+/// `seeds` names the params that only choose a variation ([`aitna_core::seeds`]). It is for a
+/// panel of controls, and the service does not write it.
 #[wasm_bindgen]
 pub fn ir_wire(
     src: &str,
@@ -405,7 +418,7 @@ pub fn ir_wire(
                 match aitna_core::ide::ir_envelope(
                     src, path, None, &b.params, &b.program, base, &b.resolver,
                 ) {
-                    Ok(v) => v,
+                    Ok(v) => with_seeds(v, &b.program),
                     Err(msg) => serde_json::json!({ "error": msg }),
                 }
             }
@@ -641,6 +654,7 @@ pub fn channel_tracks(
                         program: &b.program,
                         base_dir: base,
                         resolver: &b.resolver,
+                        view: None,
                     };
                     match aitna_core::anim::channel_tracks_exact(&a, path, n) {
                         Ok(t) => t.browser_json().map_err(|e| JsError::new(&e.to_string()))?,
@@ -754,7 +768,8 @@ fn review_target<'a>(
 }
 
 /// The review of one OTHER option of a pick of the entry shape, with the other params as they
-/// are: `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
+/// are, or of one `loadout` (`{ loadout, error, advisories }`, after the options, and only when
+/// `params_json` sets nothing): `{ "options": [{ param, option, error, advisories }], "count": n }`, where `options`
 /// is the row `at` of the `options` of `aitna review --json`, and `count` is the number of
 /// those rows. An advisory that the build itself has is not repeated. With no row `at`,
 /// `options` is empty.
@@ -778,17 +793,14 @@ pub fn review_options(
         let Some(t) = aitna_core::review::Tier::parse(tier) else {
             return refuse(format!("unknown review tier {tier:?}"));
         };
-        let values = match aitna_core::picks::values_from_json(params_json) {
-            Ok(v) => v,
-            Err(e) => return refuse(format!("params: {e}")),
-        };
-        let count = if t == aitna_core::review::Tier::Off { 0 } else {
-            aitna_core::picks::other_options(src, path, None, &values).len()
-        };
+        if let Err(e) = aitna_core::picks::values_from_json(params_json) {
+            return refuse(format!("params: {e}"));
+        }
+        let (resolver, base_dir) = workspace(path, overlays_json)?;
+        let count = review_target(src, path, params_json, &base_dir, &resolver, t, &Default::default()).count();
         if at >= count {
             return Ok(serde_json::json!({ "options": [], "count": count }));
         }
-        let (resolver, base_dir) = workspace(path, overlays_json)?;
         let of = review_key(src, path, params_json, overlays_json, t);
         let kept = match REVIEWED.take().filter(|k| k.of == of) {
             Some(kept) => kept,

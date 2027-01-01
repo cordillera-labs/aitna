@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:1741616ea943bfb4fd9ab73342cf51fa3bb71e263143cb34fc225794bfd34bcc",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "1741616ea943bfb4fd9ab73342cf51fa3bb71e263143cb34fc225794bfd34bcc",
+  "rel": "aitna/eval/programs/region_seat_probe.aitna"
+}

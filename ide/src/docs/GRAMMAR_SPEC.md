@@ -474,7 +474,7 @@ zero corpus uses (§7.10).
 ```
 shape_body     ::= NEWLINE* (shape_stmt (NEWLINE+ shape_stmt)*)? NEWLINE*
 
-shape_stmt     ::= param_stmt | where_stmt | animate_stmt
+shape_stmt     ::= param_stmt | where_stmt | animate_stmt | clip_stmt | sequence_stmt | rangeset_stmt | loadout_stmt
                  | let_def   | fn_def
                  | part_stmt | anchor_stmt | surface_stmt
                  | joint_stmt | attach_stmt
@@ -530,7 +530,8 @@ ambiguous, and it changes (§3.4).
 ### 3.2 Animation
 
 ```
-animate_stmt   ::= 'animate' IDENT anim_item*
+animate_stmt   ::= 'animate' axis_name anim_item*
+axis_name      ::= IDENT ( '.' IDENT )*      # `lift`, or `left.swing`: a joint of the shape in the part `left`
 anim_item      ::= anim_mode
                  | 'over' range
                  | bare_range                       (* start-set restricted, below *)
@@ -559,6 +560,42 @@ bare_dom_un    ::= PREFIX_MINUS unary | '√' unary | NUM postfix_op*
                                                (Category-C, 2026-07-13). *)
 postfix_or_block ::= closure | operand
 ```
+
+```
+clip_stmt      ::= 'clip' IDENT '=' '{' NEWLINE*
+                   animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`clip` is not a reserved word** (§1.4): it starts a statement only at the start of a line of a shape
+body, before an IDENT. `part clip = …` stays legal. The block holds `animate` statements only, and at
+least one. In the AST the body of a shape stays FLAT: each line of the block is an `animate_stmt` of the
+body that also has the name of its clip. `clip NAME {`, an empty block and any other statement in the
+block are `E-PARSE`, and the message gives the form. Meaning: operational semantics §9.3.1.
+
+```
+sequence_stmt  ::= 'sequence' IDENT '=' '[' step (',' step)* ','? ']'
+step           ::= IDENT | '{' NEWLINE* animate_stmt (NEWLINE+ animate_stmt)* NEWLINE* '}'
+```
+
+**`sequence` is not a reserved word** either: it starts a statement at the start of a line of a shape body,
+before an IDENT. In the AST the lines of a step with no name stand in the body before the statement, and their
+clip has the name `step K of NAME`, which no source can write. Meaning: operational semantics §9.3.3.
+
+```
+rangeset_stmt  ::= 'rangeset' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+rangeset_axis  ::= axis_name ( 'over' range | '=' expr )?
+```
+
+**`rangeset` is not a reserved word** either: it starts a statement at the start of a line of a shape body, before
+an IDENT. An empty list and an entry that does not start with a name are `E-PARSE`. Meaning: operational
+semantics §9.3.2.
+
+```
+loadout_stmt   ::= 'loadout' IDENT '=' '[' rangeset_axis (',' rangeset_axis)* ','? ']'
+```
+
+**`loadout` is not a reserved word** either. Its list has the form of a `rangeset`, so that the parsers have one rule. An entry with
+no value, or with `over`, parses, and the checker refuses it (`E-ARG`). Meaning: operational semantics §4.4.
 
 Items may appear in any order. `'over' range` and `bare_range` fill the
 **same** (domain) slot; slot-uniqueness ("each slot at most once") is a
@@ -838,7 +875,9 @@ Whitespace notes (the *only* two that remain, both at the token level):
   combinations are parse errors, because no evaluator can build one: an argument
   list on anything that is no name, member or subscript (`cube(1)(2)`,
   `(a / b)(1)`); a field of a number (`0.y`); and a clause on anything that is no
-  call, name or member (`1 of { … }`, `cube(1) + 1 on b`).
+  call, name or member (`1 of { … }`, `cube(1) + 1 on b`). One case has a
+  meaning: `on` after a `∪`, a `∩`, a `∖` or a pipe in parentheses, as in
+  `(disc(2) ∖ disc(1)) on face`, which is a mark (op-sem §3.9).
 - A call's `(` and a subscript's `[` are **glued** to their base — the lexer
   emits them as `IMMEDIATE_LPAREN`/`IMMEDIATE_LBRACK` (§1.3), distinct from
   the spaced `LPAREN`/`LBRACK`, so `call_args`/`subscript` vs

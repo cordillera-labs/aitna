@@ -3,13 +3,31 @@
   "repository": "https://github.com/cordillera-labs/aitna",
   "models": [
     {
+      "name": "strike_craft",
+      "source": "aitna/gallery/strike_craft.aitna",
+      "title": "Strike craft",
+      "text": "A ship for space that opens its wings to fly in air. Every truss, tie rod, ram and lock bolt is a working linkage. Pick a livery, a gun and an antenna, or stretch the neck until it is a giraffe.",
+      "alt": "A slender orange and white spacecraft with an arch of wings above its hull.",
+      "view": [-6.2, 8.4, 3.4],
+      "choices": {
+        "livery": ["Survey", "Rescue", "Harbor", "Courier", "Dusk"],
+        "condition": ["New", "Worn", "Rust", "Decay"],
+        "tip_fold": ["Tips meet", "On the hull"],
+        "mast": ["Array", "Dish", "Sensor"],
+        "turret": ["Twin cannon", "Railgun", "Missile box"]
+      },
+      "labels": { "character": "Calm to sharp", "tip_fold": "Fold of the wing tips", "neck": "Length of the neck", "mast": "Antenna", "turret": "Gun" },
+      "first": ["livery", "character", "neck", "mast", "turret", "tip_fold", "condition"]
+    },
+    {
       "name": "stewart_platform",
       "source": "aitna/gallery/stewart_platform.aitna",
       "title": "Stewart platform",
       "text": "Six legs change length together and move one plate in all six directions. Each leg solves its own two bends and its own stroke.",
       "alt": "Six electric actuators in pairs hold a drilled metal plate over a round base.",
       "view": [2.2, -6.5, 2.4],
-      "manual": { "show": 0 }
+      "manual": { "show": 0 },
+      "poses": ["x", "y", "z", "rx", "ry", "rz"]
     },
     {
       "name": "bombe_chest",
@@ -19,6 +37,7 @@
       "alt": "A dark wooden chest of three drawers with a curved front, brass handles and a marble top.",
       "view": [-4.2, -7.6, 3.6],
       "manual": { "show": 0 },
+      "poses": ["open_top", "open_middle", "open_bottom"],
       "labels": { "tails": "Dovetails at each corner", "flare": "Slant of the dovetails" }
     },
     {

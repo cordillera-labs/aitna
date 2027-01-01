@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:84f9df22ad7c4abb90d1d2e9d3b25d3b84c79fb0e373cb97484408395e5d6d78",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "84f9df22ad7c4abb90d1d2e9d3b25d3b84c79fb0e373cb97484408395e5d6d78",
+  "rel": "aitna/eval/programs/vent_collar_v2.aitna"
+}

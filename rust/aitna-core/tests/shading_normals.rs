@@ -516,3 +516,26 @@ fn an_extruded_rounded_region_has_smooth_corners() {
         Some(if wall(f) { core } else { f })
     });
 }
+
+/// The ball of a fill that runs over a rim, and the ball of the round beside it (AF-482). From each
+/// point of the corner, its normal leads to the centre of one of them: 0.012 outside the wall of the
+/// high post, or 0.012 inside the wall of the low one. The facets of the walls give 0.2 mm.
+#[test]
+fn the_corner_of_two_posts_has_the_normals_of_its_balls() {
+    let (m, n) = part("(cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06)))) |> round(0.012)");
+    let (tip, w, mut seen) = ([0.025, -0.0968, 0.03], 0.012, 0);
+    for (t, n) in m.tris.iter().zip(&n) {
+        let p = t.map(|v| m.pos[v as usize]);
+        if p.iter().any(|x| dist(*x, tip) > 0.03) || p.iter().all(|x| (x[2] - 0.03).abs() < 1e-6) {
+            continue; // the flat top
+        }
+        for (x, n) in p.iter().zip(n) {
+            let centre = |k: f64| [x[0] + k * n[0], x[1] + k * n[1]];
+            let (c, d) = (centre(w), centre(-w));
+            let off = (c[0].hypot(c[1]) - 0.112).abs().min(((d[0] - 0.05).hypot(d[1]) - 0.088).abs());
+            assert!(off < 3e-4, "{x:?} {n:?}: {off}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 500, "{seen}");
+}

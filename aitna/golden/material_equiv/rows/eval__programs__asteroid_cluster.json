@@ -1,0 +1,8 @@
+{
+  "baked": "b437e70c5ef8dcab:9a372f542a64bcf25014d83f3015a4d55e632ea9808ef99cb3b944b9a0109303",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "9a372f542a64bcf25014d83f3015a4d55e632ea9808ef99cb3b944b9a0109303",
+  "rel": "aitna/eval/programs/asteroid_cluster.aitna"
+}

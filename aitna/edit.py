@@ -65,7 +65,7 @@ def _body_indent(source, sd):
     """The body's leading-whitespace convention: the indent of the first body
     statement that opens its own line, else two spaces."""
     for st in sd.body:
-        if st.line != sd.line:
+        if st.line != sd.line and not getattr(st, "clip", ""):
             off = _offset_at(source, st.line, st.col)
             bol = source.rfind("\n", 0, off) + 1
             lead = source[bol:off]
@@ -80,7 +80,7 @@ def _body_indent(source, sd):
 # among the finishes, a `joint`/`animate` among the animation. We GROUP by kind
 # (insert after the last same-section statement) rather than impose a canonical
 # order, since assets differ on where the finish run sits relative to animation.
-_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim"}
+_NODE_SECTION = {"FinishStmt": "finish", "JointStmt": "anim", "AnimateStmt": "anim", "SequenceStmt": "anim", "RangesetStmt": "anim"}
 _KW_SECTION = {"finish": "finish", "joint": "anim", "animate": "anim"}
 
 
@@ -196,8 +196,8 @@ def insert_statement(source, stmt_text, shape=None, base_dir=None):
     section = _section_of_text(stmt_text)
     anchor = None
     for st in sd.body:
-        if _section_of_node(st) == section:
-            anchor = st
+        if _section_of_node(st) == section and not getattr(st, "clip", ""):
+            anchor = st             # a line of a `clip` stands in the block of the clip
     if anchor is not None:
         line_start = _offset_at(source, anchor.end_line, 1)
         nl = source.find("\n", line_start)
@@ -255,11 +255,14 @@ def extract_to_let(source, span, name, ann=None, shape=None, base_dir=None):
             raise ValueError(f'"{n}" is bound inside this statement — '
                              "the expression cannot move out of it")
 
-    o_off = _offset_at(source, owner.line, owner.col)
+    # a `clip` and a `sequence` hold `animate` lines alone, so the `let` goes before them
+    o_at = getattr(owner, "clip_at", None) or (owner.line, owner.col)
+    o_at = next(((s.line, s.col) for s in sd.body if o_at in getattr(s, "steps_at", ())), o_at)
+    o_off = _offset_at(source, *o_at)
     o_bol = source.rfind("\n", 0, o_off) + 1
     indent = source[o_bol:o_off]
     if indent.strip():                             # owner shares its line — indent by col
-        indent = " " * (owner.col - 1)
+        indent = " " * (o_off - o_bol)
     ann_txt = f": {ann}" if ann else ""
     let_line = f"{indent}let {name}{ann_txt} = {expr_text}\n"
 

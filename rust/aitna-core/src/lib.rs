@@ -25,9 +25,11 @@
 
 /// The animation baker — `animate` channels resolved, classified and sampled
 /// into the node-space curves a glTF animation replays.
+mod advisory;
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
+mod arrange;
 pub mod atlas;
 pub mod ast;
 pub mod bevel;
@@ -35,11 +37,17 @@ pub mod branch;
 pub mod bridge;
 pub mod chart;
 pub mod checker;
+mod clock;
 pub mod compile;
 pub mod csg;
 mod csg_store;
+pub mod decal;
 pub mod curve;
+/// The exact range of a joint DOF that a formula gives.
+mod dof_range;
 /// Whether a `param` reaches a shape through its DOF expressions alone.
+mod depth;
+pub mod detail;
 pub mod dof_reach;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
@@ -67,6 +75,7 @@ pub mod fmath;
 /// The memo of repeated user `fn` calls inside one evaluation environment.
 pub mod fn_defaults;
 pub mod fn_memo;
+mod fold;
 pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
@@ -74,6 +83,7 @@ pub mod hash;
 /// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
 /// test of `I-CARRY`.
 pub mod hull;
+mod hull_points;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
@@ -89,15 +99,21 @@ pub mod lexer;
 pub mod link;
 pub mod loft;
 pub mod mass;
+pub mod mesh;
 pub mod pieces;
 pub mod mat4;
+/// Where the parts of a model are: `aitna measure`.
+pub mod measure;
 pub mod modules;
 /// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
 /// the shape list, read off the parse tree's spans.
 pub mod outline;
+pub mod outline2;
 pub mod parser;
 pub mod part_motion;
+mod normal_field;
 pub mod pathmath;
+mod pick_rows;
 /// A `param` that picks a named thing.
 pub mod picks;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
@@ -116,6 +132,7 @@ pub mod pyjson;
 pub mod raster_budget;
 pub mod realize;
 mod param_domain;
+mod param_fault;
 pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
@@ -126,19 +143,24 @@ pub mod sdf;
 pub mod seat;
 /// The seat-decline side channel `I-SEAT-APPROX` reads.
 pub mod seat_declines;
+mod seat_tangent;
+pub mod seeds;
 /// Face SELECTION on a realized mesh — the provenance id and the resolvers a
 /// `finish` target reads.
 pub mod select;
 pub mod sem;
 pub mod shade;
+pub mod shape_motion;
 pub mod shader;
 mod signature_table;
 mod signcall;
 mod std_library;
 mod signatures;
+mod source_text;
 pub use signatures::nearest_name;
 pub mod solidify;
 mod symmetry;
+pub mod tape;
 /// Blender-free face-selector synthesis for IDE paint authoring.
 pub mod sweep_law;
 pub mod frame_law;
@@ -148,15 +170,18 @@ pub mod synthesize;
 /// can carry.
 pub mod suppress;
 pub mod texbake;
+pub mod texeval;
 /// The decode elaboration of image leaves (texture-sort plan §2.6, R15).
 pub mod texdecode;
+pub mod texture_sizes;
 /// Stage timings of the build pipeline: the one definition of each stage that
 /// the CLI `--timings` record and the wasm `timings` envelope field read.
 pub mod timings;
 pub mod token;
+mod tree;
 pub mod types;
 pub mod units;
-pub mod vecnorm;
+pub use aitna_measure::norm as vecnorm;
 pub mod vocab;
 
 pub use checker::{check, Code, Diagnostic};

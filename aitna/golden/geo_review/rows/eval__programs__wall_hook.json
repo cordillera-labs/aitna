@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:d4c768baa661bd647e2d4926701453758102d9881fa4fa113ce6627847224d06",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d4c768baa661bd647e2d4926701453758102d9881fa4fa113ce6627847224d06",
+  "rel": "aitna/eval/programs/wall_hook.aitna"
+}

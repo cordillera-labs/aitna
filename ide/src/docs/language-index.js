@@ -73,10 +73,22 @@ export const LANGUAGE_PAGES = [
   "also": "module, macro, reuse, template, procedure, helper, custom node, node group, subroutine, default argument, optional argument, keyword argument"
  },
  {
+  "name": "controls/import",
+  "title": "Import your own file",
+  "summary": "Keep materials, functions and shapes in a file of their own, and use them in each program with one `import` line.",
+  "also": "import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace"
+ },
+ {
   "name": "controls/limits-between-knobs",
   "title": "Limits between two knobs",
   "summary": "`where` states what must stay true, and a set of values that breaks it does not build.",
   "also": "constraint, validation, assert, rule, relation, inequality, valid range, guard"
+ },
+ {
+  "name": "controls/loadouts",
+  "title": "Settings that go together",
+  "summary": "A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.",
+  "also": "preset, variant, configuration, config, profile, style set, product variant, skin, saved settings"
  },
  {
   "name": "controls/maths",
@@ -121,6 +133,12 @@ export const LANGUAGE_PAGES = [
   "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
  },
  {
+  "name": "errors/grain-across",
+  "title": "The grain runs across a board",
+  "summary": "What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.",
+  "also": "wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
+ },
+ {
   "name": "errors/ignore",
   "title": "Hide a message",
   "summary": "A comment that hides one message of the tools on one line, when the design is right as it is.",
@@ -159,7 +177,7 @@ export const LANGUAGE_PAGES = [
  {
   "name": "export/clips",
   "title": "Clips",
-  "summary": "Put the motion into one clip or into several with their own names, and set how many keys they get.",
+  "summary": "`clip` gives a motion a name of its own, so that a game can play it alone. Set how many keys it gets.",
   "also": "animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation"
  },
  {
@@ -167,6 +185,12 @@ export const LANGUAGE_PAGES = [
   "title": "The GLB file",
   "summary": "What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.",
   "also": "glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy"
+ },
+ {
+  "name": "export/sequences",
+  "title": "One motion after the other",
+  "summary": "`sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.",
+  "also": "timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage"
  },
  {
   "name": "export/textures",
@@ -331,6 +355,12 @@ export const LANGUAGE_PAGES = [
   "also": "which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch"
  },
  {
+  "name": "motion/instance-joints",
+  "title": "Move a joint of a ready-made part",
+  "summary": "Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.",
+  "also": "instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace"
+ },
+ {
   "name": "motion/joint-on-a-joint",
   "title": "An arm: a joint on a joint",
   "summary": "A joint `on` another one rides it, so a chain of parts moves as one arm.",
@@ -343,10 +373,22 @@ export const LANGUAGE_PAGES = [
   "also": "module, component, assembly, attach, mount, socket, sub-assembly, prefab, reuse, import, mate, parent to"
  },
  {
+  "name": "motion/moving-size",
+  "title": "A size that moves",
+  "summary": "A part gets longer, thicker or another form while the clip plays, such as a muscle, a piston or a growing blade.",
+  "also": "morph target, shape key, blend shape, grow, extend, telescope, stretch, inflate, breathe, muscle, flex, bulge, animate size, animate length, resize"
+ },
+ {
   "name": "motion/one-param-many-joints",
   "title": "One knob, many joints",
   "summary": "Joints that follow one `param` move together and stay in step.",
   "also": "driver, coupled, gripper, mimic joint, synchronised, expression, link, master control, drive two joints"
+ },
+ {
+  "name": "motion/rangeset",
+  "title": "Joints that never move together",
+  "summary": "`rangeset` says which joints move together, so that the review does not report a clash of two arms that never meet.",
+  "also": "configuration space, work envelope, interlock, allowed poses, self collision, workspace, joint limits, robot modes, mechanism review"
  },
  {
   "name": "motion/slide",
@@ -371,6 +413,12 @@ export const LANGUAGE_PAGES = [
   "title": "Along a curve",
   "summary": "A part follows a path and turns with it: a train, a chain, a belt.",
   "also": "follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path"
+ },
+ {
+  "name": "motion/two-arms",
+  "title": "A machine with two arms",
+  "summary": "Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.",
+  "also": "robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place"
  },
  {
   "name": "place/connect",
@@ -457,6 +505,12 @@ export const LANGUAGE_PAGES = [
   "also": "hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge"
  },
  {
+  "name": "shapes/length-of-a-path",
+  "title": "The length of a path",
+  "summary": "Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.",
+  "also": "length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll"
+ },
+ {
   "name": "shapes/loft",
   "title": "Loft",
   "summary": "A smooth or straight body through two or more sections.",
@@ -495,8 +549,8 @@ export const LANGUAGE_PAGES = [
  {
   "name": "start/commands",
   "title": "The commands",
-  "summary": "Check a program, review the built form, and export it.",
-  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code"
+  "summary": "Check a program, review the built form, measure it, and export it.",
+  "also": "command line, CLI, terminal, run, build, compile, lint, validate, render, test, json, coding agent, exit code, measure, size, dimensions, bounding box, position, coordinates, distance, clearance, where is it"
  },
  {
   "name": "start/first-shape",

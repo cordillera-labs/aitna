@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:037558467ebc88820ecae11424a96de03565193583e2116d2382150c49da72b6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "037558467ebc88820ecae11424a96de03565193583e2116d2382150c49da72b6",
+  "rel": "aitna/eval/programs/semaphore_signal.aitna"
+}

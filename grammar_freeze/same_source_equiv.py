@@ -63,6 +63,7 @@ from aitna.parser_postfreeze import parse as rd_parse
 from aitna import ast as A
 from grammar_freeze import grammar_peg as G
 from grammar_freeze import rust_bin as RB
+from grammar_freeze.corpus import tested
 
 RUST_BIN = os.environ.get('AITNA_RUST_BIN') or \
     os.path.join(os.path.dirname(__file__), '..', 'rust', 'target', 'debug', 'aitna')
@@ -128,6 +129,11 @@ PROBES = {
     'clause_after_clause': 's = shape {\n  part a = linear(count: 2) along rail of { cube(1) }\n}\n',
     'clause_after_from': 's = shape {\n  part a = faces from cutter on plate\n}\n',
     'at_after_clause': 's = shape {\n  part a = sweep(p) along rail @ 0.5\n}\n',
+    # A value in parentheses takes the clauses of a call (GRAMMAR_SPEC §3.6). The RD reference
+    # refused an operator form there, so a mark could not be a difference or a pipe (AF-335).
+    'clause_after_paren': 's = shape {\n  part b = cube(1)\n  surface t = planar(normal: (0,0,1)) on b\n'
+                          '  surface m = (disc(0.2) ∖ disc(0.1)) on t @ (30%, 50%)\n'
+                          '  surface n = (quad(0.2, 0.1) |> round(0.02)) on t @ center\n}\n',
     'lead_continuation_setops': 's = shape {\n  let a: Solid = cube(1)\n'
                                  '    ∪ sphere(0.4)\n'
                                  '  let b: Solid = a\n'
@@ -267,7 +273,13 @@ def enc_ast(n):
     if T == 'AnimateStmt':
         return ('animate', n.name, enc_ast(getattr(n, 'domain', None)), (n.mode or ''),
                 enc_ast(getattr(n, 'period', None)), enc_ast(getattr(n, 'rate', None)),
-                _ease(getattr(n, 'ease', None)))
+                _ease(getattr(n, 'ease', None)), n.clip)
+    if T == 'SequenceStmt':
+        return ('sequence', n.name, tuple(n.steps))
+    if T == 'RangesetStmt':
+        return ('rangeset', n.name, tuple((a.name, enc_ast(a.over), enc_ast(a.value)) for a in n.axes))
+    if T == 'LoadoutStmt':
+        return ('loadout', n.name, tuple((e.name, enc_ast(e.over), enc_ast(e.value)) for e in n.entries))
     if T == 'ReliefStmt':
         return ('relief', n.kind, enc_ast(n.target), enc_ast(getattr(n, 'depth', None)))
     if T == 'BreakStmt':
@@ -350,7 +362,12 @@ def enc_peg(t):
         return ('attach', enc_peg(t[1]), enc_peg(t[2]), enc_peg(t[3]),
                 enc_peg(t[4]), enc_peg(t[5]), bool(t[6]))
     if tag == 'animate':
-        return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]))
+        return ('animate', t[1], enc_peg(t[2]), (t[3] or ''), enc_peg(t[4]), enc_peg(t[5]), _peg_ease(t[6]),
+                t[7] if len(t) > 7 else '')
+    if tag == 'sequence':
+        return t
+    if tag in ('rangeset', 'loadout'):
+        return (tag, t[1], tuple((n, enc_peg(o), enc_peg(v)) for n, o, v in t[2]))
     if tag == 'relief':
         return ('relief', t[1], enc_peg(t[2]), enc_peg(t[3]))
     if tag == 'break':
@@ -497,7 +514,14 @@ def enc_rust(j):
                 enc_rust(v.get('at')), enc_rust(v.get('roll')), bool(v.get('flip')))
     if tag == 'Animate':
         return ('animate', v['name'], enc_rust(v.get('domain')), (v.get('mode') or ''),
-                enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')))
+                enc_rust(v.get('period')), enc_rust(v.get('rate')), _rust_ease(v.get('ease')),
+                (v.get('clip') or {}).get('name', ''))
+    if tag == 'Sequence':
+        return ('sequence', v['name'], tuple(s['name'] for s in v['steps']))
+    if tag == 'Rangeset':
+        return ('rangeset', v['name'], tuple((a['name'], enc_rust(a['over']), enc_rust(a['value'])) for a in v['axes']))
+    if tag == 'Loadout':
+        return ('loadout', v['name'], tuple((e['name'], enc_rust(e['over']), enc_rust(e['value'])) for e in v['entries']))
     if tag == 'Relief':
         return ('relief', v.get('kind'), enc_rust(v.get('subject', v.get('target'))), enc_rust(v.get('depth')))
     if tag == 'Break':
@@ -770,7 +794,7 @@ def main():
     sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
     if not probes_only:
         # corpus: post-freeze source (the S4 flip) fed identically to all 3
-        files = sorted(glob.glob('aitna/**/*.aitna', recursive=True))
+        files = tested(sorted(glob.glob('aitna/**/*.aitna', recursive=True)))
         for f in files:
             sources.append((f'corpus:{os.path.basename(f)}', open(f).read()))
 

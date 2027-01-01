@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:cdbf9732d7a238ca39fca916226f191922bfc9f0142f2b453ae4bdd91d4364b8",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "cdbf9732d7a238ca39fca916226f191922bfc9f0142f2b453ae4bdd91d4364b8",
+  "rel": "aitna/eval/programs/valve_stand.aitna"
+}

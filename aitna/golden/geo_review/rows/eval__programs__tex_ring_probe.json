@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:39c6476c85bc3be6f0129b00468df9340efee6c899c857d63393d2ff680f2ae2",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "39c6476c85bc3be6f0129b00468df9340efee6c899c857d63393d2ff680f2ae2",
+  "rel": "aitna/eval/programs/tex_ring_probe.aitna"
+}

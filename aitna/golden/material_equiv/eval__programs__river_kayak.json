@@ -8,7 +8,7 @@
         {
           "area": 3.70270355,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "shell_red",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -31,9 +31,9 @@
     "coaming_lip": {
       "slots": [
         {
-          "area": 0.237114249,
+          "area": 0.237114248,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "black_plastic",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -51,14 +51,14 @@
           }
         }
       ],
-      "total_area": 0.237114249
+      "total_area": 0.237114248
     },
     "coaming_wall": {
       "slots": [
         {
           "area": 0.558724985,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "black_plastic",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -83,7 +83,7 @@
         {
           "area": 0.148441277,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "seat_foam",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -108,7 +108,7 @@
         {
           "area": 0.211475224,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "seat_foam",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

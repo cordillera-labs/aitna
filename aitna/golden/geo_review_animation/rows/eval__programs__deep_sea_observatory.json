@@ -1,0 +1,8 @@
+{
+  "baked": "0b48f2ac0cee0f82:14e711ccb87890d427825bfaaba5efc9619903b7c19178c0844be55a6c62ab83",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "14e711ccb87890d427825bfaaba5efc9619903b7c19178c0844be55a6c62ab83",
+  "rel": "aitna/eval/programs/deep_sea_observatory.aitna"
+}

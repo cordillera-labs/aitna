@@ -77,18 +77,21 @@ half_cell = shape {
   param m: distance = 0.255
   param half: angle = 0.2
   param k: ratio = 1
-  param wood: Vec3 in <deep_purple, fresh_purple, aged_purple, wine_red, padauk> = deep_purple
-  param lift: distance = 0
-  let raised: Vec3 = (0, 0, lift)
   let room: Solid = cutter(m, half, k, pale)
   let slice: Solid = (sector(0.5, hair, half - hair) |> extrude(thick)) ∩ (wheel(m + 0.02 * k) ∖ wheel(m - 0.02 * k))
   part ground = slice ∖ room
   # one cut for each piece: a cut with the whole motif is hard for the boolean kernels
   part line = slice ∩ cutter(m, half, k, pale - kerf) ∖ deep(stem(m, k, kerf + 0.0003 * k, thick)) ∖ deep(leaves(m, k, kerf)) ∖ deep(bloom(m, k, kerf)) ∖ deep(spear(m, half, k, kerf))
-  part vine = (stem(m, k, 0.0003 * k, thick) ∖ deep(outer_leaf(m, k, kerf)) ∖ deep(inner_leaf(m, k, kerf))) |> move(raised)
-  part sprays = leaves(m, k, 0) |> move(raised)
   finish ground with: walnut(frame(origin: (0.1, 0, -0.04), normal: (sin(half / 2), cos(half / 2), 0.06)))
   finish line with: maple
+}
+# the pieces of the inlay in half a cell
+half_vine = shape {
+  param m: distance = 0.255
+  param k: ratio = 1
+  param wood: Vec3 in <deep_purple, fresh_purple, aged_purple, wine_red, padauk> = deep_purple
+  part vine = stem(m, k, 0.0003 * k, thick) ∖ deep(outer_leaf(m, k, kerf)) ∖ deep(inner_leaf(m, k, kerf))
+  part sprays = leaves(m, k, 0)
   finish vine with: choice_wood(frame(origin: (0.2, 0, 0.02), normal: (0.3, 1, 0.03)), wood)
   finish sprays with: choice_wood(frame(origin: (0.2, 0, -0.02), normal: (0.6, 1, 0.03)), wood)
 }
@@ -215,6 +218,19 @@ leg = shape {
   finish shoe with: brass
 }
 
+# all the pieces of the inlay in the top, which move as one
+inlay_of = shape {
+  param m: distance = 0.255
+  param cells: count = 14
+  param k: ratio = 1
+  param wood: Vec3 in <deep_purple, fresh_purple, aged_purple, wine_red, padauk> = deep_purple
+  part vines = place(ring(count: cells, radius: 0)) of { mirror(axis: y) of { half_vine(m: m, k: k, wood: wood) } }
+  part flowers = place(ring(count: cells, radius: m)) of { place(ring(count: 6, radius: 0)) of { petal(k: k, wood: wood) } }
+  part hearts = place(ring(count: cells, radius: m)) of { cyl(0.003 * k, thick) |> move((0, 0, thick / 2)) }
+  part tall_leaves = place(ring(count: cells, radius: 0)) of { tall_leaf(m: m, half: pi / cells, k: k, wood: wood) }
+  finish hearts with: maple
+}
+
 inlaid_table = shape {
   param inlay: Vec3 in <deep_purple, fresh_purple, aged_purple, wine_red, padauk> = deep_purple
   param band: distance in 0.028..0.05 = 0.04            # the width of the floral border; the flowers keep their shape
@@ -234,22 +250,19 @@ inlaid_table = shape {
   let top_z: Scalar = tall - thick
   let under: Scalar = top_z - 0.018
   let on_top: Vec3 = (0, 0, top_z)
-  let lifted: Vec3 = (0, 0, top_z + lift)
   part core = plate(r - 0.001, under, top_z)
   part field = place(ring(count: pairs, radius: 0)) of { mirror(axis: y) of { wedge(half: pi / pairs, r: m - 0.02 * k - 0.0001, slant: slant) } } |> move(on_top)
-  part border = place(ring(count: cells, radius: 0)) of { mirror(axis: y) of { half_cell(m: m, half: half, k: k, wood: inlay, lift: lift) } } |> move(on_top)
-  part flowers = place(ring(count: cells, radius: m)) of { place(ring(count: 6, radius: 0)) of { petal(k: k, wood: inlay) } } |> move(lifted)
-  part hearts = place(ring(count: cells, radius: m)) of { cyl(0.003 * k, thick) |> move((0, 0, thick / 2)) } |> move(lifted)
-  part tall_leaves = place(ring(count: cells, radius: 0)) of { tall_leaf(m: m, half: half, k: k, wood: inlay) } |> move(lifted)
+  part border = place(ring(count: cells, radius: 0)) of { mirror(axis: y) of { half_cell(m: m, half: half, k: k) } } |> move(on_top)
+  part pieces = inlay_of(m: m, cells: cells, k: k, wood: inlay) |> move(on_top)
+  joint raise = slide pieces to: segment((0, 0, 0), (0, 0, 1)) -> z = lift
   part frame_band = place(ring(count: 4, radius: 0)) of { map(count: 4) of { i: index -> crossband(inside: m + 0.02 * k + 0.0001, r: r - 0.0012, from_a: i * tau / 16, wide: tau / 16) } } |> move(on_top)
   # a slim gilt moulding: one profile round the edge, `x` in and `y` up, with a small bead, a flat and a large bead
   fn bead(y: Scalar, big: Scalar, a: Angle): Vec = (-0.0002 - big * cos(a), y + big * sin(a), 0)
-  part moulding = sweep(polygon([(0.0016, -0.0125, 0), bead(-0.0112, 0.0013, -90°), bead(-0.0112, 0.0013, -45°), bead(-0.0112, 0.0013, 0°), bead(-0.0112, 0.0013, 45°),
+  part moulding = sweep(polygon([(0.0018, -0.0125, 0), bead(-0.0112, 0.0013, -90°), bead(-0.0112, 0.0013, -45°), bead(-0.0112, 0.0013, 0°), bead(-0.0112, 0.0013, 45°),
     (0, -0.0098, 0), (0, -0.0061, 0), bead(-0.0032, 0.0026, -65°), bead(-0.0032, 0.0026, -40°), bead(-0.0032, 0.0026, -15°), bead(-0.0032, 0.0026, 15°), bead(-0.0032, 0.0026, 40°),
-    bead(-0.0032, 0.0026, 65°), (0, -0.0003, 0), (0, 0.0022, 0), (0.0016, 0.0022, 0)])) along (edge(r + 0.0008)) |> move(on_top)
+    bead(-0.0032, 0.0026, 65°), (0, -0.0003, 0), (0, 0.0022, 0), (0.0018, 0.0022, 0)])) along (edge(r + 0.0008)) |> move(on_top)
   part apron = place(ring(count: 4, radius: 0)) of { side(r: r - 0.012, z0: under - 0.085, z1: under, x: r + 0.022, curve: curve) }
   part legs = place(ring(count: 4, radius: 0, start: pi / 4)) of { leg(x: r + 0.022, top: under, curve: curve, wood: inlay) }
   finish core with: walnut(frame(origin: (0.2, 0.1, 0), normal: (1, 0.1, 0.05)))
-  finish hearts with: maple
   finish moulding with: brass
 }

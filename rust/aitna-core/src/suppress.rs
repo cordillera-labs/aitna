@@ -28,7 +28,12 @@ pub struct Suppressions {
     pub directives: Vec<Directive>,
     /// part name -> the line of its last `part <name> =`
     parts: HashMap<String, u32>,
+    /// the line of each `finish`, and the words of its target
+    finishes: Vec<(u32, Vec<String>)>,
 }
+
+/// A row about the look of a part: a directive on its `finish` line covers it too.
+const LOOK_CODES: [&str; 1] = ["W-GRAIN-ACROSS"];
 
 /// A word character of the directive grammar: Python's `\w`.
 fn word(c: char) -> bool {
@@ -80,6 +85,21 @@ fn part_name(line: &str) -> Option<&str> {
         .then_some(&name[..end])
 }
 
+/// The words of `<target>` in a line `finish <target> with`.
+fn finish_words(line: &str) -> Option<Vec<String>> {
+    let rest = line.trim_start().strip_prefix("finish")?;
+    let target = rest.trim_start();
+    let ends = |at: usize| {
+        target[..at].ends_with(char::is_whitespace) && !target[at + 4..].starts_with(word)
+    };
+    let (at, _) = target.match_indices("with").find(|&(at, _)| ends(at))?;
+    let words = target[..at].split(|c| !word(c)).filter(|w| !w.is_empty());
+    (target.len() < rest.len()).then(|| words.map(String::from).collect())
+}
+
+/// Lines between a comment and the row that it can mean. The twin is `checker.py::_NEAR`.
+const NEAR: u32 = 20;
+
 impl Directive {
     fn takes(&self, line: u32) -> bool {
         self.target.is_none_or(|t| t == line)
@@ -115,6 +135,7 @@ impl Suppressions {
             if let Some(name) = part_name(text) {
                 out.parts.insert(name.to_string(), line);
             }
+            out.finishes.extend(finish_words(text).map(|w| (line, w)));
             // `--` is the comment marker of the source before the grammar freeze
             let marks = [text.find('#').map(|i| (i, 1)), text.find("--").map(|i| (i, 2))];
             let Some((mark, width)) = marks.into_iter().flatten().min() else { continue };
@@ -148,7 +169,7 @@ impl Suppressions {
 
     /// Is this row of the checker silenced?
     pub fn silences(&self, code: &str, line: u32) -> bool {
-        crate::sem::severity(code) != "error" && self.covers(code, line)
+        crate::vocab::severity(code) != "error" && self.covers(code, line)
     }
 
     /// Is this row of a build silenced? It has no line, so it reads the line of each part
@@ -157,12 +178,22 @@ impl Suppressions {
         if code.starts_with("E-") {
             return false;
         }
-        self.lines(parts).iter().any(|l| self.covers(code, *l))
+        self.lines(code, parts).iter().any(|l| self.covers(code, *l))
     }
 
-    /// The line of each part of a row, and line 0 for a row with no known part.
-    pub fn lines(&self, parts: &[String]) -> Vec<u32> {
-        let lines: Vec<u32> = parts.iter().filter_map(|p| self.parts.get(p).copied()).collect();
+    /// The line of each part of a row, and line 0 for a row with no known part. The row of a look
+    /// ([`LOOK_CODES`]) also reads the line of a part inside its own shape, and of each `finish`
+    /// that names it. The twin is `checker.py::_row_lines`.
+    pub fn lines(&self, code: &str, parts: &[String]) -> Vec<u32> {
+        let mut lines: Vec<u32> = parts.iter().filter_map(|p| self.parts.get(p).copied()).collect();
+        if LOOK_CODES.contains(&code) {
+            lines.extend(parts.iter().filter_map(|p| self.parts.get(p.rsplit("__").next()?).copied()));
+            let named = |w: &String| {
+                !w.bytes().all(|b| b.is_ascii_digit()) && parts.iter().any(|p| p.split("__").any(|s| s == w))
+            };
+            let on = |ws: &[String]| ws == ["all"] || ws.iter().any(named);
+            lines.extend(self.finishes.iter().filter(|(_, ws)| on(ws)).map(|(l, _)| *l));
+        }
         if lines.is_empty() {
             vec![0]
         } else {
@@ -205,7 +236,15 @@ impl Suppressions {
                     check.then(|| format!("`{code}` is not a code{hint}"))
                 } else if at.iter().all(|p| ran.contains(p)) && !quiet(code) {
                     let place = d.target.map_or("in this file".into(), |t| format!("on line {t}"));
-                    Some(format!("there is no `{code}` {place}. Remove the code from the comment"))
+                    let free = |l: u32| l > 0 && !self.directives.iter().any(|o| o.codes.contains(code) && o.takes(l));
+                    let near = d.target.and_then(|t| {
+                        let lines = rows.iter().filter(|(c, l)| c == code && free(*l) && l.abs_diff(t) <= NEAR);
+                        lines.map(|(_, l)| *l).min_by_key(|l| (l.abs_diff(t), std::cmp::Reverse(*l)))
+                    });
+                    let fix = near.map_or("Remove the code from the comment".into(), |l| {
+                        format!("The nearest one is on line {l}: put the comment there")
+                    });
+                    Some(format!("there is no `{code}` {place}. {fix}"))
                 } else {
                     None
                 };

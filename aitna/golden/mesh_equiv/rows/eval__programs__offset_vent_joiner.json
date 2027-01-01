@@ -1,0 +1,8 @@
+{
+  "baked": "5692ef797029c97d:f76b5fb26830c2e4106e1d1935c1631ee7c0842e5909b966670e30c0b48ecb0b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f76b5fb26830c2e4106e1d1935c1631ee7c0842e5909b966670e30c0b48ecb0b",
+  "rel": "aitna/eval/programs/offset_vent_joiner.aitna"
+}
