@@ -8,7 +8,7 @@ const ABOUT = "Aitna is a typed language for 3D form. One file describes a whole
 const plain = (s) => esc(s.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
 
 function page(site, { up, path, title, text, image, body, index = true }) {
-  const address = site.url + path;
+  const address = (site.canonical || site.url) + path;
   const { width, height } = site.preview;
   return `<!doctype html>
 <html lang="en">
@@ -50,11 +50,18 @@ const poster = (m, up, sizes, extra = "") => {
 const viewer = (m, up, attributes, image) =>
   `<aitna-view src="${up}${m.glb}" view="${m.view.join()}"${m.start ? ` start="${m.start}"` : ""}${m.pieces ? ` pieces="${up}${m.pieces}" apart="${m.apart || 0}"` : ""}${attributes}>${image}</aitna-view>`;
 
-const header = (site, up, home = "") => {
+/**
+ * `index` is the way to the index, or "" on the index. A gallery that is a part of a larger site has a home page (`site.home`)
+ * and an editor (`site.editor`): then the name goes home, and the index has a link of its own.
+ */
+const header = (site, up, index = "") => {
+  const home = site.home || index;
   const name = `<img src="${up}${site.mark}" alt="" width="34" height="34">${NAME}`;
   return `<header>
-  <p>${home ? `<a href="${home}">${name}</a>` : `<strong>${name}</strong>`}</p>
-  <nav><a class="go" href="${site.repository}">GitHub</a></nav>
+  <p>${home ? `<a href="${esc(home)}">${name}</a>` : `<strong>${name}</strong>`}</p>
+  <nav>${site.home && index ? `<a href="${index}">Gallery</a>` : ""}${site.editor
+    ? `<a class="code" href="${esc(site.repository)}">GitHub</a><a class="go" href="${esc(site.editor)}"><span class="long">Open the </span>editor</a>`
+    : `<a class="go" href="${esc(site.repository)}">GitHub</a>`}</nav>
 </header>`;
 };
 

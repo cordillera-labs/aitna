@@ -4,10 +4,14 @@
  *     rust/aitna-wasm/build-wasm.sh --viewer # once, and after a change of the compiler
  *     (cd ide && npm ci && cd site && npm ci)
  *     node ide/site/build.mjs [--url https://example.org/aitna/] [--models OTHER.json]
+ *          [--home https://example.org/] [--editor https://editor.example.org/] [--canonical https://example.org/gallery/]
  *
  * THE LIST OF THE MODELS IS `models.json`, AND NOWHERE ELSE. Every link is relative, so
  * the output works on any host and below any path. Only the link previews need the
  * address of the site: `--url`, or `site` in `models.json`.
+ *
+ * `--home` and `--editor` put these two links in the header. `--canonical` is for a second copy of the site: it
+ * names the address of the first copy to the search engines.
  *
  * The posters come from the viewer itself, in headless Chromium, so the picture does not
  * jump when the live model replaces the poster. `CHROMIUM_PATH` names the browser.
@@ -36,6 +40,7 @@ const PREVIEW = { width: 1200, height: 630, background: "#e6ebee" };
 const option = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 const config = JSON.parse(readFileSync(option("--models") || join(HERE, "models.json"), "utf8"));
 const url = (option("--url") || config.site).replace(/\/*$/, "/");
+const canonical = option("--canonical")?.replace(/\/*$/, "/");
 const work = mkdtempSync(join(tmpdir(), "aitna-site-"));
 
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
@@ -153,7 +158,7 @@ const css = Object.entries(fonts).reduce((text, [name, path]) => text.replace(`u
 for (const name of ["text-OFL.txt", "mono-OFL.txt"]) writeFileSync(join(ASSETS, name), readFileSync(join(HERE, "brand", name)));
 const site = {
   mark: brand("mark.svg"), icon: brand("favicon.svg"), font: fonts.wall,
-  url, repository: config.repository, preview: PREVIEW, models: config.models,
+  url, canonical, home: option("--home"), editor: option("--editor"), repository: config.repository, preview: PREVIEW, models: config.models,
   css: asset("site.css", css),
   script: `aitna-view.js?v=${digest(readFileSync(join(OUT, "aitna-view.js")))}`,
 };
