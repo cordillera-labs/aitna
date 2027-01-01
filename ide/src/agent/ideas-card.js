@@ -72,6 +72,7 @@ export function createIdeasView({ ideas, log, float, host }) {
   function paintCard(group) {
     const { root, count, compare, end, rows } = cards.get(group.id) || makeCard(group);
     const places = ideas.placesOf(group), here = host.here(group), blocked = host.blocked(), current = host.current();
+    root.hidden = !here;         // the chat of another design is on screen
     const away = here ? "" : "Open the design of these ideas first";
     root.setAttribute("aria-label", countText(places));
     root.setAttribute("aria-busy", String(places.some(works)));

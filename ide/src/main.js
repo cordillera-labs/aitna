@@ -1311,6 +1311,8 @@ function shareDisplayName(raw) {
 // the workspace only when the visitor edits it (`autosave` → `forkTransient`)
 // or clicks "save a copy" directly.
 async function openSharedDesign(payload) {
+  const leaving = agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   stashCurrentBuffer();
@@ -1318,6 +1320,7 @@ async function openSharedDesign(payload) {
   const path = SHARE_PREFIX + name;
   sharedBuffer = { path, name, source: payload.src };
   scenePath = path;
+  agentPanel.opened(path);
   if (framed && !cameraMoved()) fitted = false;     // the new design gets its own first view
   sheetPanel?.reset();
   curPath = path;
@@ -1412,6 +1415,8 @@ function hideUpdateBanner() {
 
 // `act` is the kind of the action for the history: "open", "new" or "import".
 async function openFile(path, { skipStash = false, act = "open" } = {}) {
+  const leaving = path !== scenePath && agentPanel.leave();
+  if (leaving) await leaving;
   if (looking) backToWork();
   recorder.flush();
   if (!skipStash) stashCurrentBuffer();
@@ -1431,6 +1436,7 @@ async function openFile(path, { skipStash = false, act = "open" } = {}) {
     return;
   }
   if (scenePath !== path) return;        // the visitor chose another design in the meantime
+  agentPanel.opened(path);
   await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true,
     params: openVersions(path, source, act) });
   updateSaveButton();
@@ -1504,7 +1510,7 @@ async function forkNow() {
   dirtyPaths.delete(curPath);
   dirtyPaths.delete(name);
   curPath = name;
-  if (wasScene) scenePath = name;
+  if (wasScene) { scenePath = name; agentPanel.moved(pathBeforeFork, name); }
   // The versions of the example or the shared design go on in the new design.
   if (wasScene && versionsOf) await history.rename(versionsOf, name);
   // The user locked controls on the transient example/share before promoting
@@ -2376,6 +2382,7 @@ async function deleteCurrentDesign() {
       versionsOf = null;
     }
     await ws.remove(name);
+    await agentPanel.gone(name).catch((e) => console.warn("the chats did not leave the design:", e));
     await history.remove(name).catch((e) => console.warn("the history was not deleted:", e));
     bufferSources.delete(name);
     dirtyPaths.delete(name);
@@ -7742,13 +7749,13 @@ const agentPanel = installAgentPanel({
   chats: createChats(browserStore(CHAT_STORE)),
   // A chat opens with its design. A design from a share link, or one that was deleted, is not here.
   openDesign: async (path) => {
-    if (path === curPath || isShared(path)) return;
+    if (isShared(path)) return;
     if (isExample(path) || (await loadFileList()).includes(path)) await openFile(path);
   },
   onChats: (any) => { for (const button of document.querySelectorAll("[data-chats]")) button.disabled = !any; },
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
-    place: curPath,
+    place: scenePath,
     lintTier,
     styleLint: styleLintOn,
     ideas: ideas.groups().filter((group) => sameDesign(group.handle)).slice(-1)
