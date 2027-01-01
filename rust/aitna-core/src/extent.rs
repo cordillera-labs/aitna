@@ -19,7 +19,8 @@ use crate::bent_extent;
 use crate::curve;
 use crate::frame_law;
 use crate::geo::{Geo, Piece};
-use crate::geom::as_mat4;
+use crate::exactnum::{nums3, Exact, Num};
+use crate::geom::{self, as_mat4};
 use crate::loft;
 use crate::mat4::{DirLaw, Mat4, Vec3};
 use crate::outlines::{add, cross, dot, facing, is_flat, len, mul, ngon, outline, param, sub, vec3};
@@ -400,7 +401,7 @@ fn reach_of(g: &Geo, d: Vec3, want: Want) -> Answer {
             best(crate::geo::points(verts).into_iter().map(|p| Touch { p, clear: 0.0 }).collect(), d)
         }
         Geo::Path { pts, pieces, .. } if pieces.is_empty() => {
-            let pts = crate::chart::path_pts_to_v3(pts);
+            let pts = crate::geom::path_pts_to_v3(pts);
             best(pts.into_iter().map(|p| Touch { p, clear: 0.0 }).collect(), d)
         }
         Geo::Path { pieces, .. } => best(along(pieces, &Mat4::IDENT, d), d),
@@ -881,6 +882,30 @@ pub fn bounds(g: &Geo) -> Result<Option<(Vec3, Vec3)>, (usize, f64, No)> {
         }
     }
     Ok(Some((lo, hi)))
+}
+
+/// The box that a PLACE on a shape reads: `@ center`, `about: center`, a face, a layout on a face and
+/// the next copy of a `chain`. It is the proven box. A shape with no proof has limits that can be too
+/// wide (`geom::geo_aabb`), because a place has always an answer and `bounds(s)` has not.
+pub fn place_box(g: &Geo) -> Option<(Vec3, Vec3)> {
+    bounds(g).ok().flatten().or_else(|| geom::geo_aabb(g))
+}
+
+/// The middle of [`place_box`], as exact numbers where the box has them, and the origin for a shape
+/// that has no measure.
+pub fn centre(g: &Geo) -> [Num; 3] {
+    let Some((lo, hi)) = place_box(g) else { return [0, 0, 0].map(Num::int) };
+    let size = (0..3).fold(0.0f64, |m, k| m.max(hi[k] - lo[k]));
+    let exact = geom::geo_aabb_x(g).and_then(|(a, b)| {
+        let same = |x: &Exact, v: f64| (x.lower() - v).abs() <= 1e-12 * size;
+        let half = |k: usize| a[k].add(&b[k]).ok()?.div(&Exact::int(2)).ok();
+        (0..3).all(|k| same(&a[k], lo[k]) && same(&b[k], hi[k])).then_some(())?;
+        Some([half(0)?, half(1)?, half(2)?])
+    });
+    match exact {
+        Some(c) => nums3(&c),
+        None => [0, 1, 2].map(|k| Num::from((lo[k] + hi[k]) / 2.0)),
+    }
 }
 
 /// The error of `bounds(what)` for a side with no proof. `before` is the text of the shape before the

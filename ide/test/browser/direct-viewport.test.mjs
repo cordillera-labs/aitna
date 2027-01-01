@@ -1,6 +1,7 @@
 // The DIRECT viewport in the production bundle: it shows what the GLB viewport shows,
 // it writes and reads no GLB, and an edit replaces the changed part alone.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { openExample, openModel, startBrowserHarness } from "./harness.mjs";
 import { TOP } from "./models.mjs";
@@ -70,6 +71,116 @@ test("both viewports show one picture, patterns and glass included", async (t) =
   assert.ok(rec.calls.realize_three > 0);
   assert.deepEqual(Object.keys(rec.calls).filter((k) => /glb|gltf|^realize(_full)?$/.test(k)), [],
     "the direct viewport writes and reads no GLB");
+});
+
+// A worn plate and a plain one: an emblem of two colours below a bar, a picture with a pattern, and a mark that
+// glows. The tint of each comes from a pick.
+const MARKED = `ink = (0.5, 0.02, 0.03)
+sky = (0.05, 0.3, 0.6)
+marked = shape {
+  param tint: Vec3 in <ink, sky> = ink
+  let paint: Vec3 = (0.7, 0.66, 0.56)
+  part worn = cube((1, 1, 0.2)) |> move((-0.55, 0, 0))
+  part plain = cube((1, 1, 0.2)) |> move((0.55, 0, 0))
+  surface a = planar(normal: (0, 0, 1)) on worn
+  surface b = planar(normal: (0, 0, 1)) on plain
+  surface disc_a = (disc(0.3) on a) @ (50%, 50%)
+  surface bar_a = (quad(0.8, 0.12) on a) @ (50%, 55%)
+  surface lamp_a = (disc(0.08) on a) @ (20%, 20%)
+  surface disc_b = (disc(0.3) on b) @ (50%, 50%)
+  surface tiles_b = (quad(0.5, 0.2) on b) @ (50%, 40%)
+  finish worn with: material(base_colour: mix(paint, (0.2, 0.2, 0.2), mask: smoothstep(pattern(noise, pitch: 0.2), 0.5, 0.7)),
+    metallic: 0, roughness: 0.6, normal: texture(pattern: noise, scale: 8))
+  finish plain with: material(base_colour: paint, metallic: 0.3, roughness: 0.4)
+  finish disc_a with: material(base_colour: tint, metallic: 0, roughness: 0.5)
+  finish bar_a with: material(base_colour: 0.5 * paint, metallic: 0, roughness: 0.3)
+  finish lamp_a with: material(base_colour: (0, 0, 0), metallic: 0, roughness: 0.5, emission: tint, emission_strength: 1)
+  finish disc_b with: material(base_colour: tint, metallic: 0, roughness: 0.5)
+  finish tiles_b with: material(base_colour: texture(pattern: checker, scale: 10, colours: [(0.9, 0.7, 0.06), (0.1, 0.1, 0.1)]), metallic: 0, roughness: 0.5)
+}
+`;
+
+test("a decal is a mask over its host: the picture of the GLB, and its colour changes with no build", async (t) => {
+  const page = await harness.newPage(t);
+  await page.evaluate(async (text) => {
+    await window.__ideTest.importDesign("marked.aitna", text);
+    await window.__ideTest.openFile("marked.aitna");
+  }, MARKED);
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "marked", null, { timeout: 90_000 });
+  const shots = {};
+  let empty;
+  for (const mode of ["glb", "three"]) {
+    await useRenderer(page, mode);
+    await settled(page, mode);
+    shots[mode] = await picture(page);
+    empty = await picture(page, false);
+  }
+  const same = await difference(page, [shots.glb, shots.three, empty]);
+  assert.ok(same.pixels > 50_000, `the plates fill the view: ${same.pixels}`);
+  assert.ok(same.mean < 3, `a mean difference of ${same.mean.toFixed(2)} of 255`);
+
+  await page.waitForFunction(() => window.__ideTest.instantTest().sliders.includes("tint"), null, { timeout: 90_000 });
+  await page.evaluate(() => {
+    window.__ideTest.setPaneView("variants", true);
+    window.__ideTest.holdVariantBuildTest(true);
+  });
+  const builds = await page.evaluate(() => window.__ideTest.pipelineTimings().length);
+  await page.click('.pick-option[data-param="tint"][data-option="sky"]');
+  const pick = await picture(page);
+  assert.equal(await page.evaluate(() => window.__ideTest.pipelineTimings().length), builds, "no build ran");
+  assert.ok((await difference(page, [shots.three, pick, empty])).mean > 5, "the emblems have the new colour");
+  await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
+  await page.waitForFunction(() => !window.__ideTest.instantTest().shown, null, { timeout: 90_000 });
+  await settled(page, "three");
+  const exact = await difference(page, [pick, await picture(page), empty]);
+  assert.ok(exact.mean < 0.05, `the build differs by ${exact.mean.toFixed(3)}`);
+});
+
+// Three emblems and none, a number, and a param that changes a part.
+const SQUAD = readFileSync(new URL("../fixtures/squad.aitna", import.meta.url), "utf8");
+
+test("another emblem, no emblem and the next number are on screen before their build", async (t) => {
+  const page = await harness.newPage(t);
+  await page.evaluate(async (text) => {
+    await window.__ideTest.importDesign("squad.aitna", text);
+    await window.__ideTest.openFile("squad.aitna");
+    window.__ideTest.setPaneView("variants", true);
+  }, SQUAD);
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "squad", null, { timeout: 90_000 });
+  await settled(page, "three");
+  const ready = (values) => page.waitForFunction((v) => window.__ideTest.aheadTest().ready(v), values, { timeout: 90_000 });
+  await ready({ squadron: 3 });
+  await ready({ number: 4 });
+  const never = await page.evaluate(() => [{ number: 60 }, { tall: 2 }].map((v) => window.__ideTest.aheadTest().ready(v)));
+  assert.deepEqual(never, [false, false], "a far number, and a param that changes a part");
+  const empty = await picture(page, false);
+  await page.addStyleTag({ content: "#render-state { visibility: hidden }" });     // the badge lies over the picture
+  // the parts that a pick changes glow for a moment
+  const still = async () => {
+    await page.waitForFunction(() => !window.__ideTest.aheadTest().glowing);
+    return picture(page);
+  };
+  let last = await still();
+  for (const values of [{ squadron: 1 }, { squadron: 3 }, { number: 4 }]) {
+    await ready(values);
+    const builds = await page.evaluate((v) => {
+      const ide = window.__ideTest;
+      ide.holdVariantBuildTest(true);
+      ide.changeVariantTest(...Object.entries(v)[0]);
+      return ide.pipelineTimings().length;
+    }, values);
+    await page.waitForFunction(() => window.__ideTest.aheadTest().shown);
+    const pick = await still();
+    assert.equal(await page.evaluate(() => window.__ideTest.pipelineTimings().length), builds, "no build ran");
+    assert.ok((await difference(page, [last, pick, empty])).mean > 0.02, JSON.stringify(values));
+    await page.evaluate(() => window.__ideTest.holdVariantBuildTest(false));
+    await page.waitForFunction((n) => window.__ideTest.pipelineTimings().length > n && !window.__ideTest.aheadTest().shown,
+      builds, { timeout: 90_000 });
+    await settled(page, "three");
+    last = await still();
+    const exact = await difference(page, [pick, last, empty]);
+    assert.ok(exact.mean < 0.01, `${JSON.stringify(values)}: the build differs by ${exact.mean.toFixed(3)}`);
+  }
 });
 
 test("an edit of one part sends that part, and an edit of a pattern sends nothing", async (t) => {

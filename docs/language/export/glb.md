@@ -45,6 +45,7 @@ gate = shape {
 - **All that one `part` holds is one mesh.** The copies of a `linear` in one part are one mesh too. If a script must move each copy alone, give each copy a joint,
   or export with `--merge none`.
 - A pattern becomes a picture in the file: see [Textures in the file](textures.md).
+- A decal is in the picture of its part, or it is a mesh that a game can change: see [Decals that a game changes](decals.md).
 - The export stops when the source has an error, when a part is empty, or when a picture does not load. `--allow-partial` writes the other parts, and `--force`
   writes the file with a pink pattern in place of the picture.
 - A GLB holds no colour or light that changes with the time: see [Light that blinks](../motion/blink-and-pulse.md).
@@ -94,6 +95,8 @@ A graphics card draws one mesh in one material at a time, and a game wants few o
 - A merged node lists its parts, and the triangles of each one, in `extras.aitna_merged_parts`.
 - The pieces of a `break` never merge.
 - The export panel of the editor has the same choice: **Merge**. Its message gives the triangles and the draws of the file.
+
+## Who reads the file
 
 **`--target`** says who reads the file: `generic`, `three`, `babylon`, `unity`, `unreal`, `godot` or `blender`. The export then leaves out what that program cannot read, and
 the three game engines get smaller textures. With no `--target`, the file works in all of them.

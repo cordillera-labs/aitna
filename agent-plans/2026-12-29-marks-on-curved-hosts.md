@@ -126,8 +126,7 @@ then the meshes.
 
 ## 5. Open for Alex
 
-- **The wall of a solid loft has no name.** `tubular on` takes a sweep, `cylindrical on` a cylinder and `conical on` a
-  cone. So the body panel, the case that needs a sticker most, cannot be written. The regions of a surface (the plan
-  `2026-12-28-smooth-loft-and-surface-regions.md`) or a selector word could give it one.
+- RULED and BUILT 2027-01-01: the wall of a solid loft is `tubular on s`, and `tubular(direction: d) on s` is one side of it
+  (DECISIONS, "`tubular` names the sides of every body that an outline makes"). The map there is the mesh of the wall, laid flat (`net.py`).
 - A projection from a direction, with a word of its own (`along` is only a draft).
 - A decal on a cylinder wall that is wider than the turn: a band that overlaps itself is legal now.

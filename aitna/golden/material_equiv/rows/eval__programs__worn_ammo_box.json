@@ -1,8 +1,8 @@
 {
-  "baked": "5e23109cd1188dd4:c7600f230d371e5abd4b67631dcf08409c61621dbfe1eade9166d93873e37c59",
+  "baked": "7432cba3d4859399:c7600f230d371e5abd4b67631dcf08409c61621dbfe1eade9166d93873e37c59",
   "in": [
     "assets"
   ],
-  "input_hash": "5e23109cd1188dd4:c7600f230d371e5abd4b67631dcf08409c61621dbfe1eade9166d93873e37c59",
+  "input_hash": "7432cba3d4859399:c7600f230d371e5abd4b67631dcf08409c61621dbfe1eade9166d93873e37c59",
   "rel": "aitna/eval/programs/worn_ammo_box.aitna"
 }

@@ -30,13 +30,15 @@ fn near(a: &[f64], b: &[f64], eps: f64) -> bool {
 
 #[test]
 fn a_row_on_a_path_is_the_row_on_its_ribbon() {
+    // on the ribbon Y is along the path, and on the path X is: a quarter turn about Z
     let path = "segment((0, 0, 0), (2, 1, 1))";
     let a = copies(&format!("linear(count: 5) along {path}")).unwrap();
     let ribbon = format!("(sweep(segment((-0.05, 0, 0), (0.05, 0, 0))) along {path})");
-    let b = copies(&format!("linear(count: 5) on {ribbon}")).unwrap();
+    let b = copies(&format!("grid(rows: 5, cols: 1) on {ribbon}")).unwrap();
     assert_eq!(a.len(), 5);
     for (x, y) in a.iter().zip(&b) {
-        assert!(near(x, y, 1e-12), "{x:?}\n{y:?}");
+        let turned: Vec<f64> = y.chunks(4).flat_map(|r| [r[1], -r[0], r[2], r[3]]).collect();
+        assert!(near(x, &turned, 1e-12), "{x:?}\n{y:?}");
     }
 }
 

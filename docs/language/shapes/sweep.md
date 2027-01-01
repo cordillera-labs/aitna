@@ -83,6 +83,7 @@ If a leg is too short for its miter, the build stops and names the corner. Write
 - **`scale:` takes one factor or a pair.** `{ s -> 1 - 0.85 * s }` makes the section smaller. `{ s -> (1 - 0.5 * s, 1) }` changes
   only its X. A scale of 0 at an end makes a point.
 - **`twist:` is the angle at `s`**, in radians, and not the angle for each metre. `{ s -> pi * s }` is half a turn in all.
+- **No decal and no part on the sides of a sweep with `scale:` or `twist:` yet.** The build stops. A `finish` of all sides works.
 - **A disc does not show a twist.** For a spring, sweep a `point` first, and then a `disc` along that path.
 - **On a steep rail the profile stands as you drew it**: its X is X. On a flatter rail its Y points up and its X points to the left
   of the travel. The limit is 25.8° from the vertical.
@@ -104,9 +105,8 @@ lever = shape {
 }
 ```
 
-With `sweep(quad(0.06, 0.02), up: (1, 0, 0))` it is quiet, and the bar keeps its side at each value.
-
-See also: [Paths](paths.md), and [Loft](loft.md) for a section that changes its shape.
+With `sweep(quad(0.06, 0.02), up: (1, 0, 0))` it is quiet, and the bar keeps its side at each value. See also:
+[Paths](paths.md), and [Loft](loft.md) for a section that changes its shape.
 
 ## Mistakes
 

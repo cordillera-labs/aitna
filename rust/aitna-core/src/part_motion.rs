@@ -74,6 +74,9 @@ pub struct Snapshot {
     /// The geometry and the curves of each part that has another SHAPE, at the place where
     /// it is at rest. Morph targets can hold it ([`crate::shape_motion`]).
     pub shaped: BTreeMap<String, (Value, Vec<Curve>)>,
+    /// The decals of each part of `shaped`, as the finishes give them: the `decal` records, at
+    /// the place where the part is at rest.
+    pub marks: BTreeMap<String, Vec<Value>>,
     /// A material changes too.
     pub painted: bool,
 }
@@ -102,9 +105,22 @@ impl Snapshot {
             moved: BTreeMap::new(),
             lost: BTreeMap::from([(String::new(), BROKEN)]),
             shaped: BTreeMap::new(),
+            marks: BTreeMap::new(),
             painted: false,
         }
     }
+}
+
+/// The `decal` records of the finishes of `part`.
+pub fn marks_of(ir: &AssetIR, part: &str) -> Vec<Value> {
+    let of = ir.finishes.iter().map(|f| &f["target"]).filter(|t| t[1] == part);
+    of.filter_map(|t| t[2].get("decal").cloned()).collect()
+}
+
+/// A `decal` record, moved by `m`.
+fn moved_marks(mut rec: Value, m: &Mat4) -> Value {
+    crate::compile::pose_decal(&mut rec, m);
+    rec
 }
 
 /// The chain of placements of a part as one matrix, and the core below it.
@@ -215,6 +231,7 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
         moved: BTreeMap::new(),
         lost: BTreeMap::new(),
         shaped: BTreeMap::new(),
+        marks: BTreeMap::new(),
         painted: false,
     };
     let same_parts = rest.parts.len() == ir.parts.len()
@@ -260,6 +277,19 @@ pub fn snapshot(rest: &AssetIR, ir: &AssetIR, shapes: bool) -> Snapshot {
         }
         if ma != mb {
             out.moved.insert(a.id.clone(), Mat4::of(mb.m).matmul(&Mat4::of(ma.m).inverse()));
+        }
+    }
+    for part in out.shaped.keys() {
+        let place = out.moved.get(part);
+        if place.is_some_and(|m| m.linear_det().abs() < 1e-15) {
+            continue;
+        }
+        let back = place.map(Mat4::inverse);
+        let recs = marks_of(ir, part).into_iter();
+        let recs: Vec<Value> =
+            recs.map(|r| back.as_ref().map_or(r.clone(), |m| moved_marks(r, m))).collect();
+        if !recs.is_empty() {
+            out.marks.insert(part.clone(), recs);
         }
     }
     out.painted = repaints(rest, ir, &out);

@@ -9313,6 +9313,8 @@ ray for each point. The first one is a small change and answers this case. It al
 
 ## AF-499 — `gap:` on a ribbon does not give the distance that is written
 
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
+
 **Kind:** wrong placement, silent · both kernels, and both checkers · found with the lights of the race track (2026-12-31)
 
 **STATUS — FIXED, both kernels and both checkers (2026-12-31).**
@@ -9385,15 +9387,16 @@ error there. A ring that a param closes (`inner = outer`) is an empty shape, and
 
 **Kind:** a part that floats with no message · both kernels · what is left of AF-463 (2026-12-31)
 
-**STATUS — OPEN.** The bounds of `a ∩ b` are what the bounds of `a` and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut
-removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
+**STATUS — OPEN for a cut with no proof (2027-01-01).** A face reads the box of `bounds(s)` now, so it is on the shape wherever that box has a
+proof: a post whose top a wider cylinder cuts off has its face at the cut. Without a proof, the bounds of `a ∩ b` are what the bounds of `a`
+and of `b` share, and the bounds of `a ∖ b` are those of `a`. Where the cut removes the farthest point, the face is above the shape. The top of this part is at y = 0.205, and the face is at y = 0.540:
 
 ```aitna
 part p = (sphere(0.4) |> scale((1, 2, 1)) |> rotz(0.5)) ∩ (polygon([(0, 0), (1, 0), (0.4, 1)]) |> extrude(0.7) |> rotx(1))
 part q = disc(0.02) |> move(planar(normal: (0, 1, 0)) on p @ center)
 ```
 
-A turned `prism` or `ngon` has the bounds of its circle, so it is a little too wide. A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
+A MARK on such a face is a warning (`W-FINISH-EMPTY`). A
 mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
@@ -9409,6 +9412,8 @@ mount with the mesh of the host, and warn when no triangle lies in it.
 `empty_boolean_probe` and the EMPTY laws of `generative_mesh_laws` hold it.
 
 ## AF-500 — a copy on a ribbon stands beside it when the profile is not centred on the rail
+
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
@@ -9446,6 +9451,8 @@ face of a stretched solid, a ribbon, and a cylinder that is stretched along its 
 metric spacing is `E-CAP` there, with the repair. An even scale and a mirror give the same numbers as before, bit for bit. No program of the corpus changes.
 
 ## AF-504 — `radius:` of a ring on a ribbon that bends is no circle
+
+*Since 2027-01-01 `u` runs along the profile and `v` along the rail. The coordinates and the rows below have the order of before.*
 
 **Kind:** wrong placement, silent · both kernels · found with AF-499 (2026-12-31)
 
@@ -9712,6 +9719,39 @@ corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Proposed fix.** Cut the region at a point where two outlines touch, or say that the hole touches the outline.
 
+## AF-521 — a `loft` of sections that lie in one plane is a solid with no volume
+
+**Kind:** a silent error · both kernels · found in `instrument_console` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** `quad(w, h)` lies flat, and a `move` along y keeps it there. So this cabinet was a flat sheet, and no message said so:
+
+```aitna
+part cabinet = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((0, 0.35, 0)))
+```
+
+It is `E-ARG` in both checkers where the text shows the heights as constants, and `E-ARG` in the build in each other case. A solid `hull` had the
+same rule. A loft of outlines or of open paths in one plane is a flat sheet, and it stays legal.
+
+## AF-530 — a closure parameter with the name of a part gives a false binding cycle
+
+**Kind:** the checker refuses a correct program · found in a probe of `scale:` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).**
+
+```aitna
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+```
+
+Both checkers said `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
+graph of the bindings read it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
+
+**Fix.** The graph of `check_binding_cycles` reads `refgraph.free_names` (`tree.rs::free_names`), which leaves out a name
+that a closure, a `fn` or a block binds itself. A block binds its locals in order, so `let b = b` in a block still reads
+the `b` outside.
+
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
 **Kind:** two faces at one place with opposite normals, which can flicker or look dark · both kernels · found with random solids (2026-12-31)
@@ -9784,3 +9824,19 @@ t = shape {
 The Rust export stops with "part `p` does not break: boolean operand a is not a closed oriented surface (a directed edge is used twice)". The
 angle has no influence. The winding of a cap against the wall is the first place to look. Nobody ran the program in Blender.
 
+## AF-525 — a mark over a small corner of a tube with flat sides is cut short at the corner
+
+**STATUS — OPEN (2027-01-01).** A mark can lie over a corner of the rail that turns by at most 0.35 rad. On a flat side, on the outside of
+the turn, the relief has no line of points at the corner, so its top runs straight across:
+
+```aitna
+t = shape {
+  part q = sweep(quad(0.16, 0.16), up: (0, 0, 1)) along polyline([(0, 0, 0), (0.6, 0, 0), (1.17, 0.185, 0)])
+  surface m = quad(0.03, 0.05) on (tubular on q) @ (0.875, 0.5)
+  emboss m depth: 0.004
+}
+```
+
+The mark has 70 % of its volume at 18° and 80 % at 12°. The mesh is closed, and the two kernels agree. A round section and a mark
+beside the corner are right. Before the miter of AF-523 it was 68 % and 61 %. The fix is a line of points of the relief on each corner
+of the rail that the mark crosses, as `Bends.cells` has it for the grid of a decal.

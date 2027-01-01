@@ -6,7 +6,7 @@
     "band__0__stud": {
       "slots": [
         {
-          "area": 0.00960000171,
+          "area": 0.00960000296,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.00960000171
+      "total_area": 0.00960000296
     },
     "band__1__stud": {
       "slots": [
         {
-          "area": 0.00959999903,
+          "area": 0.00960001262,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.00959999903
+      "total_area": 0.00960001262
     },
     "band__2__stud": {
       "slots": [
@@ -81,7 +81,7 @@
     "band__3__stud": {
       "slots": [
         {
-          "area": 0.00960000171,
+          "area": 0.00959999821,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.00960000171
+      "total_area": 0.00959999821
     },
     "band__4__stud": {
       "slots": [
         {
-          "area": 0.00959999676,
+          "area": 0.00959999903,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.00959999676
+      "total_area": 0.00959999903
     },
     "band__5__stud": {
       "slots": [
@@ -156,7 +156,7 @@
     "band__6__stud": {
       "slots": [
         {
-          "area": 0.00959999821,
+          "area": 0.00960000296,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.00959999821
+      "total_area": 0.00960000296
     },
     "band__7__stud": {
       "slots": [
         {
-          "area": 0.00959999676,
+          "area": 0.00960001262,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.00959999676
+      "total_area": 0.00960001262
     },
     "v0": {
       "slots": [

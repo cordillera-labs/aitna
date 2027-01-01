@@ -262,7 +262,7 @@ def clash_pins(tier: str) -> dict:
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# paints (a relief-sugar target the wire cannot narrow),
 # so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")
@@ -351,10 +351,6 @@ DIVERGENCE_REASONS = {
         "touch, which is what the source denotes. Measured on `strike_craft` "
         "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
         "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
-    "flush-cut":
-        "the reference has another solid: Blender's exact solver drops faces where a cutter ends flush with the plate "
-        "(`mesh_equiv.py`, `_FLUSH_CUT`). So the pocket of the inlay is not cut everywhere, and its rest "
-        "overlaps with the inlay. The port has the pocket.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
@@ -495,9 +491,6 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # Blender leaves loose leaves of the cutter in the plate, and one of them is long with its grain across.
-    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-GRAIN-ACROSS', ('top',)):
-        'flush-cut',
     # `truss_probe` is WRONG on both sides, so its rows stay, as
     # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
     # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
@@ -547,13 +540,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
         'twisted-panel',
 }
-
-# `inlaid_table`: the wood and the line of two apron halves. A row names a host with all its parts, so one
-# pair of parts changes four rows.
-for _k in range(4):
-    _w0, _w1, _l0, _l1 = (f"apron__{_k}__halves__{h}__{p}" for p in ("wood", "line") for h in (0, 1))
-    for _row in ((_l0, _w0), (_l0, _w0, _l1, _w1), (_l0, _w0, _l1), (_l1, _w1)):
-        _KNOWN_ANIMATION_ONLY[('aitna/gallery/inlaid_table.aitna', 'I-LOOSE', _row)] = 'mesh-resolution'
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
 # different question, not a superset of verdicts: `W-FLOAT` reads the intensive

@@ -177,7 +177,7 @@ check("the compile-loop exports are present",
   };
   const drawn = snapshot("rest", [], true);
   check("three: the first stage draws each pattern, with no raster to wait for",
-    drawn.manifest.aitna_three === 4 && drawn.manifest.textures.length === 0
+    drawn.manifest.aitna_three === 5 && drawn.manifest.textures.length === 0
     && drawn.manifest.review.omits.length === 0
     && Object.values(drawn.manifest.materials).some((m) => m.shader));
   const keys = drawn.manifest.parts.map((p) => p.geometry.key);
@@ -355,17 +355,15 @@ for (const asset of ASSETS) {
   out.free();
 }
 
-// a finish the exporter cannot apply is reported, never dropped silently: the
-// IDE reads `advisories` from this review (core-worker.js).
+// the wall of a ring takes its finish: the IDE reads `advisories` from this review (core-worker.js).
 {
   const src = readFileSync(
     join(ROOT, "aitna", "eval", "programs", "halo_ring.aitna"), "utf8");
   const out = realize_glb(src, "halo_ring.aitna", "");
   const review = JSON.parse(out.review());
   const dropped = (review.advisories || []).filter((a) => a.code === "W-FINISH-DROPPED");
-  check("halo_ring: GLB ships, the `tubular` finish is reported as W-FINISH-DROPPED",
-    out.glb().length > 0 && dropped.length === 1 &&
-      dropped[0].parts[0] === "torus_body" && dropped[0].spans.length === 2,
+  check("halo_ring: GLB ships, and no finish is lost",
+    out.glb().length > 0 && dropped.length === 0,
     JSON.stringify(dropped));
   out.free();
 }

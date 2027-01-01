@@ -9,8 +9,8 @@ rp_stickers = shape {
   part bend = sweep(disc(0.1)) along arc((-0.35, 0, 0), 0.35, -0.6, 0.6) |> rotx(90°) |> rotz(-90°) |> move((0.6, 0, 0))
   surface a = f on (spherical on ball) @ (85%, 50%)
   surface b = linear(count: 7, spread: 0%..85.7%) on (conical(axis: (0, 0, 1)) on hat) of { ngon(5, 0.03) }
-  surface c = f on (tubular on bend) @ (50%, 25%)
-  surface d = f on (tubular on bend) @ (50%, 75%)
+  surface c = f on (tubular on bend) @ (25%, 50%)
+  surface d = f on (tubular on bend) @ (75%, 50%)
   finish ball with: rust
   finish hat with: rust
   finish bend with: rust

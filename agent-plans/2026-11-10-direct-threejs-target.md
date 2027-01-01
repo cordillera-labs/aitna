@@ -232,7 +232,7 @@ browser test evaluates the GLSL at the same points. The tolerance is 0.25/255 in
 largest difference over 48 cases is 1.1e-4. A second gate compares a pixel with the mean of 256 exact
 samples inside it.
 
-**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal (over a plain colour, see §10.7), a flow
+**No picture is a guess.** These take the bake of the GLB writer: an image leaf, a decal that is no mask (§10.8), a flow
 trace, a tree that the export reports (`W-TEX-UNITS`, `W-TEX-SPACE`, `W-TEX-TREE`), more work than 12
 leaves (`shader::MAX_WORK`: a `wave`, a `gradient` and `rings` count as a quarter of a leaf, because each is one
 function of one number), and a part with more than 32 768 cells of a pattern (`shader::fits`). A slot takes the bake as
@@ -339,7 +339,7 @@ of `hexapod` also sets a size, `lamp_power` of `portal_harbor_crane` is in a ras
 What the tape follows: `+ − × ÷`, `neg`, `abs`, `floor`, `ceil`, `min`, `max`, `mod`, `sqrt`, the
 trigonometric functions, the numbers of a material and of a pattern, and the DOF of a hinge, a slide or a
 travel. What it refuses: a size or a place of a solid, a condition, `where`, `hash`,
-`frame:`, an image, the look of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
+`frame:`, an image, the place or a texture of a decal, a flow trace, a choice that decides one of these, and each head that is not in the first list.
 
 **The rule is all or nothing.** A slider is instant when the program gives EVERY number that its param
 reaches. A slider that also bends a part waits for its build, as before, so the viewport never shows one half
@@ -447,14 +447,13 @@ these it is a build, because the ship then gets the parts that carry the worn pa
 
 This is headless Chromium with a software GPU, one run for each option. The worn hull as a shader and as a raster
 differ in 0.3 % of the pixels by more than 24 of 255, and the shader is sharper.
+
 ### 10.7 The paint below a decal, and the pieces of a `break` (BUILT 2026-12-31)
 
 `paint` of `breakable_crate` waited for a build, because the raster of its stencil held the paint too.
 
-1. **The host of a decal is a number.** The composite of the decals is affine in the colour of the host:
-   `c = marks + (1 - cover) · host`. So the snapshot carries a picture with `marks` and `cover` (its alpha) alone, and the
-   shader adds the host (`marks` of a material, manifest version 4). The GLB keeps its one raster. This holds for a
-   host with a plain colour. A host with a texture takes the raster as before, and the look of the decal itself is refused.
+1. **The host of a decal is a number.** The composite of the decals is affine in the colour of the host, so the
+   snapshot keeps the two apart (§10.8). The GLB keeps its one raster.
 2. **The pieces take the numbers of the model.** When a slider writes numbers of materials alone, the pieces on screen
    get the same ones (`Explosion.recolour`, `DirectScene.lend`), and nothing breaks again. The key is the name of the
    material: one finish pass gives the names, and the model and the pieces both come from it.
@@ -466,6 +465,57 @@ differ in 0.3 % of the pixels by more than 24 of 255, and the shader is sharper.
 Measured on the page of the crate, in headless Chromium with a software GPU: 2.0 s and 4.4 s from the click to the
 painted pieces with a new break, and 0.2 to 0.5 s now, which is two frames. The paint and the stencil differ by
 rounding alone from pieces that a new break painted.
+
+### 10.8 The decals are masks (BUILT 2026-12-31)
+
+The user asked for a new colour of a decal at once, also on a textured surface. The raster of the GLB holds the decals
+and the host together, so each new colour was a new raster, and one decal took the pattern shader from its host.
+
+1. **The host keeps its own look:** a number, a pattern shader or a raster, as if it had no decal.
+2. **Each material of the decals is one mask and two rows of numbers.** With `wᵢ` the mask of material `i`, each
+   channel is `c = (1 − Σwᵢ)·host + Σwᵢ·cᵢ + paint`. The core bakes `wᵢ` with the raster code of the export
+   (`decal::Stack::bake`, with the unit colours for paint), so the masks hold the edges and the order of the marks.
+   One texture holds three masks. `paint` is a raster of the channels that a texture or a picture gives, times its mask.
+3. **The numbers are sliders.** Colour, roughness, metal and light of each decal and of its host follow the link. What
+   changes a mask or a raster is refused: the place of a mark, and a number in a texture of a decal.
+4. **The limits.** A slot with more than 6 materials of decals, with a flow trace, or with bumps in a decal on a textured
+   host takes the raster of the GLB (`realize/masks.rs::split`). The pieces of a `break` come from a GLB, so a patterned
+   host has a raster there, and another colour breaks the pieces again.
+
+The shader reads the masks at each pixel of the screen, and the raster of a GLB has fixed pixels. So the pattern below a
+decal is sharper than in the export. On two test plates the mean difference to the GLB viewport is 0.7 of 255, and the
+picture of a pick and that of its build are equal in each pixel (`direct-viewport.test.mjs`).
+
+The masks have the form that an export with layers can use: the host alone, a mask, and one factor for its colour.
+
+### 10.9 The options of a pick, built ahead (BUILT 2026-12-31)
+
+An emblem, a hull number, or no emblem at all is another mask, so no program of numbers gives it. When the model is on screen
+and nobody waits, the worker builds the other options (`ide/shared/ahead.js`). A pick then puts
+that build on screen: no compile, no bake. It is exact, because it is the full build of these values. The exact build
+still follows, with its link and the next options.
+
+- **What counts.** An option counts when its parts, joints and motion are those of the present model (`formOf`), so only the
+  finishes differ. One compile answers that. At the first option with another shape the param is left alone.
+- **When.** The editor does it while it is idle. The viewer waits for the reader (`LiveModel.want`): the pointer or a finger on
+  the panel, the keyboard focus in it, or the first change of a control. The param of that control comes first. A finger alone
+  does not load the compiler, because it may only scroll. So on a phone the work starts after the first change.
+- **How many.** The 8 nearest options of each param, and 16 builds in one run. When the reader goes to a param
+  that had no turn, another run starts with it. A param `index in 0..99` has its
+  4 neighbours on each side. A far number takes a build as before, and its neighbours are ready after that.
+- **The memory.** 24 MB of snapshots in the page, and the oldest goes first. A snapshot leaves out what is on screen, so
+  one option is 3 to 45 kB on the strike craft. It takes no memory of the GPU before the pick.
+- **Nothing is stale.** The key is the program with all values of the params. Another program drops everything.
+- **Who waits.** Each option is two messages to the worker, a compile and a snapshot. A slider waits for one of them at most.
+
+On the strike craft with a test plate of decals, page of the viewer, headless Chromium with a software GPU, from the
+click to the frame with the new decal: 0.83 to 1.18 s before, and 0.27 to 0.51 s now (0.73 s for the first pick, which also
+compiles a shader). The new model is in the scene after 0.09 to 0.25 s, and the rest is the time of two frames.
+
+A page that nobody touches builds no option. On a phone it sends no message to the compiler at all. With a mouse it still
+loads the compiler and makes the sliders ready, one time, 1.2 s after the page: 5.9 s of the worker for the strike craft.
+After the pointer reaches a row, its first option is ready in 1.1 to 1.6 s, and each other one takes 0.6 to 1.2 s more. A pick
+after 1.3 s on the row of the emblem is on screen in 0.40 s. A pick after 1 s is too early, and it takes the 1.0 to 1.1 s of a build.
 
 ## 11. The live build: a drag of any other slider (BUILT 2026-12-30)
 

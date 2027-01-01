@@ -111,7 +111,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("texture", Signature { operands: &[], options: &["image", "pattern", "colours", "scale", "pitch", "range", "frame", "stretch", "phase", "decode", "filter"], clauses: &[], blocks: &[], form: "`texture(pattern: checker)`", either: &[&["image", "pattern"], &["scale", "pitch"]], distances: &["pitch"] }),
     ("then", Signature { operands: &["", ""], options: &[], clauses: &[], blocks: &[], form: "two curves: `then(a, b)`", either: &[], distances: &[] }),
     ("thicken", Signature { operands: &["", "thickness?"], options: &[], clauses: &[], blocks: &[], form: "a surface and one thickness: `s |> thicken(0.04)`", either: &[], distances: &["1", "thickness"] }),
-    ("tubular", Signature { operands: &[], options: &["facing"], clauses: &["on"], blocks: &[], form: "`tubular on s`", either: &[], distances: &[] }),
+    ("tubular", Signature { operands: &[], options: &["facing", "direction"], clauses: &["on"], blocks: &[], form: "`tubular on s` or `tubular(direction: (0, 1, 0)) on s`", either: &[], distances: &[] }),
     ("turns", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "one number: `turns(x)`", either: &[], distances: &[] }),
     ("weld", Signature { operands: &["", "*"], options: &["fillet"], clauses: &[], blocks: &[], form: "`weld(a, b)` or `weld([a, b], fillet: 0.1)`", either: &[], distances: &["fillet"] }),
 ];

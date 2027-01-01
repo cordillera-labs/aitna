@@ -3279,7 +3279,8 @@ fn seat_skip(err: &str) -> Option<String> {
         || err == seat::ERR_UP_PARALLEL
         || err.starts_with(seat::ERR_BY_SORT)
         || err.starts_with("attach `by:")
-        || err.starts_with("E-CAP: surface is not charted — ");
+        // a form that is not implemented yet is an error and no skip: the author asked for it
+        || (err.starts_with("E-CAP: surface is not charted — ") && !err.ends_with(chart::LAW_NO_CHART));
     reference_raises.then(|| format!("EvalError: {err}"))
 }
 
@@ -3310,9 +3311,7 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
     let Some(sel) = target.get_mut(2).filter(|s| s.is_object()) else { return };
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "planarplane" => plane(sel),
-        "capplanes" => {
-            sel["planes"].as_array_mut().into_iter().flatten().for_each(plane);
-        }
+        "capplanes" => sel["planes"].as_array_mut().into_iter().flatten().for_each(plane),
         "lateral" => dir(&mut sel["axis"], DirLaw::Vector),
         "tubular" => {
             for cap in sel["caps"].as_array_mut().into_iter().flatten() {
@@ -3320,6 +3319,9 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
                 dir(&mut cap[1], DirLaw::Covector);
             }
             sel["rail"].as_array_mut().into_iter().flatten().for_each(point);
+            for wall in sel.get_mut("walls").and_then(Value::as_array_mut).into_iter().flatten() {
+                wall["at"].as_array_mut().into_iter().flatten().for_each(point);
+            }
         }
         // a family, or a narrowed provenance
         _ if sel.get("normal").is_some() => {
@@ -3331,9 +3333,16 @@ fn pose_finish_region(target: &mut Value, mat: &Mat4) {
         _ => {}
     }
     if let Some(decal) = sel.get_mut("decal").filter(|d| d.is_object()) {
-        dir(&mut decal["axis"], DirLaw::Vector);
-        decal["marks"].as_array_mut().into_iter().flatten().for_each(|m| pose_footprint(m, mat));
+        pose_decal(decal, mat);
     }
+}
+
+/// A `decal` record under `mat`.
+pub(crate) fn pose_decal(decal: &mut Value, mat: &Mat4) {
+    if let Some(a) = json_v3(&decal["axis"]) {
+        decal["axis"] = json!(mat.xform_dir(a, DirLaw::Vector));
+    }
+    decal["marks"].as_array_mut().into_iter().flatten().for_each(|m| pose_footprint(m, mat));
 }
 
 /// `_pose_footprint`: the footprint of a decal under `mat`, a unit frame and extents that
@@ -6891,7 +6900,7 @@ fn finish_target(
                 Some(sel) if !matches!(sel.kind, ExprKind::Name(_)) => match mark_host_of(sel, dm, env) {
                     Some(host_on) => match mark_relief_region(id, reliefs, dm, src) {
                         Some(t) => t,
-                        None => mark_decal_region(sel, host_on, names, env, reliefs, src)?,
+                        None => named_mark(id, mark_decal_region(sel, host_on, names, env, reliefs, src)?),
                     },
                     None => {
                         let got = finish_target(sel, names, env, reliefs, src)?;
@@ -6938,9 +6947,13 @@ fn finish_target(
         // A surface-selector call, optionally with an `on <host>` clause. The
         // clause carries the selector `Call` on `head` and the host on `arg`.
         ExprKind::Clause { word, head, arg } if word == "on" => {
-            match selector_region(head, Some(arg), subject, names, env) {
-                Some(t) => t,
-                None => whole(subject),
+            if clause_head(head) == Some("tubular") {
+                tubular_target(head, arg, names, env)?
+            } else {
+                match selector_region(head, Some(arg), subject, names, env) {
+                    Some(t) => t,
+                    None => whole(subject),
+                }
             }
         }
         // `faces from <operand>` — the BOOLEAN-PROVENANCE selector: the operand's
@@ -7110,6 +7123,11 @@ fn mark_decal_region(
     // ONE footprint per ANCHOR — a distributed mark (`<layout> on S of {…}`) paints a
     // decal at each position, stacked on the host face (the render composites them).
     // Per-anchor size (`of { i -> disc … }`) + layout θ ride each instance's footprint.
+    if placed.iter().any(|(st, _)| st.as_ref().is_some_and(|st| st.is_tube())) {
+        // the cells say where, also past the edge of a side
+        host_sel.remove("side");
+        host_sel.remove("walls");
+    }
     let mark_recs: Vec<Value> = placed
         .into_iter()
         .map(|(sticker, mg)| {
@@ -7149,6 +7167,13 @@ fn mark_decal_region(
         json!({ "marks": mark_recs, "axis": axis }),
     );
     Ok((json!(["region", host_owner, Value::Object(host_sel)]), 3))
+}
+
+/// Keep the name of the `surface` beside its decal. It is not wire data (`ir::wire_finishes`): an
+/// export that gives each mark its own mesh calls the mesh and its material by it.
+fn named_mark(id: &str, (mut target, spec): (Value, i64)) -> (Value, i64) {
+    target[2]["decal"][crate::ir::MARK_NAME] = json!(id);
+    (target, spec)
 }
 
 /// True if `head` is the `faces` selector word (bare `Name` or a `Call` head).
@@ -7348,21 +7373,92 @@ fn selector_region(
             let sel = json!({ "kind": "normal", "normal": [n[0], n[1], n[2]], "family": false });
             Some((json!(["region", owner, sel]), 3))
         }
-        // `tubular on <sweep>` → the swept-tube WALL: the two rail-end cap planes to
-        // EXCLUDE (`_tube_caps`; a closed rail has none) + the rail centreline
-        // (`_tube_rail`) so `facing:inward` tells bore from outer. Slice 5c.
+        // `tubular on <body>` is [`tubular_target`]: this one has no body
         "tubular" => {
-            let facing = match named_get("facing") {
-                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
-                _ => "outward",
-            };
-            let caps = on_host.map(|h| tube_caps(h, env)).unwrap_or_else(|| json!([]));
-            let rail = on_host.map(|h| tube_rail(h, env)).unwrap_or(Value::Null);
-            let sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
+            let facing = facing_word(named_get("facing"));
+            let sel = json!({ "kind": "tubular", "caps": [], "facing": facing, "rail": Value::Null });
             Some((json!(["region", owner, sel]), 3))
         }
         _ => None,
     }
+}
+
+/// The word of a `facing:` argument.
+fn facing_word(facing: Option<&Expr>) -> &str {
+    match facing {
+        Some(Expr { kind: ExprKind::Name(f), .. }) => f,
+        _ => "outward",
+    }
+}
+
+/// The name of a selector: `tubular`, or `tubular(direction: d)`.
+fn clause_head(head: &Expr) -> Option<&str> {
+    match &head.kind {
+        ExprKind::Name(h) => Some(h),
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(h) => Some(h),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `_tubular_target`: the finish region of `tubular on s`. It has the planes of the end caps, which
+/// it leaves out, and what names one wall or one side ([`chart::tubular_region`]). A round primitive
+/// gives the `lateral` region of its own selector.
+fn tubular_target(
+    pick: &Expr,
+    host_expr: &Expr,
+    names: &FinishNames,
+    env: &mut Env,
+) -> Result<(Value, i64), String> {
+    let host = env.eval(host_expr)?.geo()?;
+    let named = |k: &str| match &pick.kind {
+        ExprKind::Call { named, .. } => named.iter().find(|(n, _)| n == k).map(|(_, e)| e),
+        _ => None,
+    };
+    let facing = facing_word(named("facing"));
+    let way = named("direction").map(|e| env.eval(e)?.v3()).transpose()?;
+    let region = |sel: Value| Ok((json!(["region", names.owner(host_expr), sel]), 3));
+    let (sweep, law, hollow) = match chart::peel_xf(&host).0 {
+        Geo::Sweep { law, profile, .. } => {
+            let section = profile.as_deref().map(|p| chart::peel_xf(p).0);
+            let round = matches!(section, Some(Geo::Prim { kind, .. }) if kind == "disc" || kind == "annulus");
+            (true, !law.is_empty(), round)
+        }
+        _ => (false, false, false),
+    };
+    // a sweep with a law has no coordinates, and a finish of the whole wall needs none
+    let (walls, side) = if law && way.is_none() && facing == "outward" {
+        (Vec::new(), None)
+    } else {
+        match chart::tubular_region(&host, facing, way) {
+            Err(why) => return Err(format!("E-CAP: cannot paint this face — {why}")),
+            Ok(chart::SideRegion::Round(shape)) => {
+                let axis = crate::geom::wall_axis(&host).unwrap_or([0.0, 0.0, 1.0]);
+                return region(
+                    json!({ "kind": "lateral", "axis": axis, "shape": shape, "facing": facing }),
+                );
+            }
+            // the distance from the rail tells the bore of a pipe from its outside
+            Ok(chart::SideRegion::Walls(..)) if hollow && way.is_none() => (Vec::new(), None),
+            Ok(chart::SideRegion::Walls(walls, side)) => (walls, side),
+        }
+    };
+    let caps = if sweep {
+        tube_caps(host_expr, env)
+    } else {
+        ["start", "end"].iter().filter_map(|w| cap_plane(host_expr, w, env)).map(|c| json!(c)).collect()
+    };
+    let rail = if hollow { tube_rail(host_expr, env) } else { Value::Null };
+    let mut sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
+    if !walls.is_empty() {
+        sel["walls"] = walls.iter().map(|w| json!({ "cols": w.cols, "at": w.at })).collect();
+    }
+    if let Some((k0, k1)) = side {
+        sel["side"] = json!([k0, k1]);
+    }
+    region(sel)
 }
 
 /// `_planar_plane` (`evaluator.py:4856`): (point, outward-normal) in WORLD of a
@@ -10286,27 +10382,27 @@ fn is_periodic(d: chart::Domain) -> bool {
     d == chart::Domain::Periodic
 }
 
-/// [`axis_positions`] along u, for the copies at one `v` (`_u_positions`). A length is measured
+/// [`axis_positions`] along v, for the copies at one `u` (`_v_positions`). A length is measured
 /// along the line that they stand on (§3.8), which a bent ribbon makes longer or shorter than
 /// its rail.
-fn u_positions(
+fn v_positions(
     spec: Option<AxisSpec>,
     count: i64,
     metric: bool,
-    au: f64,
-    v: f64,
+    av: f64,
+    u: f64,
     ch: &chart::Chart,
 ) -> Result<Vec<f64>, String> {
-    let periodic = is_periodic(ch.domain_u);
-    let Some(line) = metric.then(|| ch.line_at(v)).flatten() else {
-        return Ok(axis_positions(spec, count, ch.e_u, metric, au, periodic));
+    let periodic = is_periodic(ch.domain_v);
+    let Some(line) = metric.then(|| ch.line_at(u)).flatten() else {
+        return Ok(axis_positions(spec, count, ch.e_v, metric, av, periodic));
     };
     let l = line.length();
     if l <= 1e-12 {
         return Err(crate::signatures::NO_LINE.into());
     }
-    let at = axis_positions(spec, count, l, true, line.length_at(au) / l, periodic);
-    Ok(at.into_iter().map(|s| line.u_at(s * l)).collect())
+    let at = axis_positions(spec, count, l, true, line.length_at(av) / l, periodic);
+    Ok(at.into_iter().map(|s| line.v_at(s * l)).collect())
 }
 
 /// The spacing argument of a `grid` or a `linear` on a face: its name, and its value.
@@ -10335,11 +10431,11 @@ fn chart_layout_grid(
         Some((_, e)) => split2_axis(e, env)?,
         None => (None, None),
     };
-    let vrs = axis_positions(sv, rows, ch.e_v, metric, av, is_periodic(ch.domain_v));
-    if metric && cols > 1 && !ch.one_line(&vrs) {
+    let ucs = axis_positions(su, cols, ch.e_u, metric, au, is_periodic(ch.domain_u));
+    if metric && rows > 1 && !ch.one_line(&ucs) {
         return Err(crate::signatures::BENT_GRID.into());
     }
-    let ucs = u_positions(su, cols, metric, au, vrs.first().copied().unwrap_or(av), ch)?;
+    let vrs = v_positions(sv, rows, metric, av, ucs.first().copied().unwrap_or(au), ch)?;
     let mut out = Vec::with_capacity(ucs.len() * vrs.len());
     for &v in &vrs {
         for &u in &ucs {
@@ -10381,7 +10477,7 @@ fn chart_layout_linear(
     }
     let count = chart_count(comb, env)?;
     let ospec = spacing.map(|(_, e)| first_axis(e, env)).transpose()?;
-    let us = u_positions(ospec, count, metric, au, av, ch)?;
+    let us = axis_positions(ospec, count, ch.e_u, metric, au, is_periodic(ch.domain_u));
     Ok(us.into_iter().map(|u| (u, av, 0.0)).collect())
 }
 
@@ -10417,21 +10513,21 @@ fn chart_layout_ring_radial(
     let is_ring = head_name == "ring";
     let denom = count.max(1) as f64;
     let phis: Vec<f64> = (0..count.max(0)).map(|k| tau * (k as f64) / denom + start).collect();
-    let mut vs = vec![av];
-    vs.extend(phis.iter().map(|phi| av + (radius * libm::sin(*phi)) / ev));
-    if !ch.one_line(&vs) {
+    let mut us = vec![au];
+    us.extend(phis.iter().map(|phi| au + (radius * libm::cos(*phi)) / eu));
+    if !ch.one_line(&us) {
         return Err(crate::signatures::BENT_RING.into());
     }
-    let line = ch.line_at(av);
-    let at = |(phi, v): (&f64, &f64)| {
-        let across = radius * libm::cos(*phi);
-        let u = match &line {
-            None => au + across / eu,
-            Some(l) => l.u_at(l.length_at(au) + across),
+    let line = ch.line_at(au);
+    let at = |(phi, u): (&f64, &f64)| {
+        let up = radius * libm::sin(*phi);
+        let v = match &line {
+            None => av + up / ev,
+            Some(l) => l.v_at(l.length_at(av) + up),
         };
-        (u, *v, if is_ring { *phi } else { 0.0 })
+        (*u, v, if is_ring { *phi } else { 0.0 })
     };
-    Ok(phis.iter().zip(&vs[1..]).map(at).collect())
+    Ok(phis.iter().zip(&us[1..]).map(at).collect())
 }
 
 /// `_layout_overflow` (W-LAYOUT): a note when mounted frames land off the chart
@@ -11021,7 +11117,7 @@ fn parts_aabb(parts: &[PartNode], mats: &[Mat4]) -> Result<Option<Aabb>, String>
     for p in parts {
         let geo: Geo =
             crate::geo::decode(&pose_geo(mats, p.geo.clone())).map_err(|e| e.to_string())?;
-        bb = crate::geom::aabb_union(bb, crate::geom::geo_aabb(&geo));
+        bb = crate::geom::aabb_union(bb, crate::extent::place_box(&geo));
     }
     Ok(bb)
 }

@@ -25,9 +25,10 @@
 //!   coordinate source differs. Keying on the material alone collapses the two
 //!   silently.
 //!
-//! What this module REFUSES rather than approximates: a flush decal and a
-//! `tubular` selector. Each one makes the owning part report an
-//! error, so a consumer records "no answer" instead of a wrong one.
+//! What this module REFUSES rather than approximates: a relief target that
+//! the wire cannot narrow, and a provenance target that matches nothing on a
+//! mesh with unclaimed faces. Each one makes the owning part report an error,
+//! so a consumer records "no answer" instead of a wrong one.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -163,6 +164,46 @@ pub struct PartMaterials {
     pub body: Vec<Slot>,
     /// Set when this port refuses to claim a material vector for the part.
     pub error: Option<String>,
+}
+
+impl PartMaterials {
+    /// Take the decals off the part. The faces below them carry the material of the host again,
+    /// as if the marks had no finish, and each decal is a layer of its own, bottom first.
+    pub fn lift_decals(&mut self) -> Vec<crate::decal::layer::Layer> {
+        if self.slots.iter().all(|s| s.decal.is_empty()) {
+            return Vec::new();
+        }
+        let mut lifted = Vec::new();
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut new = Vec::with_capacity(self.slots.len());
+        // a decal with `alpha: 0` is no layer, and it does not split the material of the host
+        let bare = |s: &Slot| s.decal.is_empty() && s.clear.is_empty();
+        for s in self.slots.iter().filter(|s| bare(s)) {
+            slots.push(s.clone());
+        }
+        for (i, s) in self.slots.iter().enumerate() {
+            let host = Slot { decal: Vec::new(), clear: Vec::new(), ..s.clone() };
+            let at = slots.iter().position(|h| match bare(s) {
+                true => h.name == s.name,
+                false => Slot { name: s.name.clone(), ..h.clone() } == host,
+            });
+            new.push(at.unwrap_or_else(|| {
+                slots.push(host);
+                slots.len() - 1
+            }) as u32);
+            if !s.decal.is_empty() {
+                let of = self.tri_slot.iter().enumerate();
+                let tris: Vec<usize> = of.filter(|(_, k)| **k as usize == i).map(|(t, _)| t).collect();
+                if !tris.is_empty() {
+                    lifted.push((s.decal.clone(), tris));
+                }
+            }
+        }
+        self.tri_slot.iter_mut().for_each(|s| *s = new[*s as usize]);
+        self.slots = slots;
+        self.slot_uv.clear();
+        crate::decal::layer::layers(&lifted)
+    }
 }
 
 /// One part handed to [`apply_finishes`]: its export name, its symbolic Geo (the
@@ -946,14 +987,106 @@ fn resolve_in(
             Ok(narrow(hit))
         }
         // the record of a decal on a tube holds the mesh below its marks
-        "tubular" => sel.get("decal").and_then(|d| Decal::read(d, &Value::Null)).and_then(|d| d.triangles(mesh)).ok_or_else(
-            || "a finish on a `tubular` face is not built by this kernel: finish the whole \
-                          part, or make the tube its own part"
-                .into(),
-        ),
+        "tubular" => match sel.get("decal").and_then(|d| Decal::read(d, &Value::Null)) {
+            Some(d) => d.triangles(mesh).ok_or_else(|| "this decal on a tube names no triangles".into()),
+            None => Ok(tubular(mesh, sel)),
+        },
         // "whole"/unknown → the whole part, as the reference's final `return`.
         _ => Ok((0..mesh.tris.len()).collect()),
     }
+}
+
+/// `render.py::_polys_tubular`: the triangles of the wall of a body that an outline makes along a
+/// way, which are all that are not on its end caps. Where the region has `walls`, those of the named
+/// wall or side ([`near_wall`]). Else the distance from the `rail` tells the bore of a pipe from its
+/// outside.
+fn tubular(mesh: &Mesh, sel: &Value) -> Vec<usize> {
+    let list = |k: &str| sel.get(k).and_then(Value::as_array).into_iter().flatten();
+    let caps: Vec<_> = list("caps").map(|c| (as_vec3(c.get(0)), as_vec3(c.get(1)))).collect();
+    let wall = select::off_caps(mesh, &caps);
+    if list("walls").next().is_some() {
+        return near_wall(mesh, sel, &wall);
+    }
+    let rail: Vec<_> = list("rail").filter_map(vec3).collect();
+    if rail.len() < 2 || wall.is_empty() {
+        return wall;
+    }
+    let far = |&i: &usize| {
+        let p = select::tri_center(mesh, i);
+        let near = rail.windows(2).map(|s| {
+            let d = vsub(s[1], s[0]);
+            let t = (vdot(vsub(p, s[0]), d) / vdot(d, d).max(1e-300)).clamp(0.0, 1.0);
+            let off: [f64; 3] = std::array::from_fn(|c| p[c] - s[0][c] - t * d[c]);
+            vdot(off, off)
+        });
+        near.fold(f64::INFINITY, f64::min).sqrt()
+    };
+    let dist: Vec<f64> = wall.iter().map(far).collect();
+    let (lo, hi) = dist.iter().fold((f64::INFINITY, 0.0_f64), |(a, b), &d| (a.min(d), b.max(d)));
+    let inward = sel.get("facing").and_then(Value::as_str) == Some("inward");
+    // one cluster is a solid tube, which has no bore
+    if hi - lo < 0.12 * if hi == 0.0 { 1.0 } else { hi } {
+        return if inward { Vec::new() } else { wall };
+    }
+    let mid = (lo + hi) / 2.0;
+    wall.iter().zip(dist).filter(|(_, d)| (*d < mid) == inward).map(|(&i, _)| i).collect()
+}
+
+fn vsub(p: [f64; 3], q: [f64; 3]) -> [f64; 3] {
+    [p[0] - q[0], p[1] - q[1], p[2] - q[2]]
+}
+
+fn vdot(p: [f64; 3], q: [f64; 3]) -> f64 {
+    p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+}
+
+/// `render.py::_polys_near`: of the triangles `wall`, those whose middle is nearest to a facet of
+/// `walls[0]`, and with a `side`, to a facet in the columns of that side.
+fn near_wall(mesh: &Mesh, sel: &Value, wall: &[usize]) -> Vec<usize> {
+    type V = [f64; 3];
+    let list = |v: &Value, k: &str| v.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut facets: Vec<(Option<i64>, V, V, V)> = Vec::new();
+    let mut n = 0;
+    for (w, grid) in list(sel, "walls").iter().enumerate() {
+        let cols = grid.get("cols").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let at: Vec<V> = list(grid, "at").iter().filter_map(vec3).collect();
+        if w == 0 {
+            n = cols as i64;
+        }
+        for i in 0..(at.len() / (cols + 1)).saturating_sub(1) {
+            for k in 0..cols {
+                let j = i * (cols + 1) + k;
+                let [a, b, c, d] = [at[j], at[j + 1], at[j + cols + 2], at[j + cols + 1]];
+                let column = (w == 0).then_some(k as i64);
+                facets.push((column, a, vsub(b, a), vsub(c, a)));
+                facets.push((column, a, vsub(c, a), vsub(d, a)));
+            }
+        }
+    }
+    let ends: Vec<i64> = list(sel, "side").iter().filter_map(Value::as_i64).collect();
+    let side = match ends[..] {
+        [k0, k1] => k0..k1,
+        _ => 0..n,
+    };
+    let here = |i: &usize| {
+        let mid = select::tri_center(mesh, *i);
+        let mut best = (f64::INFINITY, None);
+        for &(k, o, e, f) in &facets {
+            let q = vsub(mid, o);
+            let (ee, ef, ff) = (vdot(e, e), vdot(e, f), vdot(f, f));
+            let (qe, qf) = (vdot(q, e), vdot(q, f));
+            let den = (ee * ff - ef * ef).max(1e-300);
+            let u = ((ff * qe - ef * qf) / den).clamp(0.0, 1.0);
+            let v = ((ee * qf - ef * qe) / den).clamp(0.0, 1.0 - u);
+            let off: V = std::array::from_fn(|c| q[c] - e[c] * u - f[c] * v);
+            let far = vdot(off, off);
+            if far < best.0 {
+                best = (far, k);
+            }
+        }
+        best.1.is_some_and(|k| [k, k - n, k + n].iter().any(|k| side.contains(k)))
+    };
+    wall.iter().copied().filter(here).collect()
 }
 
 /// `render.py::_polys_lateral` — the CURVED native face of a primitive.

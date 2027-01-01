@@ -10,11 +10,10 @@
 //! 2. Every resource has a KEY, a digest of its content. The caller names the keys
 //!    that it already shows, and the snapshot sends the bytes of the others only.
 //!
-//! `marks` of a material says that its `baseColorTexture` holds the decals ALONE, as
-//! [`aitna_core::decal::Sheet::png`] writes them, and that `baseColorFactor` is the colour of the
-//! host below them. The GLB has one raster of the two together. So the colour of the host is a
-//! number here, and a slider can write it ([`super::link`]). The other channels that a decal
-//! covers are the rasters of the GLB, with the host in them. A host with a texture takes the raster of the GLB.
+//! `marks` of a material is the record of its decals ([`super::masks`]): the masks and the
+//! numbers of their materials. The rest of the record is the host alone, which can be a number, a
+//! shader or a raster. The GLB has one raster of the two together. So a slider can write the
+//! numbers of the host and those of the decals ([`super::link`]).
 //!
 //! `inside` of a part says what fills it, for the cut face of the x-ray view: a list of
 //! `{ start, count, material }`, where a run of the index buffer has one filling. It has no
@@ -31,7 +30,7 @@ use super::pack::{is_textured, pack_part, triangles_by_slot, PackSpec, PackedPar
 use super::*;
 
 /// The version of the manifest. `ide/shared/three-target.js` refuses another one.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// The most UV sets of one part: `uv` to `uv3` of a Three.js material.
 const MAX_UV_SETS: usize = 4;
@@ -318,6 +317,8 @@ pub(super) fn shaders_of<'s>(
 ) -> HashMap<String, ShaderSlot> {
     let mut shaders = HashMap::new();
     for slot in slots {
+        let below = masks::split(slot).then(|| masks::host(slot));
+        let slot = below.as_ref().unwrap_or(slot);
         let mut trial = MetricSets {
             tiles: sets.tiles.clone(),
             ..MetricSets::default()
@@ -338,8 +339,8 @@ pub(super) fn shaders_of<'s>(
 struct Materials {
     /// The record and, for a shader slot, its shader.
     by_name: HashMap<String, (serde_json::Value, Option<ShaderSlot>)>,
-    /// The materials whose raster holds the decals alone.
-    marks: HashSet<String>,
+    /// The record of the decals that are masks.
+    marks: HashMap<String, serde_json::Value>,
     bank: TexBank,
     images: Vec<u8>,
     views: Vec<serde_json::Value>,
@@ -347,12 +348,6 @@ struct Materials {
     solid: HashMap<String, SolidBake>,
     /// The slots that this snapshot shows with no raster.
     bare: usize,
-}
-
-/// Do the decals of `slot` lie on a plain colour? Its picture then needs no new raster when
-/// the colour changes.
-pub(super) fn on_a_number(slot: &aitna_core::finish::Slot) -> bool {
-    !slot.decal.is_empty() && slot.tex.is_empty() && slot.flow.is_none()
 }
 
 fn materials_of(
@@ -385,7 +380,7 @@ fn materials_of(
     let solid = if rasters == Rasters::None {
         HashMap::new()
     } else {
-        let mut plan = solid_plan(parts, base_dir, &size.into(), Default::default());
+        let mut plan = solid_plan(parts, base_dir, &size.into(), Default::default(), true);
         plan.pending.retain(|name, _| !shaders.contains_key(name));
         plan.bake_all();
         plan.out
@@ -393,11 +388,8 @@ fn materials_of(
     let unit = uv_units(parts);
     let mut out = Materials {
         by_name: HashMap::new(),
-        marks: HashSet::new(),
-        bank: TexBank {
-            marks_alone: true,
-            ..TexBank::default()
-        },
+        marks: HashMap::new(),
+        bank: TexBank::default(),
         images: Vec::new(),
         views: Vec::new(),
         sets,
@@ -406,17 +398,27 @@ fn materials_of(
     };
     for (i, slot) in slots.into_iter().enumerate() {
         let shader = shaders.remove(&slot.name);
+        let whole = slot;
         let mut slot = slot.clone();
+        let mut masks = masks::split(&slot);
+        if masks {
+            slot.decal.clear();
+        }
         if shader.is_some() {
             slot.tex.clear();
+            if rasters == Rasters::None && masks {
+                (masks, out.bare) = (false, out.bare + 1);
+            }
         } else if i >= shown {
             // no face shows this one, so it gets no raster
             slot.tex.clear();
             slot.flow = None;
             slot.decal.clear();
+            masks = false;
         } else if rasters == Rasters::None {
             out.bare +=
-                usize::from(!slot.tex.is_empty() || slot.flow.is_some() || !slot.decal.is_empty());
+                usize::from(!slot.tex.is_empty() || slot.flow.is_some() || !whole.decal.is_empty());
+            masks = false;
             slot.tex.clear();
             slot.flow = None;
             slot.decal.clear();
@@ -426,9 +428,6 @@ fn materials_of(
                 slot.name.clone()
             })
         });
-        if on_a_number(&slot) {
-            out.marks.insert(slot.name.clone());
-        }
         let mut mat = gltf_material(
             &slot,
             &mut out.bank,
@@ -441,6 +440,16 @@ fn materials_of(
             out.solid.get(&slot.name),
             unit.get(&slot.name).copied().unwrap_or(1.0),
         );
+        if masks {
+            let mut rec = masks::record(whole, base_dir, size, &mut out.sets, &mut |img| {
+                (out.bank).add_decal(img.png(), &mut out.images, &mut out.views)
+            });
+            // the host has no texture here, so the bumps are the normal map of the slot
+            if let Some(bumps) = rec.as_object_mut().and_then(|r| r.remove("bumps")) {
+                mat["normalTexture"] = bumps;
+            }
+            out.marks.insert(slot.name.clone(), rec);
+        }
         // `extras` is the record for a reader of the file; the viewport reads none
         if let Some(m) = mat.as_object_mut() {
             m.remove("extras");
@@ -496,8 +505,8 @@ pub(super) fn build_three_scene(
     for name in names {
         let (mat, shader) = &mats.by_name[name];
         let mut rec = serde_json::json!({ "pbr": mat });
-        if mats.marks.contains(name) {
-            rec["marks"] = true.into();
+        if let Some(m) = mats.marks.get(name) {
+            rec["marks"] = m.clone();
         }
         if let Some(s) = shader {
             rec["shader"] = serde_json::json!({
@@ -575,13 +584,15 @@ pub(super) fn build_three_scene(
                 tiles: &mats.sets.tiles[..if textured { k_max } else { 0 }],
                 normal_set: &normal_set,
                 solid: &mats.solid,
+                masks: true,
                 shape: None,
                 first: None,
                 morph: None,
             },
         );
         triplanar.append(&mut packed.triplanar);
-        let geometry = geometry_record(&packed, mesh, &by_slot, &inputs, &mut out);
+        let marks = pm.and_then(|pm| mark_uv(pm, &by_slot));
+        let geometry = geometry_record(&packed, mesh, &by_slot, &inputs, marks, &mut out);
         let names: Vec<serde_json::Value> = (0..by_slot.len())
             .map(|si| match (pm, by_slot[si].is_empty()) {
                 (Some(pm), false) => serde_json::json!(pm.slots[si].name),
@@ -712,6 +723,29 @@ fn closes(mesh: &Mesh) -> bool {
     sum == 0 && volume > 1e-8 * size.powi(3)
 }
 
+/// The raster coordinate of the decals of a part, one for each triangle corner, when a host needs
+/// its own `uv`. A face with no such decal has a place outside each raster.
+fn mark_uv(
+    pm: &aitna_core::finish::PartMaterials,
+    by_slot: &[Vec<usize>],
+) -> Option<Vec<[f32; 2]>> {
+    let own = |si: usize| {
+        let slot = &pm.slots[si];
+        let split = masks::split(slot) && masks::uv_of(slot) == masks::ATTRIBUTE;
+        pm.slot_uv.get(&si).filter(|_| split)
+    };
+    (0..by_slot.len()).find(|si| own(*si).is_some() && !by_slot[*si].is_empty())?;
+    let mut out = Vec::new();
+    for (si, tris) in by_slot.iter().enumerate() {
+        let uv = own(si);
+        for i in tris.iter().flat_map(|t| 3 * t..3 * t + 3) {
+            // V runs down the image
+            out.push(uv.map_or([-1.0; 2], |uv| [uv[i][0] as f32, (1.0 - uv[i][1]) as f32]));
+        }
+    }
+    Some(out)
+}
+
 /// The buffers of one part: the key of their content, the layout, and the offsets
 /// when the caller does not have them.
 fn geometry_record(
@@ -719,6 +753,7 @@ fn geometry_record(
     mesh: &Mesh,
     by_slot: &[Vec<usize>],
     inputs: &BTreeSet<&str>,
+    marks: Option<Vec<[f32; 2]>>,
     out: &mut Payload,
 ) -> serde_json::Value {
     let mut attrs: Vec<(String, usize, Vec<u8>)> = Vec::new();
@@ -741,6 +776,9 @@ fn geometry_record(
             })
             .collect();
         attrs.push(("tangent".into(), 4, floats(&t)));
+    }
+    if let Some(uv) = marks {
+        attrs.push((masks::ATTRIBUTE.into(), 2, floats(&uv)));
     }
     // The coordinates of the SOLID reading, one for each triangle corner. Both are
     // affine in the position, so the rasterizer interpolates them with no error.
@@ -870,6 +908,7 @@ mod tests {
             first: None,
             normals: vec![[[0.0, -1.0, 0.0]; 3]],
             mats: None,
+            marks: Vec::new(),
             error: None,
         }
     }

@@ -1,8 +1,8 @@
 {
-  "baked": "f44bcc3890877b5e:5389cc472722f8dff87c7190b9a32a98ba3eff554aae7f9e670ded0080657c6d",
+  "baked": "c00347d1269451f2:5389cc472722f8dff87c7190b9a32a98ba3eff554aae7f9e670ded0080657c6d",
   "in": [
     "assets"
   ],
-  "input_hash": "f44bcc3890877b5e:5389cc472722f8dff87c7190b9a32a98ba3eff554aae7f9e670ded0080657c6d",
+  "input_hash": "c00347d1269451f2:5389cc472722f8dff87c7190b9a32a98ba3eff554aae7f9e670ded0080657c6d",
   "rel": "aitna/eval/programs/mount_on_elbow_probe.aitna"
 }

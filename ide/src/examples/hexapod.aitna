@@ -311,25 +311,27 @@ leg = shape {
   let ankle_y: Scalar = -tibia_length
 
   # ======================= hip bracket and coxa ==========================
-  # Each link is one steel frame that the joint moves. The rest of the link is drawn
-  # in the same axes and sits on the middle of the top of the frame (`*_seat`).
+  # Each link is one steel frame that the joint moves (`*_steel`). The rest of the link is
+  # drawn in the same axes. It sits on the middle of the top of the frame, `by:` that same
+  # place on the drawing (`top_of`), so each piece stays where it is drawn.
+  fn top_of(drawn: Group): Frame = frame(origin: (planar(normal: (0, 0, 1)) on drawn) @ center, normal: (0, 0, -1), up: (0, -1, 0))
   let shelf: Scalar = -lift_z - foot_rise  # the seat of the lifting ram
   part bracket = group([
     upright(plate(polygon([(-0.13, -0.17), (-0.075, shelf - 0.074), (0, shelf - 0.074), (0, shelf - 0.051), (-0.060, shelf - 0.051), (-0.088, -0.15), (-0.088, 0.082), (0, 0.082), (0, 0.105), (-0.13, 0.105)]), 0, 0.066)),
     slab((0, -0.1235, -0.03), (0.15, 0.013, 0.26)),
     post(0.040, 0.0825, 0.1045), post(0.040, shelf - 0.0735, shelf - 0.0515), post(0.017, shelf - 0.082, 0.118),
     hose(0.011, polyline([(0, -0.110, 0.06), (0, -0.100, 0.115), (0, -0.075, 0.148), (0, -0.040, 0.158), (0, -0.010, 0.145), (0, 0, 0.112)]))])
-  let coxa_seat: Vec = (0, (coxa_out + 0.014 - 0.036) / 2, 0.076)
-  part coxa_frame = group([
+  let coxa_steel: Group = group([
     ngon(16, 0.036 * soft) ∖ ngon(16, 0.020 * soft) |> extrude(0.120 - shelf) |> move((0, 0, shelf - 0.044)),
     upright(pin(coxa_out, 0, 0.014, 0.104))])
+  part coxa_frame = coxa_steel
   joint yaw = hinge coxa_frame to:(axis(segment((0, 0, -0.3), (0, 0, 0.1)))) -> a = yaw_now
   anchor on_coxa = (planar(normal: (0, 0, 1)) on coxa_frame) @ center
   let ear: Surface = polygon([(0.0, -0.10), (0.09, -0.10), (coxa_out + 0.02, -0.040), (coxa_out + 0.038, -0.014), (coxa_out + 0.038, 0.016), (coxa_out + 0.016, 0.038), (coxa_out - 0.02, 0.038), (0.05, 0.070), (0.0, 0.070)])
   part casting = group([upright(group([
     plate(ear, 0.0425, 0.013), plate(ear, -0.0425, 0.013),
-    plate(polygon([(0.03, shelf - 0.040), (0.21, shelf - 0.040), (0.285, shelf - 0.018), (0.285, shelf - 0.0125), (0.15, shelf - 0.0125), (0.070, -0.10), (0.03, -0.10)]), 0, 0.052) |> bevel(0.00275)]))]) |> move(-1 * coxa_seat)
-  attach casting to:on_coxa
+    plate(polygon([(0.03, shelf - 0.040), (0.21, shelf - 0.040), (0.285, shelf - 0.018), (0.285, shelf - 0.0125), (0.15, shelf - 0.0125), (0.070, -0.10), (0.03, -0.10)]), 0, 0.052) |> bevel(0.00275)]))])
+  attach casting to:on_coxa by:(top_of(coxa_steel))
   # the seat of the lifting ram, bolted to the end of the casting
   part saddle = slab((0, 0, -0.006), (0.096, 0.13, 0.012))
   attach saddle to:((planar(normal: (0, 0, -1)) on casting) @ center) by:(frame(origin: (0, 0.1425 - lift_y, -0.040), normal: (0, 0, 1), up: (0, 1, 0)))
@@ -340,17 +342,15 @@ leg = shape {
 
   # ======================= femur, drawn level ==========================
   let deck_z: Scalar = fold_z - foot_rise  # the seat of the folding ram
-  let femur_seat: Vec = (0, coxa_out + femur_length / 2, deck_z)
-  fn on_girder(drawn: Shape): Shape = drawn |> move(-1 * femur_seat)
   fn out_x(f: Scalar): Scalar = coxa_out + 0.032 + f * (femur_length - 0.106)
   let ram_lug: Surface = polygon([(-0.045, 0.055), (0.045, 0.055), (0.018, -0.012), (0.008, -0.018), (-0.008, -0.018), (-0.018, -0.012)]) |> move((coxa_out + lug_y, -lug_z, 0))
   let knee_ear: Surface = polygon([(-0.13, -0.034), (0.018, -0.032), (0.036, -0.014), (0.036, 0.014), (0.018, 0.032), (-0.13, 0.034)]) |> move((knee_x, 0, 0))
-  part femur_frame = group([upright(group([
+  let femur_steel: Group = group([upright(group([
     plate(polygon([(out_x(0), -0.032), (out_x(0.33), -0.045), (out_x(0.67), -0.040), (out_x(1), -0.028), (out_x(1), 0.018), (out_x(0.67), 0.040), (out_x(0.33), 0.045), (out_x(0), 0.032)]), 0, 0.05),
-    plate(polygon([(-0.065, -0.012), (0.065, -0.012), (0.065, 0), (-0.065, 0)]) |> move((coxa_out + fold_y + 0.01, deck_z, 0)), 0, 0.088),
     knuckle(coxa_out, 0, 0.016, 0.036, 0.066),
     plate(knee_ear, 0.037, 0.012), plate(knee_ear, -0.037, 0.012), plate(ram_lug, 0.023, 0.010), plate(ram_lug, -0.023, 0.010),
     pin(coxa_out + lug_y, -lug_z, 0.0078, 0.064), pin(knee_x, 0, 0.014, 0.098)]))])
+  part femur_frame = femur_steel
   joint lift = hinge femur_frame on yaw to:(axis(segment((-0.05, coxa_out, 0), (0.05, coxa_out, 0)))) -> a = femur_now
   anchor on_femur = (planar(normal: (0, 0, 1)) on femur_frame) @ center
   # Two armour plates, one on each side of the girder. A second plate of bare steel,
@@ -361,10 +361,16 @@ leg = shape {
     (along_x(1) - inset, 0.024 - inset), (along_x(0.93), 0.040 - inset), (along_x(0.5), 0.052 - inset), (along_x(0), 0.034 - inset)]), across, 0.016 - 1.5 * inset) |> bevel(chamfer)
   let edge_right: Solid = femur_plate(0.0375, 0.001, 0.001)
   let edge_left: Solid = femur_plate(-0.0375, 0.001, 0.001)
-  part femur_armour = on_girder(upright(femur_plate(0.0375, 0, 0.0055) ∪ edge_right ∪ femur_plate(-0.0375, 0, 0.0055) ∪ edge_left))
-  attach femur_armour to:on_femur
+  part femur_armour = upright(femur_plate(0.0375, 0, 0.0055) ∪ edge_right ∪ femur_plate(-0.0375, 0, 0.0055) ∪ edge_left)
+  attach femur_armour to:on_femur by:(top_of(femur_steel))
+  # the deck of the folding ram, a plate of its own, so the ram has its seat on it
+  let deck_back: Scalar = 0.055
+  let deck_front: Scalar = 0.075
+  part deck = slab((0, coxa_out + fold_y + (deck_front - deck_back) / 2, deck_z - 0.006), (0.088, deck_back + deck_front, 0.012))
+  attach deck to:on_femur by:(top_of(femur_steel))
   finish femur_frame with: graphite
   finish femur_armour with: coat
+  finish deck with: graphite
   finish (faces from edge_right) with: bare_steel
   finish (faces from edge_left) with: bare_steel
 
@@ -375,19 +381,19 @@ leg = shape {
   let crank_tip: Scalar = crank_y + 0.018
   fn down_y(f: Scalar): Scalar = -0.026 - f * (tibia_length - 0.05)
   let crank_ear: Surface = at_knee(polygon([(-0.034, 0.004), (0.016, 0.030), (crank_x + 0.017, crank_y + 0.012), (crank_x + 0.008, crank_tip), (crank_x - 0.008, crank_tip), (crank_x - 0.017, crank_y + 0.004)]))
-  part tibia_frame = group([upright(group([
+  let tibia_steel: Group = group([upright(group([
     knuckle(knee_x, 0, 0.016, 0.034, 0.056), knuckle(knee_x, ankle_y, 0.0115, 0.026, 0.034),
     plate(at_knee(polygon([(-0.026, down_y(0)), (-0.033, down_y(0.33)), (-0.027, down_y(0.67)), (-0.017, down_y(1)), (0.017, down_y(1)), (0.027, down_y(0.67)), (0.033, down_y(0.33)), (0.026, down_y(0))])), 0, 0.034),
     plate(crank_ear, 0.0205, 0.010), plate(crank_ear, -0.0205, 0.010),
     pin(knee_x + crank_x, crank_y, 0.0078, 0.060)]))])
+  part tibia_frame = tibia_steel
   joint fold = hinge tibia_frame on lift to:(axis(segment((-0.05, knee_x, 0), (0.05, knee_x, 0)))) -> a = knee_now - pi / 2
   anchor on_tibia = (planar(normal: (0, 0, 1)) on tibia_frame) @ center
-  let tibia_seat: Vec = (0, knee_x + (0.034 + crank_x - 0.017) / 2, crank_tip)
   # the shin guard: a smooth shell over the outer face of the leg
   fn guard(f: Scalar, y: Scalar, w: Scalar, d: Scalar): Surface = polygon([
-    (-w, -0.4 * d), (w, -0.4 * d), (w, 0.35 * d), (0.5 * w, 0.8 * d), (-0.5 * w, 0.8 * d), (-w, 0.35 * d)]) |> move((0, knee_x + y, down_y(f)) - tibia_seat)
+    (-w, -0.4 * d), (w, -0.4 * d), (w, 0.35 * d), (0.5 * w, 0.8 * d), (-0.5 * w, 0.8 * d), (-w, 0.35 * d)]) |> move((0, knee_x + y, down_y(f)))
   part shin_armour = loft([guard(0.10, 0.026, 0.030, 0.030), guard(0.35, 0.046, 0.042, 0.048), guard(0.60, 0.040, 0.037, 0.042), guard(0.85, 0.022, 0.026, 0.028)])
-  attach shin_armour to:on_tibia
+  attach shin_armour to:on_tibia by:(top_of(tibia_steel))
   finish tibia_frame with: graphite
   finish shin_armour with: coat
 
@@ -414,10 +420,10 @@ leg = shape {
   # ======================= the hose ==========================
   # A rig has rigid parts only. So a hose rides ONE link, and both of its ends are on
   # a pin axis, where a real machine has a rotary union.
-  part femur_hose = on_girder(group([
+  part femur_hose = group([
     hose(0.009, polyline([(0.062, coxa_out, 0), (0.070, coxa_out + 0.022, 0.018), (0.064, coxa_out + 0.070, 0.034), (0.0525, coxa_out + 0.25 * femur_length, 0.016), (0.0525, coxa_out + 0.75 * femur_length, 0.008), (0.056, knee_x - 0.090, 0.022), (0.066, knee_x - 0.030, 0.028), (0.062, knee_x, 0)])),
-    slab((0.056, knee_x, 0), (0.012, 0.024, 0.024)), slab((0.063, coxa_out, 0), (0.014, 0.022, 0.022))]))
-  attach femur_hose to:on_femur
+    slab((0.056, knee_x, 0), (0.012, 0.024, 0.024)), slab((0.063, coxa_out, 0), (0.014, 0.022, 0.022))])
+  attach femur_hose to:on_femur by:(top_of(femur_steel))
   finish femur_hose with: rubber
 
   # ======================= the rams ==========================
@@ -426,7 +432,7 @@ leg = shape {
   part lift_ram = pr_strut(reach: lift_reach(femur_now), rod_radius: 0.015, stroke_length: lift_stroke, eye_bore: 0.009, wall: 0.0035)
   attach lift_ram to:lift_foot.pad by:lift_ram.foot
   part fold_foot = ch_clevis(bend: fold_tilt(knee_now), pin_radius: 0.012, tongue_width: 0.03, arm_length: link, arm_thickness: 0.03, stock: 0.01)
-  attach fold_foot to:((planar(normal: (0, 0, 1)) on femur_frame) @ (0.5, (fold_y + 0.036) / (femur_length + 0.072))) by:fold_foot.foot
+  attach fold_foot to:((planar(normal: (0, 0, 1)) on deck) @ (0.5, deck_back / (deck_back + deck_front))) by:fold_foot.foot
   part fold_ram = pr_strut(reach: fold_reach(knee_now), rod_radius: 0.013, stroke_length: fold_stroke, eye_bore: 0.009, wall: 0.0035)
   attach fold_ram to:fold_foot.pad by:fold_ram.foot
   finish lift_foot.bracket with: gunmetal

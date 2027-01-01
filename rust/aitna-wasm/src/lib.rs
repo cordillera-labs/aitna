@@ -16,9 +16,9 @@ mod realize;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use realize::{
-    pieces_glb_native, realize_glb_native, Details, MergeLevel, MergedGlb,
+    pieces_glb_native, realize_glb_decals, realize_glb_native, Details, MergeLevel, MergedGlb,
 };
-pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, RealizeOut};
+pub use realize::{realize_glb, realize_glb_with_overlays, BuildSession, Decals, RealizeOut};
 
 use std::collections::HashMap;
 use std::path::Path;

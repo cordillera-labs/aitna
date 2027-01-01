@@ -7,13 +7,6 @@
         "top"
       ],
       "suppressed": false
-    },
-    {
-      "code": "W-GRAIN-ACROSS",
-      "parts": [
-        "top"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

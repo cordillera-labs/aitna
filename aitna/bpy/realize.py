@@ -1872,6 +1872,8 @@ def _tex_by_face(obj, maps, of_tool):
     me = obj.data
     at = [d.value for d in me.attributes[_MAP_ATTR].data]
     me.attributes.remove(me.attributes[_MAP_ATTR])
+    if not at:                       # the boolean left nothing
+        return
     turned = me.attributes.get(TURNED_ATTR)
     for i, source in _wall_maps(me, at, maps, of_tool).items():
         if turned is not None:

@@ -109,6 +109,7 @@ pub mod mass;
 pub mod mesh;
 pub mod pieces;
 pub mod mat4;
+pub mod net;
 /// Where the parts of a model are: `aitna measure`.
 pub mod measure;
 pub mod modules;

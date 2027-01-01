@@ -8,6 +8,21 @@ must agree bug-for-bug.
 
 ---
 
+## Two polygons with one chord read as an open mesh (2027-01-01)
+
+`sticker_marks::globe` was open in some bakes of one source and closed in others. The mesh of Blender was closed each time.
+Blender triangulates each polygon alone. Two polygons that meet along a nearly straight row of vertices `a m b` can both
+take the chord `a b`, and four triangles then hold it. The corners of a polygon decide if it takes the chord, and the EXACT
+solver changes their order from run to run.
+
+So `mesh_equiv.mesh_metrics` reads the topology of the reference from its POLYGONS, not from their triangles. Of 32 fresh bakes
+each is then closed, and the pins of `globe`, `pipe` and the `coat` of `strike_craft` are gone. A mesh that is "open" here with four triangles on an edge, and with
+no edge of the polygon mesh that has one face or three, has this cause.
+
+The rows of near vertices come from `arrange.py`: it divides the WHOLE mark at the x of each vertex, so two vertices that
+almost agree in x give strips of 1 micrometre in each cell. A trial that ends a cell only at its own corners gave 237 points
+in place of 509 for the raised solid of `globe` (TECH_DEBT). It did not cure the count by itself.
+
 ## A rule that samples the params must not compile the whole model each time (2026-12-30)
 
 `W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of
@@ -102,6 +117,19 @@ the shared part, and it can be odd beside it. `rest_depth` climbs from each such
 
 - **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
 - **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
+
+## A place on a body reads its exact box, so a size typed by hand in `@ (u, v)` goes wrong (2027-01-01)
+
+The box that `@ center`, `@ (u, v)` and a face read is the proven box of the shape (`extent::place_box`). Before, a prism
+of 16 sides gave the box of its circle. `hexapod.aitna` had the radius of that circle typed in the seat of a ram,
+`(fold_y + 0.036) / (femur_length + 0.072)`, so the ram left its pin by 0.5 mm. No lint saw it. Only
+`hexapod::the_default_walks` did, and that test runs in the daily run alone.
+
+- **A seat must not repeat a size of its host.** Draw the host as a `let`, and attach `by:` the same place on that drawing:
+  the offsets cancel. `hexapod.aitna` shows it (`top_of`).
+- **The normal of the `by:` frame points INTO the host.** `frame(origin: PLACE, normal: (0, 0, -1), up: (0, -1, 0))` keeps a piece
+  where it is drawn on a top face. With `PLACE` alone the piece stands on its head, and no diagnostic says so.
+- **A mount on a `let` piece does not ride the part that holds the piece.** Make the piece a part of its own.
 
 ## Values & Types
 
@@ -954,6 +982,14 @@ variant, add its `_geo_aabb` arm in the same change.
 edge the operation makes a fill, so a small solid near the corner was inside the fill, and `bounds` kept its uncut box with no error. The
 fill is inside the hull of the body, and no point of it is farther from the walls than the width. `side` now takes the width off, except
 where `no_fill` shows that one convex solid alone is near. The extent of the rounded body itself was correct, because of the hull.
+
+### A whole circle leaves its seam two times (2027-01-01)
+
+`columns.rs` asks for the directions in which the borders leave a point, and probes the sectors between them. A circle is ONE piece, and it
+starts and ends at its seam. The search for the nearest parameter gave one of the two ends, so the seam had one direction and one sector, and
+the probe was on the tangent, outside. For a cut along Z each candidate is a seam, so the whole slab was lost, and `bounds` called a shape
+with a true inside empty. Random solids on PARALLEL axes did not find it, because their circles cross and a crossing is no seam. Solids on
+ONE axis do. When a test draws random places, give it the special places too.
 
 ### The farthest point of an arc: each turn between its two angles counts (2027-01-01)
 
@@ -6146,7 +6182,7 @@ met three traps. Each one was a kernel divergence or a lost diagnostic.
   the exact centroid of `about: center`. `Env._geo_centroid` also feeds
   `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
   made the Python chart exact and the kernels diverged. The exact bounds are a
-  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  SEPARATE function (`_geo_aabb_x`, `_centre`; `geom::geo_aabb_x`),
   called only from the consumers of the first scope.
 - **A post-walk check in `sem.rs` must point at its statement.** The Rust
   `check_where_rest` called `self.err`, which takes the current span. That
@@ -8244,3 +8280,12 @@ Three more facts came from 600 random reliefs on cones and spheres, which all bu
   owner −1. That was correct for the strips of a wall, which are parallel.
 - **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
   of its length alone puts a mark on the other side of the ball at the distance 0.
+
+## Two meshes with equal corners are not equal after an import (2026-12-31)
+
+A decal as a mesh of its own can take the exact corners of its host, and three.js then shows it with no fault. Godot 4.4.1 rounds the
+positions of each mesh to 16 bits in the box of THAT mesh, so equal corners move by different amounts, and the host hid 9 % to 59 % of the
+mark. A mesh in front of another one needs a distance that also covers `size / 65535` (`marks::clearance`).
+
+A second trap: a small mark in the `layers` file looks paler from far away than in the baked file. The marks have mipmaps, and the baked
+atlas has none, so it drops texels in place of a mean. Close to the camera the two are equal.

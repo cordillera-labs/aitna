@@ -6,15 +6,18 @@
 
 use std::collections::HashMap;
 
+use aitna_measure::bounds::bounds_of_points;
+use aitna_measure::norm::dist3;
+use aitna_measure::triangles::{nearest, Triangle};
 use serde_json::{json, Map, Value};
 
 use crate::anim::joints_of;
 use crate::ir::{AssetIR, JointNode, PartNode};
 use crate::mat4::{DirLaw, Mat4};
+use crate::mesh::Mesh;
 use crate::rigmath::JointKind;
 
-/// The least and the greatest corner of a box.
-pub type Bounds = ([f64; 3], [f64; 3]);
+pub use aitna_measure::bounds::Bounds;
 
 /// One part of the model.
 #[derive(Clone, Debug)]
@@ -37,10 +40,22 @@ pub struct Landed {
     pub normal: [f64; 3],
 }
 
+/// The place where two parts are nearest.
+#[derive(Clone, Debug)]
+pub struct Between {
+    pub from: String,
+    pub to: String,
+    /// The nearest points, the first on `from`.
+    pub at: ([f64; 3], [f64; 3]),
+    /// How deep the two are in each other, when they share volume.
+    pub depth: Option<f64>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Measurement {
     pub parts: Vec<Row>,
     pub seats: Vec<Landed>,
+    pub between: Option<Between>,
 }
 
 /// Split `values` into the params of the shape (`declared`) and the rest, which can only be
@@ -112,9 +127,9 @@ fn selects(name: &str, id: &str) -> bool {
     id == name || id.strip_prefix(&name).is_some_and(|rest| rest.starts_with("__"))
 }
 
-/// Measure the parts that `only` names, or all of them, with the joints at `dofs`.
-pub fn measure(ir: &AssetIR, dofs: &HashMap<String, f64>, only: &[&str]) -> Result<Measurement, String> {
-    for name in only {
+/// An error with the list of the parts for a name that selects none.
+fn known(ir: &AssetIR, names: &[&str]) -> Result<(), String> {
+    for name in names {
         if !ir.parts.iter().any(|p| selects(name, &p.id)) {
             let ids: Vec<String> = ir.parts.iter().map(|p| authored(&p.id)).collect();
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
@@ -122,6 +137,12 @@ pub fn measure(ir: &AssetIR, dofs: &HashMap<String, f64>, only: &[&str]) -> Resu
             return Err(format!("no part has the name `{name}`{near}\nthe parts are {}", ids.join(", ")));
         }
     }
+    Ok(())
+}
+
+/// Measure the parts that `only` names, or all of them, with the joints at `dofs`.
+pub fn measure(ir: &AssetIR, dofs: &HashMap<String, f64>, only: &[&str]) -> Result<Measurement, String> {
+    known(ir, only)?;
     let wanted = |id: &str| only.is_empty() || only.iter().any(|n| selects(n, id));
     let worlds = worlds(ir, dofs);
     let row = |p: &PartNode| Row {
@@ -140,6 +161,7 @@ pub fn measure(ir: &AssetIR, dofs: &HashMap<String, f64>, only: &[&str]) -> Resu
     Ok(Measurement {
         parts: ir.parts.iter().filter(|p| wanted(&p.id)).map(row).collect(),
         seats,
+        between: None,
     })
 }
 
@@ -177,7 +199,7 @@ fn unit(v: [f64; 3]) -> [f64; 3] {
     if n > 0.0 { v.map(|x| x / n + 0.0) } else { v }
 }
 
-fn bounds(p: &PartNode, world: Option<&Mat4>) -> Result<Bounds, String> {
+fn mesh_of(p: &PartNode, world: Option<&Mat4>) -> Result<Mesh, String> {
     let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::realize::realize_part(&p.geo, &p.curves)));
     let mut mesh = match built {
         Ok(Ok(Some(m))) if !m.pos.is_empty() => m,
@@ -188,9 +210,43 @@ fn bounds(p: &PartNode, world: Option<&Mat4>) -> Result<Bounds, String> {
     if let Some(w) = world {
         mesh.transform(w);
     }
-    let least = |k: usize| mesh.pos.iter().map(|q| q[k]).fold(f64::INFINITY, f64::min) + 0.0;
-    let most = |k: usize| mesh.pos.iter().map(|q| q[k]).fold(f64::NEG_INFINITY, f64::max) + 0.0;
-    Ok(([0, 1, 2].map(least), [0, 1, 2].map(most)))
+    Ok(mesh)
+}
+
+fn bounds(p: &PartNode, world: Option<&Mat4>) -> Result<Bounds, String> {
+    let (lo, hi) = bounds_of_points(&mesh_of(p, world)?.pos).ok_or("no mesh")?;
+    // `+ 0.0` takes the sign from a zero
+    Ok((lo.map(|x| x + 0.0), hi.map(|x| x + 0.0)))
+}
+
+/// The nearest points of the parts that `from` names and those that `to` names.
+pub fn between(ir: &AssetIR, dofs: &HashMap<String, f64>, from: &str, to: &str) -> Result<Between, String> {
+    known(ir, &[from, to])?;
+    let worlds = worlds(ir, dofs);
+    let side = |name: &str| -> Result<Vec<Mesh>, String> {
+        let mut out = Vec::new();
+        for p in ir.parts.iter().filter(|p| selects(name, &p.id)) {
+            match mesh_of(p, worlds.get(&p.id)) {
+                Ok(m) => out.push(m),
+                Err(why) if why == "no mesh" => {}
+                Err(why) => return Err(format!("`{}` has no mesh: {why}", authored(&p.id))),
+            }
+        }
+        if out.is_empty() {
+            return Err(format!("`{name}` has no mesh, so it has no distance to a part"));
+        }
+        Ok(out)
+    };
+    if let Some(p) = ir.parts.iter().find(|p| selects(from, &p.id) && selects(to, &p.id)) {
+        return Err(format!("`--from {from}` and `--to {to}` both name the part `{}`", authored(&p.id)));
+    }
+    let (a, b) = (side(from)?, side(to)?);
+    let depth = a.iter().flat_map(|a| b.iter().filter_map(move |b| crate::review::depth_shared(a, b))).reduce(f64::max);
+    let surface = |all: &[Mesh]| -> Vec<Triangle> {
+        all.iter().flat_map(|m| m.tris.iter().map(|t| t.map(|i| m.pos[i as usize]))).collect()
+    };
+    let at = nearest(&surface(&a), &surface(&b)).ok_or("a part has no triangles")?;
+    Ok(Between { from: from.into(), to: to.into(), at, depth })
 }
 
 fn size((lo, hi): &Bounds) -> [f64; 3] {
@@ -202,6 +258,24 @@ fn point(p: &[f64; 3], digits: usize) -> String {
     let zero = 0.5 * libm::pow(10.0, -(digits as f64));
     let one = |x: f64| format!("{:.digits$}", if x.abs() < zero { 0.0 } else { x });
     p.map(one).join(" ")
+}
+
+impl Between {
+    /// The distance of the two surfaces, and 0 for parts that touch or share volume.
+    pub fn gap(&self) -> f64 {
+        if self.depth.is_some() { 0.0 } else { dist3(self.at.0, self.at.1) }
+    }
+
+    fn text(&self, digits: usize, size: f64) -> String {
+        let (at, one) = (|p: &[f64; 3]| point(p, digits), |x: f64| format!("{x:.digits$}"));
+        let says = match self.depth {
+            // the boolean and the kernels round a point to 1e-7 of its size
+            Some(d) if d > 1e-6 * size => format!("pass through each other, {} deep", one(d)),
+            _ if self.gap() <= 1e-6 * size => format!("touch at {}", at(&self.at.0)),
+            _ => format!("are {} apart, from {} to {}", one(self.gap()), at(&self.at.0), at(&self.at.1)),
+        };
+        format!("`{}` and `{}` {says}\n", self.from, self.to)
+    }
 }
 
 impl Measurement {
@@ -244,6 +318,9 @@ impl Measurement {
         json!({
             "from": "mesh", "geometry_detail": "standard", "unit": "m",
             "parts": parts, "seats": seats, "all": self.whole().as_ref().map(of),
+            "between": self.between.as_ref().map(|b| {
+                json!({"from": b.from, "to": b.to, "gap": b.gap(), "at": [b.at.0, b.at.1], "depth": b.depth})
+            }),
         })
     }
 
@@ -280,6 +357,10 @@ impl Measurement {
             }
             out += "\n";
             out += &table(&rows);
+        }
+        if let Some(b) = &self.between {
+            out += "\n";
+            out += &b.text(digits, far);
         }
         out
     }

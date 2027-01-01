@@ -78,7 +78,7 @@
     "fits": {
       "slots": [
         {
-          "area": 0.12524082,
+          "area": 0.125240819,
           "area_fraction": 1.0,
           "name": "oak",
           "pbr": {
@@ -109,7 +109,7 @@
           }
         }
       ],
-      "total_area": 0.12524082
+      "total_area": 0.125240819
     },
     "holed": {
       "slots": [

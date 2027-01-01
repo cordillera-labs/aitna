@@ -560,7 +560,7 @@
       ],
       "closed": false,
       "components": 1,
-      "euler": 28,
+      "euler": 19,
       "genus": null,
       "probe_box": [
         -0.339051262,
@@ -651,7 +651,7 @@
       ],
       "closed": false,
       "components": 1,
-      "euler": 39,
+      "euler": 28,
       "genus": null,
       "probe_box": [
         0.66094874,

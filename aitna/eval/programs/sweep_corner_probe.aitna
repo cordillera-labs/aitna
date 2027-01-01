@@ -28,5 +28,16 @@ sweep_corner_probe = shape {
   let round_tube: Solid = sweep(disc(0.08), corner: pivot) along knee |> move((2, 2, 0))
   part tube_b = round_tube
   part knob_b = knob
-  attach knob_b to:(tubular on round_tube @ (0.45, 0.25))
+  attach knob_b to:(tubular on round_tube @ (0.25, 0.45))
+
+  # marks that end close to a corner: 90° puts the edge of the miter on this side at v = 0.433
+  part marked = sweep(bar) along knee |> move((3, 2, 0))
+  let sides: Surface = tubular on marked
+  surface patch = quad(0.05, 0.05) on sides @ (0.125, 0.41)
+  surface slot = quad(0.05, 0.05) on sides @ (0.625, 0.41)
+  emboss patch depth: 0.01
+  engrave slot depth: 0.01
+  part strap = sweep(disc(0.08), corner: pivot) along knee |> move((4, 2, 0))
+  surface badge = quad(0.05, 0.05) on (tubular on strap) @ (0.875, 0.47)
+  emboss badge depth: 0.01
 }

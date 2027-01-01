@@ -59,30 +59,39 @@
     {
       "code": "W-FLOAT",
       "parts": [
+        "strap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
         "turned"
       ],
       "suppressed": false
     }
   ],
   "eval_skips": [],
-  "islands": 13,
+  "islands": 15,
   "ok": true,
   "parts": [
     "bent_ring",
     "crossed",
     "knob_a",
     "knob_b",
+    "marked",
     "mitered",
     "moulding",
     "pipe",
     "ribbon",
     "rounded",
+    "strap",
     "thinner",
     "tube_a",
     "tube_b",
     "turned"
   ],
-  "pieces": 11,
+  "pieces": 13,
   "rel": "aitna/eval/programs/sweep_corner_probe.aitna",
   "shape": "sweep_corner_probe",
   "tier": "standard"

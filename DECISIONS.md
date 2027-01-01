@@ -6216,6 +6216,8 @@ refuses the same export, shows the same rows, and has one button for the partial
   hold it.
 - **A seat that failed is a warning, `W-SEAT-DROPPED`** (the implementer's reading). The
   part is in the file, at the place where it was built.
+  **One case is an error** (RULED 2027-01-01): a seat on the side of a sweep with `scale:` or `twist:`, which is not
+  implemented yet. The author gets a clear refusal there and no file.
 
 WHY: the export printed nothing and returned 0, so an incomplete model looked finished.
 Two committed assets lose a part: `parts_drawer`, which RESEARCH keeps broken on purpose,
@@ -6329,7 +6331,8 @@ op-sem has the law ("A row on a path").
 - **Only `linear`.** `map` binds a value, and `grid` and `ring` need two dimensions. Each of them
   refuses `along` and shows the `linear` form.
 - **One law with `sweep`.** The turn of a copy is that of the ribbon that `sweep` makes, so a row on the
-  path and a row on the ribbon agree. The direction is the exact tangent, as in `path @ t`.
+  path and a row on the ribbon have the same places and the same `Z`. The direction is the exact tangent, as in `path @ t`.
+  Since 2027-01-01 a copy on the ribbon has the path along its Y ("`tubular` names the sides …"), and a copy on the path along its X.
 - **`offset:` is the distance along the path.** Nothing snaps: a row that is longer than its path is an
   error, because a silent change of a stated length is worse.
 - **Open, for the next steps of slice 1:** one frame law for `path @ t` and `travel` (R1), which changes
@@ -6721,8 +6724,7 @@ its own later; that is not ruled.
 The other way was the grid of the surface. On a ball it gives a badge from 46 % to 139 % of its size.
 
 **BUILT 2026-12-30 for a cone, a sphere and a swept tube** (op-sem §3.9), for `finish`, `emboss` and `engrave`, alone
-and in a layout. The wall of a solid loft has no name in the language, so no mark
-can be written there. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
+and in a layout. **BUILT 2027-01-01 for the sides of a loft, an `extrude` and a `prism`**, which `tubular on` names now. The plan is `agent-plans/2026-12-29-marks-on-curved-hosts.md`. A projection is not
 ruled (DEFERRED).
 
 ## Motion follows the exact curve, and only an export setting approximates (RATIFIED by Alex 2026-12-29)
@@ -7192,6 +7194,57 @@ Draws and size, measured 2026-12-31:
 | `hexapod` | 154, 1.30 MB | 149, 1.36 MB | 128, 1.39 MB | 49 → 18, `all` 16 |
 | `speedway` | 238, 155.7 MB | 238, 154.8 MB | 124, 157.9 MB | 141 → 114 |
 
+## `--decals layers` gives each mark its own mesh and material (RULED 2026-12-31)
+
+`aitna export glb --decals baked|layers`. `baked` is the default: a decal is in the pictures of its host, the file is as before byte for
+byte, and it is the fastest to draw. With `layers` a game changes the colour of a mark with one number and an emblem with one picture,
+and the host keeps its own material, so its pattern can repeat.
+
+- **One decal on one part is one node, one mesh and one material.** The node is a child of the node of the host, so it moves with it. It has the
+  name `HOST__SURFACE`, and its material has the name of the `surface`: `door__badge` and `badge`. `extras.aitna_mark` holds
+  the name on both. The compiler keeps the name in the record of the finish. The wire does not carry it, because a name is no
+  part of the denotation.
+- **The mesh is the faces of the host below the mark**, so a flat mark covers no hole and a mark on a drum bends with it. A rectangle, a
+  disc and each other convex outline of one loop and at most 64 edges CUTS those faces, and then the mark needs no
+  transparency. For each other outline the faces are cut to the box of the mark, and the alpha of a picture holds the
+  outline. The same holds for a decal whose cut outlines have more than 4,096 edges together.
+- **A picture holds only what a number cannot say.** One colour is `baseColorFactor`. An outline in one colour is a white picture with an alpha,
+  so the number still changes the colour. The metal, the roughness, the light, the light through the body and the bumps are the mark's own.
+  A `flow:` band runs across the box of the mark, on a UV set of its own.
+- **No value goes silently.** `baked` cannot hold `transmission:` and `flow:` of a decal, and says so with `W-FINISH-DROPPED`.
+- **A mark on a part whose size moves has morph targets of its own**, with the weights of its host. A mark has a size in metres, so on a
+  flat face that keeps its direction the targets slide the mark and keep that size (`decal/carry.rs`). On a wall that
+  changes its radius or its height, on a face that turns, or where an edge of the face cuts the mark, the mark follows its face and stretches. A mark in a
+  picture always stretches. The export measures the distance against the program at each key, and names the decal with
+  `W-ANIM-GEOM` when it is more than the tolerance of the part.
+- **The picture has one cell for each shape of mark, not for each mark.** 120 equal dots share one cell. An atlas over all decals would save
+  no draw, because each decal is one draw already and two decals have two materials that a game can change.
+- **The distance from the host is `2 · max(z² / (n · 2²⁴), size / 65535)`**, with a view distance `z` of 20 m, a near plane `n` of 0.1 m and the
+  largest side `size` of the host. The first term is the model of `W-ZFIGHT`. The second is the step of an importer that
+  rounds positions to 16 bits, as Godot does. That is 0.48 mm up to 15.6 m. A mark on a mark stands one more step away.
+- **A mark on a cone, a ball or a bent tube is the same sticker as in a picture.** Each corner of a face goes through the chart of the mark. A
+  pattern with a `frame:` has another look at each place, so such a decal has one cell for each mark.
+- **`alphaMode`:** a mark with no hole is `OPAQUE`. A mark with holes below another mark is `MASK`. Each other mark with holes is `BLEND`. Two
+  `BLEND` meshes on one face are wrong, because a viewer sorts them by their centres: the upper mark was gone in 3 of 8 views.
+  With the rule it is there in all 8, in three.js and in Godot 4.4.1.
+- **The merge** (above) takes marks as it takes parts, with one exception: `BLEND` marks may merge when their hosts are opaque. Two such marks
+  that cover each other have an opaque host between them, so their order does not matter. On a transparent host they stay apart.
+
+Costs, measured 2026-12-31 with `--merge parts`, baked / layers:
+
+| model | draws | triangles | file, kB | texture memory with mipmaps, MiB |
+|---|---|---|---|---|
+| `warning_placard` | 2 / 2 | 300 / 302 | 35.0 / 14.1 | 0.67 / 0.33 |
+| `breakable_crate` | 9 / 9 | 19192 / 19204 | 3730.6 / 3754.5 | 22.67 / 24.00 |
+| `reactor_drum_label` | 2 / 2 | 188 / 240 | 13.2 / 9.4 | 0.67 / 0 |
+| `decal_placard` (5 decals) | 2 / 6 | 44 / 238 | 93.1 / 21.4 | 10.67 / 0.67 |
+| `bullseye_target` | 2 / 3 | 188 / 388 | 85.6 / 15.0 | 10.67 / 0 |
+| `mark_shapes` | 10 / 11 | 7196 / 7971 | 703.2 / 340.5 | 53.33 / 7.33 |
+| a wall with a checker and one mark | 2 / 2 | 12 / 76 | 118.9 / 135.5 | 16.00 / 21.33 |
+| 8 flaps with a hinge and a mark each | 16 / 16 | 96 / 608 | 23.1 / 16.7 | 0.67 / 0 |
+
+A baked mark costs a draw also, because its faces have a material of their own.
+
 ## A count is never rounded (RULED 2026-12-30)
 
 The user: "an error for a fractional count instead of a silent [rounding] is much better" (AF-447).
@@ -7579,8 +7632,8 @@ The user, on pictures of the corner where the top of a low post meets a higher o
 - **`∅` on a face says nothing.** `count: 0` had this rule already: a param that removes a badge is a choice of the author. An empty shape is the
   same choice in another spelling.
 - **A `finish` never falls back to the owner of the face.** A layout of solids is no mark, and the fallback painted the whole host.
-- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. The bounds are exact for a turned shape and an upper
-  limit below a boolean, and AF-495 has the rest.
+- **`planar` reads bounds and not vertices.** The evaluator of both kernels runs with no mesh. They are the box of
+  `bounds(s)` where it has a proof, and a limit that can be too wide where it has none (AF-495).
 
 ## `aitna measure` reads the mesh, and it is a question and not a value (RULED 2026-12-31)
 
@@ -7592,17 +7645,22 @@ values of `--params`, and the output says so. A program cannot read them: the si
 pose. A joint that follows a param refuses a value of its own. A name or a value that is wrong is an error, and never the answer
 for the defaults (AF-258).
 
+**Two parts (derived 2027-01-01).** `--from A --to B` gives the distance between the two surfaces and the two nearest points
+(`aitna_measure::triangles`). For parts that share volume there is no distance, and the answer is the depth of the deepest shared point, as
+`W-CLASH` measures it. So the two tools never give two depths for one pair.
+
 **The names.** The output writes `legs.0.tip`, as an author does, and not the `legs::0__tip` of the IR.
 
 ## A length on a ribbon is measured where the copies stand (2026-12-31, NOT RULED)
 
 The user has not ruled this. It is derived from "a written distance is built, or it is refused" (AF-499).
 
-- **The step of a row is the arc length of `u ↦ χ(u, v)` at the `v` of the row.** On a ribbon that bends in its own plane, the rail is one line of
+- **The step of a row along a ribbon is the arc length of `v ↦ χ(u, v)` at the `u` of the row.** (`v` runs along the rail, see "One order
+  for each body with a profile and a length".) On a ribbon that bends in its own plane, the rail is one line of
   many, and a row on the outside of the bend had a step up to 20 % too long in a ribbon 4 m wide on a radius of 10 m.
-- **A `grid` with more rows on such a ribbon is `E-CAP`.** Its rows share their `u`, so its columns lie on the rulings of the sweep, and the rows
-  cannot all have one step. *Rejected:* to give each row its own `u`, because the columns are then crooked and the word `grid` is wrong.
-- **The test is the lengths of the lines that the rows use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
+- **A `grid` with more columns on such a ribbon is `E-CAP`.** Its columns share their `v`, so its rows lie on the rulings of the sweep, and the
+  columns cannot all have one step. *Rejected:* to give each column its own `v`, because the rows are then crooked and the word `grid` is wrong.
+- **The test is the lengths of the lines that the columns use.** So an arch and an upright wall stay legal, and no angle or tolerance on the shape
   of the rail decides.
 
 ## A regular polygon stands on a flat edge (RULED 2026-12-31)
@@ -7666,6 +7724,37 @@ numbers of the copies are one row. It names the first pair, the number of pairs 
 - **The pairs are still all found.** The row groups them and does not sample them. A group of one pair has the text that it had.
 - `inlaid_table` keeps 44 rows, one for each two kinds of part that touch. The advice for each is a different edit.
 
+## `tubular` names the sides of every body that an outline makes, and a direction picks one side (RULED 2027-01-01)
+
+`tubular on s` is the surface between the two ends of a `sweep`, a `loft`, an `extrude`, a `cyl`, a `cone` or a `prism`. The outline can be
+round or have corners. Square tubing is a stock of the metal industry, so the word is not for round pipes alone. Before, `tubular` took a
+sweep only, and the sides of a loft and of an extrude had no name.
+
+- **One word and not two.** The alternative was a second word, `wall`, for the bodies with corners. The checker knows the outline, so the author
+  does not have to. `wall` is a free name: a `part`, a `let`, a `surface` and a `fn` can have it.
+- **`u` goes round the profile and `v` goes along the length, on each body.** A cylinder, a cone, a `revolve` and a loft had this order already, and it is
+  the usual one for a texture on a cylinder. A swept tube and a ribbon had the other one, so the same call gave another place when an author changed
+  a `cyl` into a `sweep`. They change. **A program that has `@ (u, v)`, `linear`, `grid` or `at:` on a swept tube or a ribbon changes.** To keep the
+  look, exchange the two numbers. A `linear` along the rail becomes a `grid` with one column. Each copy also turns by a quarter, because its Y is
+  along the body now: add `|> rotz(90°)` to the part. On a ribbon this gives the old look. On a swept tube the old axes were left-handed, so each
+  placed part was mirrored. The new axes are right-handed.
+- **The cost: an older program gets no message.** Both orders are legal numbers, so no check can find the old one. The release notes and the page
+  "Put a part on a face" give the repair.
+- **The front of a ribbon does not change.** So the X of a copy on a ribbon points against the X of the profile. The alternative was to turn
+  the front over, which changes what an author sees of each one-sided ribbon.
+- **`@` on all the sides goes by arc length.** The first number is the fraction of the length of the first outline, from
+  its start. A longer side takes a larger part of it, as on each path. The alternative was an equal part for each side. It keeps the middle of a
+  side at one number, but then the percentage has a second meaning.
+- **A direction picks a side.** `tubular(direction: d) on s` is the side that the ray from the middle of the first outline along `d` meets. The sides
+  of a polygon have no names. `d` is in the frame of the body, as `normal:` of `planar` is, so a body that turns takes its sides with it.
+- **A side is a surface of its own.** Its `(u, v)` runs from corner to corner, so `@ center` is its middle at each size of the body. The way to a fixed
+  place is: first the side, then a place on it.
+- **Where one side ends.** At a corner, and where a straight part of the outline goes into a curve. So a rounded rectangle has four flat sides and four
+  round ones. An outline with no corner has one side, and a direction there is an error.
+- **A mark over a corner folds round it.** It is a sticker there as on a ball: each length on the surface is exact. A relief has a mitre at the corner.
+
+The laws are in op-sem §3.8 ("The sides of a body") and §3.9.
+
 ## A `loadout` is a named set of values for the params (RULED by the user, 2026-12-31)
 
 `loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]`. Operational semantics §4.4 has the rules. The user: "it gives us a way for a
@@ -7711,5 +7800,6 @@ that value is before a joint moves it, also when the joint has a `rest:` that is
 point is at an end, at a joint of the path, or where the path is square to the direction (`bent_extent.rs`). A box or a `cyl` along X, with
 a cut, a `round` or a `∪` before the bend, has such a proof. A path in space does not: its axes come from the steps of the mesh.
 
-**`@ center` and the charts still read the old estimate** (`geo_aabb`), which turns a box and not a shape. They move to this function in
-a change of their own, because it moves parts in programs that exist.
+**A place reads the same box (derived 2027-01-01).** `@ center`, `about: center`, a face, a layout on a face and the next copy of a `chain`
+read the proven box. For a shape with no proof they read limits that can be too wide (`extent::place_box`), because these words had an
+answer for each shape before, and an error would refuse programs that are right. No model of the corpus moved by more than the last bits.

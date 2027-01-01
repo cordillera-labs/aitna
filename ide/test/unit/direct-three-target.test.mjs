@@ -17,7 +17,7 @@ function snapshot(parts, { materials = { clay: CLAY }, textures = [], known = []
     return at;
   };
   const manifest = {
-    aitna_three: 4, shape: "mini", kernels: "", materials,
+    aitna_three: 5, shape: "mini", kernels: "", materials,
     textures: textures.map((t) => (known.includes(t.key) ? t
       : { ...t, offset: push(new Uint8Array([137, 80, 78, 71])), length: 4 })),
     parts: parts.map(({ id, size = 1, material = "clay", extra = [] }) => {

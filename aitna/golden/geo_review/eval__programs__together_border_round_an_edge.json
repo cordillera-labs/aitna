@@ -1,13 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "W-GRAIN-ACROSS",
-      "parts": [
-        "top"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 138,
   "ok": true,
