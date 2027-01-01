@@ -630,6 +630,11 @@ author who mistakenly thought a 2-vector meant something else (there is no
 mind for any FUTURE arg that wants to distinguish "a fixed-arity vector" from "a
 range" at runtime — it structurally cannot, today.
 
+**The conclusion above was wrong, and AF-499 reverses it (2026-12-31).** There WAS something else that a
+flat pair could mean: `gap: (1, 0)` is the step along u and the step along v, as in a `grid`. All seven rows
+in the repo with a pair meant that, and each one was built as the band from 1 to 0, with no message. The
+fact holds, and the place to decide is the checker, where the sort is `Vec` or `Range`.
+
 **`_chart_layout`'s linear branch reused the 2-AXIS `_split2` helper for a
 1-AXIS combinator, and that mismatch — not just missing arity checking — was the
 real bug.** `_split2(o)[0]` (evaluator.py, pre-fix) was written as if `linear`'s

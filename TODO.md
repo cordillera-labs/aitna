@@ -2200,7 +2200,8 @@ Two decisions, then the work:
      refused: a 3+-tuple (no axis for the extra component), and a nested
      `(u_spec, v_spec)` (grid's dual-axis spelling — `linear` has no second
      axis; `at:(u, v)` is the documented way to anchor the row off-centre on
-     v instead). A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
+     v instead). (AF-499 REVERSED the next sentence: a flat vector is `E-ARG`.)
+     A flat 2-tuple `(lo, hi)` is HONOURED, newly correctly — it
      IS the range spelling (`lo..hi` evaluates to the identical plain
      2-tuple), and `_split2(o)[0]` previously kept only `lo`, silently
      dropping `hi` (a genuine behavior FIX, not just a new refusal).

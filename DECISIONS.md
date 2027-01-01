@@ -7234,6 +7234,18 @@ The user: "Edges should only return real edges." (AF-490).
   `round(edges(s), r)` cuts it and `round(r)` does not.
 - **No edge at all is an error,** and not an empty result: a cube that is rounded all over has none. The text says how to draw a wire frame.
 
+## A written distance is built, or it is refused (2026-12-31, NOT RULED)
+
+The user has not ruled this. It is derived from the rule that a program denotes what it says, for AF-499.
+
+- **The spacing of a layout on a face is the distance that the text gives, or the call is an error with a repair.** No reading gives another
+  distance without a message.
+- **`(a, b)` is a vector and `a..b` is a range, and the checker decides by the sort.** A build has one pair of numbers for both. Before, a row read
+  `gap: (1, 0)` as the band from 1 to 0. Each of the seven rows in the repo with a pair meant a step. *Rejected:* to read `(d, 0)` as the
+  step `d`. A row has one axis, so the second number has no meaning, and `gap: (0.1, 0.9)` would stay a guess.
+- **A length range starts at the edge, `u = 0`.** §3.8 said so already, and the builds read it as fractions.
+- **A step by position is the step by name**, as in free space.
+
 ## `round(r)` fills the inside edges first, and then rounds the outside edges (RULED 2026-12-31, not built)
 
 The user, on pictures of the corner where the top of a low post meets a higher one: "yes, make fill first then round the rule".

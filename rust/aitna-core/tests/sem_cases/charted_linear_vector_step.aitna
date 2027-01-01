@@ -1,0 +1,4 @@
+s = shape {
+  let g = (1, 0)
+  part a = linear(count: 3, gap: g) on (quad(4, 1)) of { cube(0.05) }
+}
