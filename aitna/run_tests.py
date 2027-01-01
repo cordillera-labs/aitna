@@ -7154,6 +7154,12 @@ d = shape {
 NEG["E-ARG annulus with the radii in the wrong order (AF-494)"] = ("E-ARG", """
 washer = shape { part ring = annulus(0.2, 0.1) |> extrude(0.01) }
 """)
+NEG["E-ARG loft of two sections in one plane (AF-519)"] = ("E-ARG", """
+cabinet = shape { part body = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((0, 0.35, 0))) }
+""")
+NEG["E-ARG loft of a list of sections in one plane (AF-519)"] = ("E-ARG", """
+gem = shape { part body = loft([disc(1) |> move((0, 0, 0.5)), quad(1, 1) |> rotz(0.3) |> move((0, 0, 1 / 2)), disc(0.2) |> move((1, 0, 0.5))]) }
+""")
 NEG["E-ARG annulus with no width (AF-494)"] = ("E-ARG", """
 washer = shape { part ring = annulus(outer: 0.2, inner: 0.1 * 2) |> extrude(0.01) }
 """)

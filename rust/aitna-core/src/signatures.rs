@@ -1023,6 +1023,11 @@ pub(crate) fn fn_args_error(call: &UserCall) -> Option<String> {
 pub const RING_RADII: &str = "the inner radius of an `annulus` must be smaller than the \
     outer one: write `annulus(inner, outer)`";
 
+/// The E-ARG text of a loft with no volume (`vocab.FLAT_LOFT`).
+pub const FLAT_LOFT: &str = "every section of this `loft` lies in one plane, so the solid has \
+    no volume. Move or turn a section out of that plane: \
+    `loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))`";
+
 /// The texts of the errors of `inside:` (`vocab.py`).
 pub(crate) const INSIDE_TWICE: &str = "the material of an `inside:` has an `inside:` of its own. \
      A part has one body: write the material that fills it, one with no `inside:`";

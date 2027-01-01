@@ -366,6 +366,8 @@ loft a b : dimension by SORT: both Surface regions → Solid (capped); both Path
            a list that is not written out in the call (a name for one, `map(…)`),
            another named argument → E-ARG; a profile that is no Path
            and no Surface → E-SORT
+           Surface regions that all lie in one plane → E-ARG, because the solid has no volume: the
+           checker says so where the text shows the plane, and the build in each other case
            which point of `b` goes with which point of `a`: the section rule below
 loft [a, b] = loft a b
 loft [a, b, c, …] : the same rule over ALL sections: only Surface regions → Solid{Edges};

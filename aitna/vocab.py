@@ -1281,6 +1281,8 @@ INSIDE_OF_A_FACE = ("`inside:` fills a part, and this target is a face, which ha
                     "Leave it out here, and write it on the part: `finish crate with: paint inside: pine`")
 RING_RADII = ("the inner radius of an `annulus` must be smaller than the outer one: write "
               "`annulus(inner, outer)`")
+FLAT_LOFT = ("every section of this `loft` lies in one plane, so the solid has no volume. Move or turn a "
+             "section out of that plane: `loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))`")
 ALPHA_OF_A_MARK = ("a Texture for `alpha:` wears a MARK away, and this target is not a flat mark. Here `alpha:` takes "
                    "a number")
 INSIDE_AND_DENSITY = ("a material with an `inside:` covers a part, and a cover has no weight. "

@@ -8200,7 +8200,22 @@ def test_annulus_inside_out():
         ok(f"annulus(0.2, {w})", any("E-ARG" in s for s in got) == bad, str(got))
 
 
+def test_flat_loft():
+    """A loft of filled sections in one plane is E-ARG in the build, where the text does not show the
+    plane (AF-519). `rust/aitna-core/tests/flat_loft.rs` holds the same table."""
+    for e, bad in (("loft(quad(1, 1), quad(1, 1) |> move((0, 1, w)))", True),
+                   ("loft(quad(1, 1) |> rotx(1), quad(2, 1) |> rotx(1))", True),
+                   ("loft([disc(1) ∖ disc(0.5), disc(0.5), quad(0.1, 0.1)] )", True),
+                   ("loft(quad(1, 1), quad(1, 1) |> rotx(0.5))", False),
+                   ("loft(quad(1, 1), disc(0.3) |> move((0, 0, 0.5)))", False),
+                   ("loft(circle(1), circle(0.5))", False)):
+        nodes = parse(f"a = shape {{ param w: distance in 0..1 = 0\n part r = {e} }}")
+        got = IR.compile_ir(nodes[-1], {}, program=nodes).skips
+        ok(f"flat loft: {e}", any("lies in one plane" in s for s in got) == bad, str(got))
+
+
 CASES = (
+    test_flat_loft,
     test_annulus_inside_out,
     test_mark_of_an_empty_shape,
     test_bounds_of_a_turned_part,

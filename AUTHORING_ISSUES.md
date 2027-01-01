@@ -9099,3 +9099,19 @@ mount on it is not.
 
 **Proposed fix.** The evaluator has no mesh, so it can not read the vertices. The build has the mesh: it can compare the plane of each `planar`
 mount with the mesh of the host, and warn when no triangle lies in it.
+
+## AF-519 — a `loft` of sections that lie in one plane is a solid with no volume
+
+**Kind:** a silent error · both kernels · found in `instrument_console` (2027-01-01)
+
+**STATUS — FIXED (2027-01-01).** `quad(w, h)` lies flat, and a `move` along y keeps it there. So this cabinet was a flat sheet, and no message said so:
+
+```aitna
+part cabinet = loft(quad(1, 0.9) |> move((0, -0.35, 0)), quad(1, 0.35) |> move((0, 0.35, 0)))
+```
+
+It is `E-ARG` in both checkers where the text shows the heights as constants, and `E-ARG` in the build in each other case. A solid `hull` had the
+same rule. A loft of outlines or of open paths in one plane is a flat sheet, and it stays legal.
+
+`instrument_console` stands its sections up with `rotx(90°)` now. Its keys and its gauge were inside the slab of the panel, so that slab lies under the
+face of the panel now, and the rear wall is 0.72 high.

@@ -5096,6 +5096,21 @@ class Checker:
                 return None
         return None
 
+    def _section_height(self, e):
+        """The z of a flat shape that lies parallel to the XY plane, when the source shows it as a
+        constant. None for each other expression: the build decides there."""
+        if isinstance(e, A.Call):
+            return 0.0 if e.head in self._FLAT_PRIMS else None
+        if not isinstance(e, A.Pipe) or not isinstance(e.right, A.Call):
+            return None
+        z, step = self._section_height(e.left), e.right
+        if z is None or step.named or len(step.pos) != 1:
+            return None
+        if step.head == "move" and isinstance(step.pos[0], A.VecLit) and len(step.pos[0].items) == 3:
+            up = self._const(step.pos[0].items[2])
+            return None if up is None else z + up
+        return z if step.head in ("rotz", "round") else None
+
     def check_fn(self, st: A.FnStmt):
         if _fn_defaults.is_variant(st.name):        # the check of its `fn` counts
             return
@@ -8866,6 +8881,9 @@ class Checker:
             secs = e.pos if secs is None else secs
             ts = [self.infer(p) for p in secs]
             self._infer_named(e)
+            at = [self._section_height(p) for p in secs]
+            if len(at) > 1 and None not in at and len(set(at)) == 1:
+                self.err("E-ARG", vocab.FLAT_LOFT, e)
             ok = (PATH, SURFACE, GROUP, "Any", EMPTY)
             bad = len(secs) < 2 or (secs is e.pos and len(secs) != 2)
             if not bad:

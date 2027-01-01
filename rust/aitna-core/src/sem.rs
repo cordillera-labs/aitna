@@ -10896,6 +10896,10 @@ m.span,
                 let secs = list.unwrap_or(pos);
                 let ts: Vec<Type> = secs.iter().map(|p| self.infer(p)).collect();
                 self.infer_named_and_clauses(named, clauses, &[]);
+                let at: Option<Vec<f64>> = secs.iter().map(section_height).collect();
+                if at.is_some_and(|at| at.len() > 1 && at.iter().all(|z| *z == at[0])) {
+                    self.err("E-ARG", crate::signatures::FLAT_LOFT.into());
+                }
                 let mut bad = secs.len() < 2 || (list.is_none() && secs.len() != 2);
                 if !bad {
                     for (i, (x, p)) in ts.iter().zip(secs).enumerate() {
@@ -15798,6 +15802,32 @@ pub(crate) fn const_num(s: &str) -> Option<f64> {
         return p.parse::<f64>().ok().map(|x| x / 100.0);
     }
     s.parse::<f64>().ok()
+}
+
+/// The z of a flat shape that lies parallel to the XY plane, when the source shows it as a
+/// constant (`checker.py::_section_height`). `None` for each other expression: the build decides.
+fn section_height(e: &Expr) -> Option<f64> {
+    fn word(head: &Expr) -> &str {
+        if let ExprKind::Name(w) = &head.kind { w } else { "" }
+    }
+    match &e.kind {
+        ExprKind::Call { head, .. } => {
+            let flat = ["polygon", "disc", "quad", "square", "ngon", "annulus", "sector"];
+            flat.contains(&word(head)).then_some(0.0)
+        }
+        ExprKind::Pipe(left, right) => {
+            let z = section_height(left)?;
+            let ExprKind::Call { head, pos, named } = &right.kind else { return None };
+            let [arg] = &pos[..] else { return None };
+            match (word(head), &arg.kind) {
+                _ if !named.is_empty() => None,
+                ("move", ExprKind::Vec(v)) if v.len() == 3 => Some(z + const_expr(&v[2])?),
+                ("rotz" | "round", _) => Some(z),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 /// The body of `Sem::const_fold`, which needs no checker.

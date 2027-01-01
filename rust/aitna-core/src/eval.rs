@@ -5117,10 +5117,10 @@ impl<'a> Env<'a> {
                 check_loft_args(pos.len(), None, named)?;
                 let a = self.eval(&pos[0])?.geo()?;
                 let b = self.eval(&pos[1])?.geo()?;
-                Ok(Val::Geo(Box::new(Geo::Loft {
-                    a: Some(Box::new(a)),
-                    b: Some(Box::new(b)),
-                })))
+                let secs = [a, b];
+                refuse_flat_loft(&secs)?;
+                let [a, b] = secs.map(|s| Some(Box::new(s)));
+                Ok(Val::Geo(Box::new(Geo::Loft { a, b })))
             }
             "hull" => self.eval_hull(&pos.iter().collect::<Vec<_>>(), named),
             // `extrude(profile, height)` (`_call_extrude`, evaluator.py:2091) — the
@@ -5956,6 +5956,7 @@ impl<'a> Env<'a> {
         for e in items {
             sections.push(self.eval(e)?.geo()?);
         }
+        refuse_flat_loft(&sections)?;
         if sections.len() == 2 {
             let b = sections.pop().map(Box::new);
             let a = sections.pop().map(Box::new);
@@ -6738,6 +6739,19 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(&Num, &Num) -> Num) -> Result<Va
 /// `evaluator.py::_refuse_callable_head`.
 pub(crate) fn refuse_callable_head<T>(kind: &str, name: &str) -> Result<T, String> {
     Err(format!("E-SHADOW-HEAD: {}", crate::sem::shadow_head_msg(kind, name)))
+}
+
+/// A loft of filled sections is a solid, so they must not all lie in one plane
+/// (`evaluator.py::_refuse_flat_loft`). A section whose points only the mesh knows is not read.
+fn refuse_flat_loft(secs: &[Geo]) -> Result<(), String> {
+    if !crate::loft::capped(secs) || secs.iter().any(crate::loft::is_empty) {
+        return Ok(());
+    }
+    let points: Option<Vec<Vec<[f64; 3]>>> = secs.iter().map(crate::hull::flat_points).collect();
+    match points {
+        Some(p) if crate::hull::span(&p.concat()).0 < 3 => Err(format!("E-ARG: {}", crate::signatures::FLAT_LOFT)),
+        _ => Ok(()),
+    }
 }
 
 /// The runtime twin of the checker's E-ARG for `loft`
