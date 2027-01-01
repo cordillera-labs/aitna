@@ -20,6 +20,7 @@ fn rows(src: &str) -> Vec<String> {
     let ir = aitna_core::compile::compile_static("t", body, src, None, &Default::default(), &prog).unwrap();
     let resolver = Default::default();
     let motion = Motion {
+        reads: None,
         shape: "t", body, src, source: None, params: &params, program: &prog, base_dir: None,
         resolver: &resolver,
     };
