@@ -137,7 +137,7 @@ jobs:
         if: ${{ !cancelled() && matrix.check == 'the checks with no golden' }}
         working-directory: rust
         run: >-
-          cargo test --release --locked --no-fail-fast -p aitna-core
+          cargo test --release --locked --no-fail-fast -p aitna-core -p aitna-measure
           --test instance_records_equiv --test joint_rests --test fn_memo_corpus
       # Each mechanism runs clear at each setting. A pull request runs only the tests of a model that it changes.
       # nextest fails when a filter finds no test.
@@ -157,7 +157,7 @@ jobs:
           cargo nextest run --release --locked --no-fail-fast --run-ignored only -p aitna-core -p aitna-cli -p aitna-wasm \
             -E 'not (binary(models) | test(corpus_dump))'
 
-  # A pull request tests the pages on three small models, unless it changes the pages or the viewer.
+  # A pull request tests the pages on three small models.
   site:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: the demo pages of the real models

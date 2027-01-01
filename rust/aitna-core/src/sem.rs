@@ -10874,6 +10874,14 @@ m.span,
                 }
                 subj
             }
+            "length" => {
+                let at = self.parg(pos, 0);
+                let is_list = pos.first().is_some_and(|p| matches!(p.kind, ExprKind::Vec(_) | ExprKind::List(_)));
+                if is_list || ![PATH, ANY, crate::types::EMPTY].contains(&at.sort.as_str()) {
+                    self.err("E-SORT", crate::signatures::length_error(&at.sort, is_list));
+                }
+                t(DISTANCE, &[])
+            }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
             | "turns" | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {

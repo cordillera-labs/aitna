@@ -1078,6 +1078,45 @@ fn revolve_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// `length(path)`: the reference gives the same bits, and each number is the known answer. The
+/// answers with no closed form are from `mpmath` with 40 digits, split where the speed is least.
+#[test]
+fn length_probe_matches_the_golden_and_the_known_answers() {
+    use std::f64::consts::PI;
+    joint_struct_gate("eval__programs__length_probe.aitna", "length_probe");
+    let wiggle = 12.917_130_950_711_183;
+    let want = [
+        5.0,
+        PI,
+        PI / 2.0,
+        2.0,
+        5.945_954_545_384_57,
+        wiggle,
+        3.543_398_161_283_432_5,
+        1.886_967_572_042_069, // two lines of 0.7, and a quarter that is a quadratic
+        2.250_013_173_954_927, // two sharp turns, with a speed near 0
+        wiggle,                  // turned and moved
+        2.0 * wiggle,
+        40.639_741_801_008_96, // the ellipse 10 by 1: 40 E(1 − 1/100)
+        wiggle,                 // mirrored
+        2.0,
+        6.0,
+        PI / 2.0,
+        6.0,
+        12.0,
+        5.2 + 0.2 * PI, // 0.8 + 1.8 on two sides each, and four quarters of 0.1
+        2.0,
+        1.0,
+    ];
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/length_probe.ir.json")).unwrap()).unwrap();
+    let parts = v["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), want.len());
+    for (p, want) in parts.iter().zip(want) {
+        let got = 2.0 * p["geo"]["child"]["params"]["max"][0].as_f64().unwrap();
+        assert!((got - want).abs() <= 1e-12 * want, "{}: {got} and not {want}", p["id"]);
+    }
+}
+
 /// P2S5b LOFT ribbon: `loft_probe` — a skinned band between two OPEN profiles →
 /// `_loft_ribbon` (`loft.rs::Walk`: `math.dist`=`vector_norm`
 /// seglens + `neumaier_sum` total; lerp `pa→pb`; central finite-diff `t_u`; naive

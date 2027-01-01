@@ -941,6 +941,12 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
         "rangeset_probe",
     ),
+    # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
+    (
+        "aitna/eval/programs/length_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__length_probe.aitna",
+        "length_probe",
+    ),
 ]
 
 
