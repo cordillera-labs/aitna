@@ -419,7 +419,7 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
     let images = doc["images"].as_array().expect("images");
     let textures = doc["textures"].as_array().expect("textures");
     let samplers = doc["samplers"].as_array().expect("samplers");
-    // five parts and four different patterns: the cap and the foot share the dots
+    // five parts and four different pictures: the cap and the foot share the checker
     assert_eq!(images.len(), 4, "one image per distinct pattern");
     assert_eq!(textures.len(), 4);
     assert_eq!(samplers.len(), 2, "REPEAT and CLAMP_TO_EDGE");
@@ -458,7 +458,7 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
             "the analytic record still rides along"
         );
     }
-    assert_eq!(textured, 2, "the drum, and one material for the dots");
+    assert_eq!(textured, 2, "the drum, and one material for the checker");
 
     // a textured part has a TEXCOORD_0 as long as its positions, and equal corners are
     // one vertex.

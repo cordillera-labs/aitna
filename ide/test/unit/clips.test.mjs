@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { channelMeta, phaseOfValue, sweepValue } from "../../shared/pose.mjs";
 import { shownAnimations, shownChannels } from "../../shared/clips.js";
 
 const params = { spin: { kind: "angle" }, bob: { kind: "ratio", domain: [0, 1] }, up: { kind: "distance" } };
@@ -14,6 +15,18 @@ test("a view plays the first clip with the loops outside", () => {
     { name: "spin" }, { name: "up" }, { name: "bob", mode: "once" },
     { name: "a", clip: "point" }, { name: "b", clip: "wave" }, { name: "c", clip: "point" },
   ]), ["spin", "a", "c"]);
+});
+
+test("a channel of a sequence runs its steps", () => {
+  const steps = [
+    { start: 1, secs: 2, mode: "once", domain: [90, 0], period: 1 },
+    { start: 4, secs: 1, mode: "loop", domain: [0, 10], period: 0.5 },
+  ];
+  const meta = channelMeta({ params: {} }, { name: "leg", mode: "once", domain: [0, 90], period: 6, steps });
+  const at = (t) => sweepValue(meta, t / 6);
+  // it stands at its first value from the start, holds each end, and a cycle that ends holds its end
+  assert.deepEqual([0, 1, 1.5, 2, 3.9, 4, 4.25, 4.5, 5, 6].map(at), [90, 90, 45, 0, 0, 0, 5, 0, 10, 10]);
+  assert.equal(phaseOfValue(meta, 0), 0);
 });
 
 test("a GLB plays its first clip and `loop`", () => {

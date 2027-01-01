@@ -356,11 +356,15 @@ DIVERGENCE_REASONS = {
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
         "features, so one feature decides the verdict. Measured: "
         "`carousel_lamp`'s bulb vertex sits 8.33e-09 from the housing's "
-        "surface and `I-HIDDEN` asks whether EVERY vertex is inside; "
-        "`cargo_crane`'s `boom` and `trolley` are a running fit at zero "
-        "clearance and `I-LOOSE` asks whether they touch at all. Neither "
+        "surface and `I-HIDDEN` asks whether EVERY vertex is inside. Neither "
         "answer is wrong at its own precision, and no tolerance separates "
-        "them: the clearance the author wrote IS zero.",
+        "them.",
+    "mesh-resolution":
+        "two parts have a true gap that is as wide as the two meshes lose "
+        "there. The contact counts what a triangle loses to its curved wall, "
+        "and the kernels cut one wall into other triangles, so one says touch "
+        "and the other says apart. Measured on `inlaid_table`: a gap of 0.050 "
+        "mm, against 0.053 mm in the reference and 0.035 mm in the port.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -530,11 +534,6 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
         'near-tie',
     ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__3__bulb',)):
         'near-tie',
-    # `cargo_crane`: the reference's `part_touch` does not join `boom` and
-    # `trolley` at all and the port's contact graph does — a zero-clearance
-    # running fit either side of the contact tolerance.
-    ('aitna/eval/programs/cargo_crane.aitna', 'I-LOOSE', ('boom', 'trolley')):
-        'near-tie',
     # `spaceship_patrol` `gun::traverse`: `_wraps_footprint`'s exact
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
@@ -547,6 +546,13 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
         'twisted-panel',
 }
+
+# `inlaid_table`: the wood and the line of two apron halves. A row names a host with all its parts, so one
+# pair of parts changes four rows.
+for _k in range(4):
+    _w0, _w1, _l0, _l1 = (f"apron__{_k}__halves__{h}__{p}" for p in ("wood", "line") for h in (0, 1))
+    for _row in ((_l0, _w0), (_l0, _w0, _l1, _w1), (_l0, _w0, _l1), (_l1, _w1)):
+        _KNOWN_ANIMATION_ONLY[('aitna/gallery/inlaid_table.aitna', 'I-LOOSE', _row)] = 'mesh-resolution'
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
 # different question, not a superset of verdicts: `W-FLOAT` reads the intensive

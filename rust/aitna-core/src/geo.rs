@@ -170,6 +170,24 @@ pub struct Curve {
     pub pieces: Vec<Piece>,
 }
 
+/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
+/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
+/// whether they sample a curve or are the corners of a polyline.
+pub(crate) fn attach_curves(g: &mut Geo, curves: &[Curve]) {
+    if let Geo::Path { pts, pieces, .. } = g {
+        if pieces.is_empty() {
+            let p = points(pts);
+            if let Some(c) = curves.iter().find(|c| c.pts == p) {
+                *pieces = c.pieces.clone();
+            }
+        }
+        return;
+    }
+    for c in g.children_mut() {
+        attach_curves(c, curves);
+    }
+}
+
 /// Read a node from its JSON. It gives the value, and the error, of the derived
 /// `Deserialize`. That one reads the whole subtree into a buffer at EACH node, to find the
 /// tag, so a deep tree costs its depth times its size. This one reads the nodes that make a

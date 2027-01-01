@@ -105,8 +105,8 @@ of an option names no line.
 
 ## 2026-12-31 — named clips (branch `feat/named-clips`)
 
-BUILT: `clip NAME = { animate … }` (`DECISIONS.md`, "A clip is a block, and one clip plays at a time"). Next, in this order: `sequence`, a list of
-clips that play one after the other (`feat/sequence`, the parsers and the checkers are done).
+BUILT: `clip NAME = { animate … }`, and on `feat/sequence`, `sequence NAME = [ … ]` (`DECISIONS.md`). Open: the selector in
+the viewer and the editor; two steps that overlap.
 
 BUILT on `feat/rangeset`: `rangeset NAME = [ … ]`, the joints that move together, and `I-REACH`. Open: an entry for an axis of an instance
 (`left.shoulder`), and the sets that an instance brings; `--only=NAME`, a review of one clip or one set; the sets in the `extras` of the GLB; a
@@ -177,7 +177,7 @@ BUILT. CONTRIBUTING, "The `generative` baseline", says how to use it.
 - A correction of the first measurement: `chain` of jointed links did build in Rust. The gaps
   were a chain of a plain solid, and a pipe after a layout of a shape (AF-232).
 
-OPEN: `path @ a..b` (AF-225, the session of the partial edge), a patch or a selected face as
+OPEN: a patch or a selected face as
 geometry (AF-228, the smooth-loft plan), an instance as a value (AF-230), a moved Point, plane
 or edge selection (AF-221). The language has no `if`, so no program has one.
 

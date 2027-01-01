@@ -7,7 +7,7 @@
 # is not needed any more is an error. A new entry needs a reason that says what must move.
 
 layer base: branch exact exact_field exact_real fmath hash png pyjson seat_declines signature_table source_text std_library timings token types
-layer syntax: ast checker depth easing level lexer outline parser probe signatures signcall suppress units vocab
+layer syntax: ast checker depth easing fold level lexer outline parser probe signatures signcall suppress tree units vocab
 layer numbers: exactnum mat4 tape wire6
 layer form: curve detail exact2d frame_law geo geom pathmath rigmath shape_motion
 layer mesh: bevel bridge csg csg_store mass mesh region sdf select shade solidify sweep_law
@@ -42,8 +42,4 @@ ir -> anim                 # `Clock` and `RawAnim`: the wire holds them
 modules -> picks           # `FilePicks`: the picks of an imported file
 picks -> compile           # `Params` and the value of an option: they belong in `param_domain` or below
 picks -> fn_defaults       # a pick in the default of a `fn` param
-picks -> sem               # `peel_transforms` and the readers of a finish: tree readers, they belong in `ast`
 sem -> param_domain        # the text and the faults of a domain
-sem -> relations           # the checker calls its own rules; `relations` reads helpers of `sem`
-sem -> seat_tangent        # as `relations`
-sem -> symmetry            # as `relations`

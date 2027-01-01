@@ -592,6 +592,23 @@ pub struct ChannelRec {
     /// The `clip` that holds the line. The key is absent for a line outside each clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<String>,
+    /// The steps of a channel of a `sequence`. The key is absent for each other line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepRec>,
+}
+
+/// What one step of a `sequence` gives to a channel. The times are in seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRec {
+    pub start: f64,
+    pub secs: f64,
+    /// The clip of the step. The key is absent for a step with no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    pub mode: String,
+    pub domain: [f64; 2],
+    pub period: f64,
+    pub ease: Option<String>,
 }
 
 /// A `rangeset` of the shape: its axes take each value of their ranges in each combination.
