@@ -331,6 +331,7 @@
     "aitna/eval/programs/strider_mech.aitna": 0.1,
     "aitna/eval/programs/strut_walker.aitna": 0.3,
     "aitna/eval/programs/studded_plate.aitna": 1.5,
+    "aitna/eval/programs/sweep_corner_probe.aitna": 0.3,
     "aitna/eval/programs/sweep_ribbon_probe.aitna": 0.0,
     "aitna/eval/programs/sweep_scanner.aitna": 0.2,
     "aitna/eval/programs/sweep_tube_probe.aitna": 0.0,

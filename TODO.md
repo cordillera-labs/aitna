@@ -34,7 +34,7 @@ stacked branch after each landing. A golden or a baseline moves only with a reas
 ## 2027-01-01 — the corners of a sweep (branch `feat/sweep-corner`)
 
 BUILT: the true miter, `corner: pivot` and `corner: fillet(r)`, and `I-SWEEP-MERGE` (DECISIONS, "A sharp corner of a `sweep` is a miter").
-It stands on `feat/sweep-merge` and `feat/bounds-of-a-shape`. Open, and each one waits on a ruling: a round tube that is wider
+It stands on `main` and `feat/bounds-of-a-shape`. Open, and each one waits on a ruling: a round tube that is wider
 than its bend, and a planar rail that folds (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10.4).
 `bounds` of a sweep with `corner: pivot` has no exact box.
 
