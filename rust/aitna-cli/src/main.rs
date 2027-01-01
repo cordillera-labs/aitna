@@ -2459,6 +2459,12 @@ fn cmd_export(args: &[String]) -> ExitCode {
             "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
         }));
     }
+    if let Some(text) = args.value("--texture-memory") {
+        match aitna_core::texture_sizes::memory(text) {
+            Ok(n) => sizes.memory = Some(n),
+            Err(e) => return refuse(format!("--texture-memory: {e}")),
+        }
+    }
     if let Some(d) = texel {
         if sizes.all != Default::default() {
             return refuse("--texture-size N and --texel-size both give the size of each picture. Give one of them, or --texture-size MATERIAL=N for one material".into());
@@ -2880,13 +2886,35 @@ fn budget_line(bake: &serde_json::Value, timings: &str) -> Option<String> {
         held += &format!("; the budget holds back {}", cut.join(", "));
     }
     if !held.is_empty() {
-        held += ". For more detail, give the size of the material: --texture-size NAME=2048";
+        let first = &b["refused"][0];
+        let name = aitna_core::texture_sizes::written_name(first["material"].as_str().unwrap_or(""));
+        held += &format!(
+            ". For more detail, give the material its size, as in --texture-size {name}={}, or give more \
+             memory: --texture-memory 512MB",
+            first["size"]
+        );
     }
     if b["memory"].as_u64() > b["memory_limit"].as_u64() {
-        held += "; that is over the budget, because the export keeps the sizes that you gave";
+        let other = b["other_memory"].as_u64();
+        held += if b["requested_memory"].is_u64() && other > b["memory_limit"].as_u64() {
+            "; that is over the budget: the images and the repeating patterns alone need more, and the export keeps their size"
+        } else if bake.get("requested_sizes").is_some() || bake["mode"] == "exact" {
+            "; that is over the budget, because the export keeps the sizes that you gave"
+        } else {
+            "; that is over the budget: the pictures cannot be smaller"
+        };
     }
+    // a memory that a person gives is for the whole model
+    let (what, share) = match b["requested_memory"].as_u64() {
+        Some(_) if mb("other_memory") > 0.0 => (
+            "textures",
+            format!(" ({:.1} MB of them are images and repeating patterns)", mb("other_memory")),
+        ),
+        Some(_) => ("textures", String::new()),
+        None => ("textures of solid patterns", String::new()),
+    };
     Some(format!(
-        "textures of solid patterns: {:.0} of {:.0} MB of graphics memory, about {:.1} of {:.0} MB in the \
+        "{what}: {:.0} of {:.0} MB of graphics memory{share}, about {:.1} of {:.0} MB in the \
          file, {:.1} s to bake{held}",
         mb("memory"),
         mb("memory_limit"),

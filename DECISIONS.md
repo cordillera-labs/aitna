@@ -6536,6 +6536,10 @@ who asked for more got nothing.
 - **`--texture-size walnut=4096`** is one material, by the name that the author wrote. It goes before each other choice. A name that no
   material with a pattern has is an error that lists the names.
 - **`--max-texture-size N`** is the old meaning: a limit for the sizes that the export chooses. It never raises the limit of a target.
+- **`--texture-memory 64MB`** is the graphics memory of ALL pictures of the model, in place of 128 MB, or of 64 MB for an engine. The unit is needed. An
+  `image:` and a pattern that repeats along a surface keep their size and count first, and the solid patterns share the rest. Below
+  the usual sizes, the step that costs the least visible detail for its memory goes first, down to 256 pixels. Without the option no size
+  goes below the usual one. More memory lets the file grow too, one byte for eight.
 - **The budget counts an exact size and never makes it smaller.** The report says when the total is over the budget.
 - **Two choices for one material are an error:** an exact size of all with `--texture-detail` or `--texel-size`, and an exact size above the limit.
 - **A browser refuses 8192.** `kingwood=8192` on the chest took 4.0 GB of memory and 260 s in the command, on a busy machine.
