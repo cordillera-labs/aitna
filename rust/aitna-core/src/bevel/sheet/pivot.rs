@@ -25,6 +25,10 @@ struct Step {
 /// The corner of an outline: the point before it, the point, and the one after it.
 type Corner = [u32; 3];
 
+/// A corner with a ball: its vertex, the crease, the other inside edge, if it is a foot that keeps the width of
+/// the crease, and its outline corners.
+type Found = (u32, u32, Option<u32>, bool, Vec<Corner>);
+
 /// Where a ball touches a wall: the point, the normal there and the facet.
 #[derive(Clone, Copy)]
 pub(in crate::bevel) struct Touch {
@@ -325,7 +329,7 @@ impl Sheets {
                 out.before.insert((c[1], c[2]), (c[0], c[1]));
             }
         }
-        let mut made: Vec<(u32, u32, Option<u32>, bool, Vec<Corner>)> = Vec::new();
+        let mut made: Vec<Found> = Vec::new();
         let mut late = Vec::new();
         for (&v, corners) in &at {
             let ends: BTreeSet<u32> = corners.iter().flat_map(|c| [c[0], c[2]]).collect();
