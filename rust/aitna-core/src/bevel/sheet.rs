@@ -31,6 +31,10 @@ pub(super) use pivot::{Corners, Foot, Pivot, Row, Rows};
 type P2 = [f64; 2];
 type Edge = (u32, u32);
 
+/// The cosine of the turn at a tip where the new corner is 10 widths away from the old one. The
+/// outline goes round a sharper tip with a spike, and the spike goes far over the walls.
+const TIP: f64 = -0.98;
+
 /// The two ends of an edge, the lower one first.
 fn key(e: Edge) -> Edge {
     (e.0.min(e.1), e.0.max(e.1))
@@ -575,6 +579,12 @@ fn outlines(work: &Work, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
             let mut corner: Vec<usize> = Vec::with_capacity(m); // at the END of live[x]
             for x in 0..m {
                 let (i, j) = (live[x], live[(x + 1) % m]);
+                if sides[i].w > 0.0 && sides[j].w > 0.0 {
+                    let (d, e) = (sides[i].d, ahead(i, j).way(sides[j].d));
+                    if cross2(d, e) < 0.0 && dot2(d, e) < TIP {
+                        return None;
+                    }
+                }
                 let id = out.nodes.len();
                 let mut k = i;
                 loop {

@@ -13,6 +13,9 @@ from .shade import add, cross, dot, length, muls, sub, unit
 
 ANGLE_LIMIT = math.radians(40)
 STRAIGHT = 1e-3
+# The cosine of the turn at a tip where the new corner is 10 widths away from the old one. The outline
+# goes round a sharper tip with a spike, and the spike goes far over the walls.
+TIP = -0.98
 AXIS_COS = 1.0 - 1.0e-12
 
 
@@ -1298,6 +1301,10 @@ class Offset:
         m, corner, kept = len(live), [], [None] * len(live)
         for x in range(m):                       # the new corner at the END of `live[x]`
             i, j, k = live[x], live[(x + 1) % m], live[x]
+            if sides[i].w > 0.0 and sides[j].w > 0.0:
+                d, e = sides[i].d, ahead(i, j).way(sides[j].d)
+                if _cross2(d, e) < 0.0 and _dot2(d, e) < TIP:
+                    raise NoFit
             node = len(self.nodes)
             while True:
                 if sides[k].old():

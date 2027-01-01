@@ -8897,6 +8897,15 @@ before.
 
 `cyl(0.1, 0.3) ∪ (cyl(0.1, 0.18) |> move((0.05, 0, -0.06))) |> bevel(0.012)` is still built 0.18 mm wide.
 
+**FIXED: a sharp tip sent a corner of the new outline far away, with no message** (2026-12-31). A post that leans goes round the end of its
+flat face with a tip of a few degrees. The new outline had a spike there, 50 widths long, and the solid left its own box:
+
+```
+(cyl(0.1, 0.3) ∪ (cyl(0.0706, 0.1122) |> rotx(0.2714) |> move((-0.0089, 0.0442, 0.0148)))) |> round(0.0039)
+```
+
+Now a tip where the corner goes more than 10 widths away does not fit, and the older cut with its message stays.
+
 **FIXED: a cut of a selection that ends inside a wall** (2026-12-31).
 
 ```

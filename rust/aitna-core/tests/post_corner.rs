@@ -82,3 +82,23 @@ fn a_top_with_no_room_for_the_ball_gives_both_radii() {
     assert!(largest_turn(&m) < 23.0);
     assert!(said.len() == 1 && said[0].contains("width 0.004700, and it is built 0.003569 wide"), "{said:?}");
 }
+
+/// A post that leans goes round the end of its flat face with a tip of 2°. The corner of the new
+/// outline was 50 widths away from it, outside the solid, with no message.
+#[test]
+fn a_sharp_tip_sends_no_corner_away() {
+    for (r, h, lean, at, radius) in [
+        (0.0706, 0.1122, 0.2714, "(-0.0089, 0.0442, 0.0148)", 0.0039),
+        (0.0618, 0.1062, 0.1886, "(-0.0138, 0.0327, -0.0059)", 0.0075),
+    ] {
+        let solid = format!("(cyl(0.1, 0.3) ∪ (cyl({r}, {h}) |> rotx({lean}) |> move({at})))");
+        let ((plain, _), (m, said)) = (build(&solid), build(&format!("{solid} |> round({radius})")));
+        let end = |m: &Mesh, k: usize, s: f64| m.pos.iter().map(|p| s * p[k]).fold(f64::MIN, f64::max);
+        for k in 0..3 {
+            for s in [1.0, -1.0] {
+                assert!(end(&m, k, s) < end(&plain, k, s) + 1e-6, "{solid} goes out of its box");
+            }
+        }
+        assert!(said.len() == 1 && said[0].starts_with("W-CUT-NARROW"), "{solid}: {said:?}");
+    }
+}

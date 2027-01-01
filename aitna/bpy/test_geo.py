@@ -7237,6 +7237,16 @@ def test_post_corner():
     bm.free()
     ok = len(narrow) == 1 and abs(narrow[0] - 0.003569) < 2e-6
     (PASS if ok else FAIL).append(f"a low top with no room for the ball is built {narrow} wide")
+    for r, h, lean, at, radius in (
+            (0.0706, 0.1122, 0.2714, "(-0.0089, 0.0442, 0.0148)", 0.0039),
+            (0.0618, 0.1062, 0.1886, "(-0.0138, 0.0327, -0.0059)", 0.0075)):
+        solid, boxes = f"(cyl(0.1, 0.3) ∪ (cyl({r}, {h}) |> rotx({lean}) |> move({at})))", []
+        for part in (solid, f"{solid} |> round({radius})"):
+            bm, narrow, _ = built(part)
+            boxes.append([max(s * v.co[k] for v in bm.verts) for k in range(3) for s in (1.0, -1.0)])
+            bm.free()
+        ok = len(narrow) == 1 and all(b < a + 1e-6 for a, b in zip(*boxes))
+        (PASS if ok else FAIL).append(f"round({radius}) of {solid} stays in its box: {ok}")
 
 
 def test_real_edges():
