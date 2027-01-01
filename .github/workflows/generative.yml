@@ -9,6 +9,8 @@ on:
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
       - 'grammar_freeze/**'
       - 'rust/**'
       - '.github/workflows/generative.yml'

@@ -6,7 +6,7 @@ on:
       - 'aitna/gallery/night_runner.aitna'
       - 'ide/src/examples/night_runner.aitna'
       - 'ide/tools/sync-examples.mjs'
-      - 'rust/aitna-cli/tests/night_runner_showcase.rs'
+      - 'rust/aitna-cli/tests/models/night_runner_showcase.rs'
       - '.github/workflows/night-runner-preview.yml'
   workflow_dispatch:
 
@@ -60,7 +60,8 @@ jobs:
           cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
           rust/target/release/aitna check aitna/gallery/night_runner.aitna
       - name: Verify parameterized native GLB exports
-        run: cargo test --locked --manifest-path rust/Cargo.toml -p aitna-cli --test night_runner_showcase -- --nocapture
+        run: >-
+          cargo test --locked --manifest-path rust/Cargo.toml -p aitna-cli --test models night_runner_showcase:: -- --nocapture
       - name: Render real geometry at four comparable angles
         run: |
           python tools/iterate/iterate.py aitna/gallery/night_runner.aitna \
