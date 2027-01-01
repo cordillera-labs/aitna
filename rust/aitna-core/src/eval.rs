@@ -16,7 +16,6 @@
 //! plain attribute, never serialized), so this evaluator reproduces them
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
-use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -676,68 +675,8 @@ pub fn is_argument_refusal(err: &str) -> bool {
         || err.contains(": `on` needs a face selector, ")
 }
 
-thread_local! {
-    /// The definitions that the evaluation is inside.
-    static NESTED: Cell<usize> = const { Cell::new(0) };
-    /// The calls of [`Env::eval`] that are open, and the lowest address that the stack may
-    /// reach. The first call sets the address.
-    static STACK: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
-    static STACK_BUDGET: Cell<usize> = const { Cell::new(6 << 20) };
-}
-
-/// How many bytes of stack an evaluation on this thread may use. The default is 6 MiB, for
-/// the 8 MiB of a main thread. In wasm the budget is the stack of the module.
-pub fn set_stack_budget(bytes: usize) {
-    STACK_BUDGET.set(bytes);
-}
-
-/// One level of a thread-local count. It ends with the value.
-pub(crate) struct Level(fn());
-
-impl Drop for Level {
-    fn drop(&mut self) {
-        (self.0)();
-    }
-}
-
-/// One more definition around the evaluation: at most [`crate::vocab::MAX_NESTED`]
-/// (`evaluator.py::_nested`). A kept result of a `fn` ([`fn_memo`]) opens no level, so this
-/// kernel can accept a chain that the reference refuses.
-pub(crate) fn nested() -> Result<Level, String> {
-    let n = NESTED.get();
-    if n >= crate::vocab::MAX_NESTED {
-        return Err(crate::vocab::TOO_NESTED.into());
-    }
-    NESTED.set(n + 1);
-    Ok(Level(|| NESTED.set(NESTED.get() - 1)))
-}
-
-/// One more open call of [`Env::eval`], or of a walk that goes through the bodies of the
-/// `fn`s. The count of the definitions does not bound the
-/// stack: a definition can hold a large expression. A stack overflow ends the process, and
-/// in the browser it ends the compiler, so this refuses before it.
-#[inline]
-pub(crate) fn stack_level() -> Result<Level, String> {
-    /// The engine of a browser keeps a second stack, of about 1 MB, that no address
-    /// shows. In Chromium 750 calls that each hold a built-in ended it. One expression at
-    /// the limit of the parser needs 500.
-    const MOST_IN_WASM: usize = 600;
-    let mark = 0u8;
-    let here = std::hint::black_box(&mark) as *const u8 as usize;
-    let (open, mut low) = STACK.get();
-    if open == 0 {
-        // the stack of a wasm module starts at address 0
-        low = if cfg!(target_arch = "wasm32") { 1 << 20 } else { here.saturating_sub(STACK_BUDGET.get()) };
-    }
-    if here < low || (cfg!(target_arch = "wasm32") && open >= MOST_IN_WASM) {
-        return Err(crate::vocab::TOO_LARGE.into());
-    }
-    STACK.set((open + 1, low));
-    Ok(Level(|| {
-        let (open, low) = STACK.get();
-        STACK.set((open - 1, low));
-    }))
-}
+pub use crate::depth::set_stack_budget;
+pub(crate) use crate::depth::{nested, stack_level};
 
 /// The scope that an expression is written in: what its names resolve in.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1010,7 +949,7 @@ impl<'a> Env<'a> {
 
     /// The values that the caller gives to clocks of instances ([`crate::anim::Clock`]).
     pub(crate) fn clock_values(&self) -> impl Iterator<Item = (&String, &Num)> {
-        self.binding.iter().filter(|(n, _)| crate::anim::Clock::is_name(n))
+        self.binding.iter().filter(|(n, _)| crate::vocab::is_clock_name(n))
     }
 
     /// The value of a numeric literal under `unit`, parsed on the first use of
@@ -4670,7 +4609,8 @@ impl<'a> Env<'a> {
                 // `+0.0`. Spell both matrices out and multiply, in this order.
                 let src = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
                 let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
-                Ok(apply_mat(subj, mat))
+                // it puts a finished solid into a frame, so the grain goes along (AF-492)
+                Ok(apply_mat_place(subj, mat, true))
             }
             other => Err(format!("unsupported transform '{other}'")),
         }
@@ -5331,6 +5271,11 @@ impl<'a> Env<'a> {
             }
             // `path(<axis>)` (`_call_path`): the line of an axis as a path to travel along,
             // from `pivot - dir/2` to `pivot + dir/2`. A segment is a path already.
+            // `length(<path>)`: the exact arc length (op-sem §3.7.1), an INEXACT number
+            "length" => {
+                let at = self.eval(arg(pos, 0, "length")?)?.geo()?;
+                Ok(Val::Num(Num::from(crate::edges::path_or_edge_length(&at)?)))
+            }
             "path" => match self.eval(arg(pos, 0, "path")?)? {
                 Val::Axis { origin: o, dir: d } => Ok(segment_val(
                     std::array::from_fn(|k| o[k] - d[k] / 2.0),
@@ -7293,7 +7238,7 @@ fn apply_mat(subj: Val, mat: Mat4) -> Val {
 }
 
 /// `apply_mat` with the placement mark (R18): `place` is true for a stamper copy,
-/// an `attach` seat or an instance pose, false for a modelling pipe.
+/// an `attach` seat, an `align` or an instance pose, false for a modelling pipe.
 fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         // a segment is its two ends, so it rides the transform end by end, as the

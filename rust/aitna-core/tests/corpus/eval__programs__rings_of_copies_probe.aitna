@@ -1,0 +1,15 @@
+# Rings of copies in rings: `map` over `place(ring(…))` of a shape. Each copy has a record with its own arguments, and the path of
+# an inner copy goes on from the path of its ring.
+unit = shape {
+  param wide: length = 0.05
+  param turn: angle in 0..1 = 0
+  part base = cube((wide, 0.05, 0.02))
+  part flap = box((0, -0.01, 0.01), (0.06, 0.01, 0.02))
+  joint swing = hinge flap to: (axis((0, 0, 1))) -> a = turn
+}
+rings_of_copies_probe = shape {
+  param drive: angle in 0..1 = 0.2
+  part field = map(count: 2) of { row: index ->
+    place(ring(count: 3 + row, radius: 0.3 + 0.2 * row)) of { unit(wide: 0.05 + 0.02 * row, turn: drive) } }
+  animate drive pingpong period: 2
+}

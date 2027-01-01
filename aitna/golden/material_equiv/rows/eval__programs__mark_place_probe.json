@@ -1,8 +1,8 @@
 {
-  "baked": "4144909f32cc5f39:a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
+  "baked": "f31dd6fd0f0898c9:a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
   "in": [
     "assets"
   ],
-  "input_hash": "4144909f32cc5f39:a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
+  "input_hash": "a6f2594116fe6331de954e95ce9cb2ef646d4853930dec29655b187a8e3f8c6f",
   "rel": "aitna/eval/programs/mark_place_probe.aitna"
 }

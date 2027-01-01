@@ -56,6 +56,74 @@ fn a_cut_beside_a_curved_wall_has_its_whole_width() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// A cut of some edges can end at an edge that stays sharp (AF-482). `low` has the four upright
+/// edges of a bar or of a slot, and `high` is the same solid with the bar or the slot over the whole
+/// height. So each section of `low` is one of `high` or one of the plain hub, and that gives the
+/// volume.
+#[test]
+fn a_cut_that_ends_at_a_sharp_edge_has_its_whole_width() {
+    let volume = |part: &str| {
+        let (m, said) = build(part);
+        assert!(is_closed(&m) && said.is_empty(), "{part}: {said:?}");
+        m.signed_volume()
+    };
+    let hub = volume("cyl(0.1, 0.2)");
+    let bar = |h: f64| format!("(cyl(0.1, 0.2) ∪ (cube((0.3, 0.05, {h})) |> move((0.15, 0, 0))))");
+    let slot = |h: f64| format!("(cyl(0.1, 0.2) ∖ (cube((0.1, 0.05, {h})) |> move((0.1, 0, 0))))");
+    for (low, high, part) in [(bar(0.12), bar(0.2), 0.6), (slot(0.08), slot(0.3), 0.4)] {
+        for op in ["bevel", "round"] {
+            for w in [0.003, 0.012, 0.02] {
+                let cut = |s: &str| volume(&format!("{s} |> {op}(edges({s}, direction: (0, 0, 1)), radius: {w})"));
+                let (got, want) = (cut(&low), (1.0 - part) * hub + part * cut(&high));
+                assert!((got - want).abs() < 1e-6 * want, "{low} {op}({w}): {got}, want {want}");
+            }
+        }
+    }
+    // two walls that stop at different places on one sharp edge, and two cuts in one face
+    for (solid, cut, want, narrow) in [
+        ("(cyl(0.1087, 0.3225) ∖ (cone(0.1254, 0.2149) |> move((0.0223, -0.006, 0.0451))))", "0.0037", 0.00872465, false),
+        ("(cube((0.333, 0.0972, 0.1418)) ∪ (cyl(0.0747, 0.1237) |> move((-0.078, -0.0578, -0.0014))))", "0.0105", 0.00582732, true),
+    ] {
+        let (m, said) = build(&format!("{solid} |> bevel(edges({solid}, normal: (0, 0, 1)), radius: {cut})"));
+        let got = m.signed_volume();
+        assert!(is_closed(&m) && (got - want).abs() < 1e-5 * want, "{solid}: {got}, want {want}");
+        assert_eq!(said, vec!["W-CUT-NARROW"; narrow as usize], "{solid}");
+    }
+}
+
+/// A cut of a selection has its width along the whole round wall, past the first facet
+/// (`cut_past_facets_probe.aitna`). The volume comes from the outline by hand: a polygon of 48 sides
+/// with the radius 0.1, clipped at x = 0.06, has a height of 0.2 and 0.005375910 of volume. Each of
+/// its two corners loses the polygon between the point 0.015 along the flat face and the point 0.015
+/// along the round wall, which is past one corner of the 48.
+#[test]
+fn a_cut_of_a_selection_goes_past_the_first_facet() {
+    let solid = "(cyl(0.1, 0.2) ∖ box((0.06, -0.2, -0.2), (0.2, 0.2, 0.2)))";
+    let (m, said) = build(&format!("{solid} |> bevel(edges({solid}, direction: (0, 0, 1)), radius: 0.015)"));
+    let got = m.signed_volume();
+    assert!(is_closed(&m) && said.is_empty() && (got - 0.005336977).abs() < 2e-9, "{got} {said:?}");
+}
+
+/// Two posts of one height: the two cuts between them end at the flat base, in a notch of its
+/// outline. No part of the base lies double.
+#[test]
+fn a_cut_that_ends_in_a_notch_leaves_the_base_flat() {
+    let posts = "(cyl(0.1, 0.2) ∪ (cyl(0.1, 0.2) |> move((0.12, 0, 0))))";
+    for op in ["bevel", "round"] {
+        let (m, said) = build(&format!("{posts} |> {op}(edges({posts}, direction: (0, 0, 1)), radius: 0.02)"));
+        assert!(is_closed(&m) && said.is_empty(), "{op}: {said:?}");
+        let (mut down, mut up) = (0.0, 0.0);
+        for t in &m.tris {
+            let p = t.map(|v| m.pos[v as usize]);
+            if p.iter().all(|p| (p[2] + 0.1).abs() < 1e-6) {
+                let turn = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+                *if turn > 0.0 { &mut up } else { &mut down } += turn.abs() / 2.0;
+            }
+        }
+        assert!(down > 0.05 && up < 1e-9, "{op}: the base has {down} and {up} the other way round");
+    }
+}
+
 /// A lever: a round hub with a lower bar. The section at z = 0 has the wall of the hub up to
 /// `w` from the seam, and the side of the bar from `w` past it. No triangle in the wall of the
 /// hub looks inward.

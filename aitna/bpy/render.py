@@ -1362,16 +1362,18 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
     return mat
 
 
-def _polys_by_normal(obj, normal, tol_deg=33.0):
+def _polys_by_normal(obj, normal, tol_deg=33.0, own=None):
     """Polygon indices whose outward normal points (within `tol_deg`) along `normal`
     — one flat face (planar) or a coplanar family (faces). Mesh space == world here
-    (realize bakes the transform), so the authored normal compares directly."""
+    (realize bakes the transform), so the authored normal compares directly. `own` limits the
+    answer to those polygons."""
     n = Vector(normal)
     if n.length < 1e-9:
         return set()
     n.normalize()
     c = math.cos(math.radians(tol_deg))
-    return {p.index for p in obj.data.polygons
+    polys = obj.data.polygons
+    return {p.index for p in (polys if own is None else (polys[i] for i in own))
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
@@ -1419,18 +1421,23 @@ def _faces_by_normal(obj, normal, tol_deg=33.0):
     along `normal`. A curved face, such as the wall of a cylinder, is ONE face, so the filter
     takes it whole when it looks that way somewhere, and not only at the seam where it goes on
     smoothly into another face (DECISIONS, AF-311). Rust twin: `select.rs::faces_by_normal`."""
-    hit = _polys_by_normal(obj, normal, tol_deg)
+    return _faces_toward(obj, _curved_faces(obj), normal, tol_deg)
+
+
+def _curved_faces(obj, item=None):
+    """The curved faces of `obj` for `_faces_toward`, or None with no curved facet. `item` gives the
+    array item of each polygon: a face does not go from one copy into the next one, also when the
+    two touch. Rust twin: `select.rs::CurvedFaces`."""
     me = obj.data
     layer, normals = me.attributes.get(SH.PIECE_ATTR), me.attributes.get(SH.NORMAL_ATTR)
-    if Vector(normal).length < 1e-9 or layer is None or normals is None:
-        return hit
+    if layer is None or normals is None:
+        return None
     piece = [x.value for x in layer.data]
     if not any(piece):
-        return hit
-    hit = {i for i in hit if not piece[i]}
-    n = Vector(normal).normalized()
+        return None
     prov = me.attributes.get(R.PROV_ATTR)
-    own = [(prov.data[i].value if prov else 0, piece[i]) for i in range(len(piece))]
+    own = [(item[i] if item else 0, prov.data[i].value if prov else 0, piece[i])
+           for i in range(len(piece))]
     co = [tuple(c + 0.0 for c in v.co) for v in me.vertices]
     pts = [[co[v] for v in p.vertices] for p in me.polygons]
     ns = [[Vector(normals.data[c].vector).normalized() for c in p.loop_indices]
@@ -1466,22 +1473,35 @@ def _faces_by_normal(obj, normal, tol_deg=33.0):
         for f, e in ((i, k), (j, m)):
             seam[f][e] = True
             on.update((q, own[f]) for q in ends)
+    return piece, own, pts, ns, seam, on, [root(i) for i in range(len(pts))]
+
+
+def _faces_toward(obj, curved, normal, tol_deg, polys=None):
+    """`_faces_by_normal` among `polys`, or among all, with `curved` from `_curved_faces`."""
+    hit = _polys_by_normal(obj, normal, tol_deg, polys)
+    if Vector(normal).length < 1e-9 or curved is None:
+        return hit
+    piece, own, pts, ns, seam, on, face = curved
+    polys = range(len(pts)) if polys is None else polys
+    hit = {i for i in hit if not piece[i]}
+    n = Vector(normal).normalized()
     reach = {}
-    for i, p in enumerate(pts):
+    for i in polys:
         if not piece[i]:
             continue
+        p = pts[i]
         held = [(q, own[i]) in on for q in p]
         last = len(p) - 1
         for k in range(1, last):                    # the fan of the polygon
             t = (0, k, k + 1)
             edge = (seam[i][0] and k == 1, seam[i][k], seam[i][last] and k + 1 == last)
             got = _facet_reach(n, [ns[i][x] for x in t], edge, [held[x] for x in t])
-            r = root(i)
+            r = face[i]
             old = reach.get(r, (math.inf, math.inf))
             reach[r] = min(old[0], got[0]), min(old[1], got[1])
-    for i in range(len(pts)):
+    for i in polys:
         if piece[i]:
-            any_, inside = reach[root(i)]
+            any_, inside = reach[face[i]]
             if any_ <= math.radians(tol_deg) and inside <= any_ + SEAM_ANGLE:
                 hit.add(i)
     return hit
@@ -1506,28 +1526,44 @@ def _has_normal(p):
     return p.area * 2.0 > FACE_NORMAL_MIN
 
 
-def _polys_each_copy(obj, normal, copies, tol_deg=33.0):
-    """The `planar` face of EACH copy of an array: of the polygons of one copy that face
-    `normal`, the ones in its outermost plane, with the tolerance of `_polys_on_plane` from
-    the size of the copy. `copies` gives the array item of each polygon, None for one copy.
-    Rust twin: `select.rs::each_copy`."""
-    copy = (lambda i: copies[i]) if copies is not None else (lambda i: 0)
+def _items_of(obj, sel):
+    """The faces of each array item of `obj`, `{item: [face]}`, for a selector with a direction
+    for each of the items. None for one direction, or with no record of the items.
+    Rust twin: `finish.rs::items_of`."""
+    items = R.copy_of_faces(obj) if len(sel["copies"]) > 1 else None
+    if items is None:
+        return None
+    by = {}
+    for i, c in enumerate(items):
+        by.setdefault(c, []).append(i)
+    return by
+
+
+def _polys_each_copy(obj, sel, tol_deg=33.0):
+    """The faces of a selector on an array or an instance, by the direction of EACH copy
+    (AF-235): of the polygons of a copy that face its direction, the faces of
+    `_faces_by_normal` for a family (`faces`), and the ones in the outermost plane for `planar`,
+    with the tolerance of `_polys_on_plane` from the size of the copy. One direction, or a mesh
+    with no record of its items, reads the mesh as one piece. Rust twin: `select.rs::each_copy`."""
     polys, verts = obj.data.polygons, obj.data.vertices
-    box = {}
-    for p in polys:
-        lo, hi = box.setdefault(copy(p.index), ([math.inf] * 3, [-math.inf] * 3))
-        for v in p.vertices:
-            for k, x in enumerate(verts[v].co):
-                lo[k], hi[k] = min(lo[k], x), max(hi[k], x)
-    n = Vector(normal).normalized()
-    height = {i: polys[i].center.dot(n) for i in _polys_by_normal(obj, normal, tol_deg)
-              if _has_normal(polys[i])}
-    top = {}
-    for i, h in height.items():
-        top[copy(i)] = max(h, top.get(copy(i), h))
-    dtol = {c: max(1e-3, 0.02 * max(b - a for a, b in zip(lo, hi)))
-            for c, (lo, hi) in box.items()}
-    return {i for i, h in height.items() if top[copy(i)] - h < dtol[copy(i)]}
+    by, out = _items_of(obj, sel), set()
+    item = by and {i: c for c, own in by.items() for i in own}
+    curved = _curved_faces(obj, item) if sel.get("family") else None
+    for c, normal in enumerate(sel["copies"]):
+        own = range(len(polys)) if by is None else by.get(c, [])
+        if sel.get("family"):
+            out |= _faces_toward(obj, curved, normal, tol_deg, own)
+            continue
+        facing = _polys_by_normal(obj, normal, tol_deg, own)
+        n = Vector(normal).normalized()
+        height = {i: polys[i].center.dot(n) for i in facing if _has_normal(polys[i])}
+        if not height:
+            continue
+        cos = [verts[v].co for v in {v for i in own for v in polys[i].vertices}]
+        size = max(max(p[k] for p in cos) - min(p[k] for p in cos) for k in range(3))
+        near, top = max(1e-3, 0.02 * size), max(height.values())
+        out |= {i for i, h in height.items() if top - h < near}
+    return out
 
 
 def _polys_on_plane(obj, point, normal, tol_deg=33.0):
@@ -1779,12 +1815,15 @@ def _authored_runs(finishes):
     Two neighbours are of one run when they differ in the copy index of the owner only: the same
     selector, uv and specificity, and no owner two times (a second finish on the same faces
     starts again at the first copy). The material can differ: a `with:` list gives each copy its
-    own entry. Rust twin: `review.rs::authored_runs`."""
+    own entry. The copies of a run differ in the direction too, and their selector then names
+    the target of the finish in `of` (AF-235). Rust twin: `review.rs::authored_runs`."""
     def key(f):
         t = f.target
         if t[0] != "region" or not t[1] or t[2].get("kind") == "provenance":
             return None
         own = t[1].replace("::", "__")
+        if t[2].get("of"):
+            return (_COPY_INDEX.sub("", t[2]["of"].replace("::", "__")), None, f.uv, f.specificity)
         bare = _COPY_INDEX.sub("", own)
         return None if bare == own else (
             bare, t[2], f.uv, f.specificity)
@@ -1804,6 +1843,8 @@ def _select_polys(obj, sel, bdir=None, part=None):
     `part` is the geometry that `obj` shows, where the caller knows it."""
     kind = sel.get("kind")
     if kind == "normal":
+        if sel.get("copies"):
+            return _polys_each_copy(obj, sel)
         return _faces_by_normal(obj, sel["normal"])
     if kind == "lateral":
         return _polys_lateral(obj, sel["axis"], sel["shape"], sel.get("facing", "outward"))
@@ -1954,6 +1995,18 @@ def _bake_chart_uv(ob, idxs, sel, kind):
         return False
 
 
+def _bake_chart_uv_of_copies(ob, idxs, sel, kind):
+    """`_bake_chart_uv` for the faces of a selector. The items of an array that turn, or stand
+    at different heights, are no one flat face: each item has a chart of its own (AF-235)."""
+    by = _items_of(ob, sel) if isinstance(sel, dict) and sel.get("copies") else None
+    if by is None:
+        return _bake_chart_uv(ob, idxs, sel, kind)
+    idxs = set(idxs)
+    return all([_bake_chart_uv(ob, own, {"kind": "normal", "normal": sel["copies"][c]}, kind)
+                for c, faces in sorted(by.items())
+                if (own := [i for i in faces if i in idxs])])
+
+
 def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
     """Assign materials per the finish manifest. Default clay first, then finishes in
     specificity order (all < part < side < region) so a more-specific finish wins on
@@ -2028,18 +2081,6 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             ci = _copy_idx(ob.name, f.target[1].replace("::", "__")) if f.target[1] else None
             return ci, (R.copy_of_faces(ob) if ci is None else None)
 
-        def of_list(ob):
-            """A `planar` selector with a LIST on an array: the face of EACH copy, as the
-            list has one entry for each copy (AF-384). None for another finish.
-            Rust twin: `finish.rs::planar_of_list`."""
-            sel = f.target[2]
-            if not cyc or not isinstance(sel, dict) or sel.get("decal") or sel.get("family") \
-                    or sel.get("kind") not in ("planarplane", "normal"):
-                return None
-            ci, copies = copies_of(ob)
-            return None if ci is None and copies is None \
-                else _polys_each_copy(ob, sel["normal"], copies)
-
         def entries_of(ob, idxs):
             """The faces `idxs` by the entry of the cycle that paints them, `[(k, faces)]`
             in the order of the entries: copy `i` of the array takes entry `i mod len`, and
@@ -2110,9 +2151,7 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         decal = f.target[2].get("decal") if isinstance(f.target[2], dict) else None
         chart_mat = {}           # by cycle entry, built on first successful uv:chart bake
         for ob in targets:
-            each = of_list(ob)
-            idxs = (each if each is not None
-                    else _polys_side(ob, f.target[2], (geos or {}).get(ob.name))
+            idxs = (_polys_side(ob, f.target[2], (geos or {}).get(ob.name))
                     if kind == "side"
                     else _select_polys(ob, f.target[2], bdir, (geos or {}).get(ob.name)))
             if not idxs:
@@ -2155,11 +2194,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
             # `planar` names ONE face — if the charted plane catches two disjoint coplanar
             # faces, the selector is AMBIGUOUS (mount would seat on just one; finish paints
             # both). Count components before painting so the advisory is exact.
-            if subkind == "planarplane" and each is None:
+            if subkind == "planarplane":
                 ambiguous = max(ambiguous, _face_components(ob, idxs))
             # uv:chart → bake the region's own chart UVs; on success paint with the
             # chart-reading material, else fall back to this finish's box material.
-            charted = want_chart and _bake_chart_uv(ob, idxs, f.target[2], kind)
+            charted = want_chart and _bake_chart_uv_of_copies(ob, idxs, f.target[2], kind)
             polys = ob.data.polygons
             for k, chosen in entries_of(ob, idxs):
                 if charted:
@@ -2183,7 +2222,8 @@ def apply_finishes(objs, finishes, bdir=None, skip=None, geos=None):
         # a run of copies has the name of the array and the part, `bank__body`
         named = [owner] if len(run) == 1 else [o.replace("::", "__") for o in run]
         where = "any part" if not owner else owner if len(run) == 1 \
-            else _COPY_INDEX.sub("", named[0])
+            else _COPY_INDEX.sub("", (f.target[2].get("of") or named[0] if kind == "region"
+                                       else named[0]).replace("::", "__"))
         if painted and subkind == "planarplane" and ambiguous > 1:
             FINISH_MISS.append({
                 "code": "W-FINISH-AMBIGUOUS",
@@ -2304,10 +2344,11 @@ def build(nodes, params):
     group_parts = {name for name, g in parts if R.unwrap_group(g)[0] is not None}
     pre_join = {f.target[1]: [(m, _plain_mode(m, f.uv)) for m in f.cycle] for f in finishes
                 if f.cycle and f.target[0] == "part" and f.target[1] in group_parts}
-    # A list on a FACE selector (AF-384) paints in apply_finishes, which then needs the
-    # copy of each face: an empty list records it.
+    # A list on a FACE selector (AF-384) and a direction for each copy (AF-235) paint in
+    # apply_finishes, which then needs the copy of each face: an empty list records it.
     on_faces = {f.target[1] and f.target[1].replace("::", "__") for f in finishes
-                if f.cycle and f.target[0] in ("side", "region")}
+                if f.target[0] in ("side", "region")
+                and (f.cycle or isinstance(f.target[2], dict) and f.target[2].get("copies"))}
     by_copy = {name: [] for name in group_parts if on_faces & {name, None}}
     cyc_mats = {}      # pre-join plain-array cycle materials, per part name
     objs = R.realize_parts(parts, cycles={**by_copy, **pre_join},
@@ -4112,8 +4153,8 @@ def _rest_depth(a, b, floor, enough, slack, cells=16384):
             top = deep + r
             if top <= enough:
                 continue
-            if both and v > best:
-                climb(m, v, r)
+            if both and v > best and R.winds(a, m) and R.winds(b, m):
+                climb(m, v, r)          # from a wrong start it costs 1500 points and is refused
             if top > best + slack:
                 serial += 1
                 heapq.heappush(heap, (-top, serial, l, h))
@@ -4155,7 +4196,7 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
     A pose that does not evaluate is a row of `NOT_RUN`, never a silent pass.
     GEOM (rebuild-per-frame) channels are W-DETACH's domain, not swept here."""
     try:
-        models, poses = _clash_poses(sd, samples, reachable, box_samples)
+        models, poses, reach = _clash_poses(sd, samples, reachable, box_samples)
     except Exception as exc:
         NOT_RUN.append({"code": "W-CLASH", "reason": "error", "pairs": [],
                         "msg": f"a pose of the sweep does not evaluate: {exc}"})
@@ -4169,8 +4210,8 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
         w = _rigmath.part_worlds(models[m]["joints"], models[m]["owner"], dofs)
         return {n: Matrix(x.rows()) for n, x in w.items()}
 
-    at = [(slots[size], worlds(size, dofs), [worlds(size, r) for r in rests])
-          for dofs, _lbl, size, rests in poses]
+    at, reach_at = ([(slots[size], worlds(size, dofs), [worlds(size, r) for r in rests])
+                     for dofs, _lbl, size, rests in ps] for ps in (poses, reach))
     still_at = Matrix.Identity(4)           # a part with no joint
 
     def relative(w, a, b):
@@ -4213,13 +4254,18 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
         mover, still, box = (sb, sa, xa) if swap else (sa, sb, xb)
         turn = (lambda r: r.inverted()) if swap else (lambda r: r)
 
+        low = _pair_depth(mover, still, box, turn(rel0), 0.0, True) if any(
+            s == true_at for s, _ in rels.values()) else 0.0
+
         def deepest(confirm):
             worst, pose, best = beat, None, None
             for s, rel in rels.values():
                 rest = s == true_at
                 d = _pair_depth(mover, still, box, turn(rel), worst, confirm or rest)
-                if rest:
-                    d = _true_depth_over(_moved_soup(mover, turn(rel)), still, d, eps / 16.0)
+                if rest:                # the twin, with the reason, is `clash.rs::measure`
+                    there, slack, asked = _moved_soup(mover, turn(rel)), eps / 16.0, low + beat
+                    if d > asked or _rest_depth(there, still, d, asked + slack, slack) >= asked + slack:
+                        d = _true_depth_over(there, still, d, slack)
                 if d > worst:
                     worst, pose, best = d, s, rel
             return worst, pose, best
@@ -4237,6 +4283,34 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
             base = _rest_depth(_moved_soup(mover, rel0), still, base,
                                worst - beat, eps / 16.0)
         return (worst, pose, base) if worst - base > beat else None
+
+    def escape(ba, bb, eps, rel0, rels, true_at):
+        """The deepest pose where a part that is fully INSIDE the other one at rest comes out
+        through its surface (AF-498), `(depth, pose, does the second hold the first)`. The twin,
+        with the reason, is `clash.rs::escape`."""
+        if any(s == true_at for s, _ in rels.values()):
+            return None
+        for i, o, first in ((ba, bb, True), (bb, ba, False)):
+            (inner, _, _, _), (outer, box, _, _) = solids[i], solids[o]
+            turn = (lambda r: r) if first else (lambda r: r.inverted())
+
+            def side(p):
+                """1 inside, -1 outside, 0 within `eps` of the surface."""
+                near = outer[2].find_nearest(p)
+                if near[0] is None or near[3] <= eps:
+                    return 0
+                return 1 if R.bvh_parity_inside(outer[2], p) else -1
+            if outer[2] is None or not all(side(turn(rel0) @ Vector(v)) == 1 for v in inner[0]):
+                continue
+            best = None
+            for s, rel in rels.values():
+                if any(side(turn(rel) @ Vector(v)) == -1 for v in inner[0]):
+                    least = best[0] if best else eps
+                    d = _pair_depth(inner, outer, box, turn(rel), least, True)
+                    if d > least:
+                        best = (d, s, first)
+            return best
+        return None
 
     def kept(a, b, s):
         """Do the poses move the pair, and does each one keep the overlap of the rest
@@ -4259,17 +4333,48 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
             seen.append(rel)
         return len(seen) > 1
 
-    out = []
+    out, more = [], []
     rest_at = next((s for s, p in enumerate(poses) if p[1] == REST_POSE), None)
     names = sorted({n for slot in slots for n in slot})
+    promised = at
+
+    def deepest_of(a, b, poses):
+        """`(depth, pose, rest)` of the pair over `poses`, or None."""
+        nonlocal at
+        at, found = poses, None
+        for ba, bb, eps, rel0, rels in pair_groups(a, b):
+            beat = max(eps, found[0] - found[2]) if found else eps
+            found = measure(ba, bb, eps, rel0, rels, beat, rest_at if poses is promised else None) or found
+        at = promised
+        return found
+
+    def escape_of(a, b, poses):
+        """The deepest `escape` of the pair over `poses`, or None."""
+        nonlocal at
+        at = poses
+        hits = [escape(*g, rest_at if poses is promised else None) for g in pair_groups(a, b)]
+        at = promised
+        return max((h for h in hits if h), default=None, key=lambda h: h[0])
+
     for i, a in enumerate(names):
         for b in names[i + 1:]:
-            found = None
-            for ba, bb, eps, rel0, rels in pair_groups(a, b):
-                beat = max(eps, found[0] - found[2]) if found else eps
-                found = measure(ba, bb, eps, rel0, rels, beat, rest_at) or found
-            if found is None:
-                continue                # the motion creates no penetration
+            found = deepest_of(a, b, promised)
+            if found is None:           # the motion creates no penetration
+                hit = escape_of(a, b, promised)
+                if hit:
+                    depth, pose, first = hit
+                    inner, outer = (a, b) if first else (b, a)
+                    out.append({
+                        "code": "W-CLASH", "parts": [a, b], "depth": depth, "rest": 0.0,
+                        "msg": (f"'{inner}' is fully inside the solid '{outer}' at rest and comes out through its "
+                                f"surface {'somewhere in the DOF range' if reachable else 'during the declared animation'} "
+                                f"(at {poses[pose][1]}, penetrating ~{depth:.3f}). Cut an opening into '{outer}' with "
+                                f"`∖`, or start the motion outside of it.")})
+                    continue
+                found = (deepest_of(a, b, reach_at) or escape_of(a, b, reach_at)) if reach_at else None
+                if found is not None:
+                    more.append((a, b, found[0], reach[found[1]][1]))
+                continue
             worst, pose, base = found
             if poses[pose][1] == REST_POSE:
                 if kept(a, b, pose):
@@ -4294,11 +4399,25 @@ def clash_advisories(sd, objs, samples=12, reachable=False, box_samples=64):
                         f"through another. Bound the DOF domain to the clear "
                         f"range, move the pivot, or reshape the parts to clear.")})
     # `W-LEAN` names the correction, so it goes before a clash of the rest pose.
-    moving = [a for a in out if not a.get("still")]
+    out += _reach_advisories(more)
+    moving = [a for a in out if a["code"] == "W-CLASH" and not a.get("still")]
     lean = lean_advisories(models[0], rails, [p for p in poses if p[1] != REST_POSE],
                            slots[0], solids, [set(a["parts"]) for a in moving])
     return [a for a in out if not a.get("still")
             or not any(set(a["parts"]) <= set(b["parts"]) for b in lean)] + lean
+
+
+def _reach_advisories(hits):
+    """`I-REACH`: `hits` are the pairs `(a, b, depth, pose)` that meet only in a pose that no `rangeset` and no
+    clip states. One row with their number. Rust twin: `clash.rs::reach_advisories`, which has the groups too."""
+    if not hits:
+        return []
+    a, b, _, at = max(hits, key=lambda h: h[2])
+    n = "1 pair of parts" if len(hits) == 1 else f"{len(hits)} pairs of parts"
+    return [{"code": "I-REACH", "parts": [],
+             "msg": f"{n} can meet in a pose that the model does not state, the deepest one '{a}' and '{b}' at "
+                    f"{at}. No `rangeset` and no clip states that pose, so nobody promised it. `aitna review "
+                    f"--json --tier=mechanism --list-reach` gives each pair"}]
 
 
 LEAN_RANGE, LEAN_WINDOW = 60, 20        # degrees
@@ -4498,13 +4617,14 @@ REST_POSE = "the rest pose"
 
 
 def _clash_poses(sd, samples, reachable, box_samples):
-    """`(models, [(dofs, label, model, [rest dofs, …]), …])`: the pose plan of
+    """`(models, [(dofs, label, model, [rest dofs, …]), …], reach)`: the pose plan of
     `W-CLASH`. Model 0 is the model of the review. The others are those that a param
-    of the sweep builds in another shape (`_clash_model`)."""
+    of the sweep builds in another shape (`_clash_model`). For a shape with `rangeset`, `reach` has
+    the poses of the box of all axes, which nobody promised (`I-REACH`)."""
     base, rest = _clash_model(sd, {})
     models, joints = [base], base["joints"]
     if not joints:
-        return models, []
+        return models, [], []
     drivers = E.assembly_drivers(sd, {}, PROGRAM, BASE_DIR)
     movers = []                         # (channel, meta, joint or None)
     for nm, meta in _declared_channels(sd):
@@ -4548,17 +4668,20 @@ def _clash_poses(sd, samples, reachable, box_samples):
             vals = [(nm, at(i / n), keyed[nm]) for nm, _, at, _ in lines]
             pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + inside)
     if not reachable:
-        return models, out
+        return models, out, []
     # 2. the DOF domain box: domained driver params + domained undriven joint
     #    DOFs (couplings map the param box through their exprs, so the reachable
     #    set is exactly what a user can dial in)
     doms, open_ = _dof_box(sd, joints, drivers)
+    promises = E.shape_rangesets(sd, PROGRAM, BASE_DIR, joints)
+    named = {a["name"] for s in promises for a in s["axes"]}
+    open_ = [n for n in open_ if n not in named]
     if open_:
         NOT_RUN.append({
             "code": "W-CLASH", "reason": "no-domain", "pairs": [],
             "msg": f"{', '.join(sorted(open_))} declare(s) no domain, so the reachable "
                    f"range is unknown and only the declared animation moved it"})
-    box = sorted(doms)
+    box, promised = sorted(doms), len(out)
     for nm in box:                      # per-channel extremes, others at rest
         lo, hi, j, _ = doms[nm]
         for v in (lo, hi):
@@ -4571,13 +4694,55 @@ def _clash_poses(sd, samples, reachable, box_samples):
             sizes.add(nm)
     # each two axes at their four combinations of ends, and then points inside the box. A size
     # builds the parts again, so it goes round the first 16 values (`clash.rs::MODELS`).
-    inside = [[h if nm in sizes else u for nm, u, h in
-               zip(box, _rigmath.spread(i, len(box)), _rigmath.spread(i % 16, len(box)))]
-              for i in range(box_samples if box else 0)]
-    for eq, us in [("=", r) for r in _rigmath.end_rows(len(box))] + [("≈", u) for u in inside]:
+    def mixed(names):
+        n = len(names)
+        return [("=", r) for r in _rigmath.end_rows(n)] + [
+            ("≈", [h if nm in sizes else u for nm, u, h in
+                   zip(names, _rigmath.spread(i, n), _rigmath.spread(i % 16, n))])
+            for i in range(box_samples if n else 0)]
+    for eq, us in mixed(box):
         vals = [(nm, _box_at(doms[nm], u), doms[nm][2]) for nm, u in zip(box, us)]
         pose(vals, ", ".join(f"{nm}{eq}{v:.2f}" for nm, v, _ in vals), sizes)
-    return models, out
+    if not promises:
+        return models, out, []
+    # 3. for a shape with `rangeset`, the box of all axes is what the parts CAN reach. The promise is
+    #    the box of each set, and each axis in no set alone (`clash.rs::Planner::promised`).
+    reach = out[promised:]
+    del out[promised:]
+    for nm in box:
+        if nm in named:
+            continue
+        for i in range(samples + 1):
+            v = _box_at(doms[nm], i / samples)
+            pose([(nm, v, doms[nm][2])], f"{nm}={v:.2f}", sizes)
+    params, ids = E.shape_params(sd, PROGRAM, BASE_DIR), {j["name"] for j in joints}
+    for s in promises:
+        own = []                        # (name, axis of `_dof_box`, its value while the others move)
+        for a in s["axes"]:
+            nm = a["name"]
+            meta = params.get(nm) or {}
+            at_rest = rest[nm] if nm in ids else float(meta.get("default") or 0.0)
+            lo, hi = a.get("range") or [a["at"]] * 2
+            axis = (lo, hi, nm if nm in ids else None,
+                    nm not in ids and (meta.get("kind") or "").lower() in ("count", "index"))
+            hold = min(max(at_rest, min(lo, hi)), max(lo, hi))
+            # a param that drives no joint can build another model too
+            if nm not in ids and nm not in doms and any(
+                    _clash_model(sd, {nm: v})[0]["key"] != base["key"] for v in (_box_at(axis, g), hold)):
+                sizes.add(nm)
+            own.append((nm, axis, hold))
+        moving = [k for k, (_, x, _) in enumerate(own) if x[0] != x[1]]
+        hold = [h for *_, h in own]
+        at = [[v if i == k else h for i, h in enumerate(hold)] for k in moving for v in own[k][1][:2]]
+        for _, us in mixed([own[k][0] for k in moving]):
+            vals = list(hold)
+            for u, k in zip(us, moving):
+                vals[k] = _box_at(own[k][1], u)
+            at.append(vals)
+        for vals in at or [hold]:
+            vals = [(nm, v, x[2]) for (nm, x, _), v in zip(own, vals)]
+            pose(vals, ", ".join(f"{nm}≈{v:.2f}" for nm, v, _ in vals) + f" in `rangeset {s['name']}`", sizes)
+    return models, out, reach
 
 
 def _clash_model(sd, params):

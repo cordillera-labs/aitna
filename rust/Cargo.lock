@@ -21,6 +21,7 @@ dependencies = [
 name = "aitna-core"
 version = "0.3.0"
 dependencies = [
+ "aitna-measure",
  "libm",
  "manifold-rust",
  "num-bigint",
@@ -30,6 +31,13 @@ dependencies = [
  "peg",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "aitna-measure"
+version = "0.3.0"
+dependencies = [
+ "libm",
 ]
 
 [[package]]

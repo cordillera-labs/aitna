@@ -67,6 +67,8 @@ pub struct Mesh {
     /// The detail of the export that made this mesh. A finish finds the faces of an operand at the
     /// same detail.
     pub(crate) detail: Option<detail::Detail>,
+    /// Was the mesh made inside [`crate::csg::patterned`]? The finish makes the operands in the same way.
+    pub(crate) grain: bool,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -729,4 +731,52 @@ impl Sides {
         let from = here.partition_point(|s| s.0 < a.max(b));
         here[from..].iter().take_while(move |s| s.0 == a.max(b)).map(|s| s.1 as usize / 3)
     }
+}
+
+/// Ordered vertex-index loops of a mesh's boundary — the edges used by exactly
+/// one triangle (`realize.py::_boundary_loops`).
+pub(crate) fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
+    use std::collections::HashMap;
+    let mut count: HashMap<(usize, usize), i32> = HashMap::new();
+    let mut dir: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    for t in &m.tris {
+        for (a, b) in [
+            (t[0] as usize, t[1] as usize),
+            (t[1] as usize, t[2] as usize),
+            (t[2] as usize, t[0] as usize),
+        ] {
+            let key = if a < b { (a, b) } else { (b, a) };
+            *count.entry(key).or_insert(0) += 1;
+            dir.entry(key).or_insert((a, b));
+        }
+    }
+    let mut next: HashMap<usize, usize> = HashMap::new();
+    for (key, n) in &count {
+        if *n == 1 {
+            let (a, b) = dir[key];
+            next.insert(a, b);
+        }
+    }
+    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut starts: Vec<usize> = next.keys().copied().collect();
+    starts.sort_unstable();
+    let mut out = Vec::new();
+    for s in starts {
+        if seen.contains(&s) {
+            continue;
+        }
+        let mut loop_ = Vec::new();
+        let mut cur = s;
+        while seen.insert(cur) {
+            loop_.push(cur);
+            match next.get(&cur) {
+                Some(&n) => cur = n,
+                None => break,
+            }
+        }
+        if loop_.len() >= 3 {
+            out.push(loop_);
+        }
+    }
+    out
 }

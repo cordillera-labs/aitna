@@ -42,6 +42,9 @@ part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
 - **`aitna review --tier=mechanism FILE` moves the joints over their full ranges, also with no `animate`.** It tests each joint at its ends, each
   two joints at their ends together, and 64 poses between them. Two parts that meet in a small corner of the ranges can have no message.
   `--clash-samples=12,256` tests 256 poses.
+  Two arms that never move together need a [`rangeset`](rangeset.md).
+- **A part that starts inside a solid and comes out is `W-CLASH`:** a lens in a cap, a piston in a block. Cut the opening with `∖`. A pin that always stands in
+  its hole gives no message.
 - `W-SEAT` says that the pivot is far from the part: the part was not drawn at its joint.
 - `W-FLOAT` says that a part touches nothing.
 - If a message is not a fault here, write `# aitna-ignore: W-FLOAT` at the end of the line of the part that it names.
@@ -54,7 +57,7 @@ This stop is in the way of the arm:
 part stop = box((0.15, 0.015, 0), (0.18, 0.045, 0.11))
 ```
 
-See also: [A lid or a door](hinge.md).
+See also: [A lid or a door](hinge.md), [Joints that never move together](rangeset.md).
 
 ## Mistakes
 

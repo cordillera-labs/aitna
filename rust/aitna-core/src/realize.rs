@@ -130,6 +130,12 @@ fn cone_mesh(r0: f64, r1: f64, h: f64, seg: usize, smooth: bool) -> Mesh {
     let mut m = Mesh::new();
     let (z0, z1) = (-h / 2.0, h / 2.0);
     let ring = |m: &mut Mesh, r: f64, z: f64| -> Vec<u32> {
+        if !smooth {
+            // the corners of the polygon, from the top one clockwise, as the ring below
+            let c = crate::pathmath::polygon_corners(seg, r);
+            let at = |k: usize| c[(seg / 2 + 1 + seg - k) % seg];
+            return (0..seg).map(|k| m.vert([at(k)[0], at(k)[1], z])).collect();
+        }
         (0..seg)
             .map(|k| {
                 let a = cone_angle(k, seg);
@@ -231,6 +237,19 @@ pub fn bm_disc(r: f64, seg: usize) -> Mesh {
             let a = circle_angle(k, seg);
             m.vert([r * libm::cos(a), r * libm::sin(a), 0.0])
         })
+        .collect();
+    m.face(&ring);
+    m
+}
+
+/// The face of a regular polygon (`realize.py::_bm_ngon`). The first vertex is the top
+/// corner, as in [`bm_disc`], so a loft between the two starts at one side.
+fn bm_ngon(sides: usize, r: f64) -> Mesh {
+    let c = crate::pathmath::polygon_corners(sides, r);
+    let mut m = Mesh::new();
+    let ring: Vec<u32> = (0..sides)
+        .map(|k| c[(sides / 2 + 1 + k) % sides])
+        .map(|p| m.vert([p[0], p[1], 0.0]))
         .collect();
     m.face(&ring);
     m
@@ -380,7 +399,7 @@ pub fn bm_prim(kind: &str, params: &Value) -> Result<Mesh, String> {
             m
         }
         "quad" => bm_quad(f(params, "w")?, f(params, "h")?),
-        "ngon" => bm_disc(f(params, "r")?, usz(params, "sides")?.max(3)),
+        "ngon" => bm_ngon(usz(params, "sides")?.max(3), f(params, "r")?),
         "polygon" => bm_polygon(&points(params.get("pts").unwrap_or(&Value::Null))),
         "annulus" => {
             let outer = f(params, "outer")?;
@@ -637,12 +656,6 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
     }
 }
 
-/// Ordered vertex-index loops of a mesh's boundary — the edges used by exactly
-/// one triangle (`realize.py::_boundary_loops`).
-pub(crate) fn boundary_loops_of(m: &Mesh) -> Vec<Vec<usize>> {
-    boundary_loops(m)
-}
-
 /// The boundary loops of a realized PROFILE region, in the shared direction
 /// (`realize.py::_profile_loops`).
 ///
@@ -672,51 +685,7 @@ fn profile_loops(m: &Mesh, base: Option<&Geo>) -> Vec<Vec<usize>> {
     loops
 }
 
-fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
-    use std::collections::HashMap;
-    let mut count: HashMap<(usize, usize), i32> = HashMap::new();
-    let mut dir: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
-    for t in &m.tris {
-        for (a, b) in [
-            (t[0] as usize, t[1] as usize),
-            (t[1] as usize, t[2] as usize),
-            (t[2] as usize, t[0] as usize),
-        ] {
-            let key = if a < b { (a, b) } else { (b, a) };
-            *count.entry(key).or_insert(0) += 1;
-            dir.entry(key).or_insert((a, b));
-        }
-    }
-    let mut next: HashMap<usize, usize> = HashMap::new();
-    for (key, n) in &count {
-        if *n == 1 {
-            let (a, b) = dir[key];
-            next.insert(a, b);
-        }
-    }
-    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
-    let mut starts: Vec<usize> = next.keys().copied().collect();
-    starts.sort_unstable();
-    let mut out = Vec::new();
-    for s in starts {
-        if seen.contains(&s) {
-            continue;
-        }
-        let mut loop_ = Vec::new();
-        let mut cur = s;
-        while seen.insert(cur) {
-            loop_.push(cur);
-            match next.get(&cur) {
-                Some(&n) => cur = n,
-                None => break,
-            }
-        }
-        if loop_.len() >= 3 {
-            out.push(loop_);
-        }
-    }
-    out
-}
+use crate::mesh::boundary_loops;
 
 /// The tightest DISCRETE turn radius of a rail polyline — the smallest
 /// circumradius `abc / 4A` of three consecutive points
@@ -2028,7 +1997,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     // the 2-D union, in the group's frame where the profiles are exact
     let mut sets: Vec<Vec<Vec<[f64; 2]>>> = Vec::with_capacity(leaves.len());
     for l in &leaves {
-        let loops = boundary_loops_of(&l.profile);
+        let loops = boundary_loops(&l.profile);
         if loops.is_empty() {
             return None;
         }
@@ -3190,6 +3159,7 @@ pub fn realize_part_in(
         };
         return Ok(mesh.map(|mut mesh| {
             mesh.detail = detail::current();
+            mesh.grain = crate::csg::grain();
             Placed { mesh, shape }
         }));
     };
@@ -3199,6 +3169,7 @@ pub fn realize_part_in(
     Ok(made?.map(|m| {
         let mut placed = put(m, own);
         placed.mesh.detail = detail::current();
+        placed.mesh.grain = crate::csg::grain();
         placed
     }))
 }
@@ -3290,6 +3261,9 @@ pub fn shape_key(scale: f64, wire: &Value, curves: &[Curve]) -> Vec<u8> {
     detail::key().iter().for_each(|k| key.extend_from_slice(&k.to_le_bytes()));
     if !curves.is_empty() {
         key.extend_from_slice(format!("{curves:?}").as_bytes());
+    }
+    if crate::csg::grain() {
+        key.extend_from_slice(b"grain");
     }
     key
 }
@@ -3483,6 +3457,40 @@ pub fn rest_part_worlds(
         }
     }
     out
+}
+
+/// The place of each part at rest, by the part id. A part that no joint owns has no entry.
+pub(crate) fn rest_worlds(ir: &crate::ir::AssetIR) -> std::collections::HashMap<String, crate::mat4::Mat4> {
+    use crate::rigmath::{Joint, JointKind};
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            rail_turn: j.rail_turn,
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: std::collections::HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    rest_part_worlds(&joints, &owner)
+}
+
+pub(crate) fn vec3_or_zero(v: &[f64]) -> Vec3 {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
 }
 
 #[cfg(test)]

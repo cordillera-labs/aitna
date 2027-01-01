@@ -52,6 +52,7 @@ pub(crate) static SIGNATURES: &[(&str, Signature)] = &[
     ("hash", Signature { operands: &["", "?"], options: &[], clauses: &[], blocks: &[], form: "an index and a stream: `hash(i, k)`", either: &[], distances: &[] }),
     ("hull", Signature { operands: &["", "*"], options: &["flat"], clauses: &[], blocks: &[], form: "shapes, paths or points: `hull(a, b)` or `hull([a, b])`", either: &[], distances: &[] }),
     ("inset", Signature { operands: &[""], options: &["size", "border", "depth"], clauses: &["on"], blocks: &[], form: "`s |> inset(size: (1, 1)) on f`", either: &[], distances: &["size", "border", "depth"] }),
+    ("length", Signature { operands: &[""], options: &[], clauses: &[], blocks: &[], form: "ONE path: `length(p)`", either: &[], distances: &[] }),
     ("linear", Signature { operands: &["?", "?"], options: &["count", "offset", "gap", "spread", "up", "roll", "at", "facing", "by"], clauses: &["on", "along", "of"], blocks: &["of"], form: "`linear(count: 3, offset: (1, 0, 0)) of { … }`", either: &[], distances: &["1", "offset", "gap", "at"] }),
     ("loft", Signature { operands: &["", "?"], options: &["ruled"], clauses: &[], blocks: &[], form: "`loft(a, b)` or `loft([a, b, c])`", either: &[], distances: &[] }),
     ("map", Signature { operands: &["?"], options: &["count", "by"], clauses: &["on", "of"], blocks: &["of"], form: "`map(count: 3) of { i -> … }`", either: &[], distances: &[] }),
@@ -457,6 +458,8 @@ pub(crate) static WORD_ARGS: &[(&str, &str, &[&str])] = &[
 #[rustfmt::skip]
 pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("add", "`union(a, b)` or `a ∪ b`"),
+    ("arc_length", "`length`"),
+    ("arclength", "`length`"),
     ("breakable", "`break a with: fracture(count: 8)`"),
     ("chamfer", "`bevel`"),
     ("circ", "`disc` (filled) or `circle` (outline)"),
@@ -464,6 +467,7 @@ pub(crate) static NAME_ALIASES: &[(&str, &str)] = &[
     ("cylinder", "`cyl`"),
     ("fillet", "`round`"),
     ("intersection", "`intersect(a, b)` or `a ∩ b`"),
+    ("len", "`length`"),
     ("minus", "`difference(a, b)` or `a ∖ b`"),
     ("rectangle", "`quad` (filled) or `rect` (outline)"),
     ("rot", "`rotate`"),
@@ -509,7 +513,7 @@ pub(crate) static SORT_ALIASES: &[(&str, &str)] = &[
 
 /// `vocab.KEEPS_THE_MESH`, sorted.
 #[rustfmt::skip]
-pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
+pub(crate) static KEEPS_THE_MESH: &[&str] = &["abs", "acos", "align", "asin", "atan", "atan2", "axis", "bezier", "boundary", "bounds", "cap", "caps", "ceil", "chain", "clamp", "conical", "connect", "cos", "cylindrical", "deg", "double_sided", "edges", "faces", "floor", "frame", "grid", "group", "hash", "length", "linear", "map", "material", "max", "min", "mirror", "mix", "mod", "move", "path", "pattern", "pivot", "place", "planar", "point", "radial", "rand", "remap", "reverse", "ring", "rotate", "rotx", "roty", "rotz", "scale", "scatter", "segment", "sin", "smoothstep", "spherical", "sqrt", "steps", "stops", "tan", "texture", "then", "tubular", "turns"];
 
 /// `vocab.RESIZES`, sorted.
 #[rustfmt::skip]
@@ -593,6 +597,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("I-PIVOT", &["check"]),
     ("I-PLANAR-CSG", &["check"]),
     ("I-RATIO", &["check"]),
+    ("I-REACH", &["animation"]),
     ("I-REVOLVE-BAND", &["check"]),
     ("I-RIG", &["check"]),
     ("I-SEAM", &["animation"]),

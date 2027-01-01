@@ -99,7 +99,7 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, and a line that runs under both."""
+    """Two clips of one mechanism, a line that runs under both, and two sets of its joints."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
@@ -110,7 +110,8 @@ def clips(r):
         f"joint clp_k = slide clp_b {r.choice(['', 'on clp_j '])}to:(segment((0, 0, 0), (0, 0, 0.5)))"
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
-        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}"]
+        f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
 
 
 @form
@@ -280,6 +281,16 @@ def panels(r):
     return [], [f"part pnl_a = {S.edged(r)} |> panel(dist: {r.choice(['grid, rows: 2, cols: 3', 'voronoi, count: 9, seed: 2'])},"
                 f" gap: 0.03, depth: {S.lit(r, 0.02, 0.06)}) on {top} |> {_far(r)}",
                 f"part pnl_b = {S.edged(r)} |> inset(size: (0.3, 0.2), border: 0.03, depth: {S.lit(r, 0.02, 0.05)}) on {top} |> {_far(r)}"]
+
+
+@form
+def measured(r):
+    """A bar that is as long as a path, an edge of a box, or a part of the edge."""
+    line = turn(r, [S.open_path(r), S.closed_path(r), "((∂ msr_top) ∩ (∂ msr_side)) @ 0.2..0.7", "(∂ msr_top) ∩ (∂ msr_side)",
+                    f"{S.open_path(r)} |> scale((1, {S.lit(r, 0.5, 2)}, 1))"])
+    return [], ["let msr_h: Solid = box((0, 0, 0), (0.5, 0.7, 0.2))",
+                "surface msr_top = planar(normal: (0, 0, 1)) on msr_h", "surface msr_side = planar(normal: (0, 1, 0)) on msr_h",
+                f"part msr_a = cube(({r.choice(['', '0.5 * '])}length({line}), 0.05, 0.05)) |> {_far(r)}"]
 
 
 @form

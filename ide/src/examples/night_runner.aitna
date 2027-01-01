@@ -644,8 +644,8 @@ night_runner = shape {
   # ---- exhausts ----
   let pipe_x: Scalar = tail_x - 0.03
   let pipe_z: Scalar = mixn(rear_crown - 0.08, sill_z, 0.63)
-  part exhausts = mirror(axis: y) of { (ngon(6, 0.066) ∖ ngon(6, 0.054)) |> extrude(0.20) |> roty(pi / 2) |> move((pipe_x - 0.06, 0.17, pipe_z)) }
-  part afterburners = mirror(axis: y) of { ngon(6, 0.060) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.065, 0.17, pipe_z)) }
+  part exhausts = mirror(axis: y) of { (ngon(6, 0.066) ∖ ngon(6, 0.054)) |> rotz(pi / 6) |> extrude(0.20) |> roty(pi / 2) |> move((pipe_x - 0.06, 0.17, pipe_z)) }
+  part afterburners = mirror(axis: y) of { ngon(6, 0.060) |> rotz(pi / 6) |> extrude(0.01) |> roty(pi / 2) |> move((pipe_x - 0.065, 0.17, pipe_z)) }
 
   # ---- the side intake core, the camera pods ----
   part intake_core = mirror(axis: y) of { map(count: vent_count) of { i: index ->

@@ -2482,6 +2482,14 @@ at,
         // insertion-ordered dict) so the emitted member set is deterministic.
         // key, the span of the first joint, (joint, DOF) of each joint
         type Group<'a> = (String, Span, Vec<(&'a str, &'a str)>);
+        let stated: HashSet<&String> = body
+            .iter()
+            .filter_map(|st| match &st.kind {
+                StmtKind::Rangeset { axes, .. } => Some(axes.iter().map(|a| &a.name)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
         let mut groups: Vec<Group> = Vec::new();
         for st in body {
             let StmtKind::Joint { name, kind, of, dof, .. } = &st.kind else {
@@ -2496,6 +2504,10 @@ at,
             else {
                 continue;
             };
+            // a `rangeset` says with which joints it moves
+            if stated.contains(name) || stated.contains(dof_name) {
+                continue;
+            }
             let ExprKind::Name(of_name) = &of.kind else {
                 continue;
             };
@@ -4026,15 +4038,15 @@ at,
         let mine = channel(st_name);
         let at = self.cur_span.start;
         let here = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref(),
+            StmtKind::Animate { clip, .. } if s.span.start == at => clip.as_ref().map(|c| c.at),
             _ => None,
         });
         let first = body.iter().take_while(|s| s.span.start < at).find(|s| {
             matches!(&s.kind, StmtKind::Animate { name, clip, .. }
-                if clip.as_ref() == here && channel(name) == mine)
+                if clip.as_ref().map(|c| c.at) == here && channel(name) == mine)
         });
         if let Some(first) = first {
-            let line = self.root_src.as_deref().map(|src| crate::compile::byte_to_linecol(src, first.span.start).0);
+            let line = self.root_src.as_deref().map(|src| crate::token::byte_to_linecol(src, first.span.start).0);
             self.err("E-ANIM", crate::signatures::second_animate(st_name, &mine, line));
             return;
         }
@@ -4324,11 +4336,11 @@ node.span,
             // the same name (RATIFIED by Alex 2026-10-21). With such a binding in
             // scope, W-EASE-WORD names the binding the word does not read. Port of
             // the `checker.py::check_animate` block.
-            let words = crate::anim::ease_position_words(ease);
+            let words = crate::easing::ease_position_words(ease);
             for w in &words {
                 let ExprKind::Name(id) = &w.kind else { continue };
                 if let Some((form, _)) = self.lookup(id) {
-                    self.err_at(w.span, "W-EASE-WORD", crate::anim::ease_word_msg(id, form));
+                    self.err_at(w.span, "W-EASE-WORD", crate::easing::ease_word_msg(id, form));
                 }
             }
             self.ease_words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
@@ -4550,9 +4562,107 @@ dom.span,
         joints.iter().filter(|(_, d)| has(d)).map(|(j, _)| row(j)).collect()
     }
 
+    /// `_rangeset_axis`: the joint or the param that an entry of a `rangeset` names, or the text of the error.
+    /// The joint comes first, then the param, then the DOF of one joint, as in `animate`.
+    fn rangeset_axis(body: &[Stmt], name: &str) -> Result<String, String> {
+        let rel = relations::analyze_shape_relations(body);
+        let joints: Vec<(&str, Option<&Dof>)> = (body.iter())
+            .filter_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof, .. } if rel.surviving_joint_names.contains(name) => {
+                    Some((name.as_str(), dof.as_ref()))
+                }
+                _ => None,
+            })
+            .collect();
+        let params = param_names(body);
+        let mut at: Vec<_> = joints.iter().filter(|j| j.0 == name).collect();
+        if at.is_empty() && params.contains(&name) {
+            return Ok(name.to_string());
+        }
+        if at.is_empty() {
+            let has = |d: &Dof| matches!(d, Dof::Param { name: n, .. } | Dof::Coupled { name: n, .. } if n == name);
+            at = joints.iter().filter(|j| j.1.is_some_and(has)).collect();
+        }
+        match at[..] {
+            [] => Err(crate::vocab::rangeset_unknown(name)),
+            [(joint, Some(Dof::Coupled { expr, .. }))] => {
+                let used = ref_closure_thru_fns(body, expr, &fnmap(body));
+                let follows: Vec<&str> = params.into_iter().filter(|p| used.contains(*p)).collect();
+                Err(crate::vocab::rangeset_follows(name, joint, &follows))
+            }
+            [(joint, _)] => Ok(joint.to_string()),
+            _ => Err(crate::vocab::rangeset_many(name, &at.iter().map(|j| j.0).collect::<Vec<_>>())),
+        }
+    }
+
+    /// The entries of a `rangeset`: each names one free axis one time, with a range inside its own.
+    fn check_rangeset(&mut self, set: &str, axes: &[crate::ast::RangesetAxis]) {
+        let body = self.shape_body.clone().unwrap_or_default();
+        let mut seen = HashSet::new();
+        for a in axes {
+            let at = Span { start: a.at, end: a.at + a.name.len() as u32 };
+            if let Some(e) = &a.over {
+                let sort = self.infer(e).sort;
+                if ![RANGE, ANY, crate::types::EMPTY].contains(&sort.as_str()) && self.range_bounds(e, 0).is_none() {
+                    self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_OVER, &sort));
+                }
+            }
+            if let Some(e) = &a.value {
+                let sort = self.infer(e).sort;
+                if ![ANY, crate::types::EMPTY].contains(&sort.as_str()) && !is_numeric(&sort) {
+                    self.err_at(e.span, "E-SORT", crate::vocab::rangeset_sort(&a.name, crate::vocab::RANGESET_VALUE, &sort));
+                }
+            }
+            let axis = match Self::rangeset_axis(&body, &a.name) {
+                Ok(axis) => axis,
+                Err(why) => {
+                    self.err_at(at, "E-NAME", why);
+                    continue;
+                }
+            };
+            if !seen.insert(axis.clone()) {
+                self.err_at(at, "E-ARG", crate::vocab::rangeset_twice(&axis, &a.name));
+                continue;
+            }
+            if self.channel_kind(&axis, &body).as_deref() == Some("angle") {
+                let what = format!("`{}` of the set `{set}`", a.name);
+                let ends: Vec<&Expr> = match a.over.as_ref().map(|e| &e.kind) {
+                    Some(ExprKind::Range(lo, hi)) => vec![lo, hi],
+                    _ => a.value.iter().collect(),
+                };
+                ends.into_iter().for_each(|e| self.lint_plain_angle(&what, e));
+            }
+            let Some(own) = self.channel_domain(&axis, &body) else {
+                if a.exprs().next().is_none() {
+                    self.err_at(at, "E-ARG", crate::vocab::rangeset_no_range(&a.name));
+                }
+                continue;
+            };
+            let (Some(x), Some(y)) = own else { continue };
+            let (lo, hi) = (x.min(y), x.max(y));
+            let asked = match (&a.over, &a.value) {
+                (Some(e), _) => self.range_bounds(e, 0).map_or(vec![], |(a, b)| vec![a, b]),
+                (_, Some(e)) => vec![self.const_fold(e)],
+                _ => vec![],
+            };
+            let out = asked.into_iter().flatten().find(|v| !(lo - 1e-9 <= *v && *v <= hi + 1e-9));
+            if let Some(v) = out {
+                self.err_at(at, "E-ARG", crate::vocab::rangeset_outside(&a.name, &pyg(v), &pyg(lo), &pyg(hi)));
+            }
+        }
+    }
+
     /// `check_clips`: the names of the clips (E-NAME), and a joint that moves in a clip and
     /// outside each clip too (E-ANIM), because a player runs the lines outside under each clip.
     fn check_clips(&mut self, body: &[Stmt]) {
+        let mut sets = HashSet::new();
+        for s in body {
+            if let StmtKind::Rangeset { name, .. } = &s.kind {
+                if !sets.insert(name) {
+                    self.err_at(s.span, "E-NAME", crate::vocab::rangeset_again(name));
+                }
+            }
+        }
         type Row<'a> = (&'a String, Option<&'a crate::ast::Clip>, Span);
         let lines: Vec<Row<'_>> = body
             .iter()
@@ -5323,7 +5433,7 @@ dom.span,
     /// on a normalized-only curved selector (conical/spherical/tubular). The
     /// build-time charted/metric checks that measure the actual geometry stay in
     /// the backend (chart.py), as in the reference.
-    fn check_mount_host(&mut self, named: &[(String, Expr)], clauses: &[(String, Expr)]) {
+    fn check_mount_host(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], clauses: &[(String, Expr)]) {
         let Some(host) = Self::clause(clauses, "on") else {
             return;
         };
@@ -5375,13 +5485,8 @@ dom.span,
         // (circumference/curvature varies). Resolve the selector head THROUGH
         // `@`-sub-patch, `.front`/`.back`, and one let-hop — all inherit the parent's
         // curvature. planar/cylindrical are metric and never fire.
-        let metric_kw = if named.iter().any(|(k, _)| k == "gap") {
-            Some("gap")
-        } else if named.iter().any(|(k, _)| k == "offset") {
-            Some("offset")
-        } else {
-            None
-        };
+        let spacing = crate::signatures::spacing_args(h, pos, named);
+        let metric_kw = spacing.iter().map(|(k, _)| *k).find(|k| *k != "spread");
         if let Some(mk) = metric_kw {
             if let Some(cd) = self.mount_curved_head(host) {
                 if matches!(cd.as_str(), "conical" | "spherical" | "tubular") {
@@ -6273,6 +6378,7 @@ m.span,
                     self.walk_dof(d);
                 }
             }
+            StmtKind::Rangeset { name, axes } => self.check_rangeset(name, axes),
             StmtKind::Animate { name, mode, domain, period, rate, ease, .. } => {
                 for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
@@ -6353,6 +6459,32 @@ m.span,
     /// when any leaf isn't compile-time constant.
     fn const_fold(&self, e: &Expr) -> Option<f64> {
         const_expr(e)
+    }
+
+    /// A literal `a..b`, or a value of the sort `Range`.
+    fn is_band(&mut self, e: &Expr) -> bool {
+        matches!(e.kind, ExprKind::Range(..)) || self.infer_quiet(e).sort == RANGE
+    }
+
+    /// `_spacing_form`: the form of a spacing argument.
+    fn spacing_form(&mut self, node: &Expr) -> crate::signatures::Spacing {
+        use crate::signatures::Spacing;
+        if let ExprKind::Vec(items) = &node.kind {
+            if items.iter().any(|x| self.is_band(x)) {
+                return Spacing::Ranges;
+            }
+            let nested =
+                items.iter().any(|x| matches!(x.kind, ExprKind::Vec(_)) || self.infer_quiet(x).sort == VEC);
+            return match nested {
+                true => Spacing::Nested,
+                false if items.len() == 2 => Spacing::Vector,
+                false => Spacing::Other,
+            };
+        }
+        if self.is_band(node) {
+            return Spacing::Range;
+        }
+        if self.infer_quiet(node).sort == VEC { Spacing::Vector } else { Spacing::Other }
     }
 
     /// `_check_along`: the arguments that a row on a path takes, and the rail.
@@ -9957,6 +10089,16 @@ m.span,
         {
             self.err_at(head.span, "E-ARG", over);
         }
+        // `(a, b)` is two steps and `a..b` is a band. A build cannot tell one from the other,
+        // because both are a pair of numbers there, so the sort decides here (AF-499).
+        let spacing = match Self::clause(clauses, "along") {
+            None => crate::signatures::spacing_args(h, pos, named),
+            Some(_) => Vec::new(),
+        };
+        let forms: Vec<_> = spacing.iter().map(|(k, x)| (*k, self.spacing_form(x))).collect();
+        if let Some(msg) = crate::signatures::spacing_error(h, Self::clause(clauses, "on").is_some(), &forms) {
+            self.err_at(spacing[0].1.span, "E-ARG", msg);
+        }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
         // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
@@ -10075,11 +10217,7 @@ m.span,
                 }
             }
             if h == "grid" {
-                let gnode2 = named
-                    .iter()
-                    .find(|(n, _)| n == "gap")
-                    .or_else(|| named.iter().find(|(n, _)| n == "spread"))
-                    .map(|(_, v)| v);
+                let gnode2 = spacing.first().map(|(_, v)| *v);
                 if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode2 {
                     if items.len() >= 3 {
                         self.err_at(
@@ -10091,8 +10229,7 @@ m.span,
                 }
             }
             if h == "linear" {
-                for key in ["offset", "gap", "spread"] {
-                    let Some((_, onode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                if let Some((key, onode)) = spacing.first() {
                     if let ExprKind::Vec(items) = &onode.kind {
                         let bad = items.len() >= 3
                             || items.iter().any(|it| {
@@ -10108,7 +10245,6 @@ m.span,
                             );
                         }
                     }
-                    break;
                 }
             }
         }
@@ -10172,18 +10308,17 @@ m.span,
         // both bare AND charted grid — bare grid's `gap:` is just as metric
         // as the charted form's. Ranged forms (`gap:(a..b, …)`) are walked
         // endpoint-wise by `numeric_leaf_sorts`, same as the DISTANCE gate.
-        // `linear`'s own metric pitch keyword is `offset:` (not `gap:`) — out
-        // of this gate's scope (agent-plans/2026-07-29-numeric-sorts.md's residual open
-        // questions), matching `checker.py::_inf_Call`.
-        if h == "grid" {
-            if let Some((_, gnode)) = named.iter().find(|(n, _)| n == "gap") {
+        // The step of a `linear` on a face has the same rule under both of its names.
+        if h == "grid" || charted {
+            if let Some((key, gnode)) = spacing.first().filter(|(k, _)| *k != "spread") {
                 if self.numeric_leaf_sorts(gnode).iter().any(|s| s == RATIO) {
                     self.err_at(
                         gnode.span,
                         "E-SORT",
-                        "`gap:` is a metric pitch (length) — a normalized fraction belongs in \
-                         `spread:`"
-                            .to_string(),
+                        format!(
+                            "`{key}:` is a metric pitch (length) — a normalized fraction belongs in \
+                             `spread:`"
+                        ),
                     );
                 }
             }
@@ -10738,6 +10873,14 @@ m.span,
                     self.infer(p);
                 }
                 subj
+            }
+            "length" => {
+                let at = self.parg(pos, 0);
+                let is_list = pos.first().is_some_and(|p| matches!(p.kind, ExprKind::Vec(_) | ExprKind::List(_)));
+                if is_list || ![PATH, ANY, crate::types::EMPTY].contains(&at.sort.as_str()) {
+                    self.err("E-SORT", crate::signatures::length_error(&at.sort, is_list));
+                }
+                t(DISTANCE, &[])
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
@@ -11297,7 +11440,7 @@ m.span,
                 self.infer_call_args(pos, named, clauses, skip); // scatter `by:` is a per-copy port name (§C)
                 // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
                 if h == "scatter" {
-                    self.check_mount_host(named, clauses);
+                    self.check_mount_host(h, pos, named, clauses);
                 }
                 group_of(t(SOLID, &[FACES, EDGES]), if h == "fracture" { &[PIECES] } else { &[] })
             }
@@ -11397,7 +11540,7 @@ m.span,
                 // of validated.
                 if matches!(h, "radial" | "grid" | "linear") {
                     let mark = self.distributed_mark(h, pos, clauses);
-                    self.check_mount_host(named, clauses);
+                    self.check_mount_host(h, pos, named, clauses);
                     if mark {
                         return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                     }
@@ -11440,7 +11583,7 @@ m.span,
                 // `by:` is a per-copy port name (§C)
                 let elem = self.infer_stamper(h, pos, named, clauses, &["by"]);
                 let mark = self.distributed_mark(h, pos, clauses);
-                self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
+                self.check_mount_host(h, pos, named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if mark {
                     return Some(t(SURFACE, &[ONESIDED, crate::types::CHARTED]));
                 }
@@ -11893,7 +12036,7 @@ v.span,
     /// all of them.
     fn check_break(&mut self, subject: &Expr, fracture: &Expr) {
         let Some(body) = self.shape_body.clone() else { return };
-        let parts = crate::compile::part_names(&body);
+        let parts = crate::ast::part_names(&body);
         let (Some(names), Some(named)) = (crate::vocab::break_names(subject, &parts), cracks_of_a_break(fracture)) else {
             self.err("E-ARG", crate::vocab::BREAK_FORM.into());
             return;
@@ -13916,6 +14059,10 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
                 dof_refs(d, out);
             }
         }
+        StmtKind::Rangeset { axes, .. } => {
+            out.extend(axes.iter().map(|a| a.name.clone()));
+            axes.iter().flat_map(crate::ast::RangesetAxis::exprs).for_each(|e| refd_names(e, out));
+        }
         StmtKind::Animate { name, domain, period, rate, ease, .. } => {
             if !name.is_empty() {
                 out.insert(name.clone()); // `animate <name> …` — target is a string
@@ -15754,7 +15901,7 @@ fn limit_denominator_1000(x: f64) -> (i128, i128) {
 /// trailing zeros and a trailing `.` stripped, exponential form outside the
 /// `-4 <= exp < 6` window. (The diagnostic text is not gate-checked; this is a
 /// faithfulness nicety.)
-fn pyg(x: f64) -> String {
+pub(crate) fn pyg(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
     }
@@ -19322,7 +19469,9 @@ mod tests {
         );
         // a RANGED gap: is walked endpoint-wise too.
         assert_eq!(
-            codes("s = shape {\n  part p = grid(rows:2, cols:2, gap:(0.1..50%, 0.3)) of { cube(0.05) }\n}"),
+            codes(&format!(
+                "s = shape {{\n  {flat_host}part p = grid(rows:2, cols:2, gap:(0.1..50%, 0.3)) on top of {{ cube(0.05) }}\n}}"
+            )),
             vec!["E-SORT"]
         );
         // boundary: a plain distance/scalar gap:, and the SAME ratio moved to

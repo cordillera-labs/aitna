@@ -51,6 +51,15 @@ the combinations of their two swings had no `W-CLASH` at 1000 samples.
 - **A review with no `W-CLASH` says that no SAMPLED pose has one.** The CLI prints the number of mixed poses, and the JSON has it as
   `mixed_poses`. The stronger form samples for each PAIR of parts only the joints that move it (TODO).
 
+## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
+
+`inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in
+the shared part, and it can be odd beside it. `rest_depth` climbs from each such start, and the winding number refuses the end of the climb. So
+`best` never moves, and the next box climbs again: 128 s for the cradle of a cannon on its table in `strike_craft`, where the two parts only touch.
+
+- **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
+- **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
+
 ## Values & Types
 
 ### BOOL_IS_A_FLOAT: `true`/`false` are numeric values (1.0/0.0), but a `Bool` *type* — two layers that must not be conflated
@@ -629,6 +638,11 @@ author who mistakenly thought a 2-vector meant something else (there is no
 "something else" a flat 2-tuple could mean for a single-axis pitch). Keep this in
 mind for any FUTURE arg that wants to distinguish "a fixed-arity vector" from "a
 range" at runtime — it structurally cannot, today.
+
+**The conclusion above was wrong, and AF-499 reverses it (2026-12-31).** There WAS something else that a
+flat pair could mean: `gap: (1, 0)` is the step along u and the step along v, as in a `grid`. All seven rows
+in the repo with a pair meant that, and each one was built as the band from 1 to 0, with no message. The
+fact holds, and the place to decide is the checker, where the sort is `Vec` or `Range`.
 
 **`_chart_layout`'s linear branch reused the 2-AXIS `_split2` helper for a
 1-AXIS combinator, and that mismatch — not just missing arity checking — was the
@@ -2400,6 +2414,9 @@ phase is observable: it fixes where each facet seam lands, so it moves the AABB
 and the sampled surface distances the ε mesh differential gates. A port that
 picks one direction for all of them fails `mesh_equiv` on every `disc`, or on
 every `cyl`, depending on which way it guessed.
+
+`ngon` and `prism` take only the topology from the operators since 2026-12-31. Their corners come
+from `polygon_corners` (`_polygon_locals` in `realize.py`).
 
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
@@ -6304,6 +6321,10 @@ field with a wrong coordinate still looks like a random field.
 `worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
 long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
 
+**Since 2026-12-31 (AF-487)** the attribute is a CORNER attribute, and `_boolean` gives each face the number of its texture map before the
+modifier. The solver carries a FACE attribute right. It interpolates a CORNER attribute right too, to 5e-7, but not where two faces lie
+flush: there it copies the value of another corner. So the values are made again from the numbers. The text below is the repair of October.
+
 **The repair:** `_boolean` reads both operands before the modifier: one affine
 map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
 positions and values (`_tex_snapshot`). When the two maps agree, the result takes
@@ -7531,12 +7552,12 @@ The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
 ## A pattern in a shader has no mipmap (2026-12-29)
 
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
-one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `patterns.glsl`
 gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
 Four points are easy to miss:
 
 - `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
-  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+  of the values. A mask with 30 % rust becomes 0 % from far. `patterns.rs` gives each such node its own mean.
 - The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
   a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
   dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it
@@ -8017,3 +8038,13 @@ more tests had `#[ignore]` and a comment that asks a person to run them. All wer
 - **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
 - **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
 - `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
+
+## Blender opens the hull of `spaceship_patrol` (2026-12-31)
+
+The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
+cone, so 6 sharp edges end at one seam. With a flat edge at the bottom (AF-442) the Blender mesh is open, its volume is 0.3692, and
+two corners stick out by 0.015. The port has a closed solid, volume 0.3675. That is the volume of both kernels before the turn, and the
+turn is a quarter turn of the same solid. So the solid is not the cause.
+
+Six widths of the cut and five orders of the union are all open in Blender, and a corner that lies on the axis to the last bit
+does not help. With one cone only the mesh is closed. The three gates hold the rows as known (`_BEV_OPEN` in `mesh_equiv.py`).

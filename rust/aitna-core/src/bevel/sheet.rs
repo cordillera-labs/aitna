@@ -116,10 +116,11 @@ pub(super) struct Sheets {
     pub loops: Vec<Vec<Vec<u32>>>,
     /// The points inside a sheet, such as the tip of a cone. They stay where they are.
     tips: Vec<u32>,
+    /// The points where a cut meets an edge that stays sharp.
+    pub ends: HashSet<u32>,
 }
 
-/// Join the regions of `r` over each smooth edge that is not cut. `None` when a cut ends
-/// at an edge that stays sharp.
+/// Join the regions of `r` over each smooth edge that is not cut.
 pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> Option<Sheets> {
     let mut of: Vec<u32> = (0..r.regions.len() as u32).collect();
     fn root(of: &mut [u32], mut i: u32) -> u32 {
@@ -165,7 +166,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
     let mut seen: HashSet<Edge> = HashSet::new();
     let mut starts: Vec<Edge> = side.keys().copied().filter(|e| !is_inner(e.0, e.1)).collect();
     starts.sort_unstable();
-    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new() };
+    let out = Sheets { of, facets, side, inner, loops: Vec::new(), tips: Vec::new(), ends: HashSet::new() };
     let mut rim: HashSet<u32> = HashSet::new();
     for &e0 in &starts {
         if seen.contains(&e0) {
@@ -190,7 +191,7 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
         r.regions.iter().flat_map(|g| &g.loops).flatten().copied().filter(|v| !rim.contains(v)).collect();
     tips.sort_unstable();
     tips.dedup();
-    // where a cut ends, the old rule holds
+    // where a cut ends at edges that stay sharp
     let mut cuts: HashMap<u32, [bool; 2]> = HashMap::new();
     for e in &starts {
         let is_cut = cut.contains_key(&(e.0.min(e.1), e.0.max(e.1)));
@@ -198,10 +199,8 @@ pub(super) fn join(r: &Regions, edges: &[FaceEdge], cut: &HashMap<Edge, ()>) -> 
             cuts.entry(v).or_default()[is_cut as usize] = true;
         }
     }
-    if cuts.values().any(|c| *c == [true, true]) {
-        return None;
-    }
-    Some(Sheets { loops, tips, ..out })
+    let ends = cuts.into_iter().filter(|(_, c)| *c == [true, true]).map(|(v, _)| v).collect();
+    Some(Sheets { loops, tips, ends, ..out })
 }
 
 impl Sheets {
@@ -256,6 +255,9 @@ pub(super) struct Offset {
     pub nodes: Vec<Node>,
     /// The new corner at the end of each directed edge of the old outlines.
     pub at: HashMap<Edge, usize>,
+    /// Where a cut ends, a new outline can have two corners at one old point. Then `at` holds the
+    /// first one, and this holds the points from there to the second one, with it.
+    pub chord: HashMap<Edge, Vec<usize>>,
     /// The points where the new outline goes over a line between two facets, for the directed
     /// edge of the old outline, in its direction.
     pub over: HashMap<Edge, Vec<usize>>,
@@ -268,14 +270,14 @@ impl Offset {
     fn drop_unused(&mut self) {
         let mut to = vec![usize::MAX; self.nodes.len()];
         let used = self.faces.iter().flat_map(|f| f.1.iter().flatten().map(|i| *i as usize));
-        used.chain(self.at.values().copied()).chain(self.over.values().flatten().copied()).for_each(|i| to[i] = 0);
+        used.chain(self.at.values().chain(self.chord.values().flatten()).copied()).chain(self.over.values().flatten().copied()).for_each(|i| to[i] = 0);
         for (n, t) in to.iter_mut().filter(|t| **t == 0).enumerate() {
             *t = n;
         }
         let mut k = to.iter();
         self.nodes.retain(|_| *k.next().expect("a node") != usize::MAX);
         self.faces.iter_mut().flat_map(|f| f.1.iter_mut().flatten()).for_each(|i| *i = to[*i as usize] as u32);
-        self.at.values_mut().for_each(|i| *i = to[*i]);
+        self.at.values_mut().chain(self.chord.values_mut().flatten()).for_each(|i| *i = to[*i]);
         self.over.values_mut().flatten().for_each(|i| *i = to[*i]);
     }
 }
@@ -298,7 +300,8 @@ pub(super) fn widest(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
     for _ in 0..2 {
         match offset(r, s, cut, wide, size) {
             Some(Fit::Whole(o)) => return Some((o, low)),
-            Some(Fit::Narrow(lim, a, b)) => {
+            // no width comes with an edge that is too short for where two cuts end
+            Some(Fit::Narrow(lim, a, b)) if lim > 0.0 => {
                 low = Some(Limit { built: lim, at: Some((a, b)) });
                 wide = lim * (1.0 - 1e-4);
             }
@@ -338,7 +341,12 @@ pub(super) struct Limit {
     pub at: Option<(Vec3, Vec3)>,
 }
 
+/// The old edge that ends where a cut ends, and whether the point where the cut stops comes before
+/// that end.
+type Split = (Edge, bool);
+
 /// One edge of an outline: it moves inward by its width.
+#[derive(Clone, Copy)]
 struct Side {
     e: Edge,
     facet: u32,
@@ -349,7 +357,30 @@ struct Side {
     next: Turn,
     /// The outline goes on smoothly at its start, and at its end.
     smooth: [bool; 2],
+    /// Set for a chord at the end of a cut, which is no edge of the old outline: the old corner.
+    chord: Option<P2>,
+    /// The end of a cut takes the whole side away.
+    away: bool,
+    /// Set for the first part of a side: the edge goes on at the point where a cut stops.
+    split: Option<Split>,
 }
+
+impl Side {
+    /// The side is an edge of the old outline.
+    fn old(&self) -> bool {
+        self.chord.is_none() && self.split.is_none()
+    }
+
+    /// The side lies on an old edge that is not cut.
+    fn still(&self) -> bool {
+        self.w == 0.0 && self.chord.is_none()
+    }
+}
+
+/// Where a cut stops on an edge that stays sharp. The key is the first edge on the way from the end
+/// of the cut, as the wall with the cut walks it, and the old point where the cut ends. The value is the edge that holds the point. It is
+/// `None` at an inside corner, where the point lies on the wall beyond the end of that edge.
+type Stops = BTreeMap<(Edge, u32), Option<(Edge, Vec3)>>;
 
 /// Where a point lies: in a facet, with the frame of the facet, and on which line of it.
 #[derive(Clone, Copy)]
@@ -360,13 +391,28 @@ struct Place {
 }
 
 pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64) -> Option<Fit> {
+    let mut stops = Stops::new();
+    if !s.ends.is_empty() {
+        // a face at the end of a cut needs the places where the walls beside it stop
+        if let Some(low) = outlines(r, s, cut, w, size, &mut stops, true)? {
+            return Some(low);
+        }
+    }
+    outlines(r, s, cut, w, size, &mut stops, false)?
+}
+
+/// The work of [`offset`]. With `find`, only the `stops`: `None` inside when each outline fits.
+fn outlines(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, size: f64, stops: &mut Stops, find: bool) -> Option<Option<Fit>> {
     let eps = 1e-7 * size;
-    let mut out = Offset { nodes: Vec::new(), at: HashMap::new(), over: HashMap::new(), faces: Vec::new() };
+    let mut out = Offset { nodes: Vec::new(), at: HashMap::new(), over: HashMap::new(), chord: HashMap::new(), faces: Vec::new() };
     let mut lim = (f64::INFINITY, [0.0; 3], [0.0; 3]);
     // the pieces of the outlines in each facet, and the nodes on each line between two facets
     let mut pieces: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
     let mut lines: BTreeMap<Edge, Vec<usize>> = BTreeMap::new();
-    let mut corner_nodes: Vec<(u32, usize)> = Vec::new(); // the old points that stay
+    let mut stay: HashSet<(u32, u32)> = HashSet::new(); // the old points that stay, each in its sheet
+    // the lines that end at such a point, and those there that the cut takes away
+    let mut corner_lines: Vec<(Edge, usize)> = Vec::new();
+    let mut gone: HashSet<Edge> = HashSet::new();
     for loops in &s.loops {
         for lp in loops {
             let l = lp.len();
@@ -388,7 +434,7 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 }
                 let is_cut = cut.contains_key(&(e.0.min(e.1), e.0.max(e.1)));
                 let d = [v[0] / len, v[1] / len];
-                sides.push(Side { e, facet, a, d, w: if is_cut { w } else { 0.0 }, next, smooth: [false; 2] });
+                sides.push(Side { e, facet, a, d, w: if is_cut { w } else { 0.0 }, next, smooth: [false; 2], chord: None, away: false, split: None });
             }
             for k in 0..l {
                 let j = (k + 1) % l;
@@ -398,6 +444,10 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                     sides[j].smooth[0] = true;
                 }
             }
+            if !find {
+                sides = s.with_chords(r, sides, stops, eps)?;
+            }
+            let l = sides.len();
             // the frame of side `j` in the frame of side `i`, on the way forward
             let ahead = |i: usize, j: usize| {
                 let (mut t, mut k) = (Turn::NONE, i);
@@ -424,13 +474,16 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 }
                 Some(along(a, d, cross2(sub2(b, a), e) / sin))
             };
-            let mut live: Vec<usize> = (0..l).collect();
+            let mut live: Vec<usize> = (0..l).filter(|i| !sides[*i].away).collect();
             loop {
                 let m = live.len();
                 // the side that vanishes first, and the part of the width where it does
                 let mut first: Option<(f64, usize)> = None;
                 for x in 0..m {
                     let (h, i, j) = (live[(x + m - 1) % m], live[x], live[(x + 1) % m]);
+                    if [h, i, j].iter().all(|k| sides[*k].still()) {
+                        continue; // an old edge between old points
+                    }
                     let long = |part: f64| -> Option<f64> {
                         let from = ahead(h, i).back().point(meet(h, i, part)?);
                         Some(dot2(sub2(meet(i, j, part)?, from), sides[i].d))
@@ -448,10 +501,12 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                     }
                 }
                 let Some((part, x)) = first else { break };
-                if sides[live[x]].smooth == [false; 2] || m <= 3 {
+                // the last side of a cut stays
+                let last = sides[live[x]].w > 0.0 && [live[(x + m - 1) % m], live[(x + 1) % m]].iter().all(|k| sides[*k].w == 0.0);
+                if last || sides[live[x]].smooth == [false; 2] || m <= 3 {
                     let e = sides[live[x]].e;
                     if w * part < lim.0 {
-                        lim = (w * part, r.pos[e.0 as usize], r.pos[e.1 as usize]);
+                        lim = (w * part, r.pos[if sides[live[x]].chord.is_some() { e.1 } else { e.0 } as usize], r.pos[e.1 as usize]);
                     }
                     break;
                 }
@@ -461,6 +516,34 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 continue;
             }
             let m = live.len();
+            if find {
+                for x in 0..m {
+                    let (i, j) = (live[x], live[(x + 1) % m]);
+                    if (sides[i].w == 0.0) == (sides[j].w == 0.0) {
+                        continue;
+                    }
+                    // the edge that stays sharp, on the way from the end of the cut
+                    let mut k = i;
+                    while (sides[k].w == 0.0) == (sides[(k + 1) % l].w == 0.0) {
+                        k = (k + 1) % l;
+                    }
+                    let before = sides[i].w == 0.0;
+                    let (first, held) = if before { (k, i) } else { ((k + 1) % l, j) };
+                    let p = meet(i, j, 1.0)?;
+                    let p = if before { p } else { ahead(i, j).back().point(p) };
+                    let f = &s.facets[sides[held].facet as usize];
+                    // from the old corner along the edge, or beyond it
+                    let old = f.flat(r.pos[if before { sides[held].e.1 } else { sides[held].e.0 } as usize]);
+                    let way = dot2(sub2(p, old), sides[held].d) * if before { -1.0 } else { 1.0 };
+                    let stop = (first != held || way > 0.0).then(|| (sides[held].e, f.solid(p)));
+                    let e = sides[first].e;
+                    stops.insert((e, if before { e.1 } else { e.0 }), stop);
+                }
+                continue;
+            }
+            // the old edge that comes to the start of a side
+            let into = |i: usize| (1..l).map(|n| &sides[(i + l - n) % l]).find(|q| q.old()).map(|q| q.e);
+            let mut kept: Vec<Option<Edge>> = vec![None; m];
             // the new corner between two live sides, for each old point between them
             let mut corner: Vec<usize> = Vec::with_capacity(m); // at the END of live[x]
             for x in 0..m {
@@ -468,7 +551,11 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 let id = out.nodes.len();
                 let mut k = i;
                 loop {
-                    out.at.insert(sides[k].e, id);
+                    if sides[k].old() {
+                        out.at.insert(sides[k].e, id);
+                    } else if sides[k].chord.is_some() {
+                        out.chord.insert(sides[(k + l - 1) % l].e, vec![id]);
+                    }
                     k = (k + 1) % l;
                     if k == j {
                         break;
@@ -476,15 +563,44 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 }
                 corner.push(id);
                 out.nodes.push(Node { pos: [f64::NAN; 3], n: [0.0; 3] });
-                if sides[i].w == 0.0 && sides[j].w == 0.0 {
-                    let v = sides[i].e.1;
+                let v = sides[i].e.1;
+                let same = |p: P2, q: P2| libm::hypot(p[0] - q[0], p[1] - q[1]) < eps;
+                let stays = match (sides[i].chord, sides[j].chord) {
+                    (Some(old), _) => same(meet(i, j, 1.0)?, old),
+                    (_, Some(old)) => same(ahead(i, j).back().point(meet(i, j, 1.0)?), old),
+                    _ => true,
+                };
+                if sides[i].w == 0.0 && sides[j].w == 0.0 && sides[i].split.is_none() && stays {
                     let mut n = [0.0; 3];
-                    for (f, _) in s.round(sides[i].e)? {
+                    kept[x] = into((i + 1) % l);
+                    for (f, _) in s.round(kept[x]?)? {
                         n = add(n, s.facets[f as usize].n);
                     }
                     out.nodes[id] = Node { pos: r.pos[v as usize], n: unit(n) };
-                    corner_nodes.push((v, id));
+                    stay.insert((v, s.of[sides[i].facet as usize]));
                 }
+            }
+            // along its edge to the point where the other wall stops
+            for x in 0..m {
+                let Some((e, before)) = sides[live[x]].split else { continue };
+                // the old edges between the point and the end of the cut
+                let mut way = Vec::new();
+                let mut k = live[x];
+                while way.last() != Some(&e) {
+                    k = if before { (k + 1) % l } else { (k + l - 1) % l };
+                    way.extend(sides[k].old().then_some(sides[k].e));
+                }
+                let mut ids = way.iter().map(|q| out.at.get(q).copied()).collect::<Option<Vec<_>>>()?;
+                let more = out.chord.remove(&e).unwrap_or_default();
+                if before {
+                    out.at.insert(e, corner[x]);
+                    ids.extend(more);
+                } else {
+                    ids.pop();
+                    ids.reverse();
+                    ids = [more, ids, vec![corner[x]]].concat();
+                }
+                out.chord.insert(e, ids);
             }
             // the facet that each side starts in, with the line that its start lies on; and the
             // facet and the point of its last step
@@ -497,11 +613,23 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 let side = &sides[i];
                 let start = ahead(h, i).back().point(meet(h, i, 1.0)?);
                 let end = meet(i, j, 1.0)?;
-                let mut here = if side.w == 0.0 {
+                let mut here = if side.still() {
                     Place { facet: side.facet, frame: Turn::NONE, on: None }
                 } else {
-                    // from the old point to the new one, and then along the side
-                    s.reach(r, sides[(i + l - 1) % l].e, side.a, start, eps)?
+                    let old = side.chord.unwrap_or(side.a);
+                    if libm::hypot(start[0] - old[0], start[1] - old[1]) < eps {
+                        // from the old corner on: the facet that the side goes into
+                        let d = sub2(end, start);
+                        let long = libm::hypot(d[0], d[1]);
+                        let to = along(start, [d[0] / long, d[1] / long], long.min(1e-5 * size));
+                        Place { on: None, ..s.reach(r, into(i)?, old, to, eps)? }
+                    } else if sides[h].still() {
+                        // the start lies on the edge that stays sharp
+                        Place { facet: sides[h].facet, frame: ahead(h, i).back(), on: None }
+                    } else {
+                        // from the old point to the new one, and then along the side
+                        s.reach(r, into(i)?, old, start, eps)?
+                    }
                 };
                 if out.nodes[from].pos[0].is_nan() {
                     let f = &s.facets[here.facet as usize];
@@ -511,6 +639,10 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                         unit(add(f.n, s.facets[g as usize].n))
                     });
                     out.nodes[from] = Node { pos: p, n };
+                    // the walls on both sides of a sharp edge have the same point on it
+                    if let Some(q) = stops.values().flatten().map(|q| q.1).find(|q| super::norm(sub(*q, p)) < eps) {
+                        out.nodes[from].pos = q;
+                    }
                 }
                 let way = sub2(end, start);
                 let long = libm::hypot(way[0], way[1]);
@@ -521,9 +653,9 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                     let f = &s.facets[here.facet as usize];
                     let run = sub2(f.flat(r.pos[e.1 as usize]), f.flat(r.pos[e.0 as usize]));
                     let run = here.frame.way(run);
-                    let into = cross2(run, d) / libm::hypot(run[0], run[1]);
+                    let inward = cross2(run, d) / libm::hypot(run[0], run[1]);
                     // along the line itself, the sheet is on the left
-                    if into < -1e-9 || into.abs() <= 1e-9 && dot2(run, d) < 0.0 {
+                    if inward < -1e-9 || inward.abs() <= 1e-9 && dot2(run, d) < 0.0 {
                         here.frame = here.frame.then(&s.over(r, here.facet, g, e));
                         here.facet = g;
                     }
@@ -532,7 +664,8 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                 let (mut at, mut done, mut came) = (from, 0.0, here.on.map(|e| (e.0.min(e.1), e.0.max(e.1))));
                 let mut over = Vec::new();
                 loop {
-                    let hit = s.leave(r, &here, start, d, done, came, eps);
+                    // an old edge stays in its facet
+                    let hit = if side.still() { None } else { s.leave(r, &here, start, d, done, came, eps) };
                     match hit.filter(|(t, _)| *t < long - eps) {
                         None => {
                             ends.push((here.facet, at));
@@ -543,7 +676,7 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                             let f = &s.facets[here.facet as usize];
                             let pos = f.solid(here.frame.back().point(along(start, d, t)));
                             if !s.inner.contains(&key(e)) {
-                                return Some(Fit::Through(pos));
+                                return Some(Some(Fit::Through(pos)));
                             }
                             let n = unit(add(f.n, s.facets[g as usize].n));
                             let id = out.nodes.len();
@@ -567,7 +700,19 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
             // lines between the two facets, beside the corner.
             for (x, mut over) in overs.into_iter().enumerate() {
                 let (to, (mut f, mut at), (g, on)) = (corner[x], ends[x], starts[(x + 1) % m]);
-                if let Some(e) = on.filter(|e| f != g && [s.side[e], s.side[&(e.1, e.0)]].contains(&f)) {
+                if let Some(e) = kept[x] {
+                    // the lines at a point that stays, from the one facet to the other
+                    let fan = s.round(e)?;
+                    let a = fan.iter().position(|q| q.0 == f)?;
+                    let b = fan.iter().rposition(|q| q.0 == g).filter(|b| *b >= a)?;
+                    for (k, q) in fan[..fan.len() - 1].iter().enumerate() {
+                        if (a..b).contains(&k) {
+                            corner_lines.push((key(q.1), to));
+                        } else if !gone.insert(key(q.1)) {
+                            gone.remove(&key(q.1)); // away at both its ends
+                        }
+                    }
+                } else if let Some(e) = on.filter(|e| f != g && [s.side[e], s.side[&(e.1, e.0)]].contains(&f)) {
                     lines.entry(key(e)).or_default().push(to);
                 } else {
                     let mut way = s.between(r, f, g, out.nodes[to].pos, 0.1 * w)?;
@@ -593,29 +738,31 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
                     }
                 }
                 pieces.entry(f).or_default().push((at, to));
-                if !over.is_empty() {
+                if sides[live[x]].chord.is_some() {
+                    let e = sides[(live[x] + l - 1) % l].e;
+                    let ids = out.chord.entry(e).or_default();
+                    let k = ids.iter().position(|i| *i == to)?;
+                    ids.splice(k..k, over);
+                } else if !over.is_empty() {
                     out.over.insert(sides[live[x]].e, over);
                 }
             }
         }
     }
     if lim.0 < w {
-        return Some(Fit::Narrow(lim.0, lim.1, lim.2));
+        return Some(Some(Fit::Narrow(lim.0, lim.1, lim.2)));
     }
-    for v in s.tips_left(&corner_nodes, &lines)? {
-        corner_nodes.push((v, out.nodes.len()));
+    if find {
+        return Some(None);
+    }
+    for v in s.tips_left(&stay, &lines, &gone)? {
+        let at = s.side.keys().filter(|e| e.0 == v && s.inner.contains(&key(**e)));
+        corner_lines.extend(at.map(|e| (key(*e), out.nodes.len())));
         out.nodes.push(Node { pos: r.pos[v as usize], n: [0.0; 3] });
     }
     // the lines between the facets, from outline to outline
-    for (v, id) in corner_nodes {
-        for f in s.side.iter().filter(|(e, _)| e.0 == v).map(|(e, _)| *e) {
-            if s.inner.contains(&key(f)) {
-                let line = lines.entry((f.0.min(f.1), f.0.max(f.1))).or_default();
-                if !line.contains(&id) {
-                    line.push(id);
-                }
-            }
-        }
+    for (e, id) in corner_lines {
+        lines.entry(e).or_default().push(id);
     }
     let mut runs: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
     for (e, mut ids) in lines {
@@ -669,7 +816,7 @@ pub(super) fn offset(r: &Regions, s: &Sheets, cut: &HashMap<Edge, ()>, w: f64, s
         out.faces.push((f, triangulate_face(&pos, &loops, n)?));
     }
     out.drop_unused();
-    Some(Fit::Whole(out))
+    Some(Some(Fit::Whole(out)))
 }
 
 /// The point of the line `e` that is nearest to `x`, and how far it is.
@@ -681,6 +828,125 @@ fn nearest(r: &Regions, e: Edge, x: Vec3) -> (Vec3, f64) {
 }
 
 impl Sheets {
+    /// `sides` with a chord at each corner of a face that a cut ends at. The walls beside the corner
+    /// stop on its two edges, and the chord goes from the one stop to the other. At an inside
+    /// corner of a wall with the cut, the chord goes from the stop to the old corner.
+    fn with_chords(&self, r: &Regions, mut sides: Vec<Side>, stops: &Stops, eps: f64) -> Option<Vec<Side>> {
+        let l = sides.len();
+        let mut chords: BTreeMap<usize, Side> = BTreeMap::new();
+        let mut splits: BTreeMap<usize, Vec<(f64, P2, Split)>> = BTreeMap::new();
+        for j in 0..l {
+            let i = (j + l - 1) % l;
+            let v = sides[j].e.0;
+            if !self.ends.contains(&v) {
+                continue;
+            }
+            let chord = |facet: u32, a: P2, d: P2, next: Turn, old: P2| Side {
+                e: (r.pos.len() as u32, v),
+                facet,
+                a,
+                d,
+                w: 0.0,
+                next,
+                smooth: [false; 2],
+                chord: Some(old),
+                away: false,
+                split: None,
+            };
+            // where the wall beside this one, which walks the edges the other way, stops
+            let back = |e: Edge| stops.get(&((e.1, e.0), v)).copied().flatten();
+            let (p, q) = (back(sides[i].e), back(sides[j].e));
+            let before = sides[i].w == 0.0;
+            // where a point lies on the way from the old corner
+            let place = |(e, x): (Edge, Vec3), before: bool| {
+                let n = (0..l).find(|n| key(sides[if before { i + l - n } else { j + n } % l].e) == key(e))?;
+                let k = if before { i + l - n } else { j + n } % l;
+                let x = self.facets[sides[k].facet as usize].flat(x);
+                let t = dot2(sub2(x, sides[k].a), sides[k].d);
+                Some((k, n, x, t, if before { -t } else { t }))
+            };
+            if before != (sides[j].w == 0.0) {
+                // the cut ends here
+                let k = if before { i } else { j };
+                let own = stops.get(&(sides[k].e, v)).copied()?;
+                if own.is_none() {
+                    // The outline goes back to the old corner. In the frame of `j`, on the way of
+                    // the edge that stays sharp.
+                    let s = &sides[j];
+                    let d = if before { sides[i].next.back().way(sides[i].d) } else { s.d };
+                    chords.insert(j, chord(s.facet, s.a, d, Turn::NONE, s.a));
+                }
+                // the wall beside this one can stop farther along that edge
+                let Some(other) = (if before { p } else { q }) else { continue };
+                let (k, n, x, t, far) = place(other, before)?;
+                let own = own.map(|o| place(o, before)).map_or(Some(None), |o| o.map(Some))?;
+                if own.is_none_or(|o| (o.1, o.4 + eps) < (n, far)) {
+                    splits.entry(k).or_default().push((t, x, (sides[i].e, before)));
+                }
+                continue;
+            }
+            if !before {
+                continue;
+            }
+            // The old corner stays where only one wall stops on an edge of this face, and where the
+            // corner is an inside one. Each edge with a stop gets a point.
+            let inside = cross2(sides[i].d, sides[i].next.way(sides[j].d)) < 0.0;
+            let (p, q) = match (p, q) {
+                (Some(p), Some(q)) if !inside => (p, q),
+                _ => {
+                    for (stop, before) in [(p, true), (q, false)] {
+                        if let Some(stop) = stop {
+                            let (k, _, x, t, _) = place(stop, before)?;
+                            splits.entry(k).or_default().push((t, x, (sides[i].e, before)));
+                        }
+                    }
+                    continue;
+                }
+            };
+            // both points in the frame of `j`
+            let old = sides[j].a;
+            let (mut k, mut t) = (i, sides[i].next);
+            while key(sides[k].e) != key(p.0) {
+                sides[k].away = true;
+                k = (k + l - 1) % l;
+                t = sides[k].next.then(&t);
+                if k == j {
+                    return None;
+                }
+            }
+            let a = t.back().point(self.facets[sides[k].facet as usize].flat(p.1));
+            let (mut k, mut t) = (j, Turn::NONE);
+            while key(sides[k].e) != key(q.0) {
+                sides[k].away = true;
+                t = t.then(&sides[k].next);
+                k = (k + 1) % l;
+                if k == i {
+                    return None;
+                }
+            }
+            let b = t.point(self.facets[sides[k].facet as usize].flat(q.1));
+            let d = sub2(b, a);
+            let long = libm::hypot(d[0], d[1]);
+            if long < eps {
+                return None;
+            }
+            let facet = sides[j].facet;
+            chords.insert(j, chord(facet, a, [d[0] / long, d[1] / long], Turn::NONE, old));
+        }
+        let mut out = Vec::with_capacity(l + chords.len());
+        for (j, mut side) in sides.into_iter().enumerate() {
+            out.extend(chords.remove(&j));
+            let mut at = splits.remove(&j).unwrap_or_default();
+            at.sort_by(|p, q| p.0.total_cmp(&q.0));
+            for (_, x, split) in at {
+                out.push(Side { next: Turn::NONE, smooth: [false; 2], split: Some(split), ..side });
+                side.a = x;
+            }
+            out.push(side);
+        }
+        Some(out)
+    }
+
     /// The lines from the facet `f` to the facet `g` of the same sheet, each at most `far` from
     /// the point `x`: the way with the fewest lines.
     fn between(&self, r: &Regions, f: u32, g: u32, x: Vec3, far: f64) -> Option<Vec<Edge>> {
@@ -715,33 +981,35 @@ impl Sheets {
 
     /// The points inside a sheet that the cut does not take away. Each point of an outline is
     /// away, but for those of `stay`. A line between two points goes over the new outline an odd
-    /// number of times when it goes from what is left to what is away.
-    fn tips_left(&self, stay: &[(u32, usize)], lines: &BTreeMap<Edge, Vec<usize>>) -> Option<Vec<u32>> {
-        let mut near: BTreeMap<u32, Vec<(u32, bool)>> = BTreeMap::new();
-        for f in &self.facets {
+    /// number of times when it goes from what is left to what is away. A line of `gone` is away
+    /// from its point of `stay` on.
+    fn tips_left(&self, stay: &HashSet<(u32, u32)>, lines: &BTreeMap<Edge, Vec<usize>>, gone: &HashSet<Edge>) -> Option<Vec<u32>> {
+        // one point can lie on the outlines of two sheets
+        let mut near: BTreeMap<(u32, u32), Vec<(u32, bool)>> = BTreeMap::new();
+        for (f, of) in self.facets.iter().zip(&self.of) {
             for e in &f.inner {
-                let odd = lines.get(&(e.0.min(e.1), e.0.max(e.1))).is_some_and(|l| l.len() % 2 == 1);
-                near.entry(e.0).or_default().push((e.1, odd));
+                let odd = lines.get(&key(*e)).is_some_and(|l| l.len() % 2 == 1) != gone.contains(&key(*e));
+                near.entry((e.0, *of)).or_default().push((e.1, odd));
             }
         }
         let tips: HashSet<u32> = self.tips.iter().copied().collect();
-        let stay: HashSet<u32> = stay.iter().map(|c| c.0).collect();
-        let mut left: BTreeMap<u32, bool> =
-            near.keys().filter(|v| !tips.contains(v)).map(|v| (*v, stay.contains(v))).collect();
-        let mut now: Vec<u32> = left.keys().copied().collect();
+        let mut left: BTreeMap<(u32, u32), bool> =
+            near.keys().filter(|v| !tips.contains(&v.0)).map(|v| (*v, stay.contains(v))).collect();
+        let mut now: Vec<(u32, u32)> = left.keys().copied().collect();
         while let Some(v) = now.pop() {
             for (q, odd) in near.get(&v).into_iter().flatten() {
-                match left.get(q) {
+                match left.get(&(*q, v.1)) {
                     None => {
-                        left.insert(*q, left[&v] ^ odd);
-                        now.push(*q);
+                        left.insert((*q, v.1), left[&v] ^ odd);
+                        now.push((*q, v.1));
                     }
                     Some(l) if *l != left[&v] ^ odd => return None,
                     _ => {}
                 }
             }
         }
-        Some(self.tips.iter().copied().filter(|v| left.get(v).is_none_or(|l| *l)).collect())
+        let away: HashSet<u32> = left.iter().filter(|(_, l)| !**l).map(|(v, _)| v.0).collect();
+        Some(self.tips.iter().copied().filter(|v| !away.contains(v)).collect())
     }
 
     /// The place of `to`, on a straight way from the old point at the end of the outline edge

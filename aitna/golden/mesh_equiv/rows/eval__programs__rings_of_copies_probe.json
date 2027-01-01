@@ -1,0 +1,8 @@
+{
+  "baked": "ac0e5d15480d9385:a4ccb8b85aa69633ec909f2e2d35d3801242aecc574960fce1c2cdb75ff92fdc",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ac0e5d15480d9385:a4ccb8b85aa69633ec909f2e2d35d3801242aecc574960fce1c2cdb75ff92fdc",
+  "rel": "aitna/eval/programs/rings_of_copies_probe.aitna"
+}

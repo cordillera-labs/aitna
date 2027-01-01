@@ -161,6 +161,18 @@ pub(crate) fn break_names(target: &crate::ast::Expr, parts: &[&str]) -> Option<V
 /// The texts of the errors of `break` (`vocab.py`).
 pub(crate) const CLIP_SYNTAX: &str = "a clip is `clip NAME = { … }`, with one `animate` on each line: \
      `clip wave = { animate swing once period: 2 }`";
+/// The other words that an author can write for a `rangeset`. `WORD NAME = [` is no statement.
+pub(crate) const RANGESET_WORDS: [&str; 4] = ["poses", "motion", "mode", "moveset"];
+pub(crate) const RANGESET_SYNTAX: &str = "`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is \
+     `lift`, `lift over 0..1` or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`";
+/// An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`.
+pub(crate) fn axis_of_instance(part: &str, axis: &str) -> String {
+    format!(
+        "`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params \
+         only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, \
+         `part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here"
+    )
+}
 /// The names in a GLB of the motion outside each clip. A clip of the program has none of them.
 pub(crate) const CLIP_NAMES: [&str; 4] = ["loop", "once", "material", "material_once"];
 pub(crate) fn clip_name_error(name: &str) -> String {
@@ -172,6 +184,54 @@ pub(crate) fn clip_name_error(name: &str) -> String {
 pub(crate) fn clip_again(name: &str) -> String {
     format!("two clips have the name `{name}`. Put their lines in one block, or rename one of them")
 }
+pub(crate) fn rangeset_again(name: &str) -> String {
+    format!("two rangesets have the name `{name}`. Rename one of them")
+}
+fn ticked(names: &[&str]) -> String {
+    names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+}
+pub(crate) fn rangeset_unknown(name: &str) -> String {
+    format!(
+        "no joint and no param of this shape has the name `{name}`. An entry of a `rangeset` is a joint, the DOF of \
+         a joint or a param"
+    )
+}
+/// Two or more joints have the DOF `name`.
+pub(crate) fn rangeset_many(name: &str, joints: &[&str]) -> String {
+    format!(
+        "{} joints have a DOF with the name `{name}`. Write the one that you mean: {}",
+        joints.len(),
+        ticked(joints)
+    )
+}
+/// The entry `name` is a joint, or the DOF of one, that follows a formula.
+pub(crate) fn rangeset_follows(name: &str, joint: &str, params: &[&str]) -> String {
+    let what = if name == joint { "the joint" } else { "the DOF of the joint" };
+    let fix = if params.is_empty() {
+        "Its formula has no param, so it does not move".into()
+    } else {
+        format!("Write the param that it follows: {}", ticked(params))
+    };
+    format!("`{name}` is {what} `{joint}`, and it follows a formula. {fix}")
+}
+pub(crate) fn rangeset_twice(axis: &str, name: &str) -> String {
+    let also = if axis == name { String::new() } else { format!(" (`{name}` is its DOF)") };
+    format!("this set has `{axis}` already{also}. One set gives an axis one range or one value")
+}
+pub(crate) fn rangeset_no_range(name: &str) -> String {
+    format!(
+        "`{name}` has no range, so nobody can say which poses it takes. Give one here, `{name} over 0..1`, or hold it, \
+         `{name} = 0`"
+    )
+}
+pub(crate) fn rangeset_outside(name: &str, value: &str, lo: &str, hi: &str) -> String {
+    format!("`{name}` goes from {lo} to {hi}, and this set asks for {value}. A set cannot leave the range of its axis")
+}
+pub(crate) fn rangeset_sort(name: &str, what: &str, got: &str) -> String {
+    format!("`{name}`: {what}, got {got}")
+}
+pub(crate) const RANGESET_OVER: &str = "`over` needs a range, `lo..hi`";
+pub(crate) const RANGESET_VALUE: &str = "`=` needs a number";
 /// A line of a clip, and a line outside each clip that moves the same thing.
 pub(crate) fn clip_and_outside(name: &str, clip: &str, other: &str, what: &str) -> String {
     format!(
@@ -393,6 +453,11 @@ pub fn plain(text: &str) -> String {
 pub(crate) const PARAM_KIND_WORDS: &[&str] = &[
     "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
 ];
+
+/// Is `name` the clock of an instance (`gun.flex`)? No name of a param has a dot.
+pub(crate) fn is_clock_name(name: &str) -> bool {
+    name.contains('.')
+}
 
 #[cfg(test)]
 mod hash_tests {
