@@ -28,6 +28,7 @@
 pub mod anim;
 /// The bake unwrap — one material laid out on its parts with no shared texel,
 /// and the per-texel bake of a field over that layout.
+mod arrange;
 pub mod atlas;
 pub mod ast;
 pub mod bevel;
@@ -80,6 +81,7 @@ pub mod hash;
 /// The 3-D convex hull of a point cloud: the operator `hull`, and the point-in-hull
 /// test of `I-CARRY`.
 pub mod hull;
+mod hull_points;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
