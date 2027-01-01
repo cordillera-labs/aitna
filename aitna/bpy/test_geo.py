@@ -8023,7 +8023,7 @@ sc = shape {
 
 def test_grain_across():
     """W-GRAIN-ACROSS on built parts: a copy and an instance carry their grain, a plain turn does not,
-    and the pieces of a `fracture` are one block. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
+    the pieces of a `fracture` are one block, and each foot of a part has its own grain. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
     from aitna.bpy import evaluator as E
     src = """
 import std "materials" as mat
@@ -8040,7 +8040,10 @@ t = shape {
   part star = radial(count: 5, radius: 0.4, at: (2, 0, 0)) of { bar }
   part stood = plank() |> roty(90°) |> move((0, 0, 1))
   part shards = weld((cube((0.5, 0.4, 0.03)) |> fracture(dist: grid, nx: 8, ny: 1, nz: 1, gap: 0.002))) |> move((0, -1, 0))
+  let post: Solid = cyl(0.03, 0.1)
+  part feet = weld(post |> move((-1, 2, 0)), post |> move((1, 2, 0)), post |> move((-1, 3, 0)), post |> move((1, 3, 0))) ∖ box((-2, 1, 0.03), (2, 4, 0.2))
   finish [along, turned, star, shards] with: mat.oak
+  finish feet with: mat.oak(mat.along_z)
 }
 """
     try:
