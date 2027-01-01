@@ -1041,6 +1041,13 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
   #chat-status::before, .work-mark i, .chat-tool.pending .chat-tool-status, :is(#mode-agent, .side-rail-ico)[data-work] svg { animation: none !important; }
   #chat-status::before { width: 100%; background: var(--accent); }
 }
+#chat-queue { flex: none; max-height: 30%; overflow-y: auto; padding: 6px 12px; border-top: 1px solid var(--edge); font-size: 12px; }
+.chat-queue-head { display: flex; align-items: center; justify-content: space-between; color: var(--dim); }
+.chat-queue-row { display: flex; align-items: center; gap: 6px; }
+.chat-queue-row button, .chat-queue-go { background: none; border: 0; }
+.chat-queue-go { color: var(--accent); font-weight: 600; }
+.chat-queue-text { flex: 1; min-width: 0; padding: 4px 0; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-queue-drop { flex: none; width: 28px; color: var(--dim); font-size: 16px; }
 #chat-input-row {
   display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--edge);
   flex: 0 0 auto;
@@ -1333,7 +1340,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 13px; }
 
 /* Keep the desktop workbench hierarchy intact on tablets and narrow laptop
    windows without making the app bar horizontally scroll. */
-@media (min-width: 701px) and (max-width: 1080px) {
+@media (min-width: 701px) and (max-width: 1080px) and (min-height: 501px), (min-width: 701px) and (max-width: 1080px) and (pointer: fine) {
   #topbar { gap: 6px; padding-inline: 8px; }
   .file-actions > #file-select { flex-basis: 150px; width: 150px; }
   #pill-mesh, #pill-source { display: none !important; }

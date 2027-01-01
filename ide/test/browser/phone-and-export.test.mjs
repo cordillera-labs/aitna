@@ -1,7 +1,7 @@
 // The editor on a phone, and the options of the export.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { openExample, openModel, siteModel, startBrowserHarness } from "./harness.mjs";
+import { openExample, openModel, siteModel, startBrowserHarness, wheel } from "./harness.mjs";
 import { addServer } from "./connect.mjs";
 
 let harness;
@@ -185,7 +185,7 @@ test("the chat says what the agent does, and the tab counts what is not read", {
   await page.fill("#chat-input", "more");
   await page.tap("#chat-send");
   await answer();
-  await page.evaluate(() => { document.querySelector("#chat-log").scrollTop = 0; });
+  await wheel(page, "#chat-log", -9999);
   await status("Waiting for the model");
   await say({ content: "Second." }); await say({}, "stop"); await close();
   await page.waitForFunction(() => document.querySelector("#chat-jump").checkVisibility());

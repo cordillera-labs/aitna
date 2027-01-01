@@ -28,6 +28,8 @@ import { directions, MOST_IDEAS } from "./ideas.js";
 import { START_IDEAS, summarizeArgs, TOOL_SPECS } from "./tools.js";
 
 const KEEP_MS = 600;
+// After these ends the queue waits for the person.
+const HOLDS = new Set([STOP_REASONS.INTERRUPTED, STOP_REASONS.ERROR, STOP_REASONS.HARD_STOP, STOP_REASONS.REFUSAL, STOP_REASONS.CONTEXT_FULL]);
 const $ = (id) => document.getElementById(id);
 /** The answer of a tool as text, with no picture in it. */
 const resultText = (result) => JSON.stringify(result?.image ? { ...result, image: `<${result.image.mediaType}>` } : result, null, 2).slice(0, 4000);
@@ -101,12 +103,13 @@ export function renderMarkdownLite(text) {
  * @param {object} o.chats  where the chats stay (`createChats`)
  * @param {function} o.openDesign  (path) -> opens the design of a chat, when it is still here. Each design that opens
  *   comes back through `opened(path)`, after `leave()`
+ * @param {function} o.sent  () -> a request left the text box
  * @param {function} o.onChats  (any) -> tells if a saved chat exists
  * @param {object} o.ideas  `{ start(request, ideas), spent(), cleared(), working() }`: several ideas for one request
  *   (`ideas.js`), and the money of their agents
  */
 export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnHooks = {}, getContext = () => ({}), prepareRedirect, modal, reveal, tabs = () => [],
-  chats = createChats(memoryStore(CHAT_STORE)), openDesign = async () => {}, onChats = () => {} }) {
+  chats = createChats(memoryStore(CHAT_STORE)), openDesign = async () => {}, onChats = () => {}, sent = () => {} }) {
   const log = $("chat-log");
   const input = $("chat-input");
   const sendBtn = $("chat-send");
@@ -119,6 +122,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   const spendPill = $("chat-spend");
   const setup = $("chat-setup");
   const counts = $("chat-counts");
+  const queue = $("chat-queue");
   if (!log || !input || !sendBtn) return null;
 
   const links = installConnections({ box: setup, opener: connLabel, place: $("chat-head"), modal, opened: () => { listBox.hidden = true; }, changed: () => syncConnection() });
@@ -130,6 +134,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   const ideasSpent = () => ideas.spent() - spentBefore;
   let controller = null;
   let running = false;
+  let sending = false;       // a request is on its way, from the button to the end of its turn
+  const busy = () => running || sending;
   let cheatsheet = null;
   let prompt = null;   // the pinned system prompt of this conversation
 
@@ -179,6 +185,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     budget = { usd: 0, input: 0, output: 0, ...next.budget };
     spentBefore = ideas.spent();
     prompt = next.prompt ? makeConversationPrompt("", next.prompt) : null;
+    drawQueue();
     for (const row of log.querySelectorAll(":scope > :is(.chat-msg, .chat-tool)")) row.remove();
     const cards = [...log.children];
     for (const row of next.rows) {
@@ -270,7 +277,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   function addTrouble(trouble, model, more = "") {
     const node = renderMarkdownLite(troubleText(trouble, model) + more);
     const again = el("button", "chat-again", "try again");
-    again.onclick = () => { nowWith(); work(lastRequest); };
+    again.onclick = async () => { nowWith(); if (await work(lastRequest)) sendNext(); };
     const raw = [trouble.status || "", trouble.message, trouble.body].filter(Boolean).join("\n").slice(0, 4000);
     const details = el("details", "chat-raw");
     details.append(el("summary", null, "details"), el("pre", null, raw));
@@ -318,8 +325,10 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const usd = budget.usd + ideasSpent();
     spendPill.hidden = usd <= 0;
     spendPill.textContent = `~$${usd.toFixed(usd < 0.01 ? 4 : 2)} · ${budget.input + budget.output} tok`;
-    sendBtn.disabled = clearBtn.disabled = listBtn.disabled = running;
-    sendBtn.textContent = wanted() > 1 ? `start ${wanted()} ideas` : "send";
+    clearBtn.disabled = listBtn.disabled = busy();
+    sendBtn.textContent = busy() ? "queue" : wanted() > 1 ? `start ${wanted()} ideas` : "send";
+    sendBtn.title = busy() ? "The agent gets it when it ends this turn" : "";
+    drawQueue();
     stopBtn.hidden = !running;
     if (!running) {
       const n = ideas.working();
@@ -350,10 +359,51 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   }
 
   // ---- the turn -----------------------------------------------------------
+  /** Send a request, or put it in the queue while the agent works. */
   async function send(text, count = 1) {
-    await opens;
     const trimmed = String(text || "").trim();
-    if (!trimmed || running) return;
+    if (!trimmed) return;
+    if (busy()) { (chat.waiting ??= []).push({ text: trimmed, count }); keepSoon(); drawQueue(); return; }
+    sending = true;
+    syncConnection();
+    let more = false;
+    try { more = await sendNow(trimmed, count); } finally { sending = false; syncConnection(); }
+    if (more) sendNext();
+  }
+
+  /** The first request of the queue. Nothing sends it after a stop, an error or a reload: then the person presses "send now". */
+  function sendNext() {
+    if (busy() || !chat.waiting?.length) return;
+    const { text, count } = chat.waiting.shift();
+    keepSoon();
+    send(text, count);
+  }
+
+  function drawQueue() {
+    const waiting = chat.waiting ?? [];
+    queue.hidden = !waiting.length;
+    if (!waiting.length) { queue.replaceChildren(); return; }
+    const head = el("div", "chat-queue-head");
+    head.append(el("span", null, busy() ? "Goes next" : "Not sent yet"));
+    if (!busy()) { const go = el("button", "chat-queue-go", "send now"); go.onclick = sendNext; head.append(go); }
+    const drop = (item) => { chat.waiting = chat.waiting.filter((other) => other !== item); keepSoon(); drawQueue(); };
+    queue.replaceChildren(head, ...waiting.map((item) => {
+      const row = el("div", "chat-queue-row");
+      const edit = el("button", "chat-queue-text", item.count > 1 ? `${item.count} ideas: ${item.text}` : item.text);
+      edit.title = "Put it back in the text box";
+      edit.onclick = () => { input.value = [item.text, input.value].filter((part) => part.trim()).join("\n"); drop(item); input.focus(); };
+      const away = el("button", "chat-queue-drop", "×");
+      away.setAttribute("aria-label", "remove this message");
+      away.onclick = () => drop(item);
+      row.append(edit, away);
+      return row;
+    }));
+  }
+
+  /** Answers true when the next request of the queue can go. */
+  async function sendNow(trimmed, count) {
+    await opens;
+    if (running) return false;
     links.show(false);
     listBox.hidden = true;
     chat.title ||= titleOf(trimmed);
@@ -366,31 +416,34 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
         : "No model is connected. Press **Add connection** and choose a provider. You need an API key, or a model that runs on "
           + "this computer. Everything else in the editor works without one.");
       links.show(true);
-      return;
+      return false;
     }
 
     const refusal = count > 1 ? "" : turnHooks.refuse?.();
-    if (refusal) { addText("user", trimmed); addText("system", refusal); return; }
+    if (refusal) { addText("user", trimmed); addText("system", refusal); return false; }
 
     nowWith();
     addText("user", trimmed);
     const { refused } = await links.live();
     if (refused) {
       addText("system", refused);
-      return;
+      return false;
     }
     if (count > 1) {
-      try { await ideas.start(trimmed, directions(count)); } catch (error) { addText("system", `The ideas did not start: ${error.message}`); }
-      return;
+      try { await ideas.start(trimmed, directions(count)); } catch (error) { addText("system", `The ideas did not start: ${error.message}`); return false; }
+      return true;
     }
-    await work(trimmed, true);
+    return work(trimmed, true);
   }
 
-  /** Run the loop for a request. `fresh` is false for a new try: the request is in the history then. */
+  /**
+   * Run the loop for a request. `fresh` is false for a new try: the request is in the history then.
+   * Answers true when the next request of the queue can go.
+   */
   let lastRequest = "", left = false, ended = Promise.resolve();
   async function work(request, fresh = false) {
     // A second Enter can arrive while the policy loads.
-    if (running) return;
+    if (running) return false;
     running = true;
     left = false;
     let over;
@@ -407,7 +460,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
       over();
       addText("system", refused);
       syncConnection();
-      return;
+      return false;
     }
 
     // This request is one checkpoint of the history.
@@ -483,7 +536,8 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     await keep();
     over();
     const { place } = getContext();
-    if (place && place !== chat.path) opened(place);         // the design changed, and this turn ended late
+    if (place && place !== chat.path) { opened(place); return false; }         // the design changed, and this turn ended late
+    return !left && !HOLDS.has(result.stop);
   }
 
   // ---- wiring -------------------------------------------------------------
@@ -491,7 +545,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
     const text = input.value, count = wanted();
     if (!text.trim()) return;
     input.value = "";
-    input.focus();
+    sent();
     counts.querySelector("input").checked = true;      // the next request edits the design again
     syncConnection();
     send(text, count);
@@ -522,7 +576,7 @@ export function installAgentPanel({ ideas, host, outsideHost = host, turn: turnH
   // The dormant second registration of the same schema (Part C item 4).
   const webmcp = registerWebMcp(outsideHost);
   if (webmcp.registered) {
-    addText("system", `This browser exposes WebMCP; ${webmcp.count} IDE tools are registered for your own agent.`);
+    addText("system", `This browser exposes WebMCP; ${webmcp.count} editor tools are registered for your own agent.`);
   }
 
   syncConnection();

@@ -11,7 +11,7 @@ const WORD = { wait: "Waiting", think: "Thinking", write: "Writing", work: "Work
 const SLOW_S = 15;
 
 /** The words of a phase: `{ kind, title, detail }`. */
-export function phaseWords({ phase, name = "", at = 0, until = 0, stops = false }, now = 0) {
+export function phaseWords({ phase, name = "", at = 0, until = 0, stops = false, broke = false }, now = 0) {
   if (stops) return { kind: "wait", title: "Stopping", detail: "after this step" };
   switch (phase) {
     case "think": return { kind: "think", title: "Thinking", detail: "" };
@@ -19,7 +19,7 @@ export function phaseWords({ phase, name = "", at = 0, until = 0, stops = false 
     case "call": return { kind: "write", title: "Writing", detail: /source/.test(name) && name !== "get_source" ? "a change of the program" : "the next step" };
     case "tool": return { kind: "work", title: "Working", detail: DOES[name] || name };
     case "ideas": return { kind: "work", title: "Working", detail: name };
-    case "retry": return { kind: "wait", title: "The model is busy", detail: `tries again in ${Math.max(1, Math.ceil((until - now) / 1000))} s` };
+    case "retry": return { kind: "wait", title: broke ? "The connection broke" : "The model is busy", detail: until > now ? `tries again in ${Math.ceil((until - now) / 1000)} s` : "tries again" };
     case "again": return { kind: "wait", title: "Goes on", detail: "the last answer was too long" };
     case "start": return { kind: "wait", title: "Starting", detail: "" };
     default: return { kind: "wait", title: "Waiting for the model", detail: now - at > SLOW_S * 1000 ? "no sign of it yet" : "" };
@@ -33,6 +33,7 @@ export function createStatus({ row, log, jump, tabs }) {
   const [mark, title, detail, time] = ["mark", "title", "detail", "time"].map((part) => row.querySelector(`.chat-status-${part}`));
   const names = new Map();
   let now = null, since = 0, timer = null, unread = 0, first = null, inView = false, onScreen = false, pageTitle = null;
+  let held = true;                          // the newest message is in sight, so a new size of the chat keeps it there
 
   const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -71,6 +72,7 @@ export function createStatus({ row, log, jump, tabs }) {
     if (!seen()) { paint(); return; }
     if (first?.isConnected) log.scrollTop += first.getBoundingClientRect().top - log.getBoundingClientRect().top - 8;
     else if (!unread) toEnd();
+    held = atEnd();
     read();
   }
 
@@ -79,10 +81,25 @@ export function createStatus({ row, log, jump, tabs }) {
     inView = visible();
     if (inView !== was) opened();
   };
+  let top = 0, byHand = false;
   new IntersectionObserver((entries) => { onScreen = entries.at(-1).isIntersecting; look(); }).observe(log);
-  new ResizeObserver(look).observe(log);
+  new ResizeObserver(() => {
+    look();
+    if (held && !unread) toEnd(); else if (log.clientHeight && atEnd()) held = true;
+  }).observe(log);
   document.addEventListener("visibilitychange", opened);
-  log.addEventListener("scroll", () => { if (unread && seen() && atEnd()) read(); }, { passive: true });
+  // Only the reader leaves the newest message. A new size of the chat moves it too, and that does not count.
+  for (const act of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+    log.addEventListener(act, (event) => { if (event.pointerType !== "touch") byHand = true; }, { passive: true });
+  }
+  function moved() {
+    if (atEnd()) { held = true; byHand = false; } else if (byHand && log.scrollTop < top) held = false;
+    top = log.scrollTop;
+  }
+  log.addEventListener("scroll", () => {
+    moved();
+    if (unread && seen() && atEnd()) read();
+  }, { passive: true });
   jump.addEventListener("click", () => { toEnd(); read(); });
 
   return {
@@ -97,9 +114,11 @@ export function createStatus({ row, log, jump, tabs }) {
     stopping() { if (now) { now.stops = true; paint(); } },
     /** Call it before a row goes into the log. It answers what to do after that. */
     adding() {
-      const follow = atEnd();
+      moved();                                    // the event of a move comes only with the next frame
+      const follow = held;
       return (node, { reply = false } = {}) => {
         if (follow) toEnd();
+        held = atEnd();
         if (reply && !(seen() && follow)) { unread++; first ??= node; }
         paint();
       };

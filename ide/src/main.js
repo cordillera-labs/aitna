@@ -3580,7 +3580,7 @@ let controlsBtn = null;
 let xrayBtn = null;
 // A desktop has room for persistent sliders. On a phone they otherwise hide
 // the model, so start closed and expose them from the same reachable toolbar.
-const controlsMedia = window.matchMedia("(max-width: 700px)");
+const controlsMedia = window.matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");   // a phone, also on its side
 let controlsOpen = !controlsMedia.matches;
 
 function updateControlsVisibility() {
@@ -6650,7 +6650,7 @@ function buildControls({ rewind = false } = {}) {
     const note = document.createElement("div");
     note.className = "note";
     note.textContent = "joint channels animate at display speed. Geometry channels "
-      + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
+      + "rebuild shapes/materials in the browser at about 8 fps to keep the editor responsive.";
     const showHelp = () => {
       note.hidden = !channelHelpOpen;
       help.setAttribute("aria-expanded", String(channelHelpOpen));
@@ -7405,8 +7405,15 @@ $("side-chat").addEventListener("focusout", () => {
   };
   setTimeout(rest, 50);
 });
-$("chat-send").addEventListener("click", () => { if (controlsMedia.matches) $("chat-input").blur(); writing(false); });
+/** A request went out: a phone puts its keyboard away, and a desktop is ready for the next words. */
+function requestSent() {
+  if (!controlsMedia.matches) { $("chat-input").focus(); return; }
+  $("chat-input").blur();
+  writing(false);
+}
 
+const tabOf = {};
+let wasPhone = controlsMedia.matches;
 // The card of what moves is over the model on a desktop, and a tab of the drawer on a phone.
 function placeControls() {
   const phone = controlsMedia.matches, home = phone ? $("motion-view") : $("view-head");
@@ -7415,6 +7422,12 @@ function placeControls() {
   const chatHome = phone ? $("agent-view") : $("side-content");
   if ($("side-chat").parentElement !== chatHome) chatHome.append($("side-chat"));
   if (phone && sideState.tab === "chat") { setSideTab("cheatsheet"); setSideOpen(false); }
+  // Each of the two layouts opens again at the tab that it had.
+  if (phone !== wasPhone) {
+    tabOf[wasPhone] = layout.editorTab;
+    wasPhone = phone;
+    layout.editorTab = tabOf[phone] ?? layout.editorTab;
+  }
   if (!phone && PHONE_PANES.includes(layout.editorTab)) layout.editorTab = "variants";
   if (!phone) { focusOn = null; $("part-view").hidden = true; }
   setHandlesVisible(!phone);
@@ -7770,6 +7783,7 @@ function agentBlocks() {
 }
 
 const agentPanel = installAgentPanel({
+  sent: requestSent,
   host: agentHost,
   outsideHost,
   turn: {
@@ -9359,7 +9373,7 @@ if (controlsMedia.matches) placeControls();
 for (const id of ["view-pane", "tree-view", "editor-rail",
                   "editor-tabs", "drawer-grip", "part-view", "motion-view", "agent-view", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
-    if (!window.matchMedia("(max-width: 700px)").matches) return;
+    if (!controlsMedia.matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
     event.preventDefault();
   });

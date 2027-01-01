@@ -22,7 +22,7 @@ export const OPENROUTER_AUTH_URL = "https://openrouter.ai/auth";
 export const OPENROUTER_EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const PENDING_KEY = "aitna-ide-openrouter";
-export const KEY_LABEL = "Aitna IDE";
+export const KEY_LABEL = "Aitna editor";
 export const DEFAULT_KEY_LIMIT_USD = 5;
 
 /**

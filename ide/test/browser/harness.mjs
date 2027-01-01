@@ -136,3 +136,14 @@ export async function openModel(page, name, source) {
 
 /** The text of a model of the small demo site. */
 export const siteModel = (name) => readFileSync(`${ROOT}ide/site/small/${name}.aitna`, "utf8");
+
+/** The reader turns the wheel over `selector`, and the page follows. */
+export async function wheel(page, selector, dy) {
+  const at = () => page.evaluate((s) => document.querySelector(s).scrollTop, selector);
+  const before = await at();
+  await page.locator(selector).hover();
+  await page.mouse.wheel(0, dy);
+  await page.waitForFunction(([s, was]) => document.querySelector(s).scrollTop !== was, [selector, before]);
+  let last;
+  do { last = await at(); await page.waitForTimeout(60); } while (await at() !== last);
+}

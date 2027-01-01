@@ -105,7 +105,7 @@ export async function decodeShare(fragment) {
   const dot = s.indexOf(".");
   const version = dot < 0 ? s : s.slice(0, dot);
   if (version !== VERSION) {
-    return { ok: false, reason: "this link was made by a newer version of the Aitna IDE; "
+    return { ok: false, reason: "this link was made by a newer version of the Aitna editor; "
       + "reload the page to update" };
   }
   if (!hasStreams()) {
