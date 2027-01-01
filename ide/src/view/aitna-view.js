@@ -333,13 +333,13 @@ class AitnaView extends HTMLElement {
     bar.hidden = this.hasAttribute("passive");
     this.#breaks = asset.breaks.map((parts) => parts.map((id) => id.replaceAll("::", "__")));
     this.#view.breaks({ bar, value: apart,
-      request: async () => {
+      request: async (sent) => {
         const live = this.#live;
         if (url && !Object.keys(live?.values ?? {}).length) return fetchModel(url, this.#abort.signal);
         if (!live) return { error: "the compiler is not here" };
         const start = performance.now();
         this.#busy("pieces");
-        const bytes = await live.pieces();
+        const bytes = await live.pieces(sent);
         if (!live.needs) this.#busy("");
         if (!bytes.error) this.#status(`Broken again in ${((performance.now() - start) / 1000).toFixed(1)} s`);
         return bytes;

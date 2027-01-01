@@ -250,15 +250,22 @@ test("the seed of the cracks is a number with its own button", { timeout: 60_000
   });
   const first = await row();
   assert.equal(first.rows, 1);
+  const made = () => page.evaluate(() => document.querySelector("aitna-view").piecesTest().made);
+  const before = await made();
   const seen = new Set([first.value]);
   let last = first.value;
+  // two clicks before the break can start: it takes the value of the second one
+  await page.evaluate(() => { for (let i = 0; i < 2; i++) view().querySelector(".row.seed button").click(); });
+  await page.waitForFunction(() => /^Broken again in /.test(view().querySelector(".status").textContent), null, { timeout: 40_000 });
+  await page.evaluate(() => new Promise((go) => setTimeout(go)));
+  assert.equal(await made(), before + 1, "the same pieces are made one time");
   for (let i = 0; i < 5; i++) {
     await page.evaluate(() => view().querySelector(".row.seed button").click());
     const { value } = await row();
     assert.ok(Number.isInteger(value) && value !== last, `${last} then ${value}`);
     seen.add(last = value);
   }
-  await page.waitForFunction(() => /^Broken again in /.test(view().querySelector(".status").textContent), null, { timeout: 40_000 });
+  await page.waitForFunction((n) => document.querySelector("aitna-view").piecesTest().made > n, before + 1, { timeout: 40_000 });
   assert.ok(seen.size > 2);
   assert.deepEqual(errors, []);
   await page.close();
