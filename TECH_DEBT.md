@@ -20,6 +20,13 @@ On the 3,502 parts of the corpus, `bounds` proves 3,126 boxes and refuses 376. T
 **Exit**, by gain: the chamfer of a straight edge between two planes, whose new corners are known; then a smooth `loft`, whose patches are
 polynomials, so its extremes are roots.
 
+## Overlapping marks give more triangles than they need
+
+`arrange.py` (`arrange.rs`) divides the whole group of marks at the x of each vertex. Two vertices that almost agree in x give each cell
+a strip of 1 micrometre. The raised solid of `sticker_marks::globe` has 509 points, and 237 in a trial that ends a cell only where its
+lower or its upper edge ends. The meshes are closed, so this costs size and not correctness. **Exit:** that division in both kernels, and
+a place of the strips (`_STRIP_PHASE`) that stays clear of the corners of the marks. Each relief with a region gets a new golden.
+
 ## `aitna measure` lists the seats of the outer shape only
 
 An `attach` inside an instance has no row under `seats`. The boxes of its parts are right, so an author still sees where they are. The
