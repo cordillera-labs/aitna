@@ -3957,6 +3957,52 @@ mod tests {
         assert!(swept(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
     }
 
+    /// The walls at a sharp corner of a closed rail touch, and a touch is no fold (AF-513). The
+    /// tolerance for it stands only while the mesh is watertight, which the operand gate proves:
+    /// rounded to f32, each edge has its opposite.
+    #[test]
+    fn a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight() {
+        let rails: [&[[f64; 2]]; 5] = [
+            &[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.5]],
+            &[[0.0, 0.0], [0.71, 0.0], [0.33, 0.47]],
+            &[[0.0, 0.0], [0.9, 0.0], [0.9, 0.4], [0.0, 0.4]],
+            &[[0.0, 0.0], [0.37, 0.0], [0.0, 0.94]],
+        ];
+        for rail in rails {
+            each_closed_rail(rail, |pts| {
+                for r in [0.0001, 0.002] {
+                    let tube = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_or_else(|e| panic!("{pts:?}, {r}: {e}"));
+                    assert!(crate::csg::operand_passes_gate(&tube), "{pts:?}, {r}: the tube is open");
+                }
+            });
+        }
+    }
+
+    /// The tolerance does not let a real fold through. At the inward corner of this rail the walls
+    /// cross to 3 % of the radius, at each radius, and the sweep refuses them.
+    #[test]
+    fn a_thin_tube_that_crosses_itself_at_an_inward_corner_is_refused() {
+        each_closed_rail(&[[0.0, 0.0], [0.83, 0.0], [0.83, 0.56], [0.4, 0.3]], |pts| {
+            for r in [0.0001, 0.002, 0.01] {
+                let err = swept(Some(&disc_at(r, 0.0)), pts, true).unwrap_err();
+                assert!(err.contains("folds through itself"), "{pts:?}, {r}: {err}");
+            }
+        });
+    }
+
+    /// Call `f` with the closed rail through `corners`, in four planes and from each start corner.
+    fn each_closed_rail(corners: &[[f64; 2]], f: impl Fn(&[Vec3])) {
+        let planes: [fn([f64; 2]) -> Vec3; 4] =
+            [|p| [p[0], p[1], 0.0], |p| [0.0, p[0], p[1]], |p| [p[0], 0.0, p[1]], |p| [p[0], p[1], 0.5 * p[0]]];
+        for plane in planes {
+            for start in 0..corners.len() {
+                let pts: Vec<Vec3> = (0..=corners.len()).map(|i| plane(corners[(start + i) % corners.len()])).collect();
+                f(&pts);
+            }
+        }
+    }
+
     #[test]
     fn an_open_ribbon_sweep_is_never_refused() {
         // An open profile sweeps a one-sided ribbon. It bounds no volume, so it

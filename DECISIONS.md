@@ -2562,8 +2562,8 @@ The predicate is exact and shared. `csg.rs::self_crosses` (published from
 the kernel's own operand gate) and `realize.py::_tri_crosses` are the same
 proper-crossing test: a strict sign change of an edge's endpoints against
 the other triangle's plane, with a strictly interior hit. A tangent touch is
-not a crossing, so a tube that merely grazes itself still builds. There is
-no tolerance in the decision. The turn radius in the message is ADVISORY —
+not a crossing, so a tube that merely grazes itself still builds. (There was
+no tolerance in the decision until 2027-01-01; see the amendment below.) The turn radius in the message is ADVISORY —
 a discrete circumradius over the sampled rail, printed so the author can see
 the margin, never consulted by the refusal.
 
@@ -2592,6 +2592,23 @@ refused by the kernel as a boolean operand (the 6 `buoy_cleats` SKIPs). The
 swept VOLUME remains the defensible alternative denotation, and it stays
 open: it needs an exact union of the per-segment slabs, which needs a robust
 convex hull neither backend has today (DEFERRED).
+
+**Amendment (RATIFIED 2027-01-01): a crossing of the depth of the rounding is a touch, and the
+mesh stays watertight (AF-513).** At a sharp corner of a closed rail the walls of a tube touch. The
+predicate is exact, but the positions that it reads are rounded. Two walls of a tube of radius 1 cm
+then crossed by 3e-17 m, and the realizer refused a correct solid. A crossing now counts if it is
+deeper than 2⁻²² times the largest coordinate, which is two steps of an f32. The operand gate of the
+CSG kernel has the same limit, because the gate itself rounds each position to an f32
+(`csg.rs::TOUCH_REL`, `realize.py::_TOUCH_REL`). The tolerance decides only if the program builds,
+and never the denoted shape.
+
+- **The condition of the ruling** is a watertight mesh: after the rounding to f32, each edge belongs
+  to two faces, in opposite directions. Measured on 1,500 tubes around closed rails: 482 build only
+  with the tolerance, and each of them is watertight, alone and after a union or a cut with a cube.
+  `a_thin_tube_around_a_closed_rail_with_sharp_corners_is_watertight` holds it.
+- **A real fold is still refused.** The direction for it is the covered region, where the overlap
+  of the pieces is merged (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md` §10).
+  No kernel builds that yet.
 
 ## Animation export: N keys always, one stated periodless duration, raw joint names (RATIFIED 2026-08-06)
 
