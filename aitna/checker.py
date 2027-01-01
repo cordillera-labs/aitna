@@ -198,7 +198,7 @@ def scan_suppressions(src: str) -> _Suppressions:
 def unused_rows(advs, src: str, ran, not_run=()) -> list:
     """The `W-IGNORE` rows of a review: the directives of `src` that match no row of `advs`."""
     sup, lines = scan_suppressions(src), _part_lines(src)
-    rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["parts"], lines)}
+    rows = {(a["code"], ln) for a in advs for ln in _row_lines(a["code"], a["parts"], lines, src)}
     return [{"code": "W-IGNORE", "parts": [], "msg": f"line {d.line}: {text}"}
             for d, text in unused_ignores(sup, rows, ran, lambda c: c in not_run)]
 
@@ -276,9 +276,22 @@ def _part_lines(src: str) -> dict:
     return {m.group(1): i for i, raw in enumerate(src.split("\n"), 1) if (m := _PART_RE.match(raw))}
 
 
-def _row_lines(parts, lines) -> list:
-    """The line of each part of a row of a build, and line 0 for a row with no known part."""
-    return [lines[p] for p in parts if p in lines] or [0]
+_FINISH_RE = _re.compile(r"\s*finish\s+(.+?)\s+with\b")
+
+
+def _row_lines(code, parts, lines, src) -> list:
+    """The line of each part of a row of a build, and line 0 for a row with no known part. The row
+    of a look (`vocab.LOOK_CODES`) also reads the line of a part inside its own shape, and of each
+    `finish` that names it. `suppress.rs::lines` is the twin."""
+    out = [lines[p] for p in parts if p in lines]
+    if code in vocab.LOOK_CODES:
+        words = {w for p in parts for w in p.split("__") if not w.isdigit()}
+        out += [lines[leaf] for leaf in {p.split("__")[-1] for p in parts} if leaf in lines]
+        for i, raw in enumerate(src.split("\n"), 1):
+            m = _FINISH_RE.match(raw)
+            if m and (m.group(1) == "all" or words & set(_re.findall(r"\w+", m.group(1)))):
+                out.append(i)
+    return out or [0]
 
 
 def unsuppressed(advs, src: str) -> list:
@@ -288,7 +301,7 @@ def unsuppressed(advs, src: str) -> list:
     sup = scan_suppressions(src)
     lines = _part_lines(src)
     return [a for a in advs
-            if not any(sup.covers(a["code"], ln) for ln in _row_lines(a["parts"], lines))]
+            if not any(sup.covers(a["code"], ln) for ln in _row_lines(a["code"], a["parts"], lines, src))]
 
 
 @dataclass

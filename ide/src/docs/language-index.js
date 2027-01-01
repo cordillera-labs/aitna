@@ -133,6 +133,12 @@ export const LANGUAGE_PAGES = [
   "also": "lint, warning, suggestion, style, refactor, duplicate code, ignore, suppress, silence, noqa, disable rule"
  },
  {
+  "name": "errors/grain-across",
+  "title": "The grain runs across a board",
+  "summary": "What to do when the review says that the lines of a wood run across the long side of a leg, a post or a rail.",
+  "also": "wood grain wrong direction, crossed grain, grain sideways, table leg, post, rail, plank turned with rotz, W-GRAIN-ACROSS"
+ },
+ {
   "name": "errors/ignore",
   "title": "Hide a message",
   "summary": "A comment that hides one message of the tools on one line, when the design is right as it is.",

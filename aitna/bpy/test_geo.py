@@ -7856,6 +7856,42 @@ sc = shape {
         FAIL.append(f"tex-space raised {type(exc).__name__}: {exc}")
 
 
+def test_grain_across():
+    """W-GRAIN-ACROSS on built parts: a copy and an instance carry their grain, a plain turn does not,
+    and the pieces of a `fracture` are one block. The twin is `rust/aitna-cli/tests/grain_across.rs`."""
+    from aitna.bpy import evaluator as E
+    src = """
+import std "materials" as mat
+
+plank = shape {
+  part board = cube((0.5, 0.05, 0.03))
+  finish board with: mat.oak
+}
+
+t = shape {
+  let bar: Solid = cube((0.5, 0.05, 0.03))
+  part along = bar
+  part turned = bar |> rotz(90°) |> move((0, 1, 0))
+  part star = radial(count: 5, radius: 0.4, at: (2, 0, 0)) of { bar }
+  part stood = plank() |> roty(90°) |> move((0, 0, 1))
+  part shards = weld((cube((0.5, 0.4, 0.03)) |> fracture(dist: grid, nx: 8, ny: 1, nz: 1, gap: 0.002))) |> move((0, -1, 0))
+  finish [along, turned, star, shards] with: mat.oak
+}
+"""
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = os.path.dirname(os.path.abspath(__file__)); Rnd.MAIN_SHAPE = "t"
+        Rnd.PROGRAM, numbers = Rnd.PK.prepare(_parse_src(src), Rnd.BASE_DIR, "t", {})
+        prog = Rnd.PROGRAM
+        objs, _ = Rnd.build(prog, numbers)
+        sd = next(n for n in prog if getattr(n, "name", "") == "t")
+        rows = Rnd.grain_advisories(objs, E._full_assembly_graph(sd, {}, prog, Rnd.BASE_DIR), src)
+        want = [(["turned"], "Write `finish turned with: mat.oak(mat.along_y)`.")]
+        got = [(r["parts"], r["msg"][-len(want[0][1]):]) for r in rows]
+        (PASS if got == want else FAIL).append(f"grain across: {got}")
+    except Exception as exc:
+        FAIL.append(f"grain across raised {type(exc).__name__}: {exc}")
+
+
 def test_boolean_texture_space():
     # R13/R18: a cut keeps `aitna_tex`. `tread_plate` (a plate, four embossed
     # pips and one engraved slot) lost it, because two fits of ONE identity map
@@ -7976,6 +8012,7 @@ _CUT_FACES = [
 def main():
     test_grain_of_a_copy()
     test_boolean_texture_space()
+    test_grain_across()
     test_scale_lengths()
     test_made_selector()
     test_loft_through_owns_its_faces()

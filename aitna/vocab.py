@@ -863,8 +863,8 @@ CODES = {
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-WHERE-REST""".split(),
     "standard": """
         E-DROP I-CARRY I-SEAT-APPROX I-SELF-CROSS W-CUT-MISS W-CUT-NARROW W-CUT-WIDE W-EMPTY
-        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-LOFT-CROSS W-RAIL-SCALE W-SEAT W-SELF-CROSS
-        W-ZFIGHT""".split(),
+        W-FINISH-AMBIGUOUS W-FINISH-EMPTY W-FLOAT W-FRAME-JUMP W-GRAIN-ACROSS W-LOFT-CROSS W-RAIL-SCALE W-SEAT
+        W-SELF-CROSS W-ZFIGHT""".split(),
     "animation": """
         I-HIDDEN I-LOOSE I-REACH I-SEAM W-CLASH W-DETACH W-LEAN W-OVERLAP""".split(),
     "build": """
@@ -872,6 +872,10 @@ CODES = {
         W-SEAT-DROPPED W-TEX-DECODE W-TEX-DENSITY W-TEX-IMAGE W-TEX-SPACE W-TEX-TREE W-TEX-UNITS
         W-UV-TRIPLANAR""".split(),
 }
+
+
+# A row about the look of a part: a `# aitna-ignore` on its `finish` line covers it too.
+LOOK_CODES = ("W-GRAIN-ACROSS",)
 
 
 def code_places(code):

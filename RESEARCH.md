@@ -8066,6 +8066,13 @@ took 13 minutes, and with several open up to 48: a job waited for a machine for 
   10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
   core. Read the first run of each change in CI.
 
+## The mesh of the review had no texture space (2026-12-31)
+
+`review/shapes.rs::Bare` is what a review keeps of a realized mesh. It left out `Mesh::tex` and `Mesh::tex_maps`, because a `Mat4` can hold an exact form in
+an `Rc`, which cannot go to another thread, and no rule read them. `Mesh::texture_space` of such a mesh gives no error: it says "no map", which means "the
+texture space is the position". So the first `W-GRAIN-ACROSS` was right for each plain part and wrong for each turned copy, and its table of boxes was green.
+`Bare` now keeps the numbers of the maps. Test a rule about a pattern on a `ring` and on an instance too.
+
 ## Two worktrees with one `CARGO_TARGET_DIR` can give the wasm of the other tree (2026-12-31)
 
 `build-wasm.sh` copies `$CARGO_TARGET_DIR/wasm32-unknown-unknown/<profile>/aitna_wasm.wasm`. Two worktrees with one folder write the same file there. When cargo

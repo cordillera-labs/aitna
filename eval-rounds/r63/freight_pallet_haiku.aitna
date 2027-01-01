@@ -1,0 +1,21 @@
+import std "materials" as mat
+
+freight_pallet = shape {
+  let board_width: Distance = 0.09
+  let deck_pitch: Distance = (0.8 - board_width) / 6
+  let base_pitch: Distance = (0.8 - board_width) / 2
+
+  part deck_board = linear(count: 7, offset: (0, deck_pitch, 0), at: (0, -0.4, 0)) of {
+    box((-0.6, 0, 0.122), (0.6, board_width, 0.144))
+  }
+  part bearer = linear(count: 3, offset: (0.55, 0, 0), at: (-0.55, -0.4, 0)) of {
+    box((-0.05, 0, 0.022), (0.05, 0.8, 0.122))
+  }
+  part base_board = linear(count: 3, offset: (0, base_pitch, 0), at: (0, -0.4, 0)) of {
+    box((-0.6, 0, 0), (0.6, board_width, 0.022))
+  }
+
+  finish deck_board with: mat.white_pine
+  finish bearer with: mat.white_pine(mat.along_y)
+  finish base_board with: mat.white_pine
+}

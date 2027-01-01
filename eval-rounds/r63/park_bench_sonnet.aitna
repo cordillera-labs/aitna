@@ -1,0 +1,51 @@
+import std "materials" as mat
+
+park_bench = shape {
+  # X is the length, +Y is the front, Z is up.
+  let edge: distance = 0.003
+  let rake: angle = atan(0.08 / 0.48)
+
+  # Y of the front face of the raked part of a rear leg, at a given height.
+  fn back_y(height: Scalar): Scalar = -0.22 - (height - 0.42) / 6
+
+  # Side frames. Each one is drawn at +X, and the mirror makes the other one.
+  let front_leg: Solid = box((0.685, 0.23, 0), (0.735, 0.28, 0.671)) |> bevel(edge)
+
+  # A side profile in (y, z), with its thickness along X.
+  let rear_leg: Solid = polygon([(-0.27, 0), (-0.22, 0), (-0.22, 0.42), (-0.30, 0.90), (-0.35, 0.90), (-0.27, 0.42)])
+    |> extrude(0.05)
+    |> bevel(edge)
+    |> rotx(0.25◌)
+    |> rotz(0.25◌)
+    |> move((0.685, 0, 0))
+
+  let seat_rail: Solid = box((0.685, -0.22, 0.36), (0.735, 0.23, 0.42)) |> bevel(edge)
+
+  # The rear end of the arm rest follows the slope of the rear leg.
+  let arm_rest: Solid = polygon([(back_y(0.671), 0.671), (0.30, 0.671), (0.30, 0.696), (back_y(0.696), 0.696)])
+    |> extrude(0.08)
+    |> bevel(edge)
+    |> rotx(0.25◌)
+    |> rotz(0.25◌)
+    |> move((0.67, 0, 0))
+
+  part front_legs = mirror(axis: x) of { front_leg }
+  part rear_legs = mirror(axis: x) of { rear_leg }
+  part seat_rails = mirror(axis: x) of { seat_rail }
+  part arm_rests = mirror(axis: x) of { arm_rest }
+
+  # Five seat slats that lie on the rails, between the front and rear legs.
+  let seat_slat: Solid = cube((1.47, 0.08, 0.025)) |> bevel(edge)
+  part seat_slats = linear(count: 5, offset: (0, 0.0925, 0), at: (0, -0.18, 0.4325)) of { seat_slat }
+
+  # Four back slats on the front faces of the rear legs.
+  # The arm rests go through the gap between the second and the third slat.
+  let back_slat: Solid = cube((1.47, 0.02, 0.07)) |> bevel(edge) |> rotx(rake)
+  part back_slats = linear(count: 4,
+    offset: (0, -0.105 / 6, 0.105),
+    at: (0, back_y(0.525) + 0.01 * cos(rake), 0.525 + 0.01 * sin(rake))) of { back_slat }
+
+  finish [seat_slats, back_slats] with: mat.teak
+  finish [front_legs, rear_legs] with: mat.teak(mat.along_z)
+  finish [seat_rails, arm_rests] with: mat.teak(mat.along_y)
+}

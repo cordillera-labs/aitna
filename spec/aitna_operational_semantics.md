@@ -3468,7 +3468,8 @@ W-RANGE      param value legal but outside its kind's natural band
              silent. The text shows both repairs: `30°`, or the same turns with `◌`
 W-BEVEL-FLAT a `bevel` of a flat region: it has no effect, and the region stays as it is
 W-FRAME-JUMP (review) one place of the source makes frames on both sides of the limit of the
-             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`
+             frame law (§3.7.1), by its copies, its callers or a param — state it with `up:`.
+             A place in a library module has no row
 W-CONST      a `param` pinned to a single value — cannot vary; use a `let`
 W-LAYOUT     a `gap:`/`spread:`/`radius:` × count whose span leaves the chart, measured at
              the block anchor (frame centres, not footprint): flat face → frames fall off

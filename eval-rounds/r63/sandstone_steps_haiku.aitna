@@ -1,0 +1,20 @@
+sandstone_steps = shape {
+  let strata: Frame = frame(normal: (0, 0, 1))
+  let wander: Texture = remap(pattern(noise, pitch: 0.12, frame: strata), -0.8, 0.8)
+  let layers: Texture = pattern(wave, pitch: 0.022, frame: strata, phase: wander)
+  let grains: Texture = pattern(noise, pitch: 0.0025)
+  let sandstone: Material = material(roughness: 0.85, density: 2300,
+    base_colour: mix((0.4, 0.24, 0.13), (0.27, 0.1, 0.05), mask: layers) * (0.6 + 0.8 * grains))
+
+  let step_low: Solid = box((-0.45, -0.2, 0), (0.45, 0.5, 0.15))
+  let nosing: Path = (∂ (planar(normal: (0, 0, 1)) on step_low)) ∩ (∂ (planar(normal: (0, 1, 0)) on step_low))
+  let step_low_round: Solid = step_low |> round(nosing, radius: 0.03)
+  let step_mid: Solid = box((-0.45, -0.2, 0), (0.45, 0.35, 0.3))
+  let step_top: Solid = box((-0.45, -0.2, 0), (0.45, 0.2, 0.45))
+  let stepped: Solid = step_low_round ∪ step_mid ∪ step_top
+
+  let basin: Solid = sphere(0.12) |> move((0, 0, 0.54))
+  part steps = (stepped) ∖ basin
+
+  finish steps with: sandstone
+}
