@@ -50,7 +50,7 @@ There is no empty band in the numbers, so no limit separates a clearance from a 
 `W-FLOAT` also fires for a part that is wholly inside another one, because the surfaces do not meet. "It floats free" is false there, and `attach` is
 the wrong advice: the part is buried, and nobody sees it. Three programs have it. In `pulse_beacon` the feet are inside the housing, because the
 author took `cyl` to stand on z = 0 and it is centred. The line must say `feet is inside housing, and cannot be seen`. It is a fact of its own, so by
-the rule above it gets a code of its own. The name is OPEN (proposed: `W-BURIED`). `collar` and `dome` of the same model hang in the air for the same reason,
+the rule above it gets a code of its own. The name is `W-BURIED` (ruled 2027-01-01). `collar` and `dome` of the same model hang in the air for the same reason,
 so the model needs a repair.
 
 The cases to keep: `valve_stand` (a true fault of 1.3 mm, which becomes an info line with its number), `console`, `gauges`, `maintenance_gantry` (a
