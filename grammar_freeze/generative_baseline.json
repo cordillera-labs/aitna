@@ -1,32 +1,23 @@
 {
   "_": "Committed ratchet for grammar_freeze/generative.py --gate: the seeds of each known gap, refusal and uncompared program. It may only shrink. Regenerate with --update-baseline and COMMIT the diff with its cause.",
   "seeds": 2000,
-  "programs_sha256": "ce795143f6775948077becae57f4440fb7eca5a75e8729218917881a3b0d735a",
+  "programs_sha256": "a4e88be2fc19d740194371c652126e523baeb776371d87dcebb1001e28010b46",
   "gap": {
-    "python: EvalError: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [287, 633, 1045, 1375, 1729, 1877, 1919],
-    "python: skipped a part: EvalError: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [87, 135, 161, 167, 307, 327, 333, 391, 419, 427, 461, 503, 505, 543, 621, 625, 629, 631, 645, 649, 657, 671, 687, 713, 759, 789, 797, 861, 883, 887, 933, 941, 1049, 1091, 1115, 1175, 1209, 1261, 1301, 1321, 1369, 1395, 1413, 1427, 1433, 1481, 1511, 1553, 1565, 1611, 1611, 1635, 1669, 1721, 1725, 1731, 1761, 1773, 1791, 1795, 1803, 1805, 1813, 1923, 1943],
-    "python: skipped a part: EvalError: attach must name an already-declared part": [861],
-    "python: skipped a part: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [3, 7, 19, 31, 57, 129, 161, 199, 245, 305, 359, 381, 437, 461, 467, 497, 507, 541, 557, 559, 581, 615, 717, 745, 771, 849, 893, 903, 917, 1017, 1025, 1105, 1127, 1217, 1255, 1289, 1337, 1481, 1485, 1557, 1561, 1601, 1623, 1633, 1649, 1689, 1697, 1785, 1839, 1861, 1959, 1967, 1969],
-    "python: skipped a part: a region port is a face — a joint needs a pivot frame; project it: `to:(<port> @ center)` (or `@ (u, v)`)": [697, 1197, 1205, 1677, 1701],
-    "rust compile: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [87, 115, 135, 161, 167, 307, 327, 333, 391, 419, 427, 461, 503, 505, 509, 543, 621, 625, 629, 631, 633, 645, 649, 657, 671, 687, 713, 759, 789, 797, 861, 883, 887, 933, 941, 1049, 1091, 1115, 1175, 1209, 1261, 1301, 1321, 1369, 1393, 1395, 1413, 1427, 1433, 1481, 1511, 1553, 1565, 1611, 1635, 1669, 1721, 1725, 1731, 1761, 1773, 1791, 1795, 1803, 1805, 1813, 1845, 1923, 1943],
-    "rust compile: `nub` is a shape, and this position needs geometry: write `part a = nub(…)` and use `a` here": [219, 471, 719, 723, 971, 975, 1227, 1479, 1983],
-    "rust export: `fill` needs a closed path, for example `circle(r)` or `polyline([…])` that ends where it starts": [13, 159, 379, 441, 467, 511, 755, 767, 943, 1083, 1373, 1389, 1407, 1539, 1587],
-    "rust: skipped a part: `@ lo..hi` takes a part of an EDGE of a solid, one time (`((∂ top) ∩ (∂ front)) @ N..N`)": [3, 7, 19, 31, 57, 129, 199, 235, 245, 287, 305, 359, 381, 405, 437, 467, 497, 507, 541, 557, 559, 581, 615, 717, 745, 771, 849, 893, 903, 917, 987, 1017, 1025, 1045, 1105, 1127, 1201, 1217, 1255, 1289, 1337, 1375, 1409, 1485, 1549, 1557, 1561, 1601, 1623, 1633, 1649, 1689, 1697, 1729, 1785, 1839, 1861, 1877, 1919, 1959, 1967, 1969]
+    "rust compile: `nub` is a shape, and this position needs geometry: write `part a = nub(…)` and use `a` here": [219, 471, 719, 723, 971, 975, 1227, 1479, 1731, 1983]
   },
   "refusal": {
     "python: the layout is larger than the face, and the kernel says how many frames miss it": [1740],
     "python: the surface has no single (u, v) chart, so a seat on it has no frame": [1107, 1541, 1793],
     "rust compile: a solid that is smooth all round has no edge": [21, 233, 863, 1073, 1475, 1493, 1703],
     "rust compile: the surface has no single (u, v) chart, so a seat on it has no frame": [1107, 1541, 1793],
-    "rust export: a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)": [885, 1221, 1557],
-    "rust export: a boolean needs a solid; the operand has no volume": [340, 972],
-    "rust export: a boolean needs a solid; the operand is open or passes through itself": [117, 170, 251, 263, 283, 295, 384, 408, 432, 436, 661, 803, 872, 1039, 1078, 1173, 1189, 1216, 1246, 1279, 1294, 1525, 1552, 1777, 1833],
-    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 149, 479, 601, 609, 701, 851, 927, 1147, 1201, 1239, 1279, 1281, 1429, 1437, 1683, 1745, 1847, 1861, 1933, 1941, 1989],
-    "rust export: the booleans of the part leave no material": [31, 48, 119, 171, 183, 285, 303, 709, 802, 809, 893, 919, 969, 1011, 1098, 1103, 1144, 1149, 1155, 1195, 1222, 1260, 1310, 1333, 1445, 1452, 1485, 1551, 1687, 1709, 1737, 1738, 1823, 1872, 1889, 1985, 1987],
-    "rust export: the tube folds through itself in the bend": [2, 20, 28, 46, 66, 106, 118, 150, 206, 254, 292, 348, 358, 426, 486, 592, 642, 672, 694, 736, 770, 778, 914, 964, 1002, 1516, 1526, 1656, 1698, 1768, 1784, 1812, 1834, 1918, 1992],
+    "rust export: a GLB cannot show the motion, and the export stops (E-ANIM-TARGET)": [885, 1221, 1557, 1845],
+    "rust export: a boolean needs a solid; the operand is open or passes through itself": [117, 170, 251, 263, 283, 295, 384, 408, 432, 436, 661, 759, 803, 872, 1039, 1078, 1173, 1189, 1216, 1246, 1279, 1294, 1525, 1552, 1777, 1833, 1846],
+    "rust export: a range is a part of ONE open edge, and a rim is closed": [15, 89, 149, 419, 479, 601, 609, 701, 851, 927, 1147, 1201, 1239, 1279, 1281, 1429, 1437, 1683, 1745, 1847, 1861, 1933, 1941, 1989],
+    "rust export: the booleans of the part leave no material": [31, 48, 119, 171, 183, 278, 285, 303, 709, 809, 893, 919, 969, 1011, 1103, 1144, 1149, 1155, 1195, 1209, 1222, 1260, 1333, 1445, 1485, 1551, 1565, 1687, 1709, 1737, 1823, 1872, 1889, 1985, 1987],
+    "rust export: the tube folds through itself in the bend": [2, 20, 28, 46, 66, 70, 106, 118, 150, 206, 248, 254, 292, 348, 358, 426, 486, 592, 642, 672, 694, 736, 770, 778, 914, 964, 1178, 1348, 1366, 1372, 1516, 1526, 1656, 1698, 1768, 1784, 1834, 1848, 1918, 1992],
     "rust: the layout is larger than the face, and the kernel says how many frames miss it": [1740]
   },
   "uncompared": {
-    "python: the reference needs Blender for this program": [1, 15, 21, 23, 29, 35, 79, 91, 103, 107, 115, 155, 174, 189, 207, 233, 235, 236, 237, 253, 273, 285, 293, 319, 329, 337, 403, 405, 421, 443, 459, 472, 501, 509, 547, 567, 595, 613, 653, 669, 679, 685, 689, 707, 723, 725, 752, 762, 769, 807, 825, 829, 833, 845, 855, 863, 869, 875, 909, 912, 921, 925, 959, 969, 975, 977, 987, 989, 993, 995, 1001, 1039, 1053, 1072, 1073, 1132, 1155, 1191, 1201, 1215, 1221, 1283, 1297, 1311, 1312, 1315, 1339, 1377, 1381, 1391, 1393, 1409, 1421, 1439, 1441, 1443, 1447, 1463, 1467, 1475, 1486, 1493, 1543, 1549, 1563, 1569, 1571, 1621, 1639, 1658, 1681, 1687, 1703, 1705, 1713, 1719, 1737, 1755, 1777, 1807, 1845, 1883, 1899, 1913, 1929, 1961, 1963, 1992]
+    "python: the reference needs Blender for this program": [0, 1, 15, 21, 29, 30, 34, 35, 79, 91, 94, 103, 107, 115, 152, 155, 174, 189, 207, 220, 230, 233, 236, 237, 253, 270, 273, 278, 282, 285, 293, 302, 312, 319, 322, 324, 329, 337, 352, 356, 388, 392, 403, 405, 421, 424, 472, 501, 502, 506, 509, 510, 518, 547, 550, 558, 566, 567, 580, 595, 613, 638, 664, 679, 680, 685, 689, 707, 723, 725, 728, 740, 752, 762, 769, 788, 790, 807, 825, 826, 829, 833, 845, 848, 850, 854, 855, 863, 869, 875, 884, 909, 912, 918, 920, 921, 925, 926, 948, 959, 968, 969, 970, 975, 976, 977, 987, 989, 993, 995, 1001, 1024, 1039, 1053, 1072, 1073, 1074, 1080, 1086, 1100, 1114, 1116, 1130, 1132, 1134, 1140, 1155, 1191, 1200, 1201, 1215, 1221, 1230, 1290, 1297, 1310, 1311, 1312, 1315, 1339, 1348, 1377, 1381, 1391, 1393, 1409, 1421, 1439, 1441, 1443, 1447, 1450, 1463, 1467, 1470, 1475, 1486, 1490, 1493, 1543, 1549, 1563, 1569, 1571, 1621, 1639, 1658, 1670, 1681, 1687, 1688, 1703, 1705, 1719, 1737, 1753, 1755, 1776, 1777, 1788, 1807, 1844, 1845, 1846, 1848, 1874, 1883, 1899, 1929, 1961, 1963, 1992, 1996]
   }
 }

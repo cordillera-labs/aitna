@@ -86,17 +86,17 @@ export function radioTarget(key, at, count) {
  * The rows of `review_options` as advisories of the review. The compiler names the param
  * and the option in each message. An option that does not build is an error of its own.
  */
-export const optionAdvisories = (rows = []) => rows.flatMap(({ param, option, error, advisories }) => [
-  ...(error ? [{ code: "E-OPTION", stage: "review", param, option, parts: [],
-    msg: `with \`${param}\` = \`${option}\` the model does not build: ${error}` }] : []),
-  ...(advisories || []).map((row) => ({ ...row, param, option })),
+export const optionAdvisories = (rows = []) => rows.flatMap(({ error, advisories, ...of }) => [
+  ...(error ? [{ code: "E-OPTION", stage: "review", ...of, parts: [],
+    msg: `with ${of.loadout ? `the loadout \`${of.loadout}\`` : `\`${of.param}\` = \`${of.option}\``} the model does not build: ${error}` }] : []),
+  ...(advisories || []).map((row) => ({ ...row, ...of })),
 ]);
 
-/** The line (from 1) of the statement that declares the param, or 0. */
-export function paramLine(source, name) {
+/** The line (from 1) of the statement that declares the param, or the `loadout`, or 0. */
+export function paramLine(source, name, word = "param") {
   return source.split("\n").findIndex((line) =>
-    line.trimStart().startsWith("param ") && line.trimStart().slice(6).trimStart()
-      .split(/[\s:]/)[0] === name) + 1;
+    line.trimStart().startsWith(`${word} `) && line.trimStart().slice(word.length + 1).trimStart()
+      .split(/[\s:=]/)[0] === name) + 1;
 }
 
 /** The colour of a finish as CSS, from the linear numbers of the IR, or "" when it is no plain colour. */

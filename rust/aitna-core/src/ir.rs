@@ -590,6 +590,23 @@ pub struct ChannelRec {
     /// The `clip` that holds the line. The key is absent for a line outside each clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<String>,
+    /// The steps of a channel of a `sequence`. The key is absent for each other line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepRec>,
+}
+
+/// What one step of a `sequence` gives to a channel. The times are in seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRec {
+    pub start: f64,
+    pub secs: f64,
+    /// The clip of the step. The key is absent for a step with no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    pub mode: String,
+    pub domain: [f64; 2],
+    pub period: f64,
+    pub ease: Option<String>,
 }
 
 /// A `rangeset` of the shape: its axes take each value of their ranges in each combination.
@@ -608,6 +625,14 @@ pub struct RangesetAxisRec {
     pub range: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<f64>,
+}
+
+/// A `loadout` of the shape. `values` is what `--params` takes ([`crate::picks::open`]): the name of the
+/// option of a pick, else a number as in `param_values`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoadoutRec {
+    pub name: String,
+    pub values: BTreeMap<String, Value>,
 }
 
 /// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
@@ -664,6 +689,9 @@ pub struct AssetIR {
     /// The `rangeset` of the shape, in its order. The key is absent when there is none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rangesets: Vec<RangesetRec>,
+    /// The `loadout` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadouts: Vec<LoadoutRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through

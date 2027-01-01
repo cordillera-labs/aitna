@@ -9,6 +9,26 @@ in `TODO.md`; surprising current behaviour lives in `RESEARCH.md`; ratified
 
 ---
 
+## A warning for a `loop` that jumps back in each cycle — NOT BUILT (2026-12-31)
+
+`animate lift loop period: 1` on a slide goes up and jumps down in each cycle, and no tool says so. We counted before we built a rule. We exported each
+program of the corpus and compared the poses of each node at the two ends of each animation that repeats.
+
+- 112 programs have such an animation, and 8 of them end in another pose. (`dish_sensor_bowl` is not in the count: it is the kept output of an eval
+  round, and the checker refuses it on purpose.)
+- 3 are test programs with a jump that you see: `belt_curve`, `channel_probe`, `clip_probe`.
+- 3 are models that jump by design, and nobody sees it: the slats of `hexapod` by one mark, the dial of `octopod_strider` by 1/24 turn, the gears of
+  `planetary_gearbox` by whole teeth.
+- 2 are rounding: `radar_sentry` with `0..6.283` for a turn, and `spectrum_ring`.
+
+So a warning would be right in test programs and wrong in good models. An exception for a part that covers itself after the jump clears the dial and
+the gears. It does not clear the slats, because the two ends of the row change. The docs of `animate` have a sentence in its place. A motion that
+plays one time is another case: `I-ANIM-ONCE` says if a repeat would jump.
+
+**Trigger:** an authoring round shows a `loop` on a slide by mistake.
+
+---
+
 ## `--incremental` gating wired for `mesh_equiv` only — PARKED, not decided against
 
 The harness-perf slice (2026-08-07) built hash-based incremental gating
@@ -1331,3 +1351,26 @@ under glass. The loss of `raster_budget.rs` compares the values of the pattern, 
 **Why not now.** One model shows it, and only at `high`. A rule for dark colours could take detail from a dark wood that a viewer looks at. AF-493 has the cause and a proposed fix.
 
 **Trigger.** A second model whose file grows two times or more for a picture with no visible change.
+
+## Stored answers of the Python kernel, and jobs that a push does not need to run again (2027-01-01)
+
+**Parked. Trigger:** the Python kernel takes more than about 10 minutes of a pull request.
+
+The idea was to keep each answer of the reference kernel under a hash of its inputs, and to skip a job whose inputs did not change since its
+last green run. Both were measured first, on the last 20 pull requests with more than one push (49 pushes, 155 hours of job time).
+
+- **The answers.** All gates that compare the two kernels take at most 237 seconds of one core for Python, with the comparison itself: 143 s for
+  the generated programs, 60 s for their laws, 17 s for the IR, 17 s for the small ones. Mesh and geometry review compare with goldens, and ask no
+  kernel. The kernel is unchanged in 62 % of the commits on `main`. So a store saves less than one minute of a machine with 4 cores.
+- **The jobs.** Of the 93 hours of the second and later pushes, 7 % had no changed input, and 3 % had only changed tests. Most first
+  pushes were cancelled before a job was green, and most later pushes bring a new `main`.
+
+A store also needs a proof that its hash names all inputs, because an old answer hides a fault. One minute does not pay for that.
+
+## A voice interface to the agent of the editor (2027-01-01)
+
+A person on a phone could speak to the agent instead of writing. It is wanted and it is not built now. The chat is
+the first tab of the drawer, so a button to speak has its place beside `#chat-input`.
+
+Trigger: the chat on a phone is in use, and a speech service or the speech recognition of the browser is chosen.
+Open: what hears the speech, who pays for it, and how the agent answers while the person looks at the model.

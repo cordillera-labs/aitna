@@ -216,6 +216,12 @@ fn cs(s: &Stmt) -> Value {
             }
             row
         }
+        StmtKind::Sequence { name, steps } => {
+            json!(["sequence", name, steps.iter().map(|s| &s.name).collect::<Vec<_>>()])
+        }
+        StmtKind::Loadout { name, entries } => {
+            json!(["loadout", name, entries.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
         StmtKind::Rangeset { name, axes } => {
             json!(["rangeset", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
         }

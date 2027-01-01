@@ -124,6 +124,8 @@ is normative.
   *Also: cog, gear ratio, transmission, pinion, clockwork, sprocket, planetary, mesh teeth.*
 - [A lid or a door](motion/hinge.md): One part turns about a line on another part, between two angles.
   *Also: which way it turns, direction, opens the wrong way, left door, right door, rotate, pivot, revolute joint, armature, flap, lever, swing, hatch.*
+- [Move a joint of a ready-made part](motion/instance-joints.md): Write an arm one time, use it two times, and move each copy by its own name: `animate left.swing`.
+  *Also: instance, sub-shape, prefab, nested rig, component, address a joint, robot arm, copies, namespace.*
 - [An arm: a joint on a joint](motion/joint-on-a-joint.md): A joint `on` another one rides it, so a chain of parts moves as one arm.
   *Also: chain, robot arm, parent, bone, forward kinematics, pan and tilt, gimbal, shoulder, elbow, crane, rig.*
 - [A machine that you use again](motion/machine-with-ports.md): A `shape` with a joint, a foot to stand on and a pad that carries the next thing.
@@ -142,6 +144,8 @@ is normative.
   *Also: chain, tentacle, snake, spine, rope, whip, vertebrae, IK chain, follow through, secondary motion, bones, caterpillar, crane boom, hose.*
 - [Along a curve](motion/travel.md): A part follows a path and turns with it: a train, a chain, a belt.
   *Also: follow path, curve modifier, track, conveyor, roller coaster, tram, belt, chain, motion path.*
+- [A machine with two arms](motion/two-arms.md): Clips, a `sequence` and a `rangeset` on one machine: which joints work together, and what they do one after the other.
+  *Also: robot, dual arm, loader, work cycle, choreography, state machine, machine modes, pick and place.*
 
 ### materials/
 
@@ -196,6 +200,8 @@ is normative.
   *Also: import, library, module, include, link, append, asset library, shared parts, reuse, split a file, kit of parts, more files, namespace.*
 - [Limits between two knobs](controls/limits-between-knobs.md): `where` states what must stay true, and a set of values that breaks it does not build.
   *Also: constraint, validation, assert, rule, relation, inequality, valid range, guard.*
+- [Settings that go together](controls/loadouts.md): A `loadout` is a named set of values for the knobs of a shape: one good model that you can go back to.
+  *Also: preset, variant, configuration, config, profile, style set, product variant, skin, saved settings.*
 - [Numbers and angles](controls/maths.md): The arithmetic, the functions of a number, and angles in degrees or radians.
   *Also: abs, acos, asin, atan, atan2, ceil, cos, deg, floor, max, min, mod, sin, sqrt, tan, turns, math, trigonometry, sine, square root, modulo, remainder, clamp, absolute, degrees, radians, pi, power, expression.*
 - [A knob](controls/param.md): A `param` is a number that the user of a design can change, with its limits.
@@ -211,6 +217,8 @@ is normative.
   *Also: animation clip, action, NLA, keyframes, fps, walk cycle, idle, Animator, AnimationMixer, AnimationPlayer, export animation, bake animation.*
 - [The GLB file](export/glb.md): What `aitna export glb` writes, what the parts and materials are called there, and how an engine reads it.
   *Also: glTF, gltf, export, Unity, Unreal, Godot, three.js, Babylon, Blender import, game engine, FBX, OBJ, STL, node names, hierarchy.*
+- [One motion after the other](export/sequences.md): `sequence` plays clips one after the other in one animation: a door opens, and then the leg swings out.
+  *Also: timeline, choreography, chain animations, then, order, delay, wait, landing gear, state transition, cutscene, montage.*
 - [Textures in the file](export/textures.md): How a pattern becomes a picture, how large it gets, and how to make it sharper or the file smaller.
   *Also: bake, baking, texture size, resolution, texel density, file size, compress, blurry, pixelated, 4k, 1024, optimize, VRAM, memory.*
 - [One design, many variants](export/variants.md): Build one file many times with other values: sizes, counts, styles.

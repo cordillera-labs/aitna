@@ -31,6 +31,7 @@ part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: 
 - **`I-SEAM`**: two flat faces stand less than a hair apart. Use `attach`, so that they meet.
 - **Parts that lie on each other**, such as rings on a post or a bottle on a table: let them touch. A gap shows, and each part gets
   `W-FLOAT`. The `I-LOOSE` that a contact gives is advice, and you can leave it.
+- Copies that a `map` or an instance makes give one row of `I-LOOSE` for each two kinds of part, with the number of pairs.
 - **A flat sheet on a face**, such as a `disc` that an `attach` lays on a plate, flickers too. Paint it on the face as a mark with a
   `finish`. The `W-ZFIGHT` row has the lines for your program.
 - `W-OVERLAP` gives one row for each pair, with its depth. Start with the deepest.

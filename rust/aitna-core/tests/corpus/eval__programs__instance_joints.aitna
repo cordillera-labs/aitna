@@ -1,0 +1,39 @@
+# The joints of an instance, `left.swing`, in clips, a sequence and sets of ranges. `cranes` is an
+# array of a shape with the arm inside: `cranes.unit.swing` is that joint of each copy.
+let grey: Material = material(base_colour: (0.35, 0.37, 0.4), roughness: 0.45)
+let orange: Material = material(base_colour: (0.7, 0.16, 0.01), roughness: 0.35)
+
+arm = shape {
+  part post = cyl(0.03, 0.18) |> move((0, 0, 0.11))
+  part beam = box((-0.02, -0.02, 0.2), (0.02, 0.45, 0.23))
+  part tool = box((-0.015, 0.4, 0.12), (0.015, 0.43, 0.2))
+  joint swing = hinge beam to: (axis(segment((0, 0, 0.23), (0, 0, 0.2)))) -> a: angle in -90°..90° rest: 0
+  joint dip = slide tool on swing to: (segment((0, 0, 0), (0, 0, -0.05))) -> d: ratio in 0..1 rest: 0
+  finish post with: grey
+  finish [beam, tool] with: orange
+  animate dip pingpong period: 0.5
+}
+
+crane = shape {
+  part foot = box((-0.05, -0.05, 0), (0.05, 0.05, 0.02))
+  part unit = arm()
+  finish foot with: grey
+}
+
+instance_joints = shape {
+  part left = arm() |> move((-0.4, 0, 0))
+  part right = arm() |> scale(1.2) |> move((0.4, 0, 0))
+  part cranes = map(count: 2) of { i: index -> crane() |> move((1.2 * i - 0.6, 1.2, 0)) }
+
+  rangeset load = [left.swing over 0..90°, left.dip, right.swing = 0]
+  rangeset lift = [cranes.unit.swing]
+
+  # outside the clips, this line replaces the idle motion that the arm brings
+  animate right.dip pingpong period: 2
+  clip left_in = { animate left.swing over 0..90° once period: 1 }
+  sequence cycle = [
+    left_in,
+    { animate left.swing over 90°..0 once period: 1 },
+    { animate cranes.unit.swing once period: 1 },
+  ]
+}

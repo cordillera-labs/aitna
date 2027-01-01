@@ -125,7 +125,7 @@ def _solid_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"sphere {_f(r, 0.1, 0.5)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
@@ -201,9 +201,12 @@ def _extract(r):
     rounds the edges and leaves the face centres."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
-    solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
+    if not solid.startswith("box"):   # a bevel can use up the whole face of a thin box
+        solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
     nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)"])
-    return f"(faces ({solid}) normal:{nrm}) |> thicken {_f(r, 0.02, 0.05)}"
+    if solid.lstrip("(").startswith("cyl"):                # its wall is round, and no flat face
+        nrm = r.choice(["(0,0,1)", "(0,0,-1)"])
+    return f"map (faces ({solid}) normal:{nrm}) of {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.05)} }}"
 
 
 def _scatter(r):
@@ -335,7 +338,7 @@ def _curved_surface(r):
     return r.choice([
         # a sphere is a FIELD solid — no edges to `bevel` (that E-CAPs), so it hosts bare
         lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
-        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)}')})",
+        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.1)} {_f(r, 0.1, 0.25)}')})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
         lambda: _hollow_tube(r),
     ])()
@@ -373,7 +376,7 @@ def _mount_layout(r, curved, small=False):
         return f"{head} count:{r.randint(4, 8)} radius:{rad}{start}{at}"
     if not curved and r.random() < 0.5:               # metric pitch — metric surfaces only
         return r.choice([f"grid rows:2 cols:2 gap:(0.1,0.1){at}",
-                         f"linear count:3 offset:(0.1,0,0){at}"])
+                         f"linear count:3 offset:0.1{at}"])
     if r.random() < 0.5:                              # normalized scalar spread (any surf)
         return r.choice([f"grid rows:2 cols:2 spread:(0.25,0.25){at}",
                          f"linear count:3 spread:0.25{at}"])
@@ -424,7 +427,7 @@ def _edged_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
 
@@ -564,7 +567,7 @@ def _stamp(r):
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} along ({_rail(r)}) roll:{_f(r, 0, 3)} of {{ {body} }}",
-        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
+        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:({_f(r, 0.3, 0.6)}, {_f(r, 0.3, 0.6)}) of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
         # place a body at each frame of a bare layout combinator (a FrameSet)
         f"place (ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.0)}) of {{ {body} }}",

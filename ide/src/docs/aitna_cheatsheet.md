@@ -235,6 +235,7 @@ local swing plane, rotated to its compass position.
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅ · the same as a function: `boundary(box)`
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
+        the part of a path is a path: a rail, a profile, a `travel` track. For a part of a tube cut its rail: `sweep(p) along (rail @ 0.2..0.6)`
 ```
 
 A line that starts with `|>` continues the statement above it; a line that
@@ -1090,6 +1091,9 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   bent sweep is `E-CAP`. If the SAME mark is also
   `emboss`/`engrave`d, `finish` paints the RELIEF faces instead (raised wins) —
   a decal is the un-raised path.
+  A decal also goes on a part of an instance or of each copy: `disc(0.1) on (planar(normal:(0,0,1)) on
+  wings.panel) @ (75%, 30%)` paints each wing at the same place of the wing, and a `mirror` mirrors it. Only
+  `finish` takes such a mark; for `emboss`, write the mark in the shape of the wing.
   An **`image:` decal auto-fits the picture to the mark** (fills it once, no
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
@@ -1508,6 +1512,15 @@ clip    clip wave = {                          # one animation of the GLB, with 
         fan or a light, never for a joint of a clip (E-ANIM). `part tool = gripper()` brings the clips of
         `gripper` as `tool__grab`. The review plays one clip at a time, so two arms that only
         meet in two different clips are no clash. `clip` is no reserved word.
+sequence  sequence extend = [                  # clips one AFTER the other: one animation with this name
+            { animate door once period: 1 },                    # a step: a block, or the name of a `clip`
+            { animate leg over 90°..0 once period: 2 },
+          ]
+          sequence retract = [{ animate leg once period: 2 }, { animate door over 80°..0 once period: 1 }]
+          A joint stands at the first value of its first step from the start (the leg is folded while the door opens),
+          and after its step it holds the end. Ranges are absolute: start each step where the one before ended, or it
+          is W-ANIM-JUMP (a jump on purpose: `# aitna-ignore: W-ANIM-JUMP` on the line of that step). Each step needs a `once` line (E-ANIM). No sequence in a sequence. Lines that run together stand
+          in ONE step. It plays one time.
 sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work together
         rangeset park = [lift, blade_out = 0]              # `= v` holds a joint (a number or an expression)
         For `aitna review --tier=mechanism` alone. With NO `rangeset` it tests all joints in all combinations, which is right
@@ -1515,6 +1528,10 @@ sets    rangeset cut = [blade_out, lift over 45°..90°]     # these joints work
         its DOF or a param; for a joint that follows a param (`-> s = blade_out`) write the param. A clash in a set is
         W-CLASH. A clash in no set is I-REACH, which is no fault. A joint in no set is tested alone. A smaller range hides
         a clash and does not repair it: write `over` only where something real stops the joint.
+inside  animate left.swing over 0..90° once period: 1       # a joint of the shape in `part left = arm()`
+        `PART.JOINT`, in `animate`, in a step and in a `rangeset`; deeper with each part, `cranes.unit.swing`. For an array it is that
+        joint of each copy. Write the JOINT, not its DOF. A joint that follows a param of its shape cannot move from here: give
+        the param in the call, `arm(bend: q)`, and animate `q`.
 pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param that picks a NAMED THING
         param tint: Vec3 in <navy, sand> = navy                         (a colour)
         param handle: Solid in <knob, lever> = knob
@@ -1534,6 +1551,11 @@ pick    param inlay: Material in <fresh, aged, brass.old> = aged        a param 
         A pick can go on to a part: `mount(gun: dorsal)`, when each option of `dorsal` is an option of `gun`.
         From outside: `--params '{"handle": "lever"}'`. `param x: choice in <a, b>` stays a choice of NUMBERS,
         and from outside it takes the name of an option too: `--params '{"size": "large"}'` for `param size: index in <small, large>`.
+preset  loadout scout = [leg_length = 1.4, armour = 0.1, livery = glacier]   # a model with a name
+        A `loadout` in the body of a shape gives its params values that look good together. A param that it does not name takes its
+        DEFAULT. A value is a constant inside the domain, or the name of an option; it reads no param. Only params of this shape, no
+        joint (a `rangeset` has those), and no param of an instance. Write two or three for a model with many knobs.
+        `--loadout scout` builds, measures or reviews one, and `aitna review` looks at each of them (`options` in its answer).
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
                               the checker also FOLDS each predicate at the param DEFAULTS —

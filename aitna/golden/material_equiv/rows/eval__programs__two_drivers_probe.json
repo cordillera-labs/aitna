@@ -1,0 +1,8 @@
+{
+  "baked": "8206760c135da5cc:1284ad53eab43573ea5e102575b76b64de628d994ed3ecdeb8181e52d7a28da1",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "8206760c135da5cc:1284ad53eab43573ea5e102575b76b64de628d994ed3ecdeb8181e52d7a28da1",
+  "rel": "aitna/eval/programs/two_drivers_probe.aitna"
+}

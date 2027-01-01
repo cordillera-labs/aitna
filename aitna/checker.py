@@ -22,6 +22,7 @@ from . import texdecode as _texdecode
 from . import param_domain as _param_domain
 from . import pathmath
 from . import exactnum as _XN
+from . import rigmath as _rigmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -207,6 +208,9 @@ def _ran(places, ran) -> bool:
     return bool(places) and all(p in ran for p in places)
 
 
+_NEAR = 20      # lines between a comment and the row that it can mean; `suppress.rs::NEAR` is the twin
+
+
 def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
     """`(directive, text)` for each code of a directive that no row of this command matches. `rows`
     holds `(code, line)`, and line 0 is a row with no line. `ran` holds the places of
@@ -234,7 +238,11 @@ def unused_ignores(sup, rows, ran, quiet=lambda code: False) -> list:
                 continue
             else:
                 where = "in this file" if d.target is None else f"on line {d.target}"
-                why = f"there is no `{code}` {where}. Remove the code from the comment"
+                near = min((ln for c, ln in rows if c == code and d.target and ln and not sup.covers(code, ln)
+                            and abs(ln - d.target) <= _NEAR), key=lambda ln: (abs(ln - d.target), -ln), default=None)
+                fix = (f"The nearest one is on line {near}: put the comment there" if near
+                       else "Remove the code from the comment")
+                why = f"there is no `{code}` {where}. {fix}"
             out.append((d, f"this ignore matches nothing: {why}" if why else
                         f"this ignore hides nothing: `{code}` is an error, and no comment can hide an error"))
     return out
@@ -1599,6 +1607,7 @@ class Checker:
         self.check_instances(sd)
         self.check_symmetry(sd)
         self.check_clips(sd)
+        self.check_one_motion(sd)
         self.check_anim_composition(sd)
         self.check_anim_timebase(sd)
         self.check_where_rest(sd)
@@ -2700,7 +2709,7 @@ class Checker:
             if isinstance(n, A.Name):
                 referenced.add(n.id)
             if isinstance(n, (A.AnimateStmt, A.RangesetAxis)) and n.name:
-                referenced.add(n.name)          # `animate drive …` — target is a string
+                referenced.add(n.name.split(".")[0])   # `animate drive …` — target is a string
             for f in getattr(n, "__dataclass_fields__", {}):
                 v = getattr(n, f)
                 if isinstance(v, A.Node):
@@ -3280,8 +3289,12 @@ class Checker:
                          f"surface '{st.name}' must denote a Surface region, got {ty.sort} (§10)", st)
         elif isinstance(st, A.AnimateStmt):
             self.check_animate(st)
+        elif isinstance(st, A.SequenceStmt):
+            pass                                     # `check_clips`
         elif isinstance(st, A.RangesetStmt):
             self.check_rangeset(st)
+        elif isinstance(st, A.LoadoutStmt):
+            self.check_loadout(st)
         elif isinstance(st, A.JointStmt):
             self.check_joint(st)
         elif isinstance(st, A.AttachStmt):
@@ -3348,6 +3361,13 @@ class Checker:
         """The DECLARED domain (lo, hi) for an animate channel `name`: a param's
         range, or a joint's DOF range (by joint name or DOF name). None if not a
         constant range."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(self._sd, name)[0] or (None, None)
+            dom = next((s.dof_domain for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                       None) if inner else None
+            # another name of that shape has no value here
+            plain = dom is not None and refgraph.refd_names(dom) <= {"pi", "tau", "π", "τ"}
+            return self._range_bounds(dom) if plain else None
         rel = relation_resolution.analyze_shape_relations(self._sd)
         for s in self._sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
@@ -3470,6 +3490,11 @@ class Checker:
         self._redundant_over(st)
         if not self._check_animate_name(sd, st, params, rel.surviving_joint_names):
             return
+        member = vocab.is_member(st.name)
+        why = self._member_fault(sd, st.name) if member else None
+        if why:
+            self.err("E-NAME", why, st)
+            return
         mine = self._channel(sd, st.name, params, rel.surviving_joint_names)
         for s in sd.body:
             if s is st:
@@ -3478,7 +3503,7 @@ class Checker:
                     and self._channel(sd, s.name, params, rel.surviving_joint_names) == mine:
                 self.err("E-ANIM", vocab.second_animate(st.name, mine, s.line), st)
                 return
-        if st.name in joint_chan:
+        if st.name in joint_chan or member:
             self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
         if st.name in dead_joint_chan:
@@ -3556,6 +3581,45 @@ class Checker:
                  and s.name in surviving and s.dof_name == name]
         return named[0] if len(named) == 1 else name
 
+    def _member_shape(self, sd: A.ShapeDef, path: str):
+        """`((the shape that `left.shoulder` goes into, the name there), None)`, or `(None, the text of the
+        error)` for a part that is not there. `(None, None)` is a shape that the checker cannot see, as for
+        an array or a shape of another file: the build reads the name then."""
+        *parts, name = path.split(".")
+        outer = self._sd
+        try:
+            for part in parts:
+                pd = next((s for s in sd.body if isinstance(s, A.PartStmt) and s.name == part), None)
+                if pd is None:
+                    return None, vocab.member_no_part(path, part)
+                self._sd = sd
+                e, lets = pd.expr, refgraph.letmap(sd)
+                e = refgraph.follow(e, lets)
+                while isinstance(e, A.Pipe):
+                    e = refgraph.follow(e.left, lets)
+                inner = None if isinstance(e, A.Call) and e.head == "@apply" else self._instance_shape_def(part)
+                if inner is None:
+                    return None, None
+                sd = inner
+        finally:
+            self._sd = outer
+        return (sd, name), None
+
+    def _member_fault(self, sd: A.ShapeDef, path: str):
+        """Why `left.shoulder` names no free joint of the shape in the part `left`, or None."""
+        found, why = self._member_shape(sd, path)
+        if found is None:
+            return why
+        inner, name = found
+        ok = relation_resolution.analyze_shape_relations(inner).surviving_joint_names
+        joints = [s for s in inner.body if isinstance(s, A.JointStmt) and s.name in ok]
+        at = next((j for j in joints if j.name == name), None)
+        if at is not None:
+            return vocab.member_follows(path) if at.dof_expr is not None else None
+        if any(isinstance(s, A.ParamStmt) and s.name == name for s in inner.body):
+            return vocab.member_param(path)
+        return vocab.member_unknown(path, [j.name for j in joints])
+
     def _check_animate_name(self, sd: A.ShapeDef, st: A.AnimateStmt, params: set,
                             surviving: set) -> bool:
         """Which of a joint, a param and a DOF does `animate NAME` drive (AF-304)? The
@@ -3615,6 +3679,10 @@ class Checker:
         """The declared sort of an animate channel `name`: a param's `kind`
         (`angle`, `distance`, …), or a joint's `dof_kind` by joint name or DOF
         name. None if `name` names neither."""
+        if vocab.is_member(name):
+            inner, joint = self._member_shape(sd, name)[0] or (None, None)
+            return next((s.dof_kind for s in inner.body if isinstance(s, A.JointStmt) and s.name == joint),
+                        None) if inner else None
         for s in sd.body:
             if isinstance(s, A.ParamStmt) and s.name == name:
                 return s.kind
@@ -3665,6 +3733,8 @@ class Checker:
     def _moved_by(self, sd: A.ShapeDef, name: str) -> dict:
         """What `animate name` moves, each with its text: the joint that it names, or the param
         and each joint whose DOF follows the param."""
+        if vocab.is_member(name):
+            return {name: f"the joint `{name}`"}
         joints = [s for s in sd.body if isinstance(s, A.JointStmt)
                   and s.name in relation_resolution.analyze_shape_relations(sd).surviving_joint_names]
         if any(j.name == name for j in joints):
@@ -3705,7 +3775,12 @@ class Checker:
                 sort = self.infer(node).sort
                 if sort not in (*ok, "Any", EMPTY) and not (node is a.over and self._range_bounds(node)):
                     self.err("E-SORT", vocab.rangeset_sort(a.name, what, sort), node)
-            axis, why = self._rangeset_axis(sd, a.name)
+            member = vocab.is_member(a.name)
+            if member:
+                why = self._member_fault(sd, a.name)
+                axis = None if why else a.name
+            else:
+                axis, why = self._rangeset_axis(sd, a.name)
             if axis is None:
                 self.err("E-NAME", why, a)
                 continue
@@ -3718,7 +3793,8 @@ class Checker:
                     self._lint_plain_angle(f"`{a.name}` of the set `{st.name}`", n)
             own = self._channel_domain(axis)
             if own is None:
-                if a.over is None and a.value is None:
+                # the build has the range of a joint that the checker cannot see
+                if a.over is None and a.value is None and not member:
                     self.err("E-ARG", vocab.rangeset_no_range(a.name), a)
                 continue
             asked = self._range_bounds(a.over) if a.over is not None else (
@@ -3731,6 +3807,59 @@ class Checker:
                     self.err("E-ARG", vocab.rangeset_outside(a.name, v, lo, hi), a)
                     break
 
+    def check_loadout(self, st: A.LoadoutStmt):
+        """The entries of a `loadout`: each gives one param of the shape one constant of its sort and its domain."""
+        sd, seen = self._sd, set()
+        params = {s.name: s for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = {n for s in sd.body if isinstance(s, A.JointStmt) for n in (s.name, s.dof_name)}
+        for e in st.entries:
+            p = params.get(e.name)
+            if "." in e.name:
+                self.err("E-NAME", vocab.loadout_member(e.name), e)
+            elif p is None:
+                self.err("E-NAME", vocab.loadout_unknown(e.name, list(params), e.name in joints), e)
+            elif e.name in seen:
+                self.err("E-ARG", vocab.loadout_twice(e.name), e)
+            elif e.value is None:
+                self.err("E-ARG", vocab.loadout_value(e.name), e)
+            elif _picks.kind_of(p):
+                options = _picks.meta(p)["options"]
+                if _picks.text_of(e.value) not in options:
+                    self.err("E-ARG", vocab.loadout_option(e.name, _picks.text_of(e.value) or "this value", options), e.value)
+            else:
+                self._check_loadout_number(st, e, p, sd, params)
+            seen.add(e.name)
+
+    def _check_loadout_number(self, st, e, p, sd, params):
+        kind = self._param_kind_key(p.kind)
+        sort = self.infer(e.value).sort
+        msg = vocab.arg_sort_error("param", p.name, p.name, kind, sort) or (
+            None if sort in (*NUMERIC, BOOL, "Any", EMPTY) else vocab.rangeset_sort(p.name, vocab.RANGESET_VALUE, sort))
+        if msg is not None:
+            self.err("E-SORT", msg.replace("this argument", "its value here"), e.value)
+            return
+        used = refgraph.ref_closure(sd, e.value, None, refgraph.fnmap(sd))
+        reads = [n for n in params if n in used]
+        if reads:
+            self.err("E-ARG", vocab.loadout_constant(p.name, reads), e.value)
+            return
+        if kind == "angle":
+            self._lint_plain_angle(f"`{p.name}` of the loadout `{st.name}`", e.value)
+        v = self._const(e.value)
+        if v is None:
+            return
+        if kind in ("count", "index") and (abs(v - round(v)) > 1e-9 or v < 0):
+            self.err("E-ARG", vocab.loadout_whole(p.name, kind, v), e.value)
+        elif isinstance(p.domain, A.ChoiceSet):
+            items = [self._const(it) for it in p.domain.items]
+            if None not in items and v not in items:
+                said = [_picks.text_of(it) or f"{x:g}" for it, x in zip(p.domain.items, items)]
+                self.err("E-ARG", vocab.loadout_option(p.name, _picks.text_of(e.value) or f"{v:g}", said), e.value)
+        else:
+            lo, hi = self._range_bounds(p.domain) or (None, None)
+            if lo is not None and hi is not None and not min(lo, hi) - 1e-9 <= v <= max(lo, hi) + 1e-9:
+                self.err("E-ARG", vocab.loadout_outside(p.name, v, min(lo, hi), max(lo, hi)), e.value)
+
     def check_clips(self, sd: A.ShapeDef):
         """The names of the clips (E-NAME), and a joint that moves in a clip and outside each
         clip too (E-ANIM): a player runs the lines outside under each clip."""
@@ -3740,22 +3869,116 @@ class Checker:
                 if s.name in sets:
                     self.err("E-NAME", vocab.rangeset_again(s.name), s)
                 sets.add(s.name)
+        names = set()
+        for s in sd.body:
+            if isinstance(s, A.LoadoutStmt):
+                if s.name in vocab.LOADOUT_NAMES:
+                    self.err("E-NAME", vocab.loadout_name(s.name), s)
+                elif s.name in names:
+                    self.err("E-NAME", vocab.loadout_again(s.name), s)
+                names.add(s.name)
         lines = [s for s in sd.body if isinstance(s, A.AnimateStmt)]
         first = {}
         for st in lines:
-            if not st.clip:
+            if not st.clip or " " in st.clip:       # a step with no name (`vocab.step_name`)
                 continue
             at = A.Name(*st.clip_at, id=st.clip)
             if st.clip in vocab.CLIP_NAMES:
                 self.err("E-NAME", vocab.clip_name_error(st.clip), at)
             if first.setdefault(st.clip, st.clip_at) != st.clip_at:
                 self.err("E-NAME", vocab.clip_again(st.clip), at)
-        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if first else []
+        sequences = [s for s in sd.body if isinstance(s, A.SequenceStmt)]
+        taken = set(first)
+        for s in sequences:
+            if s.name in vocab.CLIP_NAMES:
+                self.err("E-NAME", vocab.clip_name_error(s.name), s)
+            if s.name in taken:
+                self.err("E-NAME", vocab.sequence_again(s.name), s)
+            taken.add(s.name)
+        for s in sequences:
+            self._check_steps(sd, s, lines, {q.name for q in sequences})
+        inside = first or sequences
+        outside = [(s.name, self._moved_by(sd, s.name)) for s in lines if not s.clip] if inside else []
         for st in lines:
             moved = self._moved_by(sd, st.name) if st.clip and outside else {}
             both = next(((other, moved[k]) for other, its in outside for k in moved if k in its), None)
             if both:
                 self.err("E-ANIM", vocab.clip_and_outside(st.name, st.clip, *both), st)
+
+    def check_one_motion(self, sd: A.ShapeDef):
+        """E-ANIM for two lines of one clip, of one sequence, or outside the clips, that give one joint
+        two motions. Two PARAMS of one joint are one motion, when they are in one animation of the file."""
+        sequences = [s.steps for s in sd.body if isinstance(s, A.SequenceStmt)]
+        rows = [(s, self._moved_by(sd, s.name)) for s in sd.body if isinstance(s, A.AnimateStmt)]
+        for i, (st, moved) in enumerate(rows):
+            for other, its in rows[:i]:
+                what = next((moved[k] for k in moved if k in its and not k.startswith("param ")), None)
+                if what is None or other.clip != st.clip and not any(
+                        other.clip in s and st.clip in s for s in sequences):
+                    continue
+                params = [any(k.startswith("param ") for k in m) for m in (moved, its)]
+                if params[0] != params[1]:
+                    self.err("E-ANIM", vocab.param_and_joint(st.name, other.name, what), st)
+                    break
+                once = [self._effective_anim_mode(sd, s) == "once" for s in (st, other)]
+                if all(params) and not st.clip and once[0] != once[1]:
+                    self.err("E-ANIM", vocab.once_and_loop(st.name, other.name, what), st)
+                    break
+
+    def _check_steps(self, sd: A.ShapeDef, seq: A.SequenceStmt, lines, sequences):
+        """Each step of a sequence is a clip that ends, and no joint jumps from one step to the next
+        one that moves it (W-ANIM-JUMP)."""
+        params = {s.name for s in sd.body if isinstance(s, A.ParamStmt)}
+        joints = relation_resolution.analyze_shape_relations(sd).surviving_joint_names
+        held = {}                       # the channel: its value now, and the step that gave it
+        for k, (step, pos) in enumerate(zip(seq.steps, seq.steps_at), 1):
+            at = A.Name(*pos, id=step)
+            own = [s for s in lines if s.clip == step]
+            if not own:
+                clips = list(dict.fromkeys(s.clip for s in lines if s.clip and " " not in s.clip))
+                nested = step in sequences
+                self.err("E-ANIM" if nested else "E-NAME", vocab.sequence_in_sequence(step) if nested
+                         else vocab.no_clip(step, clips), at)
+                continue
+            if all(self._effective_anim_mode(sd, s) != "once" for s in own):
+                self.err("E-ANIM", vocab.step_without_end(step), at)
+                continue
+            times = [s for s in own if self._effective_anim_mode(sd, s) == "once"]
+            ends = [self._cycle_of(s) for s in times]
+            last = None if None in ends else max(ends)
+            for s in own:
+                name = self._channel(sd, s.name, params, joints)
+                start, end = self._line_ends(sd, s, last)
+                now = held.get(name)
+                if now is not None and None not in (now[0], start) and abs(now[0] - start) > 1e-6:
+                    self.err("W-ANIM-JUMP", vocab.sequence_jump(seq.name, name, now[1], now[0], k, start), at)
+                held[name] = (end, k)
+
+    def _cycle_of(self, st: A.AnimateStmt):
+        """The seconds of one cycle of a line in a clip that plays one time, or None: not constant."""
+        if st.period is not None:
+            return self._const(st.period)
+        if st.rate is not None:
+            r = self._const(st.rate)
+            return 1.0 / r if r else None
+        return _rigmath.DEFAULT_PERIOD
+
+    def _line_ends(self, sd: A.ShapeDef, st: A.AnimateStmt, last):
+        """`(first, last)` value of a line in a clip of `last` seconds. A value that is not constant is
+        None, and so are both for an `ease:` that can start or end between the two."""
+        e = st.ease
+        if not (e is None or isinstance(e, A.FieldAcc) and isinstance(e.base, A.Name)
+                and e.name in ("in", "out", "inOut")):
+            return None, None
+        dom = self._range_bounds(st.domain) if st.domain is not None else self._channel_domain(st.name)
+        lo, hi = dom if dom is not None else (None, None)
+        mode, cycle = self._effective_anim_mode(sd, st), self._cycle_of(st)
+        if mode == "once":
+            return lo, hi
+        laps = last / cycle if last and cycle else None
+        if laps is None or abs(laps - round(laps)) > 1e-9:
+            return lo, None
+        return lo, lo if mode == "pingpong" else hi
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid
@@ -5178,6 +5401,9 @@ class Checker:
         if isinstance(n, A.Unary) and n.op == "neg":
             x = self._const(n.operand)
             return None if x is None else -x
+        if isinstance(n, A.Unary) and n.op in vocab.UNIT_OPS:       # 90°, 0.25◌
+            x = self._const(n.operand)
+            return None if x is None else x * (_math.pi / 180 if n.op == "°" else 2 * _math.pi)
         if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
             a, b = self._const(n.left), self._const(n.right)
             if a is None or b is None:
@@ -9126,12 +9352,14 @@ class Checker:
                 self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none) (§9.5)", e)
             return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
         if h == "edges":
-            t = parg(0)
+            src = None if e.pos else e.clause_expr.get("from")      # `edges(normal: n) from s`
+            t = parg(0) if src is None else self.infer(src)
             # `edges s direction:(…)`/`normal:(…)` — a semantic edge-family filter
             # (§10): edges along a direction, or touching a face with that normal.
             # Returns the filtered Group. (Spelled with named-arg predicates, not a
             # `where` clause — `where` is the constraint statement keyword.)
-            self._infer_named(e)
+            for v in e.named.values():
+                self.infer(v)
             if t.sort in (SOLID, SURFACE) and not t.has(EDGES):
                 self.err("E-CAP", "edges needs Edges (§9.5)", e)
             # edges of a Solid (or of a face incident to one) are solid edges
@@ -9173,7 +9401,7 @@ class Checker:
                 if getattr(e.pos[0], "in_plane", False):      # the text decides (`level.py`)
                     return T(SURFACE, PLANAR, ONESIDED, EDGES)
             return T(SOLID, FACES, EDGES)
-        if h == "weld":
+        if h in ("weld", "fuse"):
             # ∪-FOLD into one shape — over a Group OR loose operands (`weld a b`,
             # `weld [a,b]`, `weld grp`). Folds a UNIFORM collection of solids, or of
             # coplanar planar surfaces; `fillet:` rounds solid seams (rolling-ball
@@ -9186,20 +9414,20 @@ class Checker:
                 return T(SOLID, FACES, EDGES)
             if len(sorts) > 1:
                 self.err("E-SORT",
-                         f"weld needs a UNIFORM group — got a mix of "
-                         f"{', '.join(sorted(sorts))}. A `weld` is one solid: make a solid of "
+                         f"{h} needs a UNIFORM group — got a mix of "
+                         f"{', '.join(sorted(sorts))}. A `{h}` is one solid: make a solid of "
                          f"each surface first (`extrude`, `thicken`)", e)
                 return T(SOLID, FACES, EDGES)
             s = sorts.pop()
             if s == SURFACE:
                 if any(o is not None and o.sort == SURFACE and not o.has(PLANAR) for o in ops):
                     self.err("E-CAP",
-                             "weld of surfaces folds coplanar PLANAR surfaces — a curved "
+                             f"{h} of surfaces folds coplanar PLANAR surfaces — a curved "
                              "surface has no inside, so it can't ∪-fold. Give it a thickness first: `s |> thicken(0.01)`. To keep surfaces apart in one part, use `group`", e)
                 return T(SURFACE, PLANAR, ONESIDED, EDGES)    # planar-CSG ∪-fold
             if s != SOLID:
                 self.err("E-SORT",
-                         f"weld ∪-folds solids or coplanar planar surfaces, not {s} "
+                         f"{h} ∪-folds solids or coplanar planar surfaces, not {s} "
                          f"(∪ is undefined on {s}) (§6)", e)
                 return T(SOLID, FACES, EDGES)
             if rounded:
@@ -9223,10 +9451,6 @@ class Checker:
                          "has no inside: write `extrude(h)` or `thicken(t)` first", e)
             self._infer_named(e)              # `k:` is a smoothness, and `fillet:` a radius
             return T(SOLID)            # smooth-min drops Faces/Edges
-        if h == "fuse":
-            for p in e.pos: self.infer(p)
-            return T(SURFACE, PLANAR, ONESIDED, EDGES)
-
         if h in ("cap", "caps"):
             # The evaluator's rule: a `cap(…)` call is the selector whatever
             # `cap` is bound to — a `part`/`let` is not callable. Only a user

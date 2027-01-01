@@ -73,13 +73,15 @@
 //! exactly 0.2 from `(0.8, 0.8, 0.8)`. The port reproduces both surfaces. A corner
 //! where outer and inner edges meet lies on no sphere; [`Patch`] makes its surface.
 
+mod ball;
+mod flat;
 mod seam;
 mod sheet;
 
 use crate::mat4::Vec3;
 use crate::mesh::Mesh;
 use crate::region::{self, Regions};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The reference's `limit_method = "ANGLE"` at 40°, in radians
 /// (`realize.py::_bevel`).
@@ -195,24 +197,33 @@ pub fn bevel(
     ends: &[(Vec3, Vec3)],
     owners: Option<&crate::select::Owners>,
 ) -> Result<Mesh, String> {
-    let take = || (NARROW_CUT.with(|c| c.take()), WIDE_CUT.with(|c| c.take()), MISSED.with(|c| c.get()));
+    let take = || (NARROW_CUT.with(|c| c.take()), WIDE_CUT.with(|c| c.take()), MISSED.with(|c| c.get()), FOLD.with(|c| c.take()));
     let was = take();
-    let run = |way: Way| {
+    let at_width = |way: Way, w: f64| {
         MISSED.with(|c| c.set(was.2));
-        let out = cut(m, width, segments, flat, sel, ends, owners, way);
+        let out = cut(m, w, segments, flat, sel, ends, owners, way);
         (out, take())
     };
+    let run = |way: Way| at_width(way, width);
     let (mut out, mut now) = run(Way::Facets);
-    if now.0.is_some() || now.1.is_some() {
+    if now.0.is_some() || now.1.is_some() || now.3.is_some() {
         // a facet of a curve can be in the way: cut the wall and not its facets
-        let (wide, facet) = (now.1.is_some(), now.0.is_some_and(|c| c.facet));
+        let (wide, facet) = (now.1.is_some() || now.3.is_some(), now.0.is_some_and(|c| c.facet));
         // the old cut keeps its result where it has the whole width
         let joined = if wide || facet { None } else { Some(run(Way::Joined)) };
-        let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none());
-        let sheets = if ends.is_empty() && !done { run(Way::Sheets) } else { (Ok(None), (None, None, was.2)) };
+        let done = joined.as_ref().is_some_and(|j| j.1 .0.is_none() && j.1 .1.is_none() && j.1 .3.is_none());
+        let none = (Ok(None), (None, None, was.2, None));
+        let new = ends.is_empty() && !done;
+        // first with the full radius over each rim (AF-482); a chamfer has no ball
+        let balls = if new && sel.is_none() && segments > 1 { run(Way::Balls) } else { none.clone() };
+        let sheets = if matches!(balls.0, Ok(Some(_))) || !new { balls } else { run(Way::Sheets) };
+        // the outlines fit, and a strip can fold: then the largest width with no fold (AF-501)
+        let mut sheets = match sheets.1 .3 {
+            Some(at) => widest_flat(width, sheets.1 .0.map_or(width, |c| c.built), at, |w| at_width(Way::Sheets, w)),
+            None => sheets,
+        };
         let fits = matches!(sheets.0, Ok(Some(_)));
         // the old cut knows where it folds a face
-        let mut sheets = sheets;
         if let (Some(cut), Some(at)) = (&mut sheets.1 .0, now.1.and_then(|c| c.at)) {
             if cut.at[0].is_nan() {
                 (cut.at, cut.long) = (at, 0.0);
@@ -225,9 +236,14 @@ pub fn bevel(
             // where a straight edge is the limit, the two cuts can differ by a rounding only
             let part = if facet { 1.0 } else { TOLD };
             let wider = joined.1 .1.is_some()
+                || joined.1 .3.is_some()
                 || joined.1 .0.zip(sheets.1 .0).is_some_and(|(j, s)| s.built * part >= j.built);
             if fits && wider { sheets } else { joined }
         };
+        // no width is free of the fold: the cut stays, and the message gives the place
+        if let (None, None, Some(at)) = (&now.0, &now.1, now.3) {
+            now.1 = Some(WideCut { asked: width, fits: 1e-3 * width, at: Some(at) });
+        }
     }
     let out = out?;
     NARROW_CUT.with(|c| c.set(was.0));
@@ -242,10 +258,45 @@ pub fn bevel(
     Ok(out.unwrap_or_else(|| m.clone()))
 }
 
+/// What [`cut`] says of itself: the limits, the edges that are missing, and the place of a fold.
+type Said = (Option<NarrowCut>, Option<WideCut>, (usize, usize), Option<Vec3>);
+
+/// The widest cut below `wide` that folds at no place and stays in the box of the solid, with the limit for its message. `at` is the
+/// place of the fold at the width `wide`, and `asked` is the width of the source.
+fn widest_flat(asked: f64, wide: f64, at: Vec3, run: impl Fn(f64) -> (Result<Option<Mesh>, String>, Said)) -> (Result<Option<Mesh>, String>, Said) {
+    let (mut lo, mut hi, mut at, mut best) = (wide, wide, at, None);
+    for _ in 0..44 {
+        let x = match best {
+            None if 0.8 * hi < 1e-3 * asked => break,
+            None => 0.8 * hi,
+            Some(_) if hi - lo < 2e-2 * hi => break,
+            Some(_) => 0.5 * (lo + hi),
+        };
+        let got = run(x);
+        match got.1 .3 {
+            None if matches!(got.0, Ok(Some(_))) => (lo, best) = (got.1 .0.map_or(x, |c| c.built), Some(got)),
+            fold => (hi, at) = (x, fold.unwrap_or(at)),
+        }
+    }
+    match best {
+        Some((out, mut said)) => {
+            said.0 = Some(NarrowCut { asked, built: lo, facet: false, at, long: 0.0 });
+            (out, said)
+        }
+        None => (Ok(None), (None, None, (0, 0), None)),
+    }
+}
+
 /// A cut must leave a closed solid closed, or no boolean and no fill of it is right.
 const OPENED: &str = "a `bevel` or a `round` cannot close the solid again after this cut: its \
      corners do not fit. Make the `radius:` smaller, or select the edges with `edges(…)` and \
      leave out the ones at that corner";
+
+/// The ratio of the two tangents of an arc from which no circle stands for it: [`arc_point`].
+const UNEVEN: f64 = 1.5;
+
+/// The cosine of 178.2°: two faces that lie double.
+const DOUBLE: f64 = -0.9995;
 
 /// How [`cut`] moves the outline of a face.
 #[derive(Clone, Copy, PartialEq)]
@@ -258,6 +309,8 @@ enum Way {
     WholeWidth,
     /// The outline of each face of the shape ([`sheet`]), and `None` when it does not fit.
     Sheets,
+    /// [`Way::Sheets`] with each crease that a fill runs into, and `None` when there is none.
+    Balls,
 }
 
 /// [`bevel`], in one [`Way`].
@@ -272,7 +325,7 @@ fn cut(
     owners: Option<&crate::select::Owners>,
     way: Way,
 ) -> Result<Option<Mesh>, String> {
-    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets);
+    let whole_width = matches!(way, Way::WholeWidth | Way::Sheets | Way::Balls);
     let whole = m;
     let segs = segments.max(1) as usize;
     let w = if sel.is_some() {
@@ -285,7 +338,8 @@ fn cut(
     }
     let welded = drop_noise_edges(m, false);
     let m = welded.as_ref().unwrap_or(m);
-    let flipped = if matches!(way, Way::Sheets) { flip_needles(m) } else { None };
+    let on_sheets = matches!(way, Way::Sheets | Way::Balls);
+    let flipped = if on_sheets { flip_needles(m) } else { None };
     let m = flipped.as_ref().unwrap_or(m);
     let (mut split, mut w, mut inner) = (None, w, Vec::new());
     for &(p, back) in ends {
@@ -321,6 +375,7 @@ fn cut(
     // ---------------------------------------------------------------- pick
     let mut face_edges = r.face_edges();
     let mut beveled: HashMap<(u32, u32), ()> = HashMap::new();
+    let mut soft: Vec<(u32, u32)> = Vec::new();
     match sel {
         None => {
             for e in &face_edges {
@@ -329,6 +384,13 @@ fn cut(
                 }
             }
             seam::whole(m, &r, &face_edges, &mut beveled);
+            if way == Way::Balls {
+                soft = seam::creases(m, &r, &face_edges, &beveled);
+                if soft.is_empty() {
+                    return Ok(None);
+                }
+                beveled.extend(soft.iter().map(|e| (*e, ())));
+            }
         }
         Some(named) => {
             let mut want: HashMap<[[i64; 3]; 2], ()> = HashMap::new();
@@ -372,10 +434,14 @@ fn cut(
 
     // ---------------------------------------------------------- the sheets
     let mut sheets: Option<(sheet::Sheets, sheet::Offset)> = None;
-    if way == Way::Sheets {
-        let Some(s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
+    if on_sheets {
+        let Some(mut s) = sheet::join(&r, &face_edges, &beveled) else { return Ok(None) };
         let size = extent(m);
-        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, size) else { return Ok(None) };
+        if !soft.is_empty() {
+            let Some(all) = s.corners(&r, &beveled, &soft, size) else { return Ok(None) };
+            s.corners = all;
+        }
+        let Some((off, low)) = sheet::widest(&r, &s, &beveled, w, segs, size) else { return Ok(None) };
         if let Some(low) = low {
             let (a, b) = low.at.unwrap_or(([f64::NAN; 3], [f64::NAN; 3]));
             let (at, long) = (muls(add(a, b), 0.5), norm(sub(b, a)));
@@ -870,6 +936,30 @@ fn cut(
         Some((_, off)) => (off.at[&(e.a, e.b)] as u32, next_at[&(e.b, e.a)]),
     };
     let mut rings: HashMap<((u32, u32), u32), Vec<u32>> = HashMap::new();
+    // where steps of a curve vanish beside a pivot, some points of the solid share a ring
+    let mut shared: HashMap<(u32, u32), Vec<u32>> = HashMap::new();
+    let mut used: HashMap<u32, HashSet<u32>> = HashMap::new();
+    let balls = sheets.as_ref().filter(|(s, _)| !s.corners.soft.is_empty());
+    if balls.is_some() {
+        for c in corners.iter().filter(|c| cycles.iter().any(|k| corners[k[0]].v == c.v)) {
+            [Some(&c.region), second.get(&(c.region, c.v))].into_iter().flatten().for_each(|i| {
+                used.entry(*i).or_default().insert(c.v);
+            });
+        }
+    }
+    let many = |i: &u32| used.get(i).is_some_and(|v| v.len() > 1);
+    // the points of the solid that have the same two new corners beside a cut
+    let mut points: HashMap<(u32, u32), HashSet<u32>> = HashMap::new();
+    for cyc in cycles.iter().filter(|_| sheets.is_some()) {
+        for (k, &ci) in cyc.iter().enumerate() {
+            let (c, after) = (&corners[ci], &corners[cyc[(k + 1) % cyc.len()]]);
+            if is_bev(c.v, c.next) {
+                let i = *second.get(&(c.region, c.v)).unwrap_or(&c.region);
+                points.entry((i.min(after.region), i.max(after.region))).or_default().insert(c.v);
+            }
+        }
+    }
+    let common = |i: u32, j: u32| many(&i) || many(&j) || points.get(&(i.min(j), i.max(j))).is_some_and(|v| v.len() > 1);
     let mut merged: HashMap<u32, ()> = HashMap::new();
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
@@ -919,14 +1009,28 @@ fn cut(
         let ((d0, n00, n01), (d1, n11, n10)) = (edge(g0), edge(g1));
         let sides = [(d0, n00, n01), (d1, n10, n11)];
         let mut ring = vec![i_s];
-        for k in 1..segs {
+        let share = common(i_s, i_e);
+        let got = shared.get(&(i_s.min(i_e), i_s.max(i_e))).filter(|_| share);
+        if let Some(got) = got {
+            ring = if got[0] == i_s { got.clone() } else { got.iter().rev().copied().collect() };
+            ring.pop();
+        }
+        for k in ring.len()..segs {
             let t = k as f64 / segs as f64;
+            if share {
+                out.pos.push(arc_point(a0, b0, corner_n[&(i_s, v)], corner_n[&(i_e, v)], t));
+                ring.push((out.pos.len() - 1) as u32);
+                continue;
+            }
             let p = mitre_point(a0, b0, r.pos[v as usize], &sides, t)
                 .unwrap_or_else(|| arc_point(a0, b0, ns, ne, t));
             out.pos.push(p);
             ring.push((out.pos.len() - 1) as u32);
         }
         ring.push(i_e);
+        if share {
+            shared.insert((i_s.min(i_e), i_s.max(i_e)), ring.clone());
+        }
         let e0 = ekey(v, corners[cyc[g0]].next);
         let e1 = ekey(v, corners[cyc[g1]].next);
         let rev: Vec<u32> = ring.iter().rev().copied().collect();
@@ -977,12 +1081,20 @@ fn cut(
                 rings.insert(((e.a, e.b), v), vec![i0; segs + 1]);
                 continue;
             }
+            if let Some(got) = shared.get(&(i0.min(i1), i0.max(i1))) {
+                let got = if got[0] == i0 { got.clone() } else { got.iter().rev().copied().collect() };
+                rings.insert(((e.a, e.b), v), got);
+                continue;
+            }
             for k in 1..segs {
                 let p = arc_point(p0, p1, corner_n[&(g0, v)], corner_n[&(g1, v)], k as f64 / segs as f64);
                 out.pos.push(p);
                 ring.push((out.pos.len() - 1) as u32);
             }
             ring.push(i1);
+            if common(i0, i1) {
+                shared.insert((i0.min(i1), i0.max(i1)), ring.clone());
+            }
             rings.insert(((e.a, e.b), v), ring);
         }
         let ra = rings[&((e.a, e.b), e.a)].clone();
@@ -1031,9 +1143,21 @@ fn cut(
     // beveled edge, that edge's ring. A terminating bevel and a rim vertex both
     // collapse this walk to two points and emit nothing, which is what Blender
     // does.
+    let mut known: HashMap<usize, [Vec3; 3]> = HashMap::new(); // the normals of the faces of a ball
     for cyc in &cycles {
         let v = corners[cyc[0]].v;
         if merged.contains_key(&v) {
+            continue;
+        }
+        if let Some((s, off)) = balls.filter(|(s, _)| s.corners.pivots.contains_key(&v) || s.corners.feet.contains_key(&v)) {
+            if let Some(o) = owners {
+                claims.push((out.tris.len(), o.made(round_v[&v].iter().copied())));
+            }
+            let work = ball::Work { s, off, rings: &rings, segs, size: extent(m) };
+            match work.fill(&mut out, v) {
+                Some(n) => known.extend(n),
+                None => return Ok(None),
+            }
             continue;
         }
         let mut lp: Vec<u32> = Vec::new();
@@ -1125,7 +1249,7 @@ fn cut(
     // corpus grades identically either way, so this is an invariant held on
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
-    crate::shade::bevel_field(m, &mut out, first_new, &strips, flat || segs == 1);
+    crate::shade::bevel_field(m, &mut out, first_new, &strips, flat || segs == 1, &known);
     if !claims.is_empty() {
         let mut prov: Vec<u32> = (0..out.tris.len()).map(|i| out.prov_of(i)).collect();
         let ends = claims.iter().skip(1).map(|c| c.0).chain([prov.len()]);
@@ -1135,15 +1259,28 @@ fn cut(
         out.set_prov(prov);
     }
     // the walls on both sides of an edge that stays have the same point on it, under two names
-    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty()) {
+    if let Some((_, off)) = sheets.as_ref().filter(|(s, _)| !s.ends.is_empty() || !s.corners.soft.is_empty()) {
         let mut first: HashMap<[u64; 3], u32> = HashMap::new();
         let same: Vec<u32> = (0..off.nodes.len() as u32).map(|i| *first.entry(bits(out.pos[i as usize])).or_insert(i)).collect();
         out.tris.iter_mut().flatten().for_each(|v| *v = *same.get(*v as usize).unwrap_or(v));
     }
     // Two cuts that meet in the middle of a wall leave a face with no width. Its points go
     // together, or the rounding of a later turn makes its triangles cross (AF-424).
-    if let Some(joined) = drop_noise_edges(&out, true).filter(|j| is_closed(j) || !is_closed(&out)) {
-        out = joined;
+    let mut first_new = first_new;
+    if let Some((joined, first)) = join_noise_edges(&out, true, first_new).filter(|j| is_closed(&j.0) || !is_closed(&out)) {
+        (out, first_new) = (joined, first);
+    }
+    if let Some((once, first)) = flat::once(&out, first_new, extent(m)) {
+        (out, first_new) = (once, first);
+    }
+    // All edges beside a ball have a cut. Each other cut can end at a sharp edge of the solid, and
+    // that edge is no fold.
+    let limit = if way == Way::Balls { -0.1 } else { DOUBLE };
+    if let Some(at) = ball::folded(&out, first_new, extent(m), limit).or_else(|| ball::outside(&out, m, extent(m))) {
+        if way == Way::Balls {
+            return Ok(None);
+        }
+        FOLD.with(|c| c.set(Some(at)));
     }
     if is_closed(whole) && !is_closed(&out) {
         return if whole_width { Ok(None) } else { Err(OPENED.into()) };
@@ -1241,6 +1378,11 @@ const NOISE_EDGE: f64 = 1e-6;
 /// `octopod_strider`'s leg away. The direction of the edge is noise too, so the corners at
 /// its ends would move by a random amount: the points must go, not the limit alone.
 fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
+    join_noise_edges(m, equal, 0).map(|j| j.0)
+}
+
+/// [`drop_noise_edges`], and the number of triangles that are left of the `first` ones.
+fn join_noise_edges(m: &Mesh, equal: bool, first: usize) -> Option<(Mesh, usize)> {
     let eps = NOISE_EDGE * extent(m);
     let mut to: Vec<u32> = (0..m.pos.len() as u32).collect();
     fn root(to: &[u32], mut i: u32) -> u32 {
@@ -1267,13 +1409,15 @@ fn drop_noise_edges(m: &Mesh, equal: bool) -> Option<Mesh> {
     let mut out = Mesh::new();
     out.pos = m.pos.clone();
     out.field = m.field.clone();
+    let mut left = 0;
     for (i, t) in m.tris.iter().enumerate() {
         let t = t.map(|v| root(&to, v));
         if t[0] != t[1] && t[1] != t[2] && t[2] != t[0] {
             out.push_tri_from(t, m, i);
+            left += (i < first) as usize;
         }
     }
-    Some(out)
+    Some((out, left))
 }
 
 /// `m` without its needles, or `None` when it has none. A needle is a triangle whose third point
@@ -1348,6 +1492,11 @@ thread_local! {
 thread_local! {
     /// The cut that lost the largest part of its width since the last [`take_narrow_cut`].
     static NARROW_CUT: std::cell::Cell<Option<NarrowCut>> = const { std::cell::Cell::new(None) };
+}
+
+thread_local! {
+    /// The place where the last [`cut`] leaves a face that lies back on the next one.
+    static FOLD: std::cell::Cell<Option<Vec3>> = const { std::cell::Cell::new(None) };
 }
 
 /// A cut that is built narrower than its source says.
@@ -2086,6 +2235,18 @@ fn arc_point(p0: Vec3, p1: Vec3, n0: Vec3, n1: Vec3, t: f64) -> Vec3 {
     // along the edge — comes back as a spiral through the original vertex.
     let slide = dot(sub(p1, p0), ax);
     let q1 = sub(p1, muls(ax, slide));
+    // The lengths of the two tangents, from each end to the corner. A circle has equal ones. Where two
+    // cuts with different angles meet they can differ much, and the mean circle below would leave the
+    // solid. A conic with the same ends and the same tangents stays inside the corner.
+    let (a, b) = (dot(sub(q1, p0), n1) / la, -dot(sub(q1, p0), n0) / la);
+    if a * b > 0.0 && a.abs().max(b.abs()) > UNEVEN * a.abs().min(b.abs()) {
+        let (q, turn) = (sub(q1, p0), libm::atan2(la, dot(n0, n1)));
+        let (s, e) = (libm::sin(0.5 * turn * t), libm::sin(0.5 * turn * (1.0 - t)));
+        let w = [2.0 * s * e * libm::cos(0.5 * turn), s * s]; // at the corner and at `q1`, from `p0`
+        let sum = e * e + w[0] + w[1];
+        let p = add(muls(cross(ax, n0), a * w[0] / sum), muls(q, w[1] / sum));
+        return add(add(p0, p), muls(ax, slide * dot(p, q) / dot(q, q)));
+    }
     let rho = dot(sub(q1, p0), dn) / den;
     // The two tangency constraints `c = p0 − rho·n0` and `c = q1 − rho·n1` are
     // consistent only when both ends sit on a common circle. On a lathed rim
@@ -2328,18 +2489,20 @@ fn emit_blocks(out: &mut Mesh, lp: &[u32], segs: usize, at: impl Fn(usize, f64, 
 /// 3e-4 of `w³`.
 const PULL: f64 = 0.48;
 
+/// The way between two directions, along the great circle.
+fn slerp(a: Vec3, b: Vec3, t: f64) -> Vec3 {
+    let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
+    if angle < 1e-9 {
+        return a;
+    }
+    let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
+    muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
+}
+
 /// The directions of a ball corner. Block `i` goes from the corner point `i` of the ring to the
 /// middle of the arc after it (`u = 1`), of the arc before it (`v = 1`), and to `apex`.
 fn ball_patch(dirs: &[Vec3], apex: Vec3, segs: usize) -> impl Fn(usize, f64, f64) -> Vec3 {
     let n = dirs.len() / segs;
-    let slerp = |a: Vec3, b: Vec3, t: f64| {
-        let angle = libm::acos(dot(a, b).clamp(-1.0, 1.0));
-        if angle < 1e-9 {
-            return a;
-        }
-        let (s0, s1) = (libm::sin((1.0 - t) * angle), libm::sin(t * angle));
-        muls(add(muls(a, s0), muls(b, s1)), 1.0 / libm::sin(angle))
-    };
     let pull = |s: f64| s * (1.0 + PULL * (1.0 - s));
     let tip: Vec<Vec3> = (0..n).map(|i| dirs[i * segs]).collect();
     let mid: Vec<Vec3> = (0..n).map(|i| slerp(tip[i], tip[(i + 1) % n], 0.5)).collect();

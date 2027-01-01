@@ -83,6 +83,21 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 # `sem_parity.rs` filters both sides to the W-codes it has actually ported. New
 # W-slices grow that Rust-side set without regenerating W_EXPECT.
 
+# two instances of one arm, for the names `left.swing`
+_ARMS = (
+    "arm = shape {\n"
+    "  param reach: distance in 0.1..0.3 = 0.2\n"
+    "  param drop: ratio in 0..1 = 0\n"
+    "  part post = cyl(0.03, 0.2) |> move((0, 0, 0.1))\n"
+    "  part beam = box((-0.02, -0.02, 0.2), (0.02, reach, 0.23))\n"
+    "  part tool = box((-0.015, 0.1, 0.12), (0.015, 0.13, 0.2))\n"
+    "  joint swing = hinge beam to: (axis(segment((0, 0, 0.23), (0, 0, 0.2)))) -> a: angle in -90°..90° rest: 0\n"
+    "  joint dip = slide tool on swing to: (segment((0, 0, 0), (0, 0, -0.05))) -> d = drop\n"
+    "}\n"
+    "machine = shape {\n"
+    "  part left = arm() |> move((-0.4, 0, 0))\n"
+    "  part right = arm() |> move((0.4, 0, 0))\n")
+
 # Boundary positives: (slug, source, code). Each must parse under the reference
 # and emit exactly the named SEMANTIC code. The code `CLEAN` is a NEGATIVE: the
 # reference must emit no E-/W- row at all (`sem_parity.rs` asserts the same), so
@@ -644,6 +659,50 @@ BOUNDARY = [
      "  clip out = { animate swing once period: 2 }\n"
      "  clip back = {\n    animate swing over 2.4..0 once period: 1\n    animate a over 0..1 once period: 1\n  }\n}\n",
      "E-ANIM"),
+    ("loadout_outside_the_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 2]\n}\n",
+     "E-ARG"),
+    ("loadout_of_no_option",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [n = 3]\n}\n",
+     "E-ARG"),
+    ("loadout_with_no_value",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q]\n}\n",
+     "E-ARG"),
+    ("loadout_over_a_range",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q over 0..1]\n}\n",
+     "E-ARG"),
+    ("loadout_that_reads_a_param",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0.1 * n]\n}\n",
+     "E-ARG"),
+    ("loadout_of_no_param",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [base = 1]\n}\n",
+     "E-NAME"),
+    ("loadout_param_twice",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0, q = 1]\n}\n",
+     "E-ARG"),
+    ("loadout_of_a_vector",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = (0, 1)]\n}\n",
+     "E-SORT"),
+    ("loadout_with_one_name",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [q = 0]\n  loadout p = [q = 1]\n}\n",
+     "E-NAME"),
+    ("loadout_with_the_name_default",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout default = [q = 0]\n}\n",
+     "E-NAME"),
+    ("loadout_into_an_instance",
+     "s = shape {\n  param q: ratio in 0..1 = 0\n  param n: count in <2, 4> = 2\n  part base = map(count: n) of { i: index -> cube(1 + q) |> move((3 * i, 0, 0)) }\n"
+     "  loadout p = [base.q = 0]\n}\n",
+     "E-NAME"),
     ("rangeset_of_a_coupled_joint",
      "s = shape {\n  param q: ratio in 0..1 = 0\n  part base = cube(1)\n  part arm = cube(0.2) |> move((2, 0, 0))\n"
      "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
@@ -674,6 +733,55 @@ BOUNDARY = [
      "  part tip = cube(0.1) |> move((3, 0, 0))\n  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
      "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b = q\n  rangeset p = [q]\n  rangeset p = [a]\n}\n",
      "E-NAME"),
+    ("sequence_step_with_no_end",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, idle]\n}\n",
+     "E-ANIM"),
+    ("sequence_in_a_sequence",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence r = [q]\n}\n",
+     "E-ANIM"),
+    ("sequence_of_no_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, back]\n}\n",
+     "E-NAME"),
+    ("sequence_with_the_name_of_a_clip",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out]\n  sequence idle = [out]\n}\n",
+     "E-NAME"),
+    ("sequence_that_jumps",
+     "s = shape {\n  part arm = cube(0.2)\n  part tip = cube(0.1) |> move((3, 0, 0))\n"
+     "  joint swing = hinge arm to:(axis((0, 0, 1))) -> a: angle in 0..2 rest: 0\n"
+     "  joint push = slide tip to:(segment((0, 0, 0), (1, 0, 0))) -> b: ratio in 0..1 rest: 0\n"
+     "  clip out = { animate swing once period: 1 }\n  clip idle = { animate push loop period: 1 }\n  sequence q = [out, { animate push once period: 1 }, { animate a once period: 1 }]\n}\n",
+     "W-ANIM-JUMP"),
+    # `left.swing`: a joint of the shape in a part
+    ("member_of_no_part",
+     _ARMS + "  rangeset q = [lft.swing]\n}\n",
+     "E-NAME"),
+    ("member_of_no_joint",
+     _ARMS + "  rangeset q = [left.swng]\n}\n",
+     "E-NAME"),
+    ("member_that_is_a_param",
+     _ARMS + "  animate left.reach once period: 1\n}\n",
+     "E-NAME"),
+    ("member_that_follows",
+     _ARMS + "  animate left.dip once period: 1\n}\n",
+     "E-NAME"),
+    ("member_outside_the_range",
+     _ARMS + "  rangeset q = [left.swing over 0..120°]\n}\n",
+     "E-ARG"),
+    ("member_two_times",
+     _ARMS + "  rangeset q = [left.swing, left.swing = 0]\n}\n",
+     "E-ARG"),
     # a relief whose ultimate host is a Surface-shell PART → E-CAP (`check_relief`
     # `_relief_host_part`, checker.py 4665); a boolean against an open shell is
     # degenerate. (`I-DOUBLE-SIDED` on the flat part is advisory, not an E-/W-.)

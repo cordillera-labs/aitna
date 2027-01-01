@@ -211,7 +211,7 @@ SIGNATURES = {
     "axis": _sig("_", form="ONE line or direction: `axis(segment(a, b))`"),
     "path": _sig("_", form="ONE axis: `path(a)`"),
     # face selectors
-    "planar": _sig("", "normal facing", "on", form="`planar(normal: (0, 0, 1)) on s`"),
+    "planar": _sig("", "normal", "on", form="`planar(normal: (0, 0, 1)) on s`"),
     "cylindrical": _sig("", "axis facing", "on", form="`cylindrical on s`"),
     "conical": _sig("", "axis facing", "on", form="`conical on s`"),
     "spherical": _sig("", "axis facing", "on", form="`spherical on s`"),
@@ -271,7 +271,7 @@ SIGNATURES = {
     "chain": _sig("", "count gap", "of", "of", form="`chain(count: 3) of { … }`", d="gap"),
     "scatter": _sig("", "count density seed scale yaw dist by", "on of", "of",
                     form="`scatter(count: 9) on s of { … }`"),
-    "mirror": _sig("axis?", "normal at by", "of", "of",
+    "mirror": _sig("axis?", "normal at", "of", "of",
                    form="`mirror(axis: x) of { … }`", either="axis|normal", d="at"),
     "connect": _sig("_ _", clauses="with", blocks="with",
                     form="two frame sets: `connect(a, b) with strut(box, 0.1)`"),
@@ -396,6 +396,8 @@ ARG_HINTS = {
     **{("round", k): "it is an exact arc. For flat faces write `bevel(r, segments: n)`"
        for k in ("segments", "cuts")},
     **{(h, k): _SPACING for h in ("ring", "radial") for k in ("gap", "spread")},
+    ("planar", "facing"): "`normal:` says which face: write `planar(normal: (0, 0, 1)) on s`",
+    ("mirror", "by"): "it copies its part one time: write `mirror(axis: x) of { … }`",
     ("material", "breakable"): "a part breaks, and not its material: write `break a with: fracture(count: 8)`",
     ("pattern", "colours"): _COLOURED, ("pattern", "range"): _COLOURED,
     ("pattern", "decode"): _IMAGE_KEY, ("pattern", "filter"): _IMAGE_KEY,
@@ -856,7 +858,7 @@ CODES = {
         I-INERT I-LABEL-NAME I-LET I-MIRROR I-MOUNT I-PIVOT I-PLANAR-CSG I-RATIO I-REVOLVE-BAND I-RIG
         I-SEAT-TANGENT I-TRAVEL I-TRAVEL-SEG I-UNIFORM I-UNUSED-PARAM N-FINISH-OVERRIDE N-MATERIAL-COUNT
         N-RAIL-SURFACE N-SINGLETON-ARRAY S-ANNOTATE S-BEVEL S-CONSTS S-MAGIC S-NAMEDARGS S-NAMING S-SQRT
-        W-ALTERNATE W-ANIM-DEAD W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
+        W-ALTERNATE W-ANIM-DEAD W-ANIM-JUMP W-ANIM-MATERIAL W-ANIM-MULTI W-ANIM-PERIOD W-BEVEL-FLAT W-CONST W-DETACH W-DOF-UNITS
         W-EASE W-EASE-WORD W-FRAMESET-PART W-IGNORE W-NAME-CONST W-PATH-PART W-PHASE-SEAM W-RANGE W-REL-OPAQUE
         W-REL-OVERRIDE W-REL-STAMP W-RESULT-NAME W-REVOLVE-FLAT W-SEAT-TURN W-WHERE-REST""".split(),
     "standard": """
@@ -1287,16 +1289,59 @@ def arg_sort_error(kind, name, param, ann, sort):
 CLIP_SYNTAX = ("a clip is `clip NAME = { … }`, with one `animate` on each line: "
                "`clip wave = { animate swing once period: 2 }`")
 
+SEQUENCE_SYNTAX = ("a sequence is `sequence NAME = [ … ]`, a list of clips that play one after the other. A step is the "
+                   "name of a clip or a block of `animate` lines: `sequence grab = [close, { animate arm once period: 1 }]`")
+
+
+def step_name(k, sequence):
+    """The clip of the lines of step `k` (from 1) of `sequence`, when the step has no name. The name of
+    a clip has no space, so the two are never mixed up."""
+    return f"step {k} of {sequence}"
+
+
+def clip_words(clip):
+    """A clip in a message: "the clip `lift`", or "step 2 of `extend`"."""
+    head, of, sequence = clip.rpartition(" of ")
+    return f"{head}{of}`{sequence}`" if of else f"the clip `{clip}`"
+
+
 # The other words that an author can write for a `rangeset`. `WORD NAME = [` is no statement.
 RANGESET_WORDS = ("poses", "motion", "mode", "moveset")
 RANGESET_SYNTAX = ("`rangeset NAME = [ … ]` lists the joints and params that move together. An entry is `lift`, `lift over 0..1` "
                 "or `lift = 0.5`: `rangeset work = [turn, reach over 0..0.8, lift = 45°]`")
 
-def axis_of_instance(part, axis):
-    """An `animate` or an entry of a `rangeset` that names a joint of the shape in `part`."""
-    return (f"`{part}.{axis}` is a joint of the shape inside `{part}`, and this shape can name its own joints and params "
-            f"only. Let that joint follow a param of its shape, `-> a = bend`. Give the param in the call, "
-            f"`part {part} = arm(bend: q)`, with a param `q` of this shape, and write `q` here")
+
+def is_member(name):
+    """Does the name of an `animate` line or of an entry of a `rangeset` go into an instance, as
+    `left.shoulder` does?"""
+    return "." in name
+
+
+def member_no_part(path, part):
+    """`path` goes into a part that is not there."""
+    return (f"`{path}`: no part has the name `{part}`. Write the name of a part, a dot and a joint of its shape: "
+            f"`left.shoulder`")
+
+
+def member_unknown(path, joints):
+    """No joint of the shape in the part has this name. `joints` are the names that it has."""
+    part, name = path.rsplit(".", 1)
+    has = ". Its joints are " + ", ".join(f"`{j}`" for j in joints) if joints else ""
+    return f"`{path}`: the part `{part}` has no joint `{name}`{has}"
+
+
+def member_param(path):
+    """The name is a param of the shape in the part."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` is a param of the shape in `{part}`, and only a joint of a part can move from here. Give the "
+            f"param in the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def member_follows(path):
+    """The joint follows a formula of its shape."""
+    part, _ = path.rsplit(".", 1)
+    return (f"the joint `{path}` follows a formula of its shape, so no line can move it. Give the param of that "
+            f"formula in the call: `part {part} = …(bend: q)`, with a param `q` of this shape, and write `q` here")
 
 
 # The names in a GLB of the motion outside each clip. A clip of the program has none of them.
@@ -1305,11 +1350,37 @@ CLIP_NAMES = ("loop", "once", "material", "material_once")
 
 def clip_name_error(name):
     return (f"the name `{name}` belongs to the motion outside each clip in the exported file. Give "
-            f"this clip another name")
+            f"it another name")
 
 
 def clip_again(name):
     return f"two clips have the name `{name}`. Put their lines in one block, or rename one of them"
+
+
+def sequence_again(name):
+    return f"a clip or a sequence of this shape has the name `{name}` already. Give this one another name"
+
+
+def sequence_in_sequence(name):
+    return f"`{name}` is a sequence, and a step is a clip. Write the clips of `{name}` in this list"
+
+
+def no_clip(name, clips):
+    """A step names no clip of the shape."""
+    have = f" The clips are {', '.join(f'`{c}`' for c in clips)}" if clips else ""
+    return f"no clip of this shape has the name `{name}`.{have}"
+
+
+def step_without_end(clip):
+    return (f"{clip_words(clip)} repeats, so it has no end and the next step never starts. Write `once` on the line "
+            f"that ends the step")
+
+
+def sequence_jump(sequence, channel, k0, held, k, start):
+    """W-ANIM-JUMP: step `k` starts `channel` at another value than step `k0` left it at."""
+    return (f"in the sequence `{sequence}`, `{channel}` jumps: step {k0} leaves it at {held:g}, and step {k} starts it at "
+            f"{start:g}. A clip starts at the first value of its range, so write `over {held:g}..…` in step {k}. To keep the "
+            f"jump, write `# aitna-ignore: W-ANIM-JUMP` on the line of step {k}")
 
 
 def rangeset_again(name):
@@ -1356,11 +1427,83 @@ def rangeset_sort(name, what, got):
 RANGESET_OVER, RANGESET_VALUE = "`over` needs a range, `lo..hi`", "`=` needs a number"
 
 
+# A `loadout` is a named set of values for the params of a shape.
+LOADOUT_WORDS = ("preset", "variant", "config", "configuration")
+LOADOUT_SYNTAX = ("`loadout NAME = [ … ]` gives params their values. An entry is `param = value`: "
+                  "`loadout scout = [leg_length = 1.4, livery = glacier]`")
+# `default` is each param at its default, and `--loadout all` is each loadout.
+LOADOUT_NAMES = ("default", "all")
+
+
+def loadout_name(name):
+    what = "the model with each param at its default" if name == "default" else "all loadouts together"
+    return f"`{name}` already means {what}. Give this loadout another name"
+
+
+def loadout_again(name):
+    return f"two loadouts have the name `{name}`. Rename one of them"
+
+
+def loadout_unknown(name, params, joint):
+    """`joint`: the name is a joint, or the DOF of one."""
+    if joint:
+        return (f"`{name}` is a joint, and a loadout gives values to params. For the joints and params that move "
+                f"together, write a `rangeset`")
+    has = f". Its params are {', '.join(f'`{p}`' for p in params)}" if params else ""
+    return f"no param of this shape has the name `{name}`{has}"
+
+
+def loadout_member(path):
+    """The name goes into an instance."""
+    part, name = path.rsplit(".", 1)
+    return (f"`{path}` goes into the part `{part}`, and a loadout sets the params of its own shape. Give the param in "
+            f"the call: `part {part} = …({name}: q)`, with a param `q` of this shape, and write `q` here")
+
+
+def loadout_twice(name):
+    return f"this loadout has `{name}` already. One loadout gives a param one value"
+
+
+def loadout_value(name):
+    return (f"`{name}` has no value. An entry of a `loadout` is `{name} = value`. For the joints and params that move "
+            f"together, write a `rangeset`")
+
+
+def loadout_option(name, said, options):
+    return f"`{said}` is no option of `{name}`. Its options are {', '.join(f'`{o}`' for o in options)}"
+
+
+def loadout_constant(name, params):
+    return (f"the value of `{name}` reads {', '.join(f'`{p}`' for p in params)}. A loadout is one fixed model, so write a "
+            f"value that no param changes")
+
+
+def loadout_outside(name, value, lo, hi):
+    return f"`{name}` goes from {lo:g} to {hi:g}, and this loadout gives it {value:g}"
+
+
+def loadout_whole(name, kind, value):
+    return f"`{name}` is a {kind}, so it takes a whole number from 0 up, and not {value:g}"
+
+
 def clip_and_outside(name, clip, other, what):
     """A line of a clip, and a line outside each clip that moves the same thing."""
-    return (f"animate '{name}' in the clip `{clip}` moves {what}, and the line `animate {other}` outside "
+    return (f"animate '{name}' in {clip_words(clip)} moves {what}, and the line `animate {other}` outside "
             f"the clips moves it too. A player runs the lines outside under each clip, so it would get two "
             f"motions. Put that line in each clip that needs it, or remove it")
+
+
+def param_and_joint(name, other, what):
+    """A line on a joint, and a line on a param that its DOF follows, in one clip."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. A joint has one motion: "
+            f"animate the param or the joint, and not both")
+
+
+def once_and_loop(name, other, what):
+    """Two lines outside the clips on the params of one joint. One plays one time and one repeats."""
+    return (f"animate '{name}' moves {what}, and `animate {other}` moves it too. One of the lines plays one time "
+            f"and the other repeats, so the export makes two animations, and a joint can be in one of them. Give "
+            f"both lines one mode, or put them in one `clip NAME = {{ … }}`")
 
 
 def clip_twice(name, a, b):

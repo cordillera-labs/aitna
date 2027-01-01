@@ -941,6 +941,18 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__rangeset_probe.aitna",
         "rangeset_probe",
     ),
+    # The key `loadouts`: a number, an angle, a constant with a name, and two kinds of option.
+    (
+        "aitna/eval/programs/loadout_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__loadout_probe.aitna",
+        "loadout_probe",
+    ),
+    # The key `steps` of a channel: the line that a `sequence` makes for one joint.
+    (
+        "aitna/eval/programs/landing_gear.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__landing_gear.aitna",
+        "landing_gear",
+    ),
     # `length(path)`: each kind of piece, a scaled one, and the edges of a solid.
     (
         "aitna/eval/programs/length_probe.aitna",

@@ -1,0 +1,283 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/landing_gear.aitna",
+  "eval_skips": [],
+  "parts": {
+    "beacon": {
+      "slots": [
+        {
+          "area": 0.00240908485,
+          "area_fraction": 1.0,
+          "name": "rubber",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0549999997,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.00240908485
+    },
+    "flaps": {
+      "slots": [
+        {
+          "area": 0.182799979,
+          "area_fraction": 1.0,
+          "name": "paint",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.860000014,
+              0.879999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.182799979
+    },
+    "gears__0__bay": {
+      "slots": [
+        {
+          "area": 0.143200007,
+          "area_fraction": 1.0,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.620000005,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.699999988,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.143200007
+    },
+    "gears__0__door": {
+      "slots": [
+        {
+          "area": 0.0136720023,
+          "area_fraction": 1.0,
+          "name": "paint.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.860000014,
+              0.879999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0136720023
+    },
+    "gears__0__leg": {
+      "slots": [
+        {
+          "area": 0.0216959945,
+          "area_fraction": 1.0,
+          "name": "steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.620000005,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.699999988,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0216959945
+    },
+    "gears__0__wheel": {
+      "slots": [
+        {
+          "area": 0.0211633913,
+          "area_fraction": 1.0,
+          "name": "rubber.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0549999997,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0211633913
+    },
+    "gears__1__bay": {
+      "slots": [
+        {
+          "area": 0.143200007,
+          "area_fraction": 1.0,
+          "name": "steel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.620000005,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.699999988,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.143200007
+    },
+    "gears__1__door": {
+      "slots": [
+        {
+          "area": 0.0136720023,
+          "area_fraction": 1.0,
+          "name": "paint.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.860000014,
+              0.879999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0136720023
+    },
+    "gears__1__leg": {
+      "slots": [
+        {
+          "area": 0.0216959945,
+          "area_fraction": 1.0,
+          "name": "steel.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.620000005,
+              0.649999976,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.699999988,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0216959945
+    },
+    "gears__1__wheel": {
+      "slots": [
+        {
+          "area": 0.0211633913,
+          "area_fraction": 1.0,
+          "name": "rubber.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0500000007,
+              0.0500000007,
+              0.0549999997,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.800000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0211633913
+    },
+    "wing": {
+      "slots": [
+        {
+          "area": 0.711600018,
+          "area_fraction": 1.0,
+          "name": "paint",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.850000024,
+              0.860000014,
+              0.879999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.711600018
+    }
+  },
+  "shape": "landing_gear"
+}

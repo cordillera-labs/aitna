@@ -99,11 +99,19 @@ crane_arm = shape {
 
 @form
 def clips(r):
-    """Two clips of one mechanism, a line that runs under both, and two sets of its joints."""
+    """Two clips of one mechanism, a line that runs under both, two sets of its
+    joints, and a sequence."""
     fan = r.choice(["joint clp_fan = spin clp_c to:(axis((0, 0, 1)))",
                     "joint clp_fan = spin clp_c to:(axis((0, 0, 1))) -> clp_turn: angle in 0..tau rest: 0\n"
                     f"animate clp_fan loop {_time(r)}"])
-    return [], [
+    # an instance and an array of a shape with a joint, moved from the outside
+    arm = ("clp_arm = shape {\n  part post = cube(0.2)\n  part beam = cube((0.1, 0.5, 0.1)) |> move((0, 0, 0.3))\n"
+           "  joint swing = hinge beam to:(axis(segment((0, 0, 0.3), (0, 0, 0.4)))) -> a: angle in -1..1 rest: 0\n}")
+    far = turn(r, ["clp_one.swing", "clp_row.swing"])
+    return [arm], [
+        "part clp_one = clp_arm() |> move((-4, 0, 0))",
+        "part clp_row = map(count: 2) of { i: index -> clp_arm() |> move((-5, 2 * i, 0)) }",
+        f"clip clp_far = {{ animate {far} once period: 1 }}", f"rangeset clp_arms = [{far} over 0..1]",
         f"part clp_a = {S.solid(r, 1)} |> {_far(r)}", f"part clp_b = {S.prim(r)} |> {_far(r)}",
         f"part clp_c = {S.prim(r)}",
         "joint clp_j = hinge clp_a to:(axis(segment((0, 0, 0), (0, 1, 0)))) -> clp_q: angle in -1..1 rest: 0",
@@ -111,7 +119,11 @@ def clips(r):
         " -> clp_s: ratio in 0..1 rest: 0", fan,
         f"clip clp_open = {{\n  animate clp_j once {_time(r)}\n  animate clp_k pingpong {_time(r)}\n}}",
         f"clip clp_shut = {{ animate clp_j over 1..-1 once {_time(r)} }}",
-        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]"]
+        f"rangeset clp_work = [clp_j{turn(r, ['', ' over 0..1', ' = 0.5'])}, clp_k]", "rangeset clp_park = [clp_k = 0]",
+        "param clp_size: distance in 0.1..0.5 = 0.2", "param clp_sides: count in <3, 4> = 3",
+        "part clp_bar = prism(clp_sides, clp_size, 0.3) |> move((-7, 0, 0))",
+        f"loadout clp_big = [clp_size = {turn(r, ['0.4', '0.1 + 0.3', '0.5'])}]", "loadout clp_square = [clp_sides = 4, clp_size = 0.1]",
+        f"sequence clp_all = [clp_open, clp_shut, {{ animate clp_k over 1..0 once period: {turn(r, [1, 2])} }}]"]
 
 
 @form

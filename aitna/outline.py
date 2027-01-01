@@ -127,8 +127,12 @@ def build_outline(source: str) -> dict:
             elif isinstance(st, A.AnimateStmt):
                 members.append({"kind": "animate", "name": st.name,
                                 "span": _span(st), "meta": st.mode or ""})
+            elif isinstance(st, A.SequenceStmt):
+                members.append({"kind": "sequence", "name": st.name, "span": _span(st), "meta": ""})
             elif isinstance(st, A.RangesetStmt):
                 members.append({"kind": "rangeset", "name": st.name, "span": _span(st), "meta": ""})
+            elif isinstance(st, A.LoadoutStmt):
+                members.append({"kind": "loadout", "name": st.name, "span": _span(st), "meta": ""})
             elif isinstance(st, A.FinishStmt):
                 members.append({"kind": "finish",
                                 "name": _name_of(st.target) or "finish",

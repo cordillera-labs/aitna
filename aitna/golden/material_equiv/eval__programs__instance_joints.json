@@ -1,0 +1,358 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/instance_joints.aitna",
+  "eval_skips": [],
+  "parts": {
+    "cranes__0__foot": {
+      "slots": [
+        {
+          "area": 0.0279999966,
+          "area_fraction": 1.0,
+          "name": "grey.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0279999966
+    },
+    "cranes__0__unit__beam": {
+      "slots": [
+        {
+          "area": 0.0682000249,
+          "area_fraction": 1.0,
+          "name": "orange.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0682000249
+    },
+    "cranes__0__unit__post": {
+      "slots": [
+        {
+          "area": 0.0395437173,
+          "area_fraction": 1.0,
+          "name": "grey.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0395437173
+    },
+    "cranes__0__unit__tool": {
+      "slots": [
+        {
+          "area": 0.011400001,
+          "area_fraction": 1.0,
+          "name": "orange.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.011400001
+    },
+    "cranes__1__foot": {
+      "slots": [
+        {
+          "area": 0.0279999966,
+          "area_fraction": 1.0,
+          "name": "grey.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0279999966
+    },
+    "cranes__1__unit__beam": {
+      "slots": [
+        {
+          "area": 0.0682000249,
+          "area_fraction": 1.0,
+          "name": "orange.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0682000249
+    },
+    "cranes__1__unit__post": {
+      "slots": [
+        {
+          "area": 0.0395437173,
+          "area_fraction": 1.0,
+          "name": "grey.005",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0395437173
+    },
+    "cranes__1__unit__tool": {
+      "slots": [
+        {
+          "area": 0.011400001,
+          "area_fraction": 1.0,
+          "name": "orange.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.011400001
+    },
+    "left__beam": {
+      "slots": [
+        {
+          "area": 0.0681999929,
+          "area_fraction": 1.0,
+          "name": "orange",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0681999929
+    },
+    "left__post": {
+      "slots": [
+        {
+          "area": 0.0395437163,
+          "area_fraction": 1.0,
+          "name": "grey",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0395437163
+    },
+    "left__tool": {
+      "slots": [
+        {
+          "area": 0.0114000016,
+          "area_fraction": 1.0,
+          "name": "orange",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0114000016
+    },
+    "right__beam": {
+      "slots": [
+        {
+          "area": 0.0982080109,
+          "area_fraction": 1.0,
+          "name": "orange.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0982080109
+    },
+    "right__post": {
+      "slots": [
+        {
+          "area": 0.0569429447,
+          "area_fraction": 1.0,
+          "name": "grey.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.370000005,
+              0.400000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0569429447
+    },
+    "right__tool": {
+      "slots": [
+        {
+          "area": 0.0164159992,
+          "area_fraction": 1.0,
+          "name": "orange.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.699999988,
+              0.159999996,
+              0.00999999978,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0164159992
+    }
+  },
+  "shape": "instance_joints"
+}

@@ -32,7 +32,7 @@ shelf_unit = shape {
   param wide: distance in 0.2..0.8 = 0.36
   part left = plank(long: 0.4) |> move((wide / 2, 0, 0.2))
   part right = plank(long: 0.4) |> move((-wide / 2, 0, 0.2))
-  part shelves = linear(count: 3, offset: (0, 0, 0.17), at: (0, 0, 0.03)) of { plank(long: wide - 0.0181) |> roty(90°) }
+  part shelves = linear(count: 3, offset: (0, 0, 0.17), at: (0, 0, 0.03)) of { plank(long: wide - 0.018) |> roty(90°) }
   finish all with: look
 }
 ```

@@ -411,6 +411,8 @@ class ChannelRec:
     ease: Optional[str] = None           # ease LABEL (wire form; callables don't wire)
     # the `clip` that holds the line; the key is absent for a line outside each clip
     clip: Optional[str] = None
+    # the steps of a channel of a `sequence`; the key is absent for each other line
+    steps: List[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -431,6 +433,9 @@ class AssetIR:
     breaks: List[dict] = field(default_factory=list)
     # the `rangeset` of the shape: [{"name", "axes": [{"name", "range": [lo, hi]} | {"name", "at"}]}]
     rangesets: List[dict] = field(default_factory=list)
+    # the `loadout` of the shape: [{"name", "values": {param: value}}], and the values are those that
+    # `--params` takes: a number, a rational text, or the name of an option
+    loadouts: List[dict] = field(default_factory=list)
     skips: List[str] = field(default_factory=list)     # diagnostics: parts skipped non-strict
     # OPT-IN authoring overlay: empty unless the caller asked for it with
     # `compile_ir(..., instance_records=True)`. It never reaches the default
@@ -1578,20 +1583,22 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             drivers.setdefault(d, []).append(j.id)
 
     refused = clips.one_clip_for_each_name(
-        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip]
+        [(st.clip,) for st in sd.body if isinstance(st, A.AnimateStmt) and st.clip and " " not in st.clip]
+        + [(st.name,) for st in sd.body if isinstance(st, A.SequenceStmt)]
         + [a["clip"] for j in graph.assembly_joints for a in j.get("animate", ()) if a.get("clip")]
         + [path for _, path in graph.clip_clocks]) or clips.one_home_for_each_clock(graph.clip_clocks)
     if refused:
         raise E.EvalError(refused)
-    lines = [st for st in sd.body if isinstance(st, A.AnimateStmt)]
     channels = []
-    for st, a in zip(lines, E.shape_animations(sd, program, base_dir, graph.assembly_joints)):
+    for a in E.shape_animations(sd, program, base_dir, graph.assembly_joints):
         dom = a.get("domain")
         channels.append(ChannelRec(
             name=a["name"], mode=a.get("mode", ""),
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
-            period=a.get("period"), ease=E._ease_label(st.ease) or None,
-            clip=st.clip or None,
+            period=a.get("period"), ease=a.get("label"), clip=a["clip"][0] if a.get("clip") else None,
+            steps=[{"start": s["start"], "secs": s["secs"], **({"clip": s["clip"]} if s["clip"] else {}),
+                    "mode": s["mode"], "domain": list(s["domain"]), "period": s["period"], "ease": s["label"]}
+                   for s in a.get("steps", ())],
         ))
 
     part_ids = {flat_name(p.id): p.id for p in parts}
@@ -1612,6 +1619,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         breaks=_breaks([f for f in graph.assembly_finishes if isinstance(f, G.Break)],
                        [p.id for p in parts], owner),
         rangesets=E.shape_rangesets(sd, program, base_dir, graph.assembly_joints),
+        loadouts=E.shape_loadouts(sd, program, base_dir),
         skips=skips,
         instance_records=[_instance_record(r, _src_path) for r in raw_records],
     )
@@ -1822,7 +1830,7 @@ def asset_to_json(ir: AssetIR) -> dict:
         d = {}
         for f in dataclasses.fields(x):
             if (f.name in ("rail_turn", "rail_uneven")
-                    or f.name == "clip" and isinstance(x, ChannelRec)) and not getattr(x, f.name):
+                    or f.name in ("clip", "steps") and isinstance(x, ChannelRec)) and not getattr(x, f.name):
                 continue                # an ADDITIVE key: absent, not null
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
@@ -1859,6 +1867,8 @@ def asset_to_json(ir: AssetIR) -> dict:
         out["breaks"] = [geo_to_json(b) for b in ir.breaks]
     if ir.rangesets:
         out["rangesets"] = ir.rangesets
+    if ir.loadouts:
+        out["loadouts"] = ir.loadouts
     if ir.instance_records:
         out["instance_records"] = [_instance_record_json(r) for r in ir.instance_records]
     return out
@@ -2036,6 +2046,7 @@ def asset_from_json(data: dict) -> AssetIR:
         finishes=[geo_from_json(f) for f in data.get("finishes", [])],
         breaks=[geo_from_json(b) for b in data.get("breaks", [])],
         rangesets=data.get("rangesets", []),
+        loadouts=data.get("loadouts", []),
         skips=list(data.get("skips", [])),
         instance_records=[_instance_record_from_json(r)
                           for r in data.get("instance_records", [])],

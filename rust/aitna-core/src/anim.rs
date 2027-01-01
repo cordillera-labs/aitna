@@ -36,9 +36,12 @@
 //!   be, which is not a value the source program states. One constant, stated
 //!   here, is the single authority (RATIFIED, DECISIONS.md).
 
+mod together;
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::rc::Rc;
 
 use crate::compile::Params;
 use crate::curve::PathRead;
@@ -51,6 +54,7 @@ use crate::mat4::Mat4;
 use crate::part_motion::{self, PartTrack, Snapshot};
 use crate::shape_motion::{self, Pose, Skin, WeightTrack};
 use crate::rigmath::{self, ChannelMeta, Joint, JointKind};
+use together::Mix;
 
 /// Phases sampled per channel in the `aitna anim --json` dump. PRIME on
 /// purpose: a `pingpong` fold is symmetric about the half cycle, and a
@@ -97,6 +101,8 @@ pub struct Channel {
     pub ease: Option<Ease>,
     /// The clip of the program that holds the line.
     pub clip: Option<ClipOf>,
+    /// The steps of a line that a `sequence` makes. Else empty.
+    pub(crate) steps: Rc<[StepLine]>,
     /// It moves the node of a part that no joint moves ([`part_plan`]).
     pub carries: bool,
 }
@@ -472,6 +478,132 @@ pub(crate) struct RawAnim {
     pub(crate) ease: Option<Ease>,
     /// The path of the clip that holds the line: the instances from the root, and its name.
     pub(crate) clip: Option<Vec<String>>,
+    /// The motions of a line that a `sequence` makes ([`lower_sequence`]). Else empty.
+    pub(crate) steps: Rc<[StepLine]>,
+}
+
+/// What one step of a `sequence` gives to one joint or param.
+#[derive(Clone)]
+pub(crate) struct StepLine {
+    /// The second at which the step starts, and its length.
+    pub(crate) start: f64,
+    pub(crate) secs: f64,
+    /// The clip, where the step names one.
+    pub(crate) clip: Option<String>,
+    /// The line with its range, its mode and its period, each one stated.
+    pub(crate) line: RawAnim,
+    /// The `ease:` as it is on the wire.
+    pub(crate) label: Option<String>,
+}
+
+impl StepLine {
+    fn period(&self) -> f64 {
+        self.line.period.unwrap_or(DEFAULT_PERIOD)
+    }
+
+    fn meta(&self) -> ChannelMeta {
+        ChannelMeta { kind: None, domain: self.line.domain, mode: Some(self.line.mode.clone()) }
+    }
+
+    /// The step on the wire. `scale` gives a range in the unit of the channel.
+    pub(crate) fn wire(&self, scale: &dyn Fn((f64, f64)) -> (f64, f64)) -> crate::ir::StepRec {
+        let (lo, hi) = scale(self.line.domain.unwrap_or((0.0, 0.0)));
+        crate::ir::StepRec {
+            start: self.start,
+            secs: self.secs,
+            clip: self.clip.clone(),
+            mode: self.line.mode.clone(),
+            domain: [lo, hi],
+            period: self.period(),
+            ease: self.label.clone().filter(|s| !s.is_empty()),
+        }
+    }
+
+    /// The value at the second `s` of the step. From its end on, the value there: a line that
+    /// repeats and has just run a whole cycle holds the end of that cycle.
+    fn at(&self, s: f64) -> f64 {
+        let ease = self.line.ease.as_ref().map(|e| {
+            let f: &dyn Fn(f64) -> f64 = &**e;
+            f
+        });
+        let meta = self.meta();
+        let phase = s.clamp(0.0, self.secs) / self.period();
+        let whole = (phase - phase.round()).abs() < 1e-9;
+        let phase = if whole { phase.round() } else { phase };
+        if rigmath::restarts(&meta) {
+            if whole && s >= self.secs - 1e-9 {
+                return rigmath::sweep_end(&meta, ease);
+            }
+            crate::branch::note(|| phase.floor());
+        }
+        rigmath::sweep_value(&meta, phase, ease)
+    }
+
+    /// The seconds of the sequence where the line has a corner: its start, its end, where a `once`
+    /// line stops, and where a `pingpong` turns.
+    fn corners(&self) -> impl Iterator<Item = f64> + '_ {
+        let step = match self.line.mode.as_str() {
+            "once" => self.period(),
+            "pingpong" => self.period() / 2.0,
+            _ => f64::INFINITY,
+        };
+        let most = if self.line.mode == "once" { 1 } else { MAX_KEYS };
+        let turns = (1..=most).map(move |k| k as f64 * step).take_while(|s| *s < self.secs - 1e-9);
+        turns.chain([0.0, self.secs]).map(|s| self.start + s)
+    }
+}
+
+/// The value of a sequence at the second `t`: that of the last step that has started, and before
+/// the first one, the value with which it starts (the rule of the starting value).
+fn sequence_at(steps: &[StepLine], t: f64) -> f64 {
+    let k = steps.iter().rposition(|s| s.start <= t + 1e-9).unwrap_or(0);
+    crate::branch::note(|| k as f64);
+    steps[k].at(t - steps[k].start)
+}
+
+/// One step: the name of its clip, and each line with the name that the source gives it.
+type Step = (Option<String>, Vec<(RawAnim, Option<String>)>);
+
+/// The lines of the `sequence` `name`, one for each joint or param that its clips move
+/// (operational semantics §9.3.3). Each is an ordinary `once` line, whose `ease:` runs the steps. So the
+/// export, the review, the tables, an instance and a part that moves read it as any other line.
+///
+/// `lines` are the lines of the clips, with their ranges stated ([`stated`]).
+fn lower_sequence(name: &str, steps: &[Step]) -> Vec<RawAnim> {
+    let mut rows: Vec<(String, Vec<StepLine>)> = Vec::new();
+    let mut start = 0.0;
+    for (clip, lines) in steps {
+        let once = lines.iter().filter(|l| l.0.mode == "once").map(|l| l.0.period.unwrap_or(DEFAULT_PERIOD));
+        let Some(secs) = once.reduce(f64::max) else { continue }; // the checker refuses it
+        for (line, label) in lines {
+            let step = StepLine { start, secs, clip: clip.clone(), line: line.clone(), label: label.clone() };
+            match rows.iter_mut().find(|r| r.0 == line.name) {
+                Some(row) => row.1.push(step),
+                None => rows.push((line.name.clone(), vec![step])),
+            }
+        }
+        start += secs;
+    }
+    let total = start;
+    let row = |(channel, steps): (String, Vec<StepLine>)| {
+        let ends = steps.iter().filter_map(|s| s.line.domain).flat_map(|(a, b)| [a, b]);
+        let (lo, hi) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+        let steps: Rc<[StepLine]> = steps.into();
+        let run = steps.clone();
+        let ease: Ease = Rc::new(move |u| {
+            if hi > lo { (sequence_at(&run, u * total) - lo) / (hi - lo) } else { 0.0 }
+        });
+        RawAnim {
+            name: channel,
+            mode: "once".into(),
+            domain: Some((lo, hi)),
+            period: Some(total),
+            ease: Some(ease),
+            clip: Some(vec![name.to_string()]),
+            steps,
+        }
+    };
+    rows.into_iter().map(row).collect()
 }
 
 /// The joint that `animate name` drives directly, or `None`: a joint comes first, then a
@@ -503,9 +635,36 @@ pub(crate) fn animated_joint(body: &[Stmt], name: &str) -> Option<String> {
     }
 }
 
-/// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
-pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
+/// The joints that the path `left.shoulder` names: the joint `shoulder` of the shape in the part
+/// `left`. Where `left` is an array, it is that joint of each copy, as in `finish left.arm`.
+pub(crate) fn member_joints<'j>(joints: &'j [JointNode], path: &'j str) -> impl Iterator<Item = &'j JointNode> {
+    joints.iter().filter(move |j| {
+        // `bays::0__unit::swing`: the name of a part, and for an array the number of the copy
+        let after = |id: &'j str| id.strip_prefix("::").or_else(|| id.strip_prefix("__"));
+        let mut rest = Some(j.id.as_str());
+        for (k, name) in path.split('.').enumerate() {
+            if k > 0 {
+                rest = rest.and_then(after);
+                while let Some(next) = rest.map(|r| r.trim_start_matches(|c: char| c.is_ascii_digit())) {
+                    match after(next).filter(|_| Some(next) != rest) {
+                        Some(inner) => rest = Some(inner),
+                        None => break,
+                    }
+                }
+            }
+            rest = rest.and_then(|r| r.strip_prefix(name));
+        }
+        rest == Some("")
+    })
+}
+
+/// The declared `animate` lines, evaluated, and then the lines of each `sequence` —
+/// `evaluator.py::shape_animations`. A line of a step with no name is only in its sequence.
+///
+/// `joints` are the built joints of the shape: a line for a joint of an instance takes its range there.
+pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env, joints: &[JointNode]) -> Vec<RawAnim> {
     let mut out = Vec::new();
+    let mut labels = Vec::new();
     for st in body {
         let StmtKind::Animate { name, domain, mode, period, rate, ease, clip } = &st.kind else {
             continue;
@@ -534,9 +693,56 @@ pub(crate) fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
             period: period_v,
             ease: ease_v,
             clip: clip.as_ref().map(|c| vec![c.name.clone()]),
+            steps: Rc::new([]),
         });
+        labels.push(ease.as_ref().and_then(crate::compile::ease_label));
     }
+    let in_clip = |l: &RawAnim, clip: &str| l.clip.as_ref().is_some_and(|c| c[0] == clip);
+    let mut sequences = Vec::new();
+    for st in body {
+        let StmtKind::Sequence { name, steps } = &st.kind else { continue };
+        let steps: Vec<_> = (steps.iter())
+            .map(|s| {
+                let own = out.iter().zip(&labels).filter(|(l, _)| in_clip(l, &s.name));
+                let own: Vec<_> = own.map(|(l, label)| (stated(l.clone(), body, env, joints), label.clone())).collect();
+                ((!s.name.contains(' ')).then(|| s.name.clone()), own)
+            })
+            .collect();
+        sequences.extend(lower_sequence(name, &steps));
+    }
+    out.retain(|l| l.clip.as_ref().is_none_or(|c| !c[0].contains(' ')));
+    out.extend(sequences);
     out
+}
+
+/// `line` with its range and its mode stated: the defaults that a channel takes later
+/// ([`resolve_channels`], [`plays_once`]). The range of a joint is that of its DOF, in its own unit.
+fn stated(mut line: RawAnim, body: &[Stmt], env: &mut Env, joints: &[JointNode]) -> RawAnim {
+    let (kind, own) = match animated_joint(body, &line.name) {
+        None if crate::vocab::is_member(&line.name) => {
+            let own = member_joints(joints, &line.name).next().and_then(|j| Some((j.sweep(None)?, j.dof_scale)));
+            (None, own.map(|((lo, hi), k)| (lo / k, hi / k)))
+        }
+        Some(j) => {
+            let dof = body.iter().find_map(|s| match &s.kind {
+                StmtKind::Joint { name, dof: Some(crate::ast::Dof::Param { domain, .. }), .. } if *name == j => Some(domain),
+                _ => None,
+            });
+            (None, dof.and_then(|d| crate::compile::domain_range(d, env)))
+        }
+        None => param_metas(body, env).remove(&line.name).unwrap_or((None, None)),
+    };
+    let own = line.domain.or(own);
+    if line.mode.is_empty() {
+        let mode = match (kind.as_deref(), own) {
+            (Some("angle"), _) => "loop",
+            (_, Some(_)) => "pingpong",
+            _ => "once",
+        };
+        line.mode = mode.into();
+    }
+    line.domain = own.or(Some((0.0, 2.0 * std::f64::consts::PI)));
+    line
 }
 
 /// A declared param's animation-relevant meta: its `kind` word and its RANGE
@@ -619,7 +825,8 @@ fn assembly_animations(body: &[Stmt], ir: &AssetIR) -> Vec<RawAnim> {
 /// (`clips.py::one_clip_for_each_name`, `one_home_for_each_clock`).
 pub(crate) fn check_clip_paths(body: &[Stmt], joints: &[JointNode], clocks: &[Clock]) -> Result<(), String> {
     let own = body.iter().filter_map(|s| match &s.kind {
-        StmtKind::Animate { clip: Some(c), .. } => Some(vec![c.name.clone()]),
+        StmtKind::Animate { clip: Some(c), .. } if !c.name.contains(' ') => Some(vec![c.name.clone()]),
+        StmtKind::Sequence { name, .. } => Some(vec![name.clone()]),
         _ => None,
     });
     let stamps = joints.iter().flat_map(|j| &j.animate).filter_map(|s| s.0.clip.clone());
@@ -736,23 +943,35 @@ pub(crate) fn clocks_of(
             line: crate::ir::Stamp(std::rc::Rc::new(a)),
         })
     };
-    shape_animations(body, &mut env).into_iter().filter_map(clock).collect()
+    shape_animations(body, &mut env, &[]).into_iter().filter_map(clock).collect()
 }
 
 /// The channels that the copies in `ir` have, for a client that plays the model: the rows of
 /// `channels` and of `params` that the wire has for the outermost shape alone. `None` when no
 /// copy moves by itself.
 pub(crate) fn copy_channels(ir: &AssetIR) -> Option<serde_json::Value> {
-    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>| {
+    let row = |name: &str, a: &RawAnim, domain: Option<(f64, f64)>, joint: Option<&JointNode>| {
         let mut row = serde_json::json!({ "name": name, "mode": a.mode, "domain": domain, "period": a.period });
         if let Some(path) = &a.clip {
             row["clip"] = path.join("__").into();
         }
+        if !a.steps.is_empty() {
+            let scale = |d| joint.and_then(|j| j.sweep(Some(d))).unwrap_or(d);
+            row["steps"] = a.steps.iter().map(|s| serde_json::json!(s.wire(&scale))).collect();
+        }
         row
     };
     let joints = ir.joints.iter().filter(|j| j.id.contains("::"));
-    let joints = joints.flat_map(|j| j.animate.iter().map(|s| row(&j.id, &s.0, j.sweep(s.0.domain))));
-    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain));
+    // the wire has the lines of the outermost shape itself, also one for a joint of an instance
+    let on_wire = |j: &JointNode, a: &RawAnim| {
+        let clip = a.clip.as_ref().map(|p| p.join("__"));
+        ir.channels.iter().any(|c| c.name == j.id && c.clip == clip)
+    };
+    let joints = joints.flat_map(|j| {
+        let own = j.animate.iter().filter(move |s| !on_wire(j, &s.0));
+        own.map(move |s| row(&j.id, &s.0, j.sweep(s.0.domain), Some(j)))
+    });
+    let clocks = ir.clocks.iter().map(|c| row(&c.name, &c.line.0, c.domain, None));
     let channels: Vec<_> = joints.chain(clocks).collect();
     let params: BTreeMap<_, _> = ir.clocks.iter().map(|c| (&c.name, &c.param)).collect();
     (!channels.is_empty()).then(|| serde_json::json!({ "channels": channels, "params": params }))
@@ -779,6 +998,7 @@ fn clock_channels(ir: &AssetIR) -> Vec<Channel> {
             period: line.period,
             ease: line.ease.clone(),
             clip: line.clip.as_ref().map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
+            steps: line.steps.clone(),
             carries: false,
         };
         let paint = (bucket == Bucket::Coupled && k.paints)
@@ -837,7 +1057,9 @@ fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> 
     let rig_names: BTreeSet<&str> = joints.iter().map(|j| j.id.as_str()).collect();
     let params = param_metas(body, env);
     let mats = material_drivers(body);
-    let mut anims = shape_animations(body, env);
+    let mut anims = shape_animations(body, env, joints);
+    // the compile put a line for a joint of an instance on that joint, so it is in `stamps`
+    anims.retain(|a| !crate::vocab::is_member(&a.name));
     for a in &mut anims {
         a.domain = crate::compile::animated_range(body, joints, &a.name, a.domain);
     }
@@ -875,6 +1097,7 @@ fn resolve_channels(body: &[Stmt], env: &mut Env, ir: &AssetIR) -> Vec<Channel> 
             meta,
             period: a.period,
             ease: a.ease,
+            steps: a.steps,
             clip: a.clip.map(|p| ClipOf { name: p.join("__"), t: None, once: false }),
             carries: false,
         };
@@ -928,6 +1151,8 @@ pub struct PhaseArgs<'a> {
     pub program: &'a [Stmt],
     pub base_dir: Option<&'a Path>,
     pub resolver: &'a crate::modules::Resolver,
+    /// The clip that a live view plays ([`in_view`]). `None` is the first one.
+    pub view: Option<&'a str>,
 }
 
 impl<'a> PhaseArgs<'a> {
@@ -987,6 +1212,8 @@ pub struct PhaseMemo {
     trial: Option<(Slim, AssetIR, Vec<Binding>)>,
     /// What the clock of an instance ([`Clock`]) can change other than through a joint.
     clocks: HashMap<String, PartReach>,
+    /// The channels behind each name that is a [`Mix`].
+    mixes: HashMap<String, Vec<(Channel, f64)>>,
     /// The most morph targets that a part gets. 0 leaves the motion of a shape out, and the
     /// client builds the model again for it.
     morphs: usize,
@@ -1056,8 +1283,42 @@ impl PhaseMemo {
     }
 
     fn slim_of(&mut self, a: &PhaseArgs<'_>, channel: &str) -> Option<&Slim> {
-        let slim = self.slim.entry(channel.to_string());
-        slim.or_insert_with(|| crate::dof_reach::joints_only(a.body, a.program, a.base_dir, a.resolver, &[channel])).as_ref()
+        if !self.slim.contains_key(channel) {
+            let names = self.params_of(channel);
+            let slim = crate::dof_reach::joints_only(a.body, a.program, a.base_dir, a.resolver, &names);
+            self.slim.insert(channel.to_string(), slim);
+        }
+        self.slim[channel].as_ref()
+    }
+
+    /// Take the channels of `m` for one more channel.
+    fn add_mix(&mut self, m: &Mix) {
+        self.mixes.entry(m.name.clone()).or_insert_with(|| m.lines.clone());
+    }
+
+    /// The params that `channel` binds: its own, or those of a [`Mix`].
+    fn params_of<'n>(&'n self, channel: &'n str) -> Vec<&'n str> {
+        self.mixes.get(channel).map_or(vec![channel], |m| m.iter().map(|(c, _)| c.name.as_str()).collect())
+    }
+
+    /// One compile for the joint rests at `values` of `channel`.
+    fn compile_rests(
+        &self,
+        a: &PhaseArgs<'_>,
+        channel: &str,
+        values: &[f64],
+    ) -> Result<Vec<HashMap<String, f64>>, String> {
+        let rows: Vec<Vec<crate::exactnum::Num>> = values
+            .iter()
+            .map(|v| match self.mixes.get(channel) {
+                Some(lines) => together::values_at(lines, *v).into_iter().map(Into::into).collect(),
+                None => vec![(*v).into()],
+            })
+            .collect();
+        crate::compile::joint_rests_together(
+            a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver,
+            &self.params_of(channel), &rows,
+        )
     }
 
     /// The second full compile that [`PhaseMemo::slim_step`] compares. `false` where the
@@ -1071,7 +1332,7 @@ impl PhaseMemo {
             return false;
         }
         let v = new[new.len() * 3 / 8];
-        let Ok(mut rests) = compile_rests(a, channel, &[v]) else {
+        let Ok(mut rests) = self.compile_rests(a, channel, &[v]) else {
             return false;
         };
         self.proof.insert(channel.to_string(), (v, rests.remove(0)));
@@ -1095,7 +1356,7 @@ impl PhaseMemo {
         };
         let run = |values: &[f64], lanes: usize| {
             crate::timings::note_reduced();
-            let run = || compile_rests(&a.cut(cut), channel, values);
+            let run = || self.compile_rests(&a.cut(cut), channel, values);
             if signed { crate::branch::record(lanes, run) } else { (run(), Vec::new()) }
         };
         if self.single.contains(channel) {
@@ -1190,9 +1451,8 @@ impl PhaseMemo {
         }
         // A channel that needs a compile for each value is not asked twice.
         let n = if self.alone.contains(channel) { 1 } else { new.len() };
-        let compile = |values: &[f64]| compile_rests(a, channel, values);
         if !signed {
-            let rests = compile(&new[..n])?;
+            let rests = self.compile_rests(a, channel, &new[..n])?;
             if rests.len() < n {
                 self.refused(channel);
             }
@@ -1206,7 +1466,7 @@ impl PhaseMemo {
         // that are not of the DOFs, so its signature must come from a lane too.
         let lanes = if self.alone.contains(channel) { 0 } else { n };
         let values: Vec<f64> = std::iter::once(new[0]).chain(new[..lanes].iter().copied()).collect();
-        let (rests, branches) = crate::branch::record(lanes, || compile(&values));
+        let (rests, branches) = crate::branch::record(lanes, || self.compile_rests(a, channel, &values));
         let mut rests = rests?;
         self.known_at(channel, new[0], &rests[0]);
         if lanes > 0 {
@@ -1235,18 +1495,6 @@ impl PhaseMemo {
     fn branch(&self, channel: &str, value: f64) -> u64 {
         self.branches[&(channel.to_string(), value.to_bits())]
     }
-}
-
-/// One compile of `a` for its joint rests.
-fn compile_rests(
-    a: &PhaseArgs<'_>,
-    channel: &str,
-    values: &[f64],
-) -> Result<Vec<HashMap<String, f64>>, String> {
-    let values: Vec<_> = values.iter().map(|v| crate::exactnum::Num::from(*v)).collect();
-    crate::compile::joint_rests_begin(
-        a.shape, a.body, a.src, a.source, a.params, a.program, a.base_dir, a.resolver, channel, &values,
-    )
 }
 
 /// The joint rests that the tracks ([`channel_tracks_shared`]) and the whole-asset
@@ -1376,7 +1624,7 @@ impl Motion {
     /// `ir` is the compile with `a.params`. `samples` is the size of a track and
     /// `keys` the size of the clip.
     pub fn new(a: &PhaseArgs<'_>, ir: &AssetIR, samples: usize, keys: KeyRate) -> Motion {
-        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
+        let channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir), a.view);
         let clips = clip_sets(&channels);
         let mut todo = Vec::new();
         let mut jumps = Vec::new();
@@ -1415,6 +1663,15 @@ impl Motion {
         }
         let mut memo = PhaseMemo::default();
         memo.learn(a, ir);
+        for s in &clips {
+            let (t, once) = clip_time(&s.channels);
+            let n = ClipSpan::of(&s.channels).keys(keys);
+            for m in together::mixes(&s.channels, t, once) {
+                let line = timeline(n, 1.0, &[]).0.into_iter().chain([Moment::at(1.0)]);
+                todo.push((m.name.clone(), line.map(together::code).collect()));
+                memo.add_mix(&m);
+            }
+        }
         Motion { todo, memo, jumps, channels, samples, keys, parts_done: false, curves: None }
     }
 
@@ -1500,6 +1757,7 @@ impl Motion {
         let mut t = channel_tracks_shared(a, rel_path, self.samples, ir, &mut self.memo)?;
         self.add_jumps(&mut t);
         t.curves = self.curves.clone().filter(|c| !c.joints.is_empty());
+        t.drop_shared();
         Ok(t)
     }
 
@@ -1759,6 +2017,10 @@ fn reach_of(
     }
     part_reach(a.body, a.program, modules.all(), &c.name)
 }
+
+/// `animate j` beside `-> s = amount`, with `amount` animated too.
+const OWN_LINE: &str = "an `animate` line of the joint itself replaces the value that this param gives it. \
+    Animate the param or the joint, and not both";
 
 const TWO_CLIPS: &str = "a channel that repeats moves the same part, and one node plays one clip";
 
@@ -2350,7 +2612,7 @@ pub fn bake(
         env.add_import(alias, m);
     }
     // One record has one line for a joint, so it holds what a view plays.
-    let channels = in_view(resolve_channels(body, &mut env, &ir));
+    let channels = in_view(resolve_channels(body, &mut env, &ir), None);
 
     let mut buckets = Buckets::default();
     for c in &channels {
@@ -2389,8 +2651,9 @@ pub fn bake(
         .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
         .collect();
 
-    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params: &empty, shape, body, src, source, program, base_dir, resolver, view: None };
     let mut memo = PhaseMemo::default();
+    let mixes = together::mixes(&timed, t, false);
     for c in &channels {
         if c.bucket == Bucket::Geom {
             continue; // a geom channel reaches no node and is not sampled
@@ -2404,6 +2667,8 @@ pub fn bake(
             Bucket::JointKeyed => {
                 dof_tracks.insert(c.targets[0].clone(), curve.clone());
             }
+            // the joints of a mix need all its curves, which come after this loop
+            Bucket::Coupled if mixes.iter().any(|m| m.holds(c)) => {}
             Bucket::Coupled => {
                 // Re-assemble at each phase's driver value and read every target
                 // joint's actuated DOF (`render.drive_rig`'s coupled branch).
@@ -2427,6 +2692,19 @@ pub fn bake(
             _ => {}
         }
         channel_curve.insert(c.name.clone(), curve);
+    }
+
+    for m in &mixes {
+        let names: Vec<&str> = m.lines.iter().map(|(c, _)| c.name.as_str()).collect();
+        for (k, rests) in together::rests(&args, &names, &channel_curve)?.iter().enumerate() {
+            for jn in &m.targets {
+                dof_tracks.get_mut(jn).expect("a joint of the rig")[k] = rests.get(jn).copied().unwrap_or(0.0);
+            }
+        }
+    }
+    // a line on the joint itself replaces what a param gives it
+    for c in channels.iter().filter(|c| c.bucket == Bucket::JointKeyed) {
+        dof_tracks.insert(c.targets[0].clone(), channel_curve[&c.name].clone());
     }
 
     // The joints any channel actuates — the ones a glTF animation keyframes.
@@ -2529,6 +2807,28 @@ pub struct PartPoses {
 }
 
 impl ChannelTracks {
+    /// A table holds one channel, with the others at rest. So a joint that two channels drive has
+    /// a true table only where the other one stands still. Where the joint has no function
+    /// ([`Curves`]) either, the client builds the model again for the values of these channels.
+    fn drop_shared(&mut self) {
+        let exact = |j: &String| self.curves.as_ref().is_some_and(|c| c.joints.contains(j));
+        let mut users: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+        for (name, t) in &self.channels {
+            for j in t.joints.keys().filter(|j| !exact(j)) {
+                users.entry(j).or_default().push(name);
+            }
+        }
+        let lost: BTreeSet<String> =
+            users.into_values().filter(|n| n.len() > 1).flatten().cloned().collect();
+        for name in lost {
+            self.channels.remove(&name);
+            self.parts.remove(&name);
+            self.rebuild.push(name);
+        }
+        self.rebuild.sort();
+        self.rebuild.dedup();
+    }
+
     /// The envelope of the service, with `clip`, `parts` and `rebuild`.
     pub fn browser_json(&self) -> Result<serde_json::Value, serde_json::Error> {
         let mut v = serde_json::to_value(self)?;
@@ -2597,7 +2897,7 @@ pub fn channel_tracks_of(
     samples: usize,
     ir: &AssetIR,
 ) -> Result<ChannelTracks, String> {
-    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     channel_tracks_shared(&a, rel_path, samples, ir, &mut PhaseMemo::default())
 }
 
@@ -2627,7 +2927,7 @@ pub fn channel_tracks_shared(
     memo.learn(a, ir);
     let rest_map: HashMap<String, f64> =
         ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
-    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir));
+    let mut channels = in_view(resolved_channels(a.body, a.program, a.base_dir, a.resolver, ir), a.view);
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &channels, KeyRate::Preview, m));
     mark_carries(&mut channels, &plan);
     let parts = memo.with_parts(a, ir, |m| part_tables(&channels, &plan, samples, m));
@@ -2931,14 +3231,16 @@ fn sets_of(channels: Vec<&Channel>) -> Vec<ClipSet<'_>> {
     sets
 }
 
-/// The channels of a view that plays one thing: the first clip of the program, with the `loop`
-/// lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
-fn in_view(channels: Vec<Channel>) -> Vec<Channel> {
-    let Some(first) = channels.iter().find_map(|c| c.clip.as_ref()).map(|c| c.name.clone()) else {
+/// The channels of a view that plays one thing: the clip `want`, or the first one of the program, with
+/// the `loop` lines outside the clips. A program with no clip gives all its channels (`clips.py::view`).
+fn in_view(channels: Vec<Channel>, want: Option<&str>) -> Vec<Channel> {
+    let mut clips = channels.iter().filter_map(|c| c.clip.as_ref()).map(|c| c.name.as_str());
+    let first = clips.clone().next().map(str::to_string);
+    let Some(shown) = want.filter(|w| clips.any(|c| c == *w)).map(str::to_string).or(first) else {
         return channels;
     };
     let shown = |c: &Channel| match &c.clip {
-        Some(clip) => clip.name == first,
+        Some(clip) => clip.name == shown,
         None => !plays_once(c),
     };
     channels.into_iter().filter(shown).collect()
@@ -2980,6 +3282,14 @@ pub(crate) struct Show<'c> {
     /// It plays one time, so its end is a pose too.
     pub(crate) ends: bool,
     pub(crate) lines: Vec<Line<'c>>,
+}
+
+impl Show<'_> {
+    /// The steps that move something: 1 for a clip.
+    pub(crate) fn steps(&self) -> usize {
+        let starts = self.lines.iter().flat_map(|l| l.channel.steps.iter()).map(|s| s.start.to_bits());
+        starts.collect::<BTreeSet<u64>>().len().max(1)
+    }
 }
 
 /// The shows of an asset: each clip, one after the other, with the `loop` lines outside the
@@ -3115,6 +3425,32 @@ impl GltfClip {
     pub fn animates(&self) -> bool {
         !self.tracks.is_empty() || !self.parts.is_empty() || !self.shapes.is_empty()
     }
+
+    /// The joints and the parts whose last pose is not their first one: a player that repeats the
+    /// clip shows a jump there. The poses count, and not the values of the channels.
+    pub fn open_ends(&self) -> Vec<&str> {
+        fn apart<const N: usize>(a: &[f64; N], b: &[f64; N]) -> bool {
+            a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6 * x.abs().max(y.abs()).max(1.0))
+        }
+        // `q` and `-q` are one turn
+        let turned = |a: &rigmath::Quat, b: &rigmath::Quat| apart(a, b) && apart(a, &b.map(|x| -x));
+        fn ends<T>(v: &[T]) -> Option<(&T, &T)> {
+            v.first().zip(v.last())
+        }
+        let joints = self.tracks.iter().filter(|t| {
+            t.translation.as_deref().and_then(ends).is_some_and(|(a, b)| apart(a, b))
+                || t.rotation.as_deref().and_then(ends).is_some_and(|(a, b)| turned(a, b))
+        });
+        let parts = (self.parts.iter())
+            .filter(|p| ends(&p.poses).is_some_and(|(a, b)| apart(&a.t, &b.t) || turned(&a.q, &b.q) || apart(&a.s, &b.s)));
+        let shapes = self.shapes.iter().filter(|s| {
+            ends(&s.weights).is_some_and(|(a, b)| a.iter().zip(b).any(|(x, y)| (x - y).abs() > 1e-6))
+        });
+        let mut out: Vec<&str> = joints.map(|t| t.joint.as_str()).collect();
+        out.extend(parts.map(|p| p.part.as_str()));
+        out.extend(shapes.map(|s| s.morph.part.as_str()));
+        out
+    }
 }
 
 /// The node-LOCAL translation + rotation of `j` at DOF `dof`, INCLUDING the
@@ -3214,7 +3550,7 @@ pub fn bake_clip(
     ir: &AssetIR,
     keys: KeyRate,
 ) -> Result<GltfClip, String> {
-    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let a = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     bake_clip_shared(&a, ir, keys, &mut PhaseMemo::default())
 }
 
@@ -3301,12 +3637,26 @@ pub fn bake_clips_shared(
             part: p.part,
             why: TWO_CLIPS.into(),
         }));
+        let (lost, own): (Vec<_>, Vec<_>) =
+            clip.tracks.drain(..).partition(|t| joints.contains(&t.joint));
+        clip.tracks = own;
+        both.extend(lost.into_iter().map(|t| LostMotion {
+            channel: clip.name.clone(),
+            part: moved_by(ir, &t.joint),
+            why: TWO_CLIPS.into(),
+        }));
     }
     clips[0].lost.extend(both);
     clips[0].advisories.extend(empty);
     let how = if named { Together::With(under) } else { Together::All };
     fit_shapes(a, &ctx, &mut clips, how, memo);
     Ok(clips)
+}
+
+/// The part that a joint moves, for a message.
+fn moved_by(ir: &AssetIR, joint: &str) -> String {
+    let part = ir.joints.iter().find(|j| j.id == joint).and_then(|j| j.part.as_deref());
+    part.unwrap_or(joint).replace("::", "__")
 }
 
 /// Which clips of a file a player runs at the same time.
@@ -3535,12 +3885,14 @@ pub fn bake_named_clips(
 ) -> Result<(Vec<GltfClip>, Vec<String>), String> {
     let _t = crate::timings::span(crate::timings::Stage::Animate);
     // Every clip of one bake shares the rests.
-    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver };
+    let args = PhaseArgs { params, shape, body, src, source, program, base_dir, resolver, view: None };
     let mut memo = PhaseMemo::for_file(morphs);
     memo.learn(&args, ir);
     let mut ctx = part_ctx(&args, ir, keys, &mut memo);
-    // One list of clips is in force, and `--clip` makes this one. So a joint has one line.
-    let lines = std::mem::take(&mut ctx.channels);
+    // One list of clips is in force, and `--clip` makes this one. So a joint has one line. A
+    // sequence is made of the lines of clips, and it is none of them.
+    let mut lines = std::mem::take(&mut ctx.channels);
+    lines.retain(|c| c.steps.is_empty());
     ctx.channels = lines.iter().map(|c| Channel { clip: None, ..c.clone() }).collect();
     let mut frames = ctx.frames.clone();
     let rig_channels: BTreeSet<String> = ctx
@@ -3694,7 +4046,7 @@ fn part_ctx<'i>(
 ) -> ClipCtx<'i> {
     let mut ctx = clip_ctx(a.body, a.program, a.base_dir, a.resolver, ir);
     if keys == KeyRate::Preview {
-        ctx.channels = in_view(ctx.channels); // the live view plays no other clip
+        ctx.channels = in_view(ctx.channels, a.view); // the live view plays no other clip
     }
     let plan = memo.with_parts(a, ir, |m| part_plan(a, &ctx.channels, keys, m));
     mark_carries(&mut ctx.channels, &plan);
@@ -3885,6 +4237,49 @@ struct Jumps {
     turn: f64,
 }
 
+/// What [`find_jumps`] looks at: a channel, or a [`Mix`] of them.
+struct Voice<'a> {
+    name: &'a str,
+    /// The value at a moment, and the signature of the `ease:` behind it.
+    at: Box<dyn Fn(Moment) -> (f64, u64) + 'a>,
+    /// Where it jumps back to its start.
+    restarts: Vec<f64>,
+    targets: &'a [String],
+    /// The DOFs are functions of the value. Else the value IS the DOF.
+    coupled: bool,
+    /// A part follows the value.
+    carries: bool,
+}
+
+impl<'a> Voice<'a> {
+    fn of(c: &'a Channel, cycles: f64) -> Voice<'a> {
+        Voice {
+            name: &c.name,
+            at: Box::new(move |m| channel_at(c, cycles, m)),
+            restarts: together::restarts_of(c, cycles),
+            targets: &c.targets,
+            coupled: c.bucket == Bucket::Coupled,
+            carries: c.carries,
+        }
+    }
+
+    /// `c` in a mix: the mix looks at the joints.
+    fn beside(c: &'a Channel, cycles: f64) -> Voice<'a> {
+        Voice { targets: &[], coupled: false, ..Voice::of(c, cycles) }
+    }
+
+    fn mix(m: &'a Mix) -> Voice<'a> {
+        Voice {
+            name: &m.name,
+            at: Box::new(|at| m.at(at)),
+            restarts: m.restarts(),
+            targets: &m.targets,
+            coupled: true,
+            carries: false,
+        }
+    }
+}
+
 /// The moments of a clip of `n` keys where a joint of `c` JUMPS.
 ///
 /// A jump can be in three places only. A `loop` starts its next cycle at `j / cycles`.
@@ -3893,42 +4288,39 @@ struct Jumps {
 /// stretch between them until its ends are neighbouring f64 numbers. A continuous
 /// motion has one pose there, whatever its speed, so it is never taken for a jump.
 fn find_jumps(
-    c: &Channel,
-    cycles: f64,
+    c: &Voice<'_>,
     n: usize,
     poses: &Poses<'_>,
     args: &PhaseArgs<'_>,
     memo: &mut PhaseMemo,
 ) -> Result<Jumps, String> {
-    let coupled = c.bucket == Bucket::Coupled;
+    let coupled = c.coupled;
     type Seen = (Moment, f64, [u64; 2]);
     let look = |ms: &[Moment], memo: &mut PhaseMemo| -> Result<Vec<Seen>, String> {
-        let at: Vec<(f64, u64)> = ms.iter().map(|m| channel_at(c, cycles, *m)).collect();
+        let at: Vec<(f64, u64)> = ms.iter().map(|m| (c.at)(*m)).collect();
         if coupled {
-            memo.fill_signed(args, &c.name, &at.iter().map(|a| a.0).collect::<Vec<_>>())?;
+            memo.fill_signed(args, c.name, &at.iter().map(|a| a.0).collect::<Vec<_>>())?;
         }
         Ok(ms
             .iter()
             .zip(at)
-            .map(|(m, (v, e))| (*m, v, [e, if coupled { memo.branch(&c.name, v) } else { 0 }]))
+            .map(|(m, (v, e))| (*m, v, [e, if coupled { memo.branch(c.name, v) } else { 0 }]))
             .collect())
     };
     let mut line: Vec<Moment> = (0..n).map(|i| Moment::at(i as f64 / n as f64)).collect();
     line.push(Moment::end(1.0));
-    if rigmath::restarts(&c.meta) {
-        for u in (1..cycles.ceil() as i64).map(|j| j as f64 / cycles) {
-            line.retain(|m| (m.u - u).abs() > 1e-12);
-            let i = line.partition_point(|m| m.u < u);
-            line.splice(i..i, [Moment::end(u), Moment::at(u)]);
-        }
+    for &u in &c.restarts {
+        line.retain(|m| (m.u - u).abs() > 1e-12);
+        let i = line.partition_point(|m| m.u < u);
+        line.splice(i..i, [Moment::end(u), Moment::at(u)]);
     }
     let seen = look(&line, memo)?;
     // the DOFs of each joint at two moments
     let dofs = |a: f64, b: f64, memo: &PhaseMemo| -> Vec<(&str, f64, f64)> {
         if !coupled {
-            return vec![(c.targets.first().unwrap_or(&c.name), a, b)];
+            return c.targets.iter().map(|j| (j.as_str(), a, b)).collect();
         }
-        let (ra, rb) = (memo.rests(&c.name, a), memo.rests(&c.name, b));
+        let (ra, rb) = (memo.rests(c.name, a), memo.rests(c.name, b));
         c.targets.iter().filter_map(|j| Some((j.as_str(), *ra.get(j)?, *rb.get(j)?))).collect()
     };
     let jumps = |a: &Seen, b: &Seen, memo: &PhaseMemo| {
@@ -3952,7 +4344,7 @@ fn find_jumps(
     }
     while !open.is_empty() {
         // Many cuts in one round: a compile can cost more than all its lanes.
-        let cuts = if memo.one_by_one(&c.name) { 1 } else { (1024 / open.len()).clamp(1, 63) };
+        let cuts = if memo.one_by_one(c.name) { 1 } else { (1024 / open.len()).clamp(1, 63) };
         let inside = |a: f64, b: f64| -> Vec<Moment> {
             let mut us: Vec<f64> =
                 (1..=cuts).map(|i| a + (b - a) * (i as f64 / (cuts + 1) as f64)).collect();
@@ -4013,6 +4405,9 @@ fn corners(timed: &[&Channel]) -> Vec<f64> {
         return Vec::new();
     };
     let of = |c: &&Channel| -> Vec<f64> {
+        if !c.steps.is_empty() {
+            return c.steps.iter().flat_map(StepLine::corners).map(|s| s / t).filter(|u| 1e-9 < *u && *u < 1.0 - 1e-9).collect();
+        }
         let p = c.period.unwrap_or(DEFAULT_PERIOD);
         let (step, most) = match plays_once(c) {
             true => (p, 1),
@@ -4146,6 +4541,8 @@ fn bake_from_ctx(
     let mut jumps: Vec<(Moment, Moment)>;
     let mut quick = false;
     let corners = corners(&timed);
+    let mixes = together::mixes(&timed, t, once);
+    mixes.iter().for_each(|m| memo.add_mix(m));
     let over = matches!(keys, KeyRate::PerSecond(_)) && turns_over_limit(&timed, t, once);
     loop {
         // the two sides of a corner are one key
@@ -4154,8 +4551,12 @@ fn bake_from_ctx(
             break;
         }
         let mut turn: f64 = 0.0;
-        for c in &timed {
-            let seen = find_jumps(c, clip_cycles(c, t, once), n, &poses, args, memo)?;
+        let voices = timed.iter().map(|c| {
+            let of = if mixes.iter().any(|m| m.holds(c)) { Voice::beside } else { Voice::of };
+            of(c, clip_cycles(c, t, once))
+        });
+        for v in voices.chain(mixes.iter().map(Voice::mix)) {
+            let seen = find_jumps(&v, n, &poses, args, memo)?;
             turn = turn.max(seen.turn);
             for j in seen.at {
                 if !jumps.contains(&j) {
@@ -4251,59 +4652,50 @@ fn bake_from_ctx(
         .collect();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
-    for c in channels {
-        if c.bucket == Bucket::Geom || !is_member(c) {
-            continue;
-        }
-        let cyc = clip_cycles(c, t, once);
-        let mut curve: Vec<f64> = line.iter().map(|m| channel_at(c, cyc, *m).0).collect();
-        // Where the end of the loop is the pose of its start (a full turn), the closing
-        // key IS the start.
-        let start = channel_at(c, cyc, Moment::at(1.0)).0;
-        let end = curve[samples - 1];
-        let same = match c.bucket {
-            Bucket::JointKeyed => !poses.differ(&c.targets[0], start, end),
-            Bucket::Coupled => {
-                // one compile for the curve and the pose of the start
-                let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
-                memo.fill(args, &c.name, &all)?;
-                let (a, b) = (memo.rests(&c.name, start), memo.rests(&c.name, end));
-                c.targets.iter().all(|j| match (a.get(j.as_str()), b.get(j.as_str())) {
-                    (Some(a), Some(b)) => !poses.differ(j, *a, *b),
-                    _ => true,
-                })
-            }
+    // Each voice with its curve, and its value where the loop starts again. Where the end of the
+    // loop is the pose of its start (a full turn), the closing key IS the start.
+    let voices = channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled) && is_member(c))
+        .filter(|c| !mixes.iter().any(|m| m.holds(c)))
+        .map(|c| Voice::of(c, clip_cycles(c, t, once)));
+    // A line on the joint itself comes last: it replaces what a param gives the joint.
+    let (own, driven): (Vec<_>, Vec<_>) =
+        voices.chain(mixes.iter().map(Voice::mix)).partition(|v| !v.coupled);
+    for v in &driven {
+        let mut curve: Vec<f64> = line.iter().map(|m| (v.at)(*m).0).collect();
+        let (start, end) = ((v.at)(Moment::at(1.0)).0, curve[samples - 1]);
+        // one compile for the curve and the pose of the start
+        let all: Vec<f64> = curve.iter().copied().chain([start]).collect();
+        memo.fill(args, v.name, &all)?;
+        let (a, b) = (memo.rests(v.name, start), memo.rests(v.name, end));
+        let same = v.targets.iter().all(|j| match (a.get(j), b.get(j)) {
+            (Some(a), Some(b)) => !poses.differ(j, *a, *b),
             _ => true,
-        };
+        });
         if same {
             curve[samples - 1] = start;
         }
-        match c.bucket {
-            Bucket::JointKeyed => {
-                dof_tracks.insert(c.targets[0].clone(), curve);
-                actuated.insert(c.targets[0].clone());
-            }
-            Bucket::Coupled => {
-                let mut tracks: HashMap<&str, Vec<f64>> =
-                    c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
-                memo.fill(args, &c.name, &curve)?;
-                for s in &curve {
-                    let dv = memo.rests(&c.name, *s);
-                    for jn in &c.targets {
-                        let v = dv
-                            .get(jn.as_str())
-                            .copied()
-                            .unwrap_or_else(|| rest_map.get(jn).copied().unwrap_or(0.0));
-                        tracks.get_mut(jn.as_str()).expect("a target track").push(v);
-                    }
-                }
-                for (jn, tr) in tracks {
-                    dof_tracks.insert(jn.to_string(), tr);
-                    actuated.insert(jn.to_string());
-                }
-            }
-            _ => {}
+        memo.fill(args, v.name, &curve)?;
+        for j in v.targets {
+            let rest = rest_map.get(j).copied().unwrap_or(0.0);
+            let at = |s: &f64| memo.rests(v.name, *s).get(j).copied().unwrap_or(rest);
+            dof_tracks.insert(j.clone(), curve.iter().map(at).collect());
+            actuated.insert(j.clone());
         }
+    }
+    for v in &own {
+        let mut curve: Vec<f64> = line.iter().map(|m| (v.at)(*m).0).collect();
+        let start = (v.at)(Moment::at(1.0)).0;
+        let joint = &v.targets[0];
+        if !poses.differ(joint, start, curve[samples - 1]) {
+            curve[samples - 1] = start;
+        }
+        dof_tracks.insert(joint.clone(), curve);
+        for c in timed.iter().filter(|c| c.bucket == Bucket::Coupled && c.targets.contains(joint)) {
+            lost.push(LostMotion { channel: c.name.clone(), part: moved_by(ir, joint), why: OWN_LINE.into() });
+        }
+        actuated.insert(joint.clone());
     }
     let by = &poses.by;
     let mut tracks = Vec::new();
@@ -4590,6 +4982,7 @@ mod tests {
             period: None,
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         };
         let c = sample_channel(&ch, 1, N_PHASES);
@@ -4635,6 +5028,7 @@ mod tests {
             period: Some(3.0),
             ease: None,
             clip: None,
+            steps: Rc::new([]),
             carries: false,
         }
     }
@@ -4672,7 +5066,7 @@ mod tests {
             })
             .expect("a shape");
         let mut env = Env::from_body(&body);
-        let anims = shape_animations(&body, &mut env);
+        let anims = shape_animations(&body, &mut env, &[]);
         let ease = |n: &str| {
             anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
         };
@@ -4730,7 +5124,7 @@ mod tests {
             })
             .expect("a shape");
         let mut env = Env::from_body(&body);
-        let anims = shape_animations(&body, &mut env);
+        let anims = shape_animations(&body, &mut env, &[]);
         let ease = |n: &str| {
             anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
         };

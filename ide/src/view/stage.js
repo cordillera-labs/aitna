@@ -19,7 +19,7 @@ import { dofsAt, ownersOf, poseAt, rigOf } from "../../shared/clip.js";
 import { jointLocal, matmul, partWorlds, sweepValue, translate } from "../../shared/pose.mjs";
 import { Explosion } from "../../shared/explosion.js";
 import { Pace } from "../../shared/pace.js";
-import { shownAnimations } from "../../shared/clips.js";
+import { animationNames, clipNames, shownAnimations } from "../../shared/clips.js";
 import { release, studio } from "../../shared/studio.js";
 import { DirectScene } from "../../shared/three-target.js";
 import { Orbit } from "./orbit.js";
@@ -275,7 +275,7 @@ export class View {
     if (turn !== this.turn) { this.parts.abandon(built); return null; }
     this.drop(built);
     const meshes = [...built.partMeshes].map(([name, list]) => ({ name, list, rest: list.map((m) => m.matrix.clone()) }));
-    const model = { root, mixer: null, meshes, joints: asset.joints, owner: ownersOf(asset), extras: {} };
+    const model = { root, mixer: null, meshes, joints: asset.joints, owner: ownersOf(asset), extras: {}, names: asset.clips ?? clipNames(asset.channels) };
     this.motionOf(model, asset, tracks);
     return model;
   }
@@ -287,7 +287,7 @@ export class View {
     root.rotation.x = Math.PI / 2;            // the file is Y-up, Aitna is Z-up
     root.add(gltf.scene);
     root.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
-    const clips = shownAnimations(gltf.animations);
+    const clips = shownAnimations(gltf.animations, this.clip);
     let mixer = null;
     if (clips.length) {
       mixer = new THREE.AnimationMixer(gltf.scene);
@@ -303,7 +303,23 @@ export class View {
           scale: o.scale.clone() });
       }
     });
-    return { root, mixer, clip: clips[0] || null, clips, joints, moving, extras: gltf.scene.userData || {} };
+    return { root, mixer, clip: clips[0] || null, clips, animations: gltf.animations, joints, moving, extras: gltf.scene.userData || {} };
+  }
+
+  /** The names of the clips of the model on screen. */
+  get clips() { return this.model?.names ?? (this.model?.animations ? animationNames(this.model.animations) : []); }
+
+  /** Play the clip `name` from its start. False when the model on screen needs a build for it. */
+  play(name) {
+    this.clip = name;
+    const { model } = this;
+    if (!model?.mixer) return false;
+    model.mixer.stopAllAction();
+    model.clips = shownAnimations(model.animations, name);
+    model.clip = model.clips[0];
+    for (const clip of model.clips) { runOn(clip); model.mixer.clipAction(clip).play(); }
+    this.seek(0);
+    return true;
   }
 
   relight() { if (this.model) { this.shade(); this.scene.environment = gl().environment; this.redraw(); } }
