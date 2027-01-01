@@ -38,7 +38,7 @@ instrument_console = shape {
   # (0, -sin(tilt_angle), cos(tilt_angle)) — facing up and toward the operator.
   let panel_face: Surface = quad(panel_w, panel_h)
   # Panel slab: under the face, so that the keys stand on it. Then tilted.
-  part panel_body = panel_face |> thicken(panel_thick) |> move((0, 0, -panel_thick)) |> rotx(-tilt_angle) |> move((0, -panel_setback, panel_rise))
+  part panel_body = panel_face |> thicken(panel_thick) |> move((0, 0, -panel_thick)) |> rotx(-tilt_angle, about: origin) |> move((0, -panel_setback, panel_rise))
   # ── grid of identical square keys on the panel ────────────────────────────
   # Keys are cubes sitting flush on panel_face (base at z=0 faces outward).
   # grid … on panel_face seats them in the panel's local frame (+Z = panel normal).
