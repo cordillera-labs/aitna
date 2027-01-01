@@ -25,7 +25,7 @@ Contributions are licensed under the project's dual `MIT OR Apache-2.0` terms
 |---|---|---|
 | a model in `aitna/gallery/` or `aitna/environments/` | `python3 tools/ci/models.py aitna/gallery/NAME.aitna`, with a release CLI, and `cargo test --release -p aitna-cli --test models NAME::` in `rust/`. No golden, no bake, no gate. | `models.yml` |
 | the compiler: `rust/`, `aitna/*.py`, `aitna/bpy/`, `aitna/eval/programs/`, the spec | the Python gate, the Rust tests, and the gates of the fixed set below | `gates.yml`, `release-cli-deb.yml`, `blender.yml` |
-| nothing: each day, on `main` | every program and model in every gate | `conformance-daily.yml` |
+| nothing: each day, on `main` | every program and model in every gate, and all Blender suites | `conformance-daily.yml` |
 
 `grammar_freeze/corpus.py` holds the rule for which program runs where (DECISIONS, "Conformance tests the kernels and not
 the models"). A new test program is in the fixed set at once. Put it into `grammar_freeze/daily_only.txt` when it is long and
@@ -126,8 +126,8 @@ The command it installs runs background scripts only, and it renders with no
 GPU (RESEARCH, "Blender runs in a container that cannot download Blender").
 
 CI runs `test_rig_parity`, `test_mechanisms` and `test_render_parity` in Blender on a pull request
-(`.github/workflows/blender.yml`). `test_geo` is red on `main` for a known cause, so only a
-manual run of that workflow includes it. Run it on your machine when you change geometry.
+(`.github/workflows/blender.yml`). `test_geo` runs in the daily run
+and in a manual run of that workflow. Run it on your machine when you change geometry.
 
 The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
 goldens. The gate itself needs NO Blender — only the bake does, which is why the
