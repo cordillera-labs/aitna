@@ -86,11 +86,11 @@ async function pulled() {
     root.add(node);
     return { scene: root };
   };
-  const answers = [];
+  const answers = [], reads = [];
   const pieces = new Explosion({ scene: new THREE.Scene(), bar: { replaceChildren() {} }, cancel() {},
     restOf: () => null, lend: (name, m) => model.scene.lend(name, m),
-    request: () => new Promise((resolve) => answers.push(resolve)) });
-  return { ...model, pieces, answers };
+    request: (sent) => new Promise((resolve) => { answers.push(resolve); reads.push(sent); }) });
+  return { ...model, pieces, answers, reads };
 }
 const PAINTED = ["paint", "stencil"];
 const settled = () => new Promise((r) => setTimeout(r));
@@ -143,4 +143,17 @@ test("a material that cannot take its numbers breaks the pieces again", async ()
   assert.equal(pieces.ready, false);
   assert.deepEqual(rgbOf(file.paint), GREEN, "all of the materials change, or none");
   assert.equal(answers.length, 2);
+});
+
+test("a request that reads a newer program makes the pieces of that program, one time", async () => {
+  const { pieces, answers, reads } = await pulled();
+  pieces.program([["box"]], "first");
+  pieces.value = 0.5;
+  pieces.idle();
+  pieces.program([["box"]], "second");           // the compiler still loads
+  reads[0]();
+  answers[0](loaded());
+  await settled();
+  assert.ok(pieces.ready);
+  assert.equal(answers.length, 1);
 });
