@@ -2978,7 +2978,7 @@ fn hull(items: &[Geo], mat: &Mat4) -> Result<Option<Mesh>, String> {
     let (dim, size, n) = hull::span(pts);
     let mut m = Mesh::new();
     match dim {
-        0 | 1 => return Err(hull::NO_AREA.into()),
+        0 | 1 => return Err(crate::hull_points::NO_AREA.into()),
         2 => {
             let n = hull::front(n, mat);
             let ring: Vec<u32> = hull::outline(pts, n, size).into_iter().map(|p| m.vert(p)).collect();

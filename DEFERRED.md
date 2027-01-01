@@ -1366,3 +1366,11 @@ last green run. Both were measured first, on the last 20 pull requests with more
   pushes were cancelled before a job was green, and most later pushes bring a new `main`.
 
 A store also needs a proof that its hash names all inputs, because an old answer hides a fault. One minute does not pay for that.
+
+## A voice interface to the agent of the editor (2027-01-01)
+
+A person on a phone could speak to the agent instead of writing. It is wanted and it is not built now. The chat is
+the first tab of the drawer, so a button to speak has its place beside `#chat-input`.
+
+Trigger: the chat on a phone is in use, and a speech service or the speech recognition of the browser is chosen.
+Open: what hears the speech, who pays for it, and how the agent answers while the person looks at the model.

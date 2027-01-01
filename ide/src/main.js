@@ -25,7 +25,6 @@ import { defaultKeymap, history as undoList, historyKeymap, isolateHistory } fro
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
-import { oneDark } from "@codemirror/theme-one-dark";
 import {
   Decoration, EditorView, keymap, lineNumbers, highlightActiveLine,
   highlightActiveLineGutter,
@@ -93,6 +92,9 @@ import { takeOAuthReturn } from "./agent/openrouter.js";
 import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 import { scrubbed } from "./number-scrub.js";
 import { coreOptions, readOptions, textureControls } from "./texture-options.js";
+import { codeTheme } from "./code-theme.js";
+import { DRAWER, dragDrawer } from "./phone/drawer.js";
+import { drawPart, lengthText, nameOf } from "./phone/part-view.js";
 import { DirectScene } from "../shared/three-target.js";
 import { VIEWPORT_RENDERER_KEY, initialViewportRenderer, isViewportRenderer }
   from "./renderer-setting.js";
@@ -409,7 +411,7 @@ const editorExtensions = [
   lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
   undoList(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
   syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-  aitnaLanguage, oneDark,
+  aitnaLanguage, codeTheme,
   targetHighlightField, targetHighlightTheme,
   keymap.of([
     { key: "Mod-s", run: () => (exportSource(), true) },
@@ -1881,10 +1883,12 @@ function renderCaptureFrame(phaseOverride, view = captureView()) {
   const selWas = selBoxHelper.visible;
   gizmoHelper.visible = false;
   selBoxHelper.visible = false;
+  focusRoot.visible = false;
   glow.clear();                      // the glow is a sign for the editor, and not a part of the model
   view.renderer.render(view.scene, view.camera);
   gizmoHelper.visible = gizmoWas;
   selBoxHelper.visible = selWas;
+  focusRoot.visible = true;
 }
 
 // The captured image is a DELIVERABLE, so its size must not depend on the
@@ -3157,7 +3161,7 @@ const canvas = $("gl");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true });   // `xray.js` reads the stencil
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0e13);
+scene.background = new THREE.Color(0x0b0e10);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
 camera.position.set(1.2, -1.4, 0.9);
 camera.up.set(0, 0, 1);                       // aitna is Z-up
@@ -3172,7 +3176,7 @@ scene.add(key);
 const rim = new THREE.DirectionalLight(0x66aaff, 0.7);
 rim.position.set(-2, 2, 1);
 scene.add(rim);
-const grid = new THREE.GridHelper(2, 20, 0x2a3a4e, 0x1a2430);
+const grid = new THREE.GridHelper(2, 20, 0x39434a, 0x1d2327);
 grid.rotation.x = Math.PI / 2;                // grid into the XY floor plane
 grid.renderOrder = 1;                         // after the depth of a cut face (`xray.js`)
 scene.add(grid);
@@ -3229,7 +3233,7 @@ scene.add(gizmoHelper);
 
 // selected-part outline: wireframe bbox tracking the posed meshes each frame
 const selBox = new THREE.Box3();
-const selBoxHelper = new THREE.Box3Helper(selBox, 0xffc857);
+const selBoxHelper = new THREE.Box3Helper(selBox, 0xff5a14);
 selBoxHelper.visible = false;
 selBoxHelper.material.depthTest = false;
 selBoxHelper.renderOrder = 999;
@@ -3239,7 +3243,7 @@ scene.add(selBoxHelper);
 // hovering a numeric literal in the editor probes its role in the compile worker and
 // draws a dimension line / offset arrow on the affected part in the scene
 const hoverBox = new THREE.Box3();
-const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0x27c7ff);
+const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0xff5a14);
 hoverBoxHelper.visible = false;
 hoverBoxHelper.material.depthTest = false;
 hoverBoxHelper.renderOrder = 998;
@@ -3249,7 +3253,7 @@ const AXIS_COLORS = [0xff5d6c, 0x3ddc84, 0x4aa3ff];
 const dimLine = new THREE.LineSegments(
   new THREE.BufferGeometry().setAttribute("position",
     new THREE.BufferAttribute(new Float32Array(6 * 3), 3)),
-  new THREE.LineBasicMaterial({ color: 0x27c7ff, depthTest: false }),
+  new THREE.LineBasicMaterial({ color: 0xff5a14, depthTest: false }),
 );
 dimLine.renderOrder = 1000;
 dimLine.visible = false;
@@ -3273,7 +3277,7 @@ let hoverFlats = [];        // flat part names the probe anchors to
 
 function setLabel(text, colorHex) {
   labelCtx.clearRect(0, 0, 256, 64);
-  labelCtx.font = "600 30px 'JetBrains Mono', ui-monospace, monospace";
+  labelCtx.font = "600 30px Text, ui-sans-serif, sans-serif";
   labelCtx.textAlign = "center";
   labelCtx.textBaseline = "middle";
   labelCtx.fillStyle = "#" + colorHex.toString(16).padStart(6, "0");
@@ -3304,7 +3308,7 @@ const fmt = (v) => {
 };
 const annotColor = (probe) =>
   probe.component != null && probe.vec_len === 3
-    ? AXIS_COLORS[probe.component] : 0x27c7ff;
+    ? AXIS_COLORS[probe.component] : 0xff5a14;
 
 // per-frame: anchor the annotation to the (possibly animating) part meshes
 const AXES = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0),
@@ -3479,12 +3483,13 @@ function setGizmoMode(mode) {
   }
 }
 
+const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const TOOLS = [
-  ["select", "\u2316", "select", "select \u2014 pick, no gizmo (Q)"],
-  ["translate", "\u2725", "move", "move (W)"],
-  ["rotate", "\u27f2", "rotate", "rotate (E)"],
-  ["scale", "\u2922", "scale", "scale (R)"],
-  ["paint", "\u25a8", "paint", "paint face \u2014 pick a face, author a finish (P)"],
+  ["select", SVG('<path d="M3 2l9.5 5.2-4.2 1.1L6.2 12.5z"/>'), "select", "select \u2014 pick, no gizmo (Q)"],
+  ["translate", SVG('<path d="M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2"/>'), "move", "move (W)"],
+  ["rotate", SVG('<path d="M3.2 5.2a5.6 5.6 0 1 1-.7 4"/><path d="M2.6 1.8v3.7h3.7"/>'), "rotate", "rotate (E)"],
+  ["scale", SVG('<path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5l-5 5M2.5 13.5l5-5"/>'), "scale", "scale (R)"],
+  ["paint", SVG('<path d="M2.5 2.5h9v3.5h-9zM11.5 4.2h2v4H7.5v2M6.5 10.2h2v4h-2z"/>'), "paint", "paint face \u2014 pick a face, author a finish (P)"],
 ];
 const toolBtns = new Map();
 let handlesBtn = null;
@@ -3506,6 +3511,7 @@ controlsMedia.addEventListener("change", (event) => {
   // while they remain in the phone layout.
   controlsOpen = !event.matches;
   updateControlsVisibility();
+  placeControls();
 });
 
 function buildToolbar() {
@@ -3520,23 +3526,26 @@ function buildToolbar() {
     btn.dataset.mode = mode;
     btn.onclick = () => setGizmoMode(mode);
     btn.dataset.baseTitle = tip;
+    btn.className = "desk-only";          // a phone has them in the drawer, for a part (`paintPart`)
     bar.appendChild(btn);
     toolBtns.set(mode, btn);
     if (SERVER_MODES.has(mode)) needsService(btn, mode === "paint" ? "face paint" : "direct modelling");
   }
   const sep = document.createElement("div");
-  sep.className = "sep";
+  sep.className = "sep desk-only";
   bar.appendChild(sep);
   handlesBtn = document.createElement("button");
-  handlesBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◉</span><span class="tool-label">handles</span>';
+  handlesBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<circle cx="8" cy="8" r="2"/><path d="M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5"/>')}</span><span class="tool-label">handles</span>`;
   handlesBtn.title = "anchor / mount handles (H)";
   handlesBtn.setAttribute("aria-label", handlesBtn.title);
+  handlesBtn.className = "desk-only";
   handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
   bar.appendChild(handlesBtn);
   controlsBtn = document.createElement("button");
-  controlsBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">☷</span><span class="tool-label">controls</span>';
+  controlsBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<path d="M2 4.5h12M2 11.5h12"/><circle cx="10.5" cy="4.5" r="1.8" fill="currentColor"/><circle cx="5.5" cy="11.5" r="1.8" fill="currentColor"/>')}</span><span class="tool-label">controls</span>`;
   controlsBtn.title = "show / hide controls";
   controlsBtn.setAttribute("aria-label", controlsBtn.title);
+  controlsBtn.className = "desk-only";
   controlsBtn.onclick = () => {
     controlsOpen = !controlsOpen;
     updateControlsVisibility();
@@ -3556,7 +3565,7 @@ function buildToolbar() {
   // The staged preview (plan Part F). It lives on the viewport toolbar, which
   // the phone layout also shows, so the mode is reachable on every viewport.
   stagedBtn = document.createElement("button");
-  stagedBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◐</span><span class="tool-label">staged</span>';
+  stagedBtn.innerHTML = `<span class="tool-icon" aria-hidden="true">${SVG('<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/>')}</span><span class="tool-label">staged</span>`;
   stagedBtn.title = "staged preview: load the exported glb back and light it (three.js replay)";
   stagedBtn.setAttribute("aria-label", stagedBtn.title);
   stagedBtn.setAttribute("aria-pressed", "false");
@@ -3589,10 +3598,12 @@ function updateToolbar() {
     context.textContent = `${target} · ${tool}${supported ? "" : " unavailable"}`;
     context.classList.toggle("unavailable", !supported);
   }
+  paintPart();
 }
 
 function setHandlesVisible(v) {
   handlesVisible = !!v;
+  $("mobile-handles-toggle").checked = handlesVisible;
   anchorRoot.visible = handlesVisible;
   mountRoot.visible = handlesVisible;
   updateToolbar();
@@ -3632,7 +3643,7 @@ function showPaintHighlight(cand, partName) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3));
   const mat = new THREE.MeshBasicMaterial({
-    color: 0x27c7ff, transparent: true, opacity: 0.5,
+    color: 0xff5a14, transparent: true, opacity: 0.5,
     depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
@@ -4400,7 +4411,9 @@ async function setEditorSourceRef(target, extra = "",
                                   { moveCursor = true, focusEditor = false } = {}) {
   // A source jump selects the Source activity. Viewport picks respect an
   // intentionally collapsed editor, while an explicit jump button reopens it.
-  if ((focusEditor && (layout.editorHidden || layout.editorTab !== "source"))
+  if (controlsMedia.matches) {
+    if (focusEditor) setPaneView("source", true);
+  } else if ((focusEditor && (layout.editorHidden || layout.editorTab !== "source"))
       || (!layout.editorHidden && layout.editorTab !== "source")) {
     setPaneView("source", true);
   }
@@ -4417,6 +4430,7 @@ async function setEditorSourceRef(target, extra = "",
   buildControls();
   applyGizmo();
   highlightOutlineSelection();
+  if (!focusEditor) showPart(selectedTarget && { kind: selectedTarget.kind, name: selectedTarget.id, span: selectedTarget.source_ref });
   if (!target?.source_ref) {
     applyTargetHighlight(null);
     return;
@@ -4520,7 +4534,7 @@ function rebuildAnchorOverlays() {
     group.userData.anchorId = anchor.id;
     const sphere = new THREE.Mesh(
       new THREE.SphereGeometry(0.016, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0x66aaff }),
+      new THREE.MeshBasicMaterial({ color: 0xe4eaed }),
     );
     sphere.userData.anchorId = anchor.id;
     group.add(sphere);
@@ -4531,7 +4545,7 @@ function rebuildAnchorOverlays() {
           new THREE.Vector3(0, 0, -0.08),
           new THREE.Vector3(0, 0, 0.08),
         ]),
-        new THREE.LineBasicMaterial({ color: 0x66aaff }),
+        new THREE.LineBasicMaterial({ color: 0xe4eaed }),
       );
       line.userData.anchorId = anchor.id;
       group.add(line);
@@ -5711,7 +5725,7 @@ function popStagedRendererState() {
 // HDR file, no external texture.
 function buildStagedScene(root) {
   const sc = new THREE.Scene();
-  sc.background = new THREE.Color(0x14171c);
+  sc.background = new THREE.Color(0x14181b);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const pmremTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
   sc.environment = pmremTarget.texture;
@@ -5749,7 +5763,7 @@ function buildStagedScene(root) {
   // shadow reads as contact and not as a hovering blob.
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(radius * 40, radius * 40),
-    new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.95, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: 0x2a2f33, roughness: 0.95, metalness: 0 }),
   );
   ground.position.set(center.x, center.y, floorZ - radius * 0.002);
   ground.receiveShadow = true;
@@ -6291,10 +6305,7 @@ function renderVariantPane() {
     onRandomAll: randomizeAllVariantParams,
     onToggleLock: toggleVariantLock,
     onLockIn: lockInVariantDefaults,
-    onShowSource: () => {
-      setPaneView("source", true);
-      if (window.matchMedia("(max-width: 700px)").matches) setMobileView("code");
-    },
+    onShowSource: () => setPaneView("source", true),
   }, { lockedNames: variantLockSet(), busy: variantCommitting, designs, pictures: pickPictures,
     frozen: looking ? "These are the values of another version. Choose “Continue from here” to change them." : "" });
   markInstant(container, instant.sliders);
@@ -6522,18 +6533,7 @@ function buildControls({ rewind = false } = {}) {
   const box = $("controls");
   box.innerHTML = "";
   if (!asset) { showControls(false); syncCaptureButtons(); return; }
-  const mobileHead = document.createElement("div");
-  mobileHead.className = "controls-mobile-head";
-  mobileHead.innerHTML = "<span>controls</span>";
-  const mobileClose = document.createElement("button");
-  mobileClose.type = "button";
-  mobileClose.textContent = "done";
-  mobileClose.onclick = () => {
-    controlsOpen = false;
-    updateControlsVisibility();
-  };
-  mobileHead.appendChild(mobileClose);
-  box.appendChild(mobileHead);
+  const picked = controlsMedia.matches ? null : selectedTarget;       // a phone shows it in the drawer (`showPart`)
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const directTargets = new Map();          // channel name -> joint id
   for (const j of asset.joints) directTargets.set(j.id, j.id);
@@ -6600,7 +6600,7 @@ function buildControls({ rewind = false } = {}) {
   // ---- geometry params -------------------------------------------------
   const geoParams = Object.entries(asset.params)
     .filter(([n]) => !chanNames.has(n));
-  if (selectedTarget?.kind === "mount" && selectedTarget.source_ref) {
+  if (picked?.kind === "mount" && picked.source_ref) {
     const joint = jointById(selectedTarget.joint_id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6621,7 +6621,7 @@ function buildControls({ rewind = false } = {}) {
     note.textContent = EDIT_HINT;
     box.appendChild(note);
   }
-  if (selectedTarget?.kind === "anchor" && selectedTarget.source_ref) {
+  if (picked?.kind === "anchor" && picked.source_ref) {
     const anchor = anchorById(selectedTarget.id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6639,7 +6639,7 @@ function buildControls({ rewind = false } = {}) {
     note.textContent = EDIT_HINT;
     box.appendChild(note);
   }
-  if (selectedTarget?.kind === "part" && selectedTarget.source_ref) {
+  if (picked?.kind === "part" && picked.source_ref) {
     const part = partById(selectedTarget.id);
     const ref = selectedTarget.source_ref;
     const h = document.createElement("h3");
@@ -6670,15 +6670,13 @@ function buildControls({ rewind = false } = {}) {
     box.appendChild(instBox);
     renderInstanceInspector(instBox, selectedTarget.id, controlsGen);
   }
-  if (geoParams.length) {
+  if (geoParams.length && !controlsMedia.matches) {
     const row = document.createElement("div");
     row.className = "ctl-row";
     const button = document.createElement("button");
     button.textContent = `Variants (${geoParams.length})`;
     button.title = "Edit typed, declared geometry parameters in the left drawer";
     button.onclick = () => {
-      // A hidden editor pane cannot show the tab in mobile model-only mode.
-      if (controlsMedia.matches && layout.mobileView === "model") setMobileView("split");
       setPaneView("variants", true);
     };
     row.appendChild(button);
@@ -6962,8 +6960,8 @@ function tick(now) {
         handle.group.quaternion.identity();
       }
       const selected = selectedTarget?.kind === "anchor" && selectedTarget.id === anchorId;
-      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
-      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x66aaff);
+      handle.sphere.material.color.setHex(selected ? 0xff5a14 : 0xe4eaed);
+      handle.line?.material.color.setHex(selected ? 0xff5a14 : 0xe4eaed);
     }
     for (const [jointId, handle] of mountHandles) {
       const joint = jointById(jointId);
@@ -6984,8 +6982,8 @@ function tick(now) {
         handle.group.quaternion.identity();
       }
       const selected = selectedTarget?.kind === "mount" && selectedTarget.joint_id === jointId;
-      handle.sphere.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
-      handle.line?.material.color.setHex(selected ? 0xffc857 : 0x57d18c);
+      handle.sphere.material.color.setHex(selected ? 0xff5a14 : 0x57d18c);
+      handle.line?.material.color.setHex(selected ? 0xff5a14 : 0x57d18c);
     }
     for (const [name, meshes] of partMeshes) {
       const m = pw.get(name);
@@ -7034,7 +7032,8 @@ function tick(now) {
     }
     // selection outline: bbox of the selected part's posed meshes (amber,
     // drawn on top); anchors/mounts already recolour their handles
-    if (selectedTarget?.kind === "part") {
+    stepFocus();
+    if (selectedTarget?.kind === "part" && !focusOn) {
       const meshes = partMeshes.get(flat(selectedTarget.id)) || [];
       selBox.makeEmpty();
       const tmp = new THREE.Box3();
@@ -7089,7 +7088,6 @@ const DOCS_TAB_ORDER = ["opsem", "grammar", "ir", "rewrites"];
 const DOCS_DOC_KEY = "aitna-ide-docs-doc";
 let docsTabDoc = DOCS_TAB_ORDER.includes(localStorage.getItem(DOCS_DOC_KEY))
   ? localStorage.getItem(DOCS_DOC_KEY) : "opsem";
-const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const SIDE_TAB_META = {
   cheatsheet: { label: "Cheat sheet", icon: SVG('<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>') },
   docs:       { label: "Docs",        icon: SVG('<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>') },
@@ -7113,6 +7111,8 @@ const EDITOR_TAB_META = {
     icon: SVG('<path d="M2 4h12M2 8h12M2 12h12"/><circle cx="6" cy="4" r="2" fill="currentColor" stroke="none"/><circle cx="11" cy="8" r="2" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="2" fill="currentColor" stroke="none"/>'),
   },
 };
+EDITOR_TAB_META.agent = { label: "Agent", icon: SIDE_TAB_META.chat.icon };
+EDITOR_TAB_META.motion = { label: "Motion", icon: SVG('<circle cx="8" cy="8" r="6.3"/><path d="M6.4 5.2v5.6L11 8z" fill="currentColor" stroke="none"/>') };
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
@@ -7227,9 +7227,10 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
-const PANES = ["source", "tree", "variants", "history"];
+const PHONE_PANES = ["agent", "motion"];                  // on a desktop they have another place
+const PANES = ["source", "tree", "variants", "history", ...PHONE_PANES];
 const layout = {
-  editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", mobileView: "split",
+  editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", drawer: "closed",
 };
 try {
   const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
@@ -7248,25 +7249,87 @@ function applyLayout() {
     (layout.editorHidden ? 32 : Math.max(180, layout.editorW)) + "px");
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
-  L.classList.toggle("mobile-model", layout.mobileView === "model");
-  L.classList.toggle("mobile-code", layout.mobileView === "code");
-  for (const tab of PANES) {
-    const button = $(`mode-${tab}`);
-    const active = !layout.editorHidden && layout.editorTab === tab;
-    button?.classList.toggle("on", active);
-    button?.setAttribute("aria-pressed", String(active));
-  }
-  for (const mode of ["model", "split", "code"]) {
-    const button = $(`mobile-view-${mode}`) || (mode === "code" ? $("mobile-code-toggle") : null);
-    button?.classList.toggle("on", layout.mobileView === mode);
-    button?.setAttribute("aria-pressed", String(layout.mobileView === mode));
-  }
+  L.dataset.drawer = layout.drawer;
+  $("drawer-grip").setAttribute("aria-expanded", String(layout.drawer !== "closed"));
+  markTabs();
 }
 
-function setMobileView(mode) {
-  if (!["model", "split", "code"].includes(mode)) return;
-  layout.mobileView = mode;
+// On a phone the pane of the editor is a drawer under the model. On a desktop it is a column.
+const paneOpen = () => controlsMedia.matches ? layout.drawer !== "closed" : !layout.editorHidden;
+function markTabs() {
+  for (const tab of PANES) {
+    const button = $(`mode-${tab}`);
+    const active = paneOpen() && layout.editorTab === tab;
+    button.classList.toggle("on", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+}
+function setDrawer(state) {
+  if (!DRAWER.includes(state)) return;
+  layout.drawer = state;
   applyLayout();
+}
+dragDrawer($("drawer-grip"), {
+  state: () => layout.drawer,
+  heights: () => {
+    const full = $("layout").clientHeight;
+    return { closed: $("drawer-grip").offsetHeight + $("editor-rail").offsetHeight, half: full * 0.48, full };
+  },
+  show: (height) => {
+    const style = $("layout").style;
+    if (height == null) style.removeProperty("--drawer"); else style.setProperty("--drawer", `${height}px`);
+  },
+  set: (state) => {
+    if (state !== "closed" && layout.editorTab === "source" && layout.drawer === "closed") setPaneView("variants", true);
+    setDrawer(state);
+  },
+});
+
+function showChat() {
+  if (controlsMedia.matches) { setPaneView("agent", true); return; }
+  setSideTab("chat");
+  setSideOpen(true);
+}
+
+// The keyboard of a phone covers the page. The layout ends above it, and while a person writes to
+// the agent, the drawer has the whole height.
+function fitKeyboard() {
+  const seen = window.visualViewport;
+  const covered = controlsMedia.matches && seen.scale === 1 ? Math.max(0, window.innerHeight - seen.height) : 0;
+  $("layout").style.setProperty("--keys", `${Math.round(covered)}px`);
+  if (covered) window.scrollTo(0, 0);
+}
+window.visualViewport?.addEventListener("resize", fitKeyboard);
+const writing = (on) => $("layout").classList.toggle("writing", on);
+$("chat-input").addEventListener("focus", () => writing(true));
+// The focus leaves the text when a finger goes down on a button or on a tab. The drawer must not move
+// under that finger, so it waits for the end of the tap.
+let pressed = false;
+window.addEventListener("pointerdown", () => { pressed = true; }, true);
+for (const event of ["pointerup", "pointercancel"]) window.addEventListener(event, () => { pressed = false; }, true);
+$("side-chat").addEventListener("focusout", () => {
+  const rest = () => {
+    if (pressed) { setTimeout(rest, 50); return; }
+    if (!$("side-chat").contains(document.activeElement)) writing(false);
+  };
+  setTimeout(rest, 50);
+});
+$("chat-send").addEventListener("click", () => { if (controlsMedia.matches) $("chat-input").blur(); writing(false); });
+
+// The card of what moves is over the model on a desktop, and a tab of the drawer on a phone.
+function placeControls() {
+  const phone = controlsMedia.matches, home = phone ? $("motion-view") : $("view-head");
+  if ($("controls").parentElement !== home) home.append($("controls"));
+  // So is the chat with the agent: the panel at the side, or a tab.
+  const chatHome = phone ? $("agent-view") : $("side-content");
+  if ($("side-chat").parentElement !== chatHome) chatHome.append($("side-chat"));
+  if (phone && sideState.tab === "chat") { setSideTab("cheatsheet"); setSideOpen(false); }
+  if (!phone && PHONE_PANES.includes(layout.editorTab)) layout.editorTab = "variants";
+  if (!phone) { focusOn = null; $("part-view").hidden = true; }
+  setHandlesVisible(!phone);
+  applyEditorTabDom();
+  applyLayout();
+  buildControls();
 }
 
 function initGutterDrag(el, onMove) {
@@ -7595,7 +7658,7 @@ const ideasView = createIdeasView({ ideas, log: $("chat-log"), float: $("ideas-f
   },
   look: lookAt, continueFrom, stop: ideas.stop,
   compare: (group) => compareVersions(...ideas.placesOf(group).map(({ id, tip }) => ({ agent: id, id: tip }))),
-  reveal: () => { setSideTab("chat"); setSideOpen(true); ideasView.reveal(ideas.groups().at(-1)); },
+  reveal: () => { showChat(); ideasView.reveal(ideas.groups().at(-1)); },
 } });
 /** Start one agent for each idea of `list` (`{ name, brief }`), from the version on screen. */
 async function startIdeas(request, list) {
@@ -7636,7 +7699,7 @@ const agentPanel = installAgentPanel({
   ideas: { start: startIdeas, spent: () => branches?.spent() ?? 0,
     cleared: () => { ideas.clear(); ideasView.mount(); } },
   prepareRedirect,
-  reveal: () => { setSideTab("chat"); setSideOpen(true); },
+  reveal: showChat,
   getContext: () => ({
     path: curPath ? displayName(curPath) : null,
     lintTier,
@@ -7865,6 +7928,7 @@ function putBuffers(buffers, paths) {
 }
 function clearSelection() {
   selectedTarget = null;
+  showPart(null);
   previewDelta = previewQuat = previewScale = null;
   sourcePill(null);
   applyGizmo();
@@ -8128,6 +8192,7 @@ $("export-history-btn").onclick = saveHistoryFile;
 sizeViewport();
 window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
+  markedParts: () => focusOn?.ids || [],
   ideas: { list: () => ideas.groups().map((group) => ({ request: group.request, places: ideas.placesOf(group)
     .map(({ picture, ...place }) => ({ ...place, picture: !!picture })) })) },
   branches: { start: async (request) => (await startBranch(request)).id, stop: (id) => branches.stop(id), pool,
@@ -8824,32 +8889,31 @@ const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
   if (!PANES.includes(which)) return;
-  const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
-  if (on === false || (on === undefined && activeAndOpen)) {
-    layout.editorHidden = true;
-  } else {
-    layout.editorTab = which;
-    layout.editorHidden = false;
-  }
+  const phone = controlsMedia.matches, wasPart = phone && !$("part-view").hidden;
+  const activeAndOpen = layout.editorTab === which && paneOpen() && !wasPart;
+  const open = !(on === false || (on === undefined && activeAndOpen));
+  if (open) layout.editorTab = which;
+  if (phone) {
+    $("part-view").hidden = true;
+    if (focusOn) clearSelection();            // the mark in the model goes with the panel
+    layout.drawer = !open ? "closed" : which === "source" ? "full" : layout.drawer === "closed" ? "half" : layout.drawer;
+  } else layout.editorHidden = !open;
   applyEditorTabDom();
   applyLayout();
   persistLayout();
 }
 
 function applyEditorTabDom() {
-  const tab = layout.editorTab;
+  const tab = $("part-view").hidden ? layout.editorTab : "part";
   $("source-view").hidden = tab !== "source";
+  $("motion-view").hidden = tab !== "motion";
+  $("agent-view").hidden = tab !== "agent";
   $("tree-view").hidden = tab !== "tree";
   $("tree-view").classList.toggle("solo", tab === "tree");
   $("variants-view").hidden = tab !== "variants";
   $("history-view").hidden = tab !== "history";
   $("editor-tab-title").textContent = tab === "tree" ? "structure" : tab;
-  for (const name of PANES) {
-    const button = $(`mode-${name}`);
-    const active = !layout.editorHidden && tab === name;
-    button.classList.toggle("on", active);
-    button.setAttribute("aria-pressed", String(active));
-  }
+  markTabs();
   if (tab === "tree") renderOutline();
   if (tab === "variants") renderVariantPane();
   if (tab === "history") historyPanel?.opened(); else historyPanel?.hideHover();
@@ -8867,6 +8931,8 @@ async function refreshOutline(source) {
   if (layout.editorTab === "tree") renderOutline();
 }
 
+// The list of a phone has the things that one can touch. The sliders and the moves have their own tabs.
+const PHONE_KINDS = new Set(["part", "joint"]);
 const TREE_ICONS = {
   shape: "\u25a4", part: "\u25a3", let: "\u00b7", anchor: "\u25c7",
   surface: "\u25a7", joint: "\u229a", animate: "\u223f", param: "\u25e6",
@@ -8913,6 +8979,7 @@ function jumpToSpan(span) {
 }
 
 function treeSelect(m, root) {
+  if (controlsMedia.matches) { treePick(m, root); return; }
   const cands = treeCandidates(m.kind, m.name, root);
   const first = cands[0];
   if (m.kind === "part" && first) {
@@ -8932,6 +8999,119 @@ function treeSelect(m, root) {
   if (m.kind === "surface") openNamedPaint(m.name);
 }
 
+// ---- the part that a phone shows ----
+// A tap on the model or on a row of the tree marks the part in the model and shows its properties.
+let focusOn = null;            // { kind, name, span, ids }
+const focusRoot = new THREE.Group();
+const focusLook = new THREE.MeshBasicMaterial({ color: 0xff5a14, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false });
+scene.add(focusRoot);
+// The marked parts follow the pose and each new mesh of the model.
+function stepFocus() {
+  const meshes = (focusOn?.ids || []).flatMap((id) => partMeshes.get(flat(id)) || []);
+  while (focusRoot.children.length > meshes.length) focusRoot.children.pop();
+  meshes.forEach((mesh, i) => {
+    const mark = focusRoot.children[i] || new THREE.Mesh(mesh.geometry, focusLook);
+    if (!focusRoot.children[i]) {
+      Object.assign(mark, { renderOrder: 998, matrixAutoUpdate: false });
+      focusRoot.add(mark);
+    }
+    mark.geometry = mesh.geometry;
+    mark.matrix.copy(mesh.matrix);
+  });
+}
+
+function treePick(m, root) {
+  if (m.kind === "param" && !root && asset?.params[m.name]) { showSlider(m.name); return; }
+  const list = m.kind === "part" ? asset?.parts || [] : treeCandidates(m.kind, m.name, root);
+  // a row of a part stands for each of its copies, and for the parts of its sub-shape
+  const own = m.kind === "part" ? list.filter(({ id }) => root
+    ? id.startsWith(`${root}::`) && id.slice(root.length).split(/::|__/).includes(m.name)
+    : id === m.name || id.startsWith(`${m.name}::`)) : list;
+  const first = own[0];
+  selectedTarget = !first ? null : m.kind === "part" ? makePartTarget(first)
+    : m.kind === "anchor" ? makeAnchorTarget(first) : m.kind === "joint" ? jointMountTarget(first) : null;
+  previewDelta = previewQuat = previewScale = null;
+  sourcePill(selectedTarget);
+  applyGizmo();
+  highlightOutlineSelection();
+  const moved = m.kind === "joint" ? (asset?.parts || []).filter((p) => own.some((j) => j.id === p.owner)) : own;
+  showPart({ kind: m.kind, name: first && own.length === 1 ? first.id : m.name, span: m.span, ids: moved.map(({ id }) => id),
+    joint: m.kind === "joint" ? first : null });
+  if (m.kind === "surface") openNamedPaint(m.name);
+}
+
+function showSlider(name) {
+  const marked = focusOn;
+  setPaneView("variants", true);
+  focusOn = marked;                          // the part stays marked while its slider moves
+  const item = document.querySelector(`#variants-view [data-param="${CSS.escape(name)}"]`);
+  item?.scrollIntoView({ block: "center" });
+  item?.classList.add("is-found");
+  setTimeout(() => item?.classList.remove("is-found"), 1200);
+}
+
+/** Show a thing in the drawer. `null` goes back to the tab under it. */
+function showPart(what) {
+  if (!controlsMedia.matches) return;
+  focusOn = what && { ...what, ids: what.ids || (what.kind === "part" ? [what.name] : []) };
+  const view = $("part-view"), was = !view.hidden;
+  if (!focusOn) {
+    view.hidden = true;
+    if (was) applyEditorTabDom();
+    return;
+  }
+  view.hidden = false;
+  if (layout.editorTab === "source") layout.editorTab = "tree";
+  if (layout.drawer === "closed") layout.drawer = "half";
+  applyEditorTabDom();
+  applyLayout();
+  paintPart();
+}
+
+function paintPart() {
+  if (!focusOn || $("part-view").hidden) return;
+  const { kind, name, ids, span } = focusOn;
+  const meshes = ids.flatMap((id) => partMeshes.get(flat(id)) || []);
+  const box = new THREE.Box3();
+  for (const mesh of ids.length ? partMeshes.get(flat(ids[0])) || [] : []) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    box.union(mesh.geometry.boundingBox);
+  }
+  const alike = new Set(ids.map(nameOf)).size === 1;      // the copies of one part, and not a group of parts
+  const size = box.isEmpty() || !alike ? null : box.getSize(new THREE.Vector3()).toArray();
+  const part = kind === "part" ? partById(ids[0]) : null;
+  const joint = focusOn.joint || (part?.owner && jointById(part.owner)) || null;
+  const looks = [...new Set(meshes.flatMap((mesh) => [mesh.material].flat()).map((m) => m?.name?.replace(/\.\d{3}$/, "")).filter(Boolean))];
+  const lines = span?.line && (!span.path || sourceRefIsInCurrentBuffer(span))
+    ? editor.state.doc.toString().split("\n").slice(span.line - 1, Math.max(span.line, span.end_line || 0)) : [];
+  const words = new Set(lines.join("\n").match(/[A-Za-z_]\w*/g) || []);
+  const caps = targetGizmoCaps(selectedTarget);
+  let turn = null;
+  if (joint && asset.joints.includes(joint)) {
+    const dom = joint.kind === "travel" ? [0, 1] : Array.isArray(joint.domain) ? joint.domain : [-Math.PI, Math.PI];
+    turn = slider(nameOf(joint.id), dom[0], dom[1], dofOverrides[joint.id] ?? joint.rest ?? 0, (v) => { dofOverrides[joint.id] = v; }).row;
+  }
+  drawPart($("part-view"), {
+    kind: ids.length > 1 && kind === "part" ? `${ids.length} parts` : kind, title: nameOf(name), code: !!span?.line,
+    tools: part && selectedTarget ? [["translate", "Move", "move"], ["rotate", "Rotate", "rotate"], ["scale", "Scale", "scale"], ["paint", "Paint", null]]
+      .map(([mode, label, cap]) => [mode, label, gizmoMode === mode, !!cap && !caps[cap]]) : [],
+    rows: [
+      ["Size", size && size.map(lengthText).join(" × ")],
+      ["Material", looks.map(nameOf).join(", ")],
+      ["Moves with", kind === "part" && joint ? nameOf(joint.id) : null],
+      ["Attached to", part?.attach_parent ? nameOf(part.attach_parent) : null],
+      ["Moves", kind === "joint" && ids.length ? `${ids.length} part${ids.length === 1 ? "" : "s"}` : null],
+    ],
+    slider: turn,
+    params: Object.keys(asset?.params || {}).filter((p) => words.has(p)).map((p) => [p, nameOf(p)]),
+  }, {
+    onBack: () => { setEditorSourceRef(null); setPaneView("tree", true); },
+    onTool: (mode) => setGizmoMode(gizmoMode === mode ? "select" : mode),
+    onParam: showSlider,
+    onCode: () => { setPaneView("source", true); jumpToSpan(span); },
+  });
+}
+
 function renderOutline() {
   const box = $("tree-view");
   box.innerHTML = "";
@@ -8948,6 +9128,7 @@ function renderOutline() {
   const mainName = asset?.shape && byName.has(asset.shape)
     ? asset.shape : outlineData.shapes[outlineData.shapes.length - 1].name;
   renderShapeInto(box, byName.get(mainName), "", byName, new Set([mainName]), true);
+  if (controlsMedia.matches) { highlightOutlineSelection(); return; }
   const libs = outlineData.shapes.filter((s) => s.name !== mainName);
   if (libs.length) {
     const hdr = document.createElement("div");
@@ -8977,6 +9158,7 @@ function renderShapeInto(container, shape, root, byName, visited, defaultOpen) {
   kids.className = "tree-kids";
   container.appendChild(kids);
   for (const m of shape.members) {
+    if (controlsMedia.matches && !PHONE_KINDS.has(m.kind)) continue;
     renderMemberInto(kids, m, root, byName, visited);
   }
 }
@@ -9021,7 +9203,7 @@ function treeRow(m, root, open, onToggle) {
   ico.textContent = TREE_ICONS[m.kind] || "\u00b7";
   const name = document.createElement("span");
   name.className = "tree-name";
-  name.textContent = m.name;
+  name.textContent = controlsMedia.matches ? nameOf(m.name) : m.name;
   const meta = document.createElement("span");
   meta.className = "tree-meta";
   const bits = [];
@@ -9058,16 +9240,19 @@ function highlightOutlineSelection() {
 $("mode-source").onclick = () => setPaneView("source");
 $("mode-tree").onclick = () => setPaneView("tree");
 $("mode-variants").onclick = () => setPaneView("variants");
+$("mode-motion").onclick = () => setPaneView("motion");
+$("mode-agent").onclick = () => setPaneView("agent");
 $("mode-history").onclick = () => setPaneView("history");
 applyEditorTabDom();
 
 buildToolbar();
+if (controlsMedia.matches) placeControls();
 // Android's long-press callout must not seize the IDE's draggable UI.
 // Confine suppression to non-editable controls on phone-sized layouts;
 // CodeMirror, fields, selectors, and ordinary desktop context menus retain
 // their native selection/copy interactions.
 for (const id of ["view-pane", "tree-view", "editor-rail",
-                  "editor-tabs", "mobile-view-modes", "variants-view", "history-view"]) {
+                  "editor-tabs", "drawer-grip", "part-view", "motion-view", "agent-view", "variants-view", "history-view"]) {
   $(id)?.addEventListener("contextmenu", (event) => {
     if (!window.matchMedia("(max-width: 700px)").matches) return;
     if (event.target.closest("input, textarea, select, [contenteditable='true'], .cm-editor")) return;
@@ -9304,9 +9489,8 @@ function mobileAction(fn) {
 $("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
 $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
 $("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
-$("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
-$("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
-$("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
+$("mobile-code-btn").addEventListener("click", mobileAction(() => setPaneView("source", true)));
+$("mobile-handles-toggle").addEventListener("change", (event) => setHandlesVisible(event.target.checked));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-history-btn")?.addEventListener("click", mobileAction(saveHistoryFile));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));

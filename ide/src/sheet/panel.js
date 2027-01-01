@@ -93,7 +93,7 @@ export function createSheetPanel(container, host) {
 
   const go = el("button", "sheet-go", "Explore variants");
   go.addEventListener("click", () => explore());
-  const fresh = el("button", "sheet-fresh", "🎲 New sheet");
+  const fresh = el("button", "sheet-fresh", "New sheet");
   fresh.title = "Take a new seed and build another sheet";
   fresh.addEventListener("click", () => {
     settings.seed = 1 + Math.floor(Math.random() * 9999);
