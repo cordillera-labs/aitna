@@ -124,8 +124,8 @@ fn bared(k: Scalar): Vec = when_is(k, 1) * (0.24, 0.24, 0.235) + when_is(k, 2) *
 # A wave repeats at 0.987 of its pitch (AF-293). This is the pitch of a wave that repeats at `period`.
 fn wave_pitch(period: Scalar): Scalar = period * 10 / (pi * pi)
 # WHERE THE WEAR SITS. `near` is 1 on a plane and 0 at the distance `reach` from it. It is the crest of a very
-# long wave, so it has one place on the ship.
-fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n)), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
+# long wave, so it has one place on the ship. Each `n` lies across X, so `up:` holds for all of them.
+fn near(o: Vec, n: Vec, reach: Scalar): Texture = smoothstep(pattern(wave, pitch: wave_pitch(40), frame: frame(origin: o - 10 * n, normal: n, up: (1, 0, 0))), 1 - (pi * reach / 40) * (pi * reach / 40), 1)
 # Paint fails at an edge first. `edges` is 1 there, and it decides where the damage is. The noise only breaks the
 # edge up, and `groups` lets it come and go. The middle of a panel stays whole, also in decay.
 fn aged_paint(k: Scalar, paint: Vec, edges: Texture, runs: Texture, soot: Texture, seed: Scalar): Texture = {
