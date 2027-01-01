@@ -474,7 +474,7 @@ for _m in ("closed", "euler"):
 # The marks on curved faces (2026-12-30).
 _STICKER_W1 = ("golden wrong by construction: Blender's EXACT union of the letter "
                "on the bent tube leaves two edges at its foot that four faces use, "
-               "so its mesh is not closed and its euler is 4. The port's mesh is "
+               "so its mesh is not closed and its euler is wrong. The port's mesh is "
                "closed, with euler 2 at each weld from 0 to 1e-4 m; volume, aabb "
                "and probe_dist agree")
 for _m in ("closed", "euler"):
@@ -483,7 +483,7 @@ for _m in ("closed", "euler"):
     ] = _STICKER_W1
     KNOWN_DIVERGENCES[('aitna/eval/programs/sticker_marks.aitna', 'globe', _m)] = (
         "golden wrong by construction: Blender's EXACT cut of the triangle on the ball leaves a sliver "
-        "open at this angle, and euler 3. With the triangle turned by 7° its mesh is closed. The "
+        "open at this angle. With the triangle turned by 7° its mesh is closed. The "
         "port's mesh is closed, and volume, aabb and probe_dist agree")
 # strike_craft (2026-12-30): Blender's boolean leaves a small fault, and the port's mesh is
 # closed. Volume, AABB and probes agree.
