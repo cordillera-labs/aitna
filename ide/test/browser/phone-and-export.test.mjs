@@ -97,6 +97,33 @@ test("the model stays in sight at each step of a drag of the drawer", { timeout:
   assert.deepEqual(steps.filter((sum) => sum === 0), [], "a step shows an empty canvas");
 });
 
+test("the Motion tab has the slider that explodes a model, and it is the one over the model", { timeout: 120_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
+  await openModel(page, "crate", `crate = shape {
+  part box = cube(0.5)
+  finish box with: material(base_colour: (0, 0.3, 0.1))
+  break box with: fracture(count: 6, seed: 1)
+}
+`);
+  await page.waitForFunction(() => window.__ideTest.explosionTest().pieces.length === 6);
+  await page.tap("#mode-motion");
+  await page.waitForSelector("#explosion-row", { state: "visible" });
+  const seen = () => page.evaluate(() => ({ over: document.querySelector("#explosion-slider").value,
+    tab: document.querySelector("#explosion-slider-row").value, note: document.querySelector("#explosion-row .val").textContent,
+    label: document.querySelector("#explosion-row label").textContent,
+    nothing: getComputedStyle(document.querySelector("#motion-view"), "::after").content }));
+  const pull = (id, value) => page.evaluate(([i, v]) => { const input = document.getElementById(i);
+    input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); }, [id, value]);
+  await pull("explosion-slider-row", "0.5");
+  assert.deepEqual(await seen(), { over: "0.5", tab: "0.5", note: "6 pieces", label: "explode", nothing: "none" });
+  await pull("explosion-slider", "0.2");
+  assert.equal((await seen()).tab, "0.2");
+
+  await openModel(page, "plain", "plain = shape {\n  part box = cube(0.5)\n}\n");
+  await page.waitForFunction(() => document.querySelector("#explosion-row").hidden);
+  assert.match((await seen()).nothing, /Nothing in this model moves/);
+});
+
 test("the chat says what the agent does, and the tab counts what is not read", { timeout: 240_000 }, async (t) => {
   const page = await harness.newPage(t, { viewport: { width: 390, height: 760 }, hasTouch: true });
   await openModel(page, "cabinet", siteModel("cabinet"));

@@ -84,7 +84,7 @@ of `manual` get no control.
 On a narrow page the picture keeps the top half of the screen, and the controls scroll below it. Only the
 picture turns and zooms the model: one finger turns it, and two fingers zoom.
 
-A model with a `break` gets the slider "pull apart". Its first pieces come from a file, and a change
+A model with a `break` gets the slider "explode". Its first pieces come from a file, and a change
 breaks the model again in the browser. An instant change of a colour paints the pieces that are there.
 
 A parameter that only chooses a variation is a SEED: each read of it is inside an argument `seed:`
