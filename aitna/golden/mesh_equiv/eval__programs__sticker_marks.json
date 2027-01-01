@@ -285,10 +285,10 @@
         0.800000012,
         0.200000003
       ],
-      "closed": false,
+      "closed": true,
       "components": 1,
-      "euler": 3,
-      "genus": null,
+      "euler": 2,
+      "genus": 0,
       "probe_box": [
         0.357441539,
         0.364921952,
@@ -363,8 +363,8 @@
         0.122630321,
         0.107555362
       ],
-      "ref_tris": 1428,
-      "ref_verts": 716,
+      "ref_tris": 1420,
+      "ref_verts": 712,
       "volume": 0.033006455
     },
     "hat": {
@@ -467,10 +467,10 @@
         0.0599999987,
         0.359846473
       ],
-      "closed": false,
+      "closed": true,
       "components": 1,
-      "euler": 7,
-      "genus": null,
+      "euler": 2,
+      "genus": 0,
       "probe_box": [
         1.16297551,
         -0.0865126628,
