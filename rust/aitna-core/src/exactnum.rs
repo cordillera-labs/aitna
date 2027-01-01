@@ -1493,11 +1493,14 @@ fn unit3x(v: &[Exact; 3]) -> Option<[Exact; 3]> {
     Some([v[0].div(&l).ok()?, v[1].div(&l).ok()?, v[2].div(&l).ok()?])
 }
 
+/// From this `|t.z|` on, a direction is steep (`frame_law::axes`): 25.8° from vertical, between 22.5° and 30°.
+pub const STEEP: f64 = 0.9;
+
 /// `frame_law::axes` of an exact unit direction, or `None` when a step leaves the first scope.
 /// The test of the steep part reads the lowering.
 fn frame_axes_x(t: &[Exact; 3]) -> Option<([Exact; 3], [Exact; 3])> {
     let zero = Exact::zero();
-    if t[2].lower().abs() < crate::frame_law::STEEP {
+    if t[2].lower().abs() < STEEP {
         let right = unit3x(&cross3x(&[zero.clone(), zero, Exact::one()], t)?)?;
         let u = cross3x(t, &right)?;
         return Some((right, u));

@@ -328,6 +328,9 @@ fn is_false(b: &bool) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
 
+/// One row of the scale and the twist along a rail: `[s, k₁, k₂, φ]` ([`crate::sweep_law`]).
+pub type LawRow = [f64; 4];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
 // `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
@@ -489,7 +492,7 @@ pub enum Geo {
         rail: Option<Box<Geo>>,
         /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        law: Vec<crate::sweep_law::Row>,
+        law: Vec<LawRow>,
         /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         up: Option<[f64; 3]>,

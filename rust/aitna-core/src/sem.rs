@@ -676,7 +676,7 @@ struct Sem {
     block_fns: Vec<HashMap<String, FnSig>>,
     block_lets: Vec<HashMap<String, Expr>>,
     /// The source spans of the easing-word `Name`s at an Ease position of the
-    /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
+    /// `ease:` value being checked (`easing::ease_position_words`): `infer` types
     /// each one `Ease` before it consults the scope (`checker.py::_ease_words`).
     /// A span, not an `expr_id`: `infer_pipe` infers a CLONE of the piped
     /// subject, and a clone keeps the span but not the address.
@@ -12606,7 +12606,7 @@ m.span,
             self.rail_fn = prev;
             t
         } else {
-            let words = crate::anim::ease_position_words(e);
+            let words = crate::easing::ease_position_words(e);
             let words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
             let prev = std::mem::replace(&mut self.ease_words, words);
             let t = self.infer(e);

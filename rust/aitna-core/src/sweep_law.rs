@@ -14,8 +14,7 @@ use std::collections::HashMap;
 use crate::mat4::Vec3;
 use crate::mesh::{add, muls, sub};
 
-/// One row of the table: `[s, k₁, k₂, φ]`.
-pub type Row = [f64; 4];
+pub use crate::geo::LawRow as Row;
 
 /// The largest turn between two rings, up to rounding.
 pub const TURN: f64 = std::f64::consts::TAU / 64.0;

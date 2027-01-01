@@ -9,8 +9,7 @@ use crate::pathmath::neumaier_sum;
 
 type V3 = [f64; 3];
 
-/// From this `|t.z|` on, a direction is steep: 25.8° from vertical, between 22.5° and 30°.
-pub const STEEP: f64 = 0.9;
+pub use crate::exactnum::STEEP;
 
 fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
