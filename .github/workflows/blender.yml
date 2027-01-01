@@ -3,11 +3,14 @@ name: Aitna Blender suites
 # The suites that need the reference backend. Blender comes from PyPI
 # (`tools/blender/install.sh`) and renders with the software drivers of Mesa.
 #
-# A pull request runs all suites but `test_geo`. The daily run (`conformance-daily.yml`)
-# and a manual run take them all.
+# A pull request runs rig parity, the mechanisms, and the render parity of each asset whose GLB
+# differs from the one of `main` (`tools/ci/parity_exports.py`). The daily run
+# (`conformance-daily.yml`) and a manual run take each suite and each asset.
+# A push to `main` renders nothing. It keeps the hashes of its GLBs for the pull requests.
 
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - 'aitna/**'
       - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
@@ -15,12 +18,25 @@ on:
       - '!rust/aitna-cli/tests/models/**'
       - 'rust/**'
       - 'tools/blender/**'
+      - 'tools/render_parity_assets/**'
+      - 'tools/ci/parity_exports.py'
+      - '.github/workflows/blender.yml'
+  pull_request:
+    paths:             # the same list
+      - 'aitna/**'
+      - '!aitna/gallery/**'        # a model: `models.yml` checks it, and the daily run compares it
+      - '!aitna/environments/**'
+      - '!rust/aitna-cli/tests/models/**'
+      - 'rust/**'
+      - 'tools/blender/**'
+      - 'tools/render_parity_assets/**'
+      - 'tools/ci/parity_exports.py'
       - '.github/workflows/blender.yml'
   workflow_dispatch:
   workflow_call:          # the daily run
     inputs:
       all:
-        description: 'Run each suite, also in a pull request'
+        description: 'Run each suite and each asset, also in a pull request'
         type: boolean
         default: false
 
@@ -32,8 +48,93 @@ permissions:
   contents: read
 
 jobs:
-  suite:
+  exports:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    name: blender exports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AITNA_RUST_BIN: rust/target/release/aitna
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          shared-key: gates-release
+          save-if: false        # `build-cache.yml` writes it on `main`
+      - name: Build the CLI
+        working-directory: rust
+        run: cargo build --locked --release -p aitna-cli
+      - name: The hashes of `main`
+        if: github.event_name == 'push'
+        run: python3 tools/ci/parity_exports.py hash parity-exports.json
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push'
+        with:
+          path: parity-exports.json
+          key: parity-exports-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/restore@v4
+        if: github.event_name == 'pull_request' && !inputs.all
+        with:
+          path: parity-exports.json
+          key: parity-exports-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: parity-exports-
+      - name: The assets that render
+        id: parts
+        if: github.event_name != 'push'
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && !inputs.all && 'parity-exports.json' || '--all' }}
+        run: |
+          parts=$(python3 tools/ci/parity_exports.py parts "$BASE")
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push' && steps.parts.outputs.parts != '[]'
+        with:
+          name: parity-cli
+          path: rust/target/release/aitna
+          retention-days: 1
+
+  parity:
+    needs: exports
+    if: needs.exports.outputs.parts != '' && needs.exports.outputs.parts != '[]'
+    name: blender test_render_parity ${{ strategy.job-index }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        assets: ${{ fromJSON(needs.exports.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'          # the `bpy` wheel needs it
+      - name: Install Blender
+        run: sudo env "PATH=$PATH" bash tools/blender/install.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: parity-cli
+          path: cli
+      - name: Render and compare
+        env:
+          AITNA_RUST_BIN: ${{ github.workspace }}/cli/aitna
+        run: |
+          set -o pipefail
+          chmod +x cli/aitna
+          blender --background --python aitna/bpy/test_render_parity.py -- --only '${{ matrix.assets }}' 2>&1 | tee parity.log
+          # Blender can end with 0 after a crash of the script, and a crash prints no verdict.
+          grep -q ' tests: ' parity.log || { echo "::error::the render parity gave no verdict"; exit 1; }
+
+  suite:
+    if: >-
+      github.event_name != 'push'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     name: blender ${{ matrix.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -42,8 +143,8 @@ jobs:
       matrix:
         suite: >-
           ${{ fromJSON(github.event_name == 'pull_request' && !inputs.all
-          && '["test_rig_parity + test_mechanisms", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]'
-          || '["test_rig_parity + test_mechanisms", "test_geo", "test_render_parity --part 1/3", "test_render_parity --part 2/3", "test_render_parity --part 3/3"]') }}
+          && '["test_rig_parity + test_mechanisms"]'
+          || '["test_rig_parity + test_mechanisms", "test_geo"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -51,19 +152,6 @@ jobs:
           python-version: '3.13'          # the `bpy` wheel needs it
       - name: Install Blender
         run: sudo env "PATH=$PATH" bash tools/blender/install.sh
-      # Only the render parity compares with the file that the Rust CLI writes.
-      - uses: dtolnay/rust-toolchain@stable
-        if: startsWith(matrix.suite, 'test_render_parity')
-      - uses: Swatinem/rust-cache@v2
-        if: startsWith(matrix.suite, 'test_render_parity')
-        with:
-          workspaces: rust
-          shared-key: gates-release
-          save-if: false        # `build-cache.yml` writes it on `main`
-      - name: Build the CLI
-        if: startsWith(matrix.suite, 'test_render_parity')
-        working-directory: rust
-        run: cargo build --locked --release -p aitna-cli
       # `A + B` runs two suites side by side. Rig parity and the mechanisms use one core each.
       - name: Run the suite
         run: |
