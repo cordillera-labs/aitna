@@ -896,7 +896,8 @@ fn float_advisories(
     let owner: HashMap<String, &str> =
         ir.parts.iter().filter_map(|p| Some((obj_name(&p.id), p.owner.as_deref()?))).collect();
     // The copies of one part that move with one joint are one row, at the place of the first copy.
-    let mut rows: Vec<(Option<(&str, String)>, Vec<String>)> = Vec::new();
+    type Copies<'a> = Option<(&'a str, String)>; // the joint, and the name without copy numbers
+    let mut rows: Vec<(Copies, Vec<String>)> = Vec::new();
     for name in free.iter().filter(|name| !held.contains(*name)) {
         let key = owner.get(name).map(|joint| (*joint, without_copy_numbers(name)));
         match rows.iter_mut().find(|(k, _)| key.is_some() && *k == key) {
