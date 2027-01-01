@@ -2754,8 +2754,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const beside = session ? null : loadMotion();
     // Rebuild when the hash moved, and also when the viewport does not show
     // the full-quality mesh of this hash: a cancelled build can leave an
-    // older mesh, or a preview of this one, on screen.
-    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
+    // older mesh, or a preview of this one, on screen. And rebuild when the
+    // realizer's review is gone: this build replaced the one that `setLintTier`
+    // started to bring a new one.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal
+      || (!background && !buildReview)) {
       geoHash = ir.geo_hash;
       await rebuildMeshes(sceneSource, overlays, rootPath,
         { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
@@ -4164,7 +4167,7 @@ let buildReview = null;              // the realizer's own envelope, kept to mer
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
 let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
-let unreviewed = false;    // a channel that plays showed a new source before its edit did, and no review read it
+let unreviewed = false;    // no review read the model on screen: a channel showed a new source before its edit did, or the level changed
 
 function showReview() {
   const core = coreReviewState?.advisories ? coreReviewState : null;
@@ -4848,6 +4851,7 @@ async function setLintTier(tier) {
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
   takeBuildReview(null);
+  unreviewed = true;
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
@@ -6515,6 +6519,7 @@ function showControls(some) {
   $("controls").hidden = !some;
   if (controlsBtn) controlsBtn.disabled = !some;
 }
+let channelHelpOpen = false;    // each build draws the card again, and a channel that plays builds all the time
 function buildControls({ rewind = false } = {}) {
   controlsGen++;
   renderVariantPane();
@@ -6553,13 +6558,16 @@ function buildControls({ rewind = false } = {}) {
     help.textContent = "?";
     help.title = "how the channels move the model";
     help.setAttribute("aria-label", help.title);
-    help.setAttribute("aria-expanded", "false");
     const note = document.createElement("div");
     note.className = "note";
-    note.hidden = true;
     note.textContent = "joint channels animate at display speed. Geometry channels "
       + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
-    help.onclick = () => { note.hidden = !note.hidden; help.setAttribute("aria-expanded", String(!note.hidden)); };
+    const showHelp = () => {
+      note.hidden = !channelHelpOpen;
+      help.setAttribute("aria-expanded", String(channelHelpOpen));
+    };
+    help.onclick = () => { channelHelpOpen = !channelHelpOpen; showHelp(); };
+    showHelp();
     h.appendChild(help);
     box.append(h, note);
   }

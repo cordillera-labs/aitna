@@ -147,6 +147,7 @@ test("the card shows only what the model has, and its help is behind a mark", { 
   await openModel(page, "channels", CHANNELS);
   assert.equal(await page.isVisible("#controls .note"), false);
   await page.click("#controls .help-mark");
+  await page.evaluate(() => window.__ideTest.rebuildChannelTest());      // a build draws the card again
   assert.match(await page.textContent("#controls .note:visible"), /joint channels animate/);
   await page.click('#vtoolbar [aria-label="show / hide controls"]');
   assert.equal(await page.isVisible("#controls"), false);
