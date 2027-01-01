@@ -2755,8 +2755,11 @@ async function recompileTimed(pipe, { background = false } = {}) {
     const beside = session ? null : loadMotion();
     // Rebuild when the hash moved, and also when the viewport does not show
     // the full-quality mesh of this hash: a cancelled build can leave an
-    // older mesh, or a preview of this one, on screen.
-    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal) {
+    // older mesh, or a preview of this one, on screen. And rebuild when the
+    // realizer's review is gone: this build replaced the one that `setLintTier`
+    // started to bring a new one.
+    if (ir.geo_hash !== geoHash || renderedGeoHash !== ir.geo_hash || !renderedFinal
+      || (!background && !buildReview)) {
       geoHash = ir.geo_hash;
       await rebuildMeshes(sceneSource, overlays, rootPath,
         { background, pipe, session, isCurrent: stillCurrent, hash: ir.geo_hash, loadMotion });
@@ -4165,7 +4168,7 @@ let buildReview = null;              // the realizer's own envelope, kept to mer
 let coreReviewDone = Promise.resolve();   // settles when the newest review does
 let coreReviewRows = Promise.resolve();   // settles when it has its first rows
 let coreReviewSeq = 0;
-let unreviewed = false;    // a channel that plays showed a new source before its edit did, and no review read it
+let unreviewed = false;    // no review read the model on screen: a channel showed a new source before its edit did, or the level changed
 
 function showReview() {
   const core = coreReviewState?.advisories ? coreReviewState : null;
@@ -4842,6 +4845,7 @@ async function setLintTier(tier) {
   // Reviews from a weaker tier must not remain on screen under a stronger
   // selector. The next build replaces them with findings from the chosen rung.
   takeBuildReview(null);
+  unreviewed = true;
   if (!asset || !(scenePath || curPath)) return;
   await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
 }
