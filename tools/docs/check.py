@@ -109,7 +109,7 @@ def run(*args):
 
 def build(path):
     """The codes of the export and of the review, and what stopped the export."""
-    failed, _, said = run("export", "glb", path, "-o", path.with_suffix(".glb"), "--texture-size", "256")
+    failed, _, said = run("export", "glb", path, "-o", path.with_suffix(".glb"), "--max-texture-size", "256")
     tier = "mechanism" if re.search(r"^\s*rangeset \w", open(path).read(), re.M) else "animation"
     _, out, _ = run("review", "--json", f"--tier={tier}", path)
     try:

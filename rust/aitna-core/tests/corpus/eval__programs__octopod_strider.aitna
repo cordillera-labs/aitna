@@ -374,7 +374,7 @@ octopod_strider = shape {
   let pin_drop: Scalar = 0.17 * soft  # the femur pins, under the deck
   let deck_z: Scalar = ride_for(stature) + pin_drop
   let edge: Scalar = 1.515 * soft  # the middle of a side of the deck, from the axis
-  fn deck_plan(apothem: Scalar): Surface = ngon(8, apothem / cos(pi / 8)) |> rotz(pi / 8)
+  fn deck_plan(apothem: Scalar): Surface = ngon(8, apothem / cos(pi / 8))
 
   # ======================= the body ==========================
   part chassis = group([

@@ -487,6 +487,12 @@ export const LANGUAGE_PAGES = [
   "also": "hull, convex hull, slot, capsule, obround, stadium, minkowski, wrap, rock, wedge"
  },
  {
+  "name": "shapes/length-of-a-path",
+  "title": "The length of a path",
+  "summary": "Measure a curve or an edge, and use the number as a size: a bar that is as long as an arc.",
+  "also": "length, arc length, arclength, curve length, perimeter, circumference, measure, distance along, how long, developed length, unroll"
+ },
+ {
   "name": "shapes/loft",
   "title": "Loft",
   "summary": "A smooth or straight body through two or more sections.",

@@ -59,7 +59,7 @@ path_samples = shape {
 - A path gives no body by itself. Sweep a `disc` along it, or use the filled shape: `disc` for `circle`, `quad` for `rect`.
 - A point can hold any number: `(r * cos(a), r * sin(a), h)`. So a few points make a spiral.
 
-See also: [Sweep](sweep.md), [Revolve](revolve.md), [Loft](loft.md).
+See also: [The length of a path](length-of-a-path.md), [Sweep](sweep.md), [Revolve](revolve.md), [Loft](loft.md).
 
 ## Mistakes
 
