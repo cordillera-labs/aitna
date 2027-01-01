@@ -2725,6 +2725,31 @@ thing = shape {
 }
 """)
 
+# AF-530: a name that a closure binds is its own inside it, and no edge of the graph
+POS["a closure parameter with the name of a part is no cycle"] = """
+t = shape {
+  part bar = sweep(quad(0.1), scale: { s -> 1 - 0.5 * s }) along segment((0, 0, 0), (0, 0, 0.5))
+  part s = sphere(0.1) |> align(cap(at: end) on bar @ center)
+}
+"""
+POS["a local of a block with the name of its own let is no cycle"] = """
+t = shape {
+  let b = linear(count: 2, offset: (1, 0, 0)) of { i: index ->
+    let b = 0.1
+    result cube(b)
+  }
+  part p = b
+}
+"""
+NEG["E-CONSTR a local of a block that reads the let of its name"] = ("E-CONSTR", """
+t = shape {
+  let b = linear(count: 2, offset: (1, 0, 0)) of { i: index ->
+    let b = b
+    result cube(b)
+  }
+  part p = b
+}
+""")
 NEG["E-CONSTR count:negative"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 0..5 = -2

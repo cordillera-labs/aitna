@@ -9712,7 +9712,7 @@ corners that meet in points. With a hole of 0.12 or 0.14 the part builds.
 
 **Kind:** the checker refuses a correct program · found in a probe of `scale:` (2027-01-01)
 
-**STATUS — OPEN.**
+**STATUS — FIXED (2027-01-01).**
 
 ```aitna
 t = shape {
@@ -9721,10 +9721,12 @@ t = shape {
 }
 ```
 
-Both checkers say `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
-graph of the bindings reads it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
+Both checkers said `E-CONSTR binding cycle through 'bar'`. The `s` of the closure is its own parameter, but the
+graph of the bindings read it as the part `s`. With `{ q -> 1 - 0.5 * q }` the program is valid.
 
-**Proposed fix.** The graph must not count a name that a closure binds, inside that closure.
+**Fix.** The graph of `check_binding_cycles` reads `refgraph.free_names` (`tree.rs::free_names`), which leaves out a name
+that a closure, a `fn` or a block binds itself. A block binds its locals in order, so `let b = b` in a block still reads
+the `b` outside.
 
 ## AF-501 — a cut leaves a face that lies back on the next one, with no message
 
