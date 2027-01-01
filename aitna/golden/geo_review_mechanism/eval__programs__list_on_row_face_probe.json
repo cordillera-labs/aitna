@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "tiles"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/list_on_row_face_probe.aitna",
+  "shape": "list_on_row_face_probe",
+  "tier": "mechanism"
+}
