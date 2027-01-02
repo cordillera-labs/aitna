@@ -12,8 +12,7 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-12-30 (read this first)
 
-Release 0.3.0 closes IR 8. IR 9 is open: a finish region holds the direction of each copy (AF-235), and a
-`Sweep` its law and its `up`. An incompatible change joins it until a release closes it.
+Release 0.4.0 closes IR 9. The next incompatible change of the wire opens IR 10.
 
 **In work, in the order of the landings:**
 
