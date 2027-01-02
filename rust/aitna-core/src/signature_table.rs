@@ -590,6 +590,7 @@ pub(crate) static CODES: &[(&str, &[&str])] = &[
     ("I-DOUBLE-SIDED", &["check"]),
     ("I-FN", &["check"]),
     ("I-GAP", &["standard"]),
+    ("I-HAND-PLACED", &["animation"]),
     ("I-HIDDEN", &["animation"]),
     ("I-HOLLOW", &["check"]),
     ("I-INERT", &["check"]),

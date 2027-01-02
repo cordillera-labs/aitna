@@ -80,12 +80,12 @@ pub(super) fn advice(
     })
 }
 
-fn text(src: &str, span: Span) -> Option<&str> {
+pub(super) fn text(src: &str, span: Span) -> Option<&str> {
     src.get(span.start as usize..span.end as usize).map(str::trim)
 }
 
 /// `src` with each span replaced. The spans do not overlap.
-fn edit(src: &str, edits: &[(Span, String)]) -> String {
+pub(super) fn edit(src: &str, edits: &[(Span, String)]) -> String {
     let mut edits: Vec<_> = edits.iter().collect();
     edits.sort_by_key(|(s, _)| std::cmp::Reverse(s.start));
     let mut out = src.to_string();
@@ -165,7 +165,7 @@ fn decal(
 
 /// The IR of `new`, when the checker and the compile accept it and it keeps each part except
 /// `gone`.
-fn accepted(new: &str, src: &Motion<'_>, ir: &AssetIR, gone: Option<&str>) -> Option<AssetIR> {
+pub(super) fn accepted(new: &str, src: &Motion<'_>, ir: &AssetIR, gone: Option<&str>) -> Option<AssetIR> {
     let program = crate::parse(new).ok()?;
     let dir = src.base_dir.unwrap_or(std::path::Path::new("."));
     let found = crate::sem::check_in_with(&program, dir, src.resolver.clone());

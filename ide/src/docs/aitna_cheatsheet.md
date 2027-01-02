@@ -1285,6 +1285,9 @@ silently drifts off the surface — it floats or sinks in. `attach part to:(plan
 for free (`@ (u,v)` is a fraction of the face, `@ center` its middle). Reach for a raw `move`
 only to place a part in the shape's OWN frame (a symmetric ± spread, a stack height), never
 to land it on another part's face.
+`aitna review --tier animation` finds such a `move` and gives the lines that replace it (`I-HAND-PLACED`). For a
+centred part they are `part post = cyl(0.1, 0.4)` and
+`attach post to:((planar(normal: (0, 0, 1)) on block) @ center) by:(planar(normal: (0, 0, -1)) on post)`.
 
 **Where did it land? Ask, do not calculate.** `aitna measure FILE` prints the box of each part in the
 world (min, max, size, in metres), the joint that moves it, the part that it sits on, and the point and

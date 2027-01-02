@@ -26,6 +26,7 @@ part strip = box((0.1, -0.15, 0), (0.2, 0.15, 0.05))                 # W-ZFIGHT:
 part bird = sphere(0.02) |> move((0, 0, 1))                          # W-FLOAT: nothing is near the part; `attach` it, or leave it if that is the design
 part core = sphere(0.02)                                             # W-BURIED: it is inside `base`, and nobody can see it; move it out, or cut a window
 part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: the two touch, but nothing binds them; `attach` one if it must follow
+part ear = cube((0.04, 0.1, 0.1)) |> move((0.22, 0, 0))              # I-HAND-PLACED: it meets `base` only at these sizes; use the `attach` line of the message
 ```
 
 - **`I-GAP`**: a part touches nothing and stands close to another one. The line gives the gap. For a clearance, a seam or two parts
@@ -33,6 +34,8 @@ part foot = cube((0.1, 0.1, 0.02)) |> move((0, 0, -0.06))            # I-LOOSE: 
 - **`I-HIDDEN`**: a part that an `attach` or a joint holds is inside a solid. For a mechanism in a closed housing that is correct.
 - **`I-SEAM`**: two flat faces stand less than a hair apart. Use `attach`, so that they meet.
 - **Parts that lie on each other**, such as rings on a post or a bottle on a table: let them touch. A gap shows. The `I-LOOSE` that a contact gives is advice, and you can leave it.
+- **`I-HAND-PLACED`**: a part stands on another one because the numbers of its `move` fit. The message has an `attach` line for your
+  program, tested: the part lands in the same place, and it follows when a size changes. If you leave it, each new size needs a new number.
 - Copies that a `map` or an instance makes give one row of `I-LOOSE` for each two kinds of part, with the number of pairs.
 - **A flat sheet on a face**, such as a `disc` that an `attach` lays on a plate, flickers too. Paint it on the face as a mark with a
   `finish`. The `W-ZFIGHT` row has the lines for your program.
