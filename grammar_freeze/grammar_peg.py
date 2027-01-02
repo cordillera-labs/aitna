@@ -23,6 +23,8 @@ Run:  python3 grammar_peg.py            # self-tests
 """
 from __future__ import annotations
 
+import re
+
 
 # ================================ 1. LEXER ================================
 class Tok:
@@ -75,6 +77,11 @@ def lex_raw(src):
                     k += 1
                 if k > j + 1:
                     j = k
+            m = re.compile(r'[eE][+-]?([0-9]+)(\.[0-9])?').match(src, j)
+            if m and (m[2] or int(m[1]) > 300) or not m and re.compile(r'[eE]([+-]|\b)(?![0-9])').match(src, j):
+                raise LexError(f'a bad exponent at line {line}')
+            if m:
+                j = m.end()
             if j < n and src[j] == '%':
                 j += 1
             push('NUM', src[i:j], start, j, line); i = j; continue
@@ -290,6 +297,8 @@ _UNARY_OP = {'-': 'neg'}
 
 def _prefix(toks, i, operand):    # `-` `√` `∂`, or None
     t = toks[i]
+    if is_op(t, '-') and not toks[i + 1].glued:         # IMMEDIATE_OPERAND — `- x` is refused
+        return None
     r = operand(toks, i + 1) if is_op(t, '-', '√', '∂') else None
     return r and (('unary', _UNARY_OP.get(t.val, t.val), r[0]), r[1])
 
@@ -583,6 +592,7 @@ def p_let(toks, i):          # 'let' (LABEL sort | NAME) '=' expr
 
 
 def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
+    # a param is `name: sort ('=' expr)?`; with a default its tuple has a third item
     if toks[i + 1].kind != 'NAME':
         return None
     name = toks[i + 1].val
@@ -596,7 +606,13 @@ def p_fn(toks, i):           # 'fn' NAME '(' params? ')' (':' sort)? '=' body
             r = _binding_ann(toks, j)
             if not r:
                 return None
-            params.append((r[0], r[1])); j = r[2]   # (name, sort) — sort retained
+            p = (r[0], r[1]); j = r[2]              # (name, sort) — sort retained
+            if is_op(toks[j], '='):                 # ('=' expr)?
+                d = p_expr(toks, j + 1)
+                if not d:
+                    return None
+                p += (d[0],); j = d[1]
+            params.append(p)
             if is_op(toks[j], ','):
                 j += 1; continue
             break
@@ -677,24 +693,37 @@ def p_emit(toks, i):
     return (('emit', r[0]), r[1]) if r else None
 
 
-def p_finish(toks, i):           # 'finish' operand ('with:' operand | 'uv:' NAME)*
+def p_finish(toks, i):           # 'finish' operand (('with:' | 'inside:') operand | 'uv:' NAME)*
     r = p_operand(toks, i + 1)
     if not r:
         return None
     node, j = r
-    material = None; uv = None
+    material = None; uv = None; inside = None
     while True:
         t = toks[j]
-        if is_label(t, 'with'):
+        if is_label(t, 'with') or is_label(t, 'inside'):
             rr = p_operand(toks, j + 1)
             if not rr:
                 return None
-            material = rr[0]; j = rr[1]
+            j = rr[1]
+            if is_label(t, 'with'):
+                material = rr[0]
+            else:
+                inside = rr[0]
         elif is_label(t, 'uv') and toks[j + 1].kind == 'NAME':
             uv = toks[j + 1].val; j += 2
         else:
             break
-    return (('finish', node, material, uv), j)
+    # the fifth field is there only with an `inside:`, so no other tree has it
+    return (('finish', node, material, uv) + ((inside,) if inside is not None else ()), j)
+
+
+def p_break(toks, i):            # 'break' operand 'with:' operand
+    r = p_operand(toks, i + 1)
+    if not r or not is_label(toks[r[1]], 'with'):
+        return None
+    w = p_operand(toks, r[1] + 1)
+    return (('break', r[0], w[0]), w[1]) if w else None
 
 
 def p_relief(toks, i):           # (emboss|engrave) operand ('depth:'|'with:' operand)*
@@ -815,11 +844,20 @@ def _dof(toks, i):
     return (('dof', name, kind, domain, default), j)
 
 
-def p_animate(toks, i):
-    if toks[i + 1].kind != 'NAME':
+def p_axis_name(toks, i):        # NAME ('.' NAME)*
+    if toks[i].kind != 'NAME':
         return None
-    name = toks[i + 1].val
-    j = i + 2
+    name, j = toks[i].val, i + 1
+    while is_op(toks[j], '.') and toks[j + 1].kind == 'NAME':
+        name, j = f'{name}.{toks[j + 1].val}', j + 2
+    return name, j
+
+
+def p_animate(toks, i):
+    r = p_axis_name(toks, i + 1)
+    if not r:
+        return None
+    name, j = r
     domain = None
     if is_word(toks[j], 'over'):
         r = p_range(toks, j + 1)
@@ -855,6 +893,78 @@ def p_animate(toks, i):
         else:
             break
     return (('animate', name, domain, mode, period, rate, ease), j)
+
+
+def p_rangeset(toks, i):            # ('rangeset' | 'loadout') NAME '=' '[' axis (',' axis)* ','? ']'
+    """axis: axis_name | axis_name 'over' range | axis_name '=' expr"""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    axes, j = [], i + 4
+    while not is_op(toks[j], ']'):
+        r = p_axis_name(toks, j)
+        if not r:
+            return None
+        (name, j), over, value = r, None, None
+        if is_word(toks[j], 'over'):
+            r = p_range(toks, j + 1)
+            if not r:
+                return None
+            over, j = r
+        elif is_op(toks[j], '='):
+            r = p_expr(toks, j + 1)
+            if not r:
+                return None
+            value, j = r
+        axes.append((name, over, value))
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return ((toks[i].val, toks[i + 1].val, axes), j + 1) if axes else None
+
+
+def p_clip(toks, i):             # 'clip' NAME '=' '{' animate_stmt (NEWLINE+ animate_stmt)* '}'
+    """The `animate` statements of the block, each with the name of the clip at its end."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '='):
+        return None
+    return p_clip_lines(toks, i + 3, toks[i + 1].val)
+
+
+def p_sequence(toks, i):         # 'sequence' NAME '=' '[' (NAME | clip_lines) (',' …)* ','? ']'
+    """The lines of the steps with no name, and then the statement."""
+    if toks[i + 1].kind != 'NAME' or not is_op(toks[i + 2], '=') or not is_op(toks[i + 3], '['):
+        return None
+    name, out, steps, j = toks[i + 1].val, [], [], i + 4
+    while not is_op(toks[j], ']'):
+        if toks[j].kind == 'NAME':
+            step, j = toks[j].val, j + 1
+        else:
+            step = f'step {len(steps) + 1} of {name}'
+            r = p_clip_lines(toks, j, step)
+            if not r:
+                return None
+            out += r[0]; j = r[1]
+        steps.append(step)
+        if is_op(toks[j], ','):
+            j += 1
+        elif not is_op(toks[j], ']'):
+            return None
+    return (out + [('sequence', name, tuple(steps))], j + 1) if steps else None
+
+
+def p_clip_lines(toks, i, name):
+    if not is_op(toks[i], '{'):
+        return None
+    out, j = [], _skip_nl(toks, i + 1)
+    while not is_op(toks[j], '}'):
+        r = p_animate(toks, j) if is_word(toks[j], 'animate') else None
+        if not r:
+            return None
+        out.append(r[0] + (name,))
+        j = _skip_nl(toks, r[1])
+        if j == r[1] and not is_op(toks[j], '}'):
+            return None
+    return (out, j + 1) if out else None
 
 
 def _starts_bare_domain(t):
@@ -902,6 +1012,7 @@ def p_shape_stmt(toks, i):
         if v == 'joint':  return p_joint(toks, i)
         if v == 'attach': return p_attach(toks, i)
         if v == 'finish': return p_finish(toks, i)
+        if v == 'break':  return p_break(toks, i)
         if v in ('emboss', 'engrave'): return p_relief(toks, i)
         if v == 'emit':   return p_emit(toks, i)
     return None
@@ -930,10 +1041,12 @@ def p_shape_def(toks, i):
     j = _skip_nl(toks, j)
     stmts = []
     while not is_op(toks[j], '}') and toks[j].kind != 'EOF':
-        r = p_shape_stmt(toks, j)
+        # no reserved words: a statement only here
+        clip = p_clip if is_word(toks[j], 'clip') else p_sequence if is_word(toks[j], 'sequence') else None
+        r = (clip or (p_rangeset if toks[j].val in ('rangeset', 'loadout') else p_shape_stmt))(toks, j)
         if not r:
             return None
-        stmts.append(r[0]); j = r[1]
+        stmts += r[0] if clip else [r[0]]; j = r[1]
         nj = _skip_nl(toks, j)
         if nj == j and not is_op(toks[j], '}'):
             return None                                  # stmts must be NEWLINE-separated

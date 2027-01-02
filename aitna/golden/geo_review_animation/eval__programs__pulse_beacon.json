@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
+      "code": "W-BURIED",
       "parts": [
         "feet"
       ],
@@ -22,19 +22,12 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
-      "parts": [
-        "feet"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "housing",
           "feet",
-          0.12972165090388568
+          0.129722
         ]
       ],
       "parts": [

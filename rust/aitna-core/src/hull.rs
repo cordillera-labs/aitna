@@ -102,8 +102,6 @@
 //!
 //! Every module of `aitna-core` is `pub`, and `tests/hull_diff_harness.rs` reads it.
 
-use crate::chart;
-use crate::geo::Geo;
 use crate::mat4::Vec3;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -318,14 +316,19 @@ pub fn convex_hull(points: &[Vec3]) -> Hull {
             }
         }
         let Some(start) = best else { continue }; // inside the hull already
-        let visible = hull.flood_visible(p, eps, start);
-        if visible.len() == hull.faces.len() {
-            // Numerical noise only: a point outside a closed convex surface
-            // always leaves at least one face turned away from it.
-            continue;
-        }
+        // Faces that are flat to the noise of the points can give a visible set with a hole or
+        // a pinch, and no closed surface comes from that. With a wider tolerance such a face
+        // counts as not visible. When no tolerance below the distance of the point helps, the
+        // point is noise itself.
+        let patch = std::iter::successors(Some(eps), |e| Some(e * 10.0))
+            .take_while(|e| *e < best_d)
+            .find_map(|e| {
+                let visible = hull.flood_visible(p, e, start);
+                hull.horizon(&visible).map(|h| (visible, h))
+            });
+        let Some((visible, horizon)) = patch else { continue };
         verts.push(p);
-        hull.replace(&verts, &visible);
+        hull.replace(&verts, &visible, horizon);
     }
     let faces = hull.faces.iter().map(|f| f.v).collect();
 
@@ -399,11 +402,9 @@ impl Build {
         vis
     }
 
-    /// Remove the visible faces and close the opening with faces to the newest
-    /// vertex. The horizon is the directed edges of the visible faces whose opposite
-    /// edge is NOT visible. The direction is the visible face's own winding, so a new
-    /// face `[a, b, p]` inherits the outward orientation with no further test.
-    fn replace(&mut self, verts: &[Vec3], visible: &BTreeSet<usize>) {
+    /// The horizon: the directed edges of the visible faces whose opposite edge is NOT
+    /// visible. `None` when they are not ONE closed loop that meets each vertex once.
+    fn horizon(&self, visible: &BTreeSet<usize>) -> Option<Vec<(usize, usize)>> {
         let mut horizon: Vec<(usize, usize)> = Vec::new();
         for &i in visible {
             for (a, b) in edges_of(self.faces[i].v) {
@@ -412,6 +413,16 @@ impl Build {
                 }
             }
         }
+        let next: HashMap<usize, usize> = horizon.iter().copied().collect();
+        let first = horizon.first()?.0;
+        let round = std::iter::successors(next.get(&first), |v| next.get(v)).take_while(|v| **v != first).take(horizon.len());
+        (next.len() == horizon.len() && round.count() + 1 == horizon.len()).then_some(horizon)
+    }
+
+    /// Remove the visible faces and close the opening with faces to the newest
+    /// vertex, over the edges of [`Build::horizon`]. The direction is the visible face's own winding, so a new
+    /// face `[a, b, p]` inherits the outward orientation with no further test.
+    fn replace(&mut self, verts: &[Vec3], visible: &BTreeSet<usize>, horizon: Vec<(usize, usize)>) {
         for &i in visible {
             for e in edges_of(self.faces[i].v) {
                 self.at.remove(&e);
@@ -530,24 +541,6 @@ pub const FLAT_REL: f64 = 1e-6;
 /// part of the size of the hull. The boolean kernels round to float32.
 const FACET_REL: f64 = 2e-7;
 
-/// The text of the error for a set with no area.
-pub const NO_AREA: &str = "`hull` has no shape here: there are fewer than three points, or all \
-    points lie on one line. Add a point off the line (§3.6)";
-
-/// The text of the error for a flat set that has the sort `Solid`.
-pub const FLAT_SOLID: &str = "`hull` is a solid here, but all points lie in one plane. For a \
-    solid, move one shape out of the plane. For a flat region, write \
-    `hull(…, flat: true)` (§3.6)";
-
-/// The text of the error for a set that is not flat, in a hull that the text calls flat.
-pub(crate) const NOT_FLAT: &str = "`hull(…, flat: true)` is a flat region, but its points do \
-    not lie in one plane. Move the shapes into one plane, or remove `flat: true` for a solid \
-    (§3.6)";
-
-/// The text of the error for a flat hull of values whose points only the mesh knows.
-pub(crate) const NOT_SEEN: &str = "`hull(…, flat: true)` takes flat primitives, paths and \
-    points, and what you make from them. It does not take a solid or a `section` (§3.6)";
-
 /// The number of dimensions that a point set spans, by [`FLAT_REL`], its size, and the
 /// unit normal of its plane when it spans two or more.
 pub fn span(pts: &[Vec3]) -> (usize, f64, Vec3) {
@@ -564,71 +557,6 @@ pub fn span(pts: &[Vec3]) -> (usize, f64, Vec3) {
     let n = unit(cross(sub(p1, p0), sub(p2, p0)));
     let off = pts.iter().fold(0.0, |m: f64, p| m.max(dot(n, sub(*p, p0)).abs()));
     (if off <= FLAT_REL * size { 2 } else { 3 }, size, n)
-}
-
-/// Can the realizer read points from `g`? A place on a solid and a material have none.
-pub(crate) fn has_points(g: &Geo) -> bool {
-    match g {
-        Geo::Xf { child, .. } | Geo::Bevel { child, .. } | Geo::Offset { child, .. } => {
-            child.as_deref().is_some_and(has_points)
-        }
-        Geo::Group { items, .. } => items.iter().all(has_points),
-        Geo::Mat4 { .. }
-        | Geo::MaterialDef { .. }
-        | Geo::TextureDef { .. }
-        | Geo::TexOp { .. }
-        | Geo::Finish { .. }
-        | Geo::SurfaceSel { .. }
-        | Geo::SubSurf { .. }
-        | Geo::SideRef { .. }
-        | Geo::Faces { .. } => false,
-        _ => true,
-    }
-}
-
-/// The sampled points of a flat shape or a path, for [`span`]. `None` when the value is a
-/// solid, or when only the mesh knows its points. A boolean gives the points of its
-/// operands, which lie in the same plane.
-pub(crate) fn flat_points(g: &Geo) -> Option<Vec<Vec3>> {
-    let all = |xs: &[Geo]| {
-        let mut out = Vec::new();
-        for x in xs {
-            out.extend(flat_points(x)?);
-        }
-        Some(out)
-    };
-    match g {
-        Geo::Prim { kind, params, .. } if kind == "polygon" => {
-            Some(crate::realize::points(params.get("pts")?))
-        }
-        Geo::Prim { kind, params, x } if kind == "annulus" => {
-            let r = params.get("outer").cloned().unwrap_or_else(|| 0.5.into());
-            let disc = serde_json::json!({ "r": r });
-            chart::geo_path_pts(&Geo::Prim { kind: "disc".into(), params: disc, x: x.clone() })
-        }
-        Geo::Prim { .. } | Geo::Path { .. } => chart::geo_path_pts(g),
-        Geo::Xf { mat, child: Some(c), .. } => {
-            let m = crate::geom::as_mat4(mat);
-            Some(flat_points(c)?.into_iter().map(|p| m.xform_point(p)).collect())
-        }
-        Geo::Bevel { child: Some(c), .. }
-        | Geo::Offset { child: Some(c), .. }
-        | Geo::Fill { child: Some(c) } => flat_points(c),
-        Geo::Op { op, a: Some(a), b: Some(b) } => {
-            let mut out = flat_points(a)?;
-            if op == "union" {
-                out.extend(flat_points(b)?);
-            }
-            Some(out)
-        }
-        Geo::Loft { a: Some(a), b: Some(b) } => {
-            let mut out = flat_points(a)?;
-            out.extend(flat_points(b)?);
-            Some(out)
-        }
-        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => all(items),
-        _ => None,
-    }
 }
 
 /// `n` or `-n`: the front of a flat hull in the frame `mat` (op-sem §3.6). It has a
@@ -1260,5 +1188,43 @@ mod tests {
         assert_eq!(a.faces.len(), b.faces.len());
         assert_eq!(a.verts.len(), b.verts.len());
         assert!((a.signed_volume() - b.signed_volume()).abs() < 1e-12);
+    }
+
+    /// Slabs, plates and wedges whose faces hold many points, each off its plane by the f32
+    /// rounding: the clouds that the pieces of a break have.
+    #[test]
+    fn a_noisy_flat_cloud_gives_a_closed_hull() {
+        let rnd = |a: usize, b: usize, c: usize| crate::vocab::hash01(&[a as f64, b as f64, c as f64, 5.0]);
+        for seed in 0..400 {
+            let at = [rnd(seed, 0, 90) * 2.0, rnd(seed, 0, 91), rnd(seed, 0, 92)];
+            let (turn, thick) = (rnd(seed, 0, 93) * 6.0, [0.0016, 0.02, 0.3][seed % 3]);
+            let cloud: Vec<Vec3> = (0..40 + seed % 90)
+                .map(|i| {
+                    let (x, y) = (0.2 * rnd(seed, i, 1), 0.1 * rnd(seed, i, 2));
+                    // on the two faces of a slab, and on its sides
+                    let z = if rnd(seed, i, 3) < 0.5 { 0.0 } else { thick };
+                    let x = if i % 3 == 0 { (x * 10.0).round() / 10.0 } else { x };
+                    let (s, c) = turn.sin_cos();
+                    let p = [c * x - s * z, y, s * x + c * z];
+                    crate::csg::quantize(std::array::from_fn(|k| p[k] + at[k]))
+                })
+                .collect();
+            let h = convex_hull(&cloud);
+            assert_eq!(h.kind, HullKind::Solid, "seed {seed}");
+            let mut edges = std::collections::HashMap::new();
+            for f in &h.faces {
+                for (a, b) in edges_of(*f) {
+                    *edges.entry((a.min(b), a.max(b))).or_insert(0) += if a < b { 1 } else { -1 };
+                }
+                let (n, d) = match face_plane(&h.verts, f) { Some(p) => p, None => continue };
+                let area = norm(cross(sub(h.verts[f[1]], h.verts[f[0]]), sub(h.verts[f[2]], h.verts[f[0]])));
+                // the plane of a sliver says little about a point far from it
+                if area > 1e-4 {
+                    let out = cloud.iter().map(|p| dot(n, *p) - d).fold(0.0, f64::max);
+                    assert!(out < 2e-5, "seed {seed}: a point is {out} outside");
+                }
+            }
+            assert!(edges.values().all(|n| *n == 0), "seed {seed}: open");
+        }
     }
 }

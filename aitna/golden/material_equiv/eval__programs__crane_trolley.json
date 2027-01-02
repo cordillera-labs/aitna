@@ -28,7 +28,7 @@
         {
           "area": 4.02320033,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -71,9 +71,9 @@
           }
         },
         {
-          "area": 0.512249691,
+          "area": 0.512248526,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -91,7 +91,7 @@
           }
         }
       ],
-      "total_area": 0.512249691
+      "total_area": 0.512248526
     },
     "post_a": {
       "slots": [
@@ -118,7 +118,7 @@
         {
           "area": 0.954881384,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -163,7 +163,7 @@
         {
           "area": 0.954881384,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

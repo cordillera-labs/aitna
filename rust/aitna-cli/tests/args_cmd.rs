@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 const COMMANDS: &[&str] = &[
     "parse", "check", "module-info", "compile", "ir", "realize", "materials", "textures", "anim",
-    "review", "export glb", "dump", "version", "help",
+    "review", "measure", "export glb", "dump", "version", "help",
 ];
 
 fn aitna(line: &str, more: &[&str]) -> Output {
@@ -18,11 +18,6 @@ const MODEL: &str = "aitna/eval/programs/gear_spinner_beacon.aitna";
 
 #[test]
 fn each_subcommand_refuses_an_unknown_option() {
-    // the usage text and this list name the same subcommands
-    let usage = String::from_utf8(aitna("help", &[]).stderr).unwrap();
-    for line in usage.lines().filter_map(|l| l.trim_start().strip_prefix("aitna ")) {
-        assert!(line.starts_with("--version") || COMMANDS.iter().any(|c| line.starts_with(c)), "{line}");
-    }
     for command in COMMANDS {
         for option in ["--no-such-option", "--no-such-option=1", "-z"] {
             let out = aitna(command, &[MODEL, option]);
@@ -30,7 +25,33 @@ fn each_subcommand_refuses_an_unknown_option() {
             assert_eq!(out.status.code(), Some(2), "{command} {option}: {err}");
             assert!(err.contains("unknown option") && out.stdout.is_empty(), "{command} {option}: {err}");
         }
-        assert_eq!(aitna(command, &["--help"]).status.code(), Some(0), "{command} --help");
+        let help = aitna(command, &["--help"]);
+        assert_eq!(help.status.code(), Some(0), "{command} --help");
+        let text = String::from_utf8(help.stdout).unwrap();
+        // the page of this command, and the first page for the two that have none
+        let own = !["version", "help"].contains(command);
+        assert_eq!(text.contains(&format!("usage: aitna {command}")), own, "{command} --help: {text}");
+    }
+}
+
+#[test]
+fn help_is_on_stdout_and_a_wrong_line_names_the_page() {
+    let text = |o: &Output, err: bool| String::from_utf8(if err { &o.stderr } else { &o.stdout }.clone()).unwrap();
+    let top = text(&aitna("--help", &[]), false);
+    assert!(top.contains("aitna <command> --help"), "{top}");
+    assert_eq!(text(&aitna("help review", &[]), false), text(&aitna("review --help", &[]), false));
+    assert_eq!(text(&aitna("export --help", &[]), false), text(&aitna("export glb --help", &[]), false));
+    for (line, why) in [
+        ("review", "aitna review: name a file, for example `aitna review model.aitna`. See `aitna review --help`"),
+        ("export glb", "aitna export glb: name a file"),
+        ("export", "write the format too"),
+        ("mesure m.aitna", "unknown command \"mesure\"; did you mean `measure`?"),
+        ("help mesure", "unknown command \"mesure\"; did you mean `measure`?"),
+        ("zzzzzz", "unknown command \"zzzzzz\". See `aitna --help`"),
+    ] {
+        let out = aitna(line, &[]);
+        assert_eq!((out.status.code(), text(&out, false).as_str()), (Some(2), ""), "{line}");
+        assert!(text(&out, true).contains(why), "{line}: {}", text(&out, true));
     }
 }
 
@@ -97,4 +118,47 @@ fn params_hold_the_domain_that_the_shape_declares() {
     let said = error(aitna("review --json", &[file.to_str().unwrap()]));
     assert!(said.starts_with("E-CONSTR: param 'n': default 5 not in choice set") && said.ends_with("(line 2)"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `compile` and `realize` refuse what `check` refuses (AF-430), and take `--params` (AF-434).
+#[test]
+fn compile_and_realize_ask_the_checker_and_take_params() {
+    let dir = std::env::temp_dir().join(format!("aitna_refused_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        file.to_str().unwrap().to_string()
+    };
+    let bad = write("bad.aitna", "bad = shape {\n  param s: Scalar = 1\n  part a = cube(s)\n}\n");
+    let good = write("good.aitna", "good = shape {\n  param s: distance in 0.5..4 = 1\n  part a = cube(s)\n}\n");
+    let json = |out: &Output| -> serde_json::Value { serde_json::from_slice(&out.stdout).unwrap() };
+    for command in ["compile --json", "realize --json"] {
+        let out = aitna(command, &[&bad]);
+        assert_eq!(out.status.code(), Some(1), "{command}");
+        let env = json(&out);
+        assert_eq!((&env["errors"][0]["code"], &env["errors"][0]["line"]), (&"E-SORT".into(), &2.into()), "{command}");
+        assert!(env.get("wire").is_none() && env.get("parts").is_none(), "{command}");
+        assert_eq!(aitna(command, &[&good]).status.code(), Some(0), "{command}");
+        for (params, code) in [("{\"s\": 9}", 1), ("{\"t\": 1}", 1), ("{oops", 2)] {
+            assert_eq!(aitna(command, &["--params", params, &good]).status.code(), Some(code), "{command} {params}");
+        }
+        // the batch of the differentials
+        assert_eq!(aitna(command, &[dir.to_str().unwrap()]).status.code(), Some(0), "{command}");
+    }
+    // `review` measures what it can, and says that the program is refused
+    let out = aitna("review --json", &[&bad]);
+    assert_eq!(out.status.code(), Some(1));
+    let env = json(&out);
+    assert_eq!((&env["errors"][0]["code"], &env["parts"]), (&"E-SORT".into(), &serde_json::json!(["a"])));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("E-SORT"));
+    let out = aitna("review --json", &[&good]);
+    assert!(out.status.code() == Some(0) && json(&out).get("errors").is_none());
+    let params = ["--params", "{\"s\": 3}", &good];
+    let mesh = json(&aitna("realize --json", &params));
+    assert_eq!(mesh["parts"][0]["positions"][0], -1.5);
+    let wire: serde_json::Value =
+        serde_json::from_str(json(&aitna("compile --json", &params))["wire"].as_str().unwrap()).unwrap();
+    assert_eq!(wire["param_values"]["s"].as_f64(), Some(3.0));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

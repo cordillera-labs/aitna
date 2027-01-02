@@ -1,0 +1,22 @@
+# A flat white porcelain plaque, 30 cm wide (0.30 m), broken into eight pieces
+# and put together again. The cracks are filled with gold, flush with the surface.
+#
+# Method: the whole plaque is one rounded slab. A Voronoi fracture with a small
+# kerf (gap) makes eight porcelain pieces. The kerf is the crack. The gold is the
+# plaque minus the pieces, which is exactly the kerf volume, so it has the same
+# top and bottom faces as the porcelain: flush by construction.
+
+golden_repair_plaque = shape {
+  let porcelain_white: Material = material(base_colour:(0.85, 0.85, 0.83), metallic:0.0, roughness:0.18)
+  let kintsugi_gold: Material = material(base_colour:(0.9, 0.62, 0.18), metallic:1.0, roughness:0.22)
+
+  let plaque: Solid = quad(0.30, 0.22) |> round(0.02) |> extrude(0.008)
+
+  let pieces: Group = plaque |> fracture(dist:voronoi, count:8, gap:0.003, seed:7)
+
+  part porcelain = weld(pieces)
+  part gold_seams = plaque ∖ weld(pieces)
+
+  finish porcelain with:porcelain_white
+  finish gold_seams with:kintsugi_gold
+}

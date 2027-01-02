@@ -24,14 +24,17 @@ a build-time param binding and captures the **fully resolved** asset:
 | `source`       | provenance: source file path (when the caller passes it)            |
 | `param_values` | the param binding this asset was compiled at                        |
 | `params`       | declared param metas `{kind, domain, default}`; a choice set of numbers adds `choice_labels`. A param that picks a named thing has `{kind, domain: null, default, options}`: `kind` is `Material`, `Vec3`, `Solid` or `Shape`, `options` lists the names of the options in the order of the source, and `default` is one of them. A consumer that reads `domain` or a number in `default` must accept this form. |
-| `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
+| `channels`     | `animate` channels: name, mode, domain, period, ease *label*, clip  |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. `rest` and `domain` are in the unit of the motion: metres, radians, or an arc-length fraction for `travel`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. `rest` and `domain` are in the unit of the motion: metres, radians, or an arc-length fraction for `travel`. A `travel` joint also carries `path_pieces` (wire 3.0), and `rail_turn` when a pose turned its rail — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
+| `breaks`       | One entry for each `break`: `{"parts": [part id], "with": Fracture}`, the `Fracture` with `child: null`. The parts are whole in `parts`. A producer writes the key only when the list is not empty, and a reader may ignore it. (IR 8.1.) |
+| `rangesets`    | One entry for each `rangeset` of the shape, in its order: `{"name", "axes": [axis]}`. An axis is `{"name", "range": [lo, hi]}` or, where the set holds it, `{"name", "at"}`. The name is a joint id or a param. A joint has its values in the unit of its `rest`. A producer writes the key only when the list is not empty, and a reader may ignore it: no geometry and no motion depends on it. (IR 9.0.) |
+| `loadouts`     | One entry for each `loadout` of the shape, in its order: `{"name", "values": {param: value}}`. `values` is what a caller gives a build from outside (`--params`): the name of an option as a string, or a number in the form of `param_values`. A param that is not there has its default. A producer writes the key only when the list is not empty, and a reader may ignore it: the parts are those of the build, and no loadout changes them. (IR 9.0.) |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -86,7 +89,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 8, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 9, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -153,7 +156,81 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pattern leaf can hold `frame` and `stretch`, `pattern` has the word `rings`, and `TexOp`
   has the operation `phase` ("Texture and material values" below). MAJOR because a 7.x
   reader draws them wrong and reports nothing. A 7.0 wire is an 8.0 wire under a new header.
-  The major closed with the CLI release 0.3.0: a later incompatible change opens 9.0.
+  The major closed with the CLI release 0.3.0. **8.1** three
+  optional keys: `density` of a `MaterialDef`, a weight, `covers` of a finish ("Texture and material
+  values" below), and the list `breaks`. An 8.0 reader ignores them and draws the same picture.
+  **9.0** has these changes, each MAJOR because an
+  8.x reader draws the file wrong and reports nothing. The major
+  closed with the CLI release 0.4.0, so a later incompatible change opens 10.0:
+  - **The travel rail of a copy** (AF-39). The geometry of a part on the carriage of a posed
+    instance no longer holds the pose, and a `travel` joint has the optional keys `rail_turn` and
+    `rail_uneven` (see "Travel curves" below). An 8.x reader ignores the keys and rolls the
+    carriage of a turned copy wrongly.
+  - **The fields of `Sweep`.** A `Sweep` can hold `law`, `up`, `start` and `end` (below), and a `Sweep` with no
+    `up` stands in the frame law of op-sem §3.7.1. An 8.x reader draws a straight section with another
+    roll. The migration does not turn a profile, so an old sweep on a rail near the vertical can
+    stand 90° from the picture that an 8.x reader drew.
+  - **The node `Bend`** (below). An 8.x reader cannot draw it.
+  - **The faces of each copy** (AF-235). A `normal` region of a finish can hold `copies` and `of`
+    (see "The faces of each copy" below). An 8.x reader paints each copy by the direction of the
+    first one.
+  - **The name of a material** (AF-454). A `MaterialDef` with no `name` has the key `label`, and the
+    rule for the name of a GLB material changes (see "Material identity" below). An 8.x reader ignores
+    the key and gives the old names, `aitna_finish.004`.
+  - **A finish names its part by the id of the part** (AF-431). When the owner of a finish target
+    is a part, it is that id: `["part", "arm::stud__dome"]`. An 8.x wire had
+    `arm::stud::dome` for a shape inside a shape, which no part has. An owner can also be an
+    instance or an array: it stands for each part whose id starts with it and then has `::` or
+    `__`. A migration writes the ids.
+  - **A joint that a formula drives has its range** (AF-433): see "The `domain` of a joint"
+    below. An 8.x wire had `null` there, and a migration leaves it, because the wire has no
+    formula.
+  - **A mark that wears** (AF-462). `alpha` of the material of a decal can hold a `TextureDef` or a `TexOp`,
+    and a leaf of a decal can have a `frame`: it then reads the texture space of the part at the
+    point below, and not the footprint. An 8.x reader paints the mark in full.
+  - **The turn of a regular polygon** (AF-442). `ngon` and `prism` have an edge along X on the −Y side (op-sem
+    §3.1). The node does not change. An 8.x reader puts the first corner at +Y, so its polygons with
+    an even number of sides are turned by half a side. An older SOURCE turns too: `|> rotz(pi / n)` on
+    a polygon with an even number of sides gives its old look.
+  - **A decal of any flat shape.** A mark of a decal can have the kind `region` ("The marks of a
+    decal" below), and a mark on a cone, a sphere or the sides of a body has the key `sticker` or `cells`.
+    An 8.x reader draws the first as a rectangle, and the others flat.
+  - **The order of `(u, v)` on a swept tube and on a ribbon.** `u` goes round or across the profile and `v` along the
+    rail (op-sem §3.8). The nodes do not change, and the wire has the placed frames, so a reader has nothing to do. An
+    older SOURCE puts its copies and seats in another place, turned by a quarter, with no message: exchange the two numbers of
+    `@`, `at:` and `spread:` there, turn the copy back with `|> rotz(90°)`, and write `grid(rows: n, cols: 1, …)` for a `linear` along the rail.
+  - **A rail that is an ellipse** (AF-306). An `Arc` in `path_pieces` can have a `u` and a `v`
+    that are not unit or not perpendicular, as in the `curves` of a `LoftN`:
+    `p(θ) = center + radius·(cos θ·u + sin θ·v)` holds. The speed along such an `Arc` is not
+    constant, so a reader must take the length by the arc-length law and not by the angle. An
+    8.x reader takes the angle, and the follower is at a wrong place of the right curve.
+  - **Named clips.** A row of `channels` has the optional key `clip`: the name of the `clip NAME = { … }` that holds the
+    line. Two rows can now have one `name`, each in its own clip. An 8.x reader plays them all together, so one joint
+    gets two motions. The key is absent for a line outside each clip, so a program with no clip has the wire that it had.
+  - **Sequences.** A `sequence` gives one row of `channels` for each joint or param that it moves. `clip` is its name, `mode` is `once`,
+    `period` is its whole length, and `domain` holds the least and the greatest end of a range in it. The row has the key `steps`, a list of
+    `{"start", "secs", "clip"?, "mode", "domain", "period", "ease"}` with the times in seconds. The value at `t` is that of the
+    last step with `start <= t`, held after its `secs`, and before the first step, the value with which it starts (operational semantics
+    §9.3.3). A line of a step with no name has no row of its own, and its step has no `clip`.
+  - **`align` is a placement** (AF-492). The `Xf` of `solid |> align(frame)` carries `"place": true`, so the grain goes along with the
+    solid. An 8.x wire had no mark there. A migration leaves it, because the wire does not say which `Xf` came from `align`.
+- **The `domain` of a joint** is `[lo, hi]` or `null`, in the unit of `rest`. It is one of these:
+  - the range that the joint or its param declares, for a free joint and for `-> a = open`. A
+    declared range that reads a param has its value in this build;
+  - for a formula, `-> a = open * 0.5`, the exact range of the formula over the declared ranges
+    of the params of the shape that declares the joint. No value is outside, and both ends are
+    reached. The range is known where each two parts of the formula that read one param both
+    move the result in one direction with it. So it is known where each param occurs one time
+    (`sin(scan) * 0.5`), and where the formula is monotone in each param (`a + sin(a)`, `a` in
+    `0..1`).
+
+  `null` means "no declared range, or no exact range". A producer never writes a bound that is
+  wider than the range. The range is not known for a function that jumps (`floor`, `ceil`, `mod`,
+  a comparison), for `atan2`, where a function leaves its domain or a divisor can be 0, for a
+  param that has no declared range, takes choices or whole numbers, or has a range that reads a
+  param, and for a param that a `where` reads. A pick is such a choice: a formula that reads one
+  has no range, also when it reads only a component (`tint.y`). So the range of a formula is the
+  same in each build of the shape.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); an INEXACT `Mat4` serializes as
@@ -166,6 +243,25 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   solid, or a flat region when all points lie in one plane (operational semantics §3.6). The
   Python codec of wire 7.0 writes this node already, so it is no wire change. The Rust reader
   refused it before 2026-12-28.
+
+ **The faces of each copy** (wire 9.0). The target of `finish (planar(normal: n) on bank)`, where
+  `bank` holds copies, is a `normal` region with two more keys (operational semantics § appearance):
+
+  ```json
+  {"kind": "normal", "normal": [nx, ny, nz], "family": false, "copies": [[nx, ny, nz], ...], "of": "bank"}
+  ```
+
+  - `copies` holds one direction for each copy, in world space, and `normal` is the first of them. A
+    reader uses `copies`.
+  - When the copies are the items of ONE part, `copies[i]` is the direction of item `i` of the `Group`
+    of that part. When the parts of the copies are parts of the assembly, there is one finish for each
+    part, and `copies` holds one direction.
+  - `family: false` (`planar`) is the outermost face along the direction, of each item or of the part.
+    `family: true` (`faces`) is every face along it.
+  - `of` is the target in the source, `bank` or `bank__cap`. The finishes of one statement have the
+    same `of`, so a reader can give one verdict for all of them.
+
+  A family whose copies do not turn keeps the form without the two keys.
 
  **A made face** (wire 7.0). The target of `finish (faces from X(made: bevel))` is
   `{"kind": "provenance", "geo": <X>, "made": "bevel"}`. `made` is `"bevel"` or
@@ -201,6 +297,16 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Two sections, `loft(a, b)` and `loft([a, b])`, stay the node `Loft` with `a` and `b`.
   A `segment` as a section, or as the `profile` of `Extrude`, `Revolve` or `Sweep`, is the
   `Path` of its two ends. A moved `segment` is the `Path` of the moved ends, with no `Xf`.
+- **`Sweep` has four optional fields** (wire 9.0). `law` is the table `[[s, k₁, k₂, φ], …]` of the scale and the
+  turn of the section along the rail. `up` is the direction that the Y of the profile follows at
+  each point of the rail, `[x, y, z]`, in the frame of the rail. `start` and `end` are the exact
+  directions in which an open curved rail starts and ends, each `[x, y, z]`; one is absent where the step of the points there
+  has the same direction. The two end sections are normal to them. A node without them holds a constant
+  section in the frame of the frame law (op-sem §3.7.1).
+- **`Bend`** (wire 9.0) is a solid that goes along a path: `child`, the straight solid; `path`, the exact curve as a
+  list of pieces, as in the `curves` of a `LoftN`; `at`, the length on the path at which `x = 0` of the child lies; and
+  the optional `up`, as in `Sweep`. Op-sem §3.6, "The bend", gives the map. The pieces and not a polyline are on the wire,
+  because the length, the steps of the mesh and the fold all read the exact curve.
 - **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
   all-numeric array becomes a tuple (Vec and friends), any other array a list.
   Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
@@ -251,6 +357,32 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
   non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
   no node (the pre-2.2 behavior).
+- **The marks of a decal.** The target of a flush decal is
+  `["region", part, selector]`, where `selector` names the host face and holds the key
+  `decal: {"axis", "marks"}`. `axis` is the direction of the axis of a cylinder wall, and `null`
+  on a flat face. A layout writes one entry of `marks` for each copy,
+  in source order. The fields of a mark:
+
+  | field | meaning |
+  |---|---|
+  | `kind` | `"disc"`, `"quad"`, or `"region"` for each other flat shape (wire 9.0) |
+  | `o`, `n`, `tu`, `tv` | the frame of the footprint: the centre of its box on the face, the outward normal, and its x and y. The frame holds the turn of the shape and of the layout |
+  | `hw`, `hh` | half the width and half the height of the box, in metres. A `disc` has its radius in both |
+  | `loops` | on a `region` only (wire 9.0): the outline, a list of closed loops of `[x, y]` in the frame of the footprint. A point is in the mark when a ray from it crosses the loops an ODD number of times, so a hole is one more loop and the direction of a loop has no meaning |
+  | `radius` | on a cylinder wall only: the signed radius, so that the axis goes through `o − n·radius`. It is negative on the wall of a bore |
+  | `sticker` | on a cone and a sphere only (wire 9.0): `{"o", "n", "x", "y", "at"}` and one of `"sphere": R` or `"cone": [r, dr, h]`. `o`, `n`, `x`, `y` are the frame at the ANCHOR, `at` is `[x, y, θ]`, the place and the turn of the footprint in the plane of the sticker, and `r` is the radius at the anchor. The map is in op-sem §3.9 |
+  | `cells` | on `tubular on` a swept, lofted or extruded body only (wire 9.0): the part of the mesh below the mark. `s` and `w` are its lines, in metres along the rail and round the section. For each node, `w` first, `at` is its point and `xy` its place in the plane of the sticker. `turn` is `[length of a closed rail or 0, length round]`, `box` the footprint `[s, s, w, w]`, and `place` its `[x, y, θ]` in that plane. A reader interpolates `xy` over a cell. With the key `diagonal`, which a loft has, `xy` is linear on each of two triangles: `1` divides a cell from its first node to the node opposite it, and `−1` the other way |
+  | `ztol` | the largest distance of the face from the plane of `o`, for a reader that selects the triangles under a mark |
+
+  The selector of `tubular on` a body is `{"kind": "tubular", "caps", "facing", "rail"}` and can have two more keys.
+  `caps` holds the planes of the ends, as `[point, normal]`. `walls` is a list of walls, the selected one first, each `{"cols": n, "at": […]}`:
+  the facets, `n + 1` points to a row, a row for each section. `side: [k₀, k₁]` is the range of columns of one side, and
+  `k₁` can be more than `n`, past the start of the outline. A reader paints the triangles that lie on the selected facets.
+  `rail` is the line of a round pipe, and `null` on another body.
+
+  A reader paints the mark where the signed distance to the outline is above 0, in the plane of
+  the development (op-sem §3.9). It must not read a mark at the corners of a triangle: one
+  triangle can hold the whole mark.
 - **Travel curves** (wire 3.0). A `travel` joint rides a rail. The wire carries
   that rail as its EXACT curve — `path_pieces`, an ordered list of tagged geo
   pieces (`Line`, `Arc`, `QuadBez`, `Cubic`) in WORLD space — never a sampled
@@ -258,18 +390,29 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   pieces only; the canonical sampler is spec text"). The field is `null` on every
   non-travel joint, and on a `travel` joint whose `to:` target has no spine.
 
-  A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
-  to diff two assets — takes the CANONICAL SAMPLING of
+  A `travel` joint also has `rail_turn` when the pose of its instance turned the rail:
+  the rotation `Q` as nine numbers, row by row. It is a matrix and not a quaternion,
+  because a quarter turn is exact in a matrix. A reader poses the
+  follower with the orientation `Q · track_z_y(Q⁻¹ · tangent)`
+  (`aitna_operational_semantics.md` §5, "The pose of a travel rig"; `rigmath.travel_turn`).
+  The key is ABSENT for no rotation. A reader that ignores the key rolls the follower
+  about its rail, or yaws it where the tangent is vertical.
+
+  The key `rail_uneven: true` says that a pose scaled a rail that bends by different
+  factors. The carriage is then right at the rest pose only. The key is absent otherwise.
+
+  A reader that POSES the joint reads the exact point and tangent of these pieces
+  (opsem §5), never a polyline. A reader that needs ONE agreed polyline — to draw
+  the rail, to diff two assets — takes the CANONICAL SAMPLING of
   `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the
   spec, not on the wire: a count beside the pieces would be a resolution number
   in the format's most permanent layer, and a realizer style change would move
   wire bytes again. `pivot` and `axis` stay a derived point and tangent at the
   rest fraction, read from the same exact curve.
 
-  When the emitter cannot express the world curve — a curved piece under a
-  non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
-  one `Line` per span. A reader sees a chain of `Line`s where it expected one
-  `Arc`, which is the honest statement of what the realizer built.
+  An `Arc` here can be an ellipse, as in `curves` of a `LoftN`: `circle(1) |> scale((1, 2, 1))`
+  has `u = (1, 0, 0)` and `v = (0, 2, 0)`. The formula of a point is the same, but the speed is
+  not constant, so a reader inverts the arc length by §3.7.1.
 - **Material identity** (wire 3.1). A geo `MaterialDef` carries `mid`, a string
   token. It answers ONE question, and a backend needs the answer before it can
   export: **which finishes share one material?**
@@ -291,16 +434,31 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
     fixture, or a decoded wire older than 3.1. A backend then falls back to its
     own identity rule.
 
-  **How a backend derives the GLB slot NAME.** Take the finishes in the order
-  this array gives (the specificity sort of the `finishes` row above). For each
-  material the finishes name, in the order the materials are first used, claim a
-  name: the material's own `name` when it has one, else `aitna_finish`. When a
-  name is already claimed, append the lowest free `.NNN` (`.001`, `.002`, …).
-  The unfinished default is `aitna_clay`. A consuming engine re-binds a material
+  **The label** (wire 9.0). A material with no `name:` carries `label`, what the program calls it. All
+  entries with one `mid` have one label. The key is absent where the author wrote a `name:`. A label
+  says nothing about identity: it does not join two materials, and it does not split one. The producer
+  takes the first of these that exists:
+
+  1. The OUTERMOST `let` or `fn` that gives the NEW material. `materials.brushed_steel` is
+     `brushed_steel`. `materials.oak(trunk: t)` is `oak`. With `let top_wood = materials.oak`, a `fn`
+     makes a new material, so it is `top_wood`.
+  2. A `let b = a` of a material that exists is a second name of it, and changes nothing: `a`.
+  3. For a texture in a finish, the name of the texture: `finish wall with: tiles` is `tiles`.
+  4. For a material that the author writes in the finish, the first part that it paints, `lid_finish`,
+     or `lid_inside` where it fills the part under another finish. `::` becomes `__`. `finish all` has
+     the first part of the asset. The faces of a relief have no part in their target: `relief_finish`.
+
+  (`evaluator.py::label_materials`, `compile.rs::label_materials`.)
+
+  **How a backend derives the GLB slot NAME.** Each material asks for its `name`, or else its `label`,
+  or `aitna_finish` when a wire has neither. The unfinished default is `aitna_clay`, and it asks first.
+  Then the materials that have a face ask, in the order of the parts, and in a part in the order of its
+  slots. The others come last. When a name is taken, append the lowest free `.NNN` (`.001`, `.002`, …).
+  So `oak.001` is in a file only with an `oak`. A consuming engine re-binds a material
   by that slot name, so the derivation is a published contract, not a
-  convenience — `aitna/bpy/render.py::build_finish_material` and
-  `rust/aitna-core/src/finish.rs::Table::get` both key their cache on
-  `(mid, uv mode)` and produce the same names from it.
+  convenience — `aitna/bpy/render.py::_settle_names` and
+  `rust/aitna-core/src/finish.rs::Table::settle_names` give the same names. Both key their cache on
+  `(mid, uv mode)`.
 
   **Why the token and not the material's VALUE.** Two `material(…)` calls with
   identical arguments are two materials, and an author who edits one expects one
@@ -404,8 +562,17 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `geo::MATERIAL_DEFAULTS`). `emission`, `normal` and `flow` have no
      default and stay `null`. A completed material is also a valid 4.0
      material.
+     `density` is no channel. A `MaterialDef` has the key only where the author
+     wrote it: a number in kg/m³, more than 0. It has no default, and
+     `complete` does not add it, because a reader must not guess a weight. A
+     reader that does not know the key draws the same picture. (IR 8.1.)
+     `inside:` is not on the wire. The producer lowers it to two entries of
+     `finishes` with one target and one specificity: the material that fills the
+     part, then the look with `"covers": true`. The key is there only where it is
+     true. A reader paints the two in order, and reads the weight from the first.
+     (IR 8.1.)
   5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
-     instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
+     instance pose, an `attach` seat, a stamper copy, an `align`) carries `"place": true`.
      A modelling transform (a `|> move` pipe inside a part's definition)
      carries no `place` key; the wire never writes `"place": false`. A
      realizer maps a texture through the texture-space position
@@ -414,10 +581,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      transform does not (R18).
 
   **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
-  a 3.x to 7.x wire to the current wire on an explicit call. A 4.x to 7.x
+  a 3.x to 8.x wire to the current wire on an explicit call. A 4.x to 8.x
   wire takes the new header and nothing else: 5.0 only added operations, a 5.x
-  wire is valid 6.0 content, 7.0 only added the node `LoftN`, and 8.0 only added
-  to the patterns.
+  wire is valid 6.0 content, 7.0 only added the node `LoftN`, 8.0 only added
+  to the patterns, 9.0 added the fields of `Sweep` and the node `Bend`, and an 8.x wire has no `rail_turn`, so a 9.0 reader poses it as an 8.x reader does. A copy of a shape with a
+  `travel` joint keeps the old error in such a file; a new compile repairs it. A finish on the faces of
+  copies also keeps the directions that the 8.x compiler wrote.
   For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`
@@ -451,9 +620,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   copy's root part (a part with no internal seat) carries it as `attach_parent`.
   When the evidence names zero or several parts, the compiler records nothing.
   A surviving `attach` or seating joint on the same part wins over the site host.
-  The site host does not change geometry. It changes joint parentage and part
-  ownership in one case: the evidence is a port that a joint inside an instance
-  moves (operational semantics section 5, "A port carries").
+  The layout takes the seat of its host (operational semantics section 5, "A face
+  carries a layout"). The site host changes joint parentage and part ownership in
+  one case: the evidence is a port that a joint inside an instance moves ("A port
+  carries").
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 
@@ -538,6 +708,12 @@ datum lives, and the field-by-field table are in
   `material_once`. A material property that both kinds drive is in both clips. The two exporters
   (`aitna export glb` and `aitna/bpy/export.py`) write the same mark; `export.py` has no
   material clips.
+  A program with `clip NAME = { … }` (operational semantics §9.3.1) has one animation for each clip, by its name and in the
+  order of the program: first the clips of the shape, and then those of its instances, `INSTANCE__CLIP`. After them come `loop`
+  and `once` for the lines outside. The player starts `loop` together with each other animation. A clip that plays one time has the
+  mark `aitna_playback`, and `I-ANIM-ONCE` says if its last pose is its first one. Each animation but `loop` holds at rest each joint and each part that it does not move, except those of `loop`.
+  So no pose of one clip is left in the next. For a target that reads material channels, the material lines of a clip are in the
+  animation of that clip. A `--clip` list takes the place of the clips of the program.
 - **Sub-shape source structure.** Instances are *boundaries with provenance*,
   not nested documents; parts/joints arrive pre-harvested and namespaced. If a
   future editor needs the unexpanded tree it reads the AST, not this IR.

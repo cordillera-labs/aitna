@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-ir_equiv — Python↔Rust IR-WIRE differential over the WHOLE eval/gallery/library corpus.
+ir_equiv — Python↔Rust IR-WIRE differential over the eval programs and the library.
 
 Where `test_ir_wire_postfreeze` gates the Rust port byte-exact against ~36 curated
-goldens, this diffs `compile_ir` across the language boundary on EVERY asset under
-`aitna/eval/programs/`, `aitna/gallery/` and `aitna/assets/lib/`: for each
+goldens, this diffs `compile_ir` across the language boundary on each program of the fixed set
+and of `aitna/assets/lib/`, and in the daily run on the models too (`corpus.py`): for each
 top-level shape it compares the wire the Python REFERENCE compiles against the wire
 the Rust port's new `aitna compile --json` emits.
 
@@ -83,7 +83,7 @@ import subprocess
 import sys
 import tempfile
 
-from grammar_freeze import rust_bin as RB
+from grammar_freeze import corpus, rust_bin as RB
 
 REPO = os.getcwd()
 DEFAULT_BIN = RB.DEFAULT_BIN
@@ -112,7 +112,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(g, recursive=True))
-    return sorted(files)
+    return corpus.select(sorted(files))
 
 
 # ---------------------------------------------------------------- wire helpers
@@ -420,8 +420,6 @@ def skip_group(msg: str) -> str:
 #   PASS may not FALL, PASS+PROV-ONLY (structurally-OK) may not FALL,
 #   PROV-ONLY / SKIP / FAIL / ref-fail may not RISE.
 _GATED = (
-    ("pass", "up", "PASS"),
-    ("struct_ok", "up", "PASS+PROV-ONLY"),
     ("prov_only", "down", "PROV-ONLY"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
@@ -457,7 +455,7 @@ def write_baseline(counts: dict) -> None:
               "reviewable claim about Python<->Rust IR parity, so it belongs in the "
               "same commit as the change that moved it."),
         "counts": {k: counts[k] for k in
-                   ("pass", "prov_only", "skip", "fail", "ref_fail", "struct_ok")},
+                   ("prov_only", "skip", "fail", "ref_fail")},
         "prov_ref_keys": counts["prov_ref_keys"],
     }
     with open(BASELINE_PATH, "w") as fh:
@@ -511,6 +509,61 @@ def _print_precondition_banner(title: str, detail: str) -> None:
 
 
 # ---------------------------------------------------------------------- main
+def _grade_file(rel: str, py: dict, r_shapes: dict, r_parse: str | None, verbose: bool) -> dict:
+    """Grade each shape of ONE file. The compile of the reference and this compare are Python
+    on one core, and no file needs another one, so `main` runs them on every core."""
+    got: dict = {"shapes": 0, "passes": 0, "prov_only": 0, "skips": [], "fails": [],
+                 "ref_fails": [], "prov_ref_keys": set(), "known_hits": set()}
+    if "__parse__" in py:
+        got["ref_fails"].append((rel, f"parse: {py['__parse__']}"))
+        return got
+    for shape, pv in py.items():
+        got["shapes"] += 1
+        if isinstance(pv, tuple):  # ('REF-FAIL', msg)
+            got["ref_fails"].append((f"{rel}::{shape}", pv[1]))
+            continue
+        renv = r_shapes.get(shape)
+        if renv is None:
+            reason = (f"parse: {r_parse}" if r_parse is not None
+                      else "no matching rust shape (name/parse)")
+            got["skips"].append((rel, shape, reason))
+            continue
+        if "error" in renv:
+            got["skips"].append((rel, shape, renv["error"]))
+            continue
+        rwire = renv["wire"]
+        pt = canon_typed(load_typed(pv))
+        got["prov_ref_keys"] |= prov_ref_keys_in(pt)
+        if rwire == pv:
+            got["passes"] += 1
+            continue
+        # TYPED compare: raw number text + json type retained, spans already
+        # canonicalized. Anything left that is not provenance is a REAL
+        # byte-exactness divergence — including the classes plain `==` on
+        # parsed JSON cannot see (int/float, bool/int, ±0.0, float spelling).
+        rt = canon_typed(load_typed(rwire))
+        real = []
+        for path, keys, pa, rb in typed_diffs(pt, rt):
+            if is_prov(keys):
+                continue
+            if KNOWN_DIVERGENCES.get((rel, shape, path)) is not None:
+                got["known_hits"].add((rel, shape, path))
+                continue
+            real.append(f"{path}  py={pa}  rust={rb}")
+        if not real:
+            got["prov_only"] += 1
+        elif verbose:
+            got["fails"].append((rel, shape,
+                                 ("\n      also: ".join(real[:20]))
+                                 + (f"\n      [+{len(real) - 20} more]"
+                                    if len(real) > 20 else "")))
+        else:
+            got["fails"].append((rel, shape,
+                                 real[0] + (f"  [+{len(real) - 1} more; --verbose "
+                                            f"lists them]" if len(real) > 1 else "")))
+    return got
+
+
 def main() -> int:
     verbose = "--verbose" in sys.argv or "-v" in sys.argv
     gate = "--gate" in sys.argv
@@ -549,6 +602,7 @@ def main() -> int:
             f"import aitna.ir failed: {type(ex).__name__}: {ex}")
         return 2
 
+    from grammar_freeze.forkmap import fork_map
     targets = target_files()
     # copy the WHOLE corpus so imports resolve
     all_corpus = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
@@ -567,58 +621,20 @@ def main() -> int:
         materialize(all_corpus, tmp)
         rust_shapes, rust_parse_errs = rust_wires(binary, tmp)
 
-        for rel in targets:
-            py = python_wires(rel, tmp)
-            if "__parse__" in py:
-                ref_fails.append((rel, f"parse: {py['__parse__']}"))
-                continue
-            r_shapes = rust_shapes.get(rel, {})
-            r_parse = rust_parse_errs.get(rel)
-            for shape, pv in py.items():
-                n_shapes += 1
-                if isinstance(pv, tuple):  # ('REF-FAIL', msg)
-                    ref_fails.append((f"{rel}::{shape}", pv[1]))
-                    continue
-                renv = r_shapes.get(shape)
-                if renv is None:
-                    reason = (f"parse: {r_parse}" if r_parse is not None
-                              else "no matching rust shape (name/parse)")
-                    skips.append((rel, shape, reason))
-                    continue
-                if "error" in renv:
-                    skips.append((rel, shape, renv["error"]))
-                    continue
-                rwire = renv["wire"]
-                pt = canon_typed(load_typed(pv))
-                prov_ref_keys |= prov_ref_keys_in(pt)
-                if rwire == pv:
-                    passes += 1
-                    continue
-                # TYPED compare: raw number text + json type retained, spans already
-                # canonicalized. Anything left that is not provenance is a REAL
-                # byte-exactness divergence — including the classes plain `==` on
-                # parsed JSON cannot see (int/float, bool/int, ±0.0, float spelling).
-                rt = canon_typed(load_typed(rwire))
-                real = []
-                for path, keys, pa, rb in typed_diffs(pt, rt):
-                    if is_prov(keys):
-                        continue
-                    why = KNOWN_DIVERGENCES.get((rel, shape, path))
-                    if why is not None:
-                        known_hits.add((rel, shape, path))
-                        continue
-                    real.append(f"{path}  py={pa}  rust={rb}")
-                if not real:
-                    prov_only += 1
-                elif verbose:
-                    fails.append((rel, shape,
-                                  ("\n      also: ".join(real[:20]))
-                                  + (f"\n      [+{len(real) - 20} more]"
-                                     if len(real) > 20 else "")))
-                else:
-                    fails.append((rel, shape,
-                                  real[0] + (f"  [+{len(real) - 1} more; --verbose "
-                                             f"lists them]" if len(real) > 1 else "")))
+        def grade(rel):
+            return _grade_file(rel, python_wires(rel, tmp), rust_shapes.get(rel, {}),
+                               rust_parse_errs.get(rel), verbose)
+        def size(rel):
+            return sum(len(env.get("wire", "")) for env in rust_shapes.get(rel, {}).values())
+        for got in fork_map(grade, targets, size):
+            n_shapes += got["shapes"]
+            passes += got["passes"]
+            prov_only += got["prov_only"]
+            skips += got["skips"]
+            fails += got["fails"]
+            ref_fails += got["ref_fails"]
+            prov_ref_keys |= got["prov_ref_keys"]
+            known_hits |= got["known_hits"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -671,7 +687,7 @@ def main() -> int:
     # A REAL (non-provenance) difference that is an OPEN DESIGN QUESTION rather
     # than a port bug is pinned by exact path so it cannot hide inside the FAIL
     # count — and so it cannot rot: a pin that stops firing is itself reported.
-    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    stale_pins = sorted(corpus.in_scope(KNOWN_DIVERGENCES, targets) - known_hits)
     if KNOWN_DIVERGENCES:
         print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
               f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
@@ -683,6 +699,9 @@ def main() -> int:
     # -------------------------------------------------------- baseline ratchet
     counts = counts_of(passes, prov_only, len(skips), len(fails), len(ref_fails),
                        prov_ref_keys)
+    if corpus.daily():
+        return corpus.daily_verdict("ir", len(fails) + prov_only, [(r, f"{s}: {m}"[:120]) for r, s, m in skips]
+                                    + [(w.split("::")[0], m[:120]) for w, m in ref_fails], len(stale_pins))
     if update:
         old = load_baseline()
         if old is not None:

@@ -8,6 +8,37 @@ must agree bug-for-bug.
 
 ---
 
+## Two polygons with one chord read as an open mesh (2027-01-01)
+
+`sticker_marks::globe` was open in some bakes of one source and closed in others. The mesh of Blender was closed each time.
+Blender triangulates each polygon alone. Two polygons that meet along a nearly straight row of vertices `a m b` can both
+take the chord `a b`, and four triangles then hold it. The corners of a polygon decide if it takes the chord, and the EXACT
+solver changes their order from run to run.
+
+So `mesh_equiv.mesh_metrics` reads the topology of the reference from its POLYGONS, not from their triangles. Of 32 fresh bakes
+each is then closed, and the pins of `globe`, `pipe` and the `coat` of `strike_craft` are gone. A mesh that is "open" here with four triangles on an edge, and with
+no edge of the polygon mesh that has one face or three, has this cause.
+
+The rows of near vertices come from `arrange.py`: it divides the WHOLE mark at the x of each vertex, so two vertices that
+almost agree in x give strips of 1 micrometre in each cell. A trial that ends a cell only at its own corners gave 237 points
+in place of 509 for the raised solid of `globe` (TECH_DEBT). It did not cure the count by itself.
+
+## A rule that samples the params must not compile the whole model each time (2026-12-30)
+
+`W-FRAME-JUMP` asks one model at 18 to 144 values, and a compile of the `speedway` takes 10 s. In `night_runner` 3 of
+32 parts hold a frame, and they take 8 % of the compile. `review/slice.rs` compiles only those.
+
+- **A part that HOLDS a frame is not a part whose frame MOVES.** Each leg of `hexapod` holds two rails, and 11 params reach the
+  leg. One of them, `femur_length`, reaches a rail. So the slice follows an argument into the shape that receives it.
+- **The slice reads names and resolves no scope**, so it can be wrong. It is compiled at rest first, and its reads must be reads
+  of the full model. That check sees a lost statement and not a param that the walk missed. For that, compare the slice
+  with the full model at each sampled value over the corpus: 553 values in 501 programs, no read missing (2026-12-30).
+- **A slice can build where the model does not.** A part with no frame can refuse a value. A row must not
+  name a value that the author can never see, so the full model builds once before a new row counts. A failure in
+  the slice is a failure of the model too.
+
+---
+
 ## A program with picks must go through `picks::open` (2026-12-30)
 
 `param handle: Solid in <knob, lever>` has no meaning for the evaluator. `picks.py` / `picks.rs` replace each
@@ -21,6 +52,84 @@ VARIANT, `drawer‹1›`. Three things follow.
   the part ids of `attach unit(…)`, the skip rows and the instance records before a test looked for it.
 - **Two rows of one text can be two rows.** A variant and its shape have the same source lines. The dedup of
   `Checker.err` compares the shape too, or the row of the variant hides the row of the author's shape.
+
+## Steps that are multiples of one number do not fill a box (2026-12-31)
+
+The `mechanism` tier reads poses inside the box of all joint ranges. Axis `k` of sample `i` had the fraction of
+`(i + 1)·(k + 1)·φ⁻¹`. That is `k + 1` times the value of the first axis, so ALL points lie on one curve, for each number of
+samples. Each axis alone looks well spread, and a test of one axis passes. Two arms that cross in 13 % of
+the combinations of their two swings had no `W-CLASH` at 1000 samples.
+
+- **The steps of two axes must have no whole-number relation.** `rigmath.spread` / `rigmath::spread` take `√p_k`, with
+  `p_k` prime number `k`. The square root is exact to the last bit in IEEE arithmetic, so both kernels have the same poses.
+- **Test the pairs of axes, not the axes.** The unit test asks that the points of each two axes meet each cell of a 5 × 5 grid.
+- **The number of samples is a limit too, and it has no knee.** Measured on 300 random machines of 1 to 4 arms with 1 to 4 joints
+  each. The truth is the union with 4096 samples: 1486 pairs of parts that can meet, and 1032 of them at no end of one joint alone.
+
+  | mixed samples | pairs found | with the end rows | with 4 poses for each two joints | time of one review, with the end rows |
+  |---|---|---|---|---|
+  | 0 | 31 % | 39 % | 43 % | 11 ms |
+  | 16 | 53 % | 58 % | 61 % | 14 ms |
+  | 32 | 60 % | 64 % | 67 % | 16 ms |
+  | 64 | 67 % | 70 % | 72 % | 20 ms |
+  | 128 | 75 % | 78 % | 79 % | 28 ms |
+  | 256 | 82 % | 84 % | 85 % | 45 ms |
+
+  The old steps found 53 % at 16 and 74 % at 256. The default is now 64 and the end rows. A clash that fills the share `s` of the box
+  needs about `1 / s` samples. A driver param costs a compile for each pose, so a large model pays about 0.1 s for each sample.
+- **`rigmath.end_rows` gives each two joints their four combinations of ends in `2 + 2·⌈log₂ n⌉` poses**, 14 for 40 joints. Four poses for
+  each two joints would be 3120. The other joints are at an end too, and not at rest.
+- **A review with no `W-CLASH` says that no pose that it READ has one.** The CLI prints the number of mixed poses, and the JSON has it as
+  `mixed_poses`.
+
+## A search down the distance of two parts finds what 4096 samples miss (2027-01-01)
+
+`clash/seek.rs` starts at the 16 sampled poses where a pair is nearest, and moves one joint at a time to a smaller distance. On the 300 random
+machines of the entry above, the union of all runs has 1589 pairs that can meet.
+
+| poses | pairs found | time of one review |
+|---|---|---|
+| 64 samples and the end rows | 66 % | 13 ms |
+| 4096 samples | 94 % | 0.6 to 2.3 s on two of them |
+| 64 samples and the search | 99 % | 24 ms |
+
+- **The distance tells where to go, and a sample does not.** Two cubes that meet in 4 poses of 10000 have no row at 64 samples, and the search finds them.
+- **The distance of the BOXES comes first.** It costs nothing beside a mesh, and most pairs of a large model never leave it. A pair whose
+  nearest boxes stay farther than half of what the samples changed is not searched. That took `octopod_strider` from 188 s to 4 s.
+- **A pair that always touches gives no direction:** its distance is 0 at each pose. So each pair has a limit of work, and not of steps.
+- **The search needs a trace of its own.** `Dofs` gives the joints as functions of the drivers from one traced compile. A trace that starts at other
+  SIZES can lose how a joint follows a size, and its guards can fail at each pose that could show it. Then a test of it against the compiled poses
+  says nothing. `iris_hatch` had a false clash of a ram with its pin in two of 64 random settings. The trace now starts at the sizes of the
+  model, and it is tested at the rest and at the end of each driver.
+- **The rest of a param is its default.** `AssetIR::param_values` holds the BOUND values only. The first version read 0 for the rest of a param, and
+  found three clashes in `octopod_strider` at a stature that the model does not have. The `rangeset` poses had the same mistake.
+
+## `AssetIR::param_values` has the BOUND values, and no default (2027-01-01)
+
+A `param` that no caller sets is not in `param_values`. The `rangeset` poses read 0 for it, so an axis went to its ends with the others
+at 0 and not at their defaults. No golden had a param in a set with a default other than 0. **Read `param_values`, and then `params[name]["default"]`.**
+
+## A ray that counts crossings is wrong inside solids that overlap, and a search pays for it (2027-01-01)
+
+`inside` counts the crossings of one ray. A `group` of solids that overlap has the shell of one solid inside the other, so the count is even in
+the shared part, and it can be odd beside it. `rest_depth` climbs from each such start, and the winding number refuses the end of the climb. So
+`best` never moves, and the next box climbs again: 128 s for the cradle of a cannon on its table in `strike_craft`, where the two parts only touch.
+
+- **Ask the exact test at the START of a climb too.** One test costs a walk over the triangles, and a climb costs up to 1500 points.
+- **Measure before you blame the samples.** The same review got slower when it read more poses, and the poses were not the cost.
+
+## A place on a body reads its exact box, so a size typed by hand in `@ (u, v)` goes wrong (2027-01-01)
+
+The box that `@ center`, `@ (u, v)` and a face read is the proven box of the shape (`extent::place_box`). Before, a prism
+of 16 sides gave the box of its circle. `hexapod.aitna` had the radius of that circle typed in the seat of a ram,
+`(fold_y + 0.036) / (femur_length + 0.072)`, so the ram left its pin by 0.5 mm. No lint saw it. Only
+`hexapod::the_default_walks` did, and that test runs in the daily run alone.
+
+- **A seat must not repeat a size of its host.** Draw the host as a `let`, and attach `by:` the same place on that drawing:
+  the offsets cancel. `hexapod.aitna` shows it (`top_of`).
+- **The normal of the `by:` frame points INTO the host.** `frame(origin: PLACE, normal: (0, 0, -1), up: (0, -1, 0))` keeps a piece
+  where it is drawn on a top face. With `PLACE` alone the piece stands on its head, and no diagnostic says so.
+- **A mount on a `let` piece does not ride the part that holds the piece.** Make the piece a part of its own.
 
 ## Values & Types
 
@@ -124,22 +233,11 @@ well-typed wrong tree, so the checker is green and only the geometry is wrong.
 The differential fuzzer + realize-vs-check divergence checks are what catch this
 family — a type-only test never will.
 
-### A numeric literal has NO exponent syntax — `1e999` doesn't overflow, it doesn't even lex as one token
+### A long literal overflows to `inf` with no message
 
-Reaching for `1e999` to manufacture a silent-`inf` literal (chasing the chart-
-coordinate overflow bug, 2026-07-31) doesn't work: the `NUM` token
-(`aitna/lexer.py`) only consumes `[0-9]` and a single `.` — no `e`/`E` exponent
-grammar exists at all. `1e999` lexes as `NUM("1")` immediately followed by
-`IDENT("e999")`, a parse error in any numeric-slot context, not an overflowed
-float. The REAL overflow vector is digit COUNT, not scientific notation: the
-parser (`aitna/parser.py`) calls Python's `float()` directly on the raw digit
-string with no length/range check, so a literal with 300+ digits silently
-overflows to `inf` (`float("1" + "0"*400) == inf`) — and the checker never
-notices, because no pass inspects a numeric literal's MAGNITUDE, only its SORT
-(`_inf_Num`/`_inf_Bin` are purely structural). `inf − inf` (two such literals
-subtracted) gives NaN the same way, equally silently. Confirmed empirically:
-`check_text` returns 0 diagnostics either way. If you need a manufactured
-non-finite value for a probe/fixture, use a long digit string, not `e`-notation.
+The value layer is exact, and its lowering is a float. A literal of 400 digits lowers to `inf`, and no pass of the checker looks at the
+size of a literal, only at its SORT. `inf − inf` gives NaN in the same silent way. An exponent cannot do it: it ends at 300 (GRAMMAR_SPEC
+§1.3). For a probe that needs a value that is not finite, write a long digit string, and not `1e999`, which is a lexical error.
 
 ### E-CALL: `height-wall` is a juxtaposed call `height(-wall)`, not subtraction
 
@@ -612,6 +710,11 @@ author who mistakenly thought a 2-vector meant something else (there is no
 mind for any FUTURE arg that wants to distinguish "a fixed-arity vector" from "a
 range" at runtime — it structurally cannot, today.
 
+**The conclusion above was wrong, and AF-499 reverses it (2026-12-31).** There WAS something else that a
+flat pair could mean: `gap: (1, 0)` is the step along u and the step along v, as in a `grid`. All seven rows
+in the repo with a pair meant that, and each one was built as the band from 1 to 0, with no message. The
+fact holds, and the place to decide is the checker, where the sort is `Vec` or `Range`.
+
 **`_chart_layout`'s linear branch reused the 2-AXIS `_split2` helper for a
 1-AXIS combinator, and that mismatch — not just missing arity checking — was the
 real bug.** `_split2(o)[0]` (evaluator.py, pre-fix) was written as if `linear`'s
@@ -741,7 +844,7 @@ drops its first sample) is what keeps the two consistent.
 `box (xmin,ymin,zmin) (xmax,ymax,zmax)` — two corner points, not three scalar
 dimensions. `box a b c` parses as `min=a, max=b` (the third arg is dropped),
 giving a degenerate zero-volume solid that realizes to an empty part.
-**For a sized box use `cube(x, y, z)`.** This once produced a false "boxes render
+**For a sized box use `cube((x, y, z))`.** This once produced a false "boxes render
 empty on SwiftShader" finding — there is no such bug, it was this misuse. Now
 caught at the type level (`_check_prim_arg_sorts` / `_PRIM_ARG_SORT`:
 scalar-in-corner or vec-in-radius is E-SORT).
@@ -838,7 +941,7 @@ swap-storming), not in-process — a stuck C call can't be interrupted from Pyth
 - **Charts read the ORIGINAL analytic host** (pre-relief, from `env.cache`) so
   multi-mark order is irrelevant; **seats RIDE the relief** (sampled after the
   relief pass, offset onto the relieved surface). Single-source epsilon
-  `geo.COINCIDENCE_EPS_FRAC` feeds BOTH the seat lift and the relief sink floor.
+  `geo.COINCIDENCE_EPS_FRAC` feeds the relief sink floor.
 
 ### Charts are HOST-LOCAL — never pre-rotate a charted host
 
@@ -873,6 +976,27 @@ always gives the full-turn box about Z. Port the arm as written; a partial
 revolve gets the full-turn box in both implementations. When you add a Geo
 variant, add its `_geo_aabb` arm in the same change.
 
+### A `round` and a `bevel` add material, and a proof that they only remove is wrong (2027-01-01)
+
+`side(g, p)` of `extent.rs` took a point outside the sharp body as outside the rounded one. That is true at an outside edge. At an inside
+edge the operation makes a fill, so a small solid near the corner was inside the fill, and `bounds` kept its uncut box with no error. The
+fill is inside the hull of the body, and no point of it is farther from the walls than the width. `side` now takes the width off, except
+where `no_fill` shows that one convex solid alone is near. The extent of the rounded body itself was correct, because of the hull.
+
+### A whole circle leaves its seam two times (2027-01-01)
+
+`columns.rs` asks for the directions in which the borders leave a point, and probes the sectors between them. A circle is ONE piece, and it
+starts and ends at its seam. The search for the nearest parameter gave one of the two ends, so the seam had one direction and one sector, and
+the probe was on the tangent, outside. For a cut along Z each candidate is a seam, so the whole slab was lost, and `bounds` called a shape
+with a true inside empty. Random solids on PARALLEL axes did not find it, because their circles cross and a crossing is no seam. Solids on
+ONE axis do. When a test draws random places, give it the special places too.
+
+### The farthest point of an arc: each turn between its two angles counts (2027-01-01)
+
+`piece_stationary` looked for the farthest points of an arc in the five turns around the angle 0. The angles of an author have no limit:
+`sector(1, 20, 24)` has all its points in the turns after those. The function found none, so `bounds`, a `loft` and a chart took the two
+ends for the extent, with no error. It now takes the turns from the angles of the piece.
+
 ### The SCREW on-axis merge: a meridian edge on the axis has NO face
 
 The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
@@ -900,26 +1024,48 @@ endpoint-INCLUSIVE step `1/(n-1)` lands item n on top of item 0 — a silent dou
 copy. Full `0..1` on a periodic axis must step `1/n`. A bounded axis or a proper
 sub-arc keeps posts at both ends (`1/(n-1)`).
 
-### Image-decal handedness is per-host; a decal on a rotated part tracks the part
+### A chart is right-handed, so a decal needs no flip
 
-The flat-vs-cylinder-wall host charts have OPPOSITE handedness viewed from
-outside, so a single global u-flip mirrors one — the flip must be PER-HOST
-(`u_sign = +1 if axis else -1`). Also: a finish/decal on a rotated part paints the
-OWN-FRAME face (it tracks rotation), so a valid asset can look "unpainted" from one
-camera angle — not a bug.
+`t_u × t_v = n̂` holds on each host, so a shape with x along `t_u` and y along `t_v` reads the
+right way round from outside. An older note here asked for a flip on a flat face. The flip was the
+defect: it mirrored each picture on a flat face in both kernels (AF-333). No test saw it, because
+the corpus pictures are symmetric. Test a picture with the letter F.
 
-### Distributed decals are FLAT-ONLY
+A finish or a decal on a rotated part paints the face of the part's OWN frame, so it turns with the
+part. An asset can look unpainted from one camera and be correct.
 
-Per-pixel object-space multimask needs per-vertex UVs a coarse cylinder face can't
-carry for N footprints (cyl → `W-DECAL-DIST-CYL`; the nearest-centre per-vertex UV
-smears on coarse faces). Relief is immune — it builds its own fine mesh.
+### A decal is a function of the face, not of its triangles
+
+A flat face can be two triangles, and a wall facet can be wider than a mark. So a mask or a UV that
+a corner decides is wrong as soon as a face holds more than one mark, or a mark smaller than a
+triangle: the layouts of AF-330 smeared, and a lone wall mark drew a stripe on the far side
+(AF-332). The UV of a corner is its place in the DEVELOPMENT of the host, and the mask is a
+function of that place for each pixel (`decal.rs`, `render.py::_decal_pixel`). Three traps came with it:
+
+- **A mip level tints the face around a decal.** Each level averages the mark with its border, and
+  the clamped border then paints the rest of the face. The composite uses a sampler with no mips.
+- **Blender divides the colour of an image by its alpha.** An outline image with the distance in the
+  colour and alpha 0 outside read as 1 everywhere. Give a data image alpha 1.
+- **`bpy` image names outlive a scene clear, the datablocks do not.** A cache must hold the name and
+  look it up again.
+
+### A relief across a wall needs strips of its own
+
+A flat triangle between two points of an outline cuts through a wall. The group path cuts the
+regions on strips of constant angle (`R·τ/96`), then lifts them. Strips that start at a round angle
+run through the corners of common shapes, and the arrangement then holds slivers of zero width: 1.6 %
+of random programs failed. A start at the irrational-looking phase 0.381966 of a strip, with events
+that merge within `6.4e-6` of the size, builds 1,000 of 1,000.
 
 ### A fuzzer only finds holes in what it EMITS
 
 `shell`/`loft` bugs stayed invisible until the generator emitted them.
-`aitna.fuzz --coverage N` asserts every `COVERAGE_OPS` member appears in ≥1 valid
-program, anchored to the checker's `DISTRIBUTIVE_UNARY` so adding a unary without
-teaching the fuzzer fails loudly. `fuzz_build → 0 "unsupported" drops` is the
+`aitna.fuzz --coverage` asserts that each word, option, clause and named choice of the language
+is in at least one valid program. The list must come from the CODE that reads the language. The
+hand list of 2026-12 said that all was covered, and 137 of 430 items had no program: no `clip`, no
+`emit`, no block body, no image. The part that `vocab.py` gave was exact. What was wrong was an
+exclusion with a soft reason ("only the signature cases have it"), and statements, which had no table.
+`fuzz_coverage.parser_words` reads the statements from the text constants of the parser. `fuzz_build → 0 "unsupported" drops` is the
 standing regression gate.
 
 ### `fuzz_sem` is a STRICT-SUPERSET gate, not a multiset-equality one
@@ -1456,7 +1602,7 @@ failure class `travel` still carries, fixed on one side only.
 
 Architectural inversion worth knowing: the BETTER law lives in the non-portable,
 non-golden-pinned Blender backend; the WORSE one is the pinned cross-language
-contract (`golden/rigmath_golden.json`, re-implemented in `ide/src/pose.mjs`). So
+contract (`golden/rigmath_golden.json`, re-implemented in `ide/shared/pose.mjs`). So
 "port the framing" and "fix the framing" point in opposite directions until they
 are unified.
 
@@ -2310,6 +2456,10 @@ not on the probe.
 
 ## Blender's EXACT boolean is NONDETERMINISTIC on a tangent union — the mesh differential's integer metrics see it, the float ones do not
 
+**Corrected 2027-01-01.** The solver gives other last digits in each run, and that is all. The change of `closed` and
+`euler` came from our own cleanup after the union: `remove_doubles` tore the mesh in some runs. With `_weld_near`
+30 tanks of 30 are closed, with 1392 triangles and euler 2. The rule below stays true for the last digits.
+
 Found while baking the first `mesh_equiv` golden set (`grammar_freeze/mesh_equiv.py`,
 2026-08-03). Three bakes of `aitna/eval/programs/fuel_depot.aitna` in a row, same
 process, same source, same Blender 5.2.0 LTS, gave part `tank_left` **1390, then
@@ -2360,6 +2510,9 @@ phase is observable: it fixes where each facet seam lands, so it moves the AABB
 and the sampled surface distances the ε mesh differential gates. A port that
 picks one direction for all of them fails `mesh_equiv` on every `disc`, or on
 every `cyl`, depending on which way it guessed.
+
+`ngon` and `prism` take only the topology from the operators since 2026-12-31. Their corners come
+from `polygon_corners` (`_polygon_locals` in `realize.py`).
 
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
@@ -2934,27 +3087,26 @@ as topology (both directions, with and without the fix). The golden's
 `closed` value for `tank_left`/`tank_right` can flap on any rebake —
 `REFERENCE_UNSTABLE` already excuses the topology metrics there.
 
-## `weld` is a `_join` CONCATENATION, not a union — the goldens pin the double-count
+## A `weld` under a boolean needs `use_self` in Blender, and a `weld` alone is a fold of unions
 
-The docstring on the reference weld arm says "∪-fold", but `_join` is
-`bpy.ops.object.join`: it concatenates meshes. Overlapping operands keep
-both shells, and the volume metric counts the overlap twice. Measured to
-the fourth decimal: `weld_probe::loose`'s golden is exactly the kernel
-union PLUS the cube∩cylinder overlap (π·0.15²·0.4). The `fillet: r > 0`
-path then voxel-remeshes, and the flood-fill sign reads the shells as
-their union — so a FILLETED weld is the union plus fillet material, while
-an r = 0 weld stays the raw concatenation.
+A plain `weld` was a concatenation of meshes in both kernels until 2026-12-30. Overlapped items kept both
+shells, the volume counted the overlap twice, and two faces in one place rendered black (the handle of
+`woodland_camo_jerrycan`). Now it is the union (DECISIONS, "`weld` makes one solid").
 
-The port matches this denotation (ruling, 2026-08-05): r = 0 concatenates
-with no kernel call; r > 0 feeds the concatenation to `sdf::close`, whose
-winding-number sign reads the same union. One consequence needs care: a
-manifold kernel REFUSES a self-overlapping concatenation as a boolean
-operand. When a weld value flows into a boolean, the port substitutes the
-kernel fold-union of the weld's LEAVES (`realize_boolean_operand`). The
-reference instead pushes the raw concatenation through Blender's solver,
-which sometimes preserves the doubled interior (`weld_probe::cut`) and
-sometimes kills the part outright (`conveyor_curved` cleats, TODO). Those
-residues are pinned per part in `mesh_equiv.py`'s `_SDF_S2`/`_SDF_S5`.
+- **Rust:** `realize_in` sends a `weld` to `realize_boolean_operand`, the route that a boolean already used.
+  It folds a nested `weld` first, and extrusions over one slab in 2-D.
+- **Blender:** a `weld` alone folds its items with `_union`. A `weld` that is the operand of a boolean still
+  goes to the EXACT solver as ONE joined mesh with `use_self`, which resolves the overlap in that one call.
+- **A `Group` is no `weld`.** It keeps its items apart, and its mesh is still the concatenation.
+- **Blender can put a triangle outside its face.** The three blades of `desk_fan` have their flat tops in one
+  plane. In the turned frame of the asset the tops leave that plane in the last bit, the EXACT solver cuts them
+  into pieces, and `calc_loop_triangles` folded one triangle of a face with 73 corners over its edge: the face
+  has 7,344 mm², its triangles 7,681 mm². The volume does not show it, because the fold cancels; a probe distance
+  does. So the reference builds a plain `weld` in its own frame and then places it, as the Rust kernel does.
+- **A weld of near vertices can open a closed mesh.** The copies keep their own grain, so the flat tops stay
+  three faces, and the next cut leaves slivers with two corners less than 1e-6 m apart. `remove_doubles` made
+  the corners one, dropped the slivers, and left 17 edges without two faces. `realize.py::_weld_near` tries the
+  weld first. When that opens the surface, `dissolve_degenerate` collapses the short edges one by one.
 
 ## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
 
@@ -3353,6 +3505,9 @@ triangle CORNERS and is a strictly stronger assertion.
 
 ## A stacked decal's composite image must frame the UNION of every layer, not the last one
 
+(The names below are of the first build. `decal::Stack::new` frames the union now, and
+`Stack::corner_uv` gives the UV. The lesson holds.)
+
 Measured 2026-08-06 fixing the "keeps only the top layer's raster" gap (was
 `TECH_DEBT.md`, now closed). `finish::Slot::decal` becoming a `Vec<Decal>` and
 `texbake::bake_decal_stack` compositing bottom-up looked like the whole fix —
@@ -3533,27 +3688,27 @@ disproved) surfaced two REAL, narrower gaps in the same neighbourhood:
   tries a bare-leaf match first (accepted only if it names exactly one channel;
   an ambiguous or absent match prints a note and refuses, rather than guessing).
 
-* **A material-only `animate` declared entirely INSIDE a nested sub-shape is
-  invisible to channel discovery.** `assembly_animations` (`aitna/bpy/
-  evaluator.py`) finds a per-copy channel by reading the STAMP a JOINT carries
-  (`j["animate"]`); a channel that drives only a `finish … with:material(…)` never
-  touches a joint, so it never gets a stamp and never enters `chans`. The render
-  falls all the way to "no animatable channel found" — correct in outcome, but for
-  the wrong reason (nobody ever looked for it) rather than because it genuinely
-  isn't there. `evaluator.assembly_material_animations` now walks the SAME
-  `part NAME = sub(…)` instance tree, at any nesting depth, checking each
-  sub-shape's own `material_drivers` instead of its joints, so `resolve_channels`
-  can NAME the channel in its silent-drop note instead of staying quiet. Driving
-  it natively (a namespaced param has no top-level binding `eval_materials` can
-  consume) is not implemented — TECH_DEBT.md, "nested material-channel animation".
+* **An `animate` of a param inside a unit was invisible to channel discovery.** A joint of a
+  copy carries its line on the joint, and a param has no joint to carry it. The first repair
+  named such a channel in a note, for a material only, and the Rust kernel said nothing at
+  all (AF-448, 2026-12-30). See the next entry.
 
-The corpus's existing nested/coupled cases (`cooling_towers`' `beacon.blink`,
-`maintenance_gantry`'s 3-level `boom`/`arm`/`service_cage`) all resolve correctly
-today, joint-keyed and coupled alike, at any depth — the gap is specifically
-"nested, declared, and material-only, with no joint anywhere in the chain",
-which nothing in the shipped corpus currently exercises (confirmed by running
-`assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
-zero matches, zero exceptions).
+## A param that a unit animates is ONE channel of the assembly, and a compile takes it by a name with a dot
+
+`gun = shape { param flex … animate flex … }`, and a design with ten copies of `gun`. The line belongs to the shape, so
+all copies that leave `flex` out show one motion: the clock `gun.flex` (`anim.rs::Clock`, `evaluator.assembly_clocks`).
+A compile with `gun.flex` in its param values gives the value to each such copy, at each depth. So the clips, the tables,
+the morph targets and the review need no path of their own for a copy.
+
+* The name has the file for a shape of a module, `arms.gun.flex`: two files can have a shape of one name. Two modules with
+  one file name in different folders, one shape name and one param name share a clock.
+* The call owns a param that it gives. `gun(flex: 0.5)` stands still.
+* The clocks are not on the wire. `drivers` and `channels` of the IR hold the params and the lines of the outermost shape,
+  as before.
+* No static read of the outermost body shows what a clock moves, so `dof_reach` refuses it and each value costs a full
+  compile.
+* The live view of the editor reads the `channels` of the IR, so no copy moves there, by a joint or by a clock. The GLB
+  has the motion.
 
 ## Build a gear as a flat PROFILE and raise it once — a `weld` of extruded leaves leaves the Blender reference NON-WATERTIGHT
 
@@ -3878,8 +4033,13 @@ now exist, and both are cheap:
 - `ide/src/main.js::loadCore` reads the same two values from the worker at
   start-up and writes `stale wasm bundle` into the build pill on a mismatch.
 
-**The build order is `build-wasm.sh` FIRST, then `npm run build`.** A CI job that
-runs only the second step builds against whatever stale artifact is cached.
+**`npm run build` in `ide/` now builds the core first** (2027-01-01). Before, it was
+`vite build` alone, and it put the old core in the page. The two guards did not help:
+they compare a version and one arity, and a core of an older commit can have both. On
+2027-01-01 that cost a run of the browser tests: 14 tests failed on a merged branch, because
+the core was from before the merge. Cargo decides if the core is fresh, so no list of source
+files can go stale. `vite build` alone, `test:unit` and `test:browser` still use the core
+that is there.
 
 ## The Rust compile has no `source_root`, so an IMPORTED node's `source_ref.path` is ABSOLUTE
 
@@ -4510,6 +4670,9 @@ wall is not "rounder than the reference's". That pin's real cause is the f32
 quantization asymmetry; TECH_DEBT carries it as its own entry.
 
 ## The Blender bake drifts TOPOLOGY on a re-realized shared Solid (fuel_depot)
+
+**Corrected 2027-01-01: the cause was ours.** `_clean_coincident` ran `remove_doubles` on a closed union with vertices
+very near to each other, and it tore the mesh in two of the three outcomes. The entry before this one has the numbers.
 
 **Found 2026-08-14, during the stamp_press golden rebake; cause settled
 the same day by experiment.** Two bakes of UNCHANGED source do not agree
@@ -6019,7 +6182,7 @@ met three traps. Each one was a kernel divergence or a lost diagnostic.
   the exact centroid of `about: center`. `Env._geo_centroid` also feeds
   `chart.py`, which the Rust port computes in f64; an exact `_geo_centroid`
   made the Python chart exact and the kernels diverged. The exact bounds are a
-  SEPARATE function (`_geo_aabb_x`, `_geo_centroid_x`; `geom::geo_aabb_x`),
+  SEPARATE function (`_geo_aabb_x`, `_centre`; `geom::geo_aabb_x`),
   called only from the consumers of the first scope.
 - **A post-walk check in `sem.rs` must point at its statement.** The Rust
   `check_where_rest` called `self.err`, which takes the current span. That
@@ -6266,6 +6429,15 @@ field with a wrong coordinate still looks like a random field.
 `worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
 long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
 
+**Since 2026-12-31 (AF-487)** the attribute is a CORNER attribute, and `_boolean` gives each face the number of its texture map before the
+modifier. The solver carries a FACE attribute right. It interpolates a CORNER attribute right too, to 5e-7, but not where two faces lie
+flush: there it copies the value of another corner. So the values are made again from the numbers. The text below is the repair of October.
+
+**A rule that goes from triangle to triangle reads the triangulation (2027-01-01).** The first build of AF-487 gave each triangle of a cut wall
+the map of its neighbour. In a block with turned pins the long triangles beside a pin then took the grain of the pin far into the block. All tests of
+the two kernels passed, because their solids hold one map at each wall. The pixel test of the x-ray found it. A wall now takes one map for
+each flat face (`csg.rs::wall_sources`, `realize.py::_wall_maps`).
+
 **The repair:** `_boolean` reads both operands before the modifier: one affine
 map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
 positions and values (`_tex_snapshot`). When the two maps agree, the result takes
@@ -6371,10 +6543,17 @@ colour, so the border took the default.
 
 **Fix.** A slot with a decal and a texture takes the atlas (`solid_trees`), in each `uv:` mode.
 The raster of the decals is affine in the colour of the host, `c = paint + keep · host`, so
-one bake over black and one over white give a sheet (`texbake::DecalSheet`). The atlas mixes
-the sheet over the tree of the host at each texel. A face with a plain colour keeps the small
+one bake over black and one over white give a sheet (`decal::Sheet`). The atlas mixes
+the sheet over the tree of the host at each texel, for each channel: colour, metallic,
+roughness and light. A height does not mix, because its slope at the edge of the mark is a
+cliff, so `decal::mix_normals` mixes the slopes. A face with a plain colour keeps the small
 raster. **Guard:** `rp_decal_on_pattern` in the render-parity gate, which compares with
 Blender. No earlier probe had a decal on a texture, so no gate saw the defect.
+
+**The empty texels of that atlas do not take the mean.** The mean holds the colour of the label, and a small
+mip mixes it into the edge of each chart: a faint yellow frame stood round a letter on a tube, at a distance only.
+An atlas with decals fills its empty texels from the nearest charts (`atlas::spread`). An atlas
+with no decal keeps the mean, so its bytes do not change.
 
 ## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
 
@@ -6418,6 +6597,13 @@ raw bits never matched. The key takes each coordinate on a grid of 2^-24 (about
 texel. A pair that straddles a grid line only fails to share. It never shares
 two inputs that differ by more than the grid. The unit of the tile normal map
 is a square root of area sums, so its key takes the float32 value.
+
+**The grid is gone (2026-12-30).** "Only fails to share" was the usual case for a part with
+many coordinates. A mirrored copy was realized in place, so its coordinates were f32 numbers
+of the scene, and one of some thousands was always on the other side of a grid line: 15 equal
+cells of an inlaid border had 15 atlases. The key now holds the inputs that have no rounding,
+and `same_inputs` compares the coordinates with those of the first slot of the group, within
+8 f32 steps.
 
 **What does not share.** Copies whose texture-space triangles differ do not
 share. In the solar concentrator the reflector carries a per-copy aim (a
@@ -6653,6 +6839,48 @@ mistakes gave a value from another scope (AF-320), and only one of them can pani
   not hide the `let` of the file (AF-321). `find_let` returns the value AND its scopes. In
   Python, a closure records no end span: `bound_inside` asks the nodes in it.
 
+## Where the time of a review goes (2026-12-30)
+
+One `standard` review of `strike_craft` took 21 s: 6 s of realize and 15 s of rules, and 12 s of
+the rules was one of them, `W-ZFIGHT`. It works on exact fractions, and each operation reduces
+its result.
+
+- **A coordinate is a float, so most denominators are a power of two.** Then the reduction is a
+  shift. The formula decides how many odd denominators appear: `(p − x) / (p − q)` with the
+  corners `p`, `q` has one, and `d / (d − e)` with `d = p − x`, `e = q − x` has three.
+- **A triangle of one part outside the box of the other part cannot touch the shared region.**
+  The box test came before, and it dropped the pair or nothing. `W-ZFIGHT` groups by the plane,
+  and a hull has many plates in one plane.
+- **`Mesh` cannot go to another thread,** because its texture maps hold `Rc`. The rules of the
+  review read positions, triangles and provenance only, so `review::shapes` shares those.
+- **A recorder of the stage times sees one thread.** So a review with `--timings` runs on one
+  core, and its times are not the time that a user waits.
+- **An option of a pick changes a few parts, and most of its review was the review of the
+  others.** The depth of each pair took 31 % of it, and the search trees most of the rest.
+  `review::solids` gives an equal mesh one tree, and keeps the depth of two of them. The key is
+  the bits of the meshes and the tolerance, and not the names. In Chromium one option of
+  `strike_craft` takes 6.5 s after a base review of 20 s.
+- **A worker call has a time limit.** The editor asked for all options in one call, and that call
+  took longer than the limit of 30 s, so a large design never got a row. Now one call reviews one
+  option, and the worker keeps the shapes between two calls.
+
+## The derived reading of a tagged tree costs its depth times its size (2026-12-30)
+
+`Geo` has an internal tag (`"$"`), so the derived `Deserialize` copies the whole subtree into a
+buffer at EACH node before it knows the kind of the node. A part under ten poses is copied ten
+times. The compiler keeps the geo of a part as JSON and reads it back at each seat, and the
+finish loop read each part for each finish. On `octopod_strider` this was most of the finish.
+
+- `geo::decode` reads `Xf`, `Op`, `Group`, `Weld`, `Hull`, `Offset` and `Shell` one node at a
+  time, with the value and the error of the derive. Use it, and not `from_value::<Geo>`.
+- `json!({"child": child})` COPIES `child`, because the macro serializes a reference. Insert a
+  large value into the object after the macro.
+- `select::Nodes` hashes a part one time. The hash of a node holds the hashes below it, and a
+  hash for each node on its own repeats the subtree at each level.
+
+One step of `stature` takes 0.35 s and not 0.63 s (native, one core): finish 0.06 s and not
+0.28 s.
+
 ## A shared sort for cold call sites saves little of the wasm download (2026-12-29)
 
 Each `sort_by` with its own closure is a full copy of the standard sort. The module holds 554
@@ -6857,7 +7085,7 @@ The inner wall of a tight bend folds back. One wall quad then holds two triangle
 face nearly opposite sides. The GLB gives each triangle a normal on its own side. A
 Blender polygon has one normal per corner, so it takes the side of the polygon. The two
 realizers therefore differ in SIGN there, and only there. The surface has no correct
-side at such a point. `_check_walls` refuses the worse case, a wall that crosses itself.
+side at such a point. `_covered` refuses the worse case, a wall that crosses itself.
 
 ## Where an exact number costs time (2026-12-28)
 
@@ -7093,14 +7321,6 @@ and the Rust wire then held the in-memory `$x` side records and no matrix chain.
 wire tests of Python were green, because the Python writer has no such test. The byte
 comparison of the two kernels showed it at once. The test is now `>= 6`. At the next
 major, search for a comparison with the present one before you change the constant.
-
-## `transform_pieces` refuses a `Cubic` under a non-uniform scale (2026-12-28)
-
-A polynomial piece is closed under every affine map, and the refusal is only for an
-`Arc`. But the function tests the whole list for a curved piece, so a `Cubic` or a
-`QuadBez` alone is refused too. Its callers want that: they measure arc length, and a
-non-uniform scale changes the fractions. `loft._baked` needs the map alone, so it has
-its own five lines. An `Arc` keeps its angles there, and `u` and `v` hold the ellipse.
 
 ## A non-planar quad has its own normal, and `thicken` reads it (2026-12-28)
 
@@ -7369,16 +7589,7 @@ nearer to Rust after the change. It hid a defect of the port too. A solid boolea
 `bevel.rs::drop_noise_edges` joins such points before the bevel. It is the 3-D twin of
 `csg::drop_noise_vertices` (see "A noise edge in a 2-D boolean clamps the bevel of the whole part").
 
-## The default `up` of a frame with the normal +Z is +X (2026-12-28)
-
-`_make_frame` takes +X as the reference when the normal is near ±Z. The basis is then right = -Y and
-up = +X. A bare joint to a Frame is a mount, so `hinge a to:pivot(p)` turns `a` by -90° about +Z
-(AF-138). `pan_tilt_camera` shows the same surprise: its comment says that `mount_pivot.up` is +Y.
-
-The default is on the wire of each frame with no `up:`, so it stays. `W-SEAT-TURN` reports the turn
-where a joint makes a seat.
-
-### SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
+## SPARSE_SIGNS_NEED_A_MARGIN: a block of samples may be skipped only one cell further out than its corners
 
 `sdf.rs::extract_at` and `aitna/bpy/soft.py::extract` skip a block of lattice points if `|f|` at its centre is
 greater than the half diagonal of the block, because `|∇f| ≤ 1`. That proves the sign of each point, but it is not
@@ -7388,7 +7599,7 @@ bound is the half diagonal PLUS one step: then no neighbour of a skipped point h
 The bound holds only while each operator keeps `|∇f| ≤ 1`. A blend does, because its gradient is a mean. A height
 that is subtracted from a distance (the plan of the posed form, §3) does not, and it must bring its own bound.
 
-### ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
+## ONE_VERTEX_PER_SHEET: a surface from a lattice is not a legal boolean operand by itself
 
 The first form of `sdf.rs::extract_at` put one vertex in each cell, as `fast-surface-nets` does. Where two sheets of a
 thin form pass through one cell, they shared the vertex, and an edge got four triangles. The export of the blend was
@@ -7407,7 +7618,7 @@ fine, and a later cut of it failed: "a directed edge is used twice". An eval rou
 
 With these steps none of 400 random blends of parts as thin as half a cell crosses itself. With a limit of 60° in step 4, 39 of them do.
 
-### A root search ends on the surface, and the sign there is rounding (2026-12-29)
+## A root search ends on the surface, and the sign there is rounding (2026-12-29)
 
 A change of 1e-9 in one size of `coral_heatsink` moved its top by 1e-4, and the two kernels differed by as much.
 Two defects had this one symptom, and each hid the other:
@@ -7450,12 +7661,12 @@ The CLI runs its command on a thread with 256 MiB, because a main thread has 8.
 ## A pattern in a shader has no mipmap (2026-12-29)
 
 A baked raster has mipmaps, so a pattern that is finer than a pixel shows its mean. A shader takes
-one sample for each pixel, and a fine pattern then sparkles when the camera moves. `pattern.glsl`
+one sample for each pixel, and a fine pattern then sparkles when the camera moves. `patterns.glsl`
 gives each kernel the width of the pixel in cells, and the kernel drops what the pixel cannot hold.
 Four points are easy to miss:
 
 - `smoothstep(t, lo, hi)` and `clamp` are not linear, so the value at the mean of `t` is not the mean
-  of the values. A mask with 30 % rust becomes 0 % from far. `shader.rs` gives each such node its own mean.
+  of the values. A mask with 30 % rust becomes 0 % from far. `patterns.rs` gives each such node its own mean.
 - The mean of each mask is not enough. The livery of `night_runner` cuts one field at two values, and
   a cyan lies between them on almost no area. A blur of each mask gives both one half at the edge of a
   dot, so each dot got a cyan rim that the design does not have. The kernel gate was green, because it
@@ -7568,7 +7779,7 @@ open). A number of turns is what a clip wants, and the language can say it: a pa
   the shank of the hook, and the review said so.
 - **It found a corner of `cleat_belt`** where the smallest rail gives a bore below the domain of the cleat.
 - **A range test needs a slack.** A JSON number is an f64, so `0.3` is below the exact `3/10`. The last key of a
-  clip is computed. The slack is 1e-9 (`param_domain.rs::SLACK`).
+  clip is computed. The slack is 1e-9 (`param_fault.rs::SLACK`).
 - **The reference drops a refused instance, and a dropped instance has no joint.** `dof_values` read each missing
   joint as 0, so a clip would hold a pose in silence. It now raises the error.
 
@@ -7610,13 +7821,71 @@ The exporter chooses the size (`raster_budget.rs`), and the gate gives it to the
 the sizes differ, whatever ΔE00 says. After a change to the size of a raster, run
 `blender -b -P aitna/bpy/test_render_parity.py`.
 
+## A number that a param follows is inexact, so two compiles differ in their last bits (2026-12-29)
+
+`link.rs` compiles an asset with a mark on each param, and it compares the result with the ordinary compile. The
+first form compared every number for equality, at the values of the build, and it refused almost every
+asset with "the parts differ". A marked `Num` has no exact form, so a sum that was exact becomes a float sum, and
+the last bit of a vertex moves. The comparison is now run only after the params that reach such a number are
+gone, and the numbers with a program are compared at 1e-9.
+
+## An f64 can carry its own name through JSON (2026-12-29)
+
+A material leaves the evaluator as JSON, and a `Value` has no place for a mark. `link::out` gives each node a
+value of its OWN bits: it moves the number by about 1e-11 until no other node has these bits. The lowering finds the
+node again with `link::node_of(x)`. Two sliders with the same default of 0.5 stay two sliders. Do not
+round a number between `link::out` and `link::node_of`, and do not compute with it in plain f64:
+the node is lost, and the second witness refuses the slider.
+
+## A followed param can refuse the sliders beside it (2026-12-31)
+
+A mark on one more param looked harmless: a read that is not known loses only the params below it. But the witness of
+`aitna-wasm/src/realize/link.rs` refuses a MATERIAL, with each slider that reaches it. `paint_style` of
+`night_runner` selects a finish with `max(0, 1 - abs(paint_style - k))`. The tape follows that, and at another option
+the shader has another form, so `paint_hue` and `accent_hue` lost their link too. The search now runs again
+without the pick that did it. After a change to what `Linker` follows, compare the list of the instant
+sliders of each example (`every_example_gives_the_numbers_of_the_full_build` prints the count).
+
+## A resource with a content key must lose the key when its content changes (2026-12-29)
+
+`DirectScene` keeps a material under the digest of its record. An instant slider writes new numbers into that
+material. If the key stays, a later build of the FIRST values finds the key, reuses the material and shows the
+last value of the drag. `DirectScene.adjust` gives each such material a key that no snapshot can name.
+
+## The table of a channel holds the rests, so a slider moves the table too (2026-12-29)
+
+`BuildSession::channel_tracks` samples the DOF of each coupled joint over one channel. The samples include every
+other param. If a slider writes only the `rest` of a joint, a model with a motion keeps its old pose, because the
+table wins over the rest. `SliderLink.at` thus evaluates the program again for each sample of each channel. The IDE
+also compared the old rig with the new one by text, and a rest from a program differs in its last
+bits. The table was then dropped after each drag, and the motion started again: a visible jump. `sameRig` in
+`main.js` compares the rests with a tolerance.
+
+## A table of a motion is exact at its samples only (2026-12-30)
+
+24 samples with straight lines between them looked right in each test, because each test compared the samples.
+The crane was 6 cm away between two of them. A test of a motion must look at a phase that no table
+holds, and compare it with a new build at that value of the clock (`aitna-wasm/tests/exact_motion.rs`).
+
+`link::trace` drops a param as soon as some code reads it as a plain number, so ONE clock that also shaped a solid
+lost the functions of all its joints. `link::trace_all` keeps the param. Its programs can be wrong, so the caller must
+compare them with compiles that have no trace.
+
+## A clock that stands still asked for a build eight times in a second (2026-12-30)
+
+`queueGeometryChannel` runs in each frame for each channel that needs a build, and it did not look at the value.
+A paused channel thus built the same model again without end, and each of these builds took a new
+generation: it stopped the search for the instant sliders and every other idle step. The function now compares the
+value with `paramVals`, which holds the value of the last request. A mark on the state of the channel does not
+work, because `buildControls` makes new states in each foreground build.
+
 ## A `blur` listener on `window` in the capture phase also hears each element (2026-12-30)
 
 `window.addEventListener("blur", fn, true)` runs when ANY element of the page loses the focus, not only
 when the page does. The press on a slider takes the focus from another element, so `pointerdown` and
 that `blur` came together. The IDE read the `blur` as "the hand let go", and a slider drag with a pause
 made a version in the middle. Compare `event.target` with `window` first (`ide/src/main.js`,
-`ide/src/slide.js`).
+`ide/shared/slide.js`).
 
 ## A stand-in of a request does not stop the connection of the browser (2026-12-30)
 
@@ -7625,6 +7894,16 @@ navigation makes the browser connect to the host before the stand-in gets the re
 of the three sign-in tests of `page-policy.test.mjs`. The browser also calls services of its maker. MEASURED with
 a proxy that writes each `CONNECT` in a log. The harness therefore starts the browser with
 `--no-proxy-server` and `--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1`, so no name has an address.
+
+## The coincident region depends on the middle of a strip when a part crosses itself (2026-12-30)
+
+`exact2d::region` cuts at each corner and at each crossing of an edge of A with an edge of B. It takes no
+crossing of A with A. Two faces of ONE part in one plane can cross, and then their union has a corner
+that is no candidate. The section of that strip is not linear, so its answer depends on the place of the cut.
+
+A first version of the float filter took a float near the middle in place of the exact middle. It gave
+other probes for 2 of 2,963 random pairs, by some 1e-16. Both kernels must cut at the exact middle:
+`Abscissa::middle`, and `near_129` and `near_605` of `coplanar_cases.json`.
 
 ## A `fracture` lost its part for 1 seed in 11, because a cut point was calculated two times (2026-12-30)
 
@@ -7639,3 +7918,375 @@ When the two results are on the two sides of a rounding limit, the cell has an o
   its corners. 0 of 7,500 fail (`tests/fracture_sweep.rs`), and the volumes of the pieces add up to the solid.
   15 cells of the sweep take the hull. The most that a corner is off its hull is 7e-9 m, the rounding to f32.
 - A test of one seed would not have seen this. A generator with a `seed:` needs a sweep.
+
+## A rule of the geometry must not read the exact curve in memory (2026-12-30)
+
+`Geo::Path.pieces` and `PartNode::curves` hold the exact curve of a rail, and the wire holds only its points. The export
+realizes a part with `realize_part(geo, curves)`. The review, `aitna realize`, the clash sweep and each foreign reader
+use `realize_value(geo)`, which has no curve. A smooth normal can differ between the two. A POSITION must not.
+
+The first form of the frame law read the start direction of a curved rail from the pieces. The first section then stood 3.7°
+apart in the two paths, for the same part. The review measured a solid that nobody exports. `mesh_equiv` found it, because
+the Blender kernel always has the pieces. The direction is on the wire now (`Sweep.start`), and
+`shading_normals.rs::a_reader_of_the_wire_sweeps_the_same_solid` compares the two readers.
+
+The same gate found that the Blender kernel ignored `up:` on a sweep with no `scale:` and no `twist:`. It has two builders of a
+swept solid (`_bm_sweep`, `_bm_law_sweep`). A new field of `Sweep` goes into both.
+
+## Parts as drawn are square to the axes, so a ray along +Z often runs along an edge (2026-12-30)
+
+The rest pose of `W-CLASH` (AF-423) measures the parts as drawn. The float ray of Python then read four corners of `strider_mech`
+as outside, so a bone that lies in its shin had the depth 0 as drawn, and two false rows came. The confirmed measure
+asks a skew ray too, and the winding number must agree (`_overlap_depth`). The exact walk of Rust was right there.
+
+`geo_review_equiv.py --update-baseline` wrote 352 skips and no error when the Rust review did not come back (AF-435 made
+it hang), and a run that was stopped in the middle wrote 158. It refuses now. Read the counts of a new baseline before you commit it.
+
+## A ray along an edge misreads "inside", so a search on the distance needs a box and a limit (2026-12-30)
+
+AF-435. `rest_depth` climbs to the deepest point that two parts share. It asked `inside`, whose ray goes along +Z. The ray
+can run exactly along an edge, and then its count is wrong. On `hangar_lamp` with `param tilt = 0`, the wrong answer took the climb
+out of the solids. The distance to the surface grows without end there, so each step was better than the last, and
+the review of the Rust core never ended (z = -139,000 m after 20 s). The float ray of Python answers right there. The climb now stays in the box that the two parts share, and takes at most
+256 steps. The corpus needs at most 34. A climb that stops early gives a lower bound, as each other climb does.
+
+## The pieces of one cut touch, and together they are no operand (2026-12-30)
+
+At `gap: 0` two pieces of a `fracture` share a face. The kernel rounds each corner to f32, so the two copies of the
+face cross by the last bit, and the input gate says "boolean operand a self-intersects".
+
+- **A cut of pieces is the cut of each piece.** `realize.rs::cut_each_piece` reads the record `Mesh::copies`, which
+  `fracture` writes, and `holds_pieces` says from the `Geo` that the record is one of pieces.
+- **A copy of a mesh loses the exemption of a kernel output.** `Mesh::mark_kernel_output` is a fingerprint of `pos`
+  and `tris`. `pieces.rs` takes one copy out of an array, so it must mark that copy again. Without it, an inlaid table
+  of 100 parts did not break, because one part is itself the result of a boolean.
+- **The cells come from the box of all the parts, before a joint moves them.** The parts of one `break` have one owner in
+  the rig, so their `geo` values are in one frame, and the cracks do not depend on the pose.
+
+## An audit that no job runs is red after a few weeks (2026-12-30)
+
+`grammar_freeze/` held four audits that no CI job ran: `diag_surface`, `fuzz_sem`, `canon_completeness` and
+`align_audit`. Two were red, and nobody knew it. `cargo test -p aitna-cli --test diag_surface_gate` runs all four now.
+What they found, each repaired:
+
+- **About 40 Rust messages pointed at the statement**, and the reference pointed at the argument. `self.err` takes the
+  span of the statement in hand. A check of an argument uses `self.err_at(node.span, …)`. `diag_surface` compared the
+  line and not the column, so it did not see them. It now compares the code, the line and the column of each program.
+- **A `lo..hi` node of the Python parser stood at its `..`**, and each other node stands at its first operand.
+- **`travel cc reversed` had no E-DOF in Rust** when `cc` is no part, because an earlier error returned first.
+- **`weld(annulus(0.5, 1), arc(1, 0, 1))` had a second, false error in Python.** An operand with an error of its own has
+  the sort `Any`, and the test "is it PLANAR" read that as a curved surface. A test of a facet needs a test of the sort.
+- **A DOF name was "unresolved"** above its joint, or with a joint that has an error. It is `E-DOF-DRIVER` in each place.
+- **Two `fn`s with one name stopped the checker** with a crash and not with `E-BIND`: `fn_defaults` made the variant of
+  a call from each `fn` of that name, with the numbers of the params of the other one.
+
+The corpus sees none of the last four, because a corpus holds programs that a person made correct. Random programs do.
+
+## The cap of a sector: a test at the middle cannot see two exchanged extents (2026-12-30)
+
+`cap(at: end)` of a partial `revolve` has its `u` along Z and its `v` along the radius, and the start cap has them the
+other way round. The code gave both caps the same order of extents. `cap_probe` read each cap at `(0.5, 0.5)` alone,
+where the extents have no effect. A test of a chart needs a corner.
+
+The profile was read as a path, so a `fill(…)` had no cap (`E-CAP`), and a `polygon` or an `annulus` got a line at its
+largest |x|. The reader now takes the outline that `loft` reads (`loft.section`). A region with two outlines has the
+bounds of the outer one.
+
+## A test that is not in the table of its suite never runs, and nothing said so (2026-12-31)
+
+`aitna/bpy/test_eval.py` and `aitna/test_ir.py` run the tests that a table names. Seven functions `test_…` were in no table. Three of
+them had the text of an older law, and one had a name that does not exist, so they failed at their first run. The others passed. The
+commit messages said that these laws had a test. `main` of `test_eval` now fails when a function `test_…` is not in `CASES`. **After you add
+a test to a suite with a table, look for its text in the output of the suite.**
+
+## A loft has fewer rings when its sections lie on one line (2026-12-29)
+
+The mesh of a loft follows the curve of its path, so a body that is exactly straight has fewer triangles than the
+same body with a small bend. A clip that passes through the straight pose then changes its triangles, and the
+export refuses it. Start the bend at a small angle (0.02), or keep the straight pose out of the range. A loft
+from a `quad` to a `disc` whose radius moves has the same effect.
+
+## Four morph targets hold a size and not a bend (2026-12-29)
+
+A morph target moves a vertex on a straight line. A growing radius is one target with no error. A loft whose rings
+also move along its length needs two or three. A bend of 3.8 radians over 0.4 m is 0.56 mm off with four targets
+and inside its limit of 0.05 mm with five. More keys do not help there, but they help a size that is not a straight
+function of the param: a player mixes two keys on a straight line. `shape_motion::fit` separates the two causes. It
+adds keys only when the targets hold each pose and the way between two keys is wrong.
+
+## A gate that walks the repo builds four times the programs that it grades (2026-12-30)
+
+`mesh_equiv`, `material_equiv` and `anim_equiv` gave the repo root to the Rust CLI. The repo holds 1,456 programs: the
+copies of the Rust tests, the examples of the IDE, the rounds of the evals. The gates grade 362 of them.
+`mesh_equiv.graded_root` makes a root with only the graded directories, as links. It also links `aitna/assets/lib`:
+the resolver of the imports collapses `..` in the text of the path and does not follow the link, so a program finds
+its library only under the same root.
+
+The rest of the time was Python on one core of four. `forkmap.fork_map` gives each core an item, and `weight` starts
+the heaviest item first. Grade a PART and not an asset where one asset is large: the speedway kept one core busy for
+two minutes after the others stopped. On four cores: mesh 525 s → 116 s, texture 638 s → 119 s.
+
+## Two worktrees that share one cargo target folder can test the wrong code (2026-12-30)
+
+Cargo compares the times of the source files with the time of the last build. It does not see that the files are in
+another worktree: a build in worktree B, after a build in A, ended in 0.04 s with the module of A, because each file of
+B was older. The size check then gave the size of A for B, and it was green. Give each worktree its own
+`CARGO_TARGET_DIR`, or `touch` the `lib.rs` of the workspace crates first. A log with no line `Compiling aitna-core
+(…path…)` is no evidence.
+
+## A sandboxed gate reuses a result only when its inputs are small and complete (2026-12-31)
+
+The Python gate runs as a GIWRI ritual (`tools/ci/python-gate.toml`). A step runs again when a byte of its inputs
+changed. Three things decide what that saves.
+
+- **The inputs must be small.** With the whole repository as the input, each change runs everything. So the step
+  `kernel` copies the Python kernel and the corpus, and the slow suites see that copy alone. A change in Rust, in a golden or
+  in a text gives the same copy, and their results stand. On one machine with four cores: 503 s with an empty store, 3 s
+  with no change, 53 s after a change of a Rust file.
+- **The inputs must be complete, and a green run does not show it.** A suite that searches a folder grades fewer
+  files when the folder is absent. `tools/ci/check_inputs.py` runs the slow suites outside the sandbox, records each file
+  that they open, and fails when the copy lacks one. `build-cache.yml` runs it one time a day.
+- **A red step does not print its log.** GIWRI names the step and keeps the log in `.giwri`. `tools/ci/python_gate.py` runs the
+  gate and prints the log of each step that failed. It takes the id of the run from the output of `giwri invoke`: CI
+  restores an older store, so `giwri show --latest` can give the log of an older run.
+- **The sandbox has no `/dev/shm`.** `multiprocessing.Pool` makes a semaphore there and stops with
+  `FileNotFoundError`. `forkmap.fork_map` uses `os.fork` and pipes. A suite of the gate must use it and not a `Pool`.
+
+## The instance records do not name each copy of a layout (2026-12-31)
+
+`instance_records` has no record for a `mirror` with no binder. So a tool that takes the name of a copy from the records and the text of
+its id gets `border/0/ground` in place of `border/ground` with index 0. The text alone cannot help: `arm__2` is a valid name of a part.
+Read `PartNode::names`, which the compiler fills where it makes the id.
+
+A second trap in the same code: `doc["animations"].as_array_mut()` on a `serde_json::Value` WRITES `null` under a key that is not there.
+The merged file then had an empty list, which glTF forbids, and no reader of ours said so. The glTF validator did. Use `get_mut`.
+
+## The harvest follows a `let` into the file that holds it (2026-12-31)
+
+An instance is read from the SYNTAX of a part: which shape, which arguments, which pipes. The walk from a name to its
+expression can leave the shape body, then the file (`Scope::File`), and since AF-451 it can enter an imported file
+(`Scope::Module`). Each argument and each pipe keeps the scope that it is written in, and `Env::in_scope` opens that
+scope. A walk that returns only the expression is wrong: `let g = gun(len: size)` in a module would read the `size` of
+the reader, with no error when the reader has that name too.
+
+A module has no name of its own, because two files can give it two aliases. `Module::id` is the address of its
+statements, and `eval::module_path` finds the aliases that lead to it.
+
+## A patch of the normal field can be a guess (2026-12-31)
+
+A facet with a recorded patch looks like proof that the surface is curved there. It is no proof after `shade::crease`. A hull of two
+round posts has a flat side that touches the round ends, and `crease` blends its corner normals with theirs. So the flat side has a
+patch too, and a filter that skips "curved" facets loses the one face that the author wants. `Patch::guess` marks what `crease` made,
+and `shade::curved` reads only the exact patches (AF-311).
+
+## The length of the buffer was the length before the clips (2026-12-31)
+
+`build_glb` wrote `buffers[0].byteLength` with the document, and `write_animation` then added the keys to the binary chunk. So each GLB with
+a clip that the merge pass did not write again declared a buffer that was too short, in 0.3.0 too. three.js reads the chunk and
+shows no fault. The glTF validator reports `BUFFER_VIEW_TOO_LONG`. A step that adds bytes to the chunk must set the length after it.
+
+## Each GLB export runs under a recorder of the stage times (2026-12-31)
+
+`aitna_wasm` opens a recorder (`timings::collect`) in each export, also with no `--timings`. `shapes::on_all_cores` stays on one thread under
+a recorder, because a recorder sees one thread. So work that it spreads in a review ran on one core in an export, and nothing said so. The sign was a CPU
+time equal to the wall time. Work with ONE span round it can use `shapes::map_in_one_span`: the span gets the time of all threads.
+
+## A wall of facets lies flat without a map of the whole wall (2026-12-31)
+
+The offset of an outline on a curved wall sounds like a job for an unrolled chart: one plane, periodic for a closed cylinder, with a cut
+line somewhere. `bevel/sheet.rs` has no chart. Each edge of the outline has the frame of the facet beside it, and a rigid motion carries a
+point over the line to the next facet. Two facets that share a line always lie flat together, so each step is exact, and a cylinder needs
+no special case. Two traps:
+
+- **A point that lies ON a line between two facets is the normal case,** and not a rare one: each line of a cylinder starts at a point of
+  its rim. A walk must know which line it came in over, or it goes back over the same line.
+- **A facet can fall into two pieces.** Blender's `tessellate_polygon` takes each outline after the first for a hole, so the second piece
+  must be a face of its own.
+
+A measure trap: "the first point of the section whose radius is that of the hub" takes the first point of a rounded arc for the wall. Test
+if the point lies on a FACET of the wall.
+
+## A needle triangle has a random normal, and its edges look sharp (2026-12-31)
+
+A boolean can leave a triangle whose third point lies on its longest edge, to the rounding. Its normal is noise, so each of its edges can
+turn by 100° to 170° in the middle of a smooth wall. `bevel` took them as sharp edges, and the cut came out 1e-9 wide. `region::merge`
+does not help, because the normal does not agree with either neighbour. `bevel.rs::flip_needles` gives the third point to the neighbour over the
+longest edge. A test that reads angles from a boolean result needs the same care: `whole_seams.rs` skips thin regions.
+
+## The frames round a point of a ball do not agree (2026-12-31)
+
+`bevel/sheet.rs` carries the frame of a facet over a line into the next facet. On a cylinder each way gives the same frame. Round a mesh
+point of a ball or at the tip of a cone the facets do not lie flat, so two ways round the point give two frames that differ by the
+missing angle. The end of one side of an outline then lies in one facet, and the next side starts in the facet beside it. Three repairs
+hold the outline closed. The way goes over the lines between the two facets, beside the corner. A line that it went over and back does not
+count. A step of a curve shorter than 2 % of the width goes away, because it can come out the wrong way round.
+
+## A pull request waits for machines and not for its tests (2026-12-31)
+
+GitHub ran at most 20 jobs of this repository at one time. A pull request started 27 jobs of 132 machine-minutes in all. Alone it
+took 13 minutes, and with several open up to 48: a job waited for a machine for 6 minutes at the median and 36 at the most.
+
+- **More jobs do not make four pull requests faster.** Their time is at least the machine-minutes of all of them over 20. So count
+  the machine-minutes of a change to a workflow, and not only its longest job.
+- **A short gate must share a machine.** Each release build of the CLI takes 80 to 100 s, and a gate of 20 s had a machine and a
+  build of its own. `gates.yml` runs the short gates on one build.
+- **A cache of the CLI keyed on `rust/` costs more than it gives.** Of 177 merges that reach the gates, 30 changed no Rust. They
+  would save about 210 machine-minutes, and the runs that fill the cache on `main` take about 330.
+- **Look at the longest path first.** The browser tests waited for a build that compressed its result two times, for a size check
+  that no browser test needs. That took 34 s from each of them.
+- **Prove by name that no test is lost.** Compare the names of the tests in the logs of the old and the new jobs. A job that seems
+  to be the only one with its tests can be a copy: all 81 tests of the texture exporter ran in two other jobs.
+- **Measure on a quiet machine.** A test run beside a timing gave a loss of 20 % that did not exist.
+- **A gain on one machine is no gain in CI.** Two lanes for the tests of the demo pages took 115 s in place of 150 s here, green in
+  10 of 10 runs. In CI they took 292 s in place of about 240 s, and one test went over its limit: the page draws in software, on each
+  core. Read the first run of each change in CI.
+
+## The mesh of the review had no texture space (2026-12-31)
+
+`review/shapes.rs::Bare` is what a review keeps of a realized mesh. It left out `Mesh::tex` and `Mesh::tex_maps`, because a `Mat4` can hold an exact form in
+an `Rc`, which cannot go to another thread, and no rule read them. `Mesh::texture_space` of such a mesh gives no error: it says "no map", which means "the
+texture space is the position". So the first `W-GRAIN-ACROSS` was right for each plain part and wrong for each turned copy, and its table of boxes was green.
+`Bare` now keeps the numbers of the maps. Test a rule about a pattern on a `ring` and on an instance too.
+
+## Two worktrees with one `CARGO_TARGET_DIR` can give the wasm of the other tree (2026-12-31)
+
+`build-wasm.sh` copies `$CARGO_TARGET_DIR/wasm32-unknown-unknown/<profile>/aitna_wasm.wasm`. Two worktrees with one folder write the same file there. When cargo
+finds a tree unchanged, it can leave the file of the other tree in that place, with no message. Two bundles with one size to the byte, from two different sources, were the
+sign. Give each worktree a folder of its own, or compare `md5sum` of the two bundles before you compare their times.
+
+## wasm has no fused multiply-add (2026-12-31)
+
+`f64::mul_add` is one instruction on a desktop and a slow function in wasm. `vecnorm::vector_norm` needs the error of a product, and it is in the arc length of each curve. So the
+animation of `speedway` took 10.3 s in wasm and 2.8 s in the command. `vecnorm::product_error` gives the same bits with Dekker's product.
+
+## A test that a debug build ignores can run in no job at all (2026-12-31)
+
+30 tests of ten showcase models and the sweep over the exported normals had `cfg_attr(debug_assertions, ignore)`. The jobs of CI build
+with the profile `ci`, which is optimized and keeps the assertions, so they skipped each one, and the summary said only "40 skipped". Only the racetrack had a nightly job. Eight
+more tests had `#[ignore]` and a comment that asks a person to run them. All were green when they ran again, by luck.
+
+- **`debug_assertions` does not mean "a slow build".** A profile can be optimized and have them.
+- **Read the number of skipped tests of a job.** nextest prints it, and nothing fails on it.
+- `conformance-daily.yml` runs these tests now, and `rust/aitna-cli/tests/model_files.rs` fails when a new one has no release job.
+
+## The cleanup after a union opened the hull of `spaceship_patrol`, and not the bevel of Blender (2026-12-31, corrected 2027-01-01)
+
+The hull is `prism(6, 0.28, 1.6) ∪ cone(0.28, …) ∪ cone(0.28, …) |> bevel(0.00842)`. Each corner of the hexagon is a point of the circle of the
+cone. With a flat edge at the bottom (AF-442) the reference was open, its volume was 0.3692, and two corners stuck out by 0.015. The first
+reading was a fault of the bevel, and the gates held seven rows as known.
+
+The mesh was wrong before the bevel. The EXACT solver gives a closed union with pairs of vertices less than 5e-5 m apart, and
+`remove_doubles` tore it. Since `_weld_near` collapses the short edges there, the reference has volume 0.36751, as the port. The rows
+are gone. The one row of the box that stood before the turn is back (`_BEV_R2`): the two bevels differ by 0.04 mm there. Look at the input of an operation before you blame it: count the edges without two faces after each step.
+
+## A moved outline needs a limit at a sharp tip (2026-12-31, AF-482)
+
+The new corner of an outline is where the two moved sides meet. At a tip with an angle of 2°, that point is 50 widths away. On a round wall
+the spike goes round the wall, so each test of one facet passed: it was simple, its area was positive, and the mesh was closed. The solid left its
+own box, and no message said so.
+
+- **A cut never leaves the box of its solid.** This law is cheap, and it found the fault in 15 of 1,200 random solids. Seven were left, and
+  they were cuts that folded (AF-501).
+- **A limit of the kernel belongs in one place.** `TIP` in `sheet.rs` and `sheet.py` refuses the corner, and the older cut gives its message.
+
+## The normal of a thin triangle is noise, and a test of folds must not read it (2026-12-31)
+
+`ball.rs::folded` refuses a corner where a face lies back on the next one. It compared the area of a triangle with the size of the solid. A flat face
+with points nearly in one line has a triangle that is long and has no height. Its area passed, its normal pointed anywhere, and three good corners
+were refused. The HEIGHT of the triangle decides now: twice the area over the longest edge. The Python twin has one normal for the whole flat
+face, so it did not see the fault, and the two kernels gave two widths.
+
+## A closed mesh with the right volume can still lie double (2027-01-01, AF-501)
+
+A flat face with a piece too much, and a piece in the same plane that looks the other way, is closed and has the exact volume. So no test of the cut
+saw it. The sign is an edge between two triangles with a cosine of −1.
+
+- **Skip the triangles with no height** (twice the area over the longest edge, below 1e-5 of the solid). Their normal is noise.
+- **A limit that is less strict is wrong for a cut of a selection.** With a cosine of −0.1, the sharp edges that the author keeps count as folds.
+- **Split a quad in both kernels alike before the test.** A bent quad hides a fold between its two triangles when one normal stands for it.
+- **Two points of a curve can go to one new corner.** Ask for that with the two ids of the new corners, and not with the places.
+
+## A mean of facet normals shades a fan of thin triangles with spikes (2027-01-01, AF-482)
+
+Where a ball runs over a rim, each strip has thin triangles, because the points of the wall and the places of the ball do not pair up. The mean
+of the facets round a point was up to 1.1 mm wrong at the ball centre, and a `bevel` there had one flat normal for each thin triangle. The kernel
+knows the centre of the ball for each arc, so `bevel/ball.rs::normals` and `sheet.py::_normals` give the exact normals to `bevel_field`.
+
+- **A known normal keeps its side** (`record_known`). The other facets turn their normal to the side of the triangle, and the side of a thin
+  triangle is a rounding.
+- **The test is the ball itself.** From each corner, 12 mm along its normal is a centre, and each centre is 12 mm from a wall.
+
+## A comparison that walks the golden does not see a part that the golden lacks (2026-12-31)
+
+`mesh_equiv` and `material_equiv` read each part of the golden and look for it on the Rust side. In Blender, `realize_parts` prints
+the error of a part and goes on. So when `_bent` raised for 8 of the 9 parts of `bend_probe`, the bake wrote a golden with one part,
+and both gates were green. Only the review gate compares the SETS of the parts, and it was red.
+
+Now each part that Rust builds must be in the golden (`corpus.not_in_reference`), and a bake with a part that did not build ends with
+an error that names it. `grammar_freeze/reference_gaps.json` lists the known ones with their cause. It is empty.
+
+## The turns of a coil have coplanar sections, and a union of them makes fins (2027-01-01)
+
+A rail with the same samples in each turn puts the sections of two turns into one plane. Two effects tear a union of the turns:
+
+- **Fins.** The kernel returns two triangles at one place that face opposite ways. They bound nothing, but each of their edges then has four
+  faces. `csg.rs::without_fins` drops them.
+- **Edges that are shorter than an f32 step.** A fold of booleans that rounds to f32 after each step makes them flat, and the next step reads
+  a mesh with a tear. 22 of 60 coils failed. `csg.rs::union_in_kernel` keeps the sum in f64 and rounds one time.
+
+- **Scraps.** Two sections of different turns lie in one plane only up to rounding. The union leaves closed sheets there, inside the solid and
+  less than 1e-8 thick. `csg.rs::without_scraps` and `realize.py::_drop_scraps` remove each closed surface that is thinner than a touch.
+
+In Blender the EXACT solver leaves edges with one face in the same place, and it turned the hole of a knotted pipe inside out. The MANIFOLD
+solver takes a whole collection in one step (`operand_type = "COLLECTION"`) and has no such edge. It splits a bent quad on a diagonal of its
+own, so `realize.py::_covered` gives it triangles.
+
+**A scrap can also hide as an edge that occurs two times.** In 8 of 60 coils two corners seemed to touch along an edge. Each was a scrap that
+lay against the solid, and without the scraps no edge occurs two times.
+
+## A mesh of one wall for each loop has no outside (2027-01-01)
+
+`recalc_normals` turns each connected surface out. A hollow pipe around a closed rail is two surfaces, and nothing in the mesh says that one
+of them is a hole. The pipe was full, and closed, in both kernels, so no gate saw it. Only the volume shows it: `π(R² + r²)·L` and not
+`π(R² − r²)·L`.
+
+## A boolean gives edges that are shorter than an f32 step (2026-12-30)
+
+The boolean kernel takes f32 positions, and it gives a mesh that closes by its INDICES. When two ends of an edge
+round to one position, `csg::quantized` drops the two triangles on that edge, and their other edges then form a slit. The
+old fallback, a weld by position, closes the slit and also joins each other pair of vertices at one place, so a pinch
+becomes an edge with four faces. The next boolean then says "a directed edge is used twice". `csg::contracted` joins
+only the ends of the short edge. The last form keeps the triangles that lost their area, because their indices
+still close. Each form is tried only when the one before it does not close, so no mesh that passed before changes.
+
+Three more facts came from 600 random reliefs on cones and spheres, which all build now:
+
+- **A raised wall and a cut wall on one line must have ONE triangulation.** The lift onto a curved face twists a wall. Two
+  triangulations of a twisted quad cross, and the boolean leaves slivers (`region_meshes`, `twin`).
+- **The lines that divide the cells cross each other.** `_split_segments` skips a pair with one owner, and all lines had the
+  owner −1. That was correct for the strips of a wall, which are parallel.
+- **The far point of a sphere is not the anchor.** At both, the part of the direction in the tangent plane is 0, so a test
+  of its length alone puts a mark on the other side of the ball at the distance 0.
+
+## Two meshes with equal corners are not equal after an import (2026-12-31)
+
+A decal as a mesh of its own can take the exact corners of its host, and three.js then shows it with no fault. Godot 4.4.1 rounds the
+positions of each mesh to 16 bits in the box of THAT mesh, so equal corners move by different amounts, and the host hid 9 % to 59 % of the
+mark. A mesh in front of another one needs a distance that also covers `size / 65535` (`marks::clearance`).
+
+A second trap: a small mark in the `layers` file looks paler from far away than in the baked file. The marks have mipmaps, and the baked
+atlas has none, so it drops texels in place of a mean. Close to the camera the two are equal.
+
+## A worker has the policy of its own file, and a texture of a GLB is a request (2027-01-01)
+
+A worker takes its `Content-Security-Policy` from the response of its SCRIPT, not from the page. So a strict page policy
+says nothing about a worker, and a file with no header gives a worker with no policy. Cloudflare Pages joins the values
+of two `_headers` rules with a comma, and a comma means two policies that both apply (`ide/tools/headers.mjs` does the same).
+
+`connect-src 'none'` in the picture worker broke only one thing: three.js reads each texture of a GLB with a `fetch` of
+a `blob:` address, and a failure is a line on the console and a model with no texture. The direct snapshot has no such
+texture, so a test with the default renderer passed. Test the sheet with the GLB renderer too.
+
+`new Worker(url)` is a Trusted Types sink. Vite finds a worker only by the exact text `new Worker(new URL(…))`, and a
+policy call inside breaks that. An import with `?worker&url` gives the address. Node cannot load such an import, so a module
+that a unit test reads must not import it (`sheet/verdict.js`, `sheet/request.js`).

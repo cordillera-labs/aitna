@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:f3d04d844c845b3fb5bbe006dc57212c5d477bd4f683a80cb0f73573f875f849",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "f3d04d844c845b3fb5bbe006dc57212c5d477bd4f683a80cb0f73573f875f849",
+  "rel": "aitna/eval/programs/book_stand.aitna"
+}

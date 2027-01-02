@@ -8,6 +8,10 @@ and travelling-emissive-trace features (see
 blender --background -P aitna/bpy/render.py -- aitna/gallery/<name>.aitna out.png --static
 ```
 
+After an edit of a model, run `python3 tools/ci/models.py aitna/gallery/<name>.aitna` with a release CLI: checker,
+export, GLB validator and review. A model has no golden and needs no bake of the reference kernel. The daily run compares
+the two kernels on it. When the editor ships the model, also run `node ide/tools/sync-examples.mjs`.
+
 The emissive glow / travelling trace needs an EEVEE/GPU render to *see* (this VM's
 software GL only runs the flat Workbench pass, which shows geometry + base colour). The
 animation is real regardless — `flow` keyframes a node-graph band that scrolls along the
@@ -49,6 +53,28 @@ geometry's arc-length U.
     travel that the sliders leave free; at 0 only the sliders move it.
   - The mechanism review samples the six sliders, alone and together, and finds no contact.
 
+- **breakable_crate** — a painted oak crate that breaks into pieces for a game engine.
+  - **One `break` for all parts.** The boards, the battens, the rope handles and the nails share one set of cracks,
+    so a piece holds all that was in its place, with one mass.
+  - **`inside: oak`** fills each part, so a broken face shows the rings of the wood and the old faces keep the paint.
+  - The stencil marks are a picture inside the source, painted flat on the front boards.
+  - The film in the showcase is a fall that Godot calculated: `tools/readme/drop/drop.gd`.
+
+## Spacecraft
+
+- **strike_craft** — a slender ship, 18.6 m long, whose wings stand in space and fall to level in the air.
+  - **The wing is a true four-bar chain.** A truss turns 53 degrees, and two tie rods that cross it
+    turn the wing 91 degrees. A ram pushes the truss, and a bolt locks it at both ends. One
+    clock, `atmosphere`, also opens the intakes, turns the nozzles, folds the radiators and droops the flaps.
+  - **`character` moves the whole design**, from round and calm to swept and sharp: the taper of the hull,
+    the corners, the plan of the wing, the nose, the crest, the tail and the rake of the panel lines.
+  - **The stripes are geometry.** The plating is cut into colour regions, so a stripe crosses the panel lines
+    with a sharp edge. A fresh ship holds no texture. `condition` adds chips, stains, rust and soot.
+  - **Named choices:** three masts and three turrets share two ports, and `tip_fold` picks how the wings rest in
+    space. With `tips_meet` the tips lean in to an arch and stop 15 cm apart. With `on_hull` they fold over and lie on the
+    back of the ship. The clip follows the choice. One exported file holds one choice.
+  - `neck` moves the head from 2.4 m to 14 m ahead of the shoulder. Rings and tanks fill the neck at each length.
+
 ## Furniture
 
 - **bombe_chest** — a chest of drawers with a bulging front, a marble top and brass handles.
@@ -59,6 +85,13 @@ geometry's arc-length U.
   - **Patterns draw the wood.** `frame:` is the trunk of the tree, `rings` are the years, and
     `phase:` moves them. The same `phase:` makes the veins of the marble. No image is used.
   - `show` mixes the clock with the three sliders, as in `stewart_platform`.
+- **inlaid_table** — a low walnut table with a border of purpleheart let into its top.
+  - **One cutter makes the pocket, the line and the piece.** `cutter(…, g)` is the motif, larger by `g`:
+    the walnut loses `g: pale`, and the maple line is what stays between the two sizes.
+  - **Half a cell is enough.** `ring` repeats a `mirror(axis: y) of` it, so the grain is mirrored too.
+  - **Whole cells only.** `band` scales the motif, `floor(… + 0.5)` gives the number of cells, and the
+    rest of the circle goes into the seams. The maple line is not scaled.
+  - `inlay` picks one of five woods by its name. `lift` takes the pieces out of their pockets.
 
 ## Working machine
 
@@ -76,7 +109,7 @@ geometry's arc-length U.
     height, paint, wear, lamps, and the harbor on or off. The load path derives from the sizes, so
     every combination clears its own quay.
   - The review at the `mechanism` tier raises nothing, at the default and at 240 seeded random
-    settings (`rust/aitna-cli/tests/portal_harbor_crane.rs` holds the ends of the domains).
+    settings (`rust/aitna-cli/tests/models/portal_harbor_crane.rs` holds the ends of the domains).
   - The IDE copy is one file: `ide/tools/sync-examples.mjs` folds the library units in.
 
 ## Procedural vehicle generator

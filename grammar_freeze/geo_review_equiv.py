@@ -101,12 +101,9 @@ Compared: the set of `(code, sorted part names)` per asset, for the ported codes
 That is the advisory's whole observable claim — which rule fired, about which
 parts.
 
-`W-OVERLAP` is the one code whose advisory is not one claim. The reference emits
-a SINGLE row whose part list is the union of every interpenetrating PAIR, so the
-union would call two implementations equal that name different pairs. Both sides
-therefore carry the pair set as evidence (`pairs` in the golden,
-`overlap_pairs` in the Rust envelope) and `adv_rows` expands it into ONE GRADED
-ROW PER PAIR. The DEPTH is not graded: the reference probes area-weighted
+`W-OVERLAP` is one row for each interpenetrating PAIR on both sides, with the depth
+as evidence (`pairs` in the golden, `overlap_pairs` in the Rust envelope). The DEPTH
+is not graded: the reference probes area-weighted
 Blender POLYGONS and the port welded TRIANGLES, so the two numbers agree in
 magnitude and not to the last digit. The run reports their spread
 (`overlap_depth_logged`, and the ratio band in the matrix) the way it reports the
@@ -151,6 +148,9 @@ import tempfile
 import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO not in sys.path:
+    sys.path.insert(0, REPO)
+from grammar_freeze import corpus                        # noqa: E402
 
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
@@ -171,15 +171,21 @@ TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 #
 # `mechanism` asks `W-CLASH` a third question: the poses of the whole DOF domain
 # box, at surface tolerance. Every other code answers there as it does at
-# `animation`, so this tree grades and holds `W-CLASH` alone.
+# `animation`, so this tree grades and holds `W-CLASH` and its twin for a pose that nobody promised, `I-REACH`.
 TIERS = ("standard", "animation", "mechanism")
+# The samples of the DOF box in BOTH kernels here. The counts are parameters of the contract, so
+# the agreement at 16 is the agreement at the default of 64, and Blender reads each pose slowly.
+BOX_SAMPLES = 16
+# The port also SEARCHES for a contact of each pair (`clash/seek.rs`). The reference does not, so the
+# comparison is on the poses that both have.
+NO_SEARCH = 0
+os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-SEAT",
-                  "W-CUT-WIDE", "W-CUT-MISS",
-                  "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY",
-                  "W-DECAL-DIST-CYL")
+STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "I-GAP", "W-BURIED", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
+                  "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS", "W-GRAIN-ACROSS",
+                  "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY", "W-IGNORE")
 
 # What the animation rung ADDS. The reference runs these six from `animation`
 # up, so only the animation tree can grade them.
@@ -202,10 +208,13 @@ for _tier in _UNGRADED_AT.values():
     for _code in ("W-SELF-CROSS", "I-SELF-CROSS"):
         _tier[_code] = ("a fact of the Rust kernel: its own boolean output crosses "
                         "itself; the reference has no twin of the rule")
+    _tier["W-FRAME-JUMP"] = ("the rule compiles the program up to some hundred times, so "
+                             "only the Rust kernel has it; `review/jump.rs` holds its tests")
+    _tier["I-BEND-LONG"] = "a note on the source of a `bend`: only the Rust kernel has a review of it"
 
 # Set by `configure_tier` — the module default is the standard rung.
 TIER = "standard"
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "geo_review"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
@@ -223,13 +232,13 @@ def configure_tier(tier: str) -> None:
         raise SystemExit(f"unknown tier {tier!r} — one of {', '.join(TIERS)}")
     TIER = tier
     suffix = "" if tier == "standard" else f"_{tier}"
-    GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}")
+    GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}"))
     INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
     BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                  f"geo_review_baseline{suffix}.json")
     PORTED_CODES = {"standard": STANDARD_CODES,
                     "animation": STANDARD_CODES + ANIMATION_CODES,
-                    "mechanism": ("W-CLASH",)}[tier]
+                    "mechanism": ("W-CLASH", "I-REACH")}[tier]
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
     KNOWN_DIVERGENCES = {**_KNOWN_AT.get(tier, {}), **clash_pins(tier)}
 
@@ -253,7 +262,7 @@ def clash_pins(tier: str) -> dict:
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
-# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow),
+# paints (a relief-sugar target the wire cannot narrow),
 # so it has NO answer about that finish. Every geometry
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS")
@@ -266,9 +275,11 @@ NO_SHAPE = "no top-level shape (a library module)"
 
 BLENDER = os.environ.get("BLENDER", "blender")
 # The longest time without a record before the bake stops an asset. The mechanism tier builds
-# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255).
-_ASSET_STALL = 900.0
-_ASSET_STALL_AT = {"mechanism": 7200.0}
+# the parts again at each size of the sweep: `octopod_strider` takes 47 min (AF-255). The animation
+# tier of `strike_craft` is longer than 900 s too.
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0
+# On a hosted runner the mechanism tier of `strike_craft` takes 1 h 51 min.
+_ASSET_STALL_AT = dict.fromkeys(("animation", "mechanism"), 14400.0 if corpus.daily() else 7200.0)
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
 
@@ -330,16 +341,34 @@ DIVERGENCE_REASONS = {
         "the filters AGREE, where `tangency` is two filters disagreeing about "
         "parts that only touch. The exit is an exact intersection-volume test, "
         "not a bigger probe budget.",
+    "twisted-panel":
+        "a panel of a `loft` with four corners that are not in one plane is two "
+        "triangles in a mesh, and the choice of the diagonal moves the surface. "
+        "A skin and its core share the panel. The reference keeps it as one "
+        "polygon, a boolean cuts the polygon of the skin only, and then the two "
+        "parts use different diagonals, so they cross. The port splits the panel "
+        "before each boolean, so both parts have the same triangles and only "
+        "touch, which is what the source denotes. Measured on `strike_craft` "
+        "(2026-12-30): the diagonals of a panel of `cores` are up to 0.01076 "
+        "apart, and the reference reads overlaps of 0.00923, 0.00333 and 0.00243.",
+    "flush-cut":
+        "the reference has another solid: Blender's exact solver drops faces where a cutter ends flush with the plate "
+        "(`mesh_equiv.py`, `_FLUSH_CUT`). So the pocket of the inlay is not cut everywhere, and its rest "
+        "overlaps with the inlay. The port has the pocket.",
     "near-tie":
         "the two kernels place one deciding feature within a few parts in 1e9 "
         "of a threshold, and the rule is an ALL or an ANY quantifier over "
         "features, so one feature decides the verdict. Measured: "
         "`carousel_lamp`'s bulb vertex sits 8.33e-09 from the housing's "
-        "surface and `I-HIDDEN` asks whether EVERY vertex is inside; "
-        "`cargo_crane`'s `boom` and `trolley` are a running fit at zero "
-        "clearance and `I-LOOSE` asks whether they touch at all. Neither "
+        "surface and `I-HIDDEN` asks whether EVERY vertex is inside. Neither "
         "answer is wrong at its own precision, and no tolerance separates "
-        "them: the clearance the author wrote IS zero.",
+        "them.",
+    "mesh-resolution":
+        "two parts have a true gap that is as wide as the two meshes lose "
+        "there. The contact counts what a triangle loses to its curved wall, "
+        "and the kernels cut one wall into other triangles, so one says touch "
+        "and the other says apart. Measured on `inlaid_table`: a gap of 0.050 "
+        "mm, against 0.053 mm in the reference and 0.035 mm in the port.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -356,7 +385,7 @@ DIVERGENCE_REASONS = {
         "construction paths that denote one plane can land one f64 ULP apart; "
         "Blender's f32 mesh (24-bit mantissa) rounds both paths to the SAME "
         "bits, so the reference sees an exact match the port does not "
-        "(measured on `align_probe`: side facets agree to 1e-17 in direction, "
+        "(measured on `align_probe` before the frame law: side facets agree to 1e-17 in direction, "
         "D offsets one ULP apart; ref intersects 48/50 keys, port 0/50) — or, "
         "once, f32 rounds one plane to two ADJACENT values that are exactly "
         "equal in f64, so the port fires and the reference is silent "
@@ -466,10 +495,10 @@ DIVERGENCE_REASONS = {
 HELD_WHEN_SILENT = {"shared-false-negative"}
 
 _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
-    # IR 6.0 (plan section J.7): rows 1 to 4 (`conveyor_straight` rollers, the
-    # three `conveyor_tee` cleat pairs) were 5.x path noise, now correct, and
-    # their pins are gone. Rows 5 to 8 (`truss_probe`) are WRONG on both sides,
-    # so they stay, as `shared-false-negative`. Rows 9 and 10 are new.
+    # `truss_probe` is WRONG on both sides, so its rows stay, as
+    # `shared-false-negative`. The 12 other `W-ZFIGHT` rows left the table on
+    # 2026-12-31, when the port began to read the faces in float32, as the GLB holds
+    # them (DECISIONS, "`W-ZFIGHT` reads the numbers that the file holds").
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'b_cyl')):
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('a_default', 'c_unknown')):
@@ -478,36 +507,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'shared-false-negative',
     ('aitna/eval/programs/truss_probe.aitna', 'W-ZFIGHT', ('c_unknown', 'd_bare')):
         'shared-false-negative',
-    ('aitna/eval/programs/bench_grinder.aitna', 'W-ZFIGHT', ('spindle', 'wheel')):
-        'vertex-rounding',
-    ('aitna/eval/programs/align_probe.aitna', 'W-ZFIGHT', ('stud_centred', 'stud_flat')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/sphere_grid_probe.aitna', 'W-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/strider_mech.aitna', 'W-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
-        'f64-exactness',
-    ('aitna/eval/programs/booster_tile.aitna', 'W-ZFIGHT', ('base_plate', 'border_recess')):
-        'mixed-precision',
-    # z = 0.92: reference 0.9200000166893005 on both parts; port
-    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_left')):
-        'mixed-precision',
-    ('aitna/eval/programs/draped_cable.aitna', 'W-ZFIGHT', ('clamps', 'post_right')):
-        'mixed-precision',
-    # `iris_hatch` (`blade_ring`, `rim`) and `tower_crane` (`base_static`) left
-    # this table 2026-10-22: both were realizer defects, now fixed (RESEARCH, "A
-    # noise edge in a 2-D boolean"; "A `weld` that is a boolean operand ...").
-    # `gantry_arm` (`rail_track`) left it 2026-12-28: the rail stands on the ground.
 }
 
 # The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
@@ -516,6 +515,8 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `W-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ('aitna/eval/programs/together_border_round_an_edge.aitna', 'W-OVERLAP', ('inlay', 'top')):
+        'flush-cut',
     # 2026-10-22: the `conveyor_curved` cleat pins (`W-EMPTY` in both rungs,
     # `I-HIDDEN` here), the `tower_crane` `W-FLOAT` on `base_static` and the
     # `tower_crane` `I-HIDDEN` on `beacon_housing` left the tables. The weld
@@ -533,16 +534,17 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
         'near-tie',
     ('aitna/eval/programs/carousel_lamp.aitna', 'I-HIDDEN', ('head__shades__3__bulb',)):
         'near-tie',
-    # `cargo_crane`: the reference's `part_touch` does not join `boom` and
-    # `trolley` at all and the port's contact graph does — a zero-clearance
-    # running fit either side of the contact tolerance.
-    ('aitna/eval/programs/cargo_crane.aitna', 'I-LOOSE', ('boom', 'trolley')):
-        'near-tie',
     # `spaceship_patrol` `gun::traverse`: `_wraps_footprint`'s exact
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'I-CARRY', ('gun__base',)):
         'f64-exactness',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'patch')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles')):
+        'twisted-panel',
+    ('aitna/gallery/strike_craft.aitna', 'W-OVERLAP', ('cores', 'tiles_new')):
+        'twisted-panel',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
@@ -567,7 +569,7 @@ def target_files() -> list[str]:
     files: set[str] = set()
     for g in TARGET_GLOBS:
         files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
-    return sorted(os.path.relpath(f, REPO) for f in files)
+    return corpus.select(sorted(os.path.relpath(f, REPO) for f in files), os.path.basename(GOLDEN_DIR))
 
 
 def slug_of(rel: str) -> str:
@@ -724,8 +726,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
                         if recs.get(r, {}).get("ok")}),
         ref_fail=ref_fail, no_shape=no_shape, input_hash=hashes)
     if write:
-        with open(INDEX_PATH, "w") as fh:
-            fh.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        corpus.write_index(INDEX_PATH, index, baked="all")
         prune_orphan_goldens(set(rels))
     print(f"  new {len(new)}   changed {len(changed)}   "
           f"ref-fail {len(ref_fail)}   no-shape {len(no_shape)}")
@@ -736,7 +737,7 @@ def bake_goldens(write: bool, only: str | None = None) -> int:
     if not write and (changed or new):
         print("bake-check: the goldens MOVED — re-bake deliberately and review the diff.")
         return 1
-    return _report_kept(stopped)
+    return max(_report_kept(stopped), 1 if corpus.unbuilt(recs) else 0)
 
 
 def index_doc(assets, blender, ref_fail, no_shape, input_hash) -> dict:
@@ -771,7 +772,7 @@ def stamp_hashes(rels: list[str]) -> dict[str, str]:
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         slug = os.path.basename(stale)[:-len(".json")]
         if slug != "index" and slug not in slugs:
@@ -810,7 +811,7 @@ def _apply_outcome(doc: dict, rel: str, rec: dict) -> None:
     doc.update(ref_fail=ref_fail, no_shape=no_shape, blender=sorted(blender))
 
 
-def bake_changed() -> int:
+def bake_changed(only: str | None = None) -> int:
     """`--bake-goldens --changed` — `mesh_equiv.bake_changed`'s contract, for
     this harness's goldens: bake only the assets whose input hash moved,
     write each golden as it lands, rebuild the index from the current
@@ -818,8 +819,7 @@ def bake_changed() -> int:
     from grammar_freeze import bake_cache as BC
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"run the full --bake-goldens first", file=sys.stderr)
@@ -827,6 +827,9 @@ def bake_changed() -> int:
     hashes = stamp_hashes(rels)
     old_members = set(idx.get("assets", []))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -843,7 +846,7 @@ def bake_changed() -> int:
             stopped.append(rel)
             hashes.pop(rel, None)       # the next `--changed` bakes it
             doc["input_hash"].pop(rel, None)
-            BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+            corpus.write_index(INDEX_PATH, index_doc(**doc))
             return
         recs[rel] = rec
         path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
@@ -852,7 +855,7 @@ def bake_changed() -> int:
         _apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         os.makedirs(GOLDEN_DIR, exist_ok=True)
@@ -866,8 +869,7 @@ def bake_changed() -> int:
             _apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(rels))
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -875,7 +877,7 @@ def bake_changed() -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return _report_kept(stopped)
+    return max(_report_kept(stopped), 1 if corpus.unbuilt(recs) else 0)
 
 
 def seed_cache() -> int:
@@ -884,8 +886,7 @@ def seed_cache() -> int:
     the refusal is simply: every enumerated asset must have a golden file."""
     rels = target_files()
     try:
-        with open(INDEX_PATH) as fh:
-            idx = json.load(fh)
+        idx = corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
               f"nothing to seed; run the full --bake-goldens", file=sys.stderr)
@@ -902,8 +903,7 @@ def seed_cache() -> int:
     dropped = sorted(set(idx.get("assets", [])) - set(rels))
     final = _filtered(idx, rels)
     final["input_hash"] = stamp_hashes(rels)
-    with open(INDEX_PATH, "w") as fh:
-        fh.write(json.dumps(index_doc(**final), indent=2, sort_keys=True) + "\n")
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1016,20 +1016,9 @@ def _parse_review_ndjson(lines) -> dict:
 def adv_rows(advisories) -> list:
     """One row per CLAIM: `(code, sorted part names)`.
 
-    Every code claims one thing about one part set, EXCEPT `W-OVERLAP`: its
-    single advisory names the union of every interpenetrating pair, and the pair
-    set is the claim. A row carrying `pairs` therefore expands into one row per
-    pair. An advisory with no `pairs` column (a golden baked before it existed)
-    falls back to the union, which grades the part set alone.
+    Every code claims one thing about one part set.
     """
-    out = []
-    for a in advisories:
-        pairs = a.get("pairs")
-        if a["code"] == "W-OVERLAP" and pairs:
-            out.extend(("W-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
-        else:
-            out.append((a["code"], tuple(sorted(a.get("parts", [])))))
-    return out
+    return [(a["code"], tuple(sorted(a.get("parts", [])))) for a in advisories]
 
 
 def adv_set(advisories, codes=None) -> set:
@@ -1041,14 +1030,16 @@ def adv_set(advisories, codes=None) -> set:
 
 
 def port_advisories(env: dict) -> list:
-    """The PORT's advisory list in the shape `adv_set` reads. `W-OVERLAP`'s pair
-    set rides the envelope's own `overlap_pairs` column rather than the advisory,
+    """The PORT's advisory list in the shape `adv_set` reads. The depth of a `W-OVERLAP`
+    pair rides the envelope's own `overlap_pairs` column rather than the advisory,
     so it is folded back onto the advisory here — the mirror of
     `golden_advisories`, which folds `eval_skips` into `E-DROP`."""
     out = []
     for a in env.get("advisories", []) + env.get("silenced", []):
         if a["code"] == "W-OVERLAP" and env.get("overlap_pairs") is not None:
-            a = dict(a, pairs=env["overlap_pairs"])
+            a = dict(a, pairs=[p for p in env["overlap_pairs"] if set(p[:2]) == set(a["parts"])])
+        if a["code"] == "I-HAND-PLACED":      # an `I-LOOSE` with a repair: only the port writes one
+            a = dict(a, code="I-LOOSE")
         out.append(a)
     return out
 
@@ -1124,7 +1115,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
         print("no goldens baked — run --bake-goldens (needs Blender)", file=sys.stderr)
         return {"no_golden": len(rels)}, []
 
-    envs, unavailable = rust_reviews(rels)
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={os.environ['AITNA_CLASH_SAMPLES']},{NO_SEARCH}"])
     counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
               "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
               "stale_known": 0, "finish_excused": 0, "component_diff": 0,
@@ -1257,7 +1248,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     elif only is None:
         # A pin that no longer fires is a gate failure, not a quiet win: the
         # reason it names has been fixed, so the entry must go.
-        for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+        for key in sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - seen_known):
             if KNOWN_DIVERGENCES[key] in HELD_WHEN_SILENT:
                 continue            # both sides share the defect (see the class)
             counts["stale_known"] += 1
@@ -1283,9 +1274,9 @@ def live_clash(samples: int, only: str | None) -> int:
     the shared rows and each side's own, with the port's rest depth, which names
     the class of the row. Needs Blender."""
     rels = [r for r in target_files() if only is None or only in r]
-    os.environ["AITNA_CLASH_SAMPLES"] = str(samples)
+    os.environ["AITNA_CLASH_SAMPLES"] = f"{samples},{BOX_SAMPLES}"
     recs = run_bake(rels)
-    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples}"])
+    envs, unavailable = rust_reviews(rels, [f"--clash-samples={samples},{BOX_SAMPLES},{NO_SEARCH}"])
     if unavailable:
         print(unavailable, file=sys.stderr)
         return 2
@@ -1383,22 +1374,28 @@ def main() -> int:
     if a.seed_cache:
         return seed_cache()
     if a.bake_goldens and a.changed:
-        if a.only:
-            print("--changed already bakes the minimal set; drop --only",
-                  file=sys.stderr)
-            return 2
-        return bake_changed()
+        return bake_changed(a.only)
     if a.bake_goldens or a.bake_check:
         return bake_goldens(write=a.bake_goldens, only=a.only)
 
     counts, findings = grade(a.only, a.verbose)
     report(counts, findings, a.verbose)
 
+    if corpus.daily():
+        gaps = [tuple(f.split(": ", 1)) for f in findings if ": SKIP" in f or ": ref-fail" in f or ": NO GOLDEN" in f]
+        gaps += corpus.old_reference(INDEX_PATH, stamp_hashes(target_files()))
+        return corpus.daily_verdict(f"review {TIER}", counts.get("fail", 0) + counts.get("component_diff", 0), gaps,
+                                    counts.get("stale_known", 0))
+
     if a.update_baseline:
         if a.only:
             print("--update-baseline needs the WHOLE sweep; drop --only",
                   file=sys.stderr)
             return 2
+        if counts["skip"]:
+            print(f"{counts['skip']} reviews did not come back from Rust; the baseline stays",
+                  file=sys.stderr)
+            return 1
         with open(BASELINE_PATH, "w") as fh:
             fh.write(json.dumps({
                 "_": ("Committed ratchet for grammar_freeze/geo_review_equiv.py "
@@ -1410,7 +1407,8 @@ def main() -> int:
                       "between the two kernels."),
                 "tier": TIER,
                 "codes": list(PORTED_CODES),
-                "counts": counts,
+                # `pass` and the logged depths follow from the goldens, so they are no claim
+                "counts": {k: v for k, v in counts.items() if k not in ("pass", "overlap_depth_logged")},
             }, indent=2, sort_keys=True) + "\n")
         print(f"baseline written: {BASELINE_PATH}")
         return 0

@@ -9,9 +9,6 @@ use aitna_core::ast::StmtKind;
 use aitna_core::compile::compile_static;
 use serde_json::Value;
 
-/// Heads that the checker accepts and this kernel does not build: a build of one must say so.
-const UNBUILT: &[&str] = &["bounds"];
-
 /// The arguments of `vocab.WORD_ARGS`: a build refuses a wrong word too.
 const WORD_ARGS: &[&str] = &["dist", "yaw", "facing"];
 
@@ -67,9 +64,15 @@ fn problem(case: &Value) -> Option<String> {
             wrong.map(|d| format!("it does not go into a mesh: {}", d.msg))
         };
     }
+    if kind == "count" {
+        let prog = aitna_core::parse(src).expect("a program");
+        let own = format!("`{}` needs a distance", text("head"));
+        let said = aitna_core::sem::check(&prog).iter().any(|d| d.msg.contains(&own));
+        return (case["distance"] != said).then(|| format!("a count: the checker says {said}"));
+    }
     let found = codes(src);
     let (ir, said) = build(src);
-    if kind == "reads" && !UNBUILT.contains(&text("head")) {
+    if kind == "reads" {
         let other = text("other");
         let bad = [found, codes(other)].concat();
         if !bad.is_empty() {
@@ -91,11 +94,7 @@ fn problem(case: &Value) -> Option<String> {
         if !found.is_empty() {
             return Some(format!("the checker refuses a legal call: {found:?}"));
         }
-        return if UNBUILT.contains(&text("head")) {
-            (!said.contains("unsupported ")).then(|| "an unbuilt head is silent".into())
-        } else {
-            (!said.is_empty()).then(|| format!("the build refuses a legal call: {said}"))
-        };
+        return (!said.is_empty()).then(|| format!("the build refuses a legal call: {said}"));
     }
     if !found
         .iter()

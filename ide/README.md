@@ -18,21 +18,25 @@ page with no Blender dependency.
 
 ## Build
 
-**Two steps, in this order.**
-
 ```bash
-rust/aitna-wasm/build-wasm.sh               # → ide/src/wasm (FIRST)
-cd ide && npm ci && npm run build           # → ide/dist
+cd ide && npm ci && npm run build           # → ide/src/wasm, then ide/dist
 ```
 
-`ide/src/wasm/` is generated and gitignored, so a fresh checkout has no copy
-until you build one. A STALE copy used to fail silently: the JS glue drops any
+`npm run build`, `npm run dev` and `npm test` first run `npm run wasm`, which calls
+`rust/aitna-wasm/build-wasm.sh`. Cargo finds each change of the Rust source, so the
+page never gets an old core. With no change, the step takes a few seconds. It needs
+the Rust toolchain, the target `wasm32-unknown-unknown` and the `wasm-bindgen` CLI.
+`npx vite build` makes the page from the core that is there, without Rust.
+`npm run test:unit`, `test:browser` and the smoke scripts do not build: run
+`npm run build` before them.
+
+`ide/src/wasm/` is generated and gitignored. A STALE copy used to fail silently: the JS glue drops any
 argument the older `.wasm` does not declare, so a parameter added on the Rust
 side simply did nothing in the page. That is how the export target selector went
 inert — the local glue took four arguments where the Rust took six, and every
 browser-built GLB was `generic` whatever the user picked.
 
-Two checks now make that impossible to miss:
+Two checks also report a stale copy:
 
 - `npm run wasm-smoke` asserts `version()` and
   `realize_glb_with_overlays.length === 6` BEFORE any other check.
@@ -124,7 +128,7 @@ in bundled examples and against drift from their corpus originals.
 ## Tests
 
 ```bash
-npm test              # unit checks + build + isolated browser regressions
+npm test              # build + unit checks + isolated browser regressions
 npm run test:unit     # pose-engine conformance + the share-link round trip
 npm run test:regression # build, then run the production browser suite
 npm run test:browser  # browser suite only, against the existing dist/
@@ -373,6 +377,23 @@ back from a slider is the history.
 From the keyboard: the arrow keys move, `Enter` looks, `Esc` goes back, `S` stars, `N`
 names, `K` saves a checkpoint, `A` archives, and `C` compares.
 
+**Side by side** shows the ends of the branches beside each other, at most four, as live models. **Compare**
+opens the same dialog with two versions, and adds the values and the program lines that differ. One camera
+holds all the models: a drag on one turns all of them. Each model has its name, its state and **Continue from
+here**. A click on a model looks at that version. A model whose agent works follows it to its newest version.
+
+Each model has the controls of the Variants tab. First come the values that differ between the versions, and
+**All values** shows the rest. A change moves its own model only, and the camera stays (**Reset the view** fits it
+again). A model that became larger than its cell gets a **Fit** button, which moves the camera back for all of them. When
+no value differs, one line says so and the models have the room. When the hand rests, the change is a small edit of the person on the line of THAT version. The design on
+screen changes only when the model is the current version. A change in the model of a working agent starts a
+line of the person there, and the agent goes on from its own version. A parameter that is locked in the
+Variants tab is locked here too.
+
+**Play** moves all the models with one clock, so two versions of one design are always at the same phase. A channel
+that changes a shape, a material or a light does not play here. The ⚡ sliders of the Variants tab, which need no
+build, are not instant here: each change of a model side by side is a build.
+
 The pictures come from the engine of the variation sheet, with one build worker. The editor
 draws them only for cards near the screen, when no edit and no build runs, and it stops
 at the first edit. They are a cache of at most 40 MB.
@@ -383,15 +404,77 @@ The chat tab drives the editor with a model that the visitor connects. The loop
 runs in the page, and no server of ours takes part. `src/agent/` holds it. The
 editor works without a model.
 
-| connector | what the visitor gives | where the requests go |
-|---|---|---|
-| Anthropic | an API key | `api.anthropic.com` |
-| OpenRouter | a sign-in (**Connect OpenRouter**), or a pasted key | `openrouter.ai` |
-| OpenAI-compatible | a base URL, and a key if the server needs one | the base URL; blank is `api.openai.com` |
+**AI connections.** The button **connect** (later **settings**) opens the list of the connections. Each row has a
+name, the provider, the model and the last four characters of the key, with **use**, **edit** and **remove**.
+**Add connection** opens a wizard with four steps: the provider, the key, the model, the name. The page tests the
+key: it loads the list of models of the provider. The model at the top of the chat is a button. It opens the
+models of all connections, and one click changes the model, or the connection and the model. Each list stays in
+memory. No request for a list goes out before somebody opens the wizard or that button.
 
-The key is in memory only. The browser stores it only when the visitor selects
-"remember this key". A key goes only to the provider that it came with. No share
-link and no export holds it.
+**What a model takes.** Each row of a list says `images`, `text only` or `images: not stated`, and the other inputs (audio,
+video, files). The button **sees images** keeps the models that take images, because the agent looks at pictures of its
+work. Anthropic, OpenRouter, Mistral, DeepSeek and Hugging Face say it in their lists. The editor asks Ollama, LM Studio
+and xAI at a second address. The other providers say nothing, so `src/agent/sight.js` holds a short table from their
+documentation. The word of a provider wins over the table. A model in use that takes no images has the mark `text only`
+at the top of the chat.
+
+| provider | where the requests go |
+|---|---|
+| Anthropic | `api.anthropic.com` |
+| OpenAI | `api.openai.com` |
+| OpenRouter | `openrouter.ai` |
+| Google Gemini | `generativelanguage.googleapis.com` |
+| Groq | `api.groq.com` |
+| Mistral | `api.mistral.ai` |
+| DeepSeek | `api.deepseek.com` |
+| xAI | `api.x.ai` |
+| Together AI | `api.together.ai` |
+| Hugging Face | `router.huggingface.co` |
+| Cerebras | `api.cerebras.ai` |
+| NVIDIA | the host of the editor, when it offers a pass-through (below) |
+| Ollama, LM Studio, another server | `localhost` or `127.0.0.1` |
+
+`src/agent/broker.js` is the one module that holds the keys and sends a request with a key. The rest of the editor
+asks it for the connections, for the models of one, and for a chat request, and gets no key. `src/agent/catalog.js` is the one table of the providers, with the source of each fact. To add a provider, add a
+row there and its origin to `connect-src` in `public/_headers`. A unit test compares the two.
+
+**Keys.** The browser stores a key until the visitor removes the connection. "Remember the key in this browser" is on
+for a new connection. With it off, the key is in memory only, until a reload. The storage is plain text. A key goes only to the provider and the
+address that it was entered for, straight from the browser. Another address clears it. NVIDIA through a pass-through
+is the one exception: there the key and the chat go through the host of the editor, and the wizard says so. No
+chat, share link, export or error text holds a key.
+
+**A pass-through.** NVIDIA sends no CORS headers, so a web page cannot call its API. A host of the editor CAN offer
+a way on its own origin. The editor asks for it only when a visitor chooses NVIDIA. The contract:
+
+- `GET /via` answers JSON with a base path for each provider id: `{"nvidia": "/via/nvidia/v1"}`. A path starts with
+  one `/` and stays on the same origin. Every other answer means "no pass-through".
+- Under the base path are `GET /models` and `POST /chat/completions`, as `https://integrate.api.nvidia.com/v1` has
+  them, with the stream and with the header `Authorization: Bearer …` of the visitor.
+- An error of the pass-through itself is `{"error": {"message": "…"}}` with status 401, 403, 404, 405, 413 or 502.
+  The errors of NVIDIA pass through without a change.
+- The wizard promises that the host stores nothing. It also says that NVIDIA calls this API a trial service. A host that offers a pass-through must keep that promise.
+
+This repository has no such server. With no pass-through, the wizard shows two ways that work: NVIDIA models with a
+key of OpenRouter, or a server on the visitor's computer.
+
+**The line over the text box says what the agent does now**, with the time of the request and the stop button: it
+waits for the model, it thinks, it writes, or a tool works (`src/agent/status.js`). The answer comes as a stream
+(`src/agent/stream.js`), and that is how the page knows the difference. The button of the chat shows the same state
+when the chat is closed, and it counts the answers that nobody read. A message that comes while one reads further
+up does not move the chat. When a provider is busy, the page tries again two times. Then it says what happened in
+plain words, with a button for a new try (`src/agent/trouble.js`).
+
+**An answer can be too long.** The limit of one answer is 16,000 tokens, and it includes the thinking. When a model
+reaches it, the turn goes on by itself with less thinking, two times. Then the chat says whose limit it was.
+
+**The chats stay in the browser** (`src/agent/chats.js`). A chat belongs to one design, because the
+agent can read and change only the open one. When a design opens, its last chat opens too, and an agent at work on
+another design stops. "new" starts one more chat for the design, and "chats" has the list. A chat opens again with its
+design and with the whole history of the model. A change of the
+model does not end a chat. Another model of the same provider reads the same history. A model of another provider
+gets the chat as text, because the two kinds of history differ. The menu (on a desktop: the settings) writes one
+chat or all of them as a Markdown file. No key is in a chat or in the file.
 
 **A person and an agent can edit at the same time.** `get_source` gives a `revision` with the text, and
 each tool that writes the text (`set_source`, `edit_source`, `apply_rewrite`) names the revision that its
@@ -400,43 +483,68 @@ present text and what changed, and the agent applies its change again. The rule 
 agent of the browser (WebMCP), and between two agents. `src/agent/revisions.js` holds it. `set_params`
 changes only the values that it names, and its result states the value that it replaced (`was`).
 
-**The OpenRouter sign-in** is OAuth with PKCE (`src/agent/openrouter.js`). The page
-goes to `openrouter.ai/auth` and comes back with a code. It removes the code from
-the address bar, and exchanges the code for a key. It saves the designs before it
-leaves, and opens the same design again. The chat starts again. The form asks for a
-spending limit on the key, and OpenRouter shows it to the visitor, who can change
-it. **disconnect** erases the key from the browser. The key stays valid at
-OpenRouter until the visitor deletes it there. The sign-in needs an `https` page or
-`localhost`.
+**One idea or several.** One request edits the design on screen. A request for several ideas ("show me three ways
+to …") starts one agent for each idea, each on a branch of its own. The agent of the chat decides that with one tool
+(`start_ideas`), and it gives each idea a name and a short text. The numbers **1 2 3 4** beside the send button start
+the ideas with no question to the model. At most four agents work at one time, and the spend limit holds for the
+chat and all of them together.
 
-**Spend.** The tool shows an estimate, and stops at the limit that the visitor
-sets. For OpenRouter the estimate is the cost that OpenRouter states. For an
-OpenAI-compatible server there is no estimate, so the limit does not stop it.
+The chat shows ONE card for the group, with a place for each idea from the first moment: its name, its state in
+words, a stop button, and its picture when it is ready. Each idea shows as soon as it is ready, in its own place. An
+agent that failed or was stopped keeps its place and says why. **Compare** opens all the ideas side by side, also
+while some of them work. **Continue from here** goes to an idea. When the chat is closed, a count over the
+viewport says how many agents work, and a short notice tells of each one that ends. After a reload the card
+shows the ideas that were ready, and an agent that worked is "stopped: the page was loaded again".
+`src/agent/ideas.js` holds the rules, and `src/agent/ideas-card.js` the card.
 
-**Hosts that the page can call.** The page policy (below) lets the hosted editor
-call `api.anthropic.com`, `api.openai.com`, `openrouter.ai`, and a server on
-`localhost` or `127.0.0.1` at any port. For another base URL the chat panel says so
-and sends nothing. A model server on your computer must also accept requests from
-the address of the editor (for Ollama, set `OLLAMA_ORIGINS`), and some browsers
-ask for your permission first. A browser does not let the policy name an IPv6
+**Agents on branches** (`../agent-plans/2026-12-30-parallel-agents.md`). Such an agent works on a
+branch of its own: `src/agent/session.js` holds its text, its values, its versions and its cancel, and
+`src/agent/sessions.js` runs several at one time. The design on screen does not change. The tree shows each one
+as a translucent card with its last picture, what it does now, and a stop button. At the end its last good version is a
+checkpoint. `src/agent/pool.js` gives the workers: at most half of the cores, and never more than 3, for the
+agents, the variation sheet and the pictures of the history together.
+
+**The OpenRouter sign-in is not offered now.** The code of the sign-in (OAuth with PKCE,
+`src/agent/openrouter.js` and `sign-in.js`) stays, with its tests, and a key that came from it works.
+
+**Spend.** The tool shows an estimate, and stops at the limit that the visitor sets. The estimate uses the cost that
+OpenRouter states, and our price table for the Claude models (`src/agent/prices.js`). For all other models the page
+knows no price, so the limit cannot stop them. The list of the connections says so under the limit.
+
+**Hosts that the page can call.** The page policy (below) lets the hosted editor call the hosts of the table above,
+and a server on `localhost` or `127.0.0.1` at any port. For another address the wizard says so and sends nothing. A
+model server on your computer must also accept requests from the address of the editor (for Ollama, set
+`OLLAMA_ORIGINS`), and some browsers ask for your permission first. A browser does not let the policy name an IPv6
 address such as `[::1]`: use `localhost`.
 
 ## The page policy
 
-`public/_headers` sends a `Content-Security-Policy`, `Referrer-Policy: no-referrer`
-and `X-Content-Type-Options: nosniff`. Only the scripts of the bundle run, and the
-page calls only the hosts in `connect-src`. The comments in that file give the
-reason for each directive. `vite preview` serves the same headers
-(`tools/headers.mjs` reads the file), and `test/browser/page-policy.test.mjs` runs
-the editor under them. The dev server and the Python service do not send them.
+An API key is worth stealing, so the page is closed on purpose. `public/_headers` has all the headers, and its
+comments give the reason for each directive:
 
-**To add a host** to a copy that you run, add its origin to `connect-src` in
-`public/_headers`, for example `https://llm.example.org`, and build again. A host
-that does not read `_headers` must send the three headers itself.
+- **Only the bundle runs.** `script-src` allows no inline script and no `eval`.
+- **Trusted Types.** The browser refuses a plain string as markup or as the address of a worker. `src/trusted.js`
+  has the one policy of the page: templates of our own source (the tag `html`), and the workers of the bundle. In the
+  editor, write text with `textContent`, and markup with ``setHtml(node, html`…`)``. A unit test looks for `innerHTML`.
+  A browser without Trusted Types runs the same checks of that module, but does not stop a string elsewhere.
+- **Exact hosts.** `connect-src` names each provider and no wildcard for `https`.
+- **The workers reach no host.** A worker takes the policy of its own file, and the rules of `/assets/core-worker-*`
+  and `/assets/render-worker-*` allow no request to a host. So the compiler, which reads each strange design, cannot
+  send anything away. The page gives it the wasm module.
+- No other site can frame the editor, open it with a handle of its window, or load its files. The browser uses `https`
+  only. No script can ask for the camera, the microphone, the place, a payment or a USB device.
 
-The policy does not stop an injected script from all uses of a key: the script
-policy is what stops the injection. Text from a design, a diagnostic or a model
-reaches the page as text nodes, not as HTML.
+`vite preview` serves the same headers (`tools/headers.mjs` reads the file), and
+`test/browser/page-policy.test.mjs` runs the editor under them. The dev server and the Python service do not send them.
+
+**What the policy cannot do.** It cannot stop code that already runs in the page from sending data to a host of the
+list: an allowed provider also accepts the account of an attacker. So the defense is that no strange code gets in: names,
+comments, messages and answers of a model reach the page as text. The policy also comes from the host of the
+editor, so it does not protect from a host that an attacker controls.
+
+**To add a host** to a copy that you run, add its origin to `connect-src` in `public/_headers`, for example
+`https://llm.example.org`, and build again. A host that does not read `_headers` must send the headers itself, and the
+stricter policy with the two worker files.
 
 ## Export
 
@@ -454,6 +562,51 @@ second of the clip (24 by default, and 24 keys at least) or an exact count per
 clip. The line under it states the count for the open design, from the core that
 writes the file. The browser remembers the choice. The live view does not read it.
 The export runs on a worker of its own, so the view stays usable during a long one.
+
+The button does not merge: its file has a node for each copy, as `aitna export glb --merge none`. The merge
+is in the command only (`rust/aitna-wasm/src/realize/draws.rs`). `--decals layers` is in the command only also: the button bakes
+the decals into the pictures of their parts.
+
+A design with a `break` gives a second file, `NAME.pieces.glb`, as `aitna export glb` does. A browser may ask
+once if the page can save more than one file.
+
+## The pieces of a `break`
+
+A design with a `break` shows the slider `pieces` in the viewport. At 0 the model is whole. As the value goes up, each piece
+moves from the middle of its break, along the line to its own centre. The slider belongs to the view: it changes no
+program and no export, and the history does not record it.
+
+`shared/explosion.js` holds all of it. The pieces come from the file that the export writes (`pieces_glb_with_overlays`), on a worker
+of their own. The work starts when a build is complete and the author does nothing, so the first pull finds them.
+An edit stops it. While the pieces are apart, the old ones stay on screen until the new ones are ready. A fast
+slider of a param shows the pieces of some of its values on the way, and then those of the last one.
+
+The pieces ride on the first part of the break, so a joint and the clock move them. A click on a piece selects the
+part that it comes from.
+
+## The x-ray view
+
+The button with the hand opens a cut through the model. The bar has the shape (a plane or a corner), the direction, the
+position, the ghost of the removed side, and `whole`: with it on, a click on a part keeps that part whole. The cut face
+shows the material that fills the part. The cut belongs to the view: it changes no program and no export.
+
+`src/xray.js` holds all of it, and it loads when the tool opens for the first time. The kernel says which parts are
+closed. An open part shows no cut face. The method and its limits are in
+[the plan](../agent-plans/2026-12-30-xray-view.md).
+
+## Pictures and films
+
+The export menu saves what the viewport shows, with the cut of the x-ray if it is on.
+
+| Button | File |
+|---|---|
+| `screenshot .png` | one picture. `no background` gives the model alone, and glass and a ghost stay translucent |
+| `capture .gif` | one cycle of the animation, 24 frames, at most 480 px |
+| `motion .webm` | one cycle of the animation, 30 frames for each second, at most 30 s |
+| `x-ray .webm` | the cut moves from the outside to its place and back, in 4 s; a channel that plays goes on |
+
+`src/film.js` encodes a film frame by frame, so a slow machine gives the same film as a fast one. It needs
+WebCodecs, and a browser without it says so.
 
 ## Share by URL
 
@@ -489,6 +642,30 @@ check-examples` fails when a copy has drifted from the corpus.
 
 The set is PROVISIONAL — plan Q4 in
 `agent-plans/2026-08-08-static-serverless-ide.md` is unruled.
+
+## The controls over the viewport
+
+One grid (`#view-over` in `src/style.css`) places the texts and the card of the channels, so no two of them
+overlap at any width. In a narrow viewport the card goes below the selection. The card shows only what the model has:
+its channels, its variants, its joints. A model with none of them has no card. The **?** beside "channels" tells how they move.
+
+The first view of a design holds the whole model in the part of the viewport that no control covers
+(`src/view/free-area.js`). When a panel opens or closes, the view does the same again, until the person moves the
+camera. After that it stays where the person put it, also when another design opens.
+
+## The layout on a phone
+
+Below 700 px the editor is the model with a drawer (`src/phone/phone.css`). The drawer is `#editor-pane`:
+`src/phone/drawer.js` gives it the height closed, half or full, and its tabs are Agent, Parts, Sliders,
+Motion and History. `placeControls` in `main.js` moves `#controls` into the tab Motion and the chat into the
+tab Agent. A dot on the tab Agent says that the agent works.
+
+A tap on a part marks it in the model and opens its properties (`showPart` in `main.js`,
+`src/phone/part-view.js`): the size, the material, the joint that moves it, the part that carries it, and the
+sliders that its declaration names. The tools for move, rotate, scale and paint are there, and not over the
+model. The code opens from the menu or from "Show the code".
+
+Each target for a finger is at least 40 px, and `test/browser/phone-and-export.test.mjs` holds this.
 
 ## The direct viewport
 
@@ -527,8 +704,9 @@ their times. It fails when the model covers fewer than 1000 pixels of a view. `t
   rebuilds the controls and pose data, plus a **geometry hash**.
 - Hash changed → wasm `realize_glb_with_overlays` rebuilds the meshes in the
   browser. Hash unchanged (param defaults, `animate` lines, joint exprs,
-  comments) → **nothing rebuilds** — E-ANIM guarantees animated params never
-  change meshes, so posing is entirely client-side.
+  comments) → **nothing rebuilds**: joints and moving parts pose in the
+  client. A channel that changes the shape of a part (`tracks.rebuild`) builds
+  the model again at 8 Hz.
 - With a service present, a build the wasm realizer refuses falls back to
   `/api/glb` (the warm Blender worker). With no service it does not: the
   refusal is stated in the build pill instead.
@@ -566,7 +744,7 @@ whole run. A newer build stops a review that still runs.
   mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
   per-stamp copies. Clicking a node selects the first stamp in the scene and
   jumps/highlights the authored statement; scene selection highlights back.
-- **Posing** runs in `src/pose.mjs` — the JS port of `aitna/rigmath.py`,
+- **Posing** runs in `shared/pose.mjs` — the JS port of `aitna/rigmath.py`,
   conformance-tested against `aitna/golden/rigmath_golden.json`
   (`npm test`). Coupled drivers (a param feeding joint DOF expressions)
   interpolate the DOF tables the wasm `channel_tracks` export bakes — the port
@@ -578,6 +756,8 @@ whole run. A newer build stops a review that still runs.
 
 ## Layout
 
+- `shared/` — what the editor and the embeddable viewer both use ([shared/README.md](shared/README.md)).
+- `site/` and `src/view/` — the demo pages and the viewer `<aitna-view>` ([site/README.md](site/README.md)).
 - `src/main.js` — app: editor (CodeMirror 6), viewport (three), controls.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
   compile worker and the build worker. A variation sheet starts more, for itself.
@@ -588,7 +768,13 @@ whole run. A newer build stops a review that still runs.
   differences), `tree.js` (walks and places), `recorder.js` (what makes a version) and
   `file.js` (the file). `history.js` is the API that each view reads, over the one-function
   storage interface of `store.js`. `panel.js`, `compare.js` and `pictures.js` are the views.
+  `line-edit.js` (pure) makes the small edits of a model that stands beside others.
   The cases of the pure modules are JSON files in `test/fixtures/history/`.
+- `src/view/live-views.js` — several live models on ONE canvas, under one camera. The page has one more
+  WebGL context for all of them, and equal parts are shared. It draws only the cells that changed. When a turn is slow
+  it draws fewer pixels, and it draws sharp again at the end of the turn. The viewport stands still
+  behind the dialog. `shared/clip.js` (pure) gives the place of each part at a time of the one clock, and
+  `shared/cell-stage.js` holds the light, the ground and the framing, which the pictures use too.
 - `src/workspace.js` — the browser-storage seam for designs.
 - `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
   JS over Web Streams, so it runs unchanged under node
@@ -596,7 +782,7 @@ whole run. A newer build stops a review that still runs.
 - `src/examples/` — the bundled showcase, copied by `tools/sync-examples.mjs`.
 - `src/docs/` — the two bundled reference documents, copied by
   `tools/sync-docs.mjs`, lazy-loaded per tab (`import.meta.glob`, not eager).
-- `src/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
+- `shared/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
 - `src/lang.js` — Aitna CodeMirror language (keep word sets in sync with
   `aitna/vocab.py` / the cheatsheet).
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).

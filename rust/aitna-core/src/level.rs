@@ -439,14 +439,22 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
             StmtKind::Shape { body, .. } => {
                 visit_stmts(body, &declared(body, Some(env.clone())));
             }
-            StmtKind::Fn { params, body, .. } => visit(body, &binders(params, env)),
+            StmtKind::Fn { params, body, defaults, .. } => {
+                let env = binders(params, env);
+                defaults.iter().for_each(|(_, e)| visit(e, &env));
+                visit(body, &env);
+            }
             StmtKind::Let { value, .. }
             | StmtKind::Named { value, .. }
             | StmtKind::Def { value, .. }
             | StmtKind::Emit(value) => visit(value, env),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Break { subject, fracture } => {
                 visit(subject, env);
-                material.iter().for_each(|e| visit(e, env));
+                visit(fracture, env);
+            }
+            StmtKind::Finish { subject, material, inside, .. } => {
+                visit(subject, env);
+                material.iter().chain(inside).for_each(|e| visit(e, env));
             }
             StmtKind::Relief { subject, .. } => visit(subject, env),
             StmtKind::Attach { subject, to, by, .. } => {
@@ -460,6 +468,7 @@ fn visit_stmts<'a>(stmts: &'a [Stmt], env: &Env<'a>) {
             StmtKind::Param { .. }
             | StmtKind::Where(_)
             | StmtKind::Animate { .. }
+            | StmtKind::Sequence { .. } | StmtKind::Rangeset { .. } | StmtKind::Loadout { .. }
             | StmtKind::Import { .. } => {}
         }
     }

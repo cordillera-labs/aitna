@@ -4,6 +4,8 @@
       "code": "I-LOOSE",
       "parts": [
         "bore_pads__0__body",
+        "bore_pads__1__body",
+        "bore_pads__2__body",
         "wall"
       ],
       "suppressed": false
@@ -13,22 +15,6 @@
       "parts": [
         "bore_pads__1__body",
         "bore_pads__2__body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pads__1__body",
-        "wall"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "bore_pads__2__body",
-        "wall"
       ],
       "suppressed": false
     },
@@ -53,41 +39,86 @@
       "pairs": [
         [
           "wall",
-          "bore_pads__1__body",
-          0.009897538226859232
-        ],
-        [
-          "wall",
-          "bore_pads__2__body",
-          0.00987446328216656
-        ],
-        [
-          "wall",
           "bore_pads__0__body",
-          0.00981378753970327
-        ],
-        [
-          "wall",
-          "vase_pad",
-          0.0074052271807228355
-        ],
-        [
-          "bore_pads__1__body",
-          "bore_pads__2__body",
-          0.006065387763261543
-        ],
-        [
-          "frustum_wall",
-          "cone_pad",
-          0.0029004426526338086
+          0.00981379
         ]
       ],
       "parts": [
         "bore_pads__0__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "bore_pads__1__body",
+          "bore_pads__2__body",
+          0.00606539
+        ]
+      ],
+      "parts": [
         "bore_pads__1__body",
+        "bore_pads__2__body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pads__1__body",
+          0.00989754
+        ]
+      ],
+      "parts": [
+        "bore_pads__1__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pads__2__body",
+          0.00987446
+        ]
+      ],
+      "parts": [
         "bore_pads__2__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "frustum_wall",
+          "cone_pad",
+          0.00290044
+        ]
+      ],
+      "parts": [
         "cone_pad",
-        "frustum_wall",
+        "frustum_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "vase_pad",
+          0.00740523
+        ]
+      ],
+      "parts": [
         "vase_pad",
         "wall"
       ],

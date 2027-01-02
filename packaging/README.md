@@ -16,7 +16,16 @@ the same GLB writer. It does **not** execute WASM, Blender or Node.
     aitna export glb model.aitna --params '{"width":1.2}' -o model.glb
     aitna export glb model.aitna --texture-size auto -o model.glb
     aitna export glb model.aitna --allow-partial -o model.glb
+    aitna export glb model.aitna --merge all -o model.glb
     aitna export glb model.aitna --texture-size 2048 -o model-detail.glb
+
+The copies inside one named part become one mesh, and materials with equal values
+become one (`--merge parts`, the default). `--merge all` also joins the named
+parts that move together, and `--merge none` keeps a node for each copy.
+
+A decal is in the picture of its part (`--decals baked`, the default).
+`--decals layers` gives each decal a thin mesh and a material of its own, with
+the name of its `surface`, so that a game can change it.
 
 Output defaults to the source name with a .glb extension. The export checks the
 program first: with an `E-` code it prints each error with its line, writes no
@@ -114,8 +123,10 @@ releases/latest branch.
 
 A push to releases/latest builds and tests the native CLI on Ubuntu 22.04
 (glibc 2.35), packages an amd64 .deb, installs it inside a clean Debian 12
-container and exports a GLB. Only after those checks pass is a GitHub Release
-created from the exact commit. A separate GitHub-hosted runner downloads the
+container and exports a GLB. Only after those checks pass, and only when
+`conformance-daily.yml` has a green run on the same tree, is a GitHub Release
+created from the exact commit. Without such a run the job `conformance` stops and
+prints the command that starts one. A separate GitHub-hosted runner downloads the
 actual published release asset through the GitHub Releases API, verifies its
 SHA256, installs it with APT, and exercises export + GLB structure validation.
 
@@ -126,7 +137,7 @@ packaging/release-notes/<version>.md. Without them the publish job stops. A pull
 the GLB export only: it does not package, because nothing consumes that
 package. A pull request into releases/latest (a promotion) and a manual
 workflow run also package and install the .deb, without publishing. A pull
-request that changes only Markdown or agent-plans/ does not run the workflow.
+request that changes only Markdown, agent-plans/ or a model of the gallery does not run the workflow.
 Only pushes to releases/latest publish a release.
 
 The downstream render-glb probe uses xvfb-run and is deliberately separate:

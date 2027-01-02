@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:08f6ab9252f3866b5cc6c6ccff287dfd19021c22c663d0d144ebac85709d292b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "08f6ab9252f3866b5cc6c6ccff287dfd19021c22c663d0d144ebac85709d292b",
+  "rel": "aitna/eval/programs/sensor_mast.aitna"
+}

@@ -18,7 +18,7 @@ use crate::curve;
 use crate::geo::{Geo, Piece};
 use crate::mat4::{Mat4, Vec3};
 use crate::pathmath::neumaier_sum;
-use crate::sem::ordinal;
+use crate::vocab::ordinal;
 use crate::shade::{add, cross, dot, len, muls, sub, unit};
 use crate::vecnorm::dist3;
 
@@ -89,13 +89,12 @@ pub fn topology(a: &[Vec3], b: &[Vec3]) -> Result<Kind, &'static str> {
 // --------------------------------------------------------------------------- //
 
 /// The arc-length read of one section: the joint fractions, and the piece
-/// parameter at a fraction. When the exact read is refused (a curved piece under
-/// a non-uniform scale, §3.7.1) it measures the canonical samples instead.
+/// parameter at a fraction.
 struct Measure<'a> {
+    /// `split` cuts these, with the parameters of the ones that `param` reads.
     pieces: &'a [Piece],
-    /// `Some(similarity scale)` when the exact read is allowed.
-    exact: Option<Option<f64>>,
-    runs: Vec<Vec<f64>>,
+    read: Vec<Piece>,
+    k: f64,
     lens: Vec<f64>,
     total: f64,
     start: Vec<f64>,
@@ -105,22 +104,10 @@ struct Measure<'a> {
 
 impl<'a> Measure<'a> {
     fn new(sec: &'a Section) -> Self {
-        let (pieces, mat) = (&sec.0[..], &sec.1);
-        let exact = curve::exact_read(Some(sec.clone())).map(|(_, _, s)| s);
-        let mut runs = Vec::new();
-        let lens: Vec<f64> = match exact {
-            Some(s) => curve::piece_lengths(pieces, mat, s),
-            None => {
-                for pc in pieces {
-                    let s: Vec<Vec3> = curve::sample_piece(pc, curve::canonical_steps(pc))
-                        .into_iter()
-                        .map(|p| mat.xform_point(p))
-                        .collect();
-                    runs.push(s.windows(2).map(|w| dist3(w[0], w[1])).collect::<Vec<f64>>());
-                }
-                runs.iter().map(|r| neumaier_sum(r.iter().copied())).collect()
-            }
-        };
+        let pieces = &sec.0[..];
+        let (read, _, k) =
+            curve::exact_read(Some(sec.clone())).unwrap_or_else(|| (Vec::new(), Mat4::IDENT, 1.0));
+        let lens = curve::piece_lengths(&read, k);
         let total = neumaier_sum(lens.iter().copied());
         let n = lens.len();
         let mut start = Vec::with_capacity(n);
@@ -140,7 +127,7 @@ impl<'a> Measure<'a> {
                 }
             })
             .collect();
-        Measure { pieces, exact, runs, lens, total, start, end }
+        Measure { pieces, read, k, lens, total, start, end }
     }
 
     /// The own parameter of piece `j` at arc-length fraction `frac`.
@@ -150,22 +137,7 @@ impl<'a> Measure<'a> {
             return 0.0;
         }
         let s = (frac * self.total - self.start[j]).min(d).max(0.0);
-        match self.exact {
-            Some(None) | Some(Some(0.0)) => curve::piece_invert(&self.pieces[j], s, d),
-            Some(Some(k)) => curve::piece_invert(&self.pieces[j], s / k, d / k),
-            None => {
-                let run = &self.runs[j];
-                let mut acc = 0.0;
-                for (i, &e) in run.iter().enumerate() {
-                    if acc + e >= s {
-                        let f = if e > 0.0 { (s - acc) / e } else { 0.0 };
-                        return (i as f64 + f) / run.len() as f64;
-                    }
-                    acc += e;
-                }
-                1.0
-            }
-        }
+        curve::piece_invert(&self.read[j], s / self.k, d / self.k)
     }
 }
 
@@ -355,6 +327,153 @@ impl Walk {
 }
 
 // --------------------------------------------------------------------------- //
+//  The sides of a wall                                                         //
+// --------------------------------------------------------------------------- //
+
+/// One side of the wall of a loft: its range of the arc length, and the samples at its two ends.
+/// An end can be past the start of the outline.
+pub struct Side {
+    pub u: (f64, f64),
+    pub k: (i64, i64),
+}
+
+/// `_sides`: the breaks between the sides of the closed outline `row`, as indices of its samples.
+/// A side is a straight part, or a run of curved pieces that go on with no corner.
+fn sides(row: &[Piece], steps: &[usize]) -> Vec<usize> {
+    let (mut at, mut long) = (0, Vec::new());
+    for (pc, n) in row.iter().zip(steps) {
+        at += n;
+        if curve::piece_length(pc) > JOINT_EPS {
+            long.push((pc, at));
+        }
+    }
+    let line = |pc: &Piece| matches!(pc, Piece::Line { .. });
+    let mut out = Vec::new();
+    for (i, &(pc, end)) in long.iter().enumerate() {
+        let last = i == long.len() - 1;
+        let nxt = long[if last { 0 } else { i + 1 }].0;
+        let a = crate::shade::unit(curve::piece_deriv(pc, 1.0));
+        let b = crate::shade::unit(curve::piece_deriv(nxt, 0.0));
+        // the cosine between two pieces that run on with no corner
+        let on = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 1.0 - 1e-9;
+        if !(on && line(pc) == line(nxt)) {
+            out.push(if last { 0 } else { end });
+        }
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The pieces of the first section of a loft that is not a point, with the sample count of each
+/// (`chart.py::_wall_outline`).
+pub(crate) fn wall_outline(loft: &Geo) -> Option<(Vec<Piece>, Vec<usize>)> {
+    match loft {
+        Geo::LoftN { curves, .. } => {
+            let rows = section_samples(curves);
+            let k = rows.iter().position(|r| kind(r) != Kind::Point)?;
+            Some((curves[k].clone(), span_steps(curves)))
+        }
+        Geo::Loft { a, b, .. } => {
+            let mut row = Vec::new();
+            for s in [a, b] {
+                let s = s.as_deref()?;
+                let (p, m) = rounded(s, false).or_else(|| section(s).ok())?;
+                row = curve::transform_pieces(&p, &m);
+                if kind(&curve::sample_pieces(&row)) != Kind::Point {
+                    break;
+                }
+            }
+            let steps = row.iter().map(curve::canonical_steps).collect();
+            Some((row, steps))
+        }
+        _ => None,
+    }
+}
+
+/// The samples of an outline, `steps[j]` for piece `j`.
+pub(crate) fn outline_samples(row: &[Piece], steps: &[usize]) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::new();
+    for (pc, &n) in row.iter().zip(steps) {
+        let skip = usize::from(!out.is_empty());
+        out.extend(curve::sample_piece(pc, n).into_iter().skip(skip));
+    }
+    out
+}
+
+/// `side_toward`: the side of the closed outline `row` that the ray from its middle along `way`
+/// meets. The middle is the centroid of the area, and the ray lies in the plane of the outline.
+pub(crate) fn side_toward(row: &[Piece], steps: &[usize], way: Vec3) -> Result<Side, &'static str> {
+    use crate::mesh::{cross, dot, sub};
+    use crate::shade::unit;
+    let pts = outline_samples(row, steps);
+    let n = pts.len() - 1;
+    let o = pts[0];
+    let mut nn = [0.0f64; 3];
+    for w in pts.windows(2) {
+        let c = cross(sub(w[0], o), sub(w[1], o));
+        nn = [nn[0] + c[0], nn[1] + c[1], nn[2] + c[2]];
+    }
+    let nn = unit(nn);
+    let (mut area, mut mid) = (0.0f64, [0.0f64; 3]);
+    for e in pts.windows(2) {
+        let (p, q) = (sub(e[0], o), sub(e[1], o));
+        let w = dot(cross(p, q), nn);
+        area += w;
+        mid = [0, 1, 2].map(|i| mid[i] + w * (p[i] + q[i]));
+    }
+    let mid = [0, 1, 2].map(|i| o[i] + mid[i] / (3.0 * area));
+    let way = unit(way);
+    let up = dot(way, nn);
+    let way = [0, 1, 2].map(|i| way[i] - up * nn[i]);
+    if dot(way, way) < 1e-12 {
+        return Err("`direction:` runs along this body, and its sides stand round it. Give a direction that \
+                    points out to one side; `cap(at: end) on` the body is its end");
+    }
+    let way = unit(way);
+    let left = cross(nn, way);
+    let lens: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    let total = neumaier_sum(lens.iter().copied());
+    let (mut best, mut hit, mut acc) = (None::<f64>, 0.0, 0.0);
+    for (e, len) in pts.windows(2).zip(&lens) {
+        let (p, q) = (sub(e[0], mid), sub(e[1], mid));
+        let (a, b) = (dot(p, left), dot(q, left));
+        // the outline runs round `nn`, so this is a way out
+        if a <= 0.0 && 0.0 < b {
+            let f = a / (a - b);
+            let far = dot(p, way) + (dot(q, way) - dot(p, way)) * f;
+            if far > 0.0 && best.is_none_or(|best| far < best) {
+                (best, hit) = (Some(far), (acc + len * f) / total);
+            }
+        }
+        acc += len;
+    }
+    if best.is_none() {
+        return Err("the middle of this section lies outside its outline, and no side lies along \
+                    `direction:`. Use a place on all of the sides, `tubular on s @ (u, v)`");
+    }
+    let breaks = sides(row, steps);
+    if breaks.is_empty() {
+        return Err("this body has no corner round it, so it has ONE side all round. Leave out \
+                    `direction:`");
+    }
+    let (mut at, mut acc) = (vec![0.0], 0.0);
+    for d in &lens {
+        acc += d;
+        at.push(acc / total);
+    }
+    let us: Vec<f64> = breaks.iter().map(|&k| at[k]).collect();
+    if us.iter().any(|u| (hit - u).abs() < 1e-6 || (hit - u).abs() > 1.0 - 1e-6) {
+        return Err("`direction:` points at the corner between two sides. Turn it to one of them");
+    }
+    let j = us.iter().filter(|&&u| u < hit).count();
+    let (n, k) = (n as i64, |i: usize| breaks[i] as i64);
+    let last = us.len() - 1;
+    let (k0, u0) = if j > 0 { (k(j - 1), us[j - 1]) } else { (k(last) - n, us[last] - 1.0) };
+    let (k1, u1) = if j <= last { (k(j), us[j]) } else { (k(0) + n, us[0] + 1.0) };
+    Ok(Side { u: (u0, u1), k: (k0, k1) })
+}
+
+// --------------------------------------------------------------------------- //
 //  Three or more sections (op-sem §3.4, "A loft through three or more          //
 //  sections")                                                                  //
 // --------------------------------------------------------------------------- //
@@ -366,7 +485,26 @@ impl Walk {
 // normal and a reader of the wire need no arc length.
 
 /// Mesh steps between two sections: `catmull`'s own count.
-const STEPS: usize = 10;
+pub(crate) const STEPS: usize = 10;
+
+/// The steps from one section to the next one. At `low` and `high` they come from the second
+/// differences of the samples at [`STEPS`].
+fn across(curves: &[Vec<Piece>]) -> usize {
+    if !crate::detail::on() {
+        return STEPS;
+    }
+    let (verts, ids) = grid(curves, false, STEPS);
+    let mut bend = 0.0f64;
+    for span in ids.windows(STEPS + 1).step_by(STEPS) {
+        for w in span.windows(3) {
+            for k in 0..w[1].len() {
+                let [a, b, c] = [0, 1, 2].map(|i| verts[w[i][k] as usize]);
+                bend = bend.max(len(std::array::from_fn(|i| a[i] - 2.0 * b[i] + c[i])));
+            }
+        }
+    }
+    crate::detail::curve(bend * (STEPS * STEPS) as f64, STEPS)
+}
 /// The sin² of the angle below which two tangents give no normal.
 const SINGULAR: f64 = 1e-18;
 /// How far, toward the middle of its cell, a normal then reads.
@@ -374,81 +512,6 @@ const NUDGE: f64 = 1e-3;
 
 const NO_SURFACE_MSG: &str = "E-CAP: every `loft` profile collapses to a point, so there is \
      no surface between them";
-
-/// The part of one piece from `t0` to `t1`, as a piece with its own `[0, 1]`.
-fn sub_piece(pc: &Piece, t0: f64, t1: f64) -> Piece {
-    if t0 == 0.0 && t1 == 1.0 {
-        return pc.clone();
-    }
-    let (p, q) = (curve::piece_point(pc, t0), curve::piece_point(pc, t1));
-    match pc {
-        Piece::Line { .. } => Piece::Line { a: p, b: q },
-        Piece::Arc { center, radius, a0, a1, u, v } => {
-            let d = a1 - a0;
-            Piece::Arc {
-                center: *center,
-                radius: *radius,
-                a0: a0 + d * t0,
-                a1: if t1 == 1.0 { *a1 } else { a0 + d * t1 },
-                u: *u,
-                v: *v,
-            }
-        }
-        Piece::QuadBez { p0, p1, p2 } => {
-            let w0 = (1.0 - t0) * (1.0 - t1);
-            let w1 = (1.0 - t0) * t1 + t0 * (1.0 - t1);
-            let w2 = t0 * t1;
-            let mid = std::array::from_fn(|k| w0 * p0[k] + w1 * p1[k] + w2 * p2[k]);
-            Piece::QuadBez { p0: p, p1: mid, p2: q }
-        }
-        Piece::Cubic { c2, c3, .. } => {
-            let h = t1 - t0;
-            let d = curve::piece_deriv(pc, t0);
-            Piece::Cubic {
-                c0: p,
-                c1: std::array::from_fn(|k| h * d[k]),
-                c2: std::array::from_fn(|k| h * h * (c2[k] + 3.0 * c3[k] * t0)),
-                c3: std::array::from_fn(|k| h * h * h * c3[k]),
-                end: q,
-            }
-        }
-    }
-}
-
-/// The pieces in the frame of the loft. Every kind is closed under an affine map
-/// here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
-/// then neither unit nor perpendicular.
-fn baked(pieces: &[Piece], mat: &Mat4) -> Vec<Piece> {
-    if let Some(out) = curve::transform_pieces(pieces, mat) {
-        return out;
-    }
-    let o = mat.xform_point([0.0; 3]);
-    let (point, dir) = (|p: Vec3| mat.xform_point(p), |v: Vec3| sub(mat.xform_point(v), o));
-    pieces
-        .iter()
-        .map(|pc| match pc {
-            Piece::Line { a, b } => Piece::Line { a: point(*a), b: point(*b) },
-            Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc {
-                center: point(*center),
-                radius: *radius,
-                a0: *a0,
-                a1: *a1,
-                u: dir(*u),
-                v: dir(*v),
-            },
-            Piece::QuadBez { p0, p1, p2 } => {
-                Piece::QuadBez { p0: point(*p0), p1: point(*p1), p2: point(*p2) }
-            }
-            Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic {
-                c0: point(*c0),
-                c1: dir(*c1),
-                c2: dir(*c2),
-                c3: dir(*c3),
-                end: point(*end),
-            },
-        })
-        .collect()
-}
 
 /// The pieces of each section after each one is split at the arc-length fractions of
 /// the joints of all the others. Equal piece counts are not split.
@@ -465,11 +528,11 @@ fn split(secs: &[Section]) -> Vec<Vec<Piece>> {
         for ((a, m), pieces) in at.iter_mut().zip(&ms).zip(&mut out) {
             let (j, t) = *a;
             if m.end[j] - e <= JOINT_EPS {
-                pieces.push(sub_piece(&m.pieces[j], t, 1.0));
+                pieces.push(curve::sub_piece(&m.pieces[j], t, 1.0));
                 *a = (j + 1, 0.0);
             } else {
                 let t1 = t.max(m.param(j, e));
-                pieces.push(sub_piece(&m.pieces[j], t, t1));
+                pieces.push(curve::sub_piece(&m.pieces[j], t, t1));
                 *a = (j, t1);
             }
         }
@@ -526,6 +589,16 @@ const NO_OUTLINE: &str = "has no exact outline — a loft through three or more 
      Path, or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or with \
      rounded corners. A boolean of regions is not supported";
 
+// why `∂` of a flat region is refused
+const NO_RIM: &str = "E-CAP: `∂` of this region has no exact outline. It takes a `disc`, `quad`, `ngon`, \
+     `polygon`, `sector` or `fill` of a closed Path, moved, turned, scaled or with rounded corners";
+const TWO_RIMS: &str = "E-CAP: `∂` of a region with a hole has two outlines and not one";
+
+/// The text of the refusal of `∂ region`, where [`section`] gives `why`.
+pub(crate) fn no_rim(why: &str) -> String {
+    if why == HOLE { TWO_RIMS } else { NO_RIM }.into()
+}
+
 // why `round(r)` of a flat region is refused: it has no exact outline
 const OVERLAP: &str = "E-CAP: `round` does not fit this region: two corners need more than \
      the whole length of the edge between them. Use a smaller radius (§3.4)";
@@ -538,8 +611,6 @@ const BOOLEAN: &str = "E-CAP: `round` of this boolean of regions has no exact ou
 pub(crate) const NO_ROUND: &str = "E-CAP: `round` of this region has no exact outline. It \
      takes a `quad`, `ngon`, `polygon` or `fill` of a closed Path, moved, turned or scaled \
      (§3.4)";
-pub(crate) const ROUND_MARK: &str = "E-CAP: a distributed charted mark takes a plain `disc` \
-     or `quad`. A rounded region is a planned extension (§3.9)";
 /// `segments` of a `round` node; a region does not read it.
 const ROUND_SEGMENTS: i64 = 4;
 
@@ -601,8 +672,8 @@ fn corners(pieces: &[Piece], r: f64, whole: bool) -> Result<Vec<Piece>, &'static
     }
     if cut_first {
         let first = std::mem::replace(&mut out[0], pieces[0].clone());
-        out[0] = sub_piece(&first, 0.5, 1.0);
-        out.push(sub_piece(&first, 0.0, 0.5));
+        out[0] = curve::sub_piece(&first, 0.5, 1.0);
+        out.push(curve::sub_piece(&first, 0.0, 0.5));
     }
     Ok(out)
 }
@@ -610,7 +681,7 @@ fn corners(pieces: &[Piece], r: f64, whole: bool) -> Result<Vec<Piece>, &'static
 /// The exact outline of one `loft` section under any transforms, or a sentence that
 /// says why it has none.
 pub(crate) fn section(geo: &Geo) -> Result<Section, &'static str> {
-    use crate::chart::{as_mat4, path_pts_to_v3, prim_rim_pieces};
+    use crate::geom::{as_mat4, path_pts_to_v3, prim_rim_pieces};
     let mut mat = Mat4::IDENT;
     let mut cur = geo;
     loop {
@@ -656,12 +727,23 @@ pub(crate) fn is_region(geo: &Geo) -> bool {
         Geo::Op { op, a: Some(a), b } => {
             is_region(a) && (op == "diff" || b.as_deref().is_some_and(is_region))
         }
+        // ∅ adds nothing to a union, so it does not change the sort of the rest
         Geo::Group { items, .. } | Geo::Weld { items, .. } => {
-            !items.is_empty() && items.iter().all(is_region)
+            items.iter().any(is_region) && items.iter().all(|g| is_region(g) || is_empty(g))
         }
         Geo::Hull { .. } => {
-            crate::hull::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
+            crate::hull_points::flat_points(geo).is_some_and(|p| crate::hull::span(&p).0 == 2)
         }
+        _ => false,
+    }
+}
+
+/// Is `g` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or inside
+/// another bundle (`loft.py::is_empty`)?
+pub(crate) fn is_empty(g: &Geo) -> bool {
+    match g {
+        Geo::Group { items, rig: None, .. } | Geo::Weld { items, .. } => items.iter().all(is_empty),
+        Geo::Xf { child: Some(c), .. } => is_empty(c),
         _ => false,
     }
 }
@@ -676,7 +758,7 @@ pub(crate) fn is_rounded(geo: &Geo) -> bool {
 /// The outline that `round` of the region `child` rounds, in the frame of its node.
 fn sharp(child: &Geo) -> Result<Vec<Piece>, &'static str> {
     let (p, m) = section(child).map_err(|_| NO_ROUND)?;
-    let mut out = baked(&p, &m);
+    let mut out = curve::transform_pieces(&p, &m);
     out.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
     Ok(out)
 }
@@ -765,22 +847,95 @@ fn round_parts(
     }
 }
 
+/// The exact outline of a flat region, and the outline of each of its holes.
+pub(crate) fn outlines(geo: &Geo) -> Result<(Vec<Piece>, Vec<Vec<Piece>>), &'static str> {
+    let (mut outer, holes) = contours(geo, &|g| g)?;
+    if outer.len() != 1 {
+        return Err(MANY);
+    }
+    if !holes.is_empty() {
+        // `apart` reads a ring before and after a `round`, and here the two are one
+        let rings: Option<Vec<Contour>> =
+            outer.iter().chain(&holes).map(|c| pieces_ring(c).map(|r| (r.clone(), r))).collect();
+        let rings = rings.ok_or("has a hole beside a curve that is no arc")?;
+        if !apart(&rings[0], &rings[1..]) {
+            return Err("has a hole that touches its outline or another hole");
+        }
+    }
+    Ok((outer.remove(0), holes))
+}
+
+const MANY: &str = "is not one outline with holes in it";
+
+/// The outer outlines and the holes of a region.
+type Outlines = (Vec<Vec<Piece>>, Vec<Vec<Piece>>);
+
+/// The outlines of a region, as [`round_parts`] walks it.
+fn contours(geo: &Geo, wrap: &dyn Fn(Geo) -> Geo) -> Result<Outlines, &'static str> {
+    let all = |items: &[&Geo]| {
+        let (mut outer, mut holes) = (Vec::new(), Vec::new());
+        for g in items {
+            let (o, h) = contours(g, wrap)?;
+            outer.extend(o);
+            holes.extend(h);
+        }
+        if items.len() != 1 && !holes.is_empty() { Err(MANY) } else { Ok((outer, holes)) }
+    };
+    match geo {
+        Geo::Xf { mat, child: Some(c), place } => contours(c, &|g| {
+            wrap(Geo::Xf { mat: mat.clone(), child: Some(Box::new(g)), place: *place })
+        }),
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "diff" => {
+            let (outer, mut holes) = contours(a, wrap)?;
+            let (more, inner) = contours(b, wrap)?;
+            if !inner.is_empty() {
+                return Err(MANY);
+            }
+            holes.extend(more);
+            Ok((outer, holes))
+        }
+        Geo::Op { op, a: Some(a), b: Some(b) } if op == "union" => all(&[a, b]),
+        Geo::Group { items, .. } => all(&items.iter().collect::<Vec<_>>()),
+        Geo::Weld { items, fillet, .. } if *fillet == 0.0 => all(&items.iter().collect::<Vec<_>>()),
+        Geo::Prim { kind, params, .. } if kind == "annulus" => {
+            let ro = crate::geom::geom_param(params, "outer", 0.5);
+            let disc = |r: f64| {
+                let params = serde_json::json!({ "r": r });
+                contours(&Geo::Prim { kind: "disc".into(), params, x: None }, wrap)
+            };
+            Ok((disc(ro)?.0, disc(crate::geom::geom_param(params, "inner", ro * 0.5))?.0))
+        }
+        _ => {
+            let g = wrap(geo.clone());
+            let got = rounded(&g, false).map_or_else(|| section(&g), Ok);
+            let (p, m) = got.map_err(|_| "has no exact outline")?;
+            let mut row = curve::transform_pieces(&p, &m);
+            row.retain(|pc| curve::piece_length(pc) > JOINT_EPS);
+            Ok((vec![row], Vec::new()))
+        }
+    }
+}
+
 /// The ring of a region of lines and arcs.
 fn ring(geo: &Geo) -> Result<Ring, &'static str> {
     let (p, m) = section(geo).map_err(|_| BOOLEAN)?;
-    let pieces = baked(&p, &m);
+    pieces_ring(&curve::transform_pieces(&p, &m)).ok_or(BOOLEAN)
+}
+
+/// [`ring`] of an outline. `None` where a piece is no line and no arc.
+fn pieces_ring(pieces: &[Piece]) -> Option<Ring> {
     let mut off = 0.0f64;
-    for pc in &pieces {
+    for pc in pieces {
         match pc {
             Piece::Arc { radius, a0, a1, u, v, .. } => {
                 let half = 0.5 * (a1 - a0).abs() / curve::canonical_steps(pc) as f64;
                 off = off.max(radius * (1.0 - libm::cos(half)) * (len(*u) + len(*v)));
             }
             Piece::Line { .. } => {}
-            _ => return Err(BOOLEAN),
+            _ => return None,
         }
     }
-    Ok((curve::sample_pieces(&pieces), off))
+    Some((curve::sample_pieces(pieces), off))
 }
 
 /// Are all `holes` inside `outer`, and does no contour touch another one, both before and
@@ -831,7 +986,7 @@ pub(crate) fn rounded(geo: &Geo, whole: bool) -> Option<Section> {
     let mut mat = Mat4::IDENT;
     let mut base = geo;
     while let Geo::Xf { mat: m, child: Some(c), .. } = base {
-        mat = mat.matmul(&crate::chart::as_mat4(m));
+        mat = mat.matmul(&crate::geom::as_mat4(m));
         base = c;
     }
     let Geo::Bevel { width, child: Some(c), .. } = base else { return None };
@@ -943,10 +1098,10 @@ fn starts(pieces: &[Piece]) -> Vec<Vec<Piece>> {
             let mut out = vec![pieces.to_vec()];
             for j in 1..ring.len() {
                 if matches!(ring[j], Piece::Arc { .. }) {
-                    let mut p = vec![sub_piece(&ring[j], 0.5, 1.0)];
+                    let mut p = vec![curve::sub_piece(&ring[j], 0.5, 1.0)];
                     p.extend_from_slice(&ring[j + 1..]);
                     p.extend_from_slice(&ring[..j]);
-                    p.push(sub_piece(&ring[j], 0.0, 0.5));
+                    p.push(curve::sub_piece(&ring[j], 0.0, 0.5));
                     out.push(p);
                 }
             }
@@ -988,10 +1143,10 @@ fn misfit(p: &Section, q: Section, limit: f64) -> f64 {
 /// `p` along `u` and `v`. So the best start is `δ = atan2(B, A)`, with no search.
 fn phase(p: &Section, q: Section) -> Section {
     use core::f64::consts::TAU;
-    let pieces = baked(&p.0, &p.1);
+    let pieces = curve::transform_pieces(&p.0, &p.1);
     let lens: Vec<f64> = pieces.iter().map(curve::piece_length).collect();
     let total = neumaier_sum(lens.iter().copied());
-    let arc = baked(&q.0, &q.1);
+    let arc = curve::transform_pieces(&q.0, &q.1);
     let (Piece::Arc { center: c, u: bu, v: bv, .. }, Piece::Arc { center, radius, a0, a1, u, v }) =
         (&arc[0], &q.0[0])
     else {
@@ -1082,7 +1237,7 @@ fn line_up(secs: Vec<Section>, kinds: &[Kind], corners: bool) -> Vec<Section> {
 
 /// The matched pieces of `secs`, in the frame of the loft.
 fn joined(secs: &[Section]) -> Vec<Vec<Piece>> {
-    split(secs).iter().zip(secs).map(|(p, s)| baked(p, &s.1)).collect()
+    split(secs).iter().zip(secs).map(|(p, s)| curve::transform_pieces(p, &s.1)).collect()
 }
 
 /// The matched pieces of three or more sections, in the frame of the loft. `secs`
@@ -1267,7 +1422,7 @@ pub struct Skin {
 
 /// The mesh of `loft([a, b, c, …])`, from its matched curves.
 pub fn skin(curves: &[Vec<Piece>], ruled: bool, capped: bool) -> Skin {
-    let na = if ruled { 1 } else { STEPS };
+    let na = if ruled { 1 } else { across(curves) };
     let (verts, ids) = grid(curves, ruled, na);
     let cells = cells(curves);
     let nodes: Vec<[Node; 2]> =
@@ -1348,7 +1503,7 @@ pub fn capped(sections: &[Geo]) -> bool {
 
 /// The box of the canonical mesh, as a `Path` is measured by its samples.
 pub fn bounds(curves: &[Vec<Piece>], ruled: bool) -> (Vec3, Vec3) {
-    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { STEPS });
+    let (verts, _) = grid(curves, ruled, if ruled { 1 } else { across(curves) });
     let (mut lo, mut hi) = (verts[0], verts[0]);
     for p in &verts {
         for k in 0..3 {

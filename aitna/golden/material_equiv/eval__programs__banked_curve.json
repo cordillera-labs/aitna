@@ -6,7 +6,7 @@
     "driving_surface": {
       "slots": [
         {
-          "area": 12.5576811,
+          "area": 12.5574012,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 12.5576811
+      "total_area": 12.5574012
     },
     "outer_rail": {
       "slots": [
         {
-          "area": 2.95748074,
+          "area": 2.95744763,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 2.95748074
+      "total_area": 2.95744763
     },
     "strut_end": {
       "slots": [

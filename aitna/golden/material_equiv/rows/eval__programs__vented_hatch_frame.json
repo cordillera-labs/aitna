@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:858fc618319cc94e13fb64eba216d3f89ccb35e92ac91caf0c3d9a378daf9417",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "858fc618319cc94e13fb64eba216d3f89ccb35e92ac91caf0c3d9a378daf9417",
+  "rel": "aitna/eval/programs/vented_hatch_frame.aitna"
+}

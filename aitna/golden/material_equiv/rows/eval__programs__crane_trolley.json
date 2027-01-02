@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:de347ff48cb0a60e9c11357db407cc4a22ba3e7b508231565268ba6e009c8774",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "de347ff48cb0a60e9c11357db407cc4a22ba3e7b508231565268ba6e009c8774",
+  "rel": "aitna/eval/programs/crane_trolley.aitna"
+}

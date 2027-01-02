@@ -1,0 +1,6 @@
+# `cylindrical on` a turned drum with no `axis:` paints the wall of the drum and not its caps (AF-483).
+turned_drum_paint_probe = shape {
+  part drum = cyl(0.16, 0.4) |> rotx(0.25◌)
+  finish drum with: material(base_colour: (0.2, 0.2, 0.2))
+  finish (cylindrical on drum) with: material(base_colour: (0.8, 0.02, 0.02))
+}

@@ -1,0 +1,11 @@
+# A boolean can leave nothing, and a second boolean can read that (AF-506). `none` is empty: its
+# two cubes do not touch. The laws of an empty shape hold for it as for `∅`:
+#   lost   `∅ ∩ x` and `∅ ∖ x` give nothing, so only the small cube of this part is there.
+#   kept   `x ∖ ∅` and `∅ ∪ x` give `x`.
+empty_boolean_probe = shape {
+  let none: Solid = cube(0.4) ∩ (cube(0.4) |> move((2, 0, 0)))
+  let post: Solid = cyl(0.1, 0.6)
+  let mark: Solid = cube(0.1)
+  part lost = (mark |> move((0, 0.5, 0))) ∪ (none ∩ post) ∪ (post ∩ none) ∪ (none ∖ post)
+  part kept = (post ∖ none) ∪ (none ∪ (mark |> move((0.3, 0, 0))))
+}

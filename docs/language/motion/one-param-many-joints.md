@@ -40,6 +40,7 @@ tool_box = shape {
 - **For parts that move one after the other, cut the knob in pieces.** `min(2 * open, 1)` is the first half, and `max(2 * open - 1, 0)` the second.
 - `1 - first` goes backward.
 - Animate the `param`, not the joints.
+- One joint can also read two params, `-> s = size * wave`, and each `animate` has its own period. The joint follows both at each moment.
 - A joint cannot read the value of another joint. Both read the same `param`.
 - Give the pieces a sort: a slide reads a `ratio` as a part of its line, and a `distance` as metres.
 

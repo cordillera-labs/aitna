@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:955ca6f7f3059505d331f7a0725e5e9f168a8fecbbcc58f22da0b3b38f6d2e3d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "955ca6f7f3059505d331f7a0725e5e9f168a8fecbbcc58f22da0b3b38f6d2e3d",
+  "rel": "aitna/eval/programs/junction_box.aitna"
+}

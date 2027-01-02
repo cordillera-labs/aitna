@@ -1,0 +1,41 @@
+{
+  "site": "https://example.org/aitna/",
+  "repository": "https://github.com/cordillera-labs/aitna",
+  "models": [
+    {
+      "name": "cabinet",
+      "source": "ide/site/small/cabinet.aitna",
+      "title": "Cabinet",
+      "text": "A clock opens a drawer.",
+      "alt": "A small cabinet with one drawer.",
+      "view": [-1.1, -2.2, 1.2],
+      "manual": { "show": 0 },
+      "poses": ["open"]
+    },
+    {
+      "name": "tray",
+      "source": "ide/site/small/tray.aitna",
+      "title": "Tray",
+      "text": "An inlay lifts out of a tray.",
+      "alt": "A round wooden tray with a round inlay.",
+      "view": [0.6, -1.4, 1.3]
+    },
+    {
+      "name": "crate",
+      "source": "ide/site/small/crate.aitna",
+      "title": "Crate",
+      "text": "A crate breaks into pieces.",
+      "alt": "A green crate, pulled apart into pieces.",
+      "view": [1.6, 2.4, 1.2],
+      "apart": 0.35
+    },
+    {
+      "name": "lamp",
+      "source": "ide/site/small/lamp.aitna",
+      "title": "Lamp",
+      "text": "A lamp with two animations.",
+      "alt": "A small desk lamp.",
+      "view": [1.1, -2.2, 1.2]
+    }
+  ]
+}

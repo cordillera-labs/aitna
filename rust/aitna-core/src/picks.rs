@@ -17,6 +17,8 @@
 //! each option. The Python twin is `aitna/picks.py`. The two files keep the same rules, the
 //! same messages and the same order.
 
+pub use crate::pick_rows::{FilePicks, Row, ShapePicks};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,8 +26,11 @@ use std::rc::Rc;
 use serde_json::{json, Map, Value};
 
 use crate::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use crate::eval::{BodyScope, Val};
+use crate::fn_defaults;
 use crate::modules::{self, Module, Resolver};
-use crate::sem::{peel_transforms, OPERATOR_HEADS};
+use crate::tree::{field_path, finish_entries, finish_lets, peel_transforms};
+use crate::vocab::OPERATOR_HEADS;
 use crate::token::Span;
 
 /// The members that a value has without a port (`f.up`, `ribbon.front`, `p.x`).
@@ -37,32 +42,14 @@ const PRIM_HEADS: &[&str] = &[
     "quad", "rect", "sector", "sphere", "square",
 ];
 
-type Names = HashSet<String>;
+pub(crate) type Names = HashSet<String>;
 /// The option of each pick of a shape, in the order of the picks.
 type Chosen = Vec<Option<usize>>;
 
-/// `text` with the name of each variant changed back to the name of its shape.
-pub fn plain(text: &str) -> String {
-    if !text.contains('‹') {
-        return text.to_string();
-    }
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(i) = rest.find('‹') {
-        let (before, mark) = rest.split_at(i);
-        out.push_str(before);
-        let inner = &mark['‹'.len_utf8()..];
-        match inner.find(|c: char| !c.is_ascii_digit() && c != ',') {
-            Some(j) if inner[j..].starts_with('›') => rest = &inner[j + '›'.len_utf8()..],
-            _ => {
-                out.push('‹');
-                rest = inner;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
+/// In a [`Chosen`], `OPEN + k` is the pick `k` of [`Open::picks`]: it has no option.
+const OPEN: usize = 1_000_000;
+
+pub use crate::vocab::plain;
 
 /// `Material`, `Vec3`, `Solid` or `Shape` when `kind` is the kind of a param that picks.
 pub fn pick_kind(kind: Option<&str>) -> Option<&'static str> {
@@ -85,38 +72,7 @@ pub fn kind_of(st: &Stmt) -> Option<&'static str> {
 
 // ------------------------------------------------------------ the name of an option
 
-fn is_unit(op: &str) -> bool {
-    matches!(op, "°" | "◌")
-}
-
-/// The name of an option: its text. `None` when the expression has no short text.
-pub fn text_of(e: &Expr) -> Option<String> {
-    let wrapped = |x: &Expr| {
-        let t = text_of(x)?;
-        Some(if matches!(x.kind, ExprKind::Bin(..)) { format!("({t})") } else { t })
-    };
-    let list = |xs: &[Expr]| Some(xs.iter().map(text_of).collect::<Option<Vec<_>>>()?.join(", "));
-    Some(match &e.kind {
-        ExprKind::Name(n) => n.clone(),
-        ExprKind::Num(n) => n.clone(),
-        ExprKind::Str(s) => format!("\"{s}\""),
-        ExprKind::Field(b, m) => format!("{}.{m}", text_of(b)?),
-        ExprKind::Unary(op, x) if is_unit(op) => format!("{}{op}", wrapped(x)?),
-        ExprKind::Unary(op, x) if op == "neg" => format!("-{}", wrapped(x)?),
-        ExprKind::Unary(op, x) => format!("{op}{}", wrapped(x)?),
-        ExprKind::Bin(op, a, b) => format!("{} {op} {}", wrapped(a)?, wrapped(b)?),
-        ExprKind::Vec(xs) => format!("({})", list(xs)?),
-        ExprKind::List(xs) => format!("[{}]", list(xs)?),
-        ExprKind::Call { head, pos, named } => {
-            let mut xs = pos.iter().map(text_of).collect::<Option<Vec<_>>>()?;
-            for (k, v) in named {
-                xs.push(format!("{k}: {}", text_of(v)?));
-            }
-            format!("{}({})", text_of(head)?, xs.join(", "))
-        }
-        _ => return None,
-    })
-}
+pub use crate::ast::text_of;
 
 /// A name, a member or a call has a name of its own; a literal has none.
 fn name_text(e: &Expr) -> Option<String> {
@@ -255,12 +211,12 @@ fn declared(st: &Stmt) -> Option<&str> {
     }
 }
 
-fn binds(stmts: &[Stmt]) -> Names {
+pub(crate) fn binds(stmts: &[Stmt]) -> Names {
     stmts.iter().filter_map(declared).map(str::to_string).collect()
 }
 
 /// A walk that can change what it reads, with the names of the inner scopes in hand.
-trait Walk {
+pub(crate) trait Walk {
     /// `true` when the walk is finished with this expression.
     fn expr(&mut self, _e: &mut Expr, _bound: &Names) -> bool {
         false
@@ -271,7 +227,7 @@ trait Walk {
 }
 
 // One walk for all: a copy for each `Walk` would be code that the browser downloads.
-fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
+pub(crate) fn go(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     if !w.expr(e, bound) {
         kids(w, e, bound);
     }
@@ -311,14 +267,14 @@ fn kids(w: &mut dyn Walk, e: &mut Expr, bound: &Names) {
     }
 }
 
-fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
+pub(crate) fn go_domain(w: &mut dyn Walk, d: &mut Domain, bound: &Names) {
     match d {
         Domain::Range(e) => go(w, e, bound),
         Domain::Choice(v) => v.iter_mut().for_each(|x| go(w, x, bound)),
     }
 }
 
-fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
+pub(crate) fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
     if w.stmt(st, bound) {
         return;
     }
@@ -331,9 +287,10 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
         | StmtKind::Def { value: e, .. }
         | StmtKind::Where(e)
         | StmtKind::Emit(e) => go(w, e, bound),
-        StmtKind::Fn { params, body, .. } => {
+        StmtKind::Fn { params, body, defaults, .. } => {
             let mut inner = bound.clone();
             inner.extend(params.iter().map(|(p, _)| p.clone()));
+            defaults.iter_mut().for_each(|(_, e)| go(w, e, &inner));
             go(w, body, &inner);
         }
         StmtKind::Param { domain, default, .. } => {
@@ -344,9 +301,10 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 go(w, e, bound);
             }
         }
-        StmtKind::Finish { subject, material, .. } => {
-            each(vec![Some(subject), material.as_mut()]);
+        StmtKind::Finish { subject, material, inside, .. } => {
+            each(vec![Some(subject), material.as_mut(), inside.as_mut()]);
         }
+        StmtKind::Break { subject, fracture } => each(vec![Some(subject), Some(fracture)]),
         StmtKind::Relief { subject, depth, material, .. } => {
             each(vec![Some(subject), depth.as_mut(), material.as_mut()]);
         }
@@ -368,15 +326,16 @@ fn go_stmt(w: &mut dyn Walk, st: &mut Stmt, bound: &Names) {
                 None => {}
             }
         }
+        StmtKind::Rangeset { axes, .. } | StmtKind::Loadout { entries: axes, .. } => each(axes.iter_mut().flat_map(crate::ast::RangesetAxis::exprs_mut).map(Some).collect()),
         StmtKind::Animate { domain, period, rate, ease, .. } => {
             each(vec![domain.as_mut(), period.as_mut(), rate.as_mut(), ease.as_mut()]);
         }
-        StmtKind::Import { .. } | StmtKind::Shape { .. } => {}
+        StmtKind::Import { .. } | StmtKind::Sequence { .. } | StmtKind::Shape { .. } => {}
     }
 }
 
 /// The names that `e` reads, call heads included.
-fn free(e: &Expr) -> BTreeSet<String> {
+pub(crate) fn free(e: &Expr) -> BTreeSet<String> {
     struct Free(BTreeSet<String>);
     impl Walk for Free {
         fn expr(&mut self, e: &mut Expr, bound: &Names) -> bool {
@@ -408,14 +367,6 @@ fn at(e: &Expr, span: Span) -> Expr {
             _ => return new,
         }
     }
-}
-
-/// A row that this module reports: code, text, place, and the shape it is in.
-#[derive(Clone, Debug)]
-pub struct Row {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
 }
 
 #[derive(Default)]
@@ -531,23 +482,8 @@ struct File {
     rows: Rows,
     wanted: Vec<Wanted>,
     variants: Vec<Stmt>,
-}
-
-/// What the check of an imported file needs ([`Module::picks`]).
-pub struct FilePicks {
-    pub rows: Vec<Row>,
-    /// The name of each variant → the options that are not the defaults, for a message.
-    pub variants: BTreeMap<String, String>,
-    pub shapes: Rc<Vec<ShapePicks>>,
-}
-
-/// The picks of one shape, as the checker reads them.
-pub struct ShapePicks {
-    pub shape: String,
-    /// `(name, name of the default option, a statement reads it)`.
-    pub picks: Vec<(String, String, bool)>,
-    /// The names that hold a pick: the picks, and each part or `let` that is one.
-    pub units: HashSet<String>,
+    /// The picks of the entry shape that have no option ([`leave_open`]).
+    open: Rc<Vec<OpenPick>>,
 }
 
 fn body_of<'a>(nodes: &'a [Stmt], shape: &str) -> Option<&'a [Stmt]> {
@@ -581,7 +517,7 @@ impl File {
         let said = |w: &Wanted| {
             let each = self.picks(&w.shape).iter().zip(&w.chosen);
             each.filter(|(p, i)| i.is_some() && **i != p.default)
-                .map(|(p, i)| format!("`{}` = `{}`", p.name, p.options[i.unwrap_or(0)].name))
+                .filter_map(|(p, i)| Some(format!("`{}` = `{}`", p.name, p.options.get((*i)?)?.name)))
                 .collect::<Vec<_>>()
                 .join(" and ")
         };
@@ -604,14 +540,14 @@ impl File {
 
     /// `nodes` with the variants. A caller with no name takes the first or the last shape, so
     /// a variant is neither.
-    fn assemble(&self, nodes: Vec<Stmt>) -> Vec<Stmt> {
+    fn assemble<'a>(&self, nodes: Vec<Stmt>, variants: impl Iterator<Item = &'a Stmt>) -> Vec<Stmt> {
         let is_shape = |s: &&Stmt| matches!(s.kind, StmtKind::Shape { .. });
         let first = nodes.iter().position(|s| is_shape(&s));
         let many = nodes.iter().filter(is_shape).count() > 1;
         let split = first.map_or(0, |i| i + usize::from(many));
         let mut out = nodes;
         let tail = out.split_off(split);
-        out.extend(self.variants.iter().cloned());
+        out.extend(variants.cloned());
         out.extend(tail);
         crate::level::mark(&out);
         out
@@ -629,6 +565,11 @@ fn settled(picks: &[Pick], chosen: &Chosen, rows: &mut Rows) -> BTreeMap<String,
     ) {
         let p = &picks[i];
         let Some(k) = chosen[i].filter(|_| !out.contains_key(&p.name)) else { return };
+        if k >= OPEN {
+            let name = open_name(k - OPEN);
+            out.insert(p.name.clone(), (name.clone(), ExprKind::Name(name).spanned(p.span)));
+            return;
+        }
         let opt = &p.options[k];
         for name in free(&opt.expr) {
             if let Some(j) = picks.iter().position(|q| q.name == name).filter(|j| *j != i) {
@@ -699,6 +640,36 @@ impl Variants<'_> {
         self.files[self.file].rows.add(code, msg, span);
     }
 
+    /// The argument `e` reads a pick with no option. The callee then has none either, when the
+    /// callee knows EACH option of that pick, as the same thing. `None` for another argument.
+    fn choose_open(
+        &mut self,
+        f: usize,
+        p: &Pick,
+        e: &Expr,
+        alias: Option<&str>,
+        shape: &str,
+        bound: &Names,
+    ) -> Option<Option<usize>> {
+        let open = self.files[self.file].open.clone();
+        let read: Vec<usize> = (0..open.len()).filter(|k| free(e).contains(&open_name(*k))).collect();
+        let k = *read.first()?;
+        let whole = matches!(&e.kind, ExprKind::Name(_));
+        let known = |(_, x): &(String, Expr)| {
+            // the text of a member has a meaning in the file of the entry shape only
+            let member = alias.zip(text_of(x)).is_some_and(|(a, t)| {
+                t.strip_prefix(a).and_then(|r| r.strip_prefix('.')).is_some_and(|r| p.find(r).is_some())
+            });
+            let plain = matches!(x.kind, ExprKind::Name(_)) || (self.file == 0 && (f == 0 || member));
+            plain && self.choose(f, p, x, alias, shape, bound).is_some()
+        };
+        if whole && open[k].options.iter().all(known) {
+            return Some(Some(OPEN + k));
+        }
+        read.iter().for_each(|k| open[*k].failed.set(true));
+        Some(None)
+    }
+
     /// The argument `e` names an option of the shape that the call builds. An importer can
     /// also write the member: `cab.lever` is the option `lever` of a shape in `cab`.
     fn choose(
@@ -710,6 +681,9 @@ impl Variants<'_> {
         shape: &str,
         bound: &Names,
     ) -> Option<usize> {
+        if let Some(open) = self.choose_open(f, p, e, alias, shape, bound) {
+            return open;
+        }
         let t = text_of(e);
         // a binder has no value that the text shows; a name of the shape or of the file has one
         let own = self.shape.and_then(|s| body_of(&self.files[self.file].nodes, s));
@@ -891,8 +865,9 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
             StmtKind::Let { name, value, .. } | StmtKind::Named { name, value, .. } => {
                 defs.insert(name, vec![free(value)]);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn { name, params, body, defaults, .. } => {
                 let mut names = free(body);
+                defaults.iter().for_each(|(_, e)| names.extend(free(e)));
                 params.iter().for_each(|(p, _)| {
                     names.remove(p);
                 });
@@ -917,6 +892,22 @@ fn reach(body: &[Stmt], e: &Expr) -> BTreeSet<String> {
     out
 }
 
+/// Does the formula of the joint `st` read a pick, also through the range of a param? Then no
+/// one option gives the range of the joint (AF-433).
+fn formula_picks(body: &[Stmt], st: &Stmt, picks: &[Pick]) -> bool {
+    let StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } = &st.kind else { return false };
+    let mut names = reach(body, expr);
+    for s in body {
+        match &s.kind {
+            StmtKind::Param { name, domain: Some(Domain::Range(e)), .. } if names.contains(name) => {
+                names.extend(reach(body, e));
+            }
+            _ => {}
+        }
+    }
+    picks.iter().any(|p| names.contains(&p.name))
+}
+
 /// What a name means in a shape, or in its file.
 enum Scope<'a> {
     File,
@@ -935,7 +926,7 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn stmt_name(st: &Stmt) -> Option<&str> {
+pub(crate) fn stmt_name(st: &Stmt) -> Option<&str> {
     match &st.kind {
         StmtKind::Joint { name, .. } | StmtKind::Animate { name, .. } | StmtKind::Shape { name, .. } => {
             Some(name)
@@ -944,15 +935,102 @@ fn stmt_name(st: &Stmt) -> Option<&str> {
     }
 }
 
+/// A file whose names [`ports`] reads: one of an elaboration, or one of the checker.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Files(&'a [File], usize),
+    Root(&'a [Stmt], &'a HashMap<String, Rc<Module>>),
+    Module(&'a Module),
+}
+
+impl<'a> Source<'a> {
+    fn nodes(self) -> &'a [Stmt] {
+        match self {
+            Source::Files(files, i) => &files[i].nodes,
+            Source::Root(nodes, _) => nodes,
+            Source::Module(m) => &m.nodes,
+        }
+    }
+
+    fn import(self, alias: &str) -> Option<Source<'a>> {
+        match self {
+            Source::Files(files, i) => files[i].imports.get(alias).map(|k| Source::Files(files, *k)),
+            Source::Root(_, modules) => modules.get(alias).map(|m| Source::Module(m)),
+            Source::Module(m) => m.imports.get(alias).map(|m| Source::Module(m)),
+        }
+    }
+}
+
 /// The ports of the instance that `e` builds, in their order, with no port for plain geometry.
 /// `None` when the text does not show what `e` builds.
-fn ports(files: &[File], file: usize, scope: &Scope, e: &Expr, depth: usize) -> Option<Vec<String>> {
+fn ports(src: Source, scope: &Scope, e: &Expr, depth: usize) -> Option<Vec<String>> {
+    members(src, scope, e, depth, NamedTag::Anchor, &[])
+}
+
+/// The heads that build copies of their `of` body.
+const ARRAYS: &[&str] =
+    &["grid", "linear", "ring", "radial", "place", "map", "mirror", "scatter"];
+
+/// The array call `e` and its `of` body.
+fn array_of(e: &Expr) -> Option<&Expr> {
+    let mut of = None;
+    let mut e = e;
+    while let ExprKind::Clause { word, head, arg } = &e.kind {
+        if word == "of" {
+            of = Some(&**arg);
+        }
+        e = head;
+    }
+    let ExprKind::Call { head, .. } = &e.kind else { return None };
+    let ExprKind::Name(h) = &head.kind else { return None };
+    of.filter(|_| ARRAYS.contains(&h.as_str()))
+}
+
+/// These make one body of what they read, so the result has no parts.
+const ONE_PIECE: &[&str] = &["extrude", "thicken", "revolve", "shell", "bend"];
+
+/// These change each part and keep its name.
+const EACH_PIECE: &[&str] = &["bevel", "round", "offset", "double_sided"];
+
+/// The ports, or with [`NamedTag::Part`] the parts. An array has the parts of its copies.
+/// `path` goes down to a part of a part first: `["inner"]` gives the parts of the part `inner`.
+fn members(
+    src: Source,
+    scope: &Scope,
+    e: &Expr,
+    depth: usize,
+    tag: NamedTag,
+    path: &[&str],
+) -> Option<Vec<String>> {
     if depth > 32 {
         return None;
     }
     let e = peel_transforms(e);
-    if matches!(e.kind, ExprKind::Bin(..)) {
-        return Some(Vec::new());
+    if let ExprKind::Bin(op, ..) = &e.kind {
+        return matches!(op.as_str(), "∪" | "∩" | "∖").then(Vec::new); // `a - b` can be a vector
+    }
+    let op = if let ExprKind::Pipe(_, right) = &e.kind { right.as_ref() } else { e };
+    let head = match &op.kind {
+        ExprKind::Call { head, .. } => Some(head.as_ref()),
+        ExprKind::Name(_) if !std::ptr::eq(op, e) => Some(op),
+        _ => None,
+    };
+    if let (NamedTag::Part, Some(ExprKind::Name(h))) = (tag, head.map(|h| &h.kind)) {
+        if ONE_PIECE.contains(&h.as_str()) && !scope.hides(h) {
+            return Some(Vec::new());
+        }
+        if let (ExprKind::Pipe(left, _), true) = (&e.kind, EACH_PIECE.contains(&h.as_str()) && !scope.hides(h)) {
+            return members(src, scope, left, depth + 1, tag, path);
+        }
+    }
+    if let Some(copy) = array_of(e).filter(|_| tag == NamedTag::Part) {
+        return match &copy.kind {
+            ExprKind::Closure { params, body } if body.locals.is_empty() => {
+                members(src, &Scope::Fn(params, scope), &body.result, depth + 1, tag, path)
+            }
+            ExprKind::Closure { .. } | ExprKind::List(_) => None,
+            _ => members(src, scope, copy, depth + 1, tag, path),
+        };
     }
     let (called, target) = match &e.kind {
         ExprKind::Call { head, .. } => (true, head.as_ref()),
@@ -960,45 +1038,291 @@ fn ports(files: &[File], file: usize, scope: &Scope, e: &Expr, depth: usize) -> 
     };
     let (alias, name) = reference(target)?;
     if let Some(a) = alias {
-        let f = *files[file].imports.get(a).filter(|_| !scope.hides(a))?;
-        return ports_named(files, f, &Scope::File, name, depth);
+        let f = src.import(a).filter(|_| !scope.hides(a))?;
+        return members_named(f, &Scope::File, name, depth, tag, path);
     }
-    let got = ports_named(files, file, scope, name, depth);
+    let got = members_named(src, scope, name, depth, tag, path);
     got.or_else(|| (called && PRIM_HEADS.contains(&name)).then(Vec::new))
 }
 
-fn ports_named(files: &[File], file: usize, scope: &Scope, name: &str, depth: usize) -> Option<Vec<String>> {
+fn members_named(
+    src: Source,
+    scope: &Scope,
+    name: &str,
+    depth: usize,
+    tag: NamedTag,
+    path: &[&str],
+) -> Option<Vec<String>> {
     let local = match scope {
         Scope::File => None,
         Scope::Fn(ps, _) if ps.iter().any(|(p, _)| p == name) => return None,
         Scope::Fn(_, up) => {
             if up.hides(name) {
-                return ports_named(files, file, up, name, depth);
+                return members_named(src, up, name, depth, tag, path);
             }
             None
         }
         Scope::Body(b) => b.iter().find(|s| stmt_name(s) == Some(name)),
     };
     let here = local.is_some();
-    let st = local.or_else(|| files[file].nodes.iter().find(|s| stmt_name(s) == Some(name)))?;
+    let st = local.or_else(|| src.nodes().iter().find(|s| stmt_name(s) == Some(name)))?;
     let around = if here { scope } else { &Scope::File };
     match &st.kind {
+        StmtKind::Shape { body, .. } if !path.is_empty() => {
+            let value = part_value(body, path[0])?;
+            members(src, &Scope::Body(body), value, depth + 1, tag, &path[1..])
+        }
         StmtKind::Shape { body, .. } => Some(
             body.iter()
                 .filter_map(|s| match &s.kind {
-                    StmtKind::Named { tag: NamedTag::Anchor, name, .. } => Some(name.clone()),
+                    StmtKind::Named { tag: t, name, .. } if *t == tag => Some(name.clone()),
                     _ => None,
                 })
                 .collect(),
         ),
-        StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => {
-            ports(files, file, around, value, depth + 1)
-        }
+        StmtKind::Let { value, .. }
+        | StmtKind::Def { value, .. }
+        | StmtKind::Named { tag: NamedTag::Part, value, .. } => members(src, around, value, depth + 1, tag, path),
         StmtKind::Fn { params, body, .. } => {
-            ports(files, file, &Scope::Fn(params, around), body, depth + 1)
+            members(src, &Scope::Fn(params, around), body, depth + 1, tag, path)
         }
         _ => None,
     }
+}
+
+/// The parts and the `let`s of a shape: the names that can hold an instance.
+fn held(body: &[Stmt]) -> HashMap<&str, &Expr> {
+    body.iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The value of the part `name` of a shape.
+fn part_value<'a>(body: &'a [Stmt], name: &str) -> Option<&'a Expr> {
+    body.iter().find_map(|s| match &s.kind {
+        StmtKind::Named { tag: NamedTag::Part, name: n, value } if n == name => Some(value),
+        _ => None,
+    })
+}
+
+/// For each instance `p` with a `finish p.part`: the parts of `p`, when the text shows them. The
+/// key of a part of a part is its path, `p.inner`.
+pub(crate) fn finish_parts(
+    program: &[Stmt],
+    modules: &HashMap<String, Rc<Module>>,
+    body: &[Stmt],
+) -> HashMap<String, Vec<String>> {
+    let src = Source::Root(program, modules);
+    let lets = finish_lets(body);
+    let mut out = HashMap::new();
+    for s in body {
+        let StmtKind::Finish { subject, .. } = &s.kind else { continue };
+        for (target, _) in finish_entries(subject, None, &lets).1 {
+            let Some(path) = field_path(target) else { continue };
+            let Some(value) = part_value(body, path[0]) else { continue };
+            for i in 1..path.len() {
+                let down = &path[1..i];
+                let has = members(src, &Scope::Body(body), value, 0, NamedTag::Part, down);
+                let Some(has) = has else { break };
+                out.insert(path[..i].join("."), has);
+            }
+        }
+    }
+    out
+}
+
+/// The entries of a list, `let t = [p.lid, p.base]`, or the one expression.
+fn entries(e: &Expr) -> &[Expr] {
+    match &e.kind {
+        ExprKind::List(items) => items,
+        _ => std::slice::from_ref(e),
+    }
+}
+
+/// `planar(…) on p.body`, `faces(p.body, …)`, and a mark on one of them: a `finish` reads `p.body`.
+fn faced(mut e: &Expr) -> &Expr {
+    for _ in 0..16 {
+        e = match &e.kind {
+            ExprKind::At(base, _) => base, // a mark, `disc(r) on S @ (u, v)`
+            ExprKind::Clause { word, arg, .. } if word == "on" => arg,
+            // `grid(…) on S of { … }`: the `on` is inside of the `of`
+            ExprKind::Clause { word, head, .. } if word == "of" => head,
+            ExprKind::Call { head, pos, .. }
+                if !pos.is_empty()
+                    && matches!(&head.kind, ExprKind::Name(h) if h == "faces" || h == "caps") =>
+            {
+                &pos[0]
+            }
+            // `p.inner.lid` reads `p.inner` first
+            ExprKind::Field(base, _) if matches!(base.kind, ExprKind::Field(..)) => base,
+            _ => break,
+        };
+    }
+    e
+}
+
+fn listed(names: &[String]) -> String {
+    names.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>().join(", ")
+}
+
+pub(crate) fn member_text(name: &str, member: &str, has: &[String]) -> String {
+    if has.is_empty() {
+        return format!(
+            "`finish {name}.{member}`: '{name}' is one piece, and it has no part `{member}`. Write \
+             `finish {name}`, or select a face: `finish (planar(normal: (0, 0, 1)) on {name})` (§10)"
+        );
+    }
+    let list = listed(has);
+    format!("`finish {name}.{member}`: '{name}' has no part `{member}`. Its parts: {list} (§10)")
+}
+
+/// `(message, place)` for each `inst.port` in a value of the shape `body` that `inst` does not
+/// have. `picked` answers for a name that holds a pick, and `role` for a side or an edge that a
+/// surface names.
+pub(crate) fn missing_ports(
+    program: &[Stmt],
+    modules: &HashMap<String, Rc<Module>>,
+    body: &[Stmt],
+    picked: &dyn Fn(&str) -> bool,
+    role: &dyn Fn(&str) -> bool,
+) -> Vec<(String, Span)> {
+    struct Reads<'a> {
+        src: Source<'a>,
+        body: &'a [Stmt],
+        held: HashMap<&'a str, &'a Expr>,
+        picked: &'a dyn Fn(&str) -> bool,
+        role: &'a dyn Fn(&str) -> bool,
+        /// A name for `finish t`, which has no other use: `let t = p.body`, or a face of it.
+        painted: HashMap<&'a str, (String, Span)>,
+        out: Vec<(String, Span)>,
+    }
+    impl Walk for Reads<'_> {
+        fn expr(&mut self, e: &mut Expr, bound: &Names) -> bool {
+            if let ExprKind::Name(n) = &e.kind {
+                let row = self.painted.get(n.as_str()).filter(|_| !bound.contains(n));
+                self.out.extend(row.cloned());
+            }
+            let ExprKind::Field(b, port) = &e.kind else { return false };
+            let ExprKind::Name(name) = &b.kind else { return false };
+            let value = self.held.get(name.as_str());
+            let Some(value) = value.filter(|_| !bound.contains(name) && !(self.picked)(name)) else {
+                return false;
+            };
+            if !(self.role)(port) {
+                let has = ports(self.src, &Scope::Body(self.body), value, 0);
+                if let Some(has) = has.filter(|h| !h.contains(port)) {
+                    self.out.push((port_text(name, port, &has), e.span));
+                }
+            }
+            false
+        }
+    }
+    let src = Source::Root(program, modules);
+    let held = held(body);
+    let mut painted = HashMap::new();
+    let names: HashMap<&str, &Expr> = (body.iter())
+        .filter_map(|st| match &st.kind {
+            StmtKind::Let { name, value, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, value } => Some((name.as_str(), value)),
+            _ => None,
+        })
+        .collect();
+    for (own, value) in &names {
+        for e in entries(value).iter().map(faced) {
+            let ExprKind::Field(b, member) = &e.kind else { continue };
+            let ExprKind::Name(name) = &b.kind else { continue };
+            let Some(value) = held.get(name.as_str()).filter(|_| !picked(name)) else { continue };
+            let of = |tag| members(src, &Scope::Body(body), value, 0, tag, &[]);
+            let Some(has) = of(NamedTag::Anchor).filter(|h| !h.contains(member)) else { continue };
+            if of(NamedTag::Part).is_some_and(|p| p.contains(member)) {
+                painted.entry(*own).or_insert((port_text(name, member, &has), e.span));
+            }
+        }
+    }
+    // `let u = t`, in any order
+    loop {
+        let more: Vec<_> = names
+            .iter()
+            .filter(|(n, _)| !painted.contains_key(*n))
+            .filter_map(|(n, e)| {
+                let row = entries(e).iter().map(faced).find_map(|x| match &x.kind {
+                    ExprKind::Name(t) => painted.get(t.as_str()),
+                    ExprKind::Field(b, _) => match &b.kind {
+                        ExprKind::Name(t) => painted.get(t.as_str()), // `t.lid`
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                Some((*n, row?.clone()))
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        painted.extend(more);
+    }
+    let mut w = Reads { src, body, held, picked, role, painted, out: Vec::new() };
+    let none = Names::new();
+    for st in body {
+        if matches!(&st.kind, StmtKind::Let { name, .. }
+            | StmtKind::Named { tag: NamedTag::Surface, name, .. } if w.painted.contains_key(name.as_str()))
+        {
+            continue;
+        }
+        let seat = |subject: &Expr, by: &Option<Expr>| {
+            // a port of another part is E-PORT-SUBJECT
+            by.clone().filter(|by| match &by.kind {
+                ExprKind::Field(b, _) => match (&b.kind, &subject.kind) {
+                    (ExprKind::Name(b), ExprKind::Name(s)) => b == s,
+                    (ExprKind::Name(_), _) => false,
+                    _ => true,
+                },
+                _ => true,
+            })
+        };
+        let reads = match &st.kind {
+            StmtKind::Attach { subject, to, by, at, roll, .. } => {
+                vec![to.clone(), seat(subject, by), at.clone(), roll.clone()]
+            }
+            StmtKind::Joint { of, to, by, dof, .. } => {
+                let driver = match dof {
+                    Some(Dof::Coupled { expr, .. }) => Some(expr.clone()),
+                    _ => None,
+                };
+                vec![to.clone(), seat(of, by), driver]
+            }
+            // a mark on a part of an instance can be painted, and not raised
+            StmtKind::Relief { subject, .. } => vec![Some(subject.clone())],
+            StmtKind::Let { .. } | StmtKind::Named { .. } | StmtKind::Fn { .. } => {
+                go_stmt(&mut w, &mut st.clone(), &none);
+                continue;
+            }
+            _ => continue,
+        };
+        for mut e in reads.into_iter().flatten() {
+            go(&mut w, &mut e, &none);
+        }
+    }
+    w.out
+}
+
+fn port_text(name: &str, port: &str, has: &[String]) -> String {
+    if has.is_empty() {
+        return format!(
+            "`{name}.{port}`: '{name}' has no ports. Select a place on it instead, for example \
+             `(planar(normal: (0, 0, 1)) on {name}) @ center`, or build it from a shape with \
+             `anchor {port} = …` (§10)"
+        );
+    }
+    let list = listed(has);
+    format!(
+        "`{name}.{port}`: '{name}' has no port `{port}`. Its ports: {list}. Read one of these, or \
+         add `anchor {port} = …` to its shape (§10)"
+    )
 }
 
 /// The rules that the program text shows, for each shape of the file with picks.
@@ -1014,14 +1338,7 @@ fn check_file(files: &mut [File], file: usize) {
             p.settle();
             check_default(p, &mut rows);
         }
-        let mut defs: HashMap<&str, &Expr> = HashMap::new();
-        for st in &body {
-            if let StmtKind::Let { name, value, .. }
-            | StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind
-            {
-                defs.insert(name, value);
-            }
-        }
+        let defs = held(&body);
         let mut units: HashMap<String, usize> = HashMap::new();
         for start in defs.keys() {
             let mut seen = HashSet::from([*start]);
@@ -1114,7 +1431,7 @@ fn check_default(p: &Pick, rows: &mut Rows) {
 /// Each option has each port that the shape reads.
 fn check_ports(files: &[File], file: usize, body: &[Stmt], p: &Pick, rows: &mut Rows) {
     for o in p.options.iter().filter(|o| o.usable && !p.ports.is_empty()) {
-        let Some(has) = ports(files, file, &Scope::Body(body), &o.expr, 0) else { continue };
+        let Some(has) = ports(Source::Files(files, file), &Scope::Body(body), &o.expr, 0) else { continue };
         let mut told = HashSet::new();
         for (port, said, span) in &p.ports {
             if has.contains(port) || !told.insert(port) {
@@ -1147,6 +1464,12 @@ fn build(files: &mut [File], file: usize, shape: &str, chosen: &Chosen, name: Op
     let picks = f.picks(shape).to_vec();
     if !picks.is_empty() {
         let opts = settled(&picks, chosen, &mut f.rows);
+        let read: Vec<bool> = body.iter().map(|st| formula_picks(body, st, &picks)).collect();
+        for (st, read) in body.iter_mut().zip(read) {
+            if let StmtKind::Joint { dof: Some(Dof::Coupled { picked, .. }), .. } = &mut st.kind {
+                *picked = read;
+            }
+        }
         let mut w = Subst { chosen: &opts, rows: &mut f.rows, kept: BTreeSet::new() };
         body.iter_mut().for_each(|st| go_stmt(&mut w, st, &Names::new()));
         body.extend(w.kept.iter().map(|n| {
@@ -1247,6 +1570,7 @@ fn graph(program: &[Stmt], base_dir: Option<&Path>, resolver: &Resolver) -> Grap
                 rows: Rows::default(),
                 wanted: Vec::new(),
                 variants: Vec::new(),
+                open: Rc::default(),
             });
             self.order.len() - 1
         }
@@ -1270,7 +1594,7 @@ impl Graph {
         for i in 1..files.len() {
             let base = stmts(files, i, None);
             finish(files, i);
-            built.push(files[i].assemble(base));
+            built.push(files[i].assemble(base, files[i].variants.iter()));
         }
         let mut out = resolver.clone();
         let mut done: HashMap<usize, Rc<Module>> = HashMap::new();
@@ -1281,7 +1605,7 @@ impl Graph {
                 nodes: std::mem::take(&mut built[i]),
                 src: f.src.clone(),
                 imports: f.imports.iter().map(|(a, k)| (a.clone(), done[k].clone())).collect(),
-                picks: Some(f.picks_info()),
+                picks: Some(Rc::new(f.picks_info())),
             });
             done.insert(i, m.clone());
             out.prepared.insert(path, m);
@@ -1314,23 +1638,139 @@ pub fn prepare(
         match picks.iter().position(|p| p.name == *k) {
             Some(i) => chosen[i] = Some(picks[i].value(v)?),
             None => {
-                numbers.insert(k.clone(), v.clone());
+                let body = shape.and_then(|s| body_of(&program, s)).unwrap_or_default();
+                let own = body.iter().find(|st| {
+                    matches!(&st.kind, StmtKind::Param { name, .. } if name == k)
+                });
+                let v = match (own, v) {
+                    (Some(st), Value::String(t)) => named_number(st, t, &program, body, base_dir, resolver)?,
+                    _ => v.clone(),
+                };
+                numbers.insert(k.clone(), v);
             }
         }
     }
-    let mut g = graph(&program, base_dir, resolver);
+    let g = graph(&program, base_dir, resolver);
+    Ok(elaborate(program, g, base_dir, resolver, shape, (&picks, &chosen), numbers))
+}
+
+/// The program of `g` with the options `chosen` of `shape`.
+#[inline(never)] // one copy in the bundle of the browser
+fn elaborate(
+    program: Vec<Stmt>,
+    mut g: Graph,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    shape: Option<&str>,
+    (picks, chosen): (&[Pick], &Chosen),
+    numbers: Map<String, Value>,
+) -> Prepared {
     if g.files.iter().all(|f| f.picks.is_empty()) {
         let mut resolver = resolver.clone();
         resolver.prepared.extend(g.raw);
-        return Ok(Prepared { program, resolver, values: numbers });
+        return with_defaults(program, base_dir, resolver, numbers);
     }
     for i in 0..g.files.len() {
         check_file(&mut g.files, i);
     }
-    let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, &chosen)));
+    let base = stmts(&mut g.files, 0, shape.filter(|_| !picks.is_empty()).map(|s| (s, chosen)));
     finish(&mut g.files, 0);
     let resolver = g.modules(resolver);
-    Ok(Prepared { program: g.files[0].assemble(base), resolver, values: numbers })
+    with_defaults(g.files[0].assemble(base, g.files[0].variants.iter()), base_dir, resolver, numbers)
+}
+
+/// A pick of the entry shape that has no option.
+pub(crate) struct OpenPick {
+    pub name: String,
+    /// The name of each option, and its expression in the entry shape.
+    pub options: Vec<(String, Expr)>,
+    /// The option of the build.
+    pub chosen: usize,
+    /// An instance takes this pick, and does not know each option.
+    failed: Cell<bool>,
+}
+
+/// The program of a build in which some picks have no option: a read of the pick `k` is the
+/// name [`open_name`]. No source can write that name, and only a tape gives it a value
+/// ([`crate::link`]). The program is the same one for EACH option, because nothing in the
+/// elaboration reads which option it is.
+pub(crate) struct Open {
+    pub program: Vec<Stmt>,
+    pub resolver: Resolver,
+    pub picks: Vec<OpenPick>,
+}
+
+/// The name in the place of the pick `k` of an [`Open`] program.
+fn open_name(k: usize) -> String {
+    format!("‹{k}›")
+}
+
+/// The program of the build of `shape` with `values`, with each `Vec3` pick left open that
+/// can be: no option of it reads another pick, and each instance that takes it knows all its
+/// options, and `skip` does not name it. `None` when there is no such pick.
+pub(crate) fn leave_open(
+    src: &str,
+    shape: &str,
+    values: &str,
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+    skip: &[String],
+) -> Option<Open> {
+    let values = values_from_json(values).ok()?;
+    let program = crate::parser::parse(src).ok()?;
+    // the modules as the author wrote them, and not those of the build
+    let resolver = Resolver { prepared: HashMap::new(), ..resolver.clone() };
+    let body = body_of(&program, shape)?;
+    let picks = picks_of(body);
+    let named = |e: &Expr| reach(body, e).iter().any(|n| picks.iter().any(|p| p.name == *n));
+    let chosen: Option<Chosen> = (picks.iter())
+        .map(|p| values.get(&p.name).map_or(Some(p.default), |v| p.value(v).ok().map(Some)))
+        .collect();
+    let chosen = chosen?;
+    let mut left: Vec<usize> = (0..picks.len())
+        .filter(|i| {
+            let p = &picks[*i];
+            p.kind == "Vec3" && !skip.contains(&p.name) && p.options.iter().all(|o| o.usable && !named(&o.expr))
+        })
+        .collect();
+    while !left.is_empty() {
+        let open: Option<Vec<OpenPick>> = (left.iter())
+            .map(|i| {
+                Some(OpenPick {
+                    name: picks[*i].name.clone(),
+                    options: picks[*i].options.iter().map(|o| (o.name.clone(), o.expr.clone())).collect(),
+                    chosen: chosen[*i]?,
+                    failed: Cell::new(false),
+                })
+            })
+            .collect();
+        let open = Rc::new(open?);
+        let mut with = chosen.clone();
+        left.iter().enumerate().for_each(|(k, i)| with[*i] = Some(OPEN + k));
+        let mut g = graph(&program, base_dir, &resolver);
+        g.files.iter_mut().for_each(|f| f.open = open.clone());
+        let p = elaborate(program.clone(), g, base_dir, &resolver, Some(shape), (&picks, &with), Map::new());
+        if open.iter().all(|o| !o.failed.get()) {
+            let picks = Rc::into_inner(open)?;
+            return Some(Open { program: p.program, resolver: p.resolver, picks });
+        }
+        left = (left.iter().zip(open.iter())).filter(|(_, o)| !o.failed.get()).map(|(i, _)| *i).collect();
+    }
+    None
+}
+
+/// The program with the default values of its `fn`s in place ([`crate::fn_defaults`]).
+fn with_defaults(
+    program: Vec<Stmt>,
+    base_dir: Option<&Path>,
+    resolver: Resolver,
+    values: Map<String, Value>,
+) -> Prepared {
+    let new = fn_defaults::expand(&[&program], &[], base_dir, &resolver, &mut HashMap::new());
+    match new {
+        Some(mut e) => Prepared { program: e.roots.remove(0), resolver: e.resolver, values },
+        None => Prepared { program, resolver, values },
+    }
 }
 
 /// Why [`open`] refuses. The text has no prefix.
@@ -1355,7 +1795,7 @@ impl std::fmt::Display for Refusal {
 pub struct Build {
     pub program: Vec<Stmt>,
     pub resolver: Resolver,
-    pub params: crate::compile::Params,
+    pub params: crate::exactnum::Params,
 }
 
 /// The map `{ name: value }` of the values that a caller sets. An empty text sets none.
@@ -1363,11 +1803,41 @@ pub fn values_from_json(text: &str) -> Result<Map<String, Value>, String> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    serde_json::from_str(text).map_err(|e| e.to_string())
+    serde_json::from_str(text)
+        .map_err(|e| format!("the values are JSON, for example '{{\"size\": 2, \"finish\": \"oak\"}}' ({e})"))
+}
+
+/// The value of a param of numbers that a caller sets with a text: the name of an option
+/// (`size: index in <small, large>`), or a rational number (`"1/10"`), which stays as it is.
+fn named_number(
+    st: &Stmt,
+    text: &str,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &Resolver,
+) -> Result<Value, String> {
+    let StmtKind::Param { name, domain, .. } = &st.kind else { return Ok(json!(text)) };
+    let options: &[Expr] = match domain {
+        Some(Domain::Choice(v)) => v,
+        _ => &[],
+    };
+    if let Some(e) = options.iter().find(|e| name_text(e).as_deref() == Some(text)) {
+        return option_value(e, program, body, base_dir, resolver)
+            .map_err(|why| format!("param '{name}': the option `{text}`: {why}"));
+    }
+    if crate::exact::parse_rat(text).is_ok() {
+        return Ok(json!(text));
+    }
+    let names: Vec<String> = options.iter().filter_map(name_text).collect();
+    Err(match names.is_empty() {
+        true => format!("param '{name}' takes a number, and `{text}` is none"),
+        false => format!("param '{name}' has no option `{text}`. Set it to a name: {}", listed(&names)),
+    })
 }
 
 /// Read one source for a build: parse it, find its entry shape
-/// ([`crate::ide::pick_shape`]), and put the picks and the numbers of `values` in place. A
+/// ([`crate::ast::pick_shape`]), and put the picks and the numbers of `values` in place. A
 /// pick takes the NAME of an option (`"handle": "lever"`). Each caller that builds a model
 /// comes through here.
 pub fn open(
@@ -1380,10 +1850,17 @@ pub fn open(
 ) -> Result<Build, Refusal> {
     let values = values_from_json(values).map_err(Refusal::Params)?;
     let program = crate::parser::parse(src).map_err(|e| Refusal::Parse(e.message()))?;
-    let entry = crate::ide::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
+    let entry = crate::ast::pick_shape(&program, path, want).ok().map(|(n, _)| n.to_string());
     let p = prepare(program, base_dir, resolver, entry.as_deref(), &values).map_err(Refusal::Params)?;
-    let params = crate::compile::params_from_map(&p.values).map_err(Refusal::Params)?;
+    let params = crate::exactnum::params_from_map(&p.values).map_err(Refusal::Params)?;
     Ok(Build { program: p.program, resolver: p.resolver, params })
+}
+
+/// Does a shape of this source have a pick?
+pub fn has_picks(src: &str) -> bool {
+    crate::parser::parse(src).is_ok_and(|p| {
+        p.iter().any(|s| matches!(&s.kind, StmtKind::Shape { body, .. } if body.iter().any(|s| kind_of(s).is_some())))
+    })
 }
 
 /// `(pick, option)` for each option that a build of the entry shape with `values` does not
@@ -1395,7 +1872,7 @@ pub fn other_options(
     values: &Map<String, Value>,
 ) -> Vec<(String, String)> {
     let Ok(program) = crate::parser::parse(src) else { return Vec::new() };
-    let Ok((_, body)) = crate::ide::pick_shape(&program, path, want) else { return Vec::new() };
+    let Ok((_, body)) = crate::ast::pick_shape(&program, path, want) else { return Vec::new() };
     let mut out = Vec::new();
     for p in picks_of(body) {
         let now = values.get(&p.name).and_then(|v| p.value(v).ok()).or(p.default);
@@ -1420,7 +1897,7 @@ pub fn written_value(st: &Stmt, v: &Value) -> Option<Result<String, String>> {
 /// `fn`s, and its one part is the option. A material or a colour paints a ball.
 pub fn preview_source(src: &str, path: &str, param: &str, option: &str) -> Result<String, String> {
     let program = crate::parser::parse(src).map_err(|e| e.message())?;
-    let (_, body) = crate::ide::pick_shape(&program, path, None)?;
+    let (_, body) = crate::ast::pick_shape(&program, path, None)?;
     let p = picks_of(body).into_iter().find(|p| p.name == param);
     let p = p.ok_or_else(|| format!("the shape has no pick '{param}'"))?;
     p.value(&json!(option))?;
@@ -1481,6 +1958,74 @@ pub struct Plan {
     pub resolver: Resolver,
 }
 
+fn shape_name(st: &Stmt) -> Option<&str> {
+    match &st.kind {
+        StmtKind::Shape { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+/// Each name that a statement of a file reads. A name of an inner scope counts too, so the
+/// set can be too large, and never too small.
+fn reads(st: &Stmt) -> BTreeSet<String> {
+    struct All(BTreeSet<String>);
+    impl Walk for All {
+        fn expr(&mut self, e: &mut Expr, _bound: &Names) -> bool {
+            if let ExprKind::Name(n) = &e.kind {
+                self.0.insert(n.clone());
+            }
+            false
+        }
+        fn stmt(&mut self, _st: &mut Stmt, _bound: &Names) -> bool {
+            false
+        }
+    }
+    let mut w = All(BTreeSet::new());
+    match st.clone().kind {
+        StmtKind::Shape { mut body, .. } => {
+            body.iter_mut().for_each(|s| go_stmt(&mut w, s, &Names::new()));
+        }
+        _ => go_stmt(&mut w, &mut st.clone(), &Names::new()),
+    }
+    w.0
+}
+
+/// The shapes that the check of ONE shape can read. A [`Run`] holds no other one: with `n`
+/// shapes that pass a pick down, each of the `n` runs would hold each variant of each shape.
+struct Reach<'a> {
+    /// A shape or a variant → the names that it reads.
+    shapes: HashMap<&'a str, BTreeSet<String>>,
+    /// The names that the other statements of the file read. Each run checks these.
+    file: BTreeSet<String>,
+}
+
+impl<'a> Reach<'a> {
+    fn of(base: &'a [Stmt], variants: &'a [Stmt]) -> Reach<'a> {
+        let (mut shapes, mut file) = (HashMap::new(), BTreeSet::new());
+        for st in base.iter().chain(variants) {
+            match shape_name(st) {
+                Some(n) => {
+                    shapes.insert(n, reads(st));
+                }
+                None => file.extend(reads(st)),
+            }
+        }
+        Reach { shapes, file }
+    }
+
+    fn from<'b>(&'b self, names: impl Iterator<Item = &'b String>) -> HashSet<&'b str> {
+        let mut todo: Vec<&'b str> = names.chain(&self.file).map(String::as_str).collect();
+        let mut seen = HashSet::new();
+        while let Some(n) = todo.pop() {
+            let Some(next) = self.shapes.get(n) else { continue };
+            if seen.insert(n) {
+                todo.extend(next.iter().map(String::as_str));
+            }
+        }
+        seen
+    }
+}
+
 /// The [`Plan`] of a program, or the modules that the search for picks loaded when no file has
 /// one.
 pub fn plan(
@@ -1522,18 +2067,63 @@ pub fn plan(
     finish(files, 0);
     let resolver = g.modules(resolver);
     let f = &g.files[0];
+    let reach = Reach::of(&base, &f.variants);
     let runs = raw
         .into_iter()
         .map(|(shape, name, option, node, value)| {
+            let mut from = vec![reads(&node)];
+            from.extend(values.iter().filter(|(k, _)| k.0 == shape).map(|(_, e)| free(e)));
+            from.push(free(&value));
+            let keep = reach.from(from.iter().flatten());
             let nodes = base.iter().map(|n| match &n.kind {
                 StmtKind::Shape { name, .. } if *name == shape => node.clone(),
+                StmtKind::Shape { name, .. } if !keep.contains(name.as_str()) => {
+                    StmtKind::Shape { name: name.clone(), body: Vec::new() }.spanned(n.span)
+                }
                 _ => n.clone(),
             });
-            let nodes = f.assemble(nodes.collect());
+            let variants = f.variants.iter().filter(|v| shape_name(v).is_some_and(|n| keep.contains(n)));
+            let nodes = f.assemble(nodes.collect(), variants);
             Run { shape, name, option, nodes, value }
         })
         .collect();
-    Ok(Plan { nodes: f.assemble(base), runs, values, file: f.picks_info(), resolver })
+    let nodes = f.assemble(base, f.variants.iter());
+    let mut plan = Plan { nodes, runs, values, file: f.picks_info(), resolver };
+    let roots: Vec<&[Stmt]> =
+        std::iter::once(&plan.nodes).chain(plan.runs.iter().map(|r| &r.nodes)).map(Vec::as_slice).collect();
+    let keys: Vec<(String, String)> = plan.values.keys().cloned().collect();
+    let said: Vec<(&str, &Expr)> = keys
+        .iter()
+        .map(|k| (k.0.as_str(), &plan.values[k]))
+        .chain(plan.runs.iter().map(|r| (r.shape.as_str(), &r.value)))
+        .collect();
+    let new = fn_defaults::expand(&roots, &said, base_dir, &plan.resolver, &mut HashMap::new());
+    if let Some(e) = new {
+        let (mut roots, mut said) = (e.roots.into_iter(), e.values.into_iter());
+        plan.nodes = roots.next().unwrap_or_default();
+        plan.values = keys.into_iter().zip(said.by_ref()).collect();
+        for ((r, nodes), value) in plan.runs.iter_mut().zip(roots).zip(said) {
+            (r.nodes, r.value) = (nodes, value);
+        }
+        plan.resolver = e.resolver;
+    }
+    Ok(plan)
+}
+
+/// The number of the option `e` of a param of a shape, as a value of `--params`.
+fn option_value(
+    e: &Expr,
+    program: &[Stmt],
+    body: &[Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<Value, String> {
+    let imports = crate::modules::Imports::load(program, base_dir, resolver);
+    let mut env = imports.env(body, HashMap::new(), program);
+    match env.eval(e)? {
+        Val::Num(n) => Ok(crate::exactnum::param_wire(&n)),
+        _ => Err("it is no number".into()),
+    }
 }
 
 #[cfg(test)]

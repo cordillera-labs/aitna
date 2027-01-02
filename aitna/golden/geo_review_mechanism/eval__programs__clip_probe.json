@@ -1,0 +1,31 @@
+{
+  "advisories": [
+    {
+      "code": "W-CLASH",
+      "depth": 0.0102069,
+      "parts": [
+        "left_arm",
+        "right_arm"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "body",
+    "buoy",
+    "head",
+    "left_arm",
+    "right_arm",
+    "tool__left_jaw",
+    "tool__palm",
+    "tool__right_jaw"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/clip_probe.aitna",
+  "shape": "clip_probe",
+  "tier": "mechanism"
+}

@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:0c5d38eb2203655398a1a4340b2f800823895f4aefff6d243a71c218ddd39f93",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0c5d38eb2203655398a1a4340b2f800823895f4aefff6d243a71c218ddd39f93",
+  "rel": "aitna/eval/programs/sphere_grid_probe.aitna"
+}

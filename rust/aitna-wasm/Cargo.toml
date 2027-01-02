@@ -1,6 +1,6 @@
 [package]
 name = "aitna-wasm"
-version = "0.3.0"
+version = "0.4.0"
 description = "wasm-bindgen front-end for the Aitna language core (parse + pose for the IDE)."
 edition.workspace = true
 license.workspace = true
@@ -17,3 +17,13 @@ serde_json = "1"
 # Decode user PNG/JPEG images for correct linear metallic-roughness packing.
 # The reduced feature set builds on native and wasm targets.
 image = { version = "=0.25.5", default-features = false, features = ["png", "jpeg"] }
+
+[features]
+default = ["editor"]
+# The entry points that only the editor calls: the checker, the review, the outline, the
+# edits, and the click on a face. The bundle of `<aitna-view>` is built without it.
+editor = []
+
+[[test]]
+name = "check"
+required-features = ["editor"]

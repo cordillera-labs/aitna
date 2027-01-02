@@ -3,6 +3,18 @@
 > How to run a round: see [`PROCESS.md`](PROCESS.md). This file is the LOG of what
 > each round found; PROCESS.md is the procedure.
 
+## Fix loop 2026-12-31 — `I-SEAT-TANGENT` on the `to:` side (AF-480): 2/2 fixed in one attempt
+
+Two cold fixers got the cheatsheet, one program and the output of the checker. Neither could run a tool of the language.
+
+| program | fixer | result | measured |
+|---|---|---|---|
+| `lamp_bracket`, a plate on a round post by `attach` | Haiku | the text of the message, copied. No guess | rim gap 12 mm before, 0 after |
+| `tank_valve`, a hand wheel on a tank by a `spin` | Sonnet | a fixed foot, and the joint on it | the wheel stood 18 mm off the wall at its rim. The foot has gap 0, and the wheel is flat on it |
+
+**Find (the message for a joint).** `by: <its flat face>` and "a flat face of the foot" did not say WHICH face or how to spell it. The
+fixer took both selectors and the `@ center` from the cheatsheet. The message now has the two spellings.
+
 ## Round r45 — the one-seating-law + seat depth, cold: 3/4 valid, the flip and the depth law both validated blind
 
 Four fresh briefs on the week's surface (bare-keyword mounting, kit fixing
@@ -2828,6 +2840,34 @@ gives `W-CUT-MISS` (AF-219).
 "wide" in the stop rule is the `radius:`; two cuts of different sizes go in a chain, when their edges do not meet.
 `porch_post` moved its range in by the length of the stop, so that the square end keeps its full 0.4 m.
 
+## Round r56 — the first module of the standard library, `import std "materials"`
+
+(In the round the module had the name `metals`. It is `materials` since 2026-12-30, and the programs
+below are the ones of the round with that one word changed.)
+
+Surface under test: finished materials by name. The briefs ask for a metal and its finish in plain words,
+and name no module, no entry and no direction word. Five cold authors, one shot each, the cheatsheet alone.
+
+| asset | valid | render | what the author found |
+|---|---|---|---|
+| `brass_hand_bell` | yes | correct | `materials.brushed_brass` |
+| `kitchen_rail` | yes | correct | `materials.brushed_steel` and `materials.brushed_copper` |
+| `door_name_plate` | yes | correct, but the door lies flat | `materials.brushed_aluminium`, long side along Y |
+| `champagne_cabinet_knob` | yes | correct | `materials.brushed((0.72, 0.60, 0.41), 0.35)` for a metal with no entry |
+| `lift_call_plate`, after the fix | yes | correct, upright | `materials.brushed_steel`, built flat and attached |
+
+**Headline.** 5 of 5 valid, and each author found the module and the right name with no help. The names
+`brushed_<metal>` and the two parameters of `brushed` stay as they are.
+
+**The gap was the DIRECTION of the lines.** All four of the first authors asked about it. The author of the
+name plate found no way to run the lines across an upright plate, and laid the door flat. The cheatsheet
+said only that `rotz` in a part does not turn them. The full fact, measured in the GLB: a pattern reads the
+finished part in its own frame, so a transform inside the `part` line leaves the lines, and `attach` or a
+joint carries them. The cheatsheet now says so, with an upright plate as its example, and the fifth author
+used it at once.
+
+**Open.** No entry takes a direction, although the plan asks for one ("direction from a frame"). A turned part
+such as the bell gets straight lines, where a lathe would leave rings. Both need a frame on a solid pattern.
 ## Round r55 — organic form, with and without `superfrustum` (2026-12-29)
 
 Surface under test: the reserved word `superfrustum` as a real primitive (an experiment branch, both
@@ -2920,3 +2960,241 @@ kernel; the pictures come from its GLB in Blender, not from the Blender realizer
 
 **What stays open.** Each author without the cheatsheet asked for the pages of the shapes: the order of the arguments of `cone`,
 where a solid has its middle, which way `extrude` and `thicken` grow.
+
+## Round r63 — a sweep whose section changes along the rail: three spellings
+
+2026-12-29. Eight blind Sonnet authors, three briefs, one cheatsheet per spelling. The three texts had the same place,
+the same three examples and the same length. The programs are in `eval-rounds/r63/`.
+
+| Spelling | Example |
+|---|---|
+| (a) a closure of `s` | `sweep(p, scale: { s -> 1 - 0.7 * s }, twist: { s -> pi * s }) along rail` |
+| (b) an `Ease` | `sweep(p, scale: remap(linear, 1, 0.3), twist: remap(linear, 0, pi)) along rail` |
+| (c) the profile as a closure | `sweep({ s -> p \|> scale(1 - 0.7 * s) \|> rotz(pi * s) }) along rail` |
+
+| Brief | (a) | (b) | (c) |
+|---|---|---|---|
+| `candy_column`: a linear taper and two turns | used, correct | used, correct | used, correct |
+| `ram_horn`: thick for one third, then to a point | used, a formula with `max` | used, `stops` with 10 values read off by eye | used, a block with two `let`s |
+| `aircraft_propeller`: a chord with a maximum, a linear thickness, an angle | used, a pair from two `fn`s | **not used**: seven `loft` sections written by hand | not asked |
+
+(a) and (b) were built. (c) has no build, so its two programs were read and not run. The one program that no checker accepts is
+(b) `aircraft_propeller`: its `fn section` has the name of a head (`E-SHADOW-HEAD`).
+
+**The headline.** A simple law works in each spelling. The spellings separate when X and Y have different laws, or when
+the law has a maximum in the middle. The closure says both directly. The author with the `Ease` left the new
+construct and went back to the hand-written sections that it must replace.
+
+**Recommendation: (a), and an `Ease` or a constant is legal in the same place.** The three denote one function of `s`.
+- (c) reads well, but it promises more than the ruling: a closure can return a `disc` for one `s` and a `quad` for another. The
+  checker must then refuse most of what the form permits.
+- `stops([…])` is the shortest text for a law that the author reads from a drawing. `clamp`, `remap` and `smoothstep`
+  refused a number at the time of the round (they take one now), so a closure wrote `min(1, s / 0.12)` and an `Ease` wrote `smoothstep(linear, 0, 0.12)`.
+
+**What the authors had to guess.**
+1. **Where X and Y of the profile stand on the rail** (5 of the 7 authors who used the new form). (a) `aircraft_propeller` assumed
+   X to X on a vertical rail. It is X to world -Y, so the program was valid and its blades stood 90° wrong. The cheatsheet
+   now gives the rule. The frame then changed
+   to X on X for a rail straight up (DECISIONS), so the program of this author is right as written, and the corpus holds it.
+2. Whether two turns on a rail of two points are smooth (4 authors). They are: the law makes its own stations.
+3. How to write a spiral rail (3 authors wrote 11 to 13 points by hand). The sweep of a point answers it.
+
+**Two old defects that the round found.** The cheatsheet still said that `min` and `max` drop a third value (AF-100, fixed). The
+reference parser refused a closure as an argument, which the grammar and the Rust parser accept.
+
+## Round r60 — the agent of the editor, with and without the materials part of the cheatsheet (2026-12-30)
+
+**This round is an approximation.** The authors were subagents, not the agent of the editor. Each one read the prompt of the
+editor from files, and wrote one program with no check, no build and no screenshot. The real agent has all three. The real run is
+`ide/tools/agent-eval.mjs`, and nobody has done it yet.
+
+Question: does the agent lose quality if its prompt has the index of the language docs and the tools `search_docs` and `read_doc`
+in place of the materials part of the cheatsheet? Six briefs, two conditions, one Sonnet and one Haiku author for each: 24
+programs, in `eval-rounds/r60/`. The orchestrator scored the pictures with the labels hidden: 2 is right, 1 has one fault, 0 lost
+the main point.
+
+| prompt | size of the prompt | author | builds first time | picture, of 12 |
+|---|---|---|---|---|
+| cheatsheet in full | 174 k characters | Sonnet | 6 of 6 | 12 |
+| pages in place of the materials part | 152 k | Sonnet | 6 of 6 | 12 |
+| cheatsheet in full | 174 k | Haiku | 6 of 6 | 8 |
+| pages in place of the materials part | 152 k | Haiku | 6 of 6 | 8 |
+
+| brief | full S/H | pages S/H | the fault |
+|---|---|---|---|
+| marble chess board | 2 / 1 | 2 / 1 | grey patches or blobs in place of veins |
+| glazed mug | 2 / 1 | 2 / 1 | speckles in columns, or in large blotches with a loose handle |
+| plaque with golden repair | 2 / 2 | 2 / 2 | |
+| machinist's block | 2 / 1 | 2 / 1 | coarse marks; a chamfer of 0.07 mm (AF-393) |
+| desk lamp, two joints | 2 / 1 | 2 / 1 | the shade points the wrong way |
+| spiral stair | 2 / 2 | 2 / 2 | |
+
+**Headline.** The two prompts give the same score on each brief and with each model. The pages lose nothing, and they gain
+nothing. The prompt is 13 % smaller, but the authors read pages in its place: the text that an author read is about equal
+(84 k tokens for Sonnet in both, 92 k and 85 k for Haiku). Two of the six Haiku authors read no page, on briefs that name no material.
+
+**What the round cannot show.**
+
+- One author for each cell. A difference of one point is noise, and so is an equal score.
+- Sonnet has 12 of 12 in both conditions, so these briefs cannot show a loss for it.
+- The CLAUDE.md of this repo was in the context of each author.
+- The first hidden order leaked to the orchestrator, who made a new one before the first look at a picture.
+- One score is not blind. The picture of one block (pages, Haiku) did not show a chamfer. The orchestrator opened the key,
+  measured the GLB, and gave a 1. With a 2, the pages would have 9 of 12.
+- One author (pages, Haiku) corrected its file once after it wrote it. It ran no checker.
+
+**Gaps that are general.**
+
+- No page gives a recipe for marble or for veins. A search for "marble veins" finds only the page of solid patterns.
+- No page shows a change of material at a height, such as a glaze line.
+- `edges(…, direction:)` takes the rim of a hole too, and the cut then becomes very small: AF-393. The authors who made the chamfer
+  before the hole did not have the fault.
+
+**Decision.** None yet. The materials part stays in the prompt until a real run with `agent-eval.mjs` gives at least the same score on
+each brief.
+
+## Round r61 — authors with the language pages alone (2026-12-30)
+
+Question: can an author who has only the list of the pages, `search_docs` and `read_doc` write a correct program? There was no
+cheatsheet, no prompt of the editor and no checker. Six briefs, one Sonnet and one Haiku author for each: 12 programs, in
+`eval-rounds/r61/`. The sixth brief is the repair of `music_box_broken.aitna`, with the text of the checker. The transcripts
+show that each author read only the list and the two commands, and wrote its file one time.
+
+| author | builds first time | picture, of 12 | searches | pages read, for each author |
+|---|---|---|---|---|
+| Sonnet | 6 of 6 | 12 | 16 | 19 to 27 |
+| Haiku | 6 of 6 | 7 | 39 | 14 to 22 |
+
+2 is right, 1 has one fault or more, 0 lost the main point. The orchestrator knew who wrote each program: the scores are not blind.
+
+| brief | Sonnet | Haiku | the fault of Haiku |
+|---|---|---|---|
+| garden gate, quarter turn | 2 | 1 | the gate hangs on the right post, and the straps are on the back |
+| cabinet with three named looks | 2 | 1 | one trunk, so the grain runs across the doors; the knobs are half inside the doors |
+| bottle rack, rows and columns change | 2 | 2 | |
+| toy with five rings | 2 | 1 | the rings hang in the air with gaps, and do not lie on each other |
+| lamp with glow and milky glass | 2 | 1 | the shade has flat facets and nothing holds it |
+| repair of four errors | 2 | 1 | all four errors are gone, but the lid hangs on the front edge and turns down through the box |
+
+The cabinets build with each of the three looks and at both ends of the width. The racks build at both ends of rows and columns.
+
+**Headline.** The pages alone are enough to write a program that builds: 12 of 12. No fault in a picture came from the syntax.
+Two of the five faults of Haiku come from left and right, or front and back.
+
+**What the authors looked for and did not find.** The number is the number of authors, of 12, from their reports and the search logs.
+
+| gap | authors | what the docs say today |
+|---|---|---|
+| one joint that moves several parts | 3 | the way out (a shape in a shape, or a `weld`) is on `controls/shapes-in-shapes`, with no word such as "several parts" |
+| the grain for a part with boards in two directions, or for one named look | 3 | `materials/wood` says one trunk for each direction, and not how, when one finish covers all |
+| the grain on a round base or post | 2 | only blocks and a leg |
+| a ring or torus as a word | 2 | the form is on `shapes/sweep`; the page of solids does not name it |
+| milky glass, and a bulb seen through glass | 2 | "milky" stands only in a warning about `alpha:`, which one author found unclear |
+| the plane of a `grid` in space, and which way `rows` and `cols` go | 2 | not said |
+| whether `gap:` is a step or a clear space | 1 | not said: `offset:` of `linear` is "the step", `gap:` has no such line |
+| holes in the front face, not through | 2 | no example; `combine/cut` has the rule in words |
+| `weld` round a `map` | 1 | only round `linear`, `grid` and `radial` |
+| parts that lie on each other: touch, or a gap | 2 | `errors/solids` gives the codes, and no advice for a stack |
+| a shaft that turns in a hole | 1 | no page |
+
+**Defects that the round found.**
+
+- **The search does not find a page by its name.** `points()` in `ide/src/agent/doc-tools.js` reads the title, the `also:` words, the
+  summary and the text, but not the name. For 12 of the 88 pages, a search for the words of the name does not give the page in
+  the first five: `join`, `a-part-that-can-go`, `functions`, `maths`, `shapes-in-shapes`, `material`, `solid-patterns`, `animate`,
+  `hinge`, `slide`, `spin`, `turrets-on-one-port`. One author searched for `spin` and did not get `motion/spin`. The list of the
+  pages in the prompt hid the defect.
+- **`W-SEAT` measures from the middle of the axis segment, not from the line.** A wheel on the line from `(0, 0, 0)` to `(0, 0, 1)`
+  gets `W-SEAT` "0.45 away" (AF-422). The same wheel on the segment to `(0, 0, 0.05)`, which is the same line, gets none. Both music
+  boxes and the straps of one gate got this false report.
+- **The review does not report a part that stands inside another one at its `rest:` pose** (AF-423). The lid of the Haiku music box stands inside the
+  box at rest, and the review is silent. `motion/check-the-motion` says "plays the joints", which is too much.
+- Four of 12 programs got `I-LABEL-NAME`, for `width`, `depth`, `rows`, `cols`, `height`, `gap` and `inner`. Only the page of errors names the rule.
+
+**What the round cannot show.** One author for each cell. No author with the cheatsheet wrote these briefs, so the scores say nothing
+about pages against cheatsheet. The CLAUDE.md of this repo was in the context of each author. The scores of r60 are on other briefs.
+
+**Done after the round, on the same branch.** The search counts the name of a page, with a test that each page is in the first five for its own
+name. Each gap in the table has its text, and a test searches with nine of the queries that failed. New: `together/boards-with-one-look`, the table
+"which way it opens" on `motion/hinge`, "one joint, several parts" on `controls/shapes-in-shapes`, "holes in the front" on `combine/cut`, and milky glass on
+`materials/glass`. The two defects of the review are AF-422 and AF-423.
+
+**Second run.** Five fresh Haiku authors got the five briefs where Haiku had a fault, with the changed pages (`eval-rounds/r61/haiku_after/`). All
+five programs build. The score on these briefs is 8 of 10, and it was 5 of 10.
+
+| brief | before | after | what is different |
+|---|---|---|---|
+| garden gate | 1 | 1 | the left post is right, and the straps are on the front; but the gate hangs 3 cm from its post, and no metal goes across |
+| cabinet | 1 | 2 | the grain goes up the doors, and the knobs stand out |
+| toy with rings | 1 | 2 | the rings lie on each other |
+| lamp | 1 | 1 | a smooth shade of milky glass that looks lit; still nothing holds it |
+| repair | 1 | 2 | the lid opens up, on its back edge; the shaft has its hole |
+
+The authors named the new text as their source: the table on `motion/hinge`, "one joint, several parts", the trunk of a round base, and the milky glass. It
+is one author for each cell, on the briefs that the text was written for: the pages repaired these faults, and the run does not say how other
+briefs do. The lamp author also found a fault in the new glass example (its cylinder cut nothing), and the cabinet author read `◌` as a stray
+character. The example is corrected, and the programs of the pages now write `90°`.
+
+**Still open.** A part that nothing holds: the review says `W-FLOAT`, but an author with no review does not see it.
+
+## Round r62 — the standard library of materials (2026-12-30)
+
+Question: does an author who reads only the cheatsheet find `import std "materials"`, and does it give the right material? Part 1 came
+before the library had its names: four authors knew only that a library exists, and wrote the names that they expected (DECISIONS,
+"The names of the material library"). Part 2 is this table. Two briefs, one Sonnet and one Haiku author for each, one shot, no
+checker. The briefs do not name the library. The programs are in `eval-rounds/r62/`.
+
+| brief | author | checker | materials written | export | weight |
+|---|---|---|---|---|---|
+| walnut shelf | Sonnet | OK | `mat.walnut` `mat.brushed_steel` `mat.brass` | **2 parts lost** (AF-424) | not whole |
+| walnut shelf | Haiku | OK | `mat.walnut` `mat.steel` `mat.brass` | OK | 4.2 kg |
+| tablet stand | Sonnet | OK | `mat.anodized_blue` `mat.brushed_brass` `mat.oak(trunk: mat.along_z)` | OK | 2.4 kg |
+| tablet stand | Haiku | OK | the same, and `inside: mat.aluminium` on the body | OK | 5.8 kg |
+
+**Headline.** Four of four found the library with no hint, and each name was right the first time. Both authors of the stand turned
+the grain of the feet with the trunk. The pictures show the right material on each part.
+
+**What it found.**
+
+- **AF-424**, a defect of the kernel: a `bevel` of an L of two boxes, and then a hole, loses the part at most radii. The checkers accept it.
+  With a bevel of 1 mm in place of 0.8 mm the shelf exports.
+- An author did not know if a coated material has a weight, and wrote an `inside:` that changes nothing. The cheatsheet says it now.
+- Two authors did not know which axis the columns of a bare `grid` take. The cheatsheet says it now: columns along X, rows along Y.
+
+**Limits.** One author for each cell. The orchestrator wrote the library, the briefs and the scores, and the `CLAUDE.md` of this repo was in
+the context of each author. The pictures come from the GLB of the Rust kernel in Blender. The end grain under the feet was not seen in a picture.
+
+## Round r63 — a turned plank and its grain (2026-12-31)
+
+Question: inside one part, `plank |> rotz(90°)` turns the shape, and the solid pattern stands still. Do authors expect that, and what do they
+write? The other rule: the plank carries its grain. 18 authors (Haiku and Sonnet, nine briefs, one shot, no checker) and 4 readers. No brief names
+the question. In the briefs with boards, one model had the cheatsheet alone and the other had `docs/language/` too. The programs are in `eval-rounds/r63/`. Each one was
+exported and looked at under BOTH rules: the other rule is one line in `realize.rs::place_tex`, never committed.
+
+| test | rule today | the grain turns with the piece |
+|---|---|---|
+| 12 models with boards in several directions: grain along each board | **10 of 12** | 8 of 12 |
+| 6 models from one block or welded: one pattern runs through | **6 of 6** | 3 of 6 |
+| 4 readers: which way does the grain run on a turned piece? | 2 | 2 |
+
+All 18 programs passed the checker at the first try.
+
+**Headline.** The other rule repaired no program and broke two good ones. Authors draw a board in its final direction and name a trunk
+(9 of 12), or draw a piece flat, stand it up and name the trunk in the directions of the finished model (`walnut_photo_frame` and `park_bench` by Sonnet).
+With the other rule that named trunk turns too, and the long faces show end grain.
+
+**What it found.**
+
+- The failures are boards with NO named trunk, and both rules leave them wrong: the uprights of `walnut_photo_frame`, and the legs and arm rests of
+  `park_bench` (both by Haiku). Nothing warns. A note in the review could find a long piece whose grain runs across it.
+- With the other rule the welded bow of `barge_hull` (Haiku) has a straight edge in its rust, and the basin of both `sandstone_steps` no longer matches the block.
+- The text that the readers got does not say if "along X" is the X of the part or of the piece. All four said so.
+- The combinators (`ring`, `radial`, `linear`) carry the grain of each copy today. The spokes of both `cart_wheel_ash` are right.
+- The case FOR the other rule is a plank turned by `rotz` with no named trunk. No author wrote it.
+
+**Limits.** One program for each cell. The `CLAUDE.md` of this repo was in the context of each author. The rule is the choice of the user, who
+has the pictures. The note is not built, so nobody counted its false alarms.
+
+**What followed.** The user kept the rule and took a message: `W-GRAIN-ACROSS` (DECISIONS). Four cold authors (three Haiku, one Sonnet) then got a wrong program and
+the text of the message: two tables of round r59, one of them shorter, and the bench. All four repaired it at the first try, and the row is gone. The
+three with a wood of their own had to guess that the function needs the trunk as a param. The message says it now.

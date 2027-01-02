@@ -1,0 +1,10 @@
+s = shape {
+  part base = cube(1)
+  part arm = cube(0.2) |> move((2, 0, 0))
+  joint swing = hinge arm to:(axis(segment((0, 0, 0), (0, 0, 1)))) -> a: angle in 0..3 rest: 0
+  clip out = { animate swing once period: 2 }
+  clip back = {
+    animate swing over 2.4..0 once period: 1
+    animate a over 0..1 once period: 1
+  }
+}

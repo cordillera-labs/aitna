@@ -28,7 +28,7 @@
         {
           "area": 3.75360011,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "carcass_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.535599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "carcass_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -118,7 +118,7 @@
         {
           "area": 0.535599987,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "carcass_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -143,7 +143,7 @@
         {
           "area": 1.06072,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -168,7 +168,7 @@
         {
           "area": 1.06072004,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -193,7 +193,7 @@
         {
           "area": 1.06072004,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "drawer_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -218,7 +218,7 @@
         {
           "area": 0.0114504132,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "pull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -243,7 +243,7 @@
         {
           "area": 0.0114504134,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "pull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -268,7 +268,7 @@
         {
           "area": 0.0114504124,
           "area_fraction": 1.0,
-          "name": "aitna_finish.002",
+          "name": "pull_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

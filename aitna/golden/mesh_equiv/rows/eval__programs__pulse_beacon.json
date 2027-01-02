@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:c57b89500777c222ccb91a50181e770688448ba83aac546e71c4bd1157cc43f5",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "c57b89500777c222ccb91a50181e770688448ba83aac546e71c4bd1157cc43f5",
+  "rel": "aitna/eval/programs/pulse_beacon.aitna"
+}

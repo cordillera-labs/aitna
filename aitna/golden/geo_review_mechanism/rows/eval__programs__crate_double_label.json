@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:e2454f8c173ca5657bdb42efe676f46614afd3fb6718df2c922af8aa26ce2cb6",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "e2454f8c173ca5657bdb42efe676f46614afd3fb6718df2c922af8aa26ce2cb6",
+  "rel": "aitna/eval/programs/crate_double_label.aitna"
+}

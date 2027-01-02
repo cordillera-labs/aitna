@@ -10,23 +10,7 @@
     {
       "code": "I-HIDDEN",
       "parts": [
-        "band__4__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "band__0__stud",
-        "v0"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "I-LOOSE",
-      "parts": [
-        "band__4__stud",
-        "vhalf"
+        "band__1__stud"
       ],
       "suppressed": false
     },
@@ -41,20 +25,28 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "band__4__stud",
-          "vhalf",
-          0.004356384277346936
-        ],
-        [
           "band__0__stud",
           "v0",
-          0.004356326446884636
+          0.005
         ]
       ],
       "parts": [
         "band__0__stud",
-        "band__4__stud",
-        "v0",
+        "v0"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "band__1__stud",
+          "vhalf",
+          0.005
+        ]
+      ],
+      "parts": [
+        "band__1__stud",
         "vhalf"
       ],
       "suppressed": false
@@ -76,7 +68,7 @@
     "vhalf",
     "wall_dot"
   ],
-  "pieces": 9,
+  "pieces": 11,
   "rel": "aitna/eval/programs/sweep_tube_probe.aitna",
   "shape": "sweep_tube_probe",
   "tier": "animation"

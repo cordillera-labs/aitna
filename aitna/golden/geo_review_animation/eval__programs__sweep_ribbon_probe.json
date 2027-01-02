@@ -9,26 +9,12 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
-      "parts": [
-        "band__0__stud"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "band__2__stud"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "band__1__stud",
           "mid",
-          0.029999971608622042
+          0.03
         ]
       ],
       "parts": [

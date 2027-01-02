@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:8a849a13935461726d19c626094b55fefa13ba7558a20c6bd1ac6caad2dc482b",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "8a849a13935461726d19c626094b55fefa13ba7558a20c6bd1ac6caad2dc482b",
+  "rel": "aitna/eval/programs/warning_roundel.aitna"
+}

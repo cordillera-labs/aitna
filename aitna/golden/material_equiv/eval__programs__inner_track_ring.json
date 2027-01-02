@@ -8,7 +8,7 @@
         {
           "area": 0.160174798,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "pad_accent",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -31,9 +31,9 @@
     "torus_body": {
       "slots": [
         {
-          "area": 20.7925807,
+          "area": 20.792581,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "ring_metal",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 20.7925807
+      "total_area": 20.792581
     }
   },
   "shape": "inner_track_ring"

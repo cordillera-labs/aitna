@@ -87,6 +87,9 @@ fn first_diff(want: &str, got: &str) -> String {
     )
 }
 
+/// The shapes whose records differ, each with its entry. One that agrees again fails the test.
+const KNOWN: &[(&str, &str)] = &[];
+
 #[test]
 fn instance_records_match_the_reference() {
     let Some(refs) = reference() else {
@@ -100,11 +103,11 @@ fn instance_records_match_the_reference() {
     let (mut pass, mut skip, mut ref_fail, mut records) = (0usize, 0usize, 0usize, 0usize);
     let mut fails: Vec<String> = Vec::new();
     let mut skip_reasons: BTreeMap<String, usize> = BTreeMap::new();
-    // The two cases the port has to answer, named so a silent SKIP cannot hide
-    // them: AF-14's acceptance asset, and a NESTED distribution (`map` over
-    // `place (ring …)`, whose inner copies extend the outer copy's path).
-    let mut graded_solar = false;
-    let mut graded_nested = false;
+    // The case of AF-14 that the port has to answer, named so a silent SKIP cannot hide it: a
+    // NESTED distribution (`map` over `place (ring …)`), whose inner copies extend the path of
+    // the outer copy. `solar_concentrator` was the first program with it, and the daily run has it.
+    let mut nested_records = 0;
+    let mut seen = std::collections::BTreeSet::new();
 
     for (rel, shapes) in &refs {
         let abs = root.join(rel);
@@ -154,16 +157,16 @@ fn instance_records_match_the_reference() {
             if got_wire == want_wire {
                 pass += 1;
                 records += asset.instance_records.len();
-                if rel.ends_with("solar_concentrator.aitna") && shape == "solar_concentrator" {
-                    graded_solar = !asset.instance_records.is_empty();
+                if shape == "rings_of_copies_probe" {
+                    nested_records = asset.instance_records.len();
+                    assert!(asset
+                        .instance_records
+                        .iter()
+                        .any(|r| r.parent_path.as_deref().is_some_and(|p| p.contains("::"))));
                 }
-                if asset
-                    .instance_records
-                    .iter()
-                    .any(|r| r.parent_path.as_deref().is_some_and(|p| p.contains("::")))
-                {
-                    graded_nested = true;
-                }
+            } else if let Some(k) = KNOWN.iter().find(|(file, _)| file == rel) {
+                eprintln!("known difference, {}: {rel}::{shape}", k.1);
+                seen.insert(k.0);
             } else {
                 fails.push(format!("{rel}::{shape}: {}", first_diff(want_wire, &got_wire)));
             }
@@ -178,6 +181,9 @@ fn instance_records_match_the_reference() {
     for (reason, n) in &skip_reasons {
         eprintln!("  SKIP ×{n}: {reason}");
     }
+    for (file, entry) in KNOWN {
+        assert!(seen.contains(file), "{file} agrees now: close {entry} and take it out of KNOWN");
+    }
     if !fails.is_empty() {
         let shown: Vec<&String> = fails.iter().take(8).collect();
         panic!(
@@ -190,16 +196,8 @@ fn instance_records_match_the_reference() {
                 .join("\n")
         );
     }
-    assert!(
-        graded_solar,
-        "the solar concentrator must be in the graded set — it is AF-14's \
-         acceptance case (36 mirrors under `map` + `place (ring …)`)"
-    );
-    assert!(
-        graded_nested,
-        "a NESTED distribution must be in the graded set — the inner copy's path \
-         has to extend the outer copy's"
-    );
+    // two rings, with 3 and 4 copies
+    assert_eq!(nested_records, 2 + 3 + 4, "`rings_of_copies_probe` must be in the graded set");
     assert!(pass > 300, "expected the whole corpus graded, got {pass}");
 }
 
@@ -250,4 +248,75 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
     // …and the overlay is the ONLY difference: drop it and the bytes are equal.
     rich.instance_records.clear();
     assert_eq!(plain.to_wire(), rich.to_wire());
+}
+
+/// AF-485: `test_ir.py::test_instance_records_of_a_name` has the same program and the same list.
+#[test]
+fn each_copy_of_a_named_instance_has_its_call() {
+    let src = "u = shape {\n\
+  param w: length = 0.1\n\
+  part a = cube(w)\n\
+}\n\
+rec = shape {\n\
+  let one = u(w: 0.2)\n\
+  let line = linear(count: 2, offset: (0, 1, 0)) of { u(w: 0.3) }\n\
+  part row = linear(count: 2, offset: (1, 0, 0)) of { one }\n\
+  part first = line\n\
+  part second = line |> move((9, 0, 0))\n\
+  part grid_of = linear(count: 2, offset: (3, 0, 0)) of { line }\n\
+}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let aitna_core::ast::StmtKind::Shape { body, .. } = &prog[1].kind else { panic!("a shape") };
+    let a = aitna_core::compile::compile_static_recorded(
+        "rec", body, src, None, &Default::default(), &prog, None, &Default::default(),
+    )
+    .expect("compile");
+    let row = |r: &aitna_core::ir::InstanceRecord| match &r.callee {
+        Some(c) => format!("{} {c} {}", r.path, r.call_args[0].value.unwrap()),
+        None => r.path.clone(),
+    };
+    let got: Vec<String> = a.instance_records.iter().map(row).collect();
+    let want = [
+        "row::0 u 0.2", "row::1 u 0.2", "first::0 u 0.3", "first::1 u 0.3",
+        "second::0 u 0.3", "second::1 u 0.3", "grid_of::0", "grid_of::0__0 u 0.3",
+        "grid_of::0__1 u 0.3", "grid_of::1", "grid_of::1__0 u 0.3", "grid_of::1__1 u 0.3",
+    ];
+    assert_eq!(got, want);
+}
+
+/// `mirror(axis: y) of { … }` with no binder has no record of its own, so the copy round it keeps
+/// the pose of its own layout.
+#[test]
+fn a_mirror_inside_a_ring_keeps_the_pose_of_the_ring() {
+    let src = "peg = shape {\n  part p = cube(0.1) |> move((1, 0.2, 0))\n}\nx = shape {\n  \
+               part a = place(ring(count: 4, radius: 0)) of { mirror(axis: y) of { peg() } }\n}\n";
+    let prog = aitna_core::parse(src).unwrap();
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            aitna_core::ast::StmtKind::Shape { name, body } if name == "x" => Some(body.as_slice()),
+            _ => None,
+        })
+        .unwrap();
+    let asset = aitna_core::compile::compile_static_recorded(
+        "x",
+        body,
+        src,
+        None,
+        &aitna_core::compile::Params::new(),
+        &prog,
+        None,
+        &aitna_core::modules::Resolver::default(),
+    )
+    .unwrap();
+    let right: Vec<[f64; 2]> = asset
+        .instance_records
+        .iter()
+        .filter(|r| r.parent_path.as_deref() == Some("a"))
+        .map(|r| {
+            let v = r.placement_right.as_ref().unwrap();
+            [v[0].round(), v[1].round()]
+        })
+        .collect();
+    assert_eq!(right, [[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]]);
 }

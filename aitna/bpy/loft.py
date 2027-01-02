@@ -19,6 +19,7 @@ import math
 from dataclasses import replace
 
 from .. import fmath
+from .. import pathmath as _pathmath
 from . import geo as G
 from . import curve as _curve
 from . import shade as _shade
@@ -95,21 +96,12 @@ def topology(a, b):
 
 class _Measure:
     """The arc-length read of one section: the joint fractions, and the piece
-    parameter at a fraction. When the exact read is refused (a curved piece under
-    a non-uniform scale, §3.7.1) it measures the canonical samples instead."""
+    parameter at a fraction."""
 
     def __init__(self, got):
-        self.pieces, self.mat = got
-        self.exact = _curve.exact_read(got)
-        if self.exact is not None:
-            self.lens = _curve.piece_lengths(*self.exact)
-        else:
-            self.runs = []
-            for pc in self.pieces:
-                s = [self.mat.xform_point(p) for p in
-                     _curve.sample_piece(pc, _curve.canonical_steps(pc))]
-                self.runs.append([math.dist(p, q) for p, q in zip(s, s[1:])])
-            self.lens = [sum(r) for r in self.runs]
+        self.pieces = got[0]          # `split` cuts these, with the parameters of `read`
+        self.read, _, self.k = _curve.exact_read(got) or ([], None, 1.0)
+        self.lens = _curve.piece_lengths(self.read, self.k)
         self.total = sum(self.lens)
         n = len(self.lens)
         self.start, acc = [], 0.0
@@ -126,17 +118,7 @@ class _Measure:
         if d <= 0.0:
             return 0.0
         s = max(0.0, min(d, frac * self.total - self.start[j]))
-        if self.exact is not None:
-            k = self.exact[2]
-            if k is None or k == 0.0:
-                return _curve.piece_invert(self.pieces[j], s, d)
-            return _curve.piece_invert(self.pieces[j], s / k, d / k)
-        run, acc = self.runs[j], 0.0
-        for i, e in enumerate(run):
-            if acc + e >= s:
-                return (i + ((s - acc) / e if e > 0.0 else 0.0)) / len(run)
-            acc += e
-        return 1.0
+        return _curve.piece_invert(self.read[j], s / self.k, d / self.k)
 
 
 def _spans(a, b):
@@ -288,6 +270,98 @@ class Walk:
 
 
 # --------------------------------------------------------------------------- #
+#  The sides of a wall                                                        #
+# --------------------------------------------------------------------------- #
+_SAME_WAY = 1.0 - 1e-9         # the cosine between two pieces that run on with no corner
+
+
+def _sides(row, steps):
+    """The breaks between the sides of the closed outline `row`, as indices of its samples. A side
+    is a straight part, or a run of curved pieces that go on with no corner."""
+    at, ends, long = 0, [], []
+    for pc, n in zip(row, steps):
+        at += n
+        if _curve.piece_length(pc) > JOINT_EPS:
+            long.append(pc)
+            ends.append(at)
+    out = []
+    for i, pc in enumerate(long):
+        last = i == len(long) - 1
+        nxt = long[0 if last else i + 1]
+        a = _shade.unit(_curve.piece_deriv(pc, 1.0))
+        b = _shade.unit(_curve.piece_deriv(nxt, 0.0))
+        on = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > _SAME_WAY
+        if not (on and isinstance(pc, G.Line) == isinstance(nxt, G.Line)):
+            out.append(0 if last else ends[i])
+    return sorted(out)
+
+
+def side_toward(row, steps, way):
+    """The side of the closed outline `row` that the ray from its middle along `way` meets, as
+    `(u0, u1, k0, k1)`: a range of the arc length and the samples at its two ends. A sentence says
+    why there is none. The middle is the
+    centroid of the area, and the ray lies in the plane of the outline. `u1` can be over 1, past the
+    start of the outline."""
+    pts = _curve.sample_pieces(row, steps)
+    n = len(pts) - 1
+    o = pts[0]
+    sub = lambda p, q: (p[0] - q[0], p[1] - q[1], p[2] - q[2])                     # noqa: E731
+    dot = lambda p, q: p[0] * q[0] + p[1] * q[1] + p[2] * q[2]                     # noqa: E731
+    cross = lambda p, q: (p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2],    # noqa: E731
+                          p[0] * q[1] - p[1] * q[0])
+    nx = ny = nz = 0.0
+    for k in range(n):
+        c = cross(sub(pts[k], o), sub(pts[k + 1], o))
+        nx, ny, nz = nx + c[0], ny + c[1], nz + c[2]
+    N = _shade.unit((nx, ny, nz))
+    area, mid = 0.0, (0.0, 0.0, 0.0)
+    for k in range(n):
+        p, q = sub(pts[k], o), sub(pts[k + 1], o)
+        w = dot(cross(p, q), N)
+        area += w
+        mid = (mid[0] + w * (p[0] + q[0]), mid[1] + w * (p[1] + q[1]), mid[2] + w * (p[2] + q[2]))
+    mid = (o[0] + mid[0] / (3.0 * area), o[1] + mid[1] / (3.0 * area), o[2] + mid[2] / (3.0 * area))
+    way = _shade.unit(way)
+    up = dot(way, N)
+    way = (way[0] - up * N[0], way[1] - up * N[1], way[2] - up * N[2])
+    if dot(way, way) < 1e-12:
+        return ("`direction:` runs along this body, and its sides stand round it. Give a direction "
+                "that points out to one side; `cap(at: end) on` the body is its end")
+    way = _shade.unit(way)
+    left = cross(N, way)
+    lens = [math.dist(pts[k], pts[k + 1]) for k in range(n)]
+    total = sum(lens)
+    best, hit, acc = None, 0.0, 0.0
+    for k in range(n):
+        p, q = sub(pts[k], mid), sub(pts[k + 1], mid)
+        a, b = dot(p, left), dot(q, left)
+        if a <= 0.0 < b:                               # the outline runs round N, so this is a way out
+            f = a / (a - b)
+            far = dot(p, way) + (dot(q, way) - dot(p, way)) * f
+            if far > 0.0 and (best is None or far < best):
+                best, hit = far, (acc + lens[k] * f) / total
+        acc += lens[k]
+    if best is None:
+        return ("the middle of this section lies outside its outline, and no side lies along "
+                "`direction:`. Use a place on all of the sides, `tubular on s @ (u, v)`")
+    breaks = _sides(row, steps)
+    if not breaks:
+        return ("this body has no corner round it, so it has ONE side all round. Leave out "
+                "`direction:`")
+    at, acc = [0.0], 0.0
+    for d in lens:
+        acc += d
+        at.append(acc / total)
+    us = [at[k] for k in breaks]
+    if any(abs(hit - u) < 1e-6 or abs(hit - u) > 1.0 - 1e-6 for u in us):
+        return "`direction:` points at the corner between two sides. Turn it to one of them"
+    j = sum(1 for u in us if u < hit)
+    k0, u0 = (breaks[j - 1], us[j - 1]) if j else (breaks[-1] - n, us[-1] - 1.0)
+    k1, u1 = (breaks[j], us[j]) if j < len(us) else (breaks[0] + n, us[0] + 1.0)
+    return u0, u1, k0, k1
+
+
+# --------------------------------------------------------------------------- #
 #  The outline of one section                                                 #
 # --------------------------------------------------------------------------- #
 
@@ -295,8 +369,8 @@ def rim_pieces(p):
     """The EXACT rim of a planar Prim — the pieces
     `Evaluator._prim_rim` samples, in the prim's LOCAL frame. `None` where `Evaluator._prim_rim` is `None`.
 
-    Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
-    closes through the centre."""
+    Same rim convention: a disc starts at angle 0, an ngon at the left end of its
+    bottom edge, a sector at `a0`, and it closes through the centre."""
     k, q = p.kind, p.params
     if k == "disc":
         return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
@@ -308,9 +382,8 @@ def rim_pieces(p):
         # a regular polygon is EXACTLY its own edges — the vertices sit on the
         # circumcircle, so the rim is a line piece per side, not an arc.
         r, seg = q["r"], max(3, int(q["sides"]))
-        return lines([(r * fmath.cos(2 * math.pi * i / seg),
-                              r * fmath.sin(2 * math.pi * i / seg), 0.0)
-                             for i in range(seg + 1)])
+        ring = [(x, y, 0.0) for x, y in _pathmath.polygon_corners(seg, r)]
+        return lines(ring + ring[:1])
     if k == "sector":
         r, a0, a1 = q["r"], q["a0"], q["a1"]
         o = (0.0, 0.0, 0.0)
@@ -324,6 +397,11 @@ NO_OUTLINE = ("has no exact outline — a loft through three or more sections ta
               "or a `disc`, `quad`, `ngon`, `polygon` or `sector`, moved, turned, scaled or "
               "with rounded corners. A boolean of regions is not supported")
 
+# why `∂` of a flat region is refused
+NO_RIM = ("E-CAP: `∂` of this region has no exact outline. It takes a `disc`, `quad`, `ngon`, "
+          "`polygon`, `sector` or `fill` of a closed Path, moved, turned, scaled or with rounded corners")
+TWO_RIMS = "E-CAP: `∂` of a region with a hole has two outlines and not one"
+
 # why `round(r)` of a flat region is refused: it has no exact outline
 OVERLAP = ("E-CAP: `round` does not fit this region: two corners need more than the whole "
            "length of the edge between them. Use a smaller radius (§3.4)")
@@ -335,8 +413,6 @@ BOOLEAN = ("E-CAP: `round` of this boolean of regions has no exact outline. Only
            "boolean (§3.4)")
 NO_ROUND = ("E-CAP: `round` of this region has no exact outline. It takes a `quad`, `ngon`, "
             "`polygon` or `fill` of a closed Path, moved, turned or scaled (§3.4)")
-ROUND_MARK = ("E-CAP: a distributed charted mark takes a plain `disc` or `quad`. A rounded "
-              "region is a planned extension (§3.9)")
 
 
 def _corners(pieces, r, whole=False):
@@ -379,7 +455,7 @@ def _corners(pieces, r, whole=False):
                           _shade.sub(pc.b, _shade.muls(e, ahead[j]))))
     if whole or cuts[0] is None:
         return out
-    return [_sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_sub_piece(out[0], 0.0, 0.5)]
+    return [_curve.sub_piece(out[0], 0.5, 1.0)] + out[1:] + [_curve.sub_piece(out[0], 0.0, 0.5)]
 
 
 def section(geo):
@@ -416,12 +492,22 @@ def is_region(geo):
     if isinstance(geo, G.Op):
         return is_region(geo.a) and (geo.op == "diff" or is_region(geo.b))
     if isinstance(geo, (G.Group, G.Weld)):
-        return bool(geo.items) and all(is_region(g) for g in geo.items)
+        # ∅ adds nothing to a union, so it does not change the sort of the rest
+        return any(is_region(g) for g in geo.items) \
+            and all(is_region(g) or is_empty(g) for g in geo.items)
     if isinstance(geo, G.Hull):
         from . import hull
         pts = hull.flat_points(geo)
         return pts is not None and hull.span(pts)[0] == 2
     return isinstance(geo, G.Fill) or isinstance(geo, G.Offset) and is_region(geo.child)
+
+
+def is_empty(geo):
+    """Is `geo` ∅, the shape with no point: a bundle or a `weld` of no copy, also moved or
+    inside another bundle?"""
+    if isinstance(geo, G.Weld) or isinstance(geo, G.Group) and geo.rig is None:
+        return all(is_empty(g) for g in geo.items)
+    return isinstance(geo, G.Xf) and is_empty(geo.child)
 
 
 def is_rounded(geo):
@@ -436,7 +522,7 @@ def _sharp(geo):
     got = section(geo.child)
     if isinstance(got, str):
         raise ValueError(NO_ROUND)
-    return [pc for pc in _baked(*got) if _curve.piece_length(pc) > JOINT_EPS]
+    return [pc for pc in _curve.transform_pieces(*got) if _curve.piece_length(pc) > JOINT_EPS]
 
 
 def round_region(geo, r):
@@ -483,19 +569,74 @@ def _round_parts(geo, r, wrap):
     return out, [(_ring(wrap(geo)), _ring(out))], []
 
 
+def outlines(geo):
+    """`(outer, holes)`: the exact outline of a flat region, and the outline of each of its holes,
+    each a list of pieces. A sentence says why there is none."""
+    try:
+        outer, holes = _contours(geo, lambda g: g)
+    except ValueError as exc:
+        return str(exc)
+    if len(outer) != 1:
+        return "is not one outline with holes in it"
+    if holes:
+        # `_apart` reads a ring before and after a `round`, and here the two are one
+        twice = []
+        for c in outer + holes:
+            r = _pieces_ring(c)
+            if r is None:
+                return "has a hole beside a curve that is no arc"
+            twice.append((r, r))
+        if not _apart(twice[0], twice[1:]):
+            return "has a hole that touches its outline or another hole"
+    return outer[0], holes
+
+
+def _contours(geo, wrap):
+    """The outer outlines and the holes of a region, as `_round_parts` walks it."""
+    if isinstance(geo, G.Xf):
+        return _contours(geo.child, lambda g: wrap(replace(geo, child=g)))
+    if isinstance(geo, G.Op) and geo.op == "diff":
+        outer, holes = _contours(geo.a, wrap)
+        more, inner = _contours(geo.b, wrap)
+        if inner:
+            raise ValueError("is not one outline with holes in it")
+        return outer, holes + more
+    union = isinstance(geo, G.Op) and geo.op == "union"
+    if union or isinstance(geo, G.Group) or isinstance(geo, G.Weld) and geo.fillet == 0:
+        got = [_contours(g, wrap) for g in ((geo.a, geo.b) if union else geo.items)]
+        if len(got) != 1 and any(g[1] for g in got):
+            raise ValueError("is not one outline with holes in it")
+        return [c for g in got for c in g[0]], [c for g in got for c in g[1]]
+    if isinstance(geo, G.Prim) and geo.kind == "annulus":
+        ro = geo.params.get("outer", 0.5)
+        outer, _ = _contours(G.Prim("disc", {"r": ro}), wrap)
+        inner, _ = _contours(G.Prim("disc", {"r": geo.params.get("inner", ro * 0.5)}), wrap)
+        return outer, inner
+    got = rounded(wrap(geo)) or section(wrap(geo))
+    if isinstance(got, str):
+        raise ValueError("has no exact outline")
+    return [[pc for pc in _curve.transform_pieces(*got) if _curve.piece_length(pc) > JOINT_EPS]], []
+
+
 def _ring(geo):
     """`(points, how far the outline can be from them)` of a region of lines and arcs."""
     got = section(geo)
-    if isinstance(got, str):
+    out = None if isinstance(got, str) else _pieces_ring(_curve.transform_pieces(*got))
+    if out is None:
         raise ValueError(BOOLEAN)
-    pieces, off = _baked(*got), 0.0
+    return out
+
+
+def _pieces_ring(pieces):
+    """`_ring` of an outline, or None where a piece is no line and no arc."""
+    off = 0.0
     for pc in pieces:
         if isinstance(pc, G.Arc):
             half = 0.5 * abs(pc.a1 - pc.a0) / _curve.canonical_steps(pc)
             off = max(off, pc.radius * (1.0 - fmath.cos(half))
                       * (_shade.length(pc.u) + _shade.length(pc.v)))
         elif not isinstance(pc, G.Line):
-            raise ValueError(BOOLEAN)
+            return None
     return _curve.sample_pieces(pieces), off
 
 
@@ -606,54 +747,6 @@ NO_SURFACE_MSG = ("E-CAP: every `loft` profile collapses to a point, so there is
                   "surface between them")
 
 
-def _sub_piece(pc, t0, t1):
-    """The part of one piece from `t0` to `t1`, as a piece with its own [0, 1]."""
-    if t0 == 0.0 and t1 == 1.0:
-        return pc
-    p, q = _curve.piece_point(pc, t0), _curve.piece_point(pc, t1)
-    if isinstance(pc, G.Line):
-        return G.Line(p, q)
-    if isinstance(pc, G.Arc):
-        d = pc.a1 - pc.a0
-        return G.Arc(pc.center, pc.radius, pc.a0 + d * t0,
-                     pc.a1 if t1 == 1.0 else pc.a0 + d * t1, pc.u, pc.v)
-    if isinstance(pc, G.QuadBez):
-        w0, w1, w2 = (1.0 - t0) * (1.0 - t1), (1.0 - t0) * t1 + t0 * (1.0 - t1), t0 * t1
-        return G.QuadBez(p, tuple(w0 * pc.p0[k] + w1 * pc.p1[k] + w2 * pc.p2[k]
-                                  for k in range(3)), q)
-    h = t1 - t0
-    d = _curve.piece_deriv(pc, t0)
-    return G.Cubic(p, tuple(h * d[k] for k in range(3)),
-                   tuple(h * h * (pc.c2[k] + 3.0 * pc.c3[k] * t0) for k in range(3)),
-                   tuple(h * h * h * pc.c3[k] for k in range(3)), q)
-
-
-def _baked(pieces, mat):
-    """The pieces in the frame of the loft. Every kind is closed under an affine map
-    here: an `Arc` that becomes an ellipse keeps its angles, and its `u` and `v` are
-    then neither unit nor perpendicular."""
-    out = _curve.transform_pieces(pieces, mat)
-    if out is not None:
-        return out
-    o, point = mat.xform_point((0.0, 0.0, 0.0)), mat.xform_point
-
-    def dir_(v):
-        return _shade.sub(point(v), o)
-    out = []
-    for pc in pieces:
-        if isinstance(pc, G.Line):
-            out.append(G.Line(point(pc.a), point(pc.b)))
-        elif isinstance(pc, G.Arc):
-            out.append(G.Arc(point(pc.center), pc.radius, pc.a0, pc.a1,
-                             dir_(pc.u), dir_(pc.v)))
-        elif isinstance(pc, G.QuadBez):
-            out.append(G.QuadBez(point(pc.p0), point(pc.p1), point(pc.p2)))
-        else:
-            out.append(G.Cubic(point(pc.c0), dir_(pc.c1), dir_(pc.c2), dir_(pc.c3),
-                               point(pc.end)))
-    return out
-
-
 def _split(secs):
     """The pieces of each section after each one is split at the arc-length fractions
     of the joints of all the others. Equal piece counts are not split."""
@@ -667,11 +760,11 @@ def _split(secs):
         e = min(m.end[j] for m, (j, _) in zip(ms, at))
         for i, (m, (j, t)) in enumerate(zip(ms, at)):
             if m.end[j] - e <= JOINT_EPS:
-                out[i].append(_sub_piece(m.pieces[j], t, 1.0))
+                out[i].append(_curve.sub_piece(m.pieces[j], t, 1.0))
                 at[i] = (j + 1, 0.0)
             else:
                 t1 = max(t, m.param(j, e))
-                out[i].append(_sub_piece(m.pieces[j], t, t1))
+                out[i].append(_curve.sub_piece(m.pieces[j], t, t1))
                 at[i] = (j, t1)
     return out
 
@@ -742,8 +835,8 @@ def _starts(pieces):
         ring = [G.Arc(a.center, a.radius, z.a0, a.a1, a.u, a.v)] + pieces[1:-1]
         for j in range(1, len(ring)):
             if isinstance(ring[j], G.Arc):
-                yield ([_sub_piece(ring[j], 0.5, 1.0)] + ring[j + 1:] + ring[:j]
-                       + [_sub_piece(ring[j], 0.0, 0.5)])
+                yield ([_curve.sub_piece(ring[j], 0.5, 1.0)] + ring[j + 1:] + ring[:j]
+                       + [_curve.sub_piece(ring[j], 0.0, 0.5)])
         return
     for j in range(len(pieces)):
         yield pieces[j:] + pieces[:j]
@@ -752,7 +845,7 @@ def _starts(pieces):
 def _misfit(p, q, limit):
     """∫ |P − Q|² over the arc-length fraction of `p`: the mean squared length of the
     straight lines that join two matched sections. Stops when it passes `limit`."""
-    a, b = (_baked(x, s[1]) for x, s in zip(_split([p, q]), (p, q)))
+    a, b = (_curve.transform_pieces(x, s[1]) for x, s in zip(_split([p, q]), (p, q)))
     lens = [_curve.piece_length(x) for x in a]
     total = sum(lens)
     acc = 0.0
@@ -775,10 +868,10 @@ def _phase(p, q):
     `p` best. For a circle `c + r(cos θ·u + sin θ·v)` the misfit is a constant less
     `2r(A cos δ + B sin δ)`, where `A` and `B` are the first Fourier coefficients of `p`
     along `u` and `v`. So the best start is `δ = atan2(B, A)`, with no search."""
-    pieces = _baked(*p)
+    pieces = _curve.transform_pieces(*p)
     lens = [_curve.piece_length(x) for x in pieces]
     total = sum(lens)
-    arc = _baked(*q)[0]
+    arc = _curve.transform_pieces(*q)[0]
     cu = su = cv = sv = 0.0                          # ∫ P·u cos θ, P·u sin θ, …
     size, at = 0.0, 0.0
     for x, d in zip(pieces, lens):
@@ -849,7 +942,7 @@ def matched(secs):
     for i, s in enumerate(secs):
         if isinstance(s, str):
             raise ValueError(f"E-CAP: the {ordinal(i)} `loft` profile {s}")
-    curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
+    curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(secs), secs)]
     rows = section_samples(curves)
     kinds = [kind(r) for r in rows]
     if all(k == "point" for k in kinds):
@@ -863,7 +956,7 @@ def matched(secs):
         # a start on a whole circle is no intent of the author, so circles always line up
         round_ = _line_up(secs, kinds, False)
         if any(a is not b for a, b in zip(round_, secs)):
-            curves = [_baked(p, s[1]) for p, s in zip(_split(round_), round_)]
+            curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(round_), round_)]
             rows = section_samples(curves)
         joints, at = [], 0
         for m in _span_steps(curves, _curve.canonical_steps):
@@ -872,7 +965,7 @@ def matched(secs):
         if any("point" not in kinds[i:i + 2] and _turned(rows[i], rows[i + 1], joints)
                for i in range(len(rows) - 1)):
             secs = _line_up(secs, kinds, True)
-            curves = [_baked(p, s[1]) for p, s in zip(_split(secs), secs)]
+            curves = [_curve.transform_pieces(p, s[1]) for p, s in zip(_split(secs), secs)]
     return curves
 
 

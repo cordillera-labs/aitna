@@ -1,0 +1,41 @@
+import std "materials" as mat
+
+cupboard_door = shape {
+  let door_width: Distance = 0.5
+  let door_height: Distance = 0.9
+  let door_depth: Distance = 0.02
+  let stile_width: Distance = 0.06
+  let rail_height: Distance = 0.08
+  let panel_depth: Distance = 0.008
+  let knob_radius: Distance = 0.015
+
+  let opening_height: Distance = (door_height - 3 * rail_height) / 2
+  let panel_offset: Distance = (door_depth - panel_depth) / 2
+  let inner_right: Distance = door_width - stile_width
+  let lower_opening_top: Distance = rail_height + opening_height
+  let middle_rail_top: Distance = lower_opening_top + rail_height
+  let upper_opening_top: Distance = middle_rail_top + opening_height
+
+  let cherry_upright: Material = mat.cherry(mat.along_z)
+
+  part stile_left  = box((0, 0, 0), (stile_width, door_depth, door_height))
+  part stile_right = box((inner_right, 0, 0), (door_width, door_depth, door_height))
+
+  part rail_bottom = box((stile_width, 0, 0), (inner_right, door_depth, rail_height))
+  part rail_middle = box((stile_width, 0, lower_opening_top), (inner_right, door_depth, middle_rail_top))
+  part rail_top    = box((stile_width, 0, upper_opening_top), (inner_right, door_depth, door_height))
+
+  part panel_lower = box((stile_width, panel_offset, rail_height), (inner_right, panel_offset + panel_depth, lower_opening_top))
+  part panel_upper = box((stile_width, panel_offset, middle_rail_top), (inner_right, panel_offset + panel_depth, upper_opening_top))
+
+  part knob = sphere(knob_radius) |> move((door_width - stile_width / 2, 0, door_height / 2))
+
+  finish stile_left with: cherry_upright
+  finish stile_right with: cherry_upright
+  finish rail_bottom with: mat.cherry
+  finish rail_middle with: mat.cherry
+  finish rail_top with: mat.cherry
+  finish panel_lower with: mat.cherry
+  finish panel_upper with: mat.cherry
+  finish knob with: mat.steel
+}

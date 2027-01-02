@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:aaedea0daf50b34b03d08eb479e8cfbd7d4335ea57fd502c6c3bd3837d52e679",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "aaedea0daf50b34b03d08eb479e8cfbd7d4335ea57fd502c6c3bd3837d52e679",
+  "rel": "aitna/eval/programs/soft_offset_probe.aitna"
+}

@@ -1,0 +1,39 @@
+# Barge hull: 6 m along X (bow toward +X), flat floor on the ground, open at the top.
+
+# Rust: large patches, with a finer noise for the change of colour inside them.
+let eaten: Texture = smoothstep(pattern(noise, pitch: 0.35), 0.52, 0.55)
+let tone: Texture = mix((0.24, 0.07, 0.02), (0.07, 0.025, 0.012), mask: pattern(noise, pitch: 0.06))
+let rusty_steel: Material = material(
+  base_colour: mix((0.22, 0.23, 0.24), tone, mask: eaten),
+  metallic: 1 - eaten,
+  roughness: 0.45 + 0.4 * eaten,
+  density: 7850)
+
+# One cross section, drawn flat: local x is minus the height, local y is the beam.
+# `station` is the place along the boat, `keel` the height of the floor, `chine` the size of the bilge.
+fn hull_section(station: Scalar, half_beam: Scalar, keel: Scalar, chine: Scalar): Surface = polygon([
+  (-1.2, -half_beam),
+  (-keel - chine, -half_beam),
+  (-keel, chine - half_beam),
+  (-keel, half_beam - chine),
+  (-keel - chine, half_beam),
+  (-1.2, half_beam)]) |> move((0, 0, station))
+
+barge_hull = shape {
+  let plate: distance = 0.025
+  let rail_height: distance = 1.0
+
+  # Stern, middle and bow in one loft, so the hull is one body with no inner walls.
+  # `roty` lays the loft along X and stands its sections upright.
+  let body: Solid = loft([
+    hull_section(-3.0, 0.65, 0.55, 0.12),
+    hull_section(-2.2, 1.0, 0.0, 0.18),
+    hull_section(1.8, 1.0, 0.0, 0.18),
+    hull_section(2.5, 0.75, 0.2, 0.14),
+    hull_section(3.0, 0.3, 0.65, 0.08)], ruled: true) |> roty(0.25◌)
+
+  # Hollow it to the plate thickness, then cut off the top to open it.
+  part plating = (body |> shell(plate)) ∩ halfspace(normal: (0, 0, -1), at: (0, 0, rail_height))
+
+  finish plating with: rusty_steel
+}

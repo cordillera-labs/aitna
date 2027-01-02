@@ -49,6 +49,7 @@ import tempfile
 
 from aitna.parser_postfreeze import parse as parse_post
 from aitna.checker import Checker
+from grammar_freeze.corpus import tested
 
 REPO = os.getcwd()
 DEFAULT_BIN = os.path.join("rust", "target", "debug", "aitna")
@@ -84,7 +85,7 @@ def reference_surface(relpath: str, root: str):
         c.run(nodes)
     except Exception as ex:  # noqa: BLE001 — any front-end/checker fault is a load fail
         return ("LOAD", f"{type(ex).__name__}: {str(ex)[:80]}")
-    exports = {k: str(v) for k, v in c.export_types.items()}
+    exports = {k: str(v) for k, v in c.export_types.items() if not k.endswith('›')}
     sigs = {k: sorted(v) for k, v in c.shape_sigs.items()}
     return {"exports": exports, "sigs": sigs}
 
@@ -148,7 +149,7 @@ def main() -> int:
               "(set AITNA_RUST_BIN or build rust/target/debug/aitna)")
         return 0
 
-    files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
+    files = tested(sorted(glob.glob("aitna/**/*.aitna", recursive=True)))
     tmp = tempfile.mkdtemp(prefix="aitna_import_equiv_")
     try:
         written = materialize(files, tmp)

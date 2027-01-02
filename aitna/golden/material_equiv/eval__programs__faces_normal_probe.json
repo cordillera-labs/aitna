@@ -8,7 +8,7 @@
         {
           "area": 0.60000001,
           "area_fraction": 0.5,
-          "name": "aitna_finish",
+          "name": "base_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.240000006,
           "area_fraction": 0.200000001,
-          "name": "aitna_finish.001",
+          "name": "side_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.360000005,
           "area_fraction": 0.299999999,
-          "name": "aitna_finish.002",
+          "name": "top_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.313800598,
           "area_fraction": 1.0,
-          "name": "aitna_finish",
+          "name": "base_mat",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

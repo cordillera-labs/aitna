@@ -1,0 +1,49 @@
+{
+  "advisories": [
+    {
+      "code": "I-GAP",
+      "parts": [
+        "body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-GAP",
+      "parts": [
+        "side__post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "plate"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "back__panel",
+    "back__tip",
+    "body",
+    "light__foot",
+    "light__shade",
+    "plate",
+    "side__arms__0__panel",
+    "side__arms__0__tip",
+    "side__arms__1__panel",
+    "side__arms__1__tip",
+    "side__post",
+    "wings__0__panel",
+    "wings__0__tip",
+    "wings__1__panel",
+    "wings__1__tip"
+  ],
+  "pieces": 9,
+  "rel": "aitna/eval/programs/mark_on_copies_probe.aitna",
+  "shape": "mark_on_copies_probe",
+  "tier": "standard"
+}

@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.018034457296869,
+      "depth": 0.0182514,
       "parts": [
         "head__yoke",
         "mast__pole"

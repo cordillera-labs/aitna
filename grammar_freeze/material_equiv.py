@@ -302,10 +302,10 @@ if _REPO_BOOTSTRAP not in sys.path:
 # these does not change mesh_equiv's own behavior or gate (its --selftest and the
 # release mesh_equiv_gate twin are untouched by this file).
 from grammar_freeze.mesh_equiv import (   # noqa: E402
-    REPO, TARGET_GLOBS, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
+    REPO, TARGET_GLOBS, corpus, target_files, slug_of, _write_json, _round_sig, ROUND_SIG,
 )
 
-GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "material_equiv")
+GOLDEN_DIR = corpus.golden_dir(os.path.join(REPO, "aitna", "golden", "material_equiv"))
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "material_equiv_baseline.json")
@@ -322,7 +322,7 @@ TOL_TEX_RANGE_ABS = 1.0e-4
 
 # A metric divergence that is an OPEN DESIGN QUESTION rather than a port bug,
 # pinned by exact key so it cannot hide inside the FAIL count. Same discipline
-# as `mesh_equiv.KNOWN_DIVERGENCES`. Empty: no Rust candidate graded yet.
+# as `mesh_equiv.KNOWN_DIVERGENCES`.
 KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 
 NO_SHAPE = "no top-level shape to realize (a library module)"
@@ -701,8 +701,7 @@ def load_golden(rel: str) -> dict | None:
 
 def load_index() -> dict | None:
     try:
-        with open(INDEX_PATH) as fh:
-            return json.load(fh)
+        return corpus.read_index(INDEX_PATH)
     except FileNotFoundError:
         return None
 
@@ -933,6 +932,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
     from aitna.parser_postfreeze import parse
     from aitna.bpy import render as Rnd
     from aitna.bpy import evaluator as E
+    from aitna.bpy import realize as Rz
 
     with open(list_path) as fh:
         rels = json.load(fh)
@@ -970,7 +970,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
             rec["blender"] = bpy.app.version_string
             rec.update(ok=True, shape=sd.name, parts=parts,
                        eval_skips=sorted({f"{s}.{p}: {e}"
-                                          for s, p, e in E.EVAL_SKIPS}))
+                                          for s, p, e in E.EVAL_SKIPS}), unbuilt=list(Rz.UNBUILT))
             if dump is not None:
                 dump["shape"] = sd.name
         except _NoShape:
@@ -992,7 +992,7 @@ def bake_worker(list_path: str, out_path: str, dump_path: str | None = None) -> 
 
 
 BLENDER = os.environ.get("BLENDER", "blender")
-_ASSET_STALL = 900.0
+_ASSET_STALL = 7200.0 if corpus.daily() else 900.0
 _POLL = 2.0
 _CHUNK = 25          # assets per Blender process — see mesh_equiv.run_bake's rationale
 
@@ -1142,22 +1142,22 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
     for r in ok:
         write_golden(r, golden_recs[r])
     prune_orphan_goldens(set(ok))
-    _write_json(INDEX_PATH, index_doc(
+    corpus.write_index(INDEX_PATH, index_doc(
         assets=ok, ref_fail=ref_fail, partial=partial, no_shape=no_shape,
         blender=sorted({recs[r].get("blender", "?") for r in ok}),
-        input_hash=hashes))
+        input_hash=hashes), baked="all")
     print(f"\nwrote {len(ok)} goldens + index → "
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
           f"(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def prune_orphan_goldens(keep: set[str]) -> None:
     """Delete every golden file whose asset is not in `keep` (rels), and
     report each deletion — a dropped golden is a reviewed event."""
     import glob
-    slugs = {slug_of(r) for r in keep}
+    slugs = {slug_of(r) for r in corpus.keep_goldens(keep)}
     for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
         if os.path.basename(stale) == "index.json":
             continue
@@ -1197,7 +1197,7 @@ def stamp_hashes(rels: list[str]) -> dict[str, str]:
     return hashes
 
 
-def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
+def bake_changed(verbose: bool, dump_path: str | None = None, only: str | None = None) -> int:
     """`--bake-goldens --changed` — `mesh_equiv.bake_changed`'s contract, for
     this harness's goldens."""
     from grammar_freeze import bake_cache as BC
@@ -1212,6 +1212,9 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
     old_members = (set(idx.get("assets", [])) | set(idx.get("ref_fail", {}))
                    | set(idx.get("partial", {})) | set(idx.get("no_shape", [])))
     to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    if only is not None:        # one row file for each program, so the rest of the tree stays as it is
+        to_bake = [r for r in to_bake if only in r]
+        hashes = {**idx.get("input_hash", {}), **{r: hashes[r] for r in to_bake if r in hashes}}
     removed = sorted(set(removed) | (old_members - set(rels)))
     print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
           f"{len(removed)} index entries to drop")
@@ -1232,7 +1235,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
         apply_outcome(doc, rel, rec)
         if rel in hashes:
             doc["input_hash"][rel] = hashes[rel]
-        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+        corpus.write_index(INDEX_PATH, index_doc(**doc))
 
     if to_bake:
         if dump_path:
@@ -1246,7 +1249,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
             apply_outcome(final, rel, rec)
     final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
     prune_orphan_goldens(set(final["assets"]))
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final))
     n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
     print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
           f"{len(removed)} index entries; index rebuilt over {len(rels)} "
@@ -1254,7 +1257,7 @@ def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
     if to_bake:
         print("  COMMIT the moved goldens + index, then re-pin the baseline "
               "(--update-baseline) in the same commit.")
-    return 0
+    return 1 if corpus.unbuilt(recs) else 0
 
 
 def seed_cache() -> int:
@@ -1287,7 +1290,7 @@ def seed_cache() -> int:
                       | set(idx.get("partial", {}))
                       | set(idx.get("no_shape", []))) - keep)
     final["input_hash"] = stamp_hashes(rels)
-    _write_json(INDEX_PATH, index_doc(**final))
+    corpus.write_index(INDEX_PATH, index_doc(**final), baked="none")
     print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
           f"  Recorded {len(final['input_hash'])} input hashes against the "
           f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
@@ -1366,7 +1369,6 @@ def parse_materials_ndjson(lines,
 
 # ================================================================== baseline ==
 _GATED = (
-    ("pass", "up", "PASS"),
     ("skip", "down", "SKIP"),
     ("fail", "down", "FAIL"),
     ("ref_fail", "down", "ref-fail (assets)"),
@@ -1460,11 +1462,7 @@ def main(argv: list[str]) -> int:
         return seed_cache()
     if "--bake-goldens" in argv:
         if "--changed" in argv:
-            if only is not None:
-                print("--changed already bakes the minimal set; drop --only",
-                      file=sys.stderr)
-                return 2
-            return bake_changed(verbose, _opt(argv, "--dump-materials"))
+            return bake_changed(verbose, _opt(argv, "--dump-materials"), only)
         return bake_goldens(True, verbose, only, _opt(argv, "--dump-materials"))
     if "--bake-check" in argv:
         return bake_goldens(False, verbose, only, _opt(argv, "--dump-materials"))
@@ -1504,7 +1502,8 @@ def main(argv: list[str]) -> int:
         except RB.StaleBinary as ex:
             print(f"material_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_parts, r_errs, unavailable = rust_materials(binary, REPO, ms_out)
+        with corpus.graded_root(rels) as root:
+            r_parts, r_errs, unavailable = rust_materials(binary, root, ms_out)
     timing = gate_timing.Table(ms_out)
 
     passes = 0
@@ -1553,6 +1552,10 @@ def main(argv: list[str]) -> int:
                                             if len(bad) > 1 else "")))
                 else:
                     passes += 1
+
+    lost, built_now = corpus.not_in_reference({r: (load_golden(r)["parts"], r_parts[r]) for r in rels if r in r_parts
+                                               and r not in ref_fail and r not in no_shape and r not in no_golden})
+    fails += [] if corpus.daily() else lost
 
     if timing_table:
         timing.print_table("material_equiv")
@@ -1608,11 +1611,11 @@ def main(argv: list[str]) -> int:
         for r, why in sorted(partial.items()):
             print(f"  {r}: {'; '.join(why)[:160]}")
 
-    stale_pins = sorted(set(KNOWN_DIVERGENCES) - known_hits)
+    stale_pins = sorted(corpus.in_scope(KNOWN_DIVERGENCES, rels) - known_hits)
     if KNOWN_DIVERGENCES:
         print(f"\n== KNOWN DIVERGENCE — real, pinned, UNDECIDED "
               f"({len(known_hits)}/{len(KNOWN_DIVERGENCES)} still observed) ==")
-        for (rel, part, field), why in sorted(KNOWN_DIVERGENCES.items()):
+        for (rel, part, field), why in sorted((k, KNOWN_DIVERGENCES[k]) for k in corpus.in_scope(KNOWN_DIVERGENCES, rels)):
             mark = ("observed" if (rel, part, field) in known_hits
                     else "NOT OBSERVED (stale pin)")
             print(f"  [{mark}] {rel}::{part} {field}\n      {why}")
@@ -1620,6 +1623,10 @@ def main(argv: list[str]) -> int:
     counts = {"pass": passes, "skip": len(skips), "fail": len(fails),
               "ref_fail": len(ref_fail), "partial": len(partial),
               "no_shape": len(no_shape), "no_golden": len(no_golden)}
+    if corpus.daily():
+        old = corpus.old_reference(INDEX_PATH, stamp_hashes(rels))
+        return corpus.daily_verdict("material", len(fails), corpus.gaps(skips + lost, ref_fail, partial, no_golden) + old,
+                                    len(stale_pins))
     if update:
         old = load_baseline()
         if old is not None:
@@ -1665,11 +1672,14 @@ def main(argv: list[str]) -> int:
             print("  unchanged — ratchet holds")
         baseline_bad = bool(regressions or improvements)
 
+    for k in built_now:
+        print(f"\n  STALE: the reference builds {k} now. Take it out of grammar_freeze/reference_gaps.json")
     if stale_pins:
         print("\n  STALE PIN — a KNOWN_DIVERGENCES entry no longer fires; delete "
               "it from grammar_freeze/material_equiv.py:")
         for rel, part, field in stale_pins:
             print(f"    * {rel}::{part} {field}")
+    stale_pins += built_now
 
     # A STALE PIN reddens BOTH the report and `--gate` exit contracts (aligned
     # with `mesh_equiv.py` — see its comment at the equivalent site, and

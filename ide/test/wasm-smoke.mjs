@@ -9,7 +9,8 @@
  *     node ide/test/wasm-smoke.mjs
  */
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,10 +33,17 @@ const ASSETS = [
 ];
 
 // The CLI builds of the assets run beside the checks below: one of them takes half a
-// minute, and the wasm build of it takes as long.
+// minute, and the wasm build of it takes as long. Each asset is alone in a directory: for a
+// FILE the CLI asks the checker first, and the checker refuses `cap_probe` (`cap` on an open
+// surface). A directory is the batch of the parity gates, which compares the realizers only.
 const cliRuns = new Map(ASSETS.map((asset) => [asset, new Promise((done, fail) => {
-  execFile(CLI, ["realize", "--json", join(CORPUS, asset)], { encoding: "utf8", maxBuffer: 1 << 28 },
-    (error, stdout) => (error ? fail(error) : done(stdout)));
+  const dir = mkdtempSync(join(tmpdir(), "aitna-smoke-"));
+  copyFileSync(join(CORPUS, asset), join(dir, asset));
+  execFile(CLI, ["realize", "--json", dir], { encoding: "utf8", maxBuffer: 1 << 28 },
+    (error, stdout) => {
+      rmSync(dir, { recursive: true });
+      if (error) fail(error); else done(stdout);
+    });
 })]));
 
 initSync({ module: readFileSync(join(HERE, "..", "src", "wasm", "aitna_wasm_bg.wasm")) });
@@ -126,9 +134,9 @@ function readGlb(bytes) {
 // glue function's own `length` is the cheapest check that the bundle on disk is
 // the one this source tree describes, so it runs FIRST — every later check in
 // this file is meaningless against a stale binary.
-check("bundle version is 0.3.0", version() === "0.3.0", version());
-check("realize_glb_with_overlays takes 8 arguments (src, path, params, overlays, clips, profile, keys, texture size)",
-  realize_glb_with_overlays.length === 8, `arity ${realize_glb_with_overlays.length}`);
+check("bundle version is 0.4.0", version() === "0.4.0", version());
+check("realize_glb_with_overlays takes 11 arguments (src, path, params, overlays, clips, profile, keys, texture size, geometry detail, texture detail, merge)",
+  realize_glb_with_overlays.length === 11, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"
@@ -169,7 +177,7 @@ check("the compile-loop exports are present",
   };
   const drawn = snapshot("rest", [], true);
   check("three: the first stage draws each pattern, with no raster to wait for",
-    drawn.manifest.aitna_three === 3 && drawn.manifest.textures.length === 0
+    drawn.manifest.aitna_three === 5 && drawn.manifest.textures.length === 0
     && drawn.manifest.review.omits.length === 0
     && Object.values(drawn.manifest.materials).some((m) => m.shader));
   const keys = drawn.manifest.parts.map((p) => p.geometry.key);
@@ -347,17 +355,15 @@ for (const asset of ASSETS) {
   out.free();
 }
 
-// a finish the exporter cannot apply is reported, never dropped silently: the
-// IDE reads `advisories` from this review (core-worker.js).
+// the wall of a ring takes its finish: the IDE reads `advisories` from this review (core-worker.js).
 {
   const src = readFileSync(
     join(ROOT, "aitna", "eval", "programs", "halo_ring.aitna"), "utf8");
   const out = realize_glb(src, "halo_ring.aitna", "");
   const review = JSON.parse(out.review());
   const dropped = (review.advisories || []).filter((a) => a.code === "W-FINISH-DROPPED");
-  check("halo_ring: GLB ships, the `tubular` finish is reported as W-FINISH-DROPPED",
-    out.glb().length > 0 && dropped.length === 1 &&
-      dropped[0].parts[0] === "torus_body" && dropped[0].spans.length === 2,
+  check("halo_ring: GLB ships, and no finish is lost",
+    out.glb().length > 0 && dropped.length === 0,
     JSON.stringify(dropped));
   out.free();
 }

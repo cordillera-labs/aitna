@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:ebaee9504a35fd37318dbef3368c51da0f4b96956503b967616247fdcb2bc268",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ebaee9504a35fd37318dbef3368c51da0f4b96956503b967616247fdcb2bc268",
+  "rel": "aitna/eval/programs/together_a_crate_that_breaks.aitna"
+}

@@ -1,5 +1,5 @@
 {
-  "aitna_ir": 8,
+  "aitna_ir": 9,
   "aitna_ir_minor": 0,
   "anchors": [
     {
@@ -113,7 +113,10 @@
       "cyclic": false,
       "dof": "lean",
       "dof_kind": null,
-      "domain": null,
+      "domain": [
+        0.14999999999999997,
+        0.55
+      ],
       "drivers": [
         "drive"
       ],

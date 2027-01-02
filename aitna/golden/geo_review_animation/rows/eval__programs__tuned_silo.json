@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:7347408b1837428bb74bb59fb33595381063a7d5489ea33c945d5e0e602a2c1d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "7347408b1837428bb74bb59fb33595381063a7d5489ea33c945d5e0e602a2c1d",
+  "rel": "aitna/eval/programs/tuned_silo.aitna"
+}

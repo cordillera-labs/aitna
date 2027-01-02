@@ -15,7 +15,8 @@ until the port passes the same conformance suites.
 - `aitna-wasm` — the `wasm-bindgen` module (`parse` + `joint_worlds` /
   `part_worlds`), the wasm half. Data crosses as JSON strings. Build with
   `cargo build -p aitna-wasm --target wasm32-unknown-unknown --profile wasm-release`
-  (the IDE bundle: `rust/aitna-wasm/build-wasm.sh`).
+  (the IDE bundle: `rust/aitna-wasm/build-wasm.sh`). The feature `editor`, on by default, holds the
+  entry points that only the editor calls. `build-wasm.sh --viewer` builds the bundle of `<aitna-view>` without it.
 
 ## What's here
 
@@ -127,6 +128,6 @@ Plain `cargo test` runs the parser/pose suites; the IR-wire round-trip needs the
 - `spec/GRAMMAR_SPEC.md` is the frozen grammar; `grammar_freeze/grammar_peg.py`
   is its executable token-PEG (what this parser transcribes).
 - `aitna/golden/rigmath_golden.json` is the rig-math contract (reproduce to 1e-9;
-  the JS port in `ide/src/pose.mjs` is a worked example).
+  the JS port in `ide/shared/pose.mjs` is a worked example).
 - `aitna/golden/ir_wire/*.json` pins the `aitna_ir` wire format the port reads
   and writes.

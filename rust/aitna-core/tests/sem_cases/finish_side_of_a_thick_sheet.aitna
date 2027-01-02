@@ -1,0 +1,5 @@
+red = material(base_colour: (1,0,0))
+s = shape {
+  part p = quad(0.1) |> double_sided |> thicken(0.002)
+  finish p.front with: red
+}

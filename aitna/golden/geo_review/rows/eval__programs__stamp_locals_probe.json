@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:8174f1c730f6be322fb1e9592f51f30c62eb954bc0421ffc333d623e6d99a1bf",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "8174f1c730f6be322fb1e9592f51f30c62eb954bc0421ffc333d623e6d99a1bf",
+  "rel": "aitna/eval/programs/stamp_locals_probe.aitna"
+}

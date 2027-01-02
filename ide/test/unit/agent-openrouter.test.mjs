@@ -10,7 +10,7 @@ import {
 } from "../../src/agent/openrouter.js";
 import { makeProvider } from "../../src/agent/providers.js";
 import { estimateCost } from "../../src/agent/loop.js";
-import { isConfigured, keyFor } from "../../src/agent/settings.js";
+import { isConfigured } from "../../src/agent/settings.js";
 
 const fakeStorage = () => {
   const map = new Map();
@@ -180,13 +180,7 @@ test("the OpenRouter provider sends to OpenRouter only, and reads the stated cos
   assert.equal(estimateCost(parsed.usage, provider.price), 0.125);
 });
 
-test("OpenRouter needs a key, and a key stays with its own provider", () => {
-  assert.equal(isConfigured({ connector: "openrouter", model: "m", apiKey: "" }), false);
-  assert.equal(isConfigured({ connector: "openrouter", model: "m", apiKey: "k" }), true);
-  const saved = { connector: "openrouter", apiKey: "sk-or-1", baseUrl: "" };
-  assert.equal(keyFor(saved, "openrouter"), "sk-or-1");
-  assert.equal(keyFor(saved, "openai", ""), "");
-  assert.equal(keyFor(saved, "anthropic"), "");
-  const openai = { connector: "openai", apiKey: "k", baseUrl: "" };
-  assert.equal(keyFor(openai, "openai", "http://localhost:1/v1"), "");
+test("OpenRouter needs a key", () => {
+  assert.equal(isConfigured({ provider: "openrouter", model: "m", apiKey: "" }), false);
+  assert.equal(isConfigured({ provider: "openrouter", model: "m", apiKey: "k" }), true);
 });

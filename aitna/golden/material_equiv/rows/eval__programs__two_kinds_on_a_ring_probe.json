@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:4a4bc8ce5458119ace00842cc554609e26d07cbf618e09c1ccde5aa62a4a3bb0",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4a4bc8ce5458119ace00842cc554609e26d07cbf618e09c1ccde5aa62a4a3bb0",
+  "rel": "aitna/eval/programs/two_kinds_on_a_ring_probe.aitna"
+}

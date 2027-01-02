@@ -18,6 +18,7 @@
 //! different major; a higher minor is forward-compatible (additive optional
 //! fields, ignored if unknown).
 
+pub(crate) use crate::clock::Stamp;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -62,6 +63,25 @@ use serde_json::Value;
 // operation `phase` (`aitna_asset_ir.md`, "Texture and material values"). MAJOR because
 // a 7.x reader ignores the two keys and reads `rings` as `gradient`: it draws a wrong
 // surface and reports nothing. A 7.0 wire IS an 8.0 wire under a new header.
+// v9 is MAJOR because an 8.x reader ignores the new keys, draws the file wrong and gives no message.
+// An 8.x wire IS a 9.0 wire under a new header, but for the owner of a finish target.
+// - The travel rail of a copy (AF-39): the geometry of a part on the carriage of a posed
+//   instance no longer holds the pose, and a `travel` joint has the keys `rail_turn` and
+//   `rail_uneven`. An 8.x reader rolls the carriage of a turned copy wrongly.
+// - `sweep(…, scale:, twist:, up:)`: a `Sweep` holds `law`, `up` and `start`, and with no `up`
+//   it stands in the frame law (`frame_law.rs`). An 8.x reader draws a straight section with another roll.
+// - `bend(…, along:)`: the node `Bend`, which an 8.x reader cannot draw.
+// - The faces of each copy (AF-235): a `normal` region of a finish holds `copies`, one
+//   direction for each copy of an array, and `of`, the name of the target. An 8.x reader paints
+//   each copy by the direction of the first one.
+// - The owner of a finish target is the id of the part (AF-431): it had another spelling for a
+//   shape inside a shape. `AssetIR::migrate` repairs that.
+// - `domain` of a joint that a formula drives holds the exact range, where it is known (AF-433).
+// - The mark kind `region`, a decal of any flat shape, which an 8.x reader draws as a rectangle.
+// - An `Arc` in `path_pieces` can also be an ellipse (AF-306), whose speed is not constant. An 8.x
+//   reader puts the follower at a wrong place of the curve.
+// - The mark keys `sticker` and `cells`, a decal on a cone, a sphere or a tube. An 8.x reader draws
+//   it flat.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -70,8 +90,10 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 8;
+pub const IR_MAJOR: u32 = 9;
 /// Wire minor — an additive optional field bumps this.
+/// 9.0: BREAKING — the travel rail and the faces of a copy, the fields of `Sweep`, the finish targets and a decal of any flat shape, above.
+/// 8.1: optional keys that change no picture: `density` of a material, `covers` of a finish, `breaks`.
 /// 8.0: BREAKING — the frame, `rings` and `phase` of a pattern, above.
 /// 7.0: BREAKING — the node `LoftN` above.
 /// 6.0: BREAKING — the exact value layer above.
@@ -171,6 +193,19 @@ fn migrate_node(v: &Value, chan: Option<&str>) -> Value {
     }
 }
 
+/// The owner of each finish target becomes the id of that part (AF-431). A shape inside a
+/// shape gives `arm::stud::dome`, and the part is `arm::stud__dome`. An owner that is no part
+/// (an instance, an array) keeps its name. `ir.py::_target_on_part`.
+pub(crate) fn finishes_on_part_ids<'a>(finishes: &mut [Value], parts: impl Iterator<Item = &'a str>) {
+    let ids: std::collections::HashMap<String, &str> = parts.map(|p| (p.replace("::", "__"), p)).collect();
+    for f in finishes {
+        let Some(owner) = f.get_mut("target").and_then(|t| t.get_mut(1)) else { continue };
+        if let Some(id) = owner.as_str().and_then(|o| ids.get(&o.replace("::", "__"))) {
+            *owner = Value::from(*id);
+        }
+    }
+}
+
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SourceRef {
@@ -207,6 +242,12 @@ pub struct PartNode {
     /// (`realize::realize_part`).
     #[serde(skip)]
     pub curves: Vec<crate::geo::Curve>,
+    /// The names from the root to this part, each with the indices of its copy:
+    /// `legs::0__post` is `[("legs", [0]), ("post", [])]`. The compiler writes it when it
+    /// makes the id, because the text of an id cannot say it: a part can have the name
+    /// `arm__2` with no array. It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub names: Vec<(String, Vec<usize>)>,
     /// Placement + provenance detail (`placement_*`, `rotate_*`, `scale_*`,
     /// `source_ref`, …) carried verbatim.
     #[serde(flatten)]
@@ -242,10 +283,22 @@ pub struct JointNode {
     pub drivers: Vec<String>,
     /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
     /// pieces, never a sampled polyline and never a declared sample count
-    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// (wire 3.0). A pose reads this curve exactly (`curve::PathRead`). A reader
+    /// that needs one agreed polyline takes the CANONICAL
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    /// travel: the rotation that the pose of an instance gave to the rail, nine numbers
+    /// row by row. The carriage keeps its roll in the turned frame
+    /// ([`crate::rigmath::travel_turn`]). `None` for no rotation, and the wire then
+    /// has no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rail_turn: Option<crate::rigmath::Turn>,
+    /// travel: a pose scaled a rail that bends, and not by one factor. What the carriage
+    /// holds is then right at the rest pose alone (`W-RAIL-SCALE`). The wire has the key
+    /// only when it is true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rail_uneven: bool,
     /// IR 6.0 (`W-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
@@ -264,7 +317,19 @@ pub struct JointNode {
     /// `rest` and `domain`: the length of the rail for a `ratio` slide, a full turn for a
     /// `ratio` hinge. The range of an `animate` line takes it ([`JointNode::sweep`]).
     #[serde(skip, default = "one")]
-    pub(crate) dof_scale: f64,
+    pub dof_scale: f64,
+    /// Not wire data. The `animate` lines that the shape of this joint has for it: one, or
+    /// one in each clip. An instance keeps them at each level, so the outermost shape has them.
+    #[serde(skip)]
+    pub(crate) animate: Vec<Stamp>,
+    /// Not wire data. The clocks of instances ([`crate::clock::Clock`]) that move the DOF.
+    /// `drivers` has the params of the outermost shape only.
+    #[serde(skip)]
+    pub(crate) clocks: std::collections::BTreeSet<String>,
+    /// Not wire data. The target of the joint names a PLACE: a Frame, or a direction of one
+    /// (`f.normal`). Any other axis is a line, and `pivot` is a point of it that means nothing.
+    #[serde(skip)]
+    pub(crate) place: bool,
 }
 
 fn one() -> f64 {
@@ -471,6 +536,24 @@ pub struct EdgeRec {
     pub host_part: Option<String>,
 }
 
+/// One seat: the place of the target where the port of the part landed, before the pose of the rig.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seat {
+    /// A part of the shape, or an instance.
+    pub part: String,
+    /// The joint that seats the part. `None` for an `attach`.
+    pub joint: Option<String>,
+    /// The part that the target is on, when there is one.
+    pub host: Option<String>,
+    /// The number of the copy, for the copies of an array that seat one by one.
+    pub copy: Option<usize>,
+    /// The line of the statement.
+    pub line: i64,
+    pub point: [f64; 3],
+    /// The normal of the target, away from its solid.
+    pub normal: [f64; 3],
+}
+
 /// One `animate` channel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChannelRec {
@@ -483,6 +566,61 @@ pub struct ChannelRec {
     pub period: Option<f64>,
     #[serde(default)]
     pub ease: Option<String>,
+    /// The `clip` that holds the line. The key is absent for a line outside each clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    /// The steps of a channel of a `sequence`. The key is absent for each other line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepRec>,
+}
+
+/// What one step of a `sequence` gives to a channel. The times are in seconds.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StepRec {
+    pub start: f64,
+    pub secs: f64,
+    /// The clip of the step. The key is absent for a step with no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+    pub mode: String,
+    pub domain: [f64; 2],
+    pub period: f64,
+    pub ease: Option<String>,
+}
+
+/// A `rangeset` of the shape: its axes take each value of their ranges in each combination.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RangesetRec {
+    pub name: String,
+    pub axes: Vec<RangesetAxisRec>,
+}
+
+/// One axis of a [`RangesetRec`]: a param, or a joint in the unit of its `rest`. It has a `range`, or
+/// the one value `at`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RangesetAxisRec {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f64>,
+}
+
+/// A `loadout` of the shape. `values` is what `--params` takes ([`crate::picks::open`]): the name of the
+/// option of a pick, else a number as in `param_values`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoadoutRec {
+    pub name: String,
+    pub values: BTreeMap<String, Value>,
+}
+
+/// Parts that break with one set of cracks. The parts are whole in `parts`: a consumer
+/// that can use the pieces makes them ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRec {
+    pub parts: Vec<String>,
+    /// A `Geo::Fracture` with no child.
+    pub with: Value,
 }
 
 /// The canonical asset IR — the exact `asset_to_json` wire envelope.
@@ -512,8 +650,28 @@ pub struct AssetIR {
     pub instances: Vec<InstanceNode>,
     #[serde(default)]
     pub edges: Vec<EdgeRec>,
-    #[serde(default)]
+    /// The `decal` record of a mark also holds [`MARK_NAME`], which is not wire data.
+    #[serde(default, serialize_with = "ser_finishes")]
     pub finishes: Vec<Value>,
+    /// The names of materials that the program gives: a `name:`, or the name of a `let`, of a `fn` or
+    /// of a texture. A name that the compiler makes from a part, `lid_finish`, is not here.
+    /// It is NOT on the wire. The merge of an export reads it.
+    #[serde(skip)]
+    pub material_names: std::collections::BTreeSet<String>,
+    /// Where each `attach`, and each joint that seats a part, put it. Only the statements of this
+    /// shape are here, and not those of its instances. It is NOT on the wire:
+    /// [`crate::measure`] reads it.
+    #[serde(skip)]
+    pub seats: Vec<Seat>,
+    /// One entry for each `break` statement. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks: Vec<BreakRec>,
+    /// The `rangeset` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rangesets: Vec<RangesetRec>,
+    /// The `loadout` of the shape, in its order. The key is absent when there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loadouts: Vec<LoadoutRec>,
     #[serde(default)]
     pub skips: Vec<String>,
     /// The OPT-IN authoring overlay: empty unless the caller compiled through
@@ -522,6 +680,41 @@ pub struct AssetIR {
     /// emitted before the overlay existed, and the overlay takes NO wire minor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instance_records: Vec<InstanceRecord>,
+    /// The pose of each copy of the arrays and of each instance, for the finishes of a shape
+    /// that a parent instances (AF-235). It is no part of the wire.
+    #[serde(skip)]
+    pub(crate) copy_frames: Unwired<Vec<(String, crate::mat4::Mat4)>>,
+    /// Not wire data. The params that an instance animates itself.
+    #[serde(skip)]
+    pub(crate) clocks: Vec<crate::clock::Clock>,
+}
+
+/// A value beside the wire: two assets with one wire are equal, whatever it holds.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Unwired<T>(pub(crate) T);
+
+impl<T> PartialEq for Unwired<T> {
+    fn eq(&self, _: &Unwired<T>) -> bool {
+        true
+    }
+}
+
+/// The key of a `decal` record that holds the name of its `surface`. The wire does not carry it.
+pub const MARK_NAME: &str = "surface";
+
+/// The finishes as the wire holds them: without the names of the marks.
+pub fn wire_finishes(finishes: &[Value]) -> Vec<Value> {
+    let mut out = finishes.to_vec();
+    for f in &mut out {
+        if let Some(d) = f.pointer_mut("/target/2/decal").and_then(Value::as_object_mut) {
+            d.remove(MARK_NAME);
+        }
+    }
+    out
+}
+
+fn ser_finishes<S: serde::Serializer>(v: &[Value], s: S) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&wire_finishes(v), s)
 }
 
 /// `param_values` on the wire (`exactnum::param_wire`).
@@ -558,18 +751,18 @@ impl AssetIR {
         if raw.get("aitna_ir").and_then(Value::as_u64) == Some(u64::from(speaks)) {
             crate::wire6::read(&mut raw)?;
         }
-        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-        if ir.aitna_ir != speaks {
-            let hint = if (3..=7).contains(&ir.aitna_ir) {
-                format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
-            } else {
-                String::new()
+        // the header first: the rest of a wire of another major can have any form
+        if let Some(major) = raw.get("aitna_ir").and_then(Value::as_u64).filter(|m| *m != u64::from(speaks)) {
+            let hint = match major {
+                3..=8 => format!(" — `AssetIR::migrate` upgrades a {major}.x wire"),
+                m if m > u64::from(speaks) => {
+                    " — a newer Aitna wrote this file, so read it with that version".into()
+                }
+                _ => String::new(),
             };
-            return Err(format!(
-                "from_wire: wire major {}, this reader speaks aitna_ir {speaks}.x{hint}",
-                ir.aitna_ir
-            ));
+            return Err(format!("from_wire: wire major {major}, this reader speaks aitna_ir {speaks}.x{hint}"));
         }
+        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         for p in &ir.parts {
             require_known_tex_ops(&p.geo)?;
         }
@@ -584,11 +777,12 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x to 7.x wire `v`, upgraded to the current wire (8.0). The twin of
-    /// `ir.migrate_wire`. A 4.x to 7.x wire gets the new header and nothing
+    /// A 3.x to 8.x wire `v`, upgraded to the current wire (9.0). The twin of
+    /// `ir.migrate_wire`. A 4.x to 8.x wire gets the new header and nothing
     /// else: 5.0 only added `TexOp` operations, a 5.x wire is valid 6.0 content
     /// (every number is an INEXACT f64, a `Mat4` keeps `m`), 7.0 only added the node
-    /// `LoftN`, and 8.0 only added to the patterns. A 3.x wire takes the 4.0 changes first:
+    /// `LoftN`, 8.0 only added to the patterns, 9.0 added the law of a `Sweep`, an 8.x wire poses under the 9.0 law as it did
+    /// before, and its finish regions keep their form. A 3.x wire takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -603,13 +797,13 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x to 7.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x to 7.x is an error.
+    /// Readers still refuse a 3.x to 8.x wire at the header (R16); migration is
+    /// an explicit call. A wire that is not 3.x to 8.x is an error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if !matches!(major, Some(3..=7)) {
+        if !matches!(major, Some(3..=8)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x to 7.x only",
+                "migrate: wire major {}; this migration reads 3.x to 8.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }
@@ -618,6 +812,12 @@ impl AssetIR {
         } else {
             migrate_node(v, None)
         };
+        let parts: Vec<String> = (out["parts"].as_array().into_iter().flatten())
+            .filter_map(|p| p["id"].as_str().map(str::to_string))
+            .collect();
+        if let Some(finishes) = out.get_mut("finishes").and_then(Value::as_array_mut) {
+            finishes_on_part_ids(finishes, parts.iter().map(String::as_str));
+        }
         out["aitna_ir"] = Value::from(IR_MAJOR);
         out["aitna_ir_minor"] = Value::from(IR_MINOR);
         Ok(out)
@@ -662,5 +862,19 @@ impl AssetIR {
     /// Look up a joint by id.
     pub fn joint(&self, id: &str) -> Option<&JointNode> {
         self.joints.iter().find(|j| j.id == id)
+    }
+}
+
+/// The material's IDENTITY — the `mid` token the evaluator minted and the IR wire
+/// carries (`spec/aitna_asset_ir.md` § "Material identity"). Two finishes share
+/// one slot exactly when their tokens are equal.
+///
+/// The fallback for a wire that carries no `mid` is the material's canonical
+/// JSON. That partition is COARSER — two `material(…)` calls with identical
+/// arguments collapse into one slot — but it keeps an older wire renderable.
+pub fn mat_identity(mdef: &Value) -> String {
+    match mdef.get("mid").and_then(Value::as_str) {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => mdef.to_string(),
     }
 }

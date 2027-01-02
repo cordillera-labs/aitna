@@ -59,7 +59,7 @@
 //!   a true distance. [`Soft::distance`] makes one where the operand has none.
 
 use crate::mat4::Vec3;
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
 
 fn add(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -1007,7 +1007,8 @@ impl Soft {
     /// The step of the lattice that samples this field.
     pub fn voxel(&self) -> f64 {
         let size = self.bounds().diag();
-        self.detail().clamp(size / 200.0, size / 60.0)
+        let least = self.detail();
+        crate::detail::lattice(size, least, least.clamp(size / 200.0, size / 60.0))
     }
 }
 

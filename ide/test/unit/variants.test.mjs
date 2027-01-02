@@ -37,6 +37,12 @@ test("count ranges snap to integer bounds, unlike continuous dimensions", () => 
   assert.equal(distance.hasOverride, true);
 });
 
+test("an index is a whole number too", () => {
+  const v = describeVariant("pattern_no", { kind: "index", domain: [0, 50], default: 4 });
+  assert.equal(v.type, "integer-range");
+  for (const r of [0, 0.123, 0.999]) assert.ok(Number.isInteger(sampleVariant(v, () => r)));
+});
+
 test("unbounded parameters use numeric fields without invented ranges", () => {
   const unbounded = describeVariant("radius", { kind: "distance", default: 1 });
   assert.equal(unbounded.type, "number");

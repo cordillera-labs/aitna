@@ -94,7 +94,7 @@ fn odomain(d: &Option<Domain>) -> Value {
 
 fn cdof(d: &Dof) -> Value {
     match d {
-        Dof::Coupled { name, expr } => json!(["dof-expr", name, cx(expr)]),
+        Dof::Coupled { name, expr, .. } => json!(["dof-expr", name, cx(expr)]),
         Dof::Param {
             name,
             kind,
@@ -116,7 +116,16 @@ fn tag_str(t: NamedTag) -> &'static str {
 fn cs(s: &Stmt) -> Value {
     match &s.kind {
         StmtKind::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
-        StmtKind::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
+        StmtKind::Fn { name, params, ret, body, defaults } => {
+            let param = |(p, sort): &(String, Option<String>)| {
+                match defaults.iter().find(|(q, _)| q == p) {
+                    Some((_, e)) => json!([p, sort, cx(e)]),
+                    None => json!([p, sort]),
+                }
+            };
+            let params: Vec<Value> = params.iter().map(param).collect();
+            json!(["fn", name, params, ret, cx(body)])
+        }
         StmtKind::Param {
             name,
             kind,
@@ -127,11 +136,17 @@ fn cs(s: &Stmt) -> Value {
         StmtKind::Named { tag, name, value } => json!([tag_str(*tag), name, cx(value)]),
         StmtKind::Def { name, value } => json!(["def", name, cx(value)]),
         StmtKind::Emit(e) => json!(["emit", cx(e)]),
+        StmtKind::Break { subject, fracture } => json!(["break", cx(subject), cx(fracture)]),
         StmtKind::Finish {
             subject,
             material,
+            inside,
             uv,
-        } => json!(["finish", cx(subject), opt(material), ostr(uv)]),
+        } => {
+            let mut row = vec![json!("finish"), cx(subject), opt(material), ostr(uv)];
+            row.extend(inside.as_ref().map(cx));
+            json!(row)
+        }
         StmtKind::Relief {
             kind,
             subject,
@@ -184,15 +199,32 @@ fn cs(s: &Stmt) -> Value {
             period,
             rate,
             ease,
-        } => json!([
-            "animate",
-            name,
-            opt(domain),
-            ostr(mode),
-            opt(period),
-            opt(rate),
-            opt(ease)
-        ]),
+            clip,
+        } => {
+            let mut row = json!([
+                "animate",
+                name,
+                opt(domain),
+                ostr(mode),
+                opt(period),
+                opt(rate),
+                opt(ease)
+            ]);
+            // the name of the clip, for a line in a block
+            if let (Some(c), Some(row)) = (clip, row.as_array_mut()) {
+                row.push(json!(c.name));
+            }
+            row
+        }
+        StmtKind::Sequence { name, steps } => {
+            json!(["sequence", name, steps.iter().map(|s| &s.name).collect::<Vec<_>>()])
+        }
+        StmtKind::Loadout { name, entries } => {
+            json!(["loadout", name, entries.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
+        StmtKind::Rangeset { name, axes } => {
+            json!(["rangeset", name, axes.iter().map(|a| json!([a.name, opt(&a.over), opt(&a.value)])).collect::<Vec<_>>()])
+        }
         StmtKind::Import { path, alias } => json!(["import", path, ostr(alias)]),
         StmtKind::Shape { name, body } => {
             json!(["shape", name, body.iter().map(cs).collect::<Vec<_>>()])

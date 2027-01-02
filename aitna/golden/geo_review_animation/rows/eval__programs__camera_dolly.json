@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:08ebad817a13f5f36b99fee2a86c6984dc99d28426e74a0259a922a6f15ce10d",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "08ebad817a13f5f36b99fee2a86c6984dc99d28426e74a0259a922a6f15ce10d",
+  "rel": "aitna/eval/programs/camera_dolly.aitna"
+}

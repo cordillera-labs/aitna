@@ -8,7 +8,7 @@
         {
           "area": 0.499804727,
           "area_fraction": 0.805897871,
-          "name": "aitna_finish",
+          "name": "slab_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -28,7 +28,7 @@
         {
           "area": 0.120378978,
           "area_fraction": 0.194102129,
-          "name": "aitna_finish.002",
+          "name": "amber_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -53,7 +53,7 @@
         {
           "area": 0.0630948862,
           "area_fraction": 0.957226767,
-          "name": "aitna_finish.001",
+          "name": "post_body_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.00281936568,
           "area_fraction": 0.0427732334,
-          "name": "aitna_finish.003",
+          "name": "lens_material",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

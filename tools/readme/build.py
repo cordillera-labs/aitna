@@ -4,6 +4,7 @@
     cargo build --release --locked --manifest-path rust/Cargo.toml -p aitna-cli
     bash tools/blender/install.sh            # only when `blender` is absent
     python3 -m pip install pillow
+    # only for `crate`: Godot 4.5 as the command `godot`, or --godot PATH
     python3 tools/readme/build.py            # or: build.py hero check
 
 The cars are the entries of cars.json: each entry is the `--params` of one car, and
@@ -13,6 +14,7 @@ Work files go to --work (default: build/readme), pictures to docs/images.
 import argparse
 import json
 import re
+import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -45,6 +47,10 @@ MACHINES = {
         "source": "aitna/gallery/bombe_chest.aitna", "seconds": 8, "file": {"quality": 60},
         "shot": {"scale": 2.0, "exposure": -0.6, "size": [640, 480], "frames": 80,
                  "camera": {"at": [-3.6, -8.2, 3.9], "look": [0, -0.35, 0.86], "lens": 104}}},
+    "strike-craft": {
+        "source": "aitna/gallery/strike_craft.aitna", "seconds": 8, "file": {"quality": 60},
+        "shot": {"scale": 0.22, "exposure": -0.6, "size": [640, 480], "frames": 80,
+                 "camera": {"at": [6.2, 7.0, 3.6], "look": [0, 0.1, 0.98], "lens": 76}}},
     "hexapod": {
         "source": "aitna/eval/programs/hexapod.aitna", "seconds": 4, "file": SMALL,
         "shot": {"scale": 1.4, "exposure": -0.4, "size": [640, 480], "frames": 60,
@@ -79,6 +85,15 @@ CLOSE = {  # a close view at given params: the source, the params, the studio jo
     "bombe-chest-corner": ("aitna/gallery/bombe_chest.aitna", {"open_top": 0.24, "show": 0}, {
         "fit": False, "scale": 2.0, "size": [960, 645],
         "camera": {"at": [-4.0, -2.9, 2.6], "look": [-0.85, -1.3, 1.45], "lens": 110}}),
+    "strike-craft-hull": ("aitna/gallery/strike_craft.aitna", {"tip_fold": "on_hull"}, {
+        "fit": False, "scale": 0.22, "size": [960, 645],
+        "camera": {"at": [6.2, 6.9, 4.0], "look": [0, 0.3, 0.7], "lens": 94}}),
+    "inlaid-table": ("aitna/gallery/inlaid_table.aitna", {}, {
+        "fit": False, "scale": 2.0, "size": [960, 800], "exposure": -1.2,
+        "camera": {"at": [-2.3, -3.6, 3.5], "look": [0, 0, 0.6], "lens": 76}}),
+    "inlaid-table-lifted": ("aitna/gallery/inlaid_table.aitna", {"lift": 0.022}, {
+        "fit": False, "scale": 2.0, "size": [960, 645], "exposure": -1.2,
+        "camera": {"at": [-0.24, -1.24, 1.72], "look": [-0.1, -0.5, 1.04], "lens": 80}}),
 }
 GROUPS = {  # one picture of many small models: its columns, its theme, its models
     "parts-library": (4, "light", [f"aitna/assets/lib/{name}.aitna" for name in (
@@ -86,6 +101,16 @@ GROUPS = {  # one picture of many small models: its columns, its theme, its mode
         "piston_ram", "rail_carriage", "rail_slide", "mechanism_chain")]),
     "glow": (4, "dark", [f"aitna/gallery/{name}.aitna" for name in (
         "riven_monolith", "gyro_gimbal", "neon_lattice_spire", "spectrum_ring")]),
+}
+
+
+# The crate that breaks. Godot calculates the fall from the exported pieces (drop/drop.gd), and the
+# studio draws it. `from` and `to` are steps of the simulation, 60 a second. The film shows 30 a second.
+CRATE = {
+    "source": "aitna/gallery/breakable_crate.aitna", "from": 15, "to": 92, "hold": 1200, "quality": 93,
+    "shot": {"theme": "light", "floor": 0.3, "scale": 1.85, "exposure": -0.7, "samples": 32, "size": [640, 480],
+             "camera": {"at": [3.2, -9.0, 3.7], "look": [0, 0, 1.32], "lens": 60}},
+    "edge": {"samples": 64, "size": [960, 640], "camera": {"at": [2.6, -9.0, 5.0], "look": [-0.42, -0.6, 0.3], "lens": 165}},
 }
 
 
@@ -109,7 +134,7 @@ WHEELS = (8, 14, 24)  # the settings of `cabins` in the first picture
 
 
 def export(cli, source, glb, *flags):
-    run = subprocess.run([cli, "export", "glb", source, "-o", glb, *flags],
+    run = subprocess.run([cli, "export", "glb", source, "-o", glb, "--merge", "none", *flags],
                          capture_output=True, text=True)
     if run.returncode:
         raise SystemExit(f"{glb.name}: {run.stdout}{run.stderr}")
@@ -178,7 +203,7 @@ def machines(cli, work, only=MACHINES):
     for name in only:
         m = MACHINES[name]
         glb = work / f"{name}.glb"
-        export(cli, ROOT / m["source"], glb, "--texture-size", "1024")
+        export(cli, ROOT / m["source"], glb, "--max-texture-size", "1024")
         blender([{"glb": str(glb), "out": str(work / f"{name}-{{}}.png"), "theme": "light",
                   "samples": 24, "from": i, "step": 2, **m["shot"]} for i in range(2)], work, name)
         save_loop(work, name, m["shot"]["frames"], m["seconds"], **m["file"])
@@ -190,7 +215,7 @@ def stills(cli, work):
 
     def shot(source, size, **extra):
         name = Path(source).stem
-        export(cli, ROOT / source, work / f"{name}.glb", "--texture-size", "1024")
+        export(cli, ROOT / source, work / f"{name}.glb", "--max-texture-size", "1024")
         jobs.append({**STILL, "glb": str(work / f"{name}.glb"), "out": str(work / f"{name}.png"),
                      "size": size, **extra})
         return work / f"{name}.png"
@@ -207,6 +232,27 @@ def stills(cli, work):
         Image.open(path).convert("RGB").save(OUT / f"{name}.webp", quality=90, method=6)
     for name, (columns, paths) in groups.items():
         tile([Image.open(path).convert("RGB") for path in paths], columns, OUT / f"{name}.webp", 90)
+
+
+def crate(cli, work, godot):
+    """The film of the crate that falls and breaks, and a close view of its pieces on the floor."""
+    export(cli, ROOT / CRATE["source"], work / "crate.glb", "--max-texture-size", "2048")
+    game = work / "drop"
+    shutil.copytree(HERE / "drop", game, dirs_exist_ok=True)
+    shutil.copy(work / "crate.pieces.glb", game / "pieces.glb")
+    for flags in (["--import"], ["-s", "drop.gd"]):
+        subprocess.run([godot, "--headless", "--path", game, *flags], check=True, stdout=subprocess.DEVNULL)
+    steps = range(CRATE["from"], CRATE["to"])
+    job = {**CRATE["shot"], "glb": str(work / "crate.pieces.glb"), "motion": str(game / "motion.json"),
+           "out": str(work / "crate-{}.png")}
+    last = len(json.loads((game / "motion.json").read_text())) - 1
+    film = [{**job, "picks": list(enumerate(steps)), "from": i, "step": 2} for i in range(2)]
+    blender([*film, {**job, **CRATE["edge"], "out": str(work / "crate-edge-{}.png"), "picks": [[0, last]]}], work, "crate")
+    shots = [Image.open(work / f"crate-{i:03d}.png").convert("RGB") for i in range(len(steps))]
+    # each frame is complete: a changed area on a smooth floor shows its edges
+    shots[0].save(OUT / "breakable-crate.webp", save_all=True, append_images=shots[1:], loop=0, method=6,
+                  kmin=0, kmax=1, quality=CRATE["quality"], duration=[33] * (len(shots) - 1) + [CRATE["hold"]])
+    Image.open(work / "crate-edge-000.png").convert("RGB").save(OUT / "breakable-crate-edge.webp", quality=88, method=6)
 
 
 def readme_code():
@@ -227,7 +273,7 @@ def examples(cli, work):
 
     def shot(name, out, base, *flags, **extra):
         glb = work / f"{out.replace('{}', 'loop')}.glb"
-        export(cli, work / f"{name}.aitna", glb, "--texture-size", "2048", *flags)
+        export(cli, work / f"{name}.aitna", glb, "--max-texture-size", "2048", *flags)
         jobs.append({**base, "glb": str(glb), "out": str(work / f"{out}.png"), **extra})
 
     for n in WHEELS:
@@ -305,13 +351,15 @@ def check(cli, work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("what", nargs="*", help="hero, sheet, machines, stills, examples, check, or the name of one machine (default: all)")
+    parser.add_argument("what", nargs="*", help="hero, sheet, machines, stills, crate, examples, check, or the name of one machine (default: all)")
     parser.add_argument("--cli", default=ROOT / "rust/target/release/aitna")
     parser.add_argument("--work", type=Path, default=ROOT / "build/readme")
+    parser.add_argument("--godot", default="godot", help="the command of Godot 4.5, for `crate`")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    steps = {"hero": hero, "sheet": sheet, "machines": machines, "stills": stills, "examples": examples, "check": check}
+    steps = {"hero": hero, "sheet": sheet, "machines": machines, "stills": stills,
+             "crate": lambda cli, work: crate(cli, work, args.godot), "examples": examples, "check": check}
     for name in args.what or steps:
         if name in MACHINES:
             machines(args.cli, args.work, [name])

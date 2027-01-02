@@ -44,7 +44,14 @@ named_edges = shape {
 - `edges(raw, direction: (0, 0, 1))` is all edges that go that way, and `faces(raw, normal: (0, 0, 1))` all faces that look that way.
 - `faces(part, made: bevel)` is the new faces that a `bevel` made. This gives a worn edge its own [finish](../materials/finish.md).
 - Select on the solid before the cut: `raw |> bevel(edges(raw, …), …)`.
-- **Bevel first, and drill after.** `edges(…, direction:)` also takes small sides on the rim of a round hole, and the whole bevel becomes very small.
+- **A round wall is one face.** `normal:` takes it whole when a part of it looks that way, so on a block with a bore it takes the bore too.
+- `normal:` takes each flat face within 15° of the direction, and no face at all is an error. A `finish` takes flat faces within 33°.
+- **For one flat face and no round wall, write `planar(normal: …) on s`.** It is the outermost flat face that looks that way.
+- `edges(s)` names the edges of the shape. A cylinder has two, its rims, and a round wall has none between them. A solid that is smooth all
+  round has no edge, and that is an error.
+- A real edge can be flat. `s |> round(edges(s), radius: 0.01)` also cuts a seam that turns by less than 40°, and `s |> round(0.01)` leaves
+  a seam that is flatter than 40° over its whole length.
+- `edges(…, direction:)` takes straight edges only. The rim of a round hole is one edge with no direction, so it stays sharp.
 - `boundary(face)` is the same as `∂ face`.
 
 See also: [Round or bevel the edges](../combine/round-the-edges.md), [Put a part on a face](on-a-face.md).

@@ -6,7 +6,7 @@
 //! replaces only the literal spans.  It deliberately has no text-pattern
 //! fallback: an expression that is not a literal is a refusal, never a guess.
 
-use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::ast::{Expr, ExprKind, Stmt, StmtKind};
 use crate::token::Span;
 
 #[derive(Clone, Copy, Debug)]
@@ -96,57 +96,7 @@ pub fn fmt_num(value: f64) -> String {
     if text.is_empty() || text == "-0" { "0".to_string() } else { text }
 }
 
-fn walk_expr<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
-    out.push(expr);
-    match &expr.kind {
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) => walk_expr(x, out),
-        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r)
-        | ExprKind::Pipe(l, r) | ExprKind::Subscript(l, r) => {
-            walk_expr(l, out); walk_expr(r, out);
-        }
-        ExprKind::Call { head, pos, named } => {
-            walk_expr(head, out);
-            for value in pos { walk_expr(value, out); }
-            for (_, value) in named { walk_expr(value, out); }
-        }
-        ExprKind::Clause { head, arg, .. } => { walk_expr(head, out); walk_expr(arg, out); }
-        ExprKind::Vec(items) | ExprKind::List(items) => for value in items { walk_expr(value, out); },
-        ExprKind::Closure { body, .. } => {
-            for local in &body.locals { walk_stmt(local, out); }
-            walk_expr(&body.result, out);
-        }
-        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) | ExprKind::Name(_) => {}
-    }
-}
-
-fn walk_domain<'a>(domain: &'a Domain, out: &mut Vec<&'a Expr>) {
-    match domain {
-        Domain::Range(value) => walk_expr(value, out),
-        Domain::Choice(values) => for value in values { walk_expr(value, out); },
-    }
-}
-
-pub(crate) fn walk_stmt<'a>(stmt: &'a Stmt, out: &mut Vec<&'a Expr>) {
-    let opt = |value: &'a Option<Expr>, out: &mut Vec<&'a Expr>| if let Some(value) = value { walk_expr(value, out) };
-    match &stmt.kind {
-        StmtKind::Let { value, .. } | StmtKind::Fn { body: value, .. } | StmtKind::Where(value)
-        | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } | StmtKind::Emit(value) => walk_expr(value, out),
-        StmtKind::Param { domain, default, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(default, out); }
-        StmtKind::Finish { subject, material, .. } => { walk_expr(subject, out); opt(material, out); }
-        StmtKind::Relief { subject, depth, material, .. } => { walk_expr(subject, out); opt(depth, out); opt(material, out); }
-        StmtKind::Attach { subject, to, by, at, roll, .. } => { walk_expr(subject, out); opt(to, out); opt(by, out); opt(at, out); opt(roll, out); }
-        StmtKind::Joint { of, on, to, by, dof, .. } => {
-            walk_expr(of, out); opt(on, out); opt(to, out); opt(by, out);
-            if let Some(dof) = dof { match dof {
-                crate::ast::Dof::Coupled { expr, .. } => walk_expr(expr, out),
-                crate::ast::Dof::Param { domain, rest, .. } => { if let Some(domain) = domain { walk_domain(domain, out) }; opt(rest, out); }
-            }}
-        }
-        StmtKind::Animate { domain, period, rate, ease, .. } => { opt(domain, out); opt(period, out); opt(rate, out); opt(ease, out); }
-        StmtKind::Shape { body, .. } => for stmt in body { walk_stmt(stmt, out); },
-        StmtKind::Import { .. } => {}
-    }
-}
+pub(crate) use crate::ast::walk_stmt;
 
 fn last_call<'a>(stmt: &'a Stmt, wanted: &str) -> Option<&'a Expr> {
     let mut exprs = Vec::new();
@@ -179,8 +129,9 @@ enum Scope<'a> {
 /// True if a closure or a `fn` that contains `at` binds `name`.
 pub(crate) fn bound_inside(stmt: &Stmt, at: Span, name: &str) -> bool {
     let holds = |span: Span| span.start <= at.start && at.end <= span.end;
-    if let StmtKind::Fn { params, body, .. } = &stmt.kind {
-        if holds(body.span) && params.iter().any(|(p, _)| p == name) { return true; }
+    if let StmtKind::Fn { params, defaults, body, .. } = &stmt.kind {
+        let inside = holds(body.span) || defaults.iter().any(|(_, default)| holds(default.span));
+        if inside && params.iter().any(|(p, _)| p == name) { return true; }
     }
     let mut exprs = Vec::new();
     walk_stmt(stmt, &mut exprs);

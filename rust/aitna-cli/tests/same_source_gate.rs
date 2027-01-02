@@ -69,3 +69,32 @@ fn same_source_corpus_converges() {
         stderr,
     );
 }
+
+/// Run a check of `grammar_freeze` that compares the two parsers, and ask for exit code 0.
+fn compares(module: &str) {
+    let root = repo_root();
+    let out = Command::new("python3")
+        .args(["-m", module])
+        .current_dir(&root)
+        .env("PYTHONPATH", &root)
+        .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"))
+        .output();
+    let Ok(out) = out else {
+        eprintln!("skipping {module} — python3 unavailable");
+        return;
+    };
+    let said = [out.stdout, out.stderr].map(|b| String::from_utf8_lossy(&b).into_owned()).concat();
+    assert!(out.status.success() || said.contains("No module named"), "{said}");
+}
+
+/// The texts of the parse errors that both parsers write by hand are the same.
+#[test]
+fn parse_error_texts_are_equal() {
+    compares("grammar_freeze.juxtaposition_parity");
+}
+
+/// The Python parser accepts no program with one token too many that Rust refuses (AF-443).
+#[test]
+fn a_token_too_many_is_refused_by_both() {
+    compares("grammar_freeze.token_insertion");
+}

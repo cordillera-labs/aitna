@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:776dc7131b0f6a069b9a7ef122bef4b2fbb8fe61503359a252e00b564659ae57",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "776dc7131b0f6a069b9a7ef122bef4b2fbb8fe61503359a252e00b564659ae57",
+  "rel": "aitna/eval/programs/height_adjustable_perch.aitna"
+}

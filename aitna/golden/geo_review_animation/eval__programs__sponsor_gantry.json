@@ -28,24 +28,42 @@
       "code": "W-OVERLAP",
       "pairs": [
         [
-          "top_beam",
-          "sign_panel",
-          0.10999989389034892
-        ],
-        [
           "post_left",
           "top_beam",
-          0.026600003019980636
-        ],
-        [
-          "post_right",
-          "top_beam",
-          0.026600003019980636
+          0.0266
         ]
       ],
       "parts": [
         "post_left",
+        "top_beam"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "post_right",
+          "top_beam",
+          0.0266
+        ]
+      ],
+      "parts": [
         "post_right",
+        "top_beam"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "top_beam",
+          "sign_panel",
+          0.11
+        ]
+      ],
+      "parts": [
         "sign_panel",
         "top_beam"
       ],

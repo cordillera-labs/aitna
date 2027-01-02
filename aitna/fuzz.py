@@ -10,9 +10,8 @@ parts / degenerate output (non-finite/huge OR collapsed-to-a-line/point) — i.e
 checker↔realize divergences.
 
 Two audits, two failure classes:
-  - COVERAGE (`--coverage`): every op the checker accepts must appear in a VALID
-    generated program — else the generator has drifted from the language (how the
-    `shell` realizer hole hid).
+  - COVERAGE (`--coverage`): each word, option, clause and named choice of the language must
+    appear in a VALID generated program, or in a short list with a reason (`fuzz_coverage`).
   - SOUNDNESS (`--soundness`): the positive fuzzer only tests the REALIZER on valid
     programs, so it can't find a checker hole where an INVALID program is wrongly
     accepted and builds silently-wrong geometry — exactly the `box 0.5 0.4` scalar-
@@ -28,14 +27,9 @@ Two audits, two failure classes:
     frames, and asserts the classifier. The adversarial-alignment counterpart to
     the random-middle build fuzz.
 
-A fuzzer only finds holes in the constructs it EMITS, so a coverage audit guards
-against the generator silently drifting from the language surface (this is exactly
-how the `shell` realizer hole stayed invisible — the old generator never emitted
-it). `coverage(n)` asserts every op in COVERAGE_OPS — anchored to the checker's own
-`DISTRIBUTIVE_UNARY` — appears in ≥1 checker-VALID program; `--coverage` fails loudly
-on any gap. (The audit also caught a latent fuzzer bug: the field-blend head is
-`smoothmin`, not `smin`, so the old `smin` branch produced only checker-INVALID code
-and never reached the realizer at all.)
+A fuzzer only finds holes in the constructs it EMITS, so the coverage audit guards against a
+generator that stays behind the language: the old one never emitted `shell`, and so its hole
+stayed invisible.
 
 Pure Python (no bpy): `generate(seed)` → (name, source). `valid_program(seed)`
 retries until the checker is happy (or gives up). Run `python -m aitna.fuzz N` for a
@@ -67,8 +61,57 @@ def _postfreeze(src: str) -> str:
     return emit_program(_parse_pre(src))
 
 
+_own = _sorts.own
+
+
+def _length_of(q, x):
+    """A path with the length `x`."""
+    a = round(q.uniform(0.5, 3), 1)
+    return q.choice([
+        f"segment (0,0,0) (0,0,{x})", f"polyline [(0,0,0), ({x / 4:g},0,0), ({x / 4:g},{x * 3 / 4:g},0)]",
+        f"arc (0,0,0) ({x} / {a}) 0 {a}", f"(segment (0,0,0) ({x / 2:g},0,0)) |> scale 2",
+        f"(∂ (planar on (cube {x / 4:g})))"])
+
+
+def _bend_path(q):
+    """A path for a bend: mostly one that a solid of the generator fits, and each other one."""
+    r = round(q.uniform(1, 3), 2)
+    return q.choice([
+        lambda: f"arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}",
+        lambda: f"(arc (0,0,0) {r} 0 {_n_(q, 0.3, 3)}) |> rotx {_n_(q, 0, 3)}",
+        lambda: f"circle {r}",
+        lambda: f"catmull [(0,0,0), (1,{_n_(q, -0.4, 0.4)},{_n_(q, -0.4, 0.4)}), (2,{_n_(q, -0.4, 0.4)},0), (3,0,0)]",
+        lambda: f"segment (0,0,0) {_vec(q, 0.2, 1)}",
+        lambda: _rail(q),
+        lambda: _closed_path(q),
+    ])()
+
+
+def _n_(q, lo, hi):
+    return round(q.uniform(lo, hi), 2)
+
+
+def _bent(expr, p=0.08):
+    """`expr`, a solid, now and then after one bend or two."""
+    q = _own(expr)
+    while q.random() < p:
+        up = q.choice(["", "", " up:(0,0,1)", " up:(0.2,1,0.3)"])
+        expr, p = f"({expr}) |> bend along:({_bend_path(q)}){up}", 0.25
+    return expr
+
+
+class _Measured(float):
+    """A number that the program writes as the length of a path."""
+
+    def __format__(self, _spec):
+        return f"(length ({_length_of(_own(float(self)), float(self))}))"
+
+    __str__ = __repr__ = lambda self: format(self)
+
+
 def _f(r, lo, hi, nd=2):
-    return round(r.uniform(lo, hi), nd)
+    x = round(r.uniform(lo, hi), nd)
+    return _Measured(x) if x > 0 and _own(f"{lo} {hi} {x}").random() < 0.03 else x
 
 
 def _vec(r, lo=-0.4, hi=0.4):
@@ -107,7 +150,7 @@ def _body_solid(r, p=0.4):
     mirror stamp / structured-part `sep`) would mis-scope `a ∩ b |> move` to `a ∩ (b |>
     move)`, moving one operand out of overlap → an empty/wrong build. Wrapping makes the
     body a single unit at every seam (a prim in parens is harmless)."""
-    body = _solid(r, r.randint(1, 2)) if r.random() < p else _solid_prim(r)
+    body = _solid(r, r.randint(1, 2)) if r.random() < p else _bent(_solid_prim(r))
     return f"({body})"
 
 
@@ -131,7 +174,7 @@ def _solid_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"sphere {_f(r, 0.1, 0.5)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
@@ -207,9 +250,12 @@ def _extract(r):
     rounds the edges and leaves the face centres."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
-    solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
+    if not solid.startswith("box"):   # a bevel can use up the whole face of a thin box
+        solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
     nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)"])
-    return f"(faces ({solid}) normal:{nrm}) |> thicken {_f(r, 0.02, 0.05)}"
+    if solid.lstrip("(").startswith("cyl"):                # its wall is round, and no flat face
+        nrm = r.choice(["(0,0,1)", "(0,0,-1)"])
+    return f"map (faces ({solid}) normal:{nrm}) of {{ f: Surface -> f |> thicken {_f(r, 0.02, 0.05)} }}"
 
 
 def _scatter(r):
@@ -341,7 +387,7 @@ def _curved_surface(r):
     return r.choice([
         # a sphere is a FIELD solid — no edges to `bevel` (that E-CAPs), so it hosts bare
         lambda: f"spherical on (sphere {_f(r, 0.5, 0.8)})",
-        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.1, 0.25)} {_f(r, 0.8, 1.1)}')})",
+        lambda: f"conical on ({_bev(r, f'cone {_f(r, 0.4, 0.6)} {_f(r, 0.8, 1.1)} {_f(r, 0.1, 0.25)}')})",
         lambda: f"tubular on (sweep (disc {_f(r, 0.08, 0.12)}) along (circle {_f(r, 0.5, 0.7)}))",
         lambda: _hollow_tube(r),
     ])()
@@ -379,7 +425,7 @@ def _mount_layout(r, curved, small=False):
         return f"{head} count:{r.randint(4, 8)} radius:{rad}{start}{at}"
     if not curved and r.random() < 0.5:               # metric pitch — metric surfaces only
         return r.choice([f"grid rows:2 cols:2 gap:(0.1,0.1){at}",
-                         f"linear count:3 offset:(0.1,0,0){at}"])
+                         f"linear count:3 offset:0.1{at}"])
     if r.random() < 0.5:                              # normalized scalar spread (any surf)
         return r.choice([f"grid rows:2 cols:2 spread:(0.25,0.25){at}",
                          f"linear count:3 spread:0.25{at}"])
@@ -430,7 +476,7 @@ def _edged_prim(r):
     return r.choice([
         lambda: f"box {_box_args(r)}",
         lambda: f"cyl {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.8)}",
-        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.0, 0.3)} {_f(r, 0.2, 0.8)}",
+        lambda: f"cone {_f(r, 0.1, 0.4)} {_f(r, 0.2, 0.8)} {_f(r, 0.0, 0.3)}",
         lambda: f"prism {r.randint(3, 8)} {_f(r, 0.1, 0.5)} {_f(r, 0.2, 0.7)}",
     ])()
 
@@ -478,6 +524,10 @@ def _xf(r, inner):
 
 
 def _solid(r, depth):
+    return _bent(_straight_solid(r, depth))
+
+
+def _straight_solid(r, depth):
     if depth <= 0:
         return _solid_prim(r)
     k = r.random()
@@ -518,7 +568,10 @@ def _solid(r, depth):
     if k < 0.86:                                  # sweep a FILLED profile → solid tube
         # (a Path profile — circle/rect — sweeps to a SURFACE by dimension-by-sort, so it
         # would mix-sort under a later boolean/shell; keep `_solid` genuinely solid.)
-        return f"sweep ({_filled_prof(r)}) along ({_rail(r)})"
+        prof, rail = _filled_prof(r), _rail(r)
+        # a constant law is legal on each rail, also on a closed one (no draw from `r`)
+        law = ["", " twist:0.4", " scale:0.9", " scale:(0.9,0.7) twist:0.4"][len(prof + rail) % 4]
+        return f"sweep ({prof}){law} along ({rail})"
     if k < 0.89:                                  # loft two FILLED profiles (z-offset) → solid
         return (f"loft ({_filled_prof(r)}) "
                 f"(({_filled_prof(r)}) |> move (0,0,{_f(r, 0.3, 0.7)}))")
@@ -570,7 +623,7 @@ def _stamp(r):
         f"radial count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.2)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} offset:{_vec(r, 0.2, 0.6)} of {{ {body} }}",
         f"linear count:{r.randint(2, 6)} along ({_rail(r)}) roll:{_f(r, 0, 3)} of {{ {body} }}",
-        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:{_vec(r, 0.3, 0.6)} of {{ {body} }}",
+        f"grid rows:{r.randint(2, 4)} cols:{r.randint(2, 4)} gap:({_f(r, 0.3, 0.6)}, {_f(r, 0.3, 0.6)}) of {{ {body} }}",
         f"mirror axis:{r.choice(['x', 'y', 'z'])} of {{ {body} |> move {_vec(r, 0.2, 0.5)} }}",
         # place a body at each frame of a bare layout combinator (a FrameSet)
         f"place (ring count:{r.randint(3, 8)} radius:{_f(r, 0.4, 1.0)}) of {{ {body} }}",
@@ -646,15 +699,20 @@ def generate_structured(seed: int):
         else:
             lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
+        # what fills the part. It takes no number of the stream, so no other program changes
+        under = f" inside:{m}" if seed % 3 == 0 else ""
         own = random.Random(f"{m}{len(pnames)}{lets[-1]}")     # keeps the draws below as they are
         if len(pnames) > 1 and own.random() < 0.5:      # a list of parts, and of materials
             some = own.sample(pnames, own.randint(1, min(len(pnames), 4)))
             if own.random() < 0.6:
                 lets.append(f"  let {m}b: Material = material base_colour:{_rgb(own)}")
                 m = f"[{', '.join(own.choices([m, m + 'b'], k=own.randint(1, 3)))}]"
-            finishes.append(f"  finish [{', '.join(some)}] with:{m}")
+                under = under and f" inside:{m}"
+            finishes.append(f"  finish [{', '.join(some)}] with:{m}{under}")
         else:
-            finishes.append(f"  finish {r.choice(pnames)} with:{m}")
+            finishes.append(f"  finish {r.choice(pnames)} with:{m}{under}")
+    if seed % 7 == 0:                                 # the pieces of a part; no number of the stream
+        finishes.append(f"  break {pnames[seed % npart]} with:(fracture count:{2 + seed % 5})")
 
     if r.random() < 0.5:                              # transform-channel animation
         sp = f"spin{u}"
@@ -1174,69 +1232,6 @@ def soundness(n: int = 400):
     return n, holes
 
 
-# The words that a VALID generated program must use, so that a word which the checker
-# accepts can never be absent from the fuzz (the gap that hid the `shell` realizer hole).
-# The list is DERIVED from `vocab.py`: a new head, function, constant, unit, joint kind,
-# animation mode or named argument that no generator writes makes the coverage audit red.
-# The hand-written list before this one said 76 of 76 while 45 words had no program.
-COVERAGE_EXCLUDED = {
-    **{word: "no kernel builds it (E-UNBUILT)" for word in ("superfrustum", "mesh")},
-    **{word: "retired, and both checkers refuse it" for word in ("skin", "field")},
-    # No generator writes these yet. `gen_signatures.py` makes a legal call of each one.
-    **{word: "only the signature cases have it" for word in (
-        "bezier", "boundary", "bounds", "frame", "fuse", "path", "point",
-        "reverse", "steps", "stops", "then", "cuts:", "made:", "up:", "alpha:", "colours:",
-        "decode:", "emission:", "emission_strength:", "filter:", "flow:", "flow_width:", "frame:",
-        "stretch:", "phase:",
-        "image:", "ior:", "name:", "pitch:", "range:", "transmission:")},
-}
-
-
-def _vocabulary() -> set[str]:
-    # the options of a head are legal by name only; an operand has a position too
-    named = {f"{p}:" for sig in _vocab.SIGNATURES.values() for p in sig.options}
-    words = (set(_vocab.OPERATOR_HEADS) | set(_vocab.PATH_HEADS) | set(_vocab.SIGNATURES)
-             | set(_vocab.SCALAR_FNS) | set(_vocab.CONSTS) | set(_vocab.UNIT_OPS)
-             | set(_vocab.JOINT_KINDS) | set(_vocab.JOINT_KIND_SUGAR) | set(_vocab.ANIM_MODES)
-             | set(DISTRIBUTIVE_UNARY) | named)
-    return words - set(COVERAGE_EXCLUDED)
-
-
-# Syntax has no table in `vocab.py`, so these forms are listed by hand: `(name, pattern)`.
-_COVERAGE_FORMS = {
-    "∪": "∪", "∩": "∩", "∖": "∖", "∂": "∂", "∅": "∅",
-    "S @ (u, v)": r"@ \([\d.]+, [\d.]+\)",
-    "S @ (a..b, c..d)": r"@ \([\d.]+\.\.[\d.]+, ",
-    "path @ t": r"\) @ [\d.]+\)",
-    "path @ a..b": r"\) @ [\d.]+\.\.[\d.]+\)",
-    "edge @ a..b": r"(∂|edges).*\) @ [\d.]+\.\.[\d.]+",
-    "@ center": "@ center", "@ axis": "@ axis",
-    ".back": r"\.back\b", "facing:": "facing:", "about:": "about:",
-    "loft([…])": r"loft\(\[", "ruled:": "ruled:", "hull([…])": r"hull\(\[",
-    "flat: true": "flat: true", "fillet:": "fillet:", "segments:": "segments:",
-    "selective bevel": r"bevel\(\(?(edges|\(*∂)", "selective round": r"round\(\(?(edges|\(*∂)",
-    "faces from": "faces from", "of [cycle]": r"of \[", "binder: index": "index ->",
-    "binder: Frame": "Frame ->", "pattern": r"pattern\(", "texture": r"texture\(",
-    "material": r"material\(", "count in <…>": "count in <",
-    "Solid in <…>": "Solid in <", "Material in <…>": "Material in <",
-    "Vec3 in <…>": "Vec3 in <", "Shape in <…>": "Shape in <",
-    "a pick by name": r"\(grip: bar", "where": r"\n  where ",
-    "import": r"^import ", "port of an instance": r"by: ?foot", "attach": r"\n  attach ",
-    "finish": r"\n  finish ", "anchor": r"\n  anchor ", "joint": r"\n  joint ",
-    "animate": r"\n  animate ", "emboss": r"\n  emboss ", "engrave": r"\n  engrave ",
-    "fn": r"(^|\n)\s*fn ", "with strut": r"with strut\(",
-}
-COVERAGE_OPS = _vocabulary() | set(_COVERAGE_FORMS)
-
-
-def _coverage_pattern(op: str) -> str:
-    if op in _COVERAGE_FORMS:
-        return _COVERAGE_FORMS[op]
-    # a word is bounded on each side; a unit follows its number, and `count:` ends itself
-    return (r"(?<!\w)" if op[0].isalnum() else "") + re.escape(op) \
-        + (r"(?!\w)" if op[-1].isalnum() else "")
-
-
 # REALIZER GAPS the fuzzer FOUND (checker-accepts, evaluator DROPS — a checker↔realize
 # divergence) and therefore does NOT emit (the positive generator must only emit ops that
 # both check AND build, so any fuzz_build drop is a real regression):
@@ -1299,33 +1294,30 @@ def _coverage_pattern(op: str) -> str:
 #   crash/drop/degenerate/empty. Any future degenerate is a real regression, not baseline noise.
 
 
-def coverage(n: int = 400):
-    """Which COVERAGE_OPS appear in at least one checker-VALID generated program over
-    `n` seeds. Returns (seen, missing). Coverage is measured on VALID programs only —
-    an op that only ever lands in checker-rejected programs is not actually fuzzed at
-    the realize stage (which is exactly how `shell` stayed invisible)."""
-    seen = set()
+def coverage(n: int = 1100):
+    """`(items used, faults)` of the first `n` programs of the generative lane, the legal ones
+    alone: a word that occurs only in refused programs is not tested in a build. What the
+    programs must use is in `fuzz_coverage`."""
+    from . import fuzz_coverage
+    legal = []
     for s in range(n):
-        vp = valid_program(s)
-        if vp is None:
-            continue
-        src = vp[1]
-        for op in COVERAGE_OPS:
-            if op in seen:
-                continue
-            if re.search(_coverage_pattern(op), src):
-                seen.add(op)
-    return seen, COVERAGE_OPS - seen
+        name, src = generate(s)
+        if not check_text(src, name, base_dir=_sorts.library_dir()).errors:
+            legal.append(src)
+    return fuzz_coverage.audit(legal)
 
 
 def unused_words() -> list[str]:
-    """The words of `vocab.py` that no committed `.aitna` file uses. A word in this list has
-    no real model that shows if it makes sense."""
+    """The items that no committed `.aitna` file uses. An item in this list has no real model
+    that shows if it makes sense."""
     import glob
+    from . import fuzz_coverage
     root = os.path.dirname(os.path.abspath(__file__))
-    text = "\n".join(re.sub(r"#.*", "", open(f, encoding="utf-8").read())
-                     for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True))
-    return sorted(w for w in _vocabulary() if not re.search(_coverage_pattern(w), text))
+    used = set()
+    for f in glob.glob(os.path.join(root, "**", "*.aitna"), recursive=True):
+        with open(f, encoding="utf-8") as fh:
+            used |= fuzz_coverage.used(fh.read())
+    return sorted(fuzz_coverage.vocabulary() - used)
 
 
 # --------------------------------------------------------------------------- #
@@ -1540,16 +1532,13 @@ def main(argv=None):
     import sys
     args = argv or sys.argv[1:]
     if args and args[0] == "--coverage":
-        n = int(args[1]) if len(args) > 1 else 400
-        seen, missing = coverage(n)
-        print(f"op coverage over {n} seeds: {len(seen)}/{len(COVERAGE_OPS)} ops emitted")
-        if missing:
-            print(f"  MISSING (checker-known but never generated): {sorted(missing)}")
-            return 1
-        print("  all covered — no checker↔generator drift")
+        seen, faults = coverage(*map(int, args[1:2]))
+        print(f"{len(seen)} items of the language are in the programs")
+        for fault in faults:
+            print(f"  FAULT {fault}")
         words = unused_words()
-        print(f"  words that no committed asset uses ({len(words)}): {', '.join(words)}")
-        return 0
+        print(f"  no committed asset uses these {len(words)}: {', '.join(words)}")
+        return 1 if faults else 0
     if args and args[0] == "--soundness":
         n = int(args[1]) if len(args) > 1 else 400
         checked, holes = soundness(n)

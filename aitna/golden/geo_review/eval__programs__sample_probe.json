@@ -1,7 +1,7 @@
 {
   "advisories": [
     {
-      "code": "W-FLOAT",
+      "code": "W-BURIED",
       "parts": [
         "chip"
       ],

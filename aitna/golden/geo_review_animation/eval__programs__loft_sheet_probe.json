@@ -38,18 +38,26 @@
         [
           "bent",
           "m_bent",
-          0.02976732992826171
-        ],
-        [
-          "fan",
-          "m_fan",
-          0.019999950998402707
+          0.0297673
         ]
       ],
       "parts": [
         "bent",
+        "m_bent"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-OVERLAP",
+      "pairs": [
+        [
+          "fan",
+          "m_fan",
+          0.02
+        ]
+      ],
+      "parts": [
         "fan",
-        "m_bent",
         "m_fan"
       ],
       "suppressed": false

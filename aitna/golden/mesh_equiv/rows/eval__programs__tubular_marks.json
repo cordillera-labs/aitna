@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:0673c251a4e862e9008e596b124ea47147f404e73e4848ae1b6046af84e31a2c",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0673c251a4e862e9008e596b124ea47147f404e73e4848ae1b6046af84e31a2c",
+  "rel": "aitna/eval/programs/tubular_marks.aitna"
+}

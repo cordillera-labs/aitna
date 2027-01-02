@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:bf23fe373710294ecf7c26ba385f9a1258c43a9b2cc60b55ac145d85d3a435fc",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "bf23fe373710294ecf7c26ba385f9a1258c43a9b2cc60b55ac145d85d3a435fc",
+  "rel": "aitna/eval/programs/turbine_intake.aitna"
+}

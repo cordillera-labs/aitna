@@ -55,6 +55,8 @@ FIXTURES = [
     # a member that rides a joint INSIDE another instance (opsem section 5, "A port
     # carries"): its joint parent can come later in the joint list
     ("port_carry_probe.aitna", "port_carry_probe"),
+    # a layout on a face of a seated part, and on one that a joint moves ("A face carries a layout")
+    ("layout_carry_probe.aitna", "layout_carry_probe"),
     ("mechanism_chain.aitna", "mechanism_chain"),
 ]
 
@@ -269,8 +271,7 @@ def test_solar_quaternion_continuity():
 # material-only channel declared entirely inside a nested sub-shape. Both used
 # to fail SILENTLY — a bad/ambiguous name fell into a fabricated no-op "geom"
 # channel, and a nested-only material animate never entered the candidate list
-# at all. Both now either resolve or print an explicit note; this pins the
-# CONTRACT (not the note text, which is prose) so neither regresses quietly.
+# at all. Both now resolve.
 NESTED_MAT_ONLY = """
 glow_pod = shape {
   param blink: ratio in 0..1 = 0
@@ -307,23 +308,25 @@ def test_channel_resolution():
           and not coupled and not material and not geom,
           f"got joint_keyed={joint_keyed} coupled={coupled} material={material} geom={geom}")
 
-    # (b) a material-only `animate` declared entirely inside a nested sub-shape
-    # (no joint DOF, so `assembly_animations`'s joint-stamp walk can't see it):
-    # must not silently land as a no-op `geom` channel — `resolve_channels`
-    # must return every bucket EMPTY (main() then reports "no animatable
-    # channel found" instead of a false "animating param …").
+    # (b) a param that the shape of an instance animates (`E.assembly_clocks`, AF-448):
+    # it is a channel, and the material of the copy takes its value at each frame.
     clear()
     nodes2 = parse(NESTED_MAT_ONLY)
     sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "nested_mat_probe")
-    objs2, rig2 = RD.build(nodes2, {})
     RD.PROGRAM, RD.BASE_DIR = nodes2, None
+    objs2, rig2 = RD.build(nodes2, {})
     jk2, cp2, mt2, gm2 = RD.resolve_channels(sd2, rig2, None, nodes2, None)
-    check("nested material-only animate never falls into a silent geom no-op",
-          not jk2 and not cp2 and not mt2 and not gm2,
+    check("the material of a copy is a channel",
+          [n for n, _ in mt2] == ["glow_pod.blink"] and not jk2 and not cp2 and not gm2,
           f"got joint_keyed={jk2} coupled={cp2} material={mt2} geom={gm2}")
-    found = E.assembly_material_animations(sd2, nodes2, None)
-    check("assembly_material_animations names the dropped channel",
-          [a["name"] for a in found] == ["head::blink"], f"got {found}")
+    seen = []
+    write, RD._write_mdef = RD._write_mdef, lambda bmat, m, *a, **k: seen.append(m.base_colour[0])
+    try:
+        RD.drive_materials(sd2, mt2, 4, nodes2, None)
+    finally:
+        RD._write_mdef = write
+    check("the material of a copy moves", [round(float(v), 6) for v in seen] == [0, 0.25, 0.5, 0.75],
+          f"got {seen}")
 
 
 def main():

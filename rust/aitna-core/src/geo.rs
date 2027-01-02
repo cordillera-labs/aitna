@@ -170,6 +170,57 @@ pub struct Curve {
     pub pieces: Vec<Piece>,
 }
 
+/// Give every `Path` of `g` the exact pieces that `curves` holds for its points.
+/// The wire carries `Path.pts` alone (`Geo::Path`), and the points do not say
+/// whether they sample a curve or are the corners of a polyline.
+pub(crate) fn attach_curves(g: &mut Geo, curves: &[Curve]) {
+    if let Geo::Path { pts, pieces, .. } = g {
+        if pieces.is_empty() {
+            let p = points(pts);
+            if let Some(c) = curves.iter().find(|c| c.pts == p) {
+                *pieces = c.pieces.clone();
+            }
+        }
+        return;
+    }
+    for c in g.children_mut() {
+        attach_curves(c, curves);
+    }
+}
+
+/// Read a node from its JSON. It gives the value, and the error, of the derived
+/// `Deserialize`. That one reads the whole subtree into a buffer at EACH node, to find the
+/// tag, so a deep tree costs its depth times its size. This one reads the nodes that make a
+/// tree deep one at a time, and leaves every other node to the derive.
+pub fn decode(v: &Value) -> Result<Geo, serde_json::Error> {
+    let tag = v.get("$").and_then(Value::as_str).unwrap_or_default();
+    let below: &[&str] = match tag {
+        "Xf" | "Offset" | "Shell" => &["child"],
+        "Op" => &["a", "b"],
+        "Group" | "Weld" | "Hull" => &["items"],
+        _ => return Geo::deserialize(v),
+    };
+    let Some(fields) = v.as_object() else { return Geo::deserialize(v) };
+    if v.get("items").is_some_and(|x| !x.is_array()) {
+        return Geo::deserialize(v);
+    }
+    let own = fields.iter().filter(|(k, _)| !below.contains(&k.as_str()));
+    let mut node: Geo = serde_json::from_value(own.map(|(k, x)| (k.clone(), x.clone())).collect())?;
+    let one = |k: &str| match v.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(x) => decode(x).map(|g| Some(Box::new(g))),
+    };
+    match &mut node {
+        Geo::Xf { child, .. } | Geo::Offset { child, .. } | Geo::Shell { child, .. } => *child = one("child")?,
+        Geo::Op { a, b, .. } => (*a, *b) = (one("a")?, one("b")?),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
+            *items = v["items"].as_array().into_iter().flatten().map(decode).collect::<Result<_, _>>()?;
+        }
+        _ => unreachable!("the tag names one of the kinds above"),
+    }
+    Ok(node)
+}
+
 impl Geo {
     /// The nodes that this node's GEOMETRY reads, in field order.
     pub fn children_mut(&mut self) -> Vec<&mut Geo> {
@@ -178,6 +229,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Fill { child }
             | Geo::Section { solid: child, .. }
             | Geo::Faces { child, .. } => child.as_deref_mut().into_iter().collect(),
@@ -198,8 +250,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref_mut().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
-                profile.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref_mut().into_iter().chain(rail.as_deref_mut()).collect()
             }
             _ => Vec::new(),
         }
@@ -212,6 +264,7 @@ impl Geo {
             | Geo::Offset { child, .. }
             | Geo::Fracture { child, .. }
             | Geo::Shell { child, .. }
+            | Geo::Bend { child, .. }
             | Geo::Faces { child, .. } => child.as_deref().into_iter().collect(),
             Geo::Group { items, .. } | Geo::Weld { items, .. } | Geo::Hull { items } => {
                 items.iter().collect()
@@ -230,8 +283,8 @@ impl Geo {
             Geo::Extrude { profile, .. } | Geo::Revolve { profile, .. } => {
                 profile.as_deref().into_iter().collect()
             }
-            Geo::Sweep { profile, rail } => {
-                profile.as_deref().into_iter().chain(rail.as_deref()).collect()
+            Geo::Sweep { profile: a, rail, .. } => {
+                a.as_deref().into_iter().chain(rail.as_deref()).collect()
             }
             _ => Vec::new(),
         }
@@ -245,29 +298,6 @@ impl Geo {
             Geo::Xf { child: Some(c), .. } => c.copies(),
             _ => 1,
         }
-    }
-
-    /// The CURVED paths of this value, for `PartNode::curves`. A path whose
-    /// pieces are all lines is the polyline its points state, so it is left out.
-    pub fn curves(&mut self) -> Vec<Curve> {
-        let mut out: Vec<Curve> = Vec::new();
-        let mut stack = vec![self];
-        while let Some(g) = stack.pop() {
-            if let Geo::Path { pts, pieces, .. } = g {
-                if pieces.iter().all(|p| matches!(p, Piece::Line { .. })) {
-                    continue;
-                }
-                let sampled = crate::curve::sample_pieces(pieces);
-                let same = serde_json::from_value::<Vec<[f64; 3]>>(pts.clone())
-                    .is_ok_and(|p| p == sampled);
-                if same && !out.iter().any(|c| c.pts == sampled) {
-                    out.push(Curve { pts: sampled, pieces: pieces.clone() });
-                }
-                continue;
-            }
-            stack.extend(g.children_mut());
-        }
-        out
     }
 }
 
@@ -294,6 +324,9 @@ fn is_false(b: &bool) -> bool {
 /// `axis(line(0.1))` is as exact as `axis(segment(…))`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SegEnds(pub Option<[[crate::exactnum::Exact; 3]; 2]>);
+
+/// One row of the scale and the twist along a rail: `[s, k₁, k₂, φ]` ([`crate::sweep_law`]).
+pub type LawRow = [f64; 4];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
@@ -454,6 +487,32 @@ pub enum Geo {
         profile: Option<Box<Geo>>,
         #[serde(default)]
         rail: Option<Box<Geo>>,
+        /// The scale and the twist along the rail (`sweep_law::table`); empty with neither.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        law: Vec<LawRow>,
+        /// The direction that the Y of the profile follows along the rail ([`crate::frame_law::axes_up`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
+        /// The exact directions in which a curved rail starts and ends
+        /// ([`crate::frame_law::curve_ends`]): the points of the rail do not hold them, and the two
+        /// end sections are normal to them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<[f64; 3]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        end: Option<[f64; 3]>,
+    },
+
+    /// A solid that a path bends ([`crate::bend`], `geo.py::Bend`): its X goes along the path.
+    Bend {
+        #[serde(default)]
+        child: Option<Box<Geo>>,
+        /// The exact curve, as in [`Geo::LoftN`]: the steps, the length and the fold need it.
+        path: Vec<Piece>,
+        /// The length on the path at which `x = 0` of the child lies.
+        at: f64,
+        /// As in [`Geo::Sweep`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up: Option<[f64; 3]>,
     },
 
     /// A surface/solid of revolution: an open meridian profile lathed about Z
@@ -603,6 +662,21 @@ pub enum Geo {
         /// § "Material identity".
         #[serde(default)]
         mid: Value,
+        /// kg/m³. No shading channel: [`complete`] fills no default, because a mass is
+        /// never guessed. The wire has the key only where the author wrote it.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        density: Value,
+        /// The material UNDER this one. `compile::shape_finishes` splits it off, so the
+        /// wire never has it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inside: Option<Box<Geo>>,
+        /// What the program calls this material: the `let` or the `fn` that makes it
+        /// (`crate::eval::called`). A backend uses it where `name` is empty.
+        #[serde(default, skip_serializing_if = "Value::is_null")]
+        label: Value,
+        /// A `let` of a file or of a shape holds this material, so the label stays.
+        #[serde(skip)]
+        held: bool,
     },
 
     /// An image- or procedure-backed map a material channel can carry
@@ -666,6 +740,10 @@ pub enum Geo {
         specificity: i64,
         #[serde(default)]
         cycle: Vec<Value>,
+        /// True: this finish covers the faces of a part that another finish fills
+        /// (`inside:`). It has the look, and it adds no weight.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        covers: bool,
     },
 
     /// A surface-placement VALUE (opsem §3.8): `planar|cylindrical|conical|
@@ -786,4 +864,96 @@ fn is_one(x: &f64) -> bool {
 }
 fn default_filter() -> String {
     "linear".to_string()
+}
+
+/// The points of a JSON list of triples. A missing number is 0.
+pub(crate) fn points(v: &Value) -> Vec<[f64; 3]> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| p.as_array())
+                .map(|p| {
+                    [
+                        p.first().and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(1).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                        p.get(2).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                    ]
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The reference's type name for a geo node, the discriminant the provenance hash mixes
+/// (`crate::select`).
+pub(crate) fn geo_kind(g: &Geo) -> &'static str {
+    match g {
+        Geo::Mat4 { .. } => "Mat4",
+        Geo::Prim { .. } => "Prim",
+        Geo::Xf { .. } => "Xf",
+        Geo::Group { .. } => "Group",
+        Geo::Weld { .. } => "Weld",
+        Geo::Hull { .. } => "Hull",
+        Geo::Smin { .. } => "Smin",
+        Geo::Offset { .. } => "Offset",
+        Geo::Bevel { .. } => "Bevel",
+        Geo::Op { .. } => "Op",
+        Geo::Extrude { .. } => "Extrude",
+        Geo::Path { .. } => "Path",
+        Geo::Sweep { .. } => "Sweep",
+        Geo::Revolve { .. } => "Revolve",
+        Geo::Loft { .. } => "Loft",
+        Geo::LoftN { .. } => "LoftN",
+        Geo::Bridge { .. } => "Bridge",
+        Geo::Edges { .. } => "Edges",
+        Geo::Fracture { .. } => "Fracture",
+        Geo::Shell { .. } => "Shell",
+        Geo::Bend { .. } => "Bend",
+        Geo::MeshData { .. } => "MeshData",
+        Geo::MaterialDef { .. } => "MaterialDef",
+        Geo::TextureDef { .. } => "TextureDef",
+        Geo::TexOp { .. } => "TexOp",
+        Geo::Finish { .. } => "Finish",
+        Geo::SurfaceSel { .. } => "SurfaceSel",
+        Geo::SubSurf { .. } => "SubSurf",
+        Geo::SideRef { .. } => "SideRef",
+        Geo::Faces { .. } => "Faces",
+        Geo::Fill { .. } => "Fill",
+        Geo::Section { .. } => "Section",
+    }
+}
+
+#[cfg(test)]
+mod decode_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// [`decode`] is the derived reading, for the value and for the error.
+    #[test]
+    fn a_node_reads_as_the_derive_reads_it() {
+        let prim = json!({"$": "Prim", "kind": "box", "params": {"min": [0, 0, 0], "max": [1, 1, 1]}});
+        let xf = |child: Value| json!({"$": "Xf", "mat": {"$": "Mat4", "m": [1.0, 0.0]}, "child": child, "place": true});
+        let op = json!({"$": "Op", "op": "diff", "a": xf(prim.clone()), "b": null});
+        let good = [
+            json!({"$": "Group", "items": [xf(op.clone()), prim], "rig": {"k": 1}, "stamps": [prim]}),
+            json!({"$": "Weld", "items": [op, {"$": "Hull", "items": []}], "fillet": 0.5}),
+            json!({"$": "Offset", "child": {"$": "Shell", "child": prim, "thickness": 0.1}, "distance": 1}),
+            json!({"$": "Group"}),
+            json!({"$": "Op", "op": "union"}),
+        ];
+        let bad = [
+            json!({"$": "Nothing"}),
+            json!([1]),
+            json!({"items": []}),
+            json!({"$": "Xf", "child": prim}),
+            json!({"$": "Weld", "items": 3, "fillet": 0}),
+            json!({"$": "Hull", "items": [xf(json!({"$": "Nothing"}))]}),
+            json!({"$": "Op", "a": prim}),
+        ];
+        for v in good.iter().chain(&bad) {
+            let text = |r: Result<Geo, serde_json::Error>| r.map(|g| format!("{g:?}")).map_err(|e| e.to_string());
+            assert_eq!(text(decode(v)), text(serde_json::from_value(v.clone())), "{v}");
+        }
+        assert!(good.iter().all(|v| decode(v).is_ok()) && bad.iter().all(|v| decode(v).is_err()));
+    }
 }

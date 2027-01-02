@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:d7955f32cd308cd8753977b9699cf0691f5b8837dbcdb0a4811356e3e32c3c5e",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "d7955f32cd308cd8753977b9699cf0691f5b8837dbcdb0a4811356e3e32c3c5e",
+  "rel": "aitna/eval/programs/river_kayak.aitna"
+}

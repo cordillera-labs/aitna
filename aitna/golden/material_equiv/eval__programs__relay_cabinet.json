@@ -28,7 +28,7 @@
         {
           "area": 2.69868416,
           "area_fraction": 0.748291673,
-          "name": "aitna_finish",
+          "name": "housing_paint",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -48,7 +48,7 @@
         {
           "area": 0.907776074,
           "area_fraction": 0.251708327,
-          "name": "aitna_finish.002",
+          "name": "brushed_steel",
           "pbr": {
             "alpha": 1.0,
             "base_color": [
@@ -73,7 +73,7 @@
         {
           "area": 0.0852000029,
           "area_fraction": 1.0,
-          "name": "aitna_finish.001",
+          "name": "port_finish",
           "pbr": {
             "alpha": 1.0,
             "base_color": [

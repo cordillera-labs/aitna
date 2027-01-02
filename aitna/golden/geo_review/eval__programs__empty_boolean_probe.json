@@ -1,0 +1,22 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "lost"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "kept",
+    "lost"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/empty_boolean_probe.aitna",
+  "shape": "empty_boolean_probe",
+  "tier": "standard"
+}

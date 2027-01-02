@@ -1,8 +1,9 @@
 name: Language docs
 
 # Each program in `docs/language/` checks in both checkers and builds, each mistake gives its code,
-# each link resolves, and the index is current. The check takes about 2 s; the build of the CLI is
-# the rest of the time, and it comes from the cache of the gates.
+# each link resolves, and the index is current. The check takes about 15 s and the build of the CLI
+# 100 s. `gates.yml` has that build and runs both checks, so this workflow is for a pull request
+# that the gates do not see: one that changes texts alone.
 
 on:
   pull_request:
@@ -12,8 +13,6 @@ on:
       - 'spec/**'
       - 'ide/src/docs/**'
       - 'ide/tools/sync-docs.mjs'
-      - 'aitna/*.py'
-      - 'rust/**'
       - '.github/workflows/language-docs.yml'
   workflow_dispatch:
 
@@ -31,12 +30,21 @@ jobs:
     name: the documents of the editor are current
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      gates: ${{ steps.gates.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2        # the merge commit and its first parent
       - run: node ide/tools/sync-docs.mjs --check
+      - id: gates
+        run: echo "run=$(git diff --name-only HEAD^1 HEAD | python3 tools/ci/gates_run.py)" >> "$GITHUB_OUTPUT"
 
   pages:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: copies
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request'
+      || (github.event.pull_request.head.repo.full_name == github.repository && needs.copies.outputs.gates != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

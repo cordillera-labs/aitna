@@ -1,0 +1,8 @@
+{
+  "baked": "819267198a5b5bbe:0c77d7c8dce289c72d08b4ccfc48a536728f84afd2295cea5dd11376e3b9196a",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0c77d7c8dce289c72d08b4ccfc48a536728f84afd2295cea5dd11376e3b9196a",
+  "rel": "aitna/eval/programs/idle_beacon.aitna"
+}

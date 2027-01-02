@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:5cd815b04193abd81524e146cfbab314da199aa8171affe371d274addafc04ad",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "5cd815b04193abd81524e146cfbab314da199aa8171affe371d274addafc04ad",
+  "rel": "aitna/eval/programs/shattered_boulder.aitna"
+}

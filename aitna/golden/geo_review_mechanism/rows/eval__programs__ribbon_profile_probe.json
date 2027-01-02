@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:4733adcef11ab7587ebc5d23d06dc7016888dc81e7dd89eede5e6709e286f5ea",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "4733adcef11ab7587ebc5d23d06dc7016888dc81e7dd89eede5e6709e286f5ea",
+  "rel": "aitna/eval/programs/ribbon_profile_probe.aitna"
+}

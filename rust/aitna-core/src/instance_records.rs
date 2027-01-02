@@ -76,7 +76,7 @@ thread_local! {
 /// distribution inside an imported `fn` therefore records spans measured against
 /// the MODULE's text and carries the module's path.
 #[derive(Clone, Debug)]
-pub(crate) struct AuthoringFile {
+pub struct AuthoringFile {
     pub src: std::rc::Rc<str>,
     pub path: Option<std::rc::Rc<str>>,
 }
@@ -90,7 +90,7 @@ pub(crate) struct FileScope;
 pub(crate) fn push_file(src: &str, path: Option<&str>) -> FileScope {
     FILES.with(|f| {
         f.borrow_mut().push(AuthoringFile {
-            src: std::rc::Rc::from(src),
+            src: crate::source_text::shared(src),
             path: path.map(std::rc::Rc::from),
         })
     });
@@ -418,8 +418,8 @@ pub(crate) fn record_ref(
     name: Option<&str>,
 ) -> RecordRef {
     let src = &file.src;
-    let (line, col) = crate::compile::byte_to_linecol(src, span.start);
-    let (end_line, end_col) = crate::compile::byte_to_linecol(src, span.end);
+    let (line, col) = crate::token::byte_to_linecol(src, span.start);
+    let (end_line, end_col) = crate::token::byte_to_linecol(src, span.end);
     RecordRef {
         path: file.path.as_ref().map(|p| p.replace('\\', "/")),
         line,

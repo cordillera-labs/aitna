@@ -16,8 +16,9 @@
  *   ask(msg)    -> the reply of a core worker
  *   build(o)    -> `buildSheet`
  *   toUrl(bitmap), idle(), onChange()
+ *   cache       a Map that several designs can share
  */
-import { describePick, cssColour, isPick } from "./picks.js";
+import { describePick, cssColour, isPick } from "../../shared/picks.js";
 
 export const PICTURE_W = 240, PICTURE_H = 180;
 const DIRECTION = [0.9, -1.1, 0.65];
@@ -63,8 +64,8 @@ export function colourFromIr(ir, kind) {
 }
 
 export function createPickPictures({ snapshot, busy, ask, build, onChange,
-                                     toUrl = bitmapUrl, idle = whenIdle }) {
-  const cache = new Map();      // content key -> picture, the oldest use first
+                                     toUrl = bitmapUrl, idle = whenIdle, cache = new Map() }) {
+  // `cache`: content key -> picture, the oldest use first
   const shown = new Map();      // idOf(param, option) -> picture
   let design = null;            // the path that `shown` belongs to
   let turn = 0;                 // moves with each `pause` and `wake`: older work then stops

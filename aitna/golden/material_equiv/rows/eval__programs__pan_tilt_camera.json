@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:0a8f70cebe2f3bf761cecd105dd5d1d90bd558f254f0f5ec24e62ee2c607ac57",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0a8f70cebe2f3bf761cecd105dd5d1d90bd558f254f0f5ec24e62ee2c607ac57",
+  "rel": "aitna/eval/programs/pan_tilt_camera.aitna"
+}

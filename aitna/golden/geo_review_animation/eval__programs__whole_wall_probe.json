@@ -1,0 +1,22 @@
+{
+  "advisories": [
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "capped"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "bored",
+    "capped"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/whole_wall_probe.aitna",
+  "shape": "whole_wall_probe",
+  "tier": "animation"
+}

@@ -1,5 +1,5 @@
 {
- "aitna_ir": 8,
+ "aitna_ir": 9,
  "aitna_ir_minor": 0,
  "anchors": [],
  "channels": [
@@ -166,6 +166,11 @@
    "attach_parent": null,
    "geo": {
     "$": "Sweep",
+    "end": [
+     1.0,
+     -6.123233995736766e-17,
+     0.0
+    ],
     "profile": {
      "$": "Prim",
      "kind": "disc",
@@ -305,7 +310,12 @@
        0.05
       ]
      ]
-    }
+    },
+    "start": [
+     1.2246467991473532e-16,
+     1.0,
+     0.0
+    ]
    },
    "id": "bed",
    "instance": null,

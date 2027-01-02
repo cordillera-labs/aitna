@@ -1,0 +1,18 @@
+fn when(a: Scalar): Scalar = max(0, 1 - abs(a))
+fn half(n: count): count = n / 2
+fn row(n: count, k: index): Group = linear(count: n, offset: (1, 0, 0)) of { cube(0.1) }
+sub = shape {
+  param m: count in 1..9 = 2
+  part a = cube(m * 0.1)
+}
+s = shape {
+  param w: distance in 1..3 = 2
+  param n: count in 1..9 = 5
+  let third: count = w / 3
+  part a = linear(count: w / 0.3, offset: (0.3, 0, 0)) of { cube(0.1) }
+  part b = ring(count: n / 2, radius: 1) of { cube(0.1) }
+  part c = map(when(n)) of { i: index -> cube(0.1) }
+  part d = row(n * 0.5, w)
+  part e = sub(m: w)
+  part f = prism(n + 0.5, 1, 1)
+}

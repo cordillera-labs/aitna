@@ -1,0 +1,8 @@
+{
+  "baked": "5cc7c29004ff9b79:0c83b623192f31c4fadfd209f90091d3095bca050cc54715191b978f82628702",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "0c83b623192f31c4fadfd209f90091d3095bca050cc54715191b978f82628702",
+  "rel": "aitna/eval/programs/turn_about_own_middle_probe.aitna"
+}

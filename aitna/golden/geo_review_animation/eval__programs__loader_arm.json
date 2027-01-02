@@ -25,12 +25,22 @@
       "suppressed": false
     },
     {
+      "code": "W-CLASH",
+      "depth": 0.0176455,
+      "parts": [
+        "forearm",
+        "shoulder_boom"
+      ],
+      "rest": 0.0,
+      "suppressed": false
+    },
+    {
       "code": "W-OVERLAP",
       "pairs": [
         [
           "base",
           "collar",
-          0.02500000554148417
+          0.025
         ]
       ],
       "parts": [

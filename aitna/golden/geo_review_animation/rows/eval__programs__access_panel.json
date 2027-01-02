@@ -1,0 +1,8 @@
+{
+  "baked": "c80f2a8e06b9a2b6:ccae1c18756347fc50c6585e4c53effa8063cea48503a246b796990655699738",
+  "in": [
+    "assets"
+  ],
+  "input_hash": "ccae1c18756347fc50c6585e4c53effa8063cea48503a246b796990655699738",
+  "rel": "aitna/eval/programs/access_panel.aitna"
+}

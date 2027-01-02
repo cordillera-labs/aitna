@@ -34,17 +34,37 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.02953803277916589,
+      "depth": 0.0292877,
       "parts": [
-        "digger_arm__bucket",
+        "digger_arm__boom",
         "digger_arm__stick"
       ],
-      "rest": 0.014091171243965575,
+      "rest": 0.0,
       "suppressed": false
     },
     {
       "code": "W-CLASH",
-      "depth": 0.019999996109399565,
+      "depth": 0.0464557,
+      "parts": [
+        "digger_arm__boom",
+        "digger_arm__turret_base"
+      ],
+      "rest": 0.02,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.029538,
+      "parts": [
+        "digger_arm__bucket",
+        "digger_arm__stick"
+      ],
+      "rest": 0.0140912,
+      "suppressed": false
+    },
+    {
+      "code": "W-CLASH",
+      "depth": 0.02,
       "parts": [
         "rig_l__ram",
         "rig_l__sleeve"
@@ -54,7 +74,7 @@
     },
     {
       "code": "W-CLASH",
-      "depth": 0.019999996109399565,
+      "depth": 0.02,
       "parts": [
         "rig_r__ram",
         "rig_r__sleeve"
@@ -68,7 +88,7 @@
         [
           "cab",
           "visor",
-          0.07000005363354143
+          0.0700001
         ]
       ],
       "parts": [

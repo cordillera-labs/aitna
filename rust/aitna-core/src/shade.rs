@@ -40,7 +40,9 @@
 //! [`CREASE_DEG`]. That is an angle cutoff, and it applies to those faces only.
 
 use crate::mat4::{Mat4, Vec3};
-use crate::realize::Mesh;
+use crate::mesh::Mesh;
+pub use crate::normal_field::{face_normal, NormalField, Patch, Piece, Rim};
+pub(crate) use crate::normal_field::{add, cross, dot, len, muls, on_side, sub, unit};
 use std::collections::HashMap;
 
 /// The fallback cutoff of [`crease`], in degrees. A regular 12-gon turns 30° at
@@ -51,161 +53,10 @@ pub const CREASE_DEG: f64 = 28.0;
 /// tangent: the outline is smooth at the point they share.
 pub const SMOOTH_SIN: f64 = 1.0e-3;
 
-/// A stored normal must agree with the geometric normal of the face that reads
-/// it by at least this cosine; otherwise the face reads its geometric normal.
-const FACE_AGREE: f64 = 0.05;
-
 /// The containment tolerance, relative to the largest coordinate of the mesh.
 /// The boolean kernel and Blender store float32 (6e-8 relative); a cut vertex
 /// adds a few roundings.
 const MATCH_REL: f64 = 4.0e-6;
-
-/// One facet of a smooth piece: a triangle and the unit normal of the denoted
-/// surface at each corner, on the side the triangle winds to.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Patch {
-    pub p: [Vec3; 3],
-    pub n: [Vec3; 3],
-}
-
-/// One segment of a smooth outline, `a` to `b`, and the unit tangent of the
-/// denoted curve at each end, in the direction `a` to `b`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rim {
-    pub a: Vec3,
-    pub b: Vec3,
-    pub ta: Vec3,
-    pub tb: Vec3,
-}
-
-/// What a mesh knows about the smooth surfaces it samples (the module docs).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct NormalField {
-    pub patches: Vec<Patch>,
-    pub rims: Vec<Rim>,
-}
-
-pub(crate) fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-pub(crate) fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-pub(crate) fn muls(a: Vec3, s: f64) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-pub(crate) fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-pub(crate) fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-pub(crate) fn len(a: Vec3) -> f64 {
-    dot(a, a).sqrt()
-}
-/// The unit vector of `a`, or zero when `a` has no direction.
-pub(crate) fn unit(a: Vec3) -> Vec3 {
-    let l = len(a);
-    if l > 1e-300 && l.is_finite() {
-        muls(a, 1.0 / l)
-    } else {
-        [0.0; 3]
-    }
-}
-
-/// The unit geometric normal of a triangle, or zero for a triangle with no area.
-pub fn face_normal(p: [Vec3; 3]) -> Vec3 {
-    unit(cross(sub(p[1], p[0]), sub(p[2], p[0])))
-}
-
-/// `n` on the side of `f`; `f` itself when `n` has no direction or does not
-/// agree with `f`.
-fn on_side(n: Vec3, f: Vec3) -> Vec3 {
-    let n = unit(n);
-    let d = dot(n, f);
-    if d >= FACE_AGREE {
-        n
-    } else if d <= -FACE_AGREE {
-        muls(n, -1.0)
-    } else {
-        f
-    }
-}
-
-impl NormalField {
-    /// Is there nothing to say (every face is flat)?
-    pub fn is_empty(&self) -> bool {
-        self.patches.is_empty() && self.rims.is_empty()
-    }
-
-    /// Take the patches and the rims of `o` as well.
-    pub fn extend(&mut self, o: &NormalField) {
-        self.patches.extend_from_slice(&o.patches);
-        self.rims.extend_from_slice(&o.rims);
-    }
-
-    /// Carry the field through an affine map: a point by `M`, a tangent by the
-    /// linear part of `M`, a normal by its inverse transpose (op-sem §3.2.1). A
-    /// singular map collapses the surface, so the patches go.
-    pub fn transform(&mut self, m: &Mat4) {
-        if self.is_empty() {
-            return;
-        }
-        let a = &m.m;
-        let lin = |v: Vec3| {
-            [
-                a[0] * v[0] + a[1] * v[1] + a[2] * v[2],
-                a[4] * v[0] + a[5] * v[1] + a[6] * v[2],
-                a[8] * v[0] + a[9] * v[1] + a[10] * v[2],
-            ]
-        };
-        for r in self.rims.iter_mut() {
-            (r.a, r.b) = (m.xform_point(r.a), m.xform_point(r.b));
-            (r.ta, r.tb) = (unit(lin(r.ta)), unit(lin(r.tb)));
-        }
-        if m.linear_det().abs() < 1e-300 {
-            self.patches.clear();
-            return;
-        }
-        // the cofactor matrix is det(M)·M⁻ᵀ, and `push` fixes the sign
-        let (r0, r1, r2) = ([a[0], a[1], a[2]], [a[4], a[5], a[6]], [a[8], a[9], a[10]]);
-        let c = [cross(r1, r2), cross(r2, r0), cross(r0, r1)];
-        for q in std::mem::take(&mut self.patches) {
-            self.push(
-                q.p.map(|p| m.xform_point(p)),
-                q.n.map(|n| [dot(c[0], n), dot(c[1], n), dot(c[2], n)]),
-            );
-        }
-    }
-
-    /// Record one facet: the triangle `p` and the surface normals at its
-    /// corners, in any length and on either side. A facet that is flat records
-    /// nothing, because a face with no patch is flat already.
-    pub fn push(&mut self, p: [Vec3; 3], n: [Vec3; 3]) {
-        let f = face_normal(p);
-        if f == [0.0; 3] {
-            return;
-        }
-        let n = n.map(|n| on_side(n, f));
-        if n.iter().all(|n| dot(*n, f) > 1.0 - 1e-14) {
-            return;
-        }
-        self.patches.push(Patch { p, n });
-    }
-
-    /// Record one outline segment. A straight one records nothing.
-    pub fn push_rim(&mut self, a: Vec3, b: Vec3, t: (Vec3, Vec3)) {
-        let c = unit(sub(b, a));
-        if c == [0.0; 3] || (dot(t.0, c) > 1.0 - 1e-14 && dot(t.1, c) > 1.0 - 1e-14) {
-            return;
-        }
-        self.rims.push(Rim { a, b, ta: t.0, tb: t.1 });
-    }
-}
 
 /// Is the outline smooth where a side that ends with tangent `t0` meets a side
 /// that starts with tangent `t1`?
@@ -500,24 +351,30 @@ impl<'a> Reader<'a> {
     /// alone. Of two patches that both hold the face, the better fit wins, then
     /// the first one.
     fn find(&self, x: Vec3, f: Vec3, poly: &[Vec3]) -> Option<(usize, [f64; 3])> {
+        self.find_within(x, f, poly, 1e-3, self.eps)
+    }
+
+    /// [`Reader::find`], where `1 − cos` of the angle between the two normals is at most `turn`, and
+    /// the patch is at most `eps` away.
+    fn find_within(&self, x: Vec3, f: Vec3, poly: &[Vec3], turn: f64, eps: f64) -> Option<(usize, [f64; 3])> {
         let mut best: Option<(f64, usize, [f64; 3])> = None;
-        self.tree.near(x, self.eps, &mut |j| {
+        self.tree.near(x, eps, &mut |j| {
             let (q, g) = (&self.field.patches[j], self.facets[j]);
             let mut off = 1.0 - dot(f, g).abs();
             if f == [0.0; 3] {
                 off = 0.0;
-            } else if off > 1e-3 {
+            } else if off > turn {
                 return;
             }
             let fit = poly.iter().fold(0.0f64, |m, p| m.max(dot(sub(*p, q.p[0]), g).abs()));
-            if fit > self.eps {
+            if fit > eps {
                 return;
             }
             let (d, b) = nearest(&q.p, x);
-            if d > self.eps {
+            if d > eps {
                 return;
             }
-            let score = d.max(fit) / self.eps + 1e3 * off;
+            let score = d.max(fit) / eps + 1e3 * off;
             if best.as_ref().is_none_or(|s| score < s.0 || (score == s.0 && j < s.1)) {
                 best = Some((score, j, b));
             }
@@ -529,6 +386,36 @@ impl<'a> Reader<'a> {
         let n = &self.field.patches[j].n;
         let v = add(add(muls(n[0], b[0]), muls(n[1], b[1])), muls(n[2], b[2]));
         on_side(v, if f == [0.0; 3] { self.facets[j] } else { f })
+    }
+
+    /// The patch that holds the point `x` of a flat region with normal `f` and outline `poly`.
+    /// A boolean can leave a region a few µm thin, and the weld of a noise edge then turns its normal
+    /// by some degrees. The
+    /// reference can put a vertex 0.02 mm off the wall. For these the patch must hold the whole
+    /// outline, but less exactly.
+    fn on_region(&self, x: Vec3, f: Vec3, poly: &[Vec3]) -> Option<(usize, [f64; 3])> {
+        self.find(x, f, &[x]).or_else(|| self.find_within(x, f, poly, 0.034, 30.0 * self.eps))
+    }
+
+    /// Do two flat regions, each `(normal, outline)`, lie on one smooth surface along their common
+    /// line `ends`? The exact normals agree along it. The tip of a cone has no normal, and each
+    /// facet of the cone has its own there. So it is enough when the two patches share a line, and
+    /// agree at one end of that line.
+    pub(crate) fn one_wall(&self, ends: [Vec3; 2], f: (Vec3, &[Vec3]), g: (Vec3, &[Vec3])) -> bool {
+        let agree = |a: Vec3, b: Vec3| dot(a, b) > 0.0 && len(cross(a, b)) < SMOOTH_SIN;
+        let normal = |x: Vec3, (n, poly): (Vec3, &[Vec3])| {
+            self.on_region(x, n, poly).map_or(n, |(j, b)| self.eval(j, b, n))
+        };
+        if ends.iter().all(|x| agree(normal(*x, f), normal(*x, g))) {
+            return true;
+        }
+        let mid = muls(add(ends[0], ends[1]), 0.5);
+        let (Some((j, _)), Some((k, _))) = (self.on_region(mid, f.0, f.1), self.on_region(mid, g.0, g.1)) else {
+            return false;
+        };
+        let (p, q) = (&self.field.patches[j], &self.field.patches[k]);
+        let shared: Vec<_> = (0..3).flat_map(|a| (0..3).map(move |b| (a, b))).filter(|&(a, b)| len(sub(p.p[a], q.p[b])) <= self.eps).collect();
+        shared.len() >= 2 && shared.iter().any(|&(a, b)| agree(on_side(p.n[a], f.0), on_side(q.n[b], g.0)))
     }
 
     /// The normals at the corners of a face with no width, by position alone.
@@ -620,6 +507,20 @@ pub fn smooth_corners(m: &Mesh, field: &NormalField) -> Vec<Option<[Vec3; 3]>> {
         .collect()
 }
 
+/// The piece of CURVED surface that each triangle samples. `None` for a flat one, and for one
+/// that only a guess of [`crease`] calls curved. The Python twin is `shade.py::pieces`.
+pub fn pieces(m: &Mesh) -> Vec<Option<Piece>> {
+    let mut out = vec![None; m.tris.len()];
+    for piece in [Piece::Wall, Piece::Strip, Piece::Fill] {
+        let patches = m.field.patches.iter().filter(|q| q.piece == piece).copied().collect();
+        let smooth = smooth_corners(m, &NormalField { patches, rims: Vec::new() });
+        for (o, _) in out.iter_mut().zip(smooth).filter(|(o, n)| o.is_none() && n.is_some()) {
+            *o = Some(piece);
+        }
+    }
+    out
+}
+
 // --------------------------------------------------------------------------- //
 //  the ops that make new surface                                               //
 // --------------------------------------------------------------------------- //
@@ -657,7 +558,7 @@ pub fn crease(m: &mut Mesh, from: usize) {
         add_.push((t.map(|v| m.pos[v as usize]), n));
     }
     for (p, n) in add_ {
-        m.field.push(p, n);
+        m.field.record(p, n, Piece::Guess);
     }
 }
 
@@ -725,6 +626,9 @@ pub struct Strip {
     pub loop_: [u32; 4],
     /// The outline of each cut, in the same order, from the `n0` side to the `n1` side.
     pub cuts: Vec<[u32; 4]>,
+    /// The triangles of a cut whose sides have more points: the cut, the triangle, and for each
+    /// corner the part of the way from the end `[1]` of `loop_` to the end `[0]`.
+    pub fans: Vec<(usize, [u32; 3], [f64; 3])>,
     pub n0: Vec3,
     pub n1: Vec3,
 }
@@ -744,8 +648,22 @@ pub struct Strip {
 ///   between the two face normals there. For one cut that is the bisector, because
 ///   the two offsets are equal. Cut `k` of `n` is at `(k + ½)/n` of the angle. The
 ///   corner faces of a chamfer are flat.
-pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip], flat: bool) {
+/// * `known` holds new triangles whose normals the kernel computed: the faces of a ball that runs
+///   over a rim (`bevel/ball.rs`).
+pub fn bevel_field(
+    src: &Mesh,
+    out: &mut Mesh,
+    first_new: usize,
+    strips: &[Strip],
+    flat: bool,
+    known: &HashMap<usize, [Vec3; 3]>,
+) {
     let mut field = NormalField { patches: src.field.patches.clone(), rims: Vec::new() };
+    let mut ids: Vec<usize> = known.keys().copied().collect();
+    ids.sort_unstable();
+    for i in ids {
+        field.record_known(out.tris[i].map(|v| out.pos[v as usize]), known[&i]);
+    }
     if flat && src.field.patches.is_empty() {
         out.field = field;
         return;
@@ -801,9 +719,17 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
                     between(n0, n1, t)
                 };
                 let (n0, n1) = (at(a0, b0), at(a1, b1));
+                if s.fans.iter().any(|f| f.0 == k) {
+                    let (a, b) = (unit(n0), unit(n1));
+                    for (_, tri, part) in s.fans.iter().filter(|f| f.0 == k) {
+                        let n = part.map(|x| add(muls(b, 1.0 - x), muls(a, x)));
+                        field.record(tri.map(|v| out.pos[v as usize]), n, Piece::Strip);
+                    }
+                    continue;
+                }
                 let p = cut.map(|v| out.pos[v as usize]);
-                field.push([p[0], p[1], p[2]], [n0, n1, n1]);
-                field.push([p[0], p[2], p[3]], [n0, n1, n0]);
+                field.record([p[0], p[1], p[2]], [n0, n1, n1], Piece::Strip);
+                field.record([p[0], p[2], p[3]], [n0, n1, n0], Piece::Strip);
             }
         }
         out.field = field;
@@ -817,7 +743,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
     }
     // per vertex: the weighted facets around it, with the strip of each
     let mut fan: HashMap<u32, Vec<(Option<Vec3>, Vec3)>> = HashMap::new();
-    for i in first_new..out.tris.len() {
+    for i in (first_new..out.tris.len()).filter(|i| !known.contains_key(i)) {
         if no_width(out.tris[i].map(|v| out.pos[v as usize]), thin) {
             continue; // its normal is a rounding
         }
@@ -841,7 +767,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
         patch.entry(v).or_insert(v);
         v
     }
-    let fills: Vec<usize> = (first_new..out.tris.len()).filter(|&i| dir[i].is_none()).collect();
+    let fills: Vec<usize> = (first_new..out.tris.len()).filter(|i| dir[*i].is_none() && !known.contains_key(i)).collect();
     for &i in &fills {
         let r = out.tris[i].map(|v| root(&mut patch, v));
         let low = r[0].min(r[1]).min(r[2]);
@@ -862,7 +788,7 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
     }
     let balls: HashMap<u32, (Vec3, f64)> =
         rim.iter().filter_map(|(&r, pn)| Some((r, corner_ball(pn)?))).collect();
-    for i in first_new..out.tris.len() {
+    for i in (first_new..out.tris.len()).filter(|i| !known.contains_key(i)) {
         let t = out.tris[i];
         let ball = match dir[i] {
             None => balls.get(&root(&mut patch, t[0])),
@@ -872,7 +798,8 @@ pub fn bevel_field(src: &Mesh, out: &mut Mesh, first_new: usize, strips: &[Strip
             Some(&(c, r)) => muls(sub(out.pos[v as usize], c), r.signum()),
             None => at(v, geo[i], dir[i]),
         });
-        field.push(t.map(|v| out.pos[v as usize]), n);
+        let piece = if dir[i].is_some() { Piece::Strip } else { Piece::Fill };
+        field.record(t.map(|v| out.pos[v as usize]), n, piece);
     }
     out.field = field;
 }
@@ -939,7 +866,7 @@ fn no_width(p: [Vec3; 3], thin: f64) -> bool {
 fn facets_of(m: &Mesh) -> NormalField {
     let patch = |t: &[u32; 3]| {
         let p = t.map(|v| m.pos[v as usize]);
-        Patch { p, n: [face_normal(p); 3] }
+        Patch { p, n: [face_normal(p); 3], piece: Piece::Wall }
     };
     NormalField { patches: m.tris.iter().map(patch).collect(), rims: Vec::new() }
 }

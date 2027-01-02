@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use aitna_core::curve::PathRead;
+use aitna_core::geo::Piece;
 use aitna_core::mat4::{Mat4, Vec3};
 use aitna_core::rigmath::{
     joint_worlds, part_worlds, quat_to_mat4, track_z_y, Joint, JointKind, Quat,
@@ -72,6 +74,7 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
             path_pieces: j["path_pieces"]
                 .as_array()
                 .map(|ps| ps.iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()),
+            rail_turn: serde_json::from_value(j["rail_turn"].clone()).unwrap(),
             parent: j["parent"].as_str().map(str::to_string),
             rest: j["rest"].as_f64().unwrap_or(0.0),
         })
@@ -91,6 +94,22 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
 fn golden() -> Value {
     let path = repo_root().join("aitna/golden/rigmath_golden.json");
     serde_json::from_str(&fs::read_to_string(&path).expect("golden")).unwrap()
+}
+
+#[test]
+fn travel_turn_matches_golden() {
+    let g = golden();
+    let entries = g["travel_turn"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    for e in entries {
+        let quat = |v: &Value| -> Quat { serde_json::from_value(v.clone()).unwrap() };
+        let got = quat_to_mat4(aitna_core::rigmath::travel_turn(
+            serde_json::from_value(e["turn"].clone()).unwrap(),
+            vec3(&e["v"]),
+        )).m;
+        let err = mat_err(&got, &quat_to_mat4(quat(&e["q"])).m);
+        assert!(err < 1e-9, "{e}: {err}");
+    }
 }
 
 #[test]
@@ -131,6 +150,23 @@ fn sample_polyline_matches_golden() {
         }
     }
     assert!(worst < TOL, "sample_polyline worst error {worst:e} >= {TOL:e}");
+}
+
+/// AF-305: a point of a rail is on the exact curve.
+#[test]
+fn rail_matches_golden() {
+    let g = golden();
+    let entries = g["rail"].as_array().unwrap();
+    assert!(!entries.is_empty());
+    for e in entries {
+        let pieces: Vec<Piece> = serde_json::from_value(e["pieces"].clone()).expect("pieces");
+        let (point, tangent) = PathRead::rail(Some(&pieces)).expect("a rail").at(f(&e["t"]));
+        let (gp, gt) = (vec3(&e["point"]), vec3(&e["tangent"]));
+        for k in 0..3 {
+            let err = (point[k] - gp[k]).abs().max((tangent[k] - gt[k]).abs());
+            assert!(err < TOL, "{e}: {point:?} {tangent:?}");
+        }
+    }
 }
 
 #[test]
@@ -190,6 +226,7 @@ fn frame_law_units() {
         pivot: [1.0, 0.0, 0.0],
         axis: [0.0, 0.0, 1.0],
         path_pieces: None,
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };
@@ -204,6 +241,7 @@ fn frame_law_units() {
         pivot: [0.0, 2.0, 0.0],
         axis: [1.0, 0.0, 0.0],
         path_pieces: None,
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };
@@ -225,6 +263,7 @@ fn frame_law_units() {
             a: [0.0, 0.0, 0.0],
             b: [2.0, 0.0, 0.0],
         }]),
+        rail_turn: None,
         parent: None,
         rest: 0.0,
     };

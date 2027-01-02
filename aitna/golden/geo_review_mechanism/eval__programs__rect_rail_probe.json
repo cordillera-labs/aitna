@@ -2,7 +2,7 @@
   "advisories": [
     {
       "code": "W-CLASH",
-      "depth": 0.010000003511667663,
+      "depth": 0.01,
       "parts": [
         "cleat",
         "slug"

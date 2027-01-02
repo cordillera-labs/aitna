@@ -1,14 +1,7 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "slab"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
+      "code": "W-BURIED",
       "parts": [
         "slab"
       ],
@@ -20,7 +13,7 @@
         [
           "drum",
           "slab",
-          0.01712055512183499
+          0.0171206
         ]
       ],
       "parts": [
