@@ -89,7 +89,10 @@ test("a busy provider gets four new tries over a minute, and the wait that it as
   assert.deepEqual(never.waits, [2000, 6000, 15000, 30000]);
   assert.match(troubleText(never.result.trouble, "m"), /not available at this moment, also after 5 tries\./);
   assert.deepEqual([never.result.stop, never.result.trouble.status, never.messages.length], [STOP_REASONS.ERROR, 503, 1]);
-  assert.equal((await turn(openaiProvider({}), [busy(429, { "retry-after": "600" })])).waits.length, 0, "ten minutes is too long");
+  assert.deepEqual((await turn(openaiProvider({}), [busy(429, { "retry-after": "600" }), answer])).waits, [600_000], "ten minutes, when the provider says so");
+  const tomorrow = await turn(openaiProvider({}), [busy(429, { "retry-after": "36000" })]);
+  assert.equal(tomorrow.waits.length, 0, "nobody waits ten hours before the screen");
+  assert.match(troubleText(tomorrow.result.trouble, "m"), /asks for a wait of 10 h before the next try/);
   assert.equal((await turn(openaiProvider({}), [busy(401)])).waits.length, 0, "a wrong key stays wrong");
   // the error can also come in the stream
   const inside = await turn(openaiProvider({}), [() => streamed(sse([piece({ content: "Ha" }), { error: { code: 502, message: "gone" }, choices: [] }])), answer]);
@@ -148,6 +151,7 @@ test("the words of each phase", () => {
   assert.equal(say({ phase: "call", name: "edit_source" }), "write: Writing a change of the program");
   assert.equal(say({ phase: "tool", name: "screenshot" }), "work: Working looks at the model");
   assert.equal(say({ phase: "retry", until: 3500 }, 1000), "wait: The model is busy tries again in 3 s");
+  assert.equal(say({ phase: "retry", until: 81_000 }, 1000), "wait: The model is busy tries again in 1 min 20 s");
   assert.equal(say({ phase: "retry", until: 1000, broke: true }, 9000), "wait: The connection broke tries again");
   assert.equal(say({ phase: "tool", name: "check", stops: true }), "wait: Stopping after this step");
 });
