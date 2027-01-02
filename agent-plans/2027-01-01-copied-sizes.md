@@ -85,6 +85,12 @@ hold only at these sizes. Two rules follow from the reading:
 - **The box is not enough for a round or a slanted part.** The side of a box can lie in a plane that the part does not touch there. The contact of the two
   meshes must lie in that plane too.
 
+**Rule 1 for the axis of a joint: the signal is good.** 451 programs. A typed coordinate that is not 0 or 1 is a side or the middle of the box of the part
+that the joint holds in 40 joints of 27 programs. Examples: `loader_arm` lifts its boom by 0.25 and turns it about z = 0.25, `walker_bot` types the hip at the
+top of the thigh four times, `worn_tool_chest` folds its handle about its lowest line. The same comparison with the boxes of OTHER parts gives 263
+hits and is mostly accident, so the rule reads the held part only. A middle of 0.02 and a hip of 0.22 can still agree by accident, so a row needs a
+proof as `I-HAND-PLACED` has one: write the joint with a place on the part (`by:`), compile, and compare the axis and each vertex.
+
 ## Steps
 
 1. DONE: rule 2 counted, and dropped.
