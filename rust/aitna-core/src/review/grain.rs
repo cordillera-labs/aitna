@@ -88,38 +88,41 @@ fn broken(geo: &Value) -> bool {
     }
 }
 
-/// The wood of each part that a finish covers whole. A finish of a face goes on top, and it is
-/// not the wood of the part. A list of materials counts when each one has the same trunk.
-pub fn woods(ir: &AssetIR) -> HashMap<String, Wood> {
+/// The finishes that cover a part whole, the strongest last, each with the parts that it covers. A
+/// finish of a face goes on top, and it is not the material of the part.
+pub fn whole(ir: &AssetIR) -> Vec<(&Value, Vec<String>)> {
     let mut ordered: Vec<&Value> = ir.finishes.iter().collect();
     ordered.sort_by_key(|f| f["specificity"].as_i64().unwrap_or(0));
     let names: Vec<String> = ir.parts.iter().map(|p| obj_name(&p.id)).collect();
-    let mut out: HashMap<String, Wood> = HashMap::new();
-    for f in ordered {
+    let covered = |f: &Value| {
         let target = |i: usize| f["target"][i].as_str().map(obj_name);
-        let name = match f["target"][0].as_str() {
-            Some("all") => None,
-            Some("part") => target(1),
-            Some("subpart") => target(1).zip(target(2)).map(|(a, b)| format!("{a}__{b}")),
-            _ => continue,
+        let name = match f["target"][0].as_str()? {
+            "all" => return Some(names.clone()),
+            "part" => target(1)?,
+            "subpart" => format!("{}__{}", target(1)?, target(2)?),
+            _ => return None,
         };
+        let under = format!("{name}__");
+        let own = names.contains(&name);
+        let takes = |part: &&String| if own { **part == name } else { part.starts_with(&under) };
+        Some(names.iter().filter(takes).cloned().collect())
+    };
+    ordered.into_iter().filter_map(|f| Some((f, covered(f)?))).collect()
+}
+
+/// The wood of each part. A list of materials counts when each one has the same trunk.
+pub fn woods(ir: &AssetIR) -> HashMap<String, Wood> {
+    let mut out: HashMap<String, Wood> = HashMap::new();
+    for (f, parts) in whole(ir) {
         let mut all = f["cycle"].as_array().into_iter().flatten().map(wood_of);
         let wood = match all.next() {
             None => wood_of(&f["material"]),
             Some(first) => first.filter(|w| all.all(|o| o.is_some_and(|o| o.trunk == w.trunk))),
         };
-        let own = name.as_ref().is_some_and(|n| names.contains(n));
-        for part in &names {
-            let covered = match &name {
-                None => true,
-                Some(n) if own => part == n,
-                Some(n) => part.starts_with(&format!("{n}__")),
-            };
-            if covered {
-                match &wood {
-                    Some(w) => drop(out.insert(part.clone(), w.clone())),
-                    None => drop(out.remove(part)),
-                }
+        for part in parts {
+            match &wood {
+                Some(w) => drop(out.insert(part, w.clone())),
+                None => drop(out.remove(&part)),
             }
         }
     }

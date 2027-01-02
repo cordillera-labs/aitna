@@ -1,9 +1,16 @@
 {
   "advisories": [
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "I-GAP",
+      "parts": [
+        "side__post"
       ],
       "suppressed": false
     },
@@ -11,13 +18,6 @@
       "code": "W-FLOAT",
       "parts": [
         "plate"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "side__post"
       ],
       "suppressed": false
     }

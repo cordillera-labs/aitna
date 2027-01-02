@@ -1,5 +1,5 @@
-//! When do two parts touch? The contact graph that `W-FLOAT` and `I-LOOSE` read, and the
-//! piece count. The reference is `aitna/bpy/contact.py`.
+//! When do two parts touch? The contact graph that `W-FLOAT` and `I-LOOSE` read, the
+//! piece count, and the neighbour of a part that touches nothing. The reference is `aitna/bpy/contact.py`.
 //!
 //! # The contract
 //!
@@ -46,7 +46,7 @@ use std::sync::Arc;
 
 use super::{
     aabb, boxes_touch, build_node, cross, dist, dot, inside, obj_name, solid_of, sub, tri_of,
-    tri_tri_intersect, Bvh, BvhNode, Island, UnionFind, WELD_REL,
+    tri_tri_intersect, Bvh, BvhNode, Island, Solid, UnionFind, GAP_REL, WELD_REL,
 };
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
@@ -319,6 +319,96 @@ pub(super) fn measure(parts: &[(String, Mesh)], chords: &[Arc<[f64]>]) -> Contac
         out.touch.entry(b.clone()).or_default().insert(a.clone());
     }
     out
+}
+
+// ------------------------------------------------------------ a neighbour --
+
+/// Two distances that differ by a smaller share are equal. Then the first part is the neighbour,
+/// so that the two kernels name the same one.
+const TIE: f64 = 1e-4;
+
+/// The distance of two surfaces, when it is smaller than `most`.
+fn gap(a: &Island, b: &Island, most: f64) -> Option<f64> {
+    let (ta, tb) = (a.bvh.as_ref()?, b.bvh.as_ref()?);
+    let mut best = most * most;
+    let mut found = false;
+    let mut stack = vec![(0usize, 0usize, box_box_dist2(&ta.nodes[0], &tb.nodes[0]))];
+    while let Some((i, j, least)) = stack.pop() {
+        if least >= best {
+            continue;
+        }
+        let (na, nb) = (&ta.nodes[i], &tb.nodes[j]);
+        let mut next = match (na.count > 0, nb.count > 0) {
+            (true, true) => {
+                for &x in &ta.order[na.start..na.start + na.count] {
+                    for &y in &tb.order[nb.start..nb.start + nb.count] {
+                        let d = tri_tri_dist2(tri_of(a, x), tri_of(b, y));
+                        if d < best {
+                            (best, found) = (d, true);
+                        }
+                    }
+                }
+                continue;
+            }
+            (true, false) => vec![(i, nb.left), (i, nb.right)],
+            (false, true) => vec![(na.left, j), (na.right, j)],
+            (false, false) => {
+                vec![(na.left, nb.left), (na.left, nb.right), (na.right, nb.left), (na.right, nb.right)]
+            }
+        }
+        .into_iter()
+        .map(|(i, j)| (i, j, box_box_dist2(&ta.nodes[i], &tb.nodes[j])))
+        .collect::<Vec<_>>();
+        next.sort_by(|x, y| y.2.total_cmp(&x.2)); // the nearest comes off the stack first
+        stack.extend(next);
+    }
+    found.then(|| best.sqrt())
+}
+
+/// The first of the nearest parts of `p`. `most(q)` is the largest distance that counts for `q`.
+fn first_near(
+    solids: &[Arc<Solid>],
+    boxes: &[(Vec3, Vec3)],
+    p: usize,
+    most: impl Fn(usize) -> f64,
+) -> Option<(usize, f64)> {
+    let (lo, hi) = boxes[p];
+    let apart = |q: usize| {
+        let (l, h) = boxes[q];
+        (0..3).map(|d| (lo[d] - h[d]).max(l[d] - hi[d]).max(0.0).powi(2)).sum::<f64>().sqrt()
+    };
+    let mut ask: Vec<(f64, usize)> = (0..solids.len())
+        .filter(|&q| q != p && solids[q].bvh.is_some())
+        .map(|q| (apart(q), q))
+        .filter(|&(d, q)| d <= most(q))
+        .collect();
+    ask.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut near: Vec<(usize, f64)> = Vec::new();
+    let mut best = f64::INFINITY;
+    for (least, q) in ask {
+        let limit = best * (1.0 + TIE);
+        if least > limit {
+            break;
+        }
+        // one step more than the limit, because `gap` wants a smaller one
+        if let Some(d) = gap(&solids[p], &solids[q], limit.min(most(q)) * (1.0 + 1e-12)) {
+            best = best.min(d);
+            near.push((q, d));
+        }
+    }
+    near.into_iter().filter(|&(_, d)| d <= best * (1.0 + TIE)).min_by_key(|&(q, _)| q)
+}
+
+/// The nearest other part, and its distance.
+pub(super) fn nearest(solids: &[Arc<Solid>], boxes: &[(Vec3, Vec3)], p: usize) -> Option<(usize, f64)> {
+    first_near(solids, boxes, p, |_| f64::INFINITY)
+}
+
+/// The nearest of the parts that stand beside `p`: the gap is at most [`GAP_REL`] of the longest
+/// side of the smaller of the two.
+pub(super) fn beside(solids: &[Arc<Solid>], boxes: &[(Vec3, Vec3)], p: usize) -> Option<(usize, f64)> {
+    let side = |i: usize| (0..3).map(|d| boxes[i].1[d] - boxes[i].0[d]).fold(0.0, f64::max);
+    first_near(solids, boxes, p, |q| GAP_REL * side(p).min(side(q)))
 }
 
 // ------------------------------------------------------ a joint with play --

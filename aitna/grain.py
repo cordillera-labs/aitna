@@ -210,24 +210,42 @@ def _wood_of(material):
     return f and (tuple(f[0]), tuple(f[1]), getattr(material, "label", None) or "")
 
 
-def woods(finishes, names):
-    """The wood of each part that a finish covers whole. A finish of a face goes on top, and it is
-    not the wood of the part. A list of materials counts when each one has the same trunk."""
-    out = {}
+def whole(finishes, names):
+    """`(finish, parts)` for each finish that covers a part whole, the strongest last. A finish of a
+    face goes on top, and it is not the material of the part."""
+    out = []
     for f in sorted(finishes, key=lambda x: x.specificity):
         kind = f.target[0]
         if kind not in ("all", "part", "subpart"):
             continue
         own = "__".join(t for t in f.target[1:] if t).replace("::", "__") if kind != "all" else None
+        out.append((f, [n for n in names
+                        if own is None or n == own or own not in names and n.startswith(own + "__")]))
+    return out
+
+
+def woods(finishes, names):
+    """The wood of each part. A list of materials counts when each one has the same trunk."""
+    out = {}
+    for f, parts in whole(finishes, names):
         if f.cycle:
             each = [_wood_of(m) for m in f.cycle]
             wood = each[0] if all(w and w[1] == each[0][1] for w in each) else None
         else:
             wood = _wood_of(f.material)
-        for n in names:
-            if own is None or n == own or own not in names and n.startswith(own + "__"):
-                out[n] = wood
+        out.update(dict.fromkeys(parts, wood))
     return {n: w for n, w in out.items() if w}
+
+
+def see_through(finishes, names):
+    """The parts that a clear material covers: a viewer can look into them."""
+    def clear(m):
+        alpha = getattr(m, "alpha", 1.0)
+        return bool(getattr(m, "transmission", 0.0)) or isinstance(alpha, (int, float)) and alpha < 1.0
+    out = {}
+    for f, parts in whole(finishes, names):
+        out.update(dict.fromkeys(parts, any(map(clear, f.cycle or [f.material]))))
+    return {n for n, c in out.items() if c}
 
 
 def advisories(found, wood, src):

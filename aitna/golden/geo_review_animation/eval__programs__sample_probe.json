@@ -1,13 +1,6 @@
 {
   "advisories": [
     {
-      "code": "I-HIDDEN",
-      "parts": [
-        "chip"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "I-LOOSE",
       "parts": [
         "body",
@@ -16,7 +9,7 @@
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "W-BURIED",
       "parts": [
         "chip"
       ],

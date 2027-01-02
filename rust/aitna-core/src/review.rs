@@ -13,7 +13,7 @@
 //! |---|---|---|
 //! | `W-EMPTY` | all | `realize.py::empty_advisories` |
 //! | `W-SELF-CROSS`, `I-SELF-CROSS` | all | none: a fact of the Rust kernel |
-//! | `W-FLOAT` | all | `render.py::relation_advisories` |
+//! | `W-FLOAT`, `I-GAP`, `W-BURIED` | all | `render.py::relation_advisories` |
 //! | `W-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `I-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `W-RAIL-SCALE` | all | `render.py::rail_scale_advisories` |
@@ -838,15 +838,28 @@ fn group_attaches(ir: &AssetIR) -> Vec<(String, String)> {
         .collect()
 }
 
-/// `W-FLOAT` — a part that touches no other part and carries no attach or joint.
+/// The parts that touch no other part and that no attach or joint holds.
+///
 /// A lone single-part shape is exempt, and an articulated part belongs to the
 /// rig (`I-CARRY` owns it). So is a part that its joint holds with play
-/// ([`contact::held`]). The copies of one part that one joint moves give one row with all
-/// their names. A part that stands on the ground of the scene
+/// ([`contact::held`]). A part that stands on the ground of the scene
 /// ([`ground_top`]) does not float (DECISIONS, "The severity of each `B-` code").
+///
+/// Each part gives one of three facts (DECISIONS, "A gap between two parts is a fact"):
+///
+/// * `W-BURIED`: it is inside another solid. Behind glass it is in sight, and the glass holds
+///   it, so then there is no row.
+/// * `I-GAP`: it stands beside a part, with a gap of at most [`GAP_REL`] of the longest side
+///   of the smaller one. That can be a clearance or a fault, so the row gives the number.
+/// * `W-FLOAT`: nothing is near it.
+///
+/// The copies of one part that one joint moves give one row of `W-FLOAT` with all their
+/// names. All copies of one part give one row of the other two.
 fn float_advisories(
     ir: &AssetIR,
     parts: &[(String, Mesh)],
+    solids: &[Arc<Solid>],
+    boxes: &[(Vec3, Vec3)],
     touch: &HashMap<String, HashSet<String>>,
     related: &HashSet<String>,
     artic: &HashSet<String>,
@@ -866,38 +879,97 @@ fn float_advisories(
         .map(|(name, _)| name.clone())
         .collect();
     let held = contact::held(ir, parts, &free);
-    let sheet = |name: &str| parts.iter().any(|(n, m)| n == name && is_sheet(m));
     let owner: HashMap<String, &str> =
         ir.parts.iter().filter_map(|p| Some((obj_name(&p.id), p.owner.as_deref()?))).collect();
-    // The copies of one part that move with one joint are one row, at the place of the first copy.
-    type Copies<'a> = Option<(&'a str, String)>; // the joint, and the name without copy numbers
-    let mut rows: Vec<(Copies, Vec<String>)> = Vec::new();
-    for name in free.iter().filter(|name| !held.contains(*name)) {
-        let key = owner.get(name).map(|joint| (*joint, without_copy_numbers(name)));
-        match rows.iter_mut().find(|(k, _)| key.is_some() && *k == key) {
-            Some((_, names)) => names.push(name.clone()),
-            None => rows.push((key, vec![name.clone()])),
+    struct Row<'a> {
+        code: &'static str,
+        /// The joint and the name without copy numbers. `None` stays alone.
+        copies: Option<(Option<&'a str>, String)>,
+        first: usize,
+        near: Option<(usize, f64)>,
+        names: Vec<String>,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    for (i, (name, _)) in parts.iter().enumerate() {
+        if !free.contains(name) || held.contains(name) {
+            continue;
+        }
+        let bare = without_copy_numbers(name);
+        let (code, near, copies) = match hidden_in(parts, solids, boxes, i) {
+            Some(host) if see_through(ir, &parts[host].0) => continue,
+            Some(host) => ("W-BURIED", Some((host, 0.0)), Some((None, bare))),
+            None => match contact::beside(solids, boxes, i) {
+                Some(near) => ("I-GAP", Some(near), Some((None, bare))),
+                None => {
+                    let near = contact::nearest(solids, boxes, i);
+                    ("W-FLOAT", near, owner.get(name).map(|joint| (Some(*joint), bare)))
+                }
+            },
+        };
+        match rows.iter_mut().find(|r| r.code == code && copies.is_some() && r.copies == copies) {
+            Some(r) => r.names.push(name.clone()),
+            None => rows.push(Row { code, copies, first: i, near, names: vec![name.clone()] }),
         }
     }
     rows.into_iter()
-        .map(|(key, names)| {
-            let first = &names[0];
-            let what = match key {
-                Some((joint, _)) if names.len() > 1 => format!(
-                    "{} parts that the joint '{joint}' moves touch no other part, for example '{first}' — they \
-                     float free; `attach` them to a host (or leave them if they are deliberately separate pieces)",
-                    names.len()
+        .map(|Row { code, copies, first: i, near, names }| {
+            let (first, n) = (&names[0], names.len());
+            let other = near.map_or("", |(k, _)| parts[k].0.as_str());
+            let gap = near.map_or(String::new(), |(_, d)| length(d));
+            let what = match (code, copies) {
+                ("W-BURIED", _) if n > 1 => format!(
+                    "{n} copies of one part are inside other solids, for example '{first}' in '{other}' — \
+                     nobody can see them, and nothing holds them. Move them out, or remove them"
+                ),
+                ("W-BURIED", _) => format!(
+                    "part '{first}' is inside '{other}' — nobody can see it, and nothing holds it. Move it \
+                     out, or remove it"
+                ),
+                ("I-GAP", _) if n > 1 => format!(
+                    "{n} copies of one part touch nothing and stand close to another part, for example \
+                     '{first}', {gap} from '{other}'. For a clearance or a seam that is correct"
+                ),
+                ("I-GAP", _) => format!(
+                    "part '{first}' touches no other part: it stands {gap} from '{other}'. For a clearance \
+                     or a seam that is correct"
+                ),
+                (_, Some((Some(joint), _))) if n > 1 => format!(
+                    "{n} parts that the joint '{joint}' moves touch no other part, for example '{first}': the \
+                     nearest part is '{other}', {gap} away — they float free; `attach` them to a host (or \
+                     leave them if they are deliberately separate pieces)"
                 ),
                 _ => format!(
-                    "part '{first}' touches no other part and has no attach/joint — it floats \
-                     free; `attach` it to a host (or leave it if it is deliberately a separate \
-                     piece)"
+                    "part '{first}' touches no other part and has no attach/joint: the nearest part is \
+                     '{other}', {gap} away — it floats free; `attach` it to a host (or leave it if it is \
+                     deliberately a separate piece)"
                 ),
             };
-            let hint = if sheet(first) { SHEET_HINT } else { "" };
-            Advisory { code: "W-FLOAT".into(), msg: what + hint, parts: names }
+            let hint = if code != "W-BURIED" && is_sheet(&parts[i].1) { SHEET_HINT } else { "" };
+            Advisory { code: code.into(), msg: what + hint, parts: names }
         })
         .collect()
+}
+
+/// A gap of at most this share of the longest side of the smaller part is a neighbour
+/// (`I-GAP`). Above it a part hangs in the air (`W-FLOAT`).
+const GAP_REL: f64 = 0.05;
+
+/// Can a viewer look into the part: is the material that covers it clear?
+fn see_through(ir: &AssetIR, part: &str) -> bool {
+    let clear = |m: &serde_json::Value| {
+        m["transmission"].as_f64().is_some_and(|t| t > 0.0) || m["alpha"].as_f64().is_some_and(|a| a < 1.0)
+    };
+    grain::whole(ir)
+        .iter()
+        .rfind(|(_, parts)| parts.iter().any(|p| p == part))
+        .is_some_and(|(f, _)| clear(&f["material"]) || f["cycle"].as_array().is_some_and(|c| c.iter().any(clear)))
+}
+
+/// A length for a person: three digits, in millimetres below one metre.
+fn length(d: f64) -> String {
+    let (x, unit) = if d < 1.0 { (d * 1e3, "mm") } else { (d, "m") };
+    let digits = if x >= 100.0 { 0 } else if x >= 10.0 { 1 } else if x >= 1.0 { 2 } else { 3 };
+    format!("{x:.digits$} {unit}")
 }
 
 /// `pieces__flowers__3__p` → `pieces__flowers__p`: the copies of one part have one such name.
@@ -2276,48 +2348,44 @@ fn seam_advisories(
 /// The reference counted them hidden AND fired `W-ZFIGHT` on the same pair,
 /// which is a contradiction: a part cannot be both invisible and shimmering.
 /// See DECISIONS.md, "`I-HIDDEN` reads the OPEN interior".
+///
+/// `buried` holds the parts that have a row of `W-BURIED`: one fact gives one row. A part inside
+/// glass is in sight.
 fn hidden_advisories(
+    ir: &AssetIR,
     parts: &[(String, Mesh)],
     solids: &[Arc<Solid>],
     boxes: &[(Vec3, Vec3)],
+    buried: &HashSet<String>,
 ) -> Vec<Advisory> {
-    let n = parts.len();
-    let mut out = Vec::new();
-    for x in 0..n {
-        let (xmn, xmx) = boxes[x];
-        for y in 0..n {
-            if y == x {
-                continue;
-            }
-            let (ymn, ymx) = boxes[y];
-            if !(0..3).all(|d| ymn[d] <= xmn[d] && ymx[d] >= xmx[d]) {
-                continue; // x's box is not inside y's
-            }
-            let sy = &solids[y];
-            if parts[x]
-                .1
-                .pos
-                .iter()
-                .all(|&v| classify(sy, v) == Side::In)
-                // vertices in two arms of one part leave the middle in the air (AF-429)
-                && !matches!((&solids[x].bvh, &sy.bvh), (Some(a), Some(b)) if a.overlaps(&solids[x], b, sy))
-                // a ray that clips a thin wall reads a part in the air as inside
-                && parts[x].1.pos.first().is_none_or(|&v| clash::winds(sy, v))
-            {
-                let (xn, yn) = (&parts[x].0, &parts[y].0);
-                out.push(Advisory {
-                    code: "I-HIDDEN".into(),
-                    parts: vec![xn.clone()],
-                    msg: format!(
-                        "part '{xn}' is fully enclosed inside '{yn}' — invisible, wasted \
-                         geometry. Remove it or fold it in with a boolean."
-                    ),
-                });
-                break;
-            }
-        }
-    }
-    out
+    (0..parts.len())
+        .filter(|&x| !buried.contains(&parts[x].0))
+        .filter_map(|x| Some((&parts[x].0, &parts[hidden_in(parts, solids, boxes, x)?].0)))
+        .filter(|(_, host)| !see_through(ir, host))
+        .map(|(part, host)| Advisory {
+            code: "I-HIDDEN".into(),
+            parts: vec![part.clone()],
+            msg: format!(
+                "part '{part}' is fully enclosed inside '{host}' — invisible, wasted \
+                 geometry. Remove it or fold it in with a boolean."
+            ),
+        })
+        .collect()
+}
+
+/// The first other part that has each vertex of the part `x` strictly inside it.
+fn hidden_in(parts: &[(String, Mesh)], solids: &[Arc<Solid>], boxes: &[(Vec3, Vec3)], x: usize) -> Option<usize> {
+    let (xmn, xmx) = boxes[x];
+    (0..parts.len()).filter(|&y| y != x).find(|&y| {
+        let (ymn, ymx) = boxes[y];
+        let (sy, pos) = (&solids[y], &parts[x].1.pos);
+        (0..3).all(|d| ymn[d] <= xmn[d] && ymx[d] >= xmx[d])
+            && pos.iter().all(|&v| classify(sy, v) == Side::In)
+            // vertices in two arms of one part leave the middle in the air (AF-429)
+            && !matches!((&solids[x].bvh, &sy.bvh), (Some(a), Some(b)) if a.overlaps(&solids[x], b, sy))
+            // a ray that clips a thin wall reads a part in the air as inside
+            && pos.first().is_none_or(|&v| clash::winds(sy, v))
+    })
 }
 
 // -------------------------------------------------------------- W-OVERLAP --
@@ -3212,7 +3280,10 @@ pub fn review_with(
     out.islands = islands;
     out.pieces = pieces;
     let (related, artic, comp) = logical_relations(ir, body);
-    advisories.extend(float_advisories(ir, &parts, &touch, &related, &artic));
+    let floats = float_advisories(ir, &parts, &solids, &boxes, &touch, &related, &artic);
+    let buried: HashSet<String> =
+        floats.iter().filter(|a| a.code == "W-BURIED").flat_map(|a| a.parts.iter().cloned()).collect();
+    advisories.extend(floats);
     // A candidate must be UNPARENTED — the reference's `o.parent is not None`.
     // `render.build` parents a part under a joint empty exactly when the rig
     // owns it, which is `PartNode::owner` naming a joint the IR carries.
@@ -3266,7 +3337,7 @@ pub fn review_with(
     if tier >= Tier::Animation {
         tell(&out, &advisories, &["I-HIDDEN", "I-LOOSE", "I-SEAM", "W-OVERLAP"]);
         advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
-        advisories.extend(hidden_advisories(&parts, &solids, &boxes));
+        advisories.extend(hidden_advisories(ir, &parts, &solids, &boxes, &buried));
         // `I-SEAM`'s relation set is the ATTACH edges only, not the widened
         // `related` above — `render.py::geo_review` builds it from
         // `attach_parent` alone.
@@ -4403,6 +4474,11 @@ mod tests {
     }
     use crate::realize::{bm_box, bm_sphere};
 
+    fn floats(parts: &[(String, Mesh)], touch: &HashMap<String, HashSet<String>>) -> Vec<Advisory> {
+        let boxes: Vec<_> = parts.iter().map(|(_, m)| aabb(&m.pos)).collect();
+        float_advisories(&no_rig(), parts, &solids(parts), &boxes, touch, &HashSet::new(), &HashSet::new())
+    }
+
     fn contact_of(parts: &[(String, Mesh)]) -> contact::Contact {
         let chords: Vec<_> = parts.iter().map(|(_, m)| contact::chord_errors(m)).collect();
         contact::measure(parts, &chords)
@@ -4460,7 +4536,7 @@ mod tests {
         let touch = contact_of(&parts).touch;
         assert!(touch.is_empty());
         // Both stand on the ground of the scene.
-        assert!(float_advisories(&no_rig(), &parts, &touch, &HashSet::new(), &HashSet::new()).is_empty());
+        assert!(floats(&parts, &touch).is_empty());
     }
 
     /// The ground is the lowest point of the scene, not `z = 0`, and it has the
@@ -4472,10 +4548,65 @@ mod tests {
         };
         let parts = vec![at("low", 0.0, -5.0), at("near", 5.0, -4.99), at("high", 10.0, 0.0)];
         let touch = contact_of(&parts).touch;
-        let out = float_advisories(&no_rig(), &parts, &touch, &HashSet::new(), &HashSet::new());
+        let out = floats(&parts, &touch);
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].code.as_str(), &out[0].parts[..]), ("W-FLOAT", &["high".to_string()][..]));
         assert_eq!(out[0].stage(), "review");
+    }
+
+    /// A gap of 5 % of the smaller part is a neighbour, and the row has no advice to attach.
+    #[test]
+    fn a_part_beside_another_gives_its_gap() {
+        let at = |gap: f64| {
+            let parts = vec![
+                ("floor".to_string(), bm_box([-9.0, -9.0, -9.0], [-8.0, -8.0, -8.0])),
+                ("frame".to_string(), bm_box([0.0; 3], [5.0, 1.0, 1.0])),
+                ("panel".to_string(), moved(bm_box([0.0; 3], [1.0; 3]), [0.0, 1.0 + gap, 0.0])),
+            ];
+            floats(&parts, &HashMap::new()).into_iter().filter(|a| a.parts == ["panel"]).collect::<Vec<_>>()
+        };
+        let near = at(0.049);
+        assert_eq!((near.len(), near[0].code.as_str()), (1, "I-GAP"));
+        assert!(near[0].msg.contains("stands 49.0 mm from 'frame'") && !near[0].msg.contains("attach"), "{}", near[0].msg);
+        let far = at(0.051);
+        assert_eq!((far.len(), far[0].code.as_str()), (1, "W-FLOAT"));
+        assert!(far[0].msg.contains("the nearest part is 'frame', 51.0 mm away"), "{}", far[0].msg);
+    }
+
+    #[test]
+    fn a_part_inside_another_is_buried_and_gives_one_row() {
+        let src = |finish: &str| {
+            format!(
+                "t = shape {{
+  part body = cube(1)
+  part chip = cube(0.2)
+  part leg = cube((0.1, 0.1, 1)) |> move((0, 0, -1))
+  finish body with: material(base_colour: (0.5, 0.5, 0.5){finish})
+}}"
+            )
+        };
+        let solid = src("");
+        assert_eq!(rows_of(&solid, "W-BURIED"), [["chip"]]);
+        for code in ["W-FLOAT", "I-GAP", "I-HIDDEN"] {
+            assert!(rows_of(&solid, code).is_empty(), "{code}");
+        }
+        // behind glass the chip is in sight, and the glass holds it
+        for finish in [", transmission: 0.9", ", alpha: 0.4"] {
+            for code in ["W-BURIED", "W-FLOAT", "I-GAP", "I-HIDDEN"] {
+                assert!(rows_of(&src(finish), code).is_empty(), "{code} {finish}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_copies_of_a_buried_part_give_one_row() {
+        let src = "foot = shape { part pad = cube(0.1) }
+t = shape {
+  part body = cube(2)
+  part feet = linear(count: 3, offset: (0.3, 0, 0)) of { foot() }
+}";
+        let rows = rows_of(src, "W-BURIED");
+        assert_eq!((rows.len(), rows[0].len()), (1, 3));
     }
 
     #[test]
@@ -4492,7 +4623,7 @@ mod tests {
     #[test]
     fn a_single_part_shape_never_floats() {
         let parts = vec![("only".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
-        let out = float_advisories(&no_rig(), &parts, &HashMap::new(), &HashSet::new(), &HashSet::new());
+        let out = floats(&parts, &HashMap::new());
         assert!(out.is_empty());
     }
 
@@ -4816,6 +4947,11 @@ mod tests {
         r.advisories.into_iter().filter(|a| a.code == code).map(|a| a.parts).collect()
     }
 
+    /// The parts that touch nothing, near a neighbour or not.
+    fn free_of(src: &str) -> Vec<Vec<String>> {
+        ["W-FLOAT", "I-GAP"].iter().flat_map(|code| rows_of(src, code)).collect()
+    }
+
     /// AF-479: two parts that touch in a line are in contact. A gap that the meshes cannot show is
     /// no gap. The Python twin is `test_geo.py::LINE_CONTACT`.
     #[test]
@@ -4839,7 +4975,7 @@ mod tests {
             ("a gap of 5e-4", PANEL, "cyl(0.04, 0.1) |> move((0.1905, 0, 0))", false),
         ] {
             let src = format!("t = shape {{\n  part a = {a}\n  part x = {x}\n}}\n");
-            let got = (rows_of(&src, "I-LOOSE").len(), rows_of(&src, "W-FLOAT").len());
+            let got = (rows_of(&src, "I-LOOSE").len(), free_of(&src).len());
             assert_eq!(got, if touch { (1, 0) } else { (0, 1) }, "{name}");
         }
     }
@@ -4853,11 +4989,11 @@ mod tests {
   part rail = sweep(quad(0.02, 0.02)) along arc((0, 0, 0), 1, 0°, 90°)
   part pin = cyl(0.02, 0.1) |> move((1.03 * cos({at:?}°), 1.03 * sin({at:?}°), 0))
 }}");
-            assert_eq!((rows_of(&src, "I-LOOSE").len(), rows_of(&src, "W-FLOAT").len()), (1, 0), "{at}");
+            assert_eq!((rows_of(&src, "I-LOOSE").len(), free_of(&src).len()), (1, 0), "{at}");
         }
     }
 
-    /// `x` high over the ground beside `a`, both times `k`: does `x` float?
+    /// `x` high over the ground beside `a`, both times `k`: does `x` touch nothing?
     fn floats_at_each_scale(a: &str, x: &str, want: bool) {
         for k in [1.0, 0.01, 100.0] {
             let src = format!("t = shape {{
@@ -4865,7 +5001,7 @@ mod tests {
   part a = {a} |> scale({k:?})
   part x = {x} |> scale({k:?})
 }}");
-            let rows = rows_of(&src, "W-FLOAT");
+            let rows = free_of(&src);
             assert_eq!(rows.iter().any(|p| p == &["x"]), want, "{x} at {k}: {rows:?}");
         }
     }
@@ -4902,8 +5038,9 @@ t = shape {{
   part w = wheel() |> move((0, 0, -0.3))
 {joint}}}");
         let hinge = "  joint turn = hinge w to:(axis(segment((0, 0, -1), (0, 0, 0)))) -> a: angle in 0..1\n";
-        assert_eq!(rows_of(&src(hinge), "W-FLOAT"), [["w__rim"]]);
-        assert_eq!(rows_of(&src(""), "W-FLOAT"), [["w__hub"], ["w__rim"]]);
+        assert_eq!(free_of(&src(hinge)), [["w__rim"]]);
+        // with no joint, the play of the hub is a gap and no fault
+        assert_eq!((rows_of(&src(""), "W-FLOAT"), rows_of(&src(""), "I-GAP")), (vec![vec!["w__rim".to_string()]], vec![vec!["w__hub".to_string()]]));
     }
 
     /// A joint lifts a tray of loose tiles: one row for the copies of each part.
@@ -5224,7 +5361,7 @@ t = shape {{
             ([0.0; 3], [2.0, 2.0, 2.0]),
             ([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]),
         ];
-        let out = hidden_advisories(&parts, &solids(&parts), &boxes);
+        let out = hidden_advisories(&no_rig(), &parts, &solids(&parts), &boxes, &HashSet::new());
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "I-HIDDEN");
         assert_eq!(out[0].parts, vec!["inner".to_string()]);
@@ -5239,7 +5376,7 @@ t = shape {{
             ([0.0; 3], [2.0, 2.0, 2.0]),
             ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
         ];
-        assert!(hidden_advisories(&parts, &solids(&parts), &boxes).is_empty());
+        assert!(hidden_advisories(&no_rig(), &parts, &solids(&parts), &boxes, &HashSet::new()).is_empty());
     }
 
     /// Each vertex of the rod is in one of the two beams, and the middle of it is in the air.
@@ -5254,7 +5391,7 @@ t = shape {{
             let (lo, hi) = ([x0, 0.04, 0.4], [x1, 0.06, 0.42]);
             let parts = vec![("beams".to_string(), beams.clone()), ("rod".to_string(), bm_box(lo, hi))];
             let boxes = vec![([-0.07, 0.0, 0.0], [0.07, 0.1, 1.0]), (lo, hi)];
-            hidden_advisories(&parts, &solids(&parts), &boxes).len()
+            hidden_advisories(&no_rig(), &parts, &solids(&parts), &boxes, &HashSet::new()).len()
         };
         assert_eq!(hidden(-0.06, 0.06), 0);
         assert_eq!(hidden(0.055, 0.065), 1, "a rod in one beam");
@@ -5530,7 +5667,7 @@ t = shape {{
             ("boom_section_b".to_string(), inner.clone()),
         ];
         let boxes = vec![aabb(&outer.pos), aabb(&inner.pos)];
-        assert!(hidden_advisories(&parts, &solids(&parts), &boxes).is_empty());
+        assert!(hidden_advisories(&no_rig(), &parts, &solids(&parts), &boxes, &HashSet::new()).is_empty());
     }
 
     #[test]

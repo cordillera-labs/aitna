@@ -3455,12 +3455,24 @@ def _family_of(part):
     return "__".join(s for s in part.split("__") if not (s.isascii() and s.isdigit()))
 
 
+def _clear_parts(sd, objs):
+    """The parts that a clear material covers (`review.rs::see_through`)."""
+    graph = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR)
+    return GR.see_through(graph.assembly_finishes, [o.name for o in objs])
+
+
+def _length(d):
+    """A length for a person: three digits, in millimetres below one metre (`review.rs::length`)."""
+    x, unit = (d * 1e3, "mm") if d < 1.0 else (d, "m")
+    return f"{x:.{0 if x >= 100 else 1 if x >= 10 else 2 if x >= 1 else 3}f} {unit}"
+
+
 def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
-      W-FLOAT (both tiers) — a static part touching nothing else with no attach/joint:
-        disconnected geometry that likely wants an `attach`. The copies of one part that
-        one joint moves are one row.
+      W-FLOAT, I-GAP, W-BURIED (both tiers) — a static part touching nothing else with no
+        attach/joint. Nothing is near it; or it stands beside a part, with the gap; or it is
+        inside another solid. The contract is `review.rs::float_advisories`.
       I-LOOSE (intensive) — two parts touch but sit in different attach-components with
         no relation: the overlap counterpart to I-SEAM's gap ("attach, don't raw-move").
     A lone single-part shape and articulated parts are exempt (rig owns the latter).
@@ -3488,22 +3500,46 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
         _p, joints, owner = E.eval_assembly(sd, {}, PROGRAM, BASE_DIR)
         play = CT.held(joints, owner, objs, free)
         by = {o.name: o for o in objs}
-        rows = {}         # the copies of one part that one joint moves are one row
+        clear = _clear_parts(sd, objs)
+        rows, cache, bodies = {}, {}, {}
         for p in free:
-            if p not in play:
-                j = owner.get(p)
-                same = "__".join(w for w in p.split("__") if not w.isdigit())
-                rows.setdefault((j, same) if j is not None else p, []).append(p)
-        for key, names in rows.items():
-            first = names[0]
-            what = (f"{len(names)} parts that the joint '{key[0]}' moves touch no other part, for "
-                    f"example '{first}' — they float free; `attach` them to a host (or leave "
-                    f"them if they are deliberately separate pieces)" if len(names) > 1 else
-                    f"part '{first}' touches no other part and has no attach/joint — it "
-                    f"floats free; `attach` it to a host (or leave it if it is "
-                    f"deliberately a separate piece)")
-            out.append({"code": "W-FLOAT", "parts": names,
-                        "msg": what + (_SHEET_HINT if _is_sheet(by[first]) else "")})
+            if p in play:
+                continue
+            same = "__".join(w for w in p.split("__") if not w.isdigit())
+            host = R.hidden_in(by[p], objs, cache)
+            if host is not None:
+                if host.name in clear:          # behind glass it is in sight, and the glass holds it
+                    continue
+                code, near, key = "W-BURIED", (host.name, 0.0), same
+            elif (near := CT.near(objs, p, bodies, True)) is not None:
+                code, key = "I-GAP", same
+            else:
+                # the copies of one part that one joint moves are one row
+                code, near = "W-FLOAT", CT.near(objs, p, bodies, False)
+                key = (owner.get(p), same) if owner.get(p) is not None else (None, p)
+            rows.setdefault((code, key), (near, []))[1].append(p)
+        for (code, key), (near, names) in rows.items():
+            first, n = names[0], len(names)
+            other, gap = (near[0], _length(near[1])) if near else ("", "")
+            if code == "W-BURIED":
+                what = (f"{n} copies of one part are inside other solids, for example '{first}' in '{other}' — "
+                        f"nobody can see them, and nothing holds them. Move them out, or remove them" if n > 1 else
+                        f"part '{first}' is inside '{other}' — nobody can see it, and nothing holds it. Move it "
+                        f"out, or remove it")
+            elif code == "I-GAP":
+                what = (f"{n} copies of one part touch nothing and stand close to another part, for example "
+                        f"'{first}', {gap} from '{other}'. For a clearance or a seam that is correct" if n > 1 else
+                        f"part '{first}' touches no other part: it stands {gap} from '{other}'. For a clearance "
+                        f"or a seam that is correct")
+            else:
+                what = (f"{n} parts that the joint '{key[0]}' moves touch no other part, for example '{first}': the "
+                        f"nearest part is '{other}', {gap} away — they float free; `attach` them to a host (or "
+                        f"leave them if they are deliberately separate pieces)" if n > 1 else
+                        f"part '{first}' touches no other part and has no attach/joint: the nearest part is "
+                        f"'{other}', {gap} away — it floats free; `attach` it to a host (or leave it if it is "
+                        f"deliberately a separate piece)")
+            hint = _SHEET_HINT if code != "W-BURIED" and _is_sheet(by[first]) else ""
+            out.append({"code": code, "parts": names, "msg": what + hint})
     if intensive:
         groups = {}                     # the pairs of two families of copies
         for p, others in part_touch.items():
@@ -3842,7 +3878,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
         _unasked_clash(sd, all_joints, objs, swept=False)
         _unasked_overlap(sd, objs)
     if tier >= 2:
-        keep(R.hidden_advisories(objs))
+        buried = {p for a in raw if a["code"] == "W-BURIED" for p in a["parts"]}
+        keep(R.hidden_advisories(objs, buried, _clear_parts(sd, objs)))
         # `W-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
         # `I-LOOSE` and `I-SEAM` already read. See `overlap_pairs`.
         _rel, _artic, _comp = _logical_relations(sd)
