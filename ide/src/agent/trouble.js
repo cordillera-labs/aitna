@@ -21,8 +21,8 @@ export const aboutKey = (status, text = "") => [401, 403, 407].includes(status) 
 /** A server that refuses a call because its model has no tools. OpenRouter says 404, the others 400 or 422. */
 const NO_TOOLS = /\b(tools?|function[ _-]?call\w*)\b[^.]{0,60}\b(not|n't|no|un)[ -]?(be )?(support|enabled|available|allowed)|(not|n't) support[^.]{0,40}\b(tools?|function)|no endpoints[^.]*\btool|enable-auto-tool-choice/i;
 
-/** `{ status, body, message }` of a failed call, and the model, as a text for the visitor. */
-export function troubleText({ status = 0, body = "", message = "", broke = false } = {}, model = "") {
+/** `{ status, body, message, tries }` of a failed call, and the model, as a text for the visitor. */
+export function troubleText({ status = 0, body = "", message = "", broke = false, tries = 1 } = {}, model = "") {
   const said = aboutKey(status) ? "" : (innerMessage(body) || message).replace(/\s+/g, " ").trim().slice(0, 200);
   const why = [400, 404, 422].includes(status) && NO_TOOLS.test(said)
     ? `The model \`${model}\` takes no tools, and the agent changes a design only through tools. Choose another model at the top of the chat.`
@@ -32,7 +32,7 @@ export function troubleText({ status = 0, body = "", message = "", broke = false
     : status === 407 ? "A proxy between this page and the provider asks for a sign-in (407)."
     : status === 404 ? `The provider has no model with the name \`${model}\`. Choose another one in **settings**.`
     : status === 429 ? "The model is busy, or you reached its limit."
-    : PASSES.has(status) ? "The model is not available at this moment."
+    : PASSES.has(status) ? `The model is not available at this moment${tries > 1 ? `, also after ${tries} tries` : ""}. Your design and this chat are safe: press **try again** later, or choose another model at the top of the chat.`
     : status === 400 && !said ? "The provider refused this request (400). The key can be wrong."
     : broke ? "The connection broke while the answer came in, and new tries did not help. Check the network, and press **try again**."
     : "The call to the model failed.";

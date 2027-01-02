@@ -26,7 +26,8 @@ export const DEFAULT_LIMITS = {
   maxSteps: 30,            // model round trips in one visitor turn
   maxTokens: 8192,         // per model response, unless the provider states its own
   hardStopUsd: 1.0,        // cumulative session spend estimate the visitor sets
-  retries: 2,              // new tries of one call when the provider is busy
+  retries: 4,              // new tries of one call when the provider is busy, over about a minute
+  restarts: 2,             // new tries of one call when its answer broke off: each one costs tokens
   goOns: 2,                // times that one turn goes on after an answer was cut off
 };
 
@@ -52,7 +53,7 @@ export function estimateCost(usage, price) {
 }
 
 /** The pause before a new try, in ms. The wait that the provider asks for wins, up to its limit. */
-const PAUSES = [2000, 6000], LONGEST_PAUSE = 30_000;
+const PAUSES = [2000, 6000, 15_000, 30_000], LONGEST_PAUSE = 30_000;
 const sleep = (ms, signal) => new Promise((go) => {
   const timer = setTimeout(go, ms);
   signal?.addEventListener("abort", () => { clearTimeout(timer); go(); }, { once: true });
@@ -176,12 +177,12 @@ export async function runAgentTurn({
     const request = provider.buildRequest({
       system, messages, tools, maxTokens: cfg.maxTokens, brief: cuts > 0,
     });
-    let answer;
-    for (let tries = 0; ; tries++) {
+    let answer, tries = 0;
+    for (; ; tries++) {
       answer = await call(request);
       if (signal?.aborted) return finish(STOP_REASONS.INTERRUPTED);
       const { trouble } = answer;
-      if (!trouble || tries >= cfg.retries || !(trouble.broke || PASSES.has(trouble.status)) || trouble.after > LONGEST_PAUSE) break;
+      if (!trouble || tries >= (trouble.broke ? cfg.restarts : cfg.retries) || !(trouble.broke || PASSES.has(trouble.status)) || trouble.after > LONGEST_PAUSE) break;
       const wait = trouble.after || PAUSES[Math.min(tries, PAUSES.length - 1)];
       phase("retry", { until: Date.now() + wait, broke: !!trouble.broke });
       await pause(wait, signal);
@@ -192,7 +193,7 @@ export async function runAgentTurn({
       const { status, body, message } = answer.trouble;
       const detail = [status || "", message, body].filter(Boolean).join(" · ").slice(0, 2000);
       emit(events, "error", { message: detail });
-      return finish(STOP_REASONS.ERROR, detail, answer.trouble);
+      return finish(STOP_REASONS.ERROR, detail, { ...answer.trouble, tries: tries + 1 });
     }
     const parsed = provider.parseResponse(answer.json);
 
