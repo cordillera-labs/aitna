@@ -7806,3 +7806,20 @@ a cut, a `round` or a `∪` before the bend, has such a proof. A path in space d
 **A place reads the same box (derived 2027-01-01).** `@ center`, `about: center`, a face, a layout on a face and the next copy of a `chain`
 read the proven box. For a shape with no proof they read limits that can be too wide (`extent::place_box`), because these words had an
 answer for each shape before, and an error would refuse programs that are right. No model of the corpus moved by more than the last bits.
+
+## A gap between two parts is a fact, and not a fault (2027-01-01)
+
+A part that touches nothing and that nothing holds gives one of three codes.
+
+- **`W-FLOAT`**, a warning: nothing is near the part, so it hangs in the air.
+- **`I-GAP`**, information: it stands beside another part. The row gives the distance and says that a clearance
+  is correct. WHY: the old row told the author to close each seam and each running fit. A message that calls a
+  correct mechanical part wrong is the worst kind of error, because an agent believes it.
+- **`W-BURIED`**, a warning: it is inside another solid. "It floats free" was false there. The row takes the
+  place of `I-HIDDEN` for this part. `I-HIDDEN` stays for a part that an `attach` or a joint holds, such as a
+  mechanism in a closed housing. A part behind a clear material is in sight, and gives no row.
+- **Three codes, and not one code with two letters.** An `# aitna-ignore` for one fact must not hide another.
+- **Near is a gap of at most 5 % of the longest side of the smaller of the two parts** (`review.rs::GAP_REL`).
+  On the corpus the gaps have no empty band, so no limit separates a clearance from a fault. For that reason the
+  row of `W-FLOAT` names the nearest part and the distance too.
+- Two neighbours at the same distance (1e-4 of it) give the first one in the program, so the two kernels agree.

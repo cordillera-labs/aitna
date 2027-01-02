@@ -1,65 +1,65 @@
 {
   "advisories": [
     {
-      "code": "W-FLOAT",
-      "parts": [
-        "chamber_0"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_1"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_2"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_3"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_4"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_5"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_6"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "chamber_7"
       ],
       "suppressed": false
     },
     {
-      "code": "W-FLOAT",
+      "code": "I-GAP",
       "parts": [
         "hang_loop"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "W-FLOAT",
+      "parts": [
+        "chamber_0"
       ],
       "suppressed": false
     }

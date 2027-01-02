@@ -283,6 +283,19 @@ test("edit: an empty field keeps the key, and another address clears it", TIMEOU
   assert.match(await page.innerText(".conn-row"), /no key/);
 });
 
+test("a step does not take the focus from a field that the person is in already", TIMEOUT, async (t) => {
+  const page = await open(t);
+  await openWizard(page);
+  // The step gives the focus to the address one frame later. A key that one pastes before that must not go there.
+  const at = await page.evaluate(async () => {
+    document.querySelector('.connect-tile[data-provider="custom"]').click();
+    document.getElementById("connect-key").focus();
+    for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    return document.activeElement.id;
+  });
+  assert.equal(at, "connect-key");
+});
+
 test("the key step of a paid provider, and of no other one, has the tip about a separate key", TIMEOUT, async (t) => {
   const page = await open(t, { via: { nvidia: "/via/nvidia/v1" } });
   await openWizard(page);

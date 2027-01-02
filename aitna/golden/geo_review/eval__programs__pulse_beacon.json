@@ -1,6 +1,13 @@
 {
   "advisories": [
     {
+      "code": "W-BURIED",
+      "parts": [
+        "feet"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "W-FLOAT",
       "parts": [
         "collar"
@@ -11,13 +18,6 @@
       "code": "W-FLOAT",
       "parts": [
         "dome"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "feet"
       ],
       "suppressed": false
     }

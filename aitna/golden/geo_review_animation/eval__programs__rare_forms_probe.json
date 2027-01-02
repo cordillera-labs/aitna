@@ -1,6 +1,13 @@
 {
   "advisories": [
     {
+      "code": "I-GAP",
+      "parts": [
+        "far__disc_mark"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "I-LOOSE",
       "parts": [
         "called",
@@ -53,13 +60,6 @@
       "parts": [
         "far__disc_mark",
         "ground"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "far__disc_mark"
       ],
       "suppressed": false
     },

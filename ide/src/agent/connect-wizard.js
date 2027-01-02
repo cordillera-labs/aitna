@@ -70,7 +70,8 @@ export function createWizard({ modal, store, via, origin = location.origin, done
     body.replaceChildren();
     body.scrollTop = 0;
     const focus = [pickProvider, askKey, pickModel, askName][step]();
-    requestAnimationFrame(() => focus?.focus());
+    // Not from a person who is in a field of this step already: the rest of a pasted key would go to the other field.
+    requestAnimationFrame(() => { if (!body.contains(document.activeElement)) focus?.focus(); });
   }
 
   // ---- 1: the provider

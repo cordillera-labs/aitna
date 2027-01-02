@@ -183,7 +183,7 @@ os.environ.setdefault("AITNA_CLASH_SAMPLES", f"12,{BOX_SAMPLES}")
 
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
-STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
+STANDARD_CODES = ("W-EMPTY", "W-FLOAT", "I-GAP", "W-BURIED", "W-ZFIGHT", "I-SEAT-APPROX", "W-LOFT-CROSS", "W-RAIL-SCALE", "W-SEAT",
                   "W-CUT-WIDE", "W-CUT-NARROW", "W-CUT-MISS", "W-GRAIN-ACROSS",
                   "E-DROP", "W-FINISH-EMPTY", "W-FINISH-AMBIGUOUS", "I-CARRY", "W-IGNORE")
 

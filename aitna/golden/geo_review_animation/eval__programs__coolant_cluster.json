@@ -1,6 +1,13 @@
 {
   "advisories": [
     {
+      "code": "I-GAP",
+      "parts": [
+        "tanks"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "I-LOOSE",
       "parts": [
         "collar",
@@ -21,13 +28,6 @@
       "parts": [
         "manifold",
         "skid"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "W-FLOAT",
-      "parts": [
-        "tanks"
       ],
       "suppressed": false
     },
